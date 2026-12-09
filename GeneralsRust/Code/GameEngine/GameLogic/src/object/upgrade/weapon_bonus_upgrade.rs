@@ -4,7 +4,6 @@ use std::sync::Arc;
 use crate::common::{ObjectID, UpgradeMaskType, WeaponBonusConditionType};
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_reset_upgrade};
 pub use game_engine::common::system::upgrade::WeaponBonusUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 /// Upgrade module that increases weapon damage on the owning object.
@@ -50,23 +49,6 @@ impl Module for WeaponBonusUpgrade {
     }
 }
 
-impl Snapshotable for WeaponBonusUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            std::any::type_name::<Self>(),
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl WeaponBonusUpgrade {
     pub(crate) fn can_upgrade(&self, mask: UpgradeMaskType) -> bool {

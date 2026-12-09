@@ -21,7 +21,7 @@ use crate::modules::{
 };
 use crate::object::Object;
 use crate::object::behavior::behavior_module::{
-    BehaviorModuleData, RebuildHoleBehaviorInterface, xfer_update_module_base_state,
+    BehaviorModuleData, RebuildHoleBehaviorInterface,
 };
 use crate::object::behavior::sticky_bomb_update::StickyBombUpdate;
 use crate::object::contain::transport_contain::selected_locomotor_is_airborne;
@@ -29,7 +29,6 @@ use crate::object::registry::OBJECT_REGISTRY;
 use crate::scripting::engine::transfer_object_name;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleDataView, NameKeyType,
     Thing as ModuleThing,
@@ -664,104 +663,6 @@ impl RebuildHoleBehaviorInterface for RebuildHoleBehavior {
     }
 }
 
-impl Snapshotable for RebuildHoleBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("version xfer: {e:?}"))?;
-
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut worker_id = self.worker_id;
-        xfer.xfer_object_id(&mut worker_id)
-            .map_err(|e| e.to_string())?;
-        let mut reconstructing_id = self.reconstructing_id;
-        xfer.xfer_object_id(&mut reconstructing_id)
-            .map_err(|e| e.to_string())?;
-        if version >= 2 {
-            let mut spawner_object_id = self.spawner_object_id;
-            xfer.xfer_object_id(&mut spawner_object_id)
-                .map_err(|e| e.to_string())?;
-        }
-        let mut worker_wait_counter = self.worker_wait_counter;
-        xfer.xfer_unsigned_int(&mut worker_wait_counter)
-            .map_err(|e| e.to_string())?;
-
-        let mut worker_name = self
-            .worker_template
-            .as_ref()
-            .map(|t| t.get_name().to_string())
-            .unwrap_or_default();
-        let mut rebuild_name = self
-            .rebuild_template
-            .as_ref()
-            .map(|t| t.get_name().to_string())
-            .unwrap_or_default();
-
-        game_engine::system::Xfer::xfer_ascii_string(xfer, &mut worker_name)
-            .map_err(|e| e.to_string())?;
-        game_engine::system::Xfer::xfer_ascii_string(xfer, &mut rebuild_name)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("version xfer: {e:?}"))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_object_id(&mut self.worker_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut self.reconstructing_id)
-            .map_err(|e| e.to_string())?;
-        if version >= 2 {
-            xfer.xfer_object_id(&mut self.spawner_object_id)
-                .map_err(|e| e.to_string())?;
-        }
-        xfer.xfer_unsigned_int(&mut self.worker_wait_counter)
-            .map_err(|e| e.to_string())?;
-
-        let mut worker_name = self
-            .worker_template
-            .as_ref()
-            .map(|t| t.get_name().to_string())
-            .unwrap_or_default();
-        let mut rebuild_name = self
-            .rebuild_template
-            .as_ref()
-            .map(|t| t.get_name().to_string())
-            .unwrap_or_default();
-
-        game_engine::system::Xfer::xfer_ascii_string(xfer, &mut worker_name)
-            .map_err(|e| e.to_string())?;
-        game_engine::system::Xfer::xfer_ascii_string(xfer, &mut rebuild_name)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.get_xfer_mode() == game_engine::system::XferMode::Load {
-            self.worker_template = if worker_name.is_empty() {
-                None
-            } else {
-                TheThingFactory::find_template(worker_name.as_str())
-            };
-
-            self.rebuild_template = if rebuild_name.is_empty() {
-                None
-            } else {
-                TheThingFactory::find_template(rebuild_name.as_str())
-            };
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // ============================================================================
 // Module wrapper for engine registry
@@ -797,19 +698,6 @@ impl RebuildHoleBehaviorModule {
     }
 }
 
-impl Snapshotable for RebuildHoleBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for RebuildHoleBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

@@ -22,13 +22,9 @@ use std::collections::VecDeque;
 use std::sync::{Arc, RwLock};
 
 use super::behavior_module::{
-    BehaviorModuleInterface, CountermeasuresBehaviorInterface, xfer_update_module_base_state,
+    BehaviorModuleInterface, CountermeasuresBehaviorInterface,
 };
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, Coord3D, DisabledMaskType, FROM_CENTER_2D, ObjectID, Real, UnsignedInt,
-    Vec3D, Xfer, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, DisabledMaskType, FROM_CENTER_2D, ObjectID, Real, UnsignedInt, Vec3D};
 use crate::helpers::{
     TheGameLogic, ThePartitionManager, TheThingFactory, get_game_logic_random_value_real,
 };
@@ -41,7 +37,6 @@ use crate::object::{
 use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -310,25 +305,6 @@ impl ThingModuleData for UpdateModuleData {
     }
 }
 
-impl Snapshotable for UpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Configuration data for countermeasures behavior
 #[derive(Debug, Clone)]
@@ -394,19 +370,6 @@ impl ThingModuleData for CountermeasuresBehaviorModuleData {
     }
 }
 
-impl Snapshotable for CountermeasuresBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// Internal state for countermeasures
 #[derive(Debug)]
@@ -746,67 +709,9 @@ impl CountermeasuresBehavior {
         TheGameLogic::get_frame()
     }
 
-    pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.upgrade_mux.crc(xfer).map_err(|err| {
-            Box::new(std::io::Error::new(std::io::ErrorKind::Other, err))
-                as Box<dyn std::error::Error + Send + Sync>
-        })?;
-        Ok(())
-    }
 
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 2;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase).map_err(
-            |err| {
-                Box::new(std::io::Error::new(std::io::ErrorKind::Other, err))
-                    as Box<dyn std::error::Error + Send + Sync>
-            },
-        )?;
-        self.upgrade_mux.xfer(xfer).map_err(|err| {
-            Box::new(std::io::Error::new(std::io::ErrorKind::Other, err))
-                as Box<dyn std::error::Error + Send + Sync>
-        })?;
-
-        if current_version >= 2 {
-            let state = &mut self.state;
-            let mut count: UnsignedInt = state.countermeasures.len() as UnsignedInt;
-            xfer.xfer_unsigned_int(&mut count)?;
-            if xfer.is_loading() {
-                state.countermeasures.clear();
-            }
-            if xfer.is_loading() {
-                for _ in 0..count {
-                    let mut id: UnsignedInt = 0;
-                    xfer.xfer_unsigned_int(&mut id)?;
-                    state.countermeasures.push_back(id);
-                }
-            } else {
-                for id in state.countermeasures.iter() {
-                    let mut tmp = *id;
-                    xfer.xfer_unsigned_int(&mut tmp)?;
-                }
-            }
-
-            xfer.xfer_unsigned_int(&mut state.available_countermeasures)?;
-            xfer.xfer_unsigned_int(&mut state.active_countermeasures)?;
-            xfer.xfer_unsigned_int(&mut state.diverted_missiles)?;
-            xfer.xfer_unsigned_int(&mut state.incoming_missiles)?;
-            xfer.xfer_unsigned_int(&mut state.reaction_frame)?;
-            xfer.xfer_unsigned_int(&mut state.next_volley_frame)?;
-        }
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        self.upgrade_mux.load_post_process().map_err(|err| {
-            Box::new(std::io::Error::new(std::io::ErrorKind::Other, err))
-                as Box<dyn std::error::Error + Send + Sync>
-        })?;
         Ok(())
     }
 }
@@ -1003,21 +908,6 @@ impl CountermeasuresBehaviorModule {
     }
 }
 
-impl Snapshotable for CountermeasuresBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer).map_err(|err| err.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer).map_err(|err| err.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior
-            .load_post_process()
-            .map_err(|err| err.to_string())
-    }
-}
 
 impl EngineModule for CountermeasuresBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -1094,8 +984,6 @@ impl CountermeasuresBehaviorFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
 
     fn create_test_behavior() -> CountermeasuresBehavior {
@@ -1192,47 +1080,4 @@ mod tests {
         assert_eq!(parse_duration_frames("1.5s").expect("duration"), 45);
     }
 
-    #[test]
-    fn xfer_preserves_cpp_countermeasure_runtime_fields_only() {
-        let mut saved = create_test_behavior();
-        saved.next_call_frame_and_phase = 0x6721;
-        saved.state.countermeasures.push_back(10);
-        saved.state.countermeasures.push_back(20);
-        saved.state.available_countermeasures = 7;
-        saved.state.active_countermeasures = 2;
-        saved.state.diverted_missiles = 3;
-        saved.state.incoming_missiles = 4;
-        saved.state.reaction_frame = 100;
-        saved.state.next_volley_frame = 125;
-        saved.state.reload_frame = 900;
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).unwrap();
-        }
-
-        bytes.set_position(0);
-        let mut loaded = create_test_behavior();
-        loaded.next_call_frame_and_phase = 0;
-        loaded.state.reload_frame = 55;
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).unwrap();
-        }
-
-        assert_eq!(loaded.next_call_frame_and_phase, 0x6721);
-        let state = &loaded.state;
-        assert_eq!(
-            state.countermeasures.iter().copied().collect::<Vec<_>>(),
-            vec![10, 20]
-        );
-        assert_eq!(state.available_countermeasures, 7);
-        assert_eq!(state.active_countermeasures, 2);
-        assert_eq!(state.diverted_missiles, 3);
-        assert_eq!(state.incoming_missiles, 4);
-        assert_eq!(state.reaction_frame, 100);
-        assert_eq!(state.next_volley_frame, 125);
-        assert_eq!(state.reload_frame, 55);
-    }
 }

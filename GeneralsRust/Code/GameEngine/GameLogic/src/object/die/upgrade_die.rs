@@ -16,7 +16,6 @@ use crate::object::die::{
 };
 use crate::upgrade::center::with_upgrade_center;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock};
 
 /// Module data for UpgradeDie
@@ -37,37 +36,6 @@ impl Default for UpgradeDieModuleData {
     }
 }
 
-impl Snapshotable for UpgradeDieModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("UpgradeDieModuleData crc version: {e:?}"))?;
-        self.base.crc(xfer)?;
-        let mut name = self.upgrade_name.as_str().to_string();
-        xfer.xfer_ascii_string(&mut name)
-            .map_err(|e| format!("UpgradeDieModuleData crc upgrade_name: {e:?}"))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("UpgradeDieModuleData xfer version: {e:?}"))?;
-
-        self.base.xfer(xfer)?;
-
-        let mut name = self.upgrade_name.as_str().to_string();
-        xfer.xfer_ascii_string(&mut name)
-            .map_err(|e| format!("UpgradeDieModuleData upgrade_name: {e:?}"))?;
-        self.upgrade_name = AsciiString::from(name.as_str());
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(UpgradeDieModuleData, base);
 

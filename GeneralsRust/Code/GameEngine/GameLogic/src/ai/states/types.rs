@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -262,134 +261,6 @@ impl AICommandParmsStorage {
         });
         parms.command_button_name = self.command_button_name.clone();
         parms.path = self.path.clone();
-    }
-    pub fn do_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut cmd_value = self.cmd as i32;
-        xfer.xfer_i32(&mut cmd_value)
-            .map_err(|e| format!("Failed to xfer cmd: {:?}", e))?;
-        if xfer.is_loading() {
-            self.cmd = ai_command_type_from_i32(cmd_value);
-        }
-
-        let mut cmd_source_value = self.cmd_source as i32;
-        xfer.xfer_i32(&mut cmd_source_value)
-            .map_err(|e| format!("Failed to xfer cmd_source: {:?}", e))?;
-        if xfer.is_loading() {
-            self.cmd_source = command_source_type_from_i32(cmd_source_value);
-        }
-
-        xfer.xfer_real(&mut self.pos.x)
-            .map_err(|e| format!("Failed to xfer pos.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.pos.y)
-            .map_err(|e| format!("Failed to xfer pos.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.pos.z)
-            .map_err(|e| format!("Failed to xfer pos.z: {:?}", e))?;
-        xfer.xfer_object_id(&mut self.obj)
-            .map_err(|e| format!("Failed to xfer obj: {:?}", e))?;
-        xfer.xfer_object_id(&mut self.other_obj)
-            .map_err(|e| format!("Failed to xfer other_obj: {:?}", e))?;
-        xfer.xfer_ascii_string(&mut self.team_name)
-            .map_err(|e| format!("Failed to xfer team_name: {:?}", e))?;
-
-        let mut num_coords = self.coords.len() as i32;
-        xfer.xfer_int(&mut num_coords)
-            .map_err(|e| format!("Failed to xfer coords size: {:?}", e))?;
-        if xfer.is_loading() {
-            self.coords.clear();
-        }
-        for idx in 0..num_coords.max(0) {
-            let mut pos = if xfer.is_loading() {
-                Coord3D::new(0.0, 0.0, 0.0)
-            } else {
-                self.coords
-                    .get(idx as usize)
-                    .copied()
-                    .unwrap_or_else(|| Coord3D::new(0.0, 0.0, 0.0))
-            };
-            xfer.xfer_real(&mut pos.x)
-                .map_err(|e| format!("Failed to xfer coords[{idx}].x: {:?}", e))?;
-            xfer.xfer_real(&mut pos.y)
-                .map_err(|e| format!("Failed to xfer coords[{idx}].y: {:?}", e))?;
-            xfer.xfer_real(&mut pos.z)
-                .map_err(|e| format!("Failed to xfer coords[{idx}].z: {:?}", e))?;
-            if xfer.is_loading() {
-                self.coords.push(pos);
-            }
-        }
-
-        let mut waypoint_id = self
-            .waypoint
-            .as_ref()
-            .map(|waypoint| waypoint.id)
-            .unwrap_or(INVALID_WAYPOINT_ID);
-        xfer.xfer_unsigned_int(&mut waypoint_id)
-            .map_err(|e| format!("Failed to xfer waypoint_id: {:?}", e))?;
-        if xfer.is_loading() {
-            self.waypoint = None;
-            if waypoint_id != INVALID_WAYPOINT_ID {
-                if let Ok(terrain) = get_terrain_logic().read() {
-                    if let Some(waypoint) = terrain.waypoints().by_id(waypoint_id) {
-                        self.waypoint = Some(Arc::new(Waypoint::from_terrain(waypoint)));
-                    }
-                }
-            }
-        }
-
-        let mut trigger_name = String::new();
-        if let Some(polygon) = &self.polygon {
-            trigger_name = polygon.get_trigger_name().str().to_string();
-        }
-        xfer.xfer_ascii_string(&mut trigger_name)
-            .map_err(|e| format!("Failed to xfer trigger name: {:?}", e))?;
-        if xfer.is_loading() {
-            self.polygon = None;
-            if !trigger_name.is_empty() {
-                if let Ok(terrain) = get_terrain_logic().read() {
-                    if let Some(trigger) = terrain.get_trigger_area_by_name(&trigger_name) {
-                        self.polygon = Some(Arc::new(trigger.clone()));
-                    }
-                }
-            }
-        }
-
-        xfer.xfer_int(&mut self.int_value)
-            .map_err(|e| format!("Failed to xfer int_value: {:?}", e))?;
-
-        self.damage.xfer(xfer);
-
-        let mut command_name = self.command_button_name.clone();
-        xfer.xfer_ascii_string(&mut command_name)
-            .map_err(|e| format!("Failed to xfer command button name: {:?}", e))?;
-        if xfer.is_loading() {
-            // The name is the saved identity. C++ resolves it against the
-            // owning engine's ControlBar; `reconstitute` does that with the
-            // receiving world's ControlBar, never the published one.
-            self.command_button_name = command_name;
-            self.command_button = None;
-        }
-
-        let mut has_path = self.path.is_some();
-        xfer.xfer_bool(&mut has_path)
-            .map_err(|e| format!("Failed to xfer has_path: {:?}", e))?;
-        if xfer.is_loading() {
-            if has_path && self.path.is_none() {
-                self.path = Some(Arc::new(Mutex::new(Path::new())));
-            }
-            if !has_path {
-                self.path = None;
-            }
-        }
-        if has_path {
-            if let Some(path_arc) = &self.path {
-                if let Ok(mut guard) = path_arc.lock() {
-                    guard
-                        .xfer(xfer)
-                        .map_err(|e| format!("Failed to xfer path: {}", e))?;
-                }
-            }
-        }
-
-        Ok(())
     }
 }
 

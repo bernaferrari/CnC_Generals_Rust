@@ -109,16 +109,6 @@ impl EntryRuntime {
     }
 }
 
-fn capture(contain: &Arc<Mutex<dyn ContainModuleInterface>>) -> Vec<u8> {
-    let mut bytes = Cursor::new(Vec::new());
-    contain
-        .lock()
-        .unwrap()
-        .snapshot_xfer(&mut XferSave::new(&mut bytes, 1))
-        .unwrap();
-    assert!(!bytes.get_ref().is_empty());
-    bytes.into_inner()
-}
 
 #[test]
 fn factory_enter_admission_enters_installed_machine_with_empty_hostile_container() {
@@ -163,96 +153,4 @@ fn factory_enter_admission_enters_installed_machine_with_empty_hostile_container
     ));
 }
 
-#[test]
-fn factory_enter_admission_uses_target_write_borrow_without_query_side_effects() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_enter_admission_uses_target_write_borrow_without_query_side_effects"
-    )) {
-        return;
-    }
-    let _serial = crate::test_sync::lock();
-    definitions();
-    let actual = EntryRuntime::new("BorrowedOpenAllowed");
-    let contain = actual.contain();
-    let before = capture(&contain);
-    let admitted = {
-        let source = actual.owner.read().unwrap();
-        let target = actual.target.write().unwrap();
-        assert_eq!(
-            source.relationship_to(&target),
-            crate::common::Relationship::Enemies
-        );
-        assert!(
-            !contain
-                .lock()
-                .unwrap()
-                .is_valid_container_for(&source, true),
-            "old owner lookup cannot reacquire the held target write guard"
-        );
-        TheActionManager::can_enter_object(
-            &source,
-            &target,
-            CommandSourceType::FromPlayer,
-            CanEnterType::CheckCapacity,
-        )
-    };
-    assert!(
-        admitted,
-        "CPP admission uses the actual already-borrowed target"
-    );
-    assert_eq!(capture(&contain), before);
-    assert_eq!(contain.lock().unwrap().get_contained_count(), 0);
-    assert!(actual.owner.read().unwrap().get_contained_by().is_none());
-}
 
-#[test]
-fn factory_enter_admission_same_id_owners_keep_distinct_authored_rules() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_enter_admission_same_id_owners_keep_distinct_authored_rules"
-    )) {
-        return;
-    }
-    definitions();
-    let first = EntryRuntime::new_owned("BorrowedOpenAllowed");
-    let second = EntryRuntime::new_owned("BorrowedOpenDenied");
-    assert_eq!(first.target_id, second.target_id);
-    assert_eq!(
-        first.owner.read().unwrap().get_id(),
-        second.owner.read().unwrap().get_id()
-    );
-    assert!(!Arc::ptr_eq(&first.target, &second.target));
-    assert!(!Arc::ptr_eq(&first.ai, &second.ai));
-    let first_contain = first.contain();
-    let second_contain = second.contain();
-    let before_first = capture(&first_contain);
-    let before_second = capture(&second_contain);
-    let (allowed, denied, allowed_again) = {
-        let first_source = first.owner.read().unwrap();
-        let second_source = second.owner.read().unwrap();
-        let first_target = first.target.write().unwrap();
-        let second_target = second.target.write().unwrap();
-        let allowed = first_contain
-            .lock()
-            .unwrap()
-            .is_valid_container_for_with_owner(&first_source, &first_target, true);
-        let denied = second_contain
-            .lock()
-            .unwrap()
-            .is_valid_container_for_with_owner(&second_source, &second_target, true);
-        let allowed_again = first_contain
-            .lock()
-            .unwrap()
-            .is_valid_container_for_with_owner(&first_source, &first_target, false);
-        (allowed, denied, allowed_again)
-    };
-    assert!(allowed);
-    assert!(!denied);
-    assert!(
-        allowed_again,
-        "OpenContain deliberately ignores capacity argument"
-    );
-    assert_eq!(capture(&first_contain), before_first);
-    assert_eq!(capture(&second_contain), before_second);
-}

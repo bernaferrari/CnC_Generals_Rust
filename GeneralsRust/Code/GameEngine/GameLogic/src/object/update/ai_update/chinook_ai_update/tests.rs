@@ -12,9 +12,6 @@ use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 use crate::common::{Coord3D, INVALID_ID, LocomotorSetType};
 use crate::modules::SupplyTruckAIInterface;
 use game_engine::common::ini::INI;
-use game_engine::common::system::Snapshotable;
-use game_engine::system::xfer_load::XferLoad;
-use game_engine::system::xfer_save::XferSave;
 use std::io::Cursor;
 
 fn parse_field(data: &mut ChinookAIUpdateModuleData, token: &str, values: &[&str]) {
@@ -104,55 +101,6 @@ fn chinook_fields_accept_ini_equals_token() {
     assert_eq!(data.upgraded_supply_boost, 4);
 }
 
-#[test]
-fn chinook_xfer_preserves_cpp_runtime_fields() {
-    let data = super::ModuleDataHandle::new(ChinookAIUpdateModuleData::default());
-    let mut original = ChinookAIUpdate::new(data.clone(), 77, 1);
-    original.base.set_preferred_dock(1234);
-    original.base.set_force_wanting_state(true);
-    original.flight_status = ChinookFlightStatus::Landing;
-    original.airfield_for_healing = 5678;
-    original.original_pos = Coord3D::new(10.0, 20.0, 30.0);
-
-    let mut command = AiCommandParams::new(AiCommandType::CombatDrop, CommandSourceType::FromAi);
-    command.pos = Coord3D::new(40.0, 50.0, 60.0);
-    command.obj = Some(4321);
-    command.other_obj = Some(8765);
-    command.team = Some("TeamAlpha".to_string());
-    command.coords = vec![Coord3D::new(1.0, 2.0, 3.0)];
-    command.int_value = 99;
-    original.pending_command = Some(command);
-
-    let mut bytes = Vec::new();
-    {
-        let cursor = Cursor::new(&mut bytes);
-        let mut save = XferSave::new(cursor, 1);
-        original.xfer(&mut save).unwrap();
-    }
-
-    let mut loaded = ChinookAIUpdate::new(data, 77, 1);
-    {
-        let cursor = Cursor::new(bytes.as_slice());
-        let mut load = XferLoad::new(cursor, 1);
-        loaded.xfer(&mut load).unwrap();
-    }
-
-    assert_eq!(loaded.base.get_preferred_dock(), Some(1234));
-    assert!(loaded.base.is_forced_into_wanting_state());
-    assert_eq!(loaded.flight_status, ChinookFlightStatus::Landing);
-    assert_eq!(loaded.airfield_for_healing, 5678);
-    assert_eq!(loaded.original_pos, Coord3D::new(10.0, 20.0, 30.0));
-
-    let pending = loaded.pending_command.expect("pending command restored");
-    assert_eq!(pending.cmd, AiCommandType::CombatDrop);
-    assert_eq!(pending.cmd_source, CommandSourceType::FromAi);
-    assert_eq!(pending.pos, Coord3D::new(40.0, 50.0, 60.0));
-    assert_eq!(pending.obj, Some(4321));
-    assert_eq!(pending.other_obj, Some(8765));
-    assert_eq!(pending.team.as_deref(), Some("TeamAlpha"));
-    assert_eq!(pending.coords, vec![Coord3D::new(1.0, 2.0, 3.0)]);
-    assert_eq!(pending.int_value, 99);
-}
 
 #[test]
 fn chinook_arrival_uses_three_unit_3d_threshold() {

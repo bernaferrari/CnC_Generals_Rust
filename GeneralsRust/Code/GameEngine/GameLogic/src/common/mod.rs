@@ -12,7 +12,6 @@ pub mod result_ext;
 pub mod science;
 pub mod types;
 pub mod vector_ext;
-pub mod xfer;
 
 pub use crate::error::GameLogicError as GameError;
 pub use crate::error::{GameLogicError, GameLogicResult};
@@ -86,8 +85,6 @@ pub use crate::helpers::{
     get_game_logic_random_value as GameLogicRandomValue,
     get_game_logic_random_value_real as GameLogicRandomValueReal,
 };
-
-pub use crate::common::xfer::XferExt;
 
 pub use crate::helpers::TheThingFactory as ThingFactory;
 

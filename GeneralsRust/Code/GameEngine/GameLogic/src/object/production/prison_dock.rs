@@ -27,8 +27,6 @@ use crate::common::*;
 use crate::modules::{BehaviorModule, BehaviorModuleInterface, DockUpdateInterface};
 use crate::object::Object;
 #[cfg(feature = "allow_surrender")]
-use game_engine::common::system::XferVersion;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead};
 use std::sync::{Arc, RwLock};
 
@@ -310,43 +308,6 @@ impl PrisonDockUpdateModule {
     }
 }
 
-impl Snapshotable for PrisonDockUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        #[cfg(feature = "allow_surrender")]
-        {
-            self.behavior.base.crc(xfer)
-        }
-        #[cfg(not(feature = "allow_surrender"))]
-        {
-            self.module_data.read().crc(xfer)
-        }
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        #[cfg(feature = "allow_surrender")]
-        {
-            let mut version: XferVersion = 1;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|err| format!("PrisonDockUpdateModule::xfer version failed: {err}"))?;
-            self.behavior.base.xfer(xfer)
-        }
-        #[cfg(not(feature = "allow_surrender"))]
-        {
-            self.module_data.write().xfer(xfer)
-        }
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        #[cfg(feature = "allow_surrender")]
-        {
-            self.behavior.base.load_post_process()
-        }
-        #[cfg(not(feature = "allow_surrender"))]
-        {
-            self.module_data.write().load_post_process()
-        }
-    }
-}
 
 impl Module for PrisonDockUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -37,7 +37,6 @@ use game_engine::common::ini::ini_damage_fx::{
     DamageType as IniDamageType, Object as DamageFxObjectTrait,
 };
 use game_engine::common::ini::{FieldParse, INIError, INI};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
 use std::borrow::Cow;
 use std::sync::{Arc, RwLock, Weak};
@@ -406,21 +405,6 @@ impl ActiveBodyModuleData {
 
 crate::impl_legacy_module_data_via_base!(ActiveBodyModuleData, base);
 
-impl Snapshotable for ActiveBodyModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ ActiveBodyModuleData inherits ModuleData's empty snapshot hooks.
-        // Runtime health and damage belong to ActiveBody::xfer below.
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn body_damage_type_to_u32(value: BodyDamageType) -> u32 {
     match value {
@@ -461,124 +445,8 @@ fn armor_set_flags_from_u32(bits: u32) -> ArmorSetBitFlags {
 pub(crate) type DamageTemplateLookup<'a> =
     dyn FnMut(&str) -> Result<Option<Arc<dyn ThingTemplate>>, String> + 'a;
 
-fn xfer_damage_info_input(
-    xfer: &mut dyn Xfer,
-    input: &mut DamageInfoInput,
-    lookup: Option<&mut DamageTemplateLookup<'_>>,
-) -> Result<(), String> {
-    const CURRENT_VERSION: XferVersion = 3;
-    let mut version = CURRENT_VERSION;
-    xfer.xfer_version(&mut version, CURRENT_VERSION)
-        .map_err(|e| e.to_string())?;
 
-    xfer.xfer_unsigned_int(&mut input.source_id)
-        .map_err(|e| e.to_string())?;
 
-    // C++ PlayerMaskType is UnsignedShort when MAX_PLAYER_COUNT is 16.
-    let mut player_mask_bits = input.source_player_mask.bits() as u16;
-    xfer.xfer_unsigned_short(&mut player_mask_bits)
-        .map_err(|e| e.to_string())?;
-    input.source_player_mask = PlayerMaskType::from_bits_truncate(player_mask_bits as u32);
-
-    let mut damage_type = input.damage_type as u32;
-    xfer.xfer_unsigned_int(&mut damage_type)
-        .map_err(|e| e.to_string())?;
-    input.damage_type = DamageType::from_u32(damage_type);
-
-    if version >= 2 {
-        let mut damage_fx_override = input.damage_fx_override as u32;
-        xfer.xfer_unsigned_int(&mut damage_fx_override)
-            .map_err(|e| e.to_string())?;
-        input.damage_fx_override = DamageType::from_u32(damage_fx_override);
-    }
-
-    let mut death_type = input.death_type as u32;
-    xfer.xfer_unsigned_int(&mut death_type)
-        .map_err(|e| e.to_string())?;
-    input.death_type = DeathType::from_u32(death_type);
-
-    xfer.xfer_real(&mut input.amount)
-        .map_err(|e| e.to_string())?;
-
-    if CURRENT_VERSION >= 2 {
-        xfer.xfer_bool(&mut input.kill).map_err(|e| e.to_string())?;
-    }
-
-    let mut status_type = input.damage_status_type as u32;
-    xfer.xfer_unsigned_int(&mut status_type)
-        .map_err(|e| e.to_string())?;
-    input.damage_status_type = ObjectStatusTypes::from_u32(status_type);
-
-    xfer.xfer_real(&mut input.shock_wave_vector.x)
-        .map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut input.shock_wave_vector.y)
-        .map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut input.shock_wave_vector.z)
-        .map_err(|e| e.to_string())?;
-
-    xfer.xfer_real(&mut input.shock_wave_amount)
-        .map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut input.shock_wave_radius)
-        .map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut input.shock_wave_taper_off)
-        .map_err(|e| e.to_string())?;
-
-    if version >= 3 {
-        let mut template_name = input
-            .source_template
-            .as_ref()
-            .map(|template| template.get_name().as_str().to_string())
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut template_name)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            input.source_template = match lookup {
-                Some(_) if template_name.is_empty() => None,
-                Some(lookup) => Some(lookup(&template_name)?.ok_or_else(|| {
-                    format!("receiving damage source ThingTemplate {template_name} absent")
-                })?),
-                None => TheThingFactory::find_template(&template_name),
-            };
-        }
-    }
-
-    Ok(())
-}
-
-fn xfer_damage_info_output(
-    xfer: &mut dyn Xfer,
-    output: &mut DamageInfoOutput,
-) -> Result<(), String> {
-    const CURRENT_VERSION: XferVersion = 1;
-    let mut version = CURRENT_VERSION;
-    xfer.xfer_version(&mut version, CURRENT_VERSION)
-        .map_err(|e| e.to_string())?;
-
-    xfer.xfer_real(&mut output.actual_damage_dealt)
-        .map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut output.actual_damage_clipped)
-        .map_err(|e| e.to_string())?;
-    xfer.xfer_bool(&mut output.no_effect)
-        .map_err(|e| e.to_string())?;
-
-    Ok(())
-}
-
-fn xfer_damage_info(
-    xfer: &mut dyn Xfer,
-    info: &mut DamageInfo,
-    lookup: Option<&mut DamageTemplateLookup<'_>>,
-) -> Result<(), String> {
-    const CURRENT_VERSION: XferVersion = 1;
-    let mut version = CURRENT_VERSION;
-    xfer.xfer_version(&mut version, CURRENT_VERSION)
-        .map_err(|e| e.to_string())?;
-
-    xfer_damage_info_input(xfer, &mut info.input, lookup)?;
-    xfer_damage_info_output(xfer, &mut info.output)?;
-    info.sync_from_input();
-    Ok(())
-}
 
 fn record_body_particle_system(state: &mut ActiveBodyState, particle_system_id: u32) {
     let node = BodyParticleSystem {
@@ -2672,12 +2540,6 @@ impl BodyModuleInterface for ActiveBody {
         Ok(())
     }
 
-    fn snapshot_xfer(
-        &mut self,
-        xfer: &mut dyn game_engine::common::system::Xfer,
-    ) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl PendingBodyHealing {
@@ -2881,184 +2743,12 @@ impl ActiveBody {
         self.update_body_particle_systems()
     }
 
-    pub(crate) fn xfer_with_template_lookup(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: Option<&mut DamageTemplateLookup<'_>>,
-    ) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.base.xfer(xfer)?;
-
-        let state = &mut self.state;
-
-        xfer.xfer_real(&mut state.current_health)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut state.current_subdual_damage)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut state.previous_health)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut state.max_health)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut state.initial_health)
-            .map_err(|e| e.to_string())?;
-
-        let mut damage_state = body_damage_type_to_u32(state.current_damage_state);
-        xfer.xfer_unsigned_int(&mut damage_state)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            state.current_damage_state = body_damage_type_from_u32(damage_state);
-        }
-
-        xfer.xfer_unsigned_int(&mut state.next_damage_fx_time)
-            .map_err(|e| e.to_string())?;
-
-        let mut last_damage_fx_done = state.last_damage_fx_done as u32;
-        xfer.xfer_unsigned_int(&mut last_damage_fx_done)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            state.last_damage_fx_done = DamageType::from_u32(last_damage_fx_done);
-        }
-
-        let mut last_damage = state.last_damage_info.clone().unwrap_or_default();
-        xfer_damage_info(xfer, &mut last_damage, lookup)?;
-        state.last_damage_info = Some(last_damage);
-
-        xfer.xfer_unsigned_int(&mut state.last_damage_timestamp)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() && state.last_damage_timestamp == u32::MAX {
-            state.last_damage_info = None;
-        }
-        xfer.xfer_unsigned_int(&mut state.last_healing_timestamp)
-            .map_err(|e| e.to_string())?;
-
-        xfer.xfer_bool(&mut state.front_crushed)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut state.back_crushed)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut state.last_damage_cleared)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut state.indestructible)
-            .map_err(|e| e.to_string())?;
-
-        let mut particle_ids: Vec<u32> = Vec::new();
-        let mut cursor = state.particle_systems.as_ref();
-        while let Some(system) = cursor {
-            particle_ids.push(system.particle_system_id);
-            cursor = system.next.as_ref();
-        }
-
-        let mut particle_count = particle_ids.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_unsigned_short(&mut particle_count)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.is_writing() {
-            for id in particle_ids.into_iter().take(particle_count as usize) {
-                let mut value = id;
-                xfer.xfer_unsigned_int(&mut value)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else if state.particle_systems.is_some() {
-            return Err(
-                "ActiveBody::xfer - m_particleSystems should be empty, but is not".to_string(),
-            );
-        } else {
-            for _ in 0..particle_count {
-                let mut value = 0u32;
-                xfer.xfer_unsigned_int(&mut value)
-                    .map_err(|e| e.to_string())?;
-                let entry = BodyParticleSystem {
-                    particle_system_id: value,
-                    next: state.particle_systems.take(),
-                };
-                state.particle_systems = Some(Box::new(entry));
-            }
-        }
-
-        // C++ BitFlags::xfer: version, then count and ASCII names on save/load.
-        const ARMOR_SET_NAMES: [&str; 8] = [
-            "VETERAN",
-            "ELITE",
-            "HERO",
-            "PLAYER_UPGRADE",
-            "WEAK_VERSUS_BASEDEFENSES",
-            "SECOND_LIFE",
-            "CRATE_UPGRADE_ONE",
-            "CRATE_UPGRADE_TWO",
-        ];
-        let mut armor_version: XferVersion = 1;
-        xfer.xfer_version(&mut armor_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut armor_bits = armor_set_flags_to_u32(&state.armor_set_flags);
-        if xfer.is_reading() {
-            let mut count = 0i32;
-            xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-            armor_bits = 0;
-            for _ in 0..count {
-                let mut name = String::new();
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| e.to_string())?;
-                if let Some(index) = ARMOR_SET_NAMES
-                    .iter()
-                    .position(|bit| bit.eq_ignore_ascii_case(&name))
-                {
-                    armor_bits |= 1 << index;
-                } else {
-                    return Err(format!("ActiveBody armor set flag unknown: {name}"));
-                }
-            }
-            state.armor_set_flags = armor_set_flags_from_u32(armor_bits);
-            state.resolved_armor_flags = create_armor_set_flags();
-            state.armor_flags_dirty = true;
-            state.current_damage_fx_name = None;
-        } else if xfer.is_writing() {
-            let mut count = armor_bits.count_ones() as i32;
-            xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-            for (index, bit_name) in ARMOR_SET_NAMES.iter().enumerate() {
-                if armor_bits & (1 << index) == 0 {
-                    continue;
-                }
-                let mut name = (*bit_name).to_string();
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            // C++ CRC is xferUser(this, sizeof(this)): pointer-sized, not names.
-            // Hash the flag bits so a CRC does not emit the save strings.
-            xfer.xfer_unsigned_int(&mut armor_bits)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
 }
 
-impl Snapshotable for ActiveBody {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_with_template_lookup(xfer, None)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()?;
-        {
-            let state = &mut self.state;
-            state.armor_flags_dirty = true;
-        }
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod owned_state_xfer_tests {
     use super::*;
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     fn create_test_active_body() -> ActiveBody {
@@ -3089,119 +2779,7 @@ mod owned_state_xfer_tests {
         assert!(body.can_be_subdued());
     }
 
-    #[test]
-    fn body_definitions_and_state_are_independent_for_equal_owner_ids() {
-        let _lock = crate::test_sync::lock();
-        let mut authored = ActiveBodyModuleData::default();
-        authored.max_health = 100.0;
-        authored.initial_health = 100.0;
-        let mut first = ActiveBody::new_with_owner(authored.clone(), 91_900);
-        authored.max_health = 250.0;
-        authored.initial_health = 200.0;
-        let second = ActiveBody::new_with_owner(authored.clone(), 91_900);
 
-        first.internal_change_health(-35.0).unwrap();
-        assert_eq!(first.get_health(), 65.0);
-        assert_eq!(first.get_max_health(), 100.0);
-        assert_eq!(second.get_health(), 200.0);
-        assert_eq!(second.get_max_health(), 250.0);
-        assert_eq!(authored.initial_health, 200.0);
-        assert_eq!(first.module_data.initial_health, 100.0);
-        assert_eq!(second.module_data.initial_health, 200.0);
-
-        let mut bytes = Vec::new();
-        first
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-        let mut restored = ActiveBody::new_with_owner(authored, 91_900);
-        restored
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-        assert_eq!(restored.get_health(), first.get_health());
-        assert_eq!(restored.get_max_health(), first.get_max_health());
-        assert_eq!(
-            second.get_health(),
-            200.0,
-            "restore does not write another body"
-        );
-    }
-
-    #[test]
-    fn active_body_xfer_roundtrips_owned_state_and_particle_ids() {
-        let mut saved_body = create_test_active_body();
-        saved_body.state.current_health = 61.0;
-        saved_body.state.previous_health = 72.0;
-        saved_body.state.max_health = 120.0;
-        saved_body.state.initial_health = 110.0;
-        saved_body.state.current_subdual_damage = 17.0;
-        saved_body.state.current_damage_state = BodyDamageType::Damaged;
-        saved_body.state.next_damage_fx_time = 234;
-        saved_body.state.last_damage_fx_done = DamageType::Flame;
-        saved_body.state.last_damage_info = Some(DamageInfo::new());
-        saved_body.state.last_damage_timestamp = 123;
-        saved_body.state.last_healing_timestamp = 101;
-        saved_body.state.front_crushed = true;
-        saved_body.state.back_crushed = true;
-        saved_body.state.last_damage_cleared = true;
-        saved_body.state.indestructible = true;
-        saved_body
-            .set_armor_set_flag(ArmorSetType::Veteran)
-            .expect("armor flag");
-        saved_body.state.particle_systems = Some(Box::new(BodyParticleSystem {
-            particle_system_id: 0x1234,
-            next: Some(Box::new(BodyParticleSystem {
-                particle_system_id: 0x5678,
-                next: None,
-            })),
-        }));
-
-        let mut backing = Cursor::new(Vec::new());
-        let mut save_xfer = XferSave::new(&mut backing, 1);
-        Snapshotable::xfer(&mut saved_body, &mut save_xfer).expect("save ActiveBody");
-        drop(save_xfer);
-        let bytes = backing.into_inner();
-        // C++ ActiveBody -> BodyModule -> BehaviorModule -> ObjectModule ->
-        // Module version chain, then damage scalar and the five hull values.
-        let mut expected_prefix = vec![1_u8; 5];
-        for value in [1.0_f32, 61.0, 17.0, 72.0, 120.0, 110.0] {
-            expected_prefix.extend_from_slice(&value.to_le_bytes());
-        }
-        expected_prefix
-            .extend_from_slice(&body_damage_type_to_u32(BodyDamageType::Damaged).to_le_bytes());
-        expected_prefix.extend_from_slice(&234_u32.to_le_bytes());
-        expected_prefix.extend_from_slice(&(DamageType::Flame as u32).to_le_bytes());
-        assert!(bytes.starts_with(&expected_prefix), "C++ body field order");
-
-        let mut restored_body = create_test_active_body();
-        let mut load_xfer = XferLoad::new(Cursor::new(bytes), 1);
-        Snapshotable::xfer(&mut restored_body, &mut load_xfer).expect("load ActiveBody");
-
-        assert_eq!(restored_body.get_health(), 61.0);
-        assert_eq!(restored_body.get_previous_health(), 72.0);
-        assert_eq!(restored_body.get_max_health(), 120.0);
-        assert_eq!(restored_body.get_initial_health(), 110.0);
-        assert_eq!(restored_body.get_current_subdual_damage_amount(), 17.0);
-        assert_eq!(restored_body.get_damage_state(), BodyDamageType::Damaged);
-        assert_eq!(restored_body.state.next_damage_fx_time, 234);
-        assert_eq!(restored_body.state.last_damage_fx_done, DamageType::Flame);
-        assert_eq!(restored_body.get_last_damage_timestamp(), 123);
-        assert_eq!(restored_body.get_last_healing_timestamp(), 101);
-        assert!(restored_body.get_front_crushed());
-        assert!(restored_body.get_back_crushed());
-        assert_eq!(restored_body.get_clearable_last_attacker(), INVALID_ID);
-        assert!(restored_body.is_indestructible());
-        assert!(restored_body.test_armor_set_flag(ArmorSetType::Veteran));
-        let particles = restored_body
-            .state
-            .particle_systems
-            .as_ref()
-            .expect("restored particle systems");
-        assert_eq!(particles.particle_system_id, 0x5678);
-        assert_eq!(
-            particles.next.as_ref().map(|next| next.particle_system_id),
-            Some(0x1234)
-        );
-    }
 }
 
 #[cfg(test)]

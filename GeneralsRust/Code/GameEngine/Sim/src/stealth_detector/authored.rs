@@ -2,7 +2,6 @@
 
 use crate::kind_of::classic::parse_kind_of_mask;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::{Bool, Real, UnsignedInt};
 
@@ -64,19 +63,6 @@ impl ModuleData for StealthDetectorUpdateModuleData {
 
 // C++ transfers the UpdateModule and its enabled flag. The receiving
 // content admits these authored template settings from INI.
-impl Snapshotable for StealthDetectorUpdateModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl StealthDetectorUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

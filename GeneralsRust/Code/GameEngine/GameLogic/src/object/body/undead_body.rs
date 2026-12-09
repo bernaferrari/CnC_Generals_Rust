@@ -17,7 +17,6 @@ use crate::object::behavior::battle_bus_slow_death_behavior::BattleBusSlowDeathB
 use crate::object::behavior::neutron_missile_slow_death_update::NeutronMissileSlowDeathUpdate;
 use crate::object::behavior::slow_death_behavior::SlowDeathBehavior;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView};
 
 /// Configuration data specific to undead bodies
@@ -75,46 +74,7 @@ impl UndeadBodyModuleData {
 
 crate::impl_legacy_module_data_via_base!(UndeadBodyModuleData, base);
 
-impl Snapshotable for UndeadBodyModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)?;
-        xfer.xfer_real(&mut self.second_life_max_health)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
-
-impl Snapshotable for UndeadBody {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.active_body.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.active_body.xfer(xfer)?;
-
-        xfer.xfer_bool(&mut self.is_second_life)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.active_body.load_post_process()
-    }
-}
 
 /// Undead body implementation - revivable units
 pub struct UndeadBody {
@@ -625,15 +585,11 @@ impl BodyModuleInterface for UndeadBody {
         self.active_body.update_body_particle_systems()
     }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     fn create_test_undead_body() -> UndeadBody {
@@ -664,29 +620,6 @@ mod tests {
         assert!(!body.is_second_life());
     }
 
-    #[test]
-    fn undead_body_xfer_roundtrips_second_life_after_active_body() {
-        let mut saved = create_test_undead_body();
-        saved.is_second_life = true;
-        saved
-            .active_body
-            .set_max_health(25.0, MaxHealthChangeType::FullyHeal)
-            .expect("set second-life health");
-
-        let mut backing = Cursor::new(Vec::new());
-        let mut save_xfer = XferSave::new(&mut backing, 1);
-        Snapshotable::xfer(&mut saved, &mut save_xfer).expect("save UndeadBody");
-        drop(save_xfer);
-        let bytes = backing.into_inner();
-
-        let mut restored = create_test_undead_body();
-        let mut load_xfer = XferLoad::new(Cursor::new(bytes), 1);
-        Snapshotable::xfer(&mut restored, &mut load_xfer).expect("load UndeadBody");
-
-        assert!(restored.is_second_life());
-        assert_eq!(restored.get_health(), 25.0);
-        assert_eq!(restored.get_max_health(), 25.0);
-    }
 
     #[test]
     fn test_first_death_triggers_second_life() {

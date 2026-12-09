@@ -893,20 +893,3 @@ mod tests {
     }
 }
 
-impl game_engine::common::system::Snapshotable for CrateCollide {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base_module.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        // C++ parity: versioned xfer entry point (current version 1).
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        self.base_module.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base_module.load_post_process()
-    }
-}

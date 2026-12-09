@@ -13,7 +13,6 @@ use crate::modules::{BehaviorModule, BehaviorModuleInterface, DockUpdateInterfac
 use crate::object::Object;
 use game_engine::common::global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, SupplyWarehouseDockInterface};
 use std::sync::{Arc, RwLock};
 
@@ -54,19 +53,6 @@ impl Default for SupplyWarehouseDockUpdateData {
     }
 }
 
-impl Snapshotable for SupplyWarehouseDockUpdateData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(SupplyWarehouseDockUpdateData, base);
 
@@ -597,29 +583,6 @@ impl SupplyWarehouseDockUpdateModule {
     }
 }
 
-impl Snapshotable for SupplyWarehouseDockUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1).map_err(|err| {
-            format!("SupplyWarehouseDockUpdateModule::xfer version failed: {err}")
-        })?;
-        self.behavior.base.xfer(xfer)?;
-        xfer.xfer_int(&mut self.behavior.boxes_stored)
-            .map_err(|err| {
-                format!("SupplyWarehouseDockUpdateModule::xfer boxes_stored failed: {err}")
-            })
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.base.load_post_process()?;
-        self.behavior.update_drawable_supply_status();
-        Ok(())
-    }
-}
 
 impl Module for SupplyWarehouseDockUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -15,7 +15,6 @@ use game_engine::common::bit_flags::{
 };
 use game_engine::common::ini::{TimeOfDay as IniTimeOfDay, get_anim2d_collection, get_global_data};
 use game_engine::common::system::game_common::WhichTurretType;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use generals_game_domain::primitives::{FormationID, INVALID_ID, ObjectID};
 use generals_sim::weapon::WeaponSlotType;
 use generals_presentation::draw::BoneOverrideState;

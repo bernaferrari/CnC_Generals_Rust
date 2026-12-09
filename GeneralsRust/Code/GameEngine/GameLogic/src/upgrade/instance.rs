@@ -8,7 +8,6 @@
 use super::UpgradeTemplate;
 use super::UpgradeTemplatePlayerExt;
 use crate::common::*;
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::Arc;
 
 /// Status of an upgrade instance
@@ -134,49 +133,6 @@ impl Upgrade {
     }
 }
 
-impl Snapshotable for Upgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        let mut status_value = self.status as u32;
-        xfer.xfer_u32(&mut status_value)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    /// Serialize/deserialize upgrade state
-    /// Matches C++ Upgrade::xfer
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // Version 1
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        // Serialize status
-        let mut status_value = self.status as u32;
-        xfer.xfer_u32(&mut status_value)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.is_reading() {
-            self.status = match status_value {
-                0 => UpgradeStatus::Invalid,
-                1 => UpgradeStatus::InProduction,
-                2 => UpgradeStatus::Complete,
-                _ => UpgradeStatus::Invalid,
-            };
-        }
-
-        Ok(())
-    }
-
-    /// Post-load processing
-    /// Matches C++ Upgrade::loadPostProcess
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

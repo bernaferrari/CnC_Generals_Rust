@@ -4,49 +4,16 @@
 //! Author: Steven Johnson (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{
-    Bool, Coord2D, Coord3D, CoordOrigin, Int, ObjectID, Real, UnsignedInt, Xfer, XferVersion,
-};
+use crate::common::{Bool, Coord2D, Coord3D, CoordOrigin, Int, ObjectID, Real, UnsignedInt};
 use crate::object::Object;
 use std::result::Result;
 use std::sync::{Arc, Mutex, RwLock};
 
 pub use crate::modules::BehaviorModuleInterface;
 pub use crate::modules::CountermeasuresBehaviorInterface;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::BaseModuleData;
 
-pub(crate) fn xfer_behavior_module_base_versions(xfer: &mut dyn Xfer) -> Result<(), String> {
-    let mut behavior_module_version: XferVersion = 1;
-    xfer.xfer_version(&mut behavior_module_version, 1)
-        .map_err(|e| e.to_string())?;
 
-    let mut object_module_version: XferVersion = 1;
-    xfer.xfer_version(&mut object_module_version, 1)
-        .map_err(|e| e.to_string())?;
-
-    let mut module_version: XferVersion = 1;
-    xfer.xfer_version(&mut module_version, 1)
-        .map_err(|e| e.to_string())?;
-
-    Ok(())
-}
-
-pub(crate) fn xfer_update_module_base_state(
-    xfer: &mut dyn Xfer,
-    next_call_frame_and_phase: &mut UnsignedInt,
-) -> Result<(), String> {
-    let mut update_module_version: XferVersion = 1;
-    xfer.xfer_version(&mut update_module_version, 1)
-        .map_err(|e| e.to_string())?;
-
-    xfer_behavior_module_base_versions(xfer)?;
-
-    xfer.xfer_unsigned_int(next_call_frame_and_phase)
-        .map_err(|e| e.to_string())?;
-
-    Ok(())
-}
 
 /// C++ UpdateModule packs the absolute wake into the high 30 bits and
 /// the fixed phase into the low two bits of its Xfer clock.
@@ -66,9 +33,6 @@ impl UpdateModuleClock {
         self.0 = (frame.min(UnsignedInt::MAX >> 2) << 2) | phase as UnsignedInt;
     }
 
-    pub(crate) fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer_update_module_base_state(xfer, &mut self.0)
-    }
 }
 
 pub trait SpyVisionUpdate: Send + Sync {
@@ -230,19 +194,6 @@ impl game_engine::common::thing::module::ModuleData for BehaviorModuleData {
     }
 }
 
-impl Snapshotable for BehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// BehaviorModule - Base implementation for all behavior modules
 pub struct BehaviorModule {
@@ -305,23 +256,8 @@ impl BehaviorModule {
     }
 
     // CRC for network synchronization
-    pub fn crc(
-        &self,
-        _xfer: &mut dyn Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 
     // Transfer for serialization/deserialization
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        Ok(())
-    }
 
     // Load post process
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

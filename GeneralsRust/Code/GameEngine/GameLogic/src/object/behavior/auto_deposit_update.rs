@@ -11,11 +11,10 @@ use crate::helpers::{TheGameText, TheInGameUI};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::CONSTRUCTION_COMPLETE;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::upgrade::center::get_upgrade_center;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -358,41 +357,6 @@ impl AutoDepositUpdateFactory {
     }
 }
 
-impl Snapshotable for AutoDepositUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("AutoDepositUpdate xfer version failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_unsigned_int(&mut self.deposit_on_frame)
-            .map_err(|e| format!("AutoDepositUpdate xfer deposit_on_frame failed: {:?}", e))?;
-        game_engine::system::Xfer::xfer_bool(xfer, &mut self.award_initial_capture_bonus).map_err(
-            |e| {
-                format!(
-                    "AutoDepositUpdate xfer award_initial_capture_bonus failed: {:?}",
-                    e
-                )
-            },
-        )?;
-        if version > 1 {
-            game_engine::system::Xfer::xfer_bool(xfer, &mut self.initialized)
-                .map_err(|e| format!("AutoDepositUpdate xfer initialized failed: {:?}", e))?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes AutoDepositUpdate through the common Module trait.
 pub struct AutoDepositUpdateModule {
@@ -421,19 +385,6 @@ impl AutoDepositUpdateModule {
     }
 }
 
-impl Snapshotable for AutoDepositUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for AutoDepositUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

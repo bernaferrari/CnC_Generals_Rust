@@ -3,63 +3,6 @@ use super::*;
 use crate::ai::states::AIStateType;
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 
-#[test]
-fn factory_busy_enters_actual_machine_and_preserves_owned_path_timer() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_busy_enters_actual_machine_and_preserves_owned_path_timer"
-    )) {
-        return;
-    }
-    let _serial = crate::test_sync::lock();
-    definitions();
-    let frame = 17_u32;
-    let delay = 123;
-    let _frame = RestoreAmbientFrame::set(frame.into());
-    let actual = FactoryRuntime::new();
-    let mut ai = actual.ai.lock().unwrap();
-    ai.set_queue_for_path_time(delay);
-    // CPP AIUpdate.cpp4002-4007: clear, set source, enter AI_BUSY.
-    // CPP975 wakes the AI and leaves the stored path deadline alone.
-    ai.execute_command(&AiCommandParams::new(
-        AiCommandType::Busy,
-        CommandSourceType::FromPlayer,
-    ))
-    .unwrap();
-    assert_eq!(ai.get_current_state_id(), Some(AIStateType::Busy as u32));
-    assert_eq!(ai.get_last_command_source(), CommandSourceType::FromPlayer);
-    assert_eq!(ai.get_current_command(), Some(AiCommandType::Busy));
-    assert!(super::super::registry::get_unit_arc(actual.id).is_none());
-    assert!(Arc::ptr_eq(
-        &actual.ai,
-        &actual
-            .owner
-            .read()
-            .unwrap()
-            .get_ai_update_interface()
-            .unwrap()
-    ));
-    let mut bytes = Cursor::new(Vec::new());
-    assert!(
-        ai.xfer_ai_update_state(&mut XferSave::new(&mut bytes, 1))
-            .unwrap()
-    );
-    drop(ai);
-    // Decode through the same production runtime topology; this only reads
-    // the captured wire. It neither installs a substitute nor advances AI.
-    let loaded = crate::object::object_factory::factory_ai::prepare_unit_ai(
-        &actual.owner,
-        &crate::common::DefaultThingTemplate::new("WireReader".into()),
-        actual.id,
-    );
-    let mut loaded = loaded.lock().unwrap();
-    assert!(
-        loaded
-            .xfer_ai_update_state(&mut XferLoad::new(Cursor::new(bytes.into_inner()), 1))
-            .unwrap()
-    );
-    assert_eq!(loaded.runtime.data.queue_for_path_frame, frame + delay);
-}
 
 #[test]
 fn factory_command_ignores_locked_foreign_same_id_unit() {

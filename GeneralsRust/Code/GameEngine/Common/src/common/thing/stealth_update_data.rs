@@ -2,7 +2,6 @@
 
 use super::module::{ModuleData, NameKeyType};
 use crate::common::ini::{FieldParse, INI, INIError};
-use crate::common::system::{Snapshotable, Xfer};
 use generals_game_domain::object_status::parse_object_status_bits;
 use generals_game_domain::stealth::{StealthForbiddenConditions, StealthUpdateData};
 
@@ -65,25 +64,6 @@ impl ModuleData for StealthUpdateModuleData {
     }
 }
 
-impl Snapshotable for StealthUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_status_tokens(tokens: &[&str]) -> Result<u64, String> {
     let normalized: Vec<&str> = tokens

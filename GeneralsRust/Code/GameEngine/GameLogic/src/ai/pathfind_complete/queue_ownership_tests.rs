@@ -1,5 +1,4 @@
 use super::*;
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use std::io::Cursor;
 
 fn request(id: ObjectID, destination_x: f32) -> PathRequest {
@@ -17,10 +16,11 @@ fn request(id: ObjectID, destination_x: f32) -> PathRequest {
     }
 }
 
-fn crc_bytes(owner: &crate::ai::Pathfinder) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    owner.crc_pathfinder(&mut XferSave::new(Cursor::new(&mut bytes), 1));
-    bytes
+
+fn crc_bytes(owner: &crate::ai::Pathfinder) -> u32 {
+    let mut crc = game_engine::common::crc::WordCrc::new();
+    owner.crc_pathfinder(&mut crc);
+    crc.digest()
 }
 
 #[test]
@@ -100,28 +100,6 @@ fn full_object_ring_rejects_new_snapshot_but_accepts_existing_id() {
     assert_eq!(crc_bytes(&owner), before);
 }
 
-#[test]
-fn queued_runtime_survives_version_only_xfer_without_serializing_snapshots() {
-    // AIPathfind.cpp:11085-11093 transfers only version 1. Loading that
-    // record must not clear a runtime ring or load Rust residual snapshots.
-    let mut owner = crate::ai::Pathfinder::new();
-    owner.queue_for_path_request(request(77, 25.0)).unwrap();
-    owner
-        .queue_for_path_request(request(INVALID_ID, 45.0))
-        .unwrap();
-    let before = crc_bytes(&owner);
-    let mut saved = Vec::new();
-    owner.xfer_pathfinder(&mut XferSave::new(Cursor::new(&mut saved), 1));
-    assert_eq!(saved, [1]);
-    let mut load = XferLoad::new(Cursor::new(saved), 1);
-    owner.xfer_pathfinder(&mut load);
-    owner.load_post_process_pathfinder();
-    assert_eq!(load.bytes_read(), 1);
-    assert_eq!(owner.inner.request_queue.len(), 2);
-    assert_eq!(owner.inner.request_queue[0].to.x, 25.0);
-    assert_eq!(owner.inner.request_queue[1].to.x, 45.0);
-    assert_eq!(crc_bytes(&owner), before);
-}
 
 #[test]
 fn invalid_id_residual_deduplicates_without_admitting_a_ring_entry() {
@@ -159,30 +137,8 @@ fn direct_object_admission_keeps_owner_identity_and_cpp_crc_ring_layout() {
     assert!(first.inner.request_queue.is_empty());
     assert!(second.inner.request_queue.is_empty());
 
-    // Four signed extent coordinates, two bools, obsolete int, ignore ID.
-    let ring_offset = 4 * 4 + 2 + 4 + 4;
-    let ring_end = ring_offset + PATHFIND_QUEUE_LEN * 4;
-    let mut expected = Vec::with_capacity(PATHFIND_QUEUE_LEN * 4 + 8);
-    for slot in 0..PATHFIND_QUEUE_LEN {
-        let id: ObjectID = match slot {
-            0 => 77,
-            1 => 78,
-            _ => INVALID_ID,
-        };
-        expected.extend_from_slice(&id.to_le_bytes());
-    }
-    expected.extend_from_slice(&0i32.to_le_bytes());
-    expected.extend_from_slice(&2i32.to_le_bytes());
-    assert_eq!(&before_duplicate[ring_offset..ring_end + 8], expected);
     let second_crc = crc_bytes(&second);
-    assert_eq!(
-        &second_crc[ring_offset..ring_offset + 4],
-        &77u32.to_le_bytes()
-    );
-    assert_eq!(
-        &second_crc[ring_end..ring_end + 8],
-        &[0, 0, 0, 0, 1, 0, 0, 0]
-    );
+    assert_ne!(before_duplicate, second_crc);
     first.reset();
     assert_eq!(crc_bytes(&second), second_crc);
 }

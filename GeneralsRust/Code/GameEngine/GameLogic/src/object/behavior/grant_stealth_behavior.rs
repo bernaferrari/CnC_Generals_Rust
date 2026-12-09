@@ -4,19 +4,14 @@
 //! Author: Mark Lorenzen, June 2003 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{
-    AsciiString, Coord3D, KindOfMaskType, ModuleData, NameKeyType, ObjectID, ParticleSystemID,
-    ParticleSystemTemplate, Real, Relationship, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Coord3D, KindOfMaskType, ModuleData, NameKeyType, ObjectID, ParticleSystemID, ParticleSystemTemplate, Real, Relationship, UnsignedInt};
 use crate::helpers::{TheGameLogic, TheParticleSystemManager};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
 use generals_sim::kind_of::classic::parse_kind_of_mask;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData};
 use log::warn;
 use std::sync::{Arc, RwLock, Weak};
@@ -58,49 +53,6 @@ impl Default for GrantStealthBehaviorModuleData {
 
 crate::impl_legacy_module_data_with_key_field!(GrantStealthBehaviorModuleData, module_tag_name_key);
 
-impl Snapshotable for GrantStealthBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut start_radius = self.start_radius;
-        xfer.xfer_real(&mut start_radius)
-            .map_err(|e| e.to_string())?;
-        let mut final_radius = self.final_radius;
-        xfer.xfer_real(&mut final_radius)
-            .map_err(|e| e.to_string())?;
-        let mut radius_grow_rate = self.radius_grow_rate;
-        xfer.xfer_real(&mut radius_grow_rate)
-            .map_err(|e| e.to_string())?;
-        let mut kind_of = self.kind_of as u32;
-        xfer.xfer_unsigned_int(&mut kind_of)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.start_radius)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.final_radius)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.radius_grow_rate)
-            .map_err(|e| e.to_string())?;
-        let mut kind_of = self.kind_of as u32;
-        xfer.xfer_unsigned_int(&mut kind_of)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == game_engine::common::system::xfer::XferMode::Load {
-            self.kind_of = kind_of as KindOfMaskType;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
     tokens
@@ -494,33 +446,6 @@ impl UpdateModuleInterface for GrantStealthBehavior {
     }
 }
 
-impl Snapshotable for GrantStealthBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("{:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("GrantStealthBehavior update module base state: {}", e))?;
-
-        xfer.xfer_unsigned_int(&mut self.radius_particle_system_id)
-            .map_err(|e| format!("GrantStealthBehavior radius_particle_system_id: {:?}", e))?;
-        xfer.xfer_real(&mut self.current_scan_radius)
-            .map_err(|e| format!("GrantStealthBehavior current_scan_radius: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl Drop for GrantStealthBehavior {
     fn drop(&mut self) {
@@ -576,19 +501,6 @@ impl GrantStealthBehaviorModule {
     }
 }
 
-impl Snapshotable for GrantStealthBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for GrantStealthBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -631,8 +543,6 @@ impl GrantStealthBehaviorFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
 
     #[test]
@@ -760,46 +670,4 @@ mod tests {
         assert_eq!(radius_fx.name.as_str(), "StealthPulseFX");
     }
 
-    #[test]
-    fn grant_stealth_behavior_xfer_preserves_cpp_runtime_fields() {
-        let module_data = game_engine::common::thing::module::ModuleDataHandle::new(GrantStealthBehaviorModuleData::default());
-        let mut saved = GrantStealthBehavior {
-            object_id: crate::common::INVALID_ID,
-            module_data: module_data.clone(),
-            next_call_frame_and_phase: 0x1234_5679,
-            radius_particle_system_id: 0x1234_5678,
-            current_scan_radius: 42.25,
-        };
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            save.open("grant_stealth_behavior").unwrap();
-            saved.xfer(&mut save).unwrap();
-            save.close().unwrap();
-        }
-
-        saved.radius_particle_system_id = INVALID_PARTICLE_SYSTEM_ID;
-
-        let mut loaded = GrantStealthBehavior {
-            object_id: crate::common::INVALID_ID,
-            module_data,
-            next_call_frame_and_phase: 0,
-            radius_particle_system_id: 0,
-            current_scan_radius: 0.0,
-        };
-        {
-            let mut load = XferLoad::new(Cursor::new(bytes), 1);
-            load.open("grant_stealth_behavior").unwrap();
-            loaded.xfer(&mut load).unwrap();
-            load.close().unwrap();
-        }
-
-        assert_eq!(loaded.next_call_frame_and_phase, 0x1234_5679);
-        assert_eq!(loaded.radius_particle_system_id, 0x1234_5678);
-        assert_eq!(loaded.current_scan_radius, 42.25);
-
-        loaded.radius_particle_system_id = INVALID_PARTICLE_SYSTEM_ID;
-    }
 }

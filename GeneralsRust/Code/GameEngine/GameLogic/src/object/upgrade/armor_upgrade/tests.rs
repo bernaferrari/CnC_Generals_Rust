@@ -10,8 +10,6 @@ use crate::object::ModuleEntry;
 use crate::object::Object;
 use crate::object::drawable::DrawableExt;
 use crate::object::drawable::{Drawable, DrawableType};
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
 use std::io::Cursor;
 use std::sync::RwLock;
@@ -146,18 +144,6 @@ impl Installed {
         self.drawable.read().unwrap().get_terrain_decal()
     }
 
-    fn bytes(&self, crc: bool) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entry.with_module(|module| {
-            let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-            if crc {
-                module.crc(&mut save).unwrap();
-            } else {
-                module.xfer(&mut save).unwrap();
-            }
-        });
-        bytes
-    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -413,37 +399,6 @@ fn actual_authored_all_triggers_and_conflicts_gate_execution() {
     );
 }
 
-#[test]
-fn crc_and_xfer_match_cpp_and_do_not_replay_armor_after_load() {
-    if !child(concat!(
-        module_path!(),
-        "::crc_and_xfer_match_cpp_and_do_not_replay_armor_after_load"
-    )) {
-        return;
-    }
-    let a = Installed::new("OwnedArmorSave", TRIGGER, "");
-    let b = Installed::new("OwnedArmorLoad", TRIGGER, "");
-    assert_eq!(a.bytes(true), vec![1, 0]);
-    assert_eq!(a.bytes(false), vec![1, 1, 1, 1, 1, 1, 0]);
-    a.apply(TRIGGER);
-    assert_eq!(a.bytes(true), vec![1, 1]);
-    let bytes = a.bytes(false);
-    assert_eq!(bytes, vec![1, 1, 1, 1, 1, 1, 1]);
-    b.entry.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-        module.load_post_process().unwrap();
-    });
-    assert!(
-        b.applied() && !b.armored(),
-        "post-load only restores execution, not implementation side effects"
-    );
-    b.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!b.applied() && !b.armored());
-    b.apply(TRIGGER);
-    assert!(b.applied() && b.armored());
-}
 
 #[test]
 fn chem_suit_decal_uses_module_triggered_by() {

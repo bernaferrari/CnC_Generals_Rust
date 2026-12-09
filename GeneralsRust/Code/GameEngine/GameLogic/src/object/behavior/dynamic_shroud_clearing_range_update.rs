@@ -13,12 +13,11 @@ use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime, UPDATE_SLEEP_NONE,
 };
-use crate::object::behavior::behavior_module::{xfer_update_module_base_state, BehaviorModuleData};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::Object as GameObject;
 use crate::player::ThePlayerList;
 use game_engine::common::ini::{FieldParse, INIError, INI};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     DynamicShroudClearingRangeUpdateConfig, Module, ModuleData as EngineModuleData, NameKeyType,
     RadiusDecalTemplateConfig,
@@ -154,19 +153,6 @@ impl DynamicShroudClearingRangeUpdateModuleData {
     }
 }
 
-impl Snapshotable for DynamicShroudClearingRangeUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 impl RealLegacyModuleData for DynamicShroudClearingRangeUpdateModuleData {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -621,34 +607,6 @@ impl BehaviorModuleInterface for DynamicShroudClearingRangeUpdate {
     }
 }
 
-impl Snapshotable for DynamicShroudClearingRangeUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1).map_err(|e| {
-            format!(
-                "DynamicShroudClearingRangeUpdate xfer version failed: {:?}",
-                e
-            )
-        })?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        self.runtime.xfer_fields(xfer)?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes DynamicShroudClearingRangeUpdate through the common Module trait.
 pub struct DynamicShroudClearingRangeUpdateModule {
@@ -676,19 +634,6 @@ impl DynamicShroudClearingRangeUpdateModule {
     }
 }
 
-impl Snapshotable for DynamicShroudClearingRangeUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for DynamicShroudClearingRangeUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

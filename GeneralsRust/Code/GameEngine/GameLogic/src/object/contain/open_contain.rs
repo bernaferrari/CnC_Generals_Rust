@@ -28,14 +28,12 @@ use crate::modules::{
 };
 use crate::object::Object;
 use generals_sim::kind_of::classic::parse_kind_of_mask;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::die::{
     DieMuxData, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
     parse_veterancy_level_flags_tokens,
 };
 use crate::object::drawable::DrawableArcExt;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
 #[path = "open_admission.rs"]
@@ -293,44 +291,6 @@ impl ContainerIniParse for OpenContainModuleData {
     }
 }
 
-impl Snapshotable for OpenContainModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| e.to_string())?;
-        let mut contain_max = self.contain_max;
-        xfer.xfer_int(&mut contain_max).map_err(|e| e.to_string())?;
-        self.contain_max = contain_max;
-        let mut passengers_allowed_to_fire = self.passengers_allowed_to_fire;
-        xfer.xfer_bool(&mut passengers_allowed_to_fire)
-            .map_err(|e| e.to_string())?;
-        self.passengers_allowed_to_fire = passengers_allowed_to_fire;
-        let mut door_open_time = self.door_open_time as i32;
-        xfer.xfer_int(&mut door_open_time)
-            .map_err(|e| e.to_string())?;
-        self.door_open_time = door_open_time as u32;
-        let mut allow_inside_kind_of = self.allow_inside_kind_of as u32;
-        xfer.xfer_unsigned_int(&mut allow_inside_kind_of)
-            .map_err(|e| e.to_string())?;
-        self.allow_inside_kind_of = allow_inside_kind_of as KindOfMaskType;
-        let mut forbid_inside_kind_of = self.forbid_inside_kind_of as u32;
-        xfer.xfer_unsigned_int(&mut forbid_inside_kind_of)
-            .map_err(|e| e.to_string())?;
-        self.forbid_inside_kind_of = forbid_inside_kind_of as KindOfMaskType;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_contain_max(
     _ini: &mut INI,
@@ -791,36 +751,8 @@ impl OpenContain {
             .is_die_applicable(obj, damage_info)
     }
 
-    fn xfer_coord_3d(xfer: &mut dyn Xfer, coord: &mut Coord3D) -> Result<(), String> {
-        xfer.xfer_real(&mut coord.x).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut coord.y).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut coord.z).map_err(|e| e.to_string())?;
-        Ok(())
-    }
 
-    fn xfer_fire_point_matrix(
-        xfer: &mut dyn Xfer,
-        matrix: &mut FirePointMatrix,
-    ) -> Result<(), String> {
-        for row in matrix {
-            for value in row {
-                xfer.xfer_real(value).map_err(|e| e.to_string())?;
-            }
-        }
-        Ok(())
-    }
 
-    fn xfer_model_condition_flags(
-        xfer: &mut dyn Xfer,
-        flags: &mut ModelConditionFlags,
-    ) -> Result<(), String> {
-        let mut bits = flags.bits();
-        xfer.xfer_u128(&mut bits).map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            *flags = ModelConditionFlags::from_bits_retain(bits);
-        }
-        Ok(())
-    }
 
     fn fire_point_matrix_from_transform(transform: Matrix3D) -> FirePointMatrix {
         let columns = transform.to_cols_array_2d();
@@ -2516,13 +2448,7 @@ impl ContainModuleInterface for OpenContain {
         self.enter_with_world(passenger, world)
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn snapshot_load_post_process_with_world(
         &mut self,
@@ -2530,10 +2456,6 @@ impl ContainModuleInterface for OpenContain {
     ) -> Result<(), String> {
         self.load_post_process_with_world(world)
     }
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
-
     fn can_contain(&self, object_id: ObjectID) -> bool {
         self.objects()
             .with_object(object_id, |obj_guard| {
@@ -2858,140 +2780,6 @@ impl ContainModuleInterface for OpenContain {
     }
 }
 
-impl Snapshotable for OpenContain {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ Module::crc is empty. UpdateModule::crc does not write the next-call frame.
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| e.to_string())?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        match xfer.get_xfer_mode() {
-            XferMode::Save | XferMode::Crc => {
-                let mut contain_list_size = self.contained_object_ids.len() as u32;
-                xfer.xfer_unsigned_int(&mut contain_list_size)
-                    .map_err(|e| e.to_string())?;
-                for id in &self.contained_object_ids {
-                    let mut object_id = *id;
-                    xfer.xfer_object_id(&mut object_id)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            XferMode::Load => {
-                self.contained_object_ids.clear();
-                self.xfer_contain_id_list.clear();
-
-                let mut contain_list_size = 0_u32;
-                xfer.xfer_unsigned_int(&mut contain_list_size)
-                    .map_err(|e| e.to_string())?;
-                for _ in 0..contain_list_size {
-                    let mut object_id = 0;
-                    xfer.xfer_object_id(&mut object_id)
-                        .map_err(|e| e.to_string())?;
-                    self.xfer_contain_id_list.push(object_id);
-                }
-            }
-            XferMode::Invalid => return Err("invalid xfer mode for OpenContain".to_string()),
-        }
-
-        let mut player_mask_bits = self.player_who_entered.bits() as u16;
-        xfer.xfer_unsigned_short(&mut player_mask_bits)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.player_who_entered = PlayerMaskType::from_bits_truncate(player_mask_bits as u32);
-        }
-
-        xfer.xfer_unsigned_int(&mut self.last_unload_sound_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.last_load_sound_frame)
-            .map_err(|e| e.to_string())?;
-
-        xfer.xfer_unsigned_int(&mut self.stealth_units_contained)
-            .map_err(|e| e.to_string())?;
-
-        let mut door_close_countdown = self.containment_door.remaining();
-        xfer.xfer_unsigned_int(&mut door_close_countdown)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.containment_door = OpenContainDoor::from_countdown(door_close_countdown);
-        }
-
-        Self::xfer_model_condition_flags(xfer, &mut self.condition_state)?;
-
-        for matrix in &mut self.fire_points {
-            Self::xfer_fire_point_matrix(xfer, matrix)?;
-        }
-
-        xfer.xfer_int(&mut self.fire_point_start)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.fire_point_next)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.fire_point_size)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.no_fire_points_in_art)
-            .map_err(|e| e.to_string())?;
-
-        Self::xfer_coord_3d(xfer, &mut self.rally_point)?;
-        xfer.xfer_bool(&mut self.rally_point_exists)
-            .map_err(|e| e.to_string())?;
-
-        let mut enter_exit_count = self.object_enter_exit_info.len() as u16;
-        xfer.xfer_unsigned_short(&mut enter_exit_count)
-            .map_err(|e| e.to_string())?;
-        match xfer.get_xfer_mode() {
-            XferMode::Save | XferMode::Crc => {
-                for (id, want) in &self.object_enter_exit_info {
-                    let mut object_id = *id;
-                    let mut enter_exit_type = Self::contain_want_to_cpp_value(*want);
-                    xfer.xfer_object_id(&mut object_id)
-                        .map_err(|e| e.to_string())?;
-                    xfer.xfer_int(&mut enter_exit_type)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-            XferMode::Load => {
-                if !self.object_enter_exit_info.is_empty() {
-                    return Err("OpenContain enter/exit map must be empty before load".to_string());
-                }
-                for _ in 0..enter_exit_count {
-                    let mut object_id = 0;
-                    let mut enter_exit_type = 0;
-                    xfer.xfer_object_id(&mut object_id)
-                        .map_err(|e| e.to_string())?;
-                    xfer.xfer_int(&mut enter_exit_type)
-                        .map_err(|e| e.to_string())?;
-                    self.object_enter_exit_info.insert(
-                        object_id,
-                        Self::contain_want_from_cpp_value(enter_exit_type)?,
-                    );
-                }
-            }
-            XferMode::Invalid => return Err("invalid xfer mode for OpenContain".to_string()),
-        }
-
-        let mut which_exit_path = self.exit_path_cursor.saved();
-        xfer.xfer_int(&mut which_exit_path).map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.exit_path_cursor = ExitPathCursor::from_saved(which_exit_path);
-        }
-
-        if version >= 2 {
-            xfer.xfer_bool(&mut self.passengers_allowed_to_fire)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.rebuild_contain_list_from_xfer_ids()
-    }
-}
 
 impl ContainerInterface for OpenContain {
     fn can_contain(&self, obj: &Object) -> bool {
@@ -3043,8 +2831,6 @@ mod tests {
     use super::*;
     use crate::common::DefaultThingTemplate;
     use crate::object::registry::OBJECT_REGISTRY;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
 
     /// C++ every OpenContain belongs to the engine that built its Object;
@@ -3126,89 +2912,6 @@ mod tests {
         assert_eq!(data.door_open_time, 1);
     }
 
-    #[test]
-    fn xfer_preserves_cpp_open_contain_runtime_fields() {
-        let mut saved =
-            crate::object::contain::bound_to_test_world(OpenContain::new(Weak::new(), ModuleDataHandle::new(crate::contain_module_overrides::ContainModuleDataAdapter::new(OpenContainModuleData::default()))).expect("contain"));
-        saved.next_call_frame_and_phase = 0x5511;
-        saved.contained_object_ids = vec![101, 202];
-        saved.player_who_entered = PlayerMaskType::PLAYER_1 | PlayerMaskType::PLAYER_3;
-        saved.last_unload_sound_frame = 12;
-        saved.last_load_sound_frame = 34;
-        saved.containment_door = OpenContainDoor::from_countdown(56);
-        saved.stealth_units_contained = 2;
-        saved.exit_path_cursor = ExitPathCursor::from_saved(260);
-        saved.condition_state = ModelConditionFlags::LOADED | ModelConditionFlags::DOOR_1_OPENING;
-        saved.fire_points[1][2][3] = 7.5;
-        saved.fire_point_start = 4;
-        saved.fire_point_next = 5;
-        saved.fire_point_size = 6;
-        saved.no_fire_points_in_art = true;
-        saved.rally_point = Coord3D::new(1.0, 2.0, 3.0);
-        saved.rally_point_exists = true;
-        saved
-            .object_enter_exit_info
-            .insert(303, ContainWant::WantsToEnter);
-        saved
-            .object_enter_exit_info
-            .insert(404, ContainWant::WantsToExit);
-        saved.passengers_allowed_to_fire = true;
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).unwrap();
-        }
-
-        bytes.set_position(0);
-        let mut loaded =
-            crate::object::contain::bound_to_test_world(OpenContain::new(Weak::new(), ModuleDataHandle::new(crate::contain_module_overrides::ContainModuleDataAdapter::new(OpenContainModuleData::default()))).expect("contain"));
-        loaded.last_unload_sound_frame = 1;
-        loaded.last_load_sound_frame = 2;
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).unwrap();
-        }
-
-        assert_eq!(loaded.next_call_frame_and_phase, 0x5511);
-        assert_eq!(loaded.xfer_contain_id_list, vec![101, 202]);
-        assert!(loaded.contained_object_ids.is_empty());
-        assert_eq!(
-            loaded.player_who_entered,
-            PlayerMaskType::PLAYER_1 | PlayerMaskType::PLAYER_3
-        );
-        assert_eq!(loaded.last_unload_sound_frame, 12);
-        assert_eq!(loaded.last_load_sound_frame, 34);
-        assert_eq!(loaded.containment_door.remaining(), 56);
-        assert_eq!(loaded.stealth_units_contained, 2);
-        assert_eq!(loaded.exit_path_cursor.saved(), 260);
-        assert_eq!(
-            loaded.condition_state,
-            ModelConditionFlags::LOADED | ModelConditionFlags::DOOR_1_OPENING
-        );
-        assert_eq!(loaded.fire_points[1][2][3], 7.5);
-        assert_eq!(loaded.fire_point_start, 4);
-        assert_eq!(loaded.fire_point_next, 5);
-        assert_eq!(loaded.fire_point_size, 6);
-        assert!(loaded.no_fire_points_in_art);
-        assert_eq!(loaded.rally_point, Coord3D::new(1.0, 2.0, 3.0));
-        assert!(loaded.rally_point_exists);
-        assert_eq!(
-            loaded.object_enter_exit_info.get(&303),
-            Some(&ContainWant::WantsToEnter)
-        );
-        assert_eq!(
-            loaded.object_enter_exit_info.get(&404),
-            Some(&ContainWant::WantsToExit)
-        );
-        assert!(loaded.passengers_allowed_to_fire);
-        let ids: Vec<ObjectID> = loaded.object_enter_exit_info.keys().copied().collect();
-        assert_eq!(
-            ids,
-            vec![303, 404],
-            "enter/exit xfer must be ObjectID-ordered"
-        );
-    }
 
     #[test]
     fn map_load_state_rebuilds_contained_objects_in_post_process_like_cpp() {

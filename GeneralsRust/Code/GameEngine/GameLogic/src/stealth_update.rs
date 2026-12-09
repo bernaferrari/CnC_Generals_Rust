@@ -15,13 +15,10 @@ use crate::helpers::{
 use crate::modules::{
     UpdateModuleInterface, UPDATE_SLEEP_NONE,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::{Object, ObjectScriptStatusBit};
 use crate::player::{player_list, PlayerArcExt};
 use game_engine::common::thing::stealth_update_data::StealthUpdateModuleData;
-use game_engine::common::system::xfer::XferMode;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType, StealthDisguiseControlInterface, Thing,
 };
@@ -1349,120 +1346,6 @@ impl StealthDisguiseControlInterface for StealthUpdateModule {
     }
 }
 
-impl Snapshotable for StealthUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| e.to_string())?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let controller = self
-            .controller
-            .lock()
-            .map_err(|_| "StealthUpdateModule: controller lock poisoned".to_string())?;
-
-        let mut stealth_allowed_frame = controller.runtime.allowed_frame;
-        xfer.xfer_unsigned_int(&mut stealth_allowed_frame)
-            .map_err(|e| e.to_string())?;
-        let mut detection_expires_frame = controller.runtime.detection_expires_frame;
-        xfer.xfer_unsigned_int(&mut detection_expires_frame)
-            .map_err(|e| e.to_string())?;
-        let mut enabled = controller.runtime.enabled;
-        xfer.xfer_bool(&mut enabled).map_err(|e| e.to_string())?;
-        let mut pulse_phase_rate = controller.runtime.pulse_phase_rate;
-        xfer.xfer_real(&mut pulse_phase_rate)
-            .map_err(|e| e.to_string())?;
-        let mut pulse_phase = controller.runtime.pulse_phase;
-        xfer.xfer_real(&mut pulse_phase)
-            .map_err(|e| e.to_string())?;
-        let (mut player_index, mut template_name) = controller.disguise_xfer_fields();
-        xfer.xfer_int(&mut player_index).map_err(|e| e.to_string())?;
-        xfer.xfer_ascii_string(&mut template_name).map_err(|e| e.to_string())?;
-        let mut disguise_transition_frames = controller.disguise_transition_frames;
-        xfer.xfer_unsigned_int(&mut disguise_transition_frames)
-            .map_err(|e| e.to_string())?;
-        let mut disguise_halfpoint_reached = controller.disguise_halfpoint_reached;
-        xfer.xfer_bool(&mut disguise_halfpoint_reached)
-            .map_err(|e| e.to_string())?;
-        let mut transitioning_to_disguise = controller.transitioning_to_disguise;
-        xfer.xfer_bool(&mut transitioning_to_disguise)
-            .map_err(|e| e.to_string())?;
-        let mut disguised = controller.disguised;
-        xfer.xfer_bool(&mut disguised).map_err(|e| e.to_string())?;
-        if version >= 2 {
-            let mut frames_granted = controller.runtime.frames_granted;
-            xfer.xfer_unsigned_int(&mut frames_granted)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 2;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        let mut controller = self
-            .controller
-            .lock()
-            .map_err(|_| "StealthUpdateModule: controller lock poisoned".to_string())?;
-
-        xfer.xfer_unsigned_int(&mut controller.runtime.allowed_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut controller.runtime.detection_expires_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut controller.runtime.enabled)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut controller.runtime.pulse_phase_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut controller.runtime.pulse_phase)
-            .map_err(|e| e.to_string())?;
-        let (mut player_index, mut template_name) = controller.disguise_xfer_fields();
-        xfer.xfer_int(&mut player_index).map_err(|e| e.to_string())?;
-        xfer.xfer_ascii_string(&mut template_name).map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            controller.disguise_reveal_pending = template_name.is_empty() && player_index != -1;
-            *controller.disguise_identity.write() = (!template_name.is_empty()).then_some(
-                DisguiseIdentity { template_name, player_index },
-            );
-        }
-        xfer.xfer_unsigned_int(&mut controller.disguise_transition_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut controller.disguise_halfpoint_reached)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut controller.transitioning_to_disguise)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut controller.disguised)
-            .map_err(|e| e.to_string())?;
-        if version >= 2 {
-            xfer.xfer_unsigned_int(&mut controller.runtime.frames_granted)
-                .map_err(|e| e.to_string())?;
-        }
-        if xfer.get_xfer_mode() == XferMode::Load {
-            controller.native_ready = true;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        let mut controller = self
-            .controller
-            .lock()
-            .map_err(|_| "StealthUpdateModule: controller lock poisoned".to_string())?;
-        // C++ StealthUpdate::loadPostProcess: if (isDisguised()) where
-        // isDisguised() is m_disguiseAsTemplate != NULL, not m_disguised.
-        if controller.is_disguised() {
-            controller.xfer_restore_disguise = true;
-        }
-        Ok(())
-    }
-}
 
 /// Internal stealth error mirroring the legacy failure points.
 #[derive(Debug)]
@@ -1485,8 +1368,6 @@ impl std::error::Error for StealthUpdateError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::snapshot::Snapshotable;
-    use game_engine::common::system::xfer::{XferBlockSize, XferStatus};
     use std::sync::RwLock;
 
     #[derive(Debug, Default)]
@@ -1545,153 +1426,6 @@ mod tests {
             None,
             None,
         )
-    }
-
-    struct MemoryXfer {
-        mode: XferMode,
-        buffer: Vec<u8>,
-        position: usize,
-        identifier: String,
-    }
-
-    impl MemoryXfer {
-        fn save() -> Self {
-            Self {
-                mode: XferMode::Save,
-                buffer: Vec::new(),
-                position: 0,
-                identifier: String::new(),
-            }
-        }
-
-        fn load(buffer: Vec<u8>) -> Self {
-            Self {
-                mode: XferMode::Load,
-                buffer,
-                position: 0,
-                identifier: String::new(),
-            }
-        }
-    }
-
-    impl Xfer for MemoryXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            self.mode
-        }
-
-        fn get_identifier(&self) -> &str {
-            &self.identifier
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, identifier: &str) -> Result<(), XferStatus> {
-            self.identifier = identifier.to_string();
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, data_size: i32) -> Result<(), XferStatus> {
-            self.position = self.position.saturating_add(data_size.max(0) as usize);
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, ascii_string_data: &mut String) -> std::io::Result<()> {
-            match self.mode {
-                XferMode::Save | XferMode::Crc => {
-                    let bytes = ascii_string_data.as_bytes();
-                    if bytes.len() > u8::MAX as usize {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::InvalidInput,
-                            "ASCII string too long",
-                        ));
-                    }
-                    let mut len = bytes.len() as u8;
-                    self.xfer_unsigned_byte(&mut len)?;
-                    self.buffer.extend_from_slice(bytes);
-                    Ok(())
-                }
-                XferMode::Load => {
-                    let mut len = 0u8;
-                    self.xfer_unsigned_byte(&mut len)?;
-                    let end = self.position.saturating_add(len as usize);
-                    if end > self.buffer.len() {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::UnexpectedEof,
-                            "ASCII string beyond buffer",
-                        ));
-                    }
-                    let bytes = &self.buffer[self.position..end];
-                    *ascii_string_data = String::from_utf8(bytes.to_vec()).map_err(|_| {
-                        std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid UTF-8")
-                    })?;
-                    self.position = end;
-                    Ok(())
-                }
-                _ => Ok(()),
-            }
-        }
-
-        fn xfer_unicode_string(&mut self, unicode_string_data: &mut String) -> std::io::Result<()> {
-            self.xfer_ascii_string(unicode_string_data)
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> std::io::Result<()> {
-            match self.mode {
-                XferMode::Save | XferMode::Crc => {
-                    self.buffer.extend_from_slice(data);
-                    Ok(())
-                }
-                XferMode::Load => {
-                    let end = self.position.saturating_add(data.len());
-                    if end > self.buffer.len() {
-                        return Err(std::io::Error::new(
-                            std::io::ErrorKind::UnexpectedEof,
-                            "xfer beyond buffer",
-                        ));
-                    }
-                    data.copy_from_slice(&self.buffer[self.position..end]);
-                    self.position = end;
-                    Ok(())
-                }
-                _ => Ok(()),
-            }
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> std::io::Result<()> {
-            match self.mode {
-                XferMode::Save | XferMode::Crc => {
-                    self.buffer.extend_from_slice(data);
-                    Ok(())
-                }
-                XferMode::Load => Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "cannot load into readonly data",
-                )),
-                _ => Ok(()),
-            }
-        }
     }
 
     #[test]
@@ -1986,63 +1720,6 @@ mod tests {
         assert_eq!(ModuleData::get_module_tag_name_key(&*controller.data.read()), 73);
     }
 
-    #[test]
-    fn stealth_update_module_xfer_round_trips_disguise_state() {
-        let data = ModuleDataHandle::new(StealthUpdateModuleData::default());
-        let mut saved = StealthUpdateModule::new(7, data.clone(), 4244);
-        saved.next_call_frame_and_phase = 0x5511;
-
-        {
-            let mut controller = saved.controller.lock().unwrap();
-            controller.runtime.allowed_frame = 101;
-            controller.runtime.detection_expires_frame = 202;
-            controller.runtime.next_black_market_check_frame = 303;
-            controller.runtime.enabled = false;
-            controller.runtime.pulse_phase_rate = 0.37;
-            controller.runtime.pulse_phase = 1.25;
-            *controller.disguise_identity.write() = Some(DisguiseIdentity {
-                template_name: "ChinaVehicleTroopCrawler".into(),
-                player_index: 3,
-            });
-            controller.disguise_transition_frames = 17;
-            controller.disguise_halfpoint_reached = true;
-            controller.transitioning_to_disguise = true;
-            controller.disguised = true;
-            controller.runtime.frames_granted = 44;
-        }
-
-        let mut save_xfer = MemoryXfer::save();
-        saved.xfer(&mut save_xfer).expect("save xfer");
-
-        let mut loaded = StealthUpdateModule::new(8, data, 5252);
-        let mut load_xfer = MemoryXfer::load(save_xfer.buffer);
-        loaded.xfer(&mut load_xfer).expect("load xfer");
-        loaded.load_post_process().expect("load post process");
-
-        assert_eq!(loaded.object_id, 5252);
-        assert_eq!(loaded.next_call_frame_and_phase, 0x5511);
-
-        let controller = loaded.controller.lock().unwrap();
-        assert_eq!(controller.runtime.allowed_frame, 101);
-        assert_eq!(controller.runtime.detection_expires_frame, 202);
-        assert_eq!(controller.runtime.next_black_market_check_frame, 0);
-        assert!(!controller.runtime.enabled);
-        assert_eq!(controller.runtime.pulse_phase_rate, 0.37);
-        assert_eq!(controller.runtime.pulse_phase, 1.25);
-        assert_eq!(
-            *controller.disguise_identity.read(),
-            Some(DisguiseIdentity {
-                template_name: "ChinaVehicleTroopCrawler".into(),
-                player_index: 3,
-            })
-        );
-        assert_eq!(controller.disguise_transition_frames, 17);
-        assert!(controller.disguise_halfpoint_reached);
-        assert!(controller.transitioning_to_disguise);
-        assert!(controller.disguised);
-        assert_eq!(controller.runtime.frames_granted, 44);
-        assert!(controller.xfer_restore_disguise);
-    }
 
     #[test]
     fn stealth_update_module_exposes_disguise_control_interface() {

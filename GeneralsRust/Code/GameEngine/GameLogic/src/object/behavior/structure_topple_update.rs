@@ -5,7 +5,6 @@ use generals_sim::structure_topple::{
     STRUCTURE_TOPPLE_THETA_CEILING, crushing_distances, damage_line_offsets, facing_width,
     max_crush_distance,
 };
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Coord2D, Coord3D, GameLogicRandomValue, GameLogicRandomValueReal, Matrix3D,
     ModelConditionFlags, ModuleData, ObjectID, PLAYERMASK_ALL, Real, UnsignedInt,
@@ -20,7 +19,7 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::die::{
     DieMuxData, ObjectStatusMask, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
     parse_veterancy_level_flags_tokens,
@@ -30,7 +29,6 @@ use crate::scripting::engine::get_script_engine;
 use crate::weapon::with_weapon_store;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -1132,56 +1130,6 @@ impl BehaviorModuleInterface for StructureToppleUpdate {
     }
 }
 
-impl Snapshotable for StructureToppleUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_unsigned_int(&mut self.topple_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut topple_direction = self.topple_direction;
-        xfer.xfer_coord2d(&mut topple_direction);
-        self.topple_direction = topple_direction;
-
-        let mut topple_state = self.topple_state as i32;
-        xfer.xfer_i32(&mut topple_state)
-            .map_err(|e| e.to_string())?;
-        self.topple_state = match topple_state {
-            1 => StructureToppleStateType::WaitingForToppleStart,
-            2 => StructureToppleStateType::Toppling,
-            3 => StructureToppleStateType::WaitingForDone,
-            4 => StructureToppleStateType::Done,
-            _ => StructureToppleStateType::Standing,
-        };
-
-        xfer.xfer_real(&mut self.topple_velocity)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.accumulated_angle)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.structural_integrity)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.last_crushed_location)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_i32(&mut self.next_burst_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_coord3d(&mut self.delay_burst_location);
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes StructureToppleUpdate through the common Module trait.
 pub struct StructureToppleUpdateModule {
@@ -1213,19 +1161,6 @@ impl StructureToppleUpdateModule {
     }
 }
 
-impl Snapshotable for StructureToppleUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for StructureToppleUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

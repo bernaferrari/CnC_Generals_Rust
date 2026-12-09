@@ -5,7 +5,6 @@
 //! Author: Mark Lorenzen, July 2003 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Coord3D, INVALID_ID, ModuleData, ObjectID, Real, TheGameLogic, UnsignedInt,
 };
@@ -13,10 +12,9 @@ use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     PayloadTargetControlInterface, Thing as ModuleThing,
@@ -179,27 +177,6 @@ impl BehaviorModuleInterface for SmartBombTargetHomingUpdate {
     }
 }
 
-impl Snapshotable for SmartBombTargetHomingUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SmartBombTargetHomingUpdate xfer version failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Interface for SmartBombTargetHomingUpdate behavior
 pub trait SmartBombTargetHomingUpdateInterface {
@@ -261,19 +238,6 @@ impl SmartBombTargetHomingUpdateModule {
     }
 }
 
-impl Snapshotable for SmartBombTargetHomingUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SmartBombTargetHomingUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

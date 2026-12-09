@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use game_engine::common::system::{Xfer, XferStatus};
 use serde::{Deserialize, Serialize};
 
 pub mod chunk_codec;
@@ -26,13 +25,6 @@ pub use engine::*;
 pub use events::*;
 pub use executor::*;
 pub use host_script_garrison::*;
-
-/// Snapshot serialization trait for scripting data.
-pub trait XferSnapshot {
-    fn crc(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus>;
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), XferStatus>;
-    fn load_post_process(&mut self) -> Result<(), XferStatus>;
-}
 
 /// Script execution priority levels
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

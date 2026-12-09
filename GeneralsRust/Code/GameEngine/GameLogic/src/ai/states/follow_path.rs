@@ -40,7 +40,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -65,7 +64,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -361,9 +360,6 @@ impl StateImplementation for AIFollowPathState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFollowPathState {
@@ -375,9 +371,6 @@ impl CppState for AIFollowPathState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         if self.path.is_empty() {
@@ -696,9 +689,6 @@ impl StateImplementation for AIFollowExitProductionPathState {
         self.base.on_exit(status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer_snapshot(xfer)
-    }
 }
 
 impl CppState for AIFollowExitProductionPathState {
@@ -710,9 +700,6 @@ impl CppState for AIFollowExitProductionPathState {
         self.base.base_state_mut()
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer_snapshot(xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.base.cpp_on_enter()
@@ -932,120 +919,6 @@ impl CppState for AIFollowState {
     }
 }
 
-impl Snapshotable for AIFollowPathState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut index = self.index as i32;
-        xfer.xfer_int(&mut index)
-            .map_err(|e| format!("Failed to crc follow path index: {:?}", e))?;
-
-        let mut adjust_final = self.adjust_final;
-        xfer.xfer_bool(&mut adjust_final)
-            .map_err(|e| format!("Failed to crc follow path adjust_final: {:?}", e))?;
-        let mut adjust_final_override = self.adjust_final_override;
-        xfer.xfer_bool(&mut adjust_final_override)
-            .map_err(|e| format!("Failed to crc follow path adjust_final_override: {:?}", e))?;
-        let mut retry_count = self.retry_count;
-        xfer.xfer_int(&mut retry_count)
-            .map_err(|e| format!("Failed to crc follow path retry_count: {:?}", e))?;
-
-        let mut path_len = self.path.len() as i32;
-        xfer.xfer_int(&mut path_len)
-            .map_err(|e| format!("Failed to crc follow path length: {:?}", e))?;
-        for idx in 0..path_len.max(0) {
-            let mut pos = self
-                .path
-                .get(idx as usize)
-                .copied()
-                .unwrap_or_else(|| Coord3D::new(0.0, 0.0, 0.0));
-            xfer.xfer_coord3d(&mut pos);
-        }
-
-        if version >= 2 {
-            let mut has_ignore_object = self.ignore_object_id.is_some();
-            xfer.xfer_bool(&mut has_ignore_object)
-                .map_err(|e| format!("Failed to crc follow path has_ignore_object: {:?}", e))?;
-            let mut ignore_object_id = self.ignore_object_id.unwrap_or(crate::common::INVALID_ID);
-            xfer.xfer_object_id(&mut ignore_object_id)
-                .map_err(|e| format!("Failed to crc follow path ignore_object_id: {:?}", e))?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut index = self.index as i32;
-        xfer.xfer_int(&mut index)
-            .map_err(|e| format!("Failed to xfer follow path index: {:?}", e))?;
-        if xfer.is_loading() {
-            self.index = index.max(0) as usize;
-        }
-
-        xfer.xfer_bool(&mut self.adjust_final)
-            .map_err(|e| format!("Failed to xfer follow path adjust_final: {:?}", e))?;
-        xfer.xfer_bool(&mut self.adjust_final_override)
-            .map_err(|e| format!("Failed to xfer follow path adjust_final_override: {:?}", e))?;
-        xfer.xfer_int(&mut self.retry_count)
-            .map_err(|e| format!("Failed to xfer follow path retry_count: {:?}", e))?;
-
-        let mut path_len = self.path.len() as i32;
-        xfer.xfer_int(&mut path_len)
-            .map_err(|e| format!("Failed to xfer follow path length: {:?}", e))?;
-        if xfer.is_loading() {
-            self.path.clear();
-        }
-        for idx in 0..path_len.max(0) {
-            let mut pos = if xfer.is_loading() {
-                Coord3D::new(0.0, 0.0, 0.0)
-            } else {
-                self.path
-                    .get(idx as usize)
-                    .copied()
-                    .unwrap_or_else(|| Coord3D::new(0.0, 0.0, 0.0))
-            };
-            xfer.xfer_coord3d(&mut pos);
-            if xfer.is_loading() {
-                self.path.push(pos);
-            }
-        }
-
-        if version >= 2 {
-            let mut has_ignore_object = self.ignore_object_id.is_some();
-            xfer.xfer_bool(&mut has_ignore_object)
-                .map_err(|e| format!("Failed to xfer follow path has_ignore_object: {:?}", e))?;
-            let mut ignore_object_id = self.ignore_object_id.unwrap_or(crate::common::INVALID_ID);
-            xfer.xfer_object_id(&mut ignore_object_id)
-                .map_err(|e| format!("Failed to xfer follow path ignore_object_id: {:?}", e))?;
-            if xfer.is_loading() {
-                self.ignore_object_id =
-                    if has_ignore_object && ignore_object_id != crate::common::INVALID_ID {
-                        Some(ignore_object_id)
-                    } else {
-                        None
-                    };
-            }
-        } else if xfer.is_loading() {
-            self.ignore_object_id = None;
-        }
-
-        if xfer.is_loading() && self.index > self.path.len() {
-            self.index = self.path.len();
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod owned_follow_policy_tests {

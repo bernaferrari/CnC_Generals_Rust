@@ -40,7 +40,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -64,7 +63,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 use generals_sim::object::ai::{
     repulsor_scan_interval, sample_wander_group_offset, step_repulsor_timer,
 };
@@ -228,9 +227,6 @@ impl StateImplementation for AIWanderState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIWanderState {
@@ -242,9 +238,6 @@ impl CppState for AIWanderState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.wander_enter(None)
@@ -544,9 +537,6 @@ impl StateImplementation for AIPanicState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIPanicState {
@@ -558,9 +548,6 @@ impl CppState for AIPanicState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.panic_enter(None)
@@ -735,78 +722,4 @@ impl AIPanicState {
     }
 }
 
-impl Snapshotable for AIWanderState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
 
-        self.move_to.crc(xfer)?;
-        self.core.crc(xfer)?;
-        let mut wait_frames = self.wait_frames;
-        xfer.xfer_int(&mut wait_frames)
-            .map_err(|e| format!("Failed to crc wait_frames: {:?}", e))?;
-        let mut timer = self.timer;
-        xfer.xfer_int(&mut timer)
-            .map_err(|e| format!("Failed to crc timer: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        self.move_to.xfer(xfer)?;
-        self.core.xfer(xfer)?;
-        xfer.xfer_int(&mut self.wait_frames)
-            .map_err(|e| format!("Failed to xfer wait_frames: {:?}", e))?;
-        xfer.xfer_int(&mut self.timer)
-            .map_err(|e| format!("Failed to xfer timer: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.move_to)
-    }
-}
-
-impl Snapshotable for AIPanicState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        self.move_to.crc(xfer)?;
-        self.core.crc(xfer)?;
-        let mut wait_frames = self.wait_frames;
-        xfer.xfer_int(&mut wait_frames)
-            .map_err(|e| format!("Failed to crc wait_frames: {:?}", e))?;
-        let mut timer = self.timer;
-        xfer.xfer_int(&mut timer)
-            .map_err(|e| format!("Failed to crc timer: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        self.move_to.xfer(xfer)?;
-        self.core.xfer(xfer)?;
-        xfer.xfer_int(&mut self.wait_frames)
-            .map_err(|e| format!("Failed to xfer wait_frames: {:?}", e))?;
-        xfer.xfer_int(&mut self.timer)
-            .map_err(|e| format!("Failed to xfer timer: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.move_to)
-    }
-}

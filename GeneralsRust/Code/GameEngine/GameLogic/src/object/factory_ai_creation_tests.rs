@@ -60,17 +60,6 @@ impl Module for AiCreationProbe {
         self.created = true;
     }
 }
-impl Snapshotable for AiCreationProbe {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 fn ai_probe_factory(thing: Arc<dyn ModuleThing>, data: ModuleDataHandle) -> Box<dyn Module> {
     Box::new(AiCreationProbe {
         owner_id: thing.as_object().unwrap().get_object_id(),

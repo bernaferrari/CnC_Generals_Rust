@@ -4,20 +4,15 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::common::WeaponBonusConditionType;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, KIND_OF_MASK_NONE, KindOfMaskType, ModuleData, ObjectID, Real, UnsignedInt,
-    XferVersion,
-};
+use crate::common::{AsciiString, KIND_OF_MASK_NONE, KindOfMaskType, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::helpers::ThePartitionManager;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
 use generals_sim::kind_of::classic::parse_kind_of_mask;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -58,19 +53,6 @@ impl WeaponBonusUpdateModuleData {
     }
 }
 
-impl Snapshotable for WeaponBonusUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(WeaponBonusUpdateModuleData, base);
 
@@ -182,25 +164,6 @@ impl BehaviorModuleInterface for WeaponBonusUpdate {
     }
 }
 
-impl Snapshotable for WeaponBonusUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes WeaponBonusUpdate through the common Module trait.
 pub struct WeaponBonusUpdateModule {
@@ -225,19 +188,6 @@ impl WeaponBonusUpdateModule {
     }
 }
 
-impl Snapshotable for WeaponBonusUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for WeaponBonusUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

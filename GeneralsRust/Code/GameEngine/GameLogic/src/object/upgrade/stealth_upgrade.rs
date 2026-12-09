@@ -4,7 +4,6 @@ use crate::common::{KindOf, ObjectID, ObjectStatusMaskType, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::registry::OBJECT_REGISTRY;
 pub use game_engine::common::system::upgrade::StealthUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, NameKeyType};
 use log::debug;
 
@@ -125,24 +124,6 @@ impl UpgradeModuleInterface for StealthUpgrade {
     }
 }
 
-impl Snapshotable for StealthUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_state(xfer, &mut self.applied)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

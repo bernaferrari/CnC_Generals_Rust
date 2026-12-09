@@ -395,17 +395,6 @@ fn strict_candidate_tag_validation_does_not_advance_ambient_name_key_sequence() 
 
 #[derive(Debug, Clone)]
 struct AiData(BaseModuleData);
-impl Snapshotable for AiData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.0.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.0.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.0.load_post_process()
-    }
-}
 impl ModuleData for AiData {
     fn as_any(&self) -> &dyn std::any::Any {
         self

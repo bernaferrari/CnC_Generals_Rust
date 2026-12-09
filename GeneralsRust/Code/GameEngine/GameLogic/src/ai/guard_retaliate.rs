@@ -7,7 +7,6 @@ use crate::ai::{object_registry::get_legacy_object, the_ai};
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::coord::*;
 use crate::common::vector_ext::Vector3Ext;
-use crate::common::xfer::{Xfer, XferExt, XferVersion};
 use crate::common::*;
 use crate::game_logic::ai_internal_move_to_state::AIInternalMoveToState;
 use crate::helpers::{TheGameLogic, ThePartitionManager, game_logic_random_value};
@@ -630,26 +629,6 @@ impl AIGuardRetaliateMachine {
             })
             .unwrap_or(100.0)
     }
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        if version >= 2 {
-            self.state_machine.xfer(xfer).map_err(|e| e.to_string())?;
-        }
-        xfer.xfer_object_id(&mut self.context.nemesis_to_attack)
-            .map_err(|e| format!("Failed to xfer nemesis_to_attack: {:?}", e))?;
-        xfer.xfer_real(&mut self.context.position_to_guard.x)
-            .map_err(|e| format!("Failed to xfer position_to_guard.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.context.position_to_guard.y)
-            .map_err(|e| format!("Failed to xfer position_to_guard.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.context.position_to_guard.z)
-            .map_err(|e| format!("Failed to xfer position_to_guard.z: {:?}", e))?;
-        Ok(())
-    }
     pub fn load_post_process(&mut self) -> Result<(), String> {
         let result = self
             .state_machine
@@ -879,11 +858,6 @@ impl AIGuardRetaliateInnerState {
 }
 
 impl StateImplementation for AIGuardRetaliateInnerState {
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|error| format!("AIGuardRetaliateInnerState xfer version failed: {error:?}"))
-    }
 
     /// Retaliate states are only stepped through their owner's machine, which
     /// always loans the machine via `update_with_owner`.
@@ -1084,13 +1058,6 @@ impl AIGuardRetaliateIdleState {
 }
 
 impl StateImplementation for AIGuardRetaliateIdleState {
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|error| format!("AIGuardRetaliateIdleState xfer version failed: {error:?}"))?;
-        xfer.xfer_unsigned_int(&mut self.next_enemy_scan_time)
-            .map_err(|error| format!("AIGuardRetaliateIdleState xfer scan time failed: {error:?}"))
-    }
 
     fn take_requested_state_change(&mut self) -> Option<u32> {
         self.requested_state.take()
@@ -1363,11 +1330,6 @@ impl AIGuardRetaliateOuterState {
 }
 
 impl StateImplementation for AIGuardRetaliateOuterState {
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|error| format!("AIGuardRetaliateOuterState xfer version failed: {error:?}"))
-    }
 
     fn update(&mut self) -> StateReturnType {
         StateReturnType::Failure
@@ -1605,16 +1567,6 @@ impl AIGuardRetaliateReturnState {
 }
 
 impl StateImplementation for AIGuardRetaliateReturnState {
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1).map_err(|error| {
-            format!("AIGuardRetaliateReturnState xfer version failed: {error:?}")
-        })?;
-        xfer.xfer_unsigned_int(&mut self.next_return_scan_time)
-            .map_err(|error| {
-                format!("AIGuardRetaliateReturnState scan time xfer failed: {error:?}")
-            })
-    }
 
     fn update(&mut self) -> StateReturnType {
         StateReturnType::Failure
@@ -1780,9 +1732,6 @@ impl AIGuardRetaliatePickUpCrateState {
 }
 
 impl StateImplementation for AIGuardRetaliatePickUpCrateState {
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        game_engine::common::system::Snapshotable::xfer(&mut self.pickup, xfer)
-    }
 
     fn update(&mut self) -> StateReturnType {
         StateReturnType::Failure
@@ -1820,7 +1769,7 @@ impl StateImplementation for AIGuardRetaliatePickUpCrateState {
     }
 
     fn load_post_process(&mut self) -> Result<(), String> {
-        game_engine::common::system::Snapshotable::load_post_process(&mut self.pickup)
+        Ok(())
     }
 
     fn update_with_ai_and_owner(
@@ -2061,12 +2010,6 @@ impl AIGuardRetaliateAttackAggressorState {
 }
 
 impl StateImplementation for AIGuardRetaliateAttackAggressorState {
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1).map_err(|error| {
-            format!("AIGuardRetaliateAttackAggressorState xfer version failed: {error:?}")
-        })
-    }
 
     fn update(&mut self) -> StateReturnType {
         StateReturnType::Failure

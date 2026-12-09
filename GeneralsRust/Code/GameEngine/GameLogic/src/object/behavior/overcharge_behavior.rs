@@ -16,14 +16,11 @@ use std::sync::{Arc, RwLock};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData, OverchargeControlInterface, Thing as ModuleThing,
 };
 
-use crate::common::{
-    Bool, LOGICFRAMES_PER_SECOND, NameKeyType, ObjectID, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{Bool, LOGICFRAMES_PER_SECOND, NameKeyType, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheInGameUI, TheRadar};
 use crate::modules::{
@@ -32,7 +29,7 @@ use crate::modules::{
 };
 use crate::object::Object;
 use crate::object::behavior::behavior_module::{
-    OverchargeBehaviorInterface, xfer_update_module_base_state,
+    OverchargeBehaviorInterface,
 };
 use crate::player::{Player, player_list};
 
@@ -72,35 +69,6 @@ impl OverchargeBehaviorModuleData {
     }
 }
 
-impl Snapshotable for OverchargeBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut health_percent_to_drain_per_second = self.health_percent_to_drain_per_second;
-        xfer.xfer_real(&mut health_percent_to_drain_per_second)
-            .map_err(|e| e.to_string())?;
-        let mut not_allowed_when_health_below_percent = self.not_allowed_when_health_below_percent;
-        xfer.xfer_real(&mut not_allowed_when_health_below_percent)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.health_percent_to_drain_per_second)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.not_allowed_when_health_below_percent)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(OverchargeBehaviorModuleData, module_tag_name_key);
 
@@ -429,28 +397,6 @@ impl BehaviorModuleInterface for OverchargeBehavior {
     }
 }
 
-impl Snapshotable for OverchargeBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("xfer version failed: {e:?}"))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("xfer update module base state failed: {e}"))?;
-        xfer.xfer_bool(&mut self.overcharge_active)
-            .map_err(|e| format!("xfer overcharge_active failed: {e:?}"))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.load_post_process();
-        Ok(())
-    }
-}
 
 /// Module wrapper for engine registry
 pub struct OverchargeBehaviorModule {
@@ -486,20 +432,6 @@ impl OverchargeBehaviorModule {
     }
 }
 
-impl Snapshotable for OverchargeBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process();
-        Ok(())
-    }
-}
 
 impl Module for OverchargeBehaviorModule {
     fn get_overcharge_behavior_interface(

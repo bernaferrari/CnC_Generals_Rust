@@ -507,58 +507,6 @@ fn shock_follows_real_body_callback_and_wakes_exact_installed_physics() {
 }
 
 #[test]
-fn unavailable_shock_module_rejects_before_body_and_restored_impulse_uses_receiving_owner() {
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
-    let mut game = receiving_damage_world_with_physics(true);
-    let peer = receiving_damage_world_with_physics(true);
-    let owner = Arc::clone(&game.source);
-    let physics = owner.read().unwrap().get_physics().unwrap();
-    let mut damage = hit(1, 10.0);
-    damage.input.shock_wave_amount = 8.0;
-    damage.input.shock_wave_radius = 10.0;
-    damage.input.shock_wave_vector = Coord3D::new(3.0, 4.0, 0.0);
-    {
-        let _loan = physics.try_access().unwrap();
-        game.operate(221, |world| {
-            assert!(world.attempt_damage_owned(&owner, &mut damage).is_err())
-        });
-    }
-    assert_eq!(health(&owner), 100.0);
-    assert_eq!(physics.accumulated_force_acceleration(), Coord3D::ZERO);
-    game.operate(222, |world| {
-        world.attempt_damage_owned(&owner, &mut damage).unwrap()
-    });
-    let module = owner
-        .read()
-        .unwrap()
-        .module_by_name(&"PhysicsBehavior".into())
-        .unwrap();
-    let receiver = peer
-        .source
-        .read()
-        .unwrap()
-        .module_by_name(&"PhysicsBehavior".into())
-        .unwrap();
-    let mut saved = Cursor::new(Vec::new());
-    module.with_module(|m| m.xfer(&mut XferSave::new(&mut saved, 1)).unwrap());
-    let bytes = saved.into_inner();
-    receiver.with_module(|m| {
-        m.xfer(&mut XferLoad::new(Cursor::new(bytes.clone()), 1))
-            .unwrap()
-    });
-    let mut again = Cursor::new(Vec::new());
-    receiver.with_module(|m| m.xfer(&mut XferSave::new(&mut again, 1)).unwrap());
-    assert_eq!(again.into_inner(), bytes);
-    let receiver_physics = peer.source.read().unwrap().get_physics().unwrap();
-    assert_eq!(
-        receiver_physics.accumulated_force_acceleration(),
-        physics.accumulated_force_acceleration()
-    );
-    assert!(receiver_physics.installed_is_stunned().unwrap());
-    assert_eq!(health(&peer.source), 100.0);
-}
-#[test]
 fn owned_kill_pilot_unmans_vehicle_without_hull_damage() {
     use crate::system::engine_stores::{new_world_services, with_world_services};
     with_world_services(&new_world_services(), owned_kill_pilot_body);

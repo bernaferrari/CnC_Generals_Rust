@@ -7,7 +7,6 @@ use crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModuleData;
 use crate::object::behavior::instant_death_behavior::InstantDeathBehaviorModuleData;
 use crate::object::behavior::physics_update::PhysicsBehaviorModuleData;
 use crate::object::body::active_body::{ActiveBodyModuleData, BodyDefinitionCatalog};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use std::collections::HashMap;
 use std::io::Cursor;
 
@@ -178,21 +177,6 @@ fn phase(game: &mut NativeMatch, frame: u32) -> Result<crate::modules::UpdateSle
         world.update_physics_phase(&owner)
     })
 }
-fn bytes(game: &NativeMatch) -> Vec<u8> {
-    let module = game
-        .source
-        .read()
-        .unwrap()
-        .module_by_name(&"PhysicsBehavior".into())
-        .unwrap();
-    let mut bytes = Vec::new();
-    module.with_module(|module| {
-        module
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    });
-    bytes
-}
 fn health(game: &NativeMatch) -> f32 {
     game.source.read().unwrap().get_health()
 }
@@ -251,94 +235,8 @@ fn shallow_falls_skip_damage_and_no_collisions_still_allows_falling_damage() {
     }
 }
 
-#[test]
-fn fall_damage_releases_physics_for_actual_autoheal_wake_and_keeps_peer_independent() {
-    let mut first = game(2.0, 1.0, true, false, false);
-    let mut peer = game(5.0, 1.0, true, false, false);
-    start(&mut first, 20.0, Coord3D::new(0.0, 0.0, -8.0));
-    start(&mut peer, 20.0, Coord3D::new(0.0, 0.0, -8.0));
-    let peer_before = bytes(&peer);
-    let peer_pose = peer.source.read().unwrap().get_transform_matrix();
-    phase(&mut first, 18).unwrap();
-    assert_eq!(health(&first), 84.0);
-    assert_eq!(health(&peer), 100.0);
-    assert_eq!(bytes(&peer), peer_before);
-    assert_eq!(
-        peer.source.read().unwrap().get_transform_matrix(),
-        peer_pose
-    );
-    assert_eq!(peer.audio.pending_play_request_count_for(SOUND), 0);
-    let heal = first
-        .source
-        .read()
-        .unwrap()
-        .named_update_registrations("AutoHealBehavior")
-        .pop()
-        .unwrap();
-    assert_eq!(first.scheduler.sleepy_entry_for(&heal).unwrap().1, 29);
-    phase(&mut peer, 18).unwrap();
-    assert_eq!(health(&peer), 60.0);
-    assert_eq!(health(&first), 84.0);
-}
 
-#[test]
-fn unsupported_damage_admission_preserves_physics_pose_health_and_audio() {
-    let mut game = game(2.0, 1.0, false, false, true);
-    start(&mut game, 20.0, Coord3D::new(0.0, 0.0, -8.0));
-    let before = bytes(&game);
-    let pose = game.source.read().unwrap().get_transform_matrix();
-    let error = phase(&mut game, 1).unwrap_err();
-    assert!(error.contains("damage actor family"), "{error}");
-    assert_eq!(bytes(&game), before);
-    assert_eq!(game.source.read().unwrap().get_transform_matrix(), pose);
-    assert_eq!(health(&game), 100.0);
-    assert_eq!(game.audio.pending_play_request_count_for(SOUND), 0);
-}
 
-#[test]
-fn saved_midflight_physics_continues_with_same_future_damage_and_sound() {
-    let mut first = game(2.0, 0.01, false, false, false);
-    let mut receiver = game(2.0, 0.01, false, false, false);
-    start(&mut first, 4000.0, Coord3D::ZERO);
-    start(&mut receiver, 4000.0, Coord3D::ZERO);
-    phase(&mut first, 1).unwrap();
-    let saved = bytes(&first);
-    let pose = first.source.read().unwrap().get_transform_matrix();
-    let receiving_module = receiver
-        .source
-        .read()
-        .unwrap()
-        .module_by_name(&"PhysicsBehavior".into())
-        .unwrap();
-    receiving_module.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(&saved), 1))
-            .unwrap()
-    });
-    assert_eq!(bytes(&receiver), saved);
-    let owner = Arc::clone(&receiver.source);
-    receiver.operate(1, |world| {
-        world
-            .set_object_position(&mut owner.write().unwrap(), &pose.w_axis.truncate())
-            .unwrap()
-    });
-    for frame in 2..=24 {
-        phase(&mut first, frame).unwrap();
-        phase(&mut receiver, frame).unwrap();
-        assert_eq!(
-            first.source.read().unwrap().get_transform_matrix(),
-            receiver.source.read().unwrap().get_transform_matrix()
-        );
-        assert_eq!(health(&first), health(&receiver));
-        assert_eq!(bytes(&first), bytes(&receiver));
-        assert_eq!(
-            first.audio.pending_play_request_count_for(SOUND),
-            receiver.audio.pending_play_request_count_for(SOUND)
-        );
-    }
-    assert!(health(&first) < 100.0 && health(&first) > 0.0);
-    assert_eq!(first.audio.pending_play_request_count_for(SOUND), 1);
-}
 
 #[test]
 fn lethal_self_fall_uses_actual_instant_death_then_deferred_cleanup() {
@@ -358,45 +256,7 @@ fn lethal_self_fall_uses_actual_instant_death_then_deferred_cleanup() {
     assert!(game.factory.get_object(1).is_none());
 }
 
-#[test]
-fn resting_kill_uses_actual_body_and_preserves_drone_exemption() {
-    let peer = game_config(3.0, 1.0, false, true, false, true, false);
-    let peer_bytes = bytes(&peer);
-    let peer_owner = Arc::clone(&peer.source);
-    let _peer_loan = peer_owner.write().unwrap();
-    let mut killed = game_config(1.0, 1.0, false, true, false, true, false);
-    phase(&mut killed, 17).unwrap();
-    assert_eq!(health(&killed), 0.0);
-    assert!(killed.source.read().unwrap().is_destroyed());
-    let body = killed.source.read().unwrap().get_body_module().unwrap();
-    let body = body.lock().unwrap();
-    let hit = body.get_last_damage_info().unwrap();
-    assert!(hit.input.kill);
-    assert_eq!(hit.input.amount, 100.0);
-    assert_eq!(hit.input.source_id, crate::common::INVALID_ID);
-    assert_eq!(hit.input.damage_type, DamageType::Unresistable);
-    assert_eq!(hit.input.death_type, DeathType::Normal);
-    assert_eq!(body.get_last_damage_timestamp(), 17);
-    drop(body);
-    drop(_peer_loan);
-    assert_eq!(bytes(&peer), peer_bytes);
-    let mut drone = game_config(1.0, 1.0, false, true, false, true, true);
-    phase(&mut drone, 17).unwrap();
-    assert_eq!(health(&drone), 100.0);
-    assert!(!drone.source.read().unwrap().is_effectively_dead());
-}
 
-#[test]
-fn resting_kill_rejects_unadmitted_callback_before_physics_mutation() {
-    let mut game = game_config(1.0, 1.0, false, false, true, true, false);
-    // Structure damage requires callback families beyond the native leaf.
-    let before = bytes(&game);
-    let position = *game.source.read().unwrap().get_position();
-    assert!(phase(&mut game, 17).is_err());
-    assert_eq!(bytes(&game), before);
-    assert_eq!(*game.source.read().unwrap().get_position(), position);
-    assert_eq!(health(&game), 100.0);
-}
 
 #[test]
 fn resting_kill_after_lethal_fall_does_not_repeat_body_callbacks() {
@@ -413,68 +273,6 @@ fn resting_kill_after_lethal_fall_does_not_repeat_body_callbacks() {
     );
 }
 
-#[test]
-fn owned_bounce_applies_receiving_stiffness_then_rebounds_with_saved_impulse() {
-    let mut first = game(2.0, 0.0, false, false, false);
-    let mut peer = game(2.0, 0.0, false, false, false);
-    first.physics_rules.ground_stiffness = 0.6;
-    peer.physics_rules.ground_stiffness = 2.0; // C++ clamps to MAX_STIFF.
-    for game in [&mut first, &mut peer] {
-        start(game, 400.0, Coord3D::new(0.0, 0.0, -1000.0));
-        game.source
-            .read()
-            .unwrap()
-            .get_physics()
-            .unwrap()
-            .access()
-            .unwrap()
-            .set_allow_bouncing(true);
-        phase(game, 0).unwrap();
-        assert_eq!(game.source.read().unwrap().get_position().z, 0.0);
-        assert_eq!(
-            game.source
-                .read()
-                .unwrap()
-                .get_physics()
-                .unwrap()
-                .access()
-                .unwrap()
-                .get_velocity()
-                .z,
-            -400.0
-        );
-        assert_eq!(health(game), 100.0);
-    }
-    let saved = bytes(&first);
-    let mut restored = game(2.0, 0.0, false, false, false);
-    restored.physics_rules = first.physics_rules;
-    start(&mut restored, 0.0, Coord3D::ZERO);
-    let module = restored
-        .source
-        .read()
-        .unwrap()
-        .module_by_name(&"PhysicsBehavior".into())
-        .unwrap();
-    module.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(saved), 1))
-            .unwrap()
-    });
-    phase(&mut peer, 1).unwrap();
-    phase(&mut first, 1).unwrap();
-    phase(&mut restored, 1).unwrap();
-    let expected = -400.0 + (1000.0 - crate::physics::GRAVITY) * 0.6 + crate::physics::GRAVITY;
-    assert!((first.source.read().unwrap().get_position().z - expected).abs() < 0.0001);
-    assert!(
-        peer.source.read().unwrap().get_position().z
-            > first.source.read().unwrap().get_position().z
-    );
-    assert_eq!(
-        *first.source.read().unwrap().get_position(),
-        *restored.source.read().unwrap().get_position()
-    );
-    assert_eq!(bytes(&first), bytes(&restored));
-}
 
 #[test]
 fn bouncing_stunned_upside_down_unit_kills_before_final_pose_and_retains_impulse() {

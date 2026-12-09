@@ -4,7 +4,6 @@ use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::upgrade::upgrade_module::{
     mux_can_upgrade, mux_give_self_upgrade_for_object,
 };
-use game_engine::common::system::{Snapshotable, Xfer};
 pub use game_engine::common::system::upgrade::ActiveShroudUpgradeModuleData;
 use game_engine::common::thing::module::{Module, NameKeyType};
 
@@ -80,26 +79,6 @@ impl Module for ActiveShroudUpgrade {
     }
 }
 
-impl Snapshotable for ActiveShroudUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            std::any::type_name::<Self>(),
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpgradeModuleInterface for ActiveShroudUpgrade {
     fn can_upgrade(&mut self, upgrade_mask: UpgradeMaskType) -> bool {

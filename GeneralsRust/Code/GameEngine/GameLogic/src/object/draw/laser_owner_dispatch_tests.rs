@@ -6,8 +6,6 @@ use super::*;
 use crate::drawable::Drawable as DrawableTrait;
 use crate::object::drawable::{Drawable, DrawableModuleHandle, DrawableType};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::module::{
     BaseModuleData, ClientUpdateInterface, LaserUpdateInterface, Module, ModuleDataHandle,
     ModuleDataRead, ModuleInterfaceType, NameKeyType,
@@ -164,19 +162,6 @@ impl LaserUpdateInterface for LaserUpdateProbeModule {
     fn set_decay_frames(&mut self, _decay_frames: u32) {}
 }
 
-impl game_engine::common::system::Snapshotable for LaserUpdateProbeModule {
-    fn crc(&self, _xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn add_update(
     drawable: &mut Drawable,
@@ -310,61 +295,6 @@ fn driving_drawable_uses_own_laser_update_with_same_ids_and_held_owner() {
     b.write().unwrap().clear_modules();
 }
 
-#[test]
-fn laser_dirty_consumption_follows_draw_ordinal_and_self_dirty() {
-    let _serial = crate::test_sync::lock();
-    let start = Coord3D::new(1.0, 2.0, 3.0);
-    let end = Coord3D::new(4.0, 5.0, 6.0);
-    let changed = Coord3D::new(40.0, 50.0, 60.0);
-    let mut owner = Drawable::new(93_702, INVALID_ID, "Laser".into(), DrawableType::Static);
-    let update = add_update(
-        &mut owner,
-        ModuleInterfaceType::CLIENT_UPDATE,
-        "LaserUpdate",
-        start,
-        end,
-        true,
-    );
-    let first = add_draw(&mut owner, "FirstLaser");
-    let second = add_draw(&mut owner, "SecondLaser");
-    owner.draw(
-        None,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    assert_eq!(segments(&first), vec![(start, end, 4.0)]);
-    assert_eq!(segments(&second), vec![(start, end, 4.0)]);
-
-    // CPP clears update dirty at the first DRAW. The second has no selfDirty,
-    // so it retains its existing line rather than consuming a frame snapshot.
-    set_segment(&update, start, changed, true);
-    owner.draw(
-        None,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    assert!(!is_dirty(&update));
-    assert_eq!(segments(&first), vec![(start, changed, 4.0)]);
-    assert_eq!(segments(&second), vec![(start, end, 4.0)]);
-    second
-        .with_module_downcast::<W3DLaserDraw, _, _>(|draw| {
-            Snapshotable::load_post_process(draw).unwrap();
-        })
-        .unwrap();
-    owner.draw(
-        None,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    assert_eq!(segments(&second), vec![(start, changed, 4.0)]);
-
-    // A clean sibling does not reset points on repeated draws.
-    set_segment(&update, end, start, false);
-    owner.draw(
-        None,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    assert_eq!(segments(&first), vec![(start, changed, 4.0)]);
-    assert_eq!(segments(&second), vec![(start, changed, 4.0)]);
-    owner.clear_modules();
-}
 
 #[test]
 fn laser_lookup_uses_named_client_update_bucket() {
@@ -538,54 +468,6 @@ fn laser_width_reset_consumes_current_canonical_update_width() {
     owner.clear_modules();
 }
 
-#[test]
-fn laser_xfer_keeps_runtime_input_out_of_draw_payload_and_resets_after_load() {
-    let _serial = crate::test_sync::lock();
-    let start = Coord3D::new(1.0, 2.0, 3.0);
-    let end = Coord3D::new(4.0, 5.0, 6.0);
-    let mut owner = Drawable::new(93_706, INVALID_ID, "Laser".into(), DrawableType::Static);
-    let update = add_update(
-        &mut owner,
-        ModuleInterfaceType::CLIENT_UPDATE,
-        "LaserUpdate",
-        start,
-        end,
-        true,
-    );
-    let draw = add_draw(&mut owner, "Laser");
-    owner.draw(
-        None,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    let mut bytes = Vec::new();
-    draw.with_module(|module| {
-        let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-        save.open("laser_draw").unwrap();
-        module.xfer(&mut save).unwrap();
-        save.close().unwrap();
-    });
-    assert_eq!(
-        bytes,
-        vec![1, 1, 1, 1],
-        "CPP draw and three base version bytes only"
-    );
-    draw.with_module(|module| {
-        let mut load = XferLoad::new(Cursor::new(bytes), 1);
-        load.open("laser_draw").unwrap();
-        module.xfer(&mut load).unwrap();
-        load.close().unwrap();
-        module.load_post_process().unwrap();
-    });
-    let changed = Coord3D::new(40.0, 50.0, 60.0);
-    set_segment(&update, start, changed, false);
-    owner.draw(
-        None,
-        &crate::helpers::DrawTimeObservation::new(None, false, false, true),
-    );
-    assert_eq!(segments(&draw), vec![(start, changed, 4.0)]);
-    assert!(!is_dirty(&update));
-    owner.clear_modules();
-}
 
 struct CaptureSceneLines {
     submissions: std::sync::Mutex<Vec<game_engine::common::system::SceneLineDesc>>,

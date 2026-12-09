@@ -11,7 +11,6 @@ use crate::player::{Player, PlayerArcExt};
 use crate::upgrade::{UpgradeStatus, UpgradeType, center::with_upgrade_center};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::AsciiString;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
 
 /// Data structure for GrantUpgradeCreate module
@@ -52,19 +51,6 @@ impl ModuleData for GrantUpgradeCreateModuleData {
     }
 }
 
-impl Snapshotable for GrantUpgradeCreateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// GrantUpgradeCreate module implementation
 #[derive(Debug)]
@@ -178,19 +164,6 @@ impl CreateInterface for GrantUpgradeCreate {
     }
 }
 
-impl Snapshotable for GrantUpgradeCreate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn parse_upgrade_to_grant(
     _ini: &mut INI,

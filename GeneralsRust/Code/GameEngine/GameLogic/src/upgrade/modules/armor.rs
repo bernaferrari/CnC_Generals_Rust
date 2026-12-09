@@ -13,7 +13,6 @@ use crate::object::body::ArmorSetType;
 use crate::object::draw::TerrainDecalType;
 use crate::upgrade::mask::UpgradeMask;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 /// Module data for armor upgrade.
@@ -55,25 +54,6 @@ impl ModuleData for ArmorUpgradeModuleData {
     }
 }
 
-impl Snapshotable for ArmorUpgradeModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Armor upgrade module
 /// Matches C++ ArmorUpgrade
@@ -181,23 +161,6 @@ impl Module for ArmorUpgrade {
     }
 }
 
-impl Snapshotable for ArmorUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.mux.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-        self.mux.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.mux.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

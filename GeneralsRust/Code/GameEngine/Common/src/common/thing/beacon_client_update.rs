@@ -3,11 +3,7 @@
 //! The behavior module is GameClient-owned; these data/helper pieces stay in
 //! Common because host beacon presentation can exist without a GameClient.
 
-use crate::common::{
-    ini::{FieldParse, INI, INIError},
-    system::{Snapshotable, Xfer},
-    thing::module::{BeaconClientUpdateConfig, ModuleData, NameKeyType},
-};
+use crate::common::{ini::{FieldParse, INI, INIError}, thing::module::{BeaconClientUpdateConfig, ModuleData, NameKeyType}};
 use generals_game_domain::primitives::Color;
 use std::any::Any;
 
@@ -34,29 +30,6 @@ impl BeaconClientUpdateModuleData {
     }
 }
 
-impl Snapshotable for BeaconClientUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.frames_between_radar_pulses)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.radar_pulse_duration)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl ModuleData for BeaconClientUpdateModuleData {
     fn set_module_tag_name_key(&mut self, key: NameKeyType) {

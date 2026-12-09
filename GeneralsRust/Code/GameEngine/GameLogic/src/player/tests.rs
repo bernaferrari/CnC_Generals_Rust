@@ -1,6 +1,5 @@
 use super::*;
 use game_engine::common::rts::score_keeper::{KindOf, KindOfMaskType, ScoreableObject};
-use game_engine::common::system::xfer_crc::XferCRC;
 
 struct TestScoreObject {
     name: String,
@@ -54,9 +53,9 @@ impl ScoreableObject for TestScoreObject {
 }
 
 fn player_crc(player: &Player) -> u32 {
-    let mut xfer = XferCRC::new();
-    player.write_crc(&mut xfer).unwrap();
-    xfer.get_crc()
+    let mut crc = game_engine::common::crc::WordCrc::new();
+    player.write_crc(&mut crc);
+    crc.digest()
 }
 
 #[test]

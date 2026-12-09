@@ -7,7 +7,6 @@ use crate::gui::ui_renderer::UIRect;
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini::INILoadType;
 use game_engine::common::ini::{Anim2DMode, Anim2DTemplate, INI, get_anim2d_collection};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use gamelogic::helpers::TheGameLogic;
 use parking_lot::Mutex;
 pub use generals_presentation::drawable_archive::Anim2DArchiveState;
@@ -402,71 +401,6 @@ impl Anim2D {
 
     fn ensure_client_image(&self, name: &str) -> Option<()> {
         ensure_client_mapped_image(name).then_some(())
-    }
-}
-
-impl Snapshotable for Anim2D {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("{:?}", e))?;
-
-        let mut current_frame = self.current_frame;
-        xfer.xfer_unsigned_short(&mut current_frame)
-            .map_err(|e| format!("{:?}", e))?;
-        self.current_frame = current_frame;
-
-        let mut last_update_frame = self.last_update_frame;
-        xfer.xfer_unsigned_int(&mut last_update_frame)
-            .map_err(|e| format!("{:?}", e))?;
-        self.last_update_frame = last_update_frame;
-
-        let mut status = self.status.bits();
-        xfer.xfer_unsigned_byte(&mut status)
-            .map_err(|e| format!("{:?}", e))?;
-        self.status = Anim2DStatus::from_bits_truncate(status);
-
-        let mut min_frame = self.min_frame;
-        xfer.xfer_unsigned_short(&mut min_frame)
-            .map_err(|e| format!("{:?}", e))?;
-        self.min_frame = min_frame;
-
-        let mut max_frame = self.max_frame;
-        xfer.xfer_unsigned_short(&mut max_frame)
-            .map_err(|e| format!("{:?}", e))?;
-        self.max_frame = max_frame;
-
-        let mut frames_between_updates = self.frames_between_updates;
-        xfer.xfer_unsigned_int(&mut frames_between_updates)
-            .map_err(|e| format!("{:?}", e))?;
-        self.frames_between_updates = frames_between_updates;
-
-        let mut alpha = self.alpha;
-        xfer.xfer_real(&mut alpha).map_err(|e| format!("{:?}", e))?;
-        self.alpha = alpha;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            // Ensure current frame is valid after load
-            let max = self.template.read().get_num_frames();
-            if max > 0 {
-                let clamped = self.current_frame.min(max.saturating_sub(1));
-                self.current_frame = clamped;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
     }
 }
 

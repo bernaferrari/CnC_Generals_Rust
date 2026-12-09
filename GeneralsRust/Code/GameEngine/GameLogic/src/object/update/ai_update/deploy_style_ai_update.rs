@@ -14,7 +14,6 @@ use crate::helpers::{TheAudio, TheGameLogic};
 use crate::modules::AIUpdateInterface;
 use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
@@ -99,30 +98,6 @@ impl ModuleData for DeployStyleAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for DeployStyleAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.unpack_time))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.pack_time))?;
-        xfer_io(xfer.xfer_bool(&mut self.reset_turret_before_packing))?;
-        xfer_io(xfer.xfer_bool(&mut self.turrets_function_only_when_deployed))?;
-        xfer_io(xfer.xfer_bool(&mut self.turrets_must_center_before_packing))?;
-        xfer_io(xfer.xfer_bool(&mut self.manual_deploy_animations))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
     tokens
@@ -338,19 +313,6 @@ impl Module for DeployStyleAIUpdateModule {
     }
 }
 
-impl Snapshotable for DeployStyleAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.write().xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Deploy style AI update logic.
 #[derive(Debug, Clone)]
@@ -644,43 +606,3 @@ impl DeployStyleAIUpdate {
     }
 }
 
-impl Snapshotable for DeployStyleAIUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 4)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ DeployStyleAIUpdate.cpp:415-429, current version four.
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        let mut version: u8 = 4;
-        xfer_io(xfer.xfer_version(&mut version, 4))?;
-
-        let mut state = match self.state {
-            DeployStateType::ReadyToMove => 0,
-            DeployStateType::Deploy => 1,
-            DeployStateType::ReadyToAttack => 2,
-            DeployStateType::Undeploy => 3,
-            DeployStateType::AligningTurrets => 4,
-        };
-        xfer_io(xfer.xfer_int(&mut state))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.state = match state {
-                0 => DeployStateType::ReadyToMove,
-                1 => DeployStateType::Deploy,
-                2 => DeployStateType::ReadyToAttack,
-                3 => DeployStateType::Undeploy,
-                4 => DeployStateType::AligningTurrets,
-                _ => return Err(format!("invalid saved deploy-style state {state}")),
-            };
-        }
-        xfer_io(xfer.xfer_unsigned_int(&mut self.frame_to_wait_for_deploy))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}

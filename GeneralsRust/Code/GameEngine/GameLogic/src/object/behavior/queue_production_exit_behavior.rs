@@ -25,10 +25,9 @@ use crate::modules::{
     ExitInterface as ModuleExitInterface, ProductionRallyBehavior, UpdateModuleInterface,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType, Thing as ModuleThing};
 use std::any::Any;
 use std::sync::{Arc, RwLock};
@@ -650,41 +649,6 @@ impl ModuleExitInterface for QueueProductionExitBehavior {
     }
 }
 
-impl Snapshotable for QueueProductionExitBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("QueueProductionExitBehavior::xfer version failed: {err}"))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_unsigned_int(&mut self.current_delay)
-            .map_err(|err| {
-                format!("QueueProductionExitBehavior::xfer current_delay failed: {err}")
-            })?;
-        xfer.xfer_coord3d(&mut self.rally_point);
-        xfer.xfer_bool(&mut self.rally_point_exists)
-            .map_err(|err| {
-                format!("QueueProductionExitBehavior::xfer rally_point_exists failed: {err}")
-            })?;
-        xfer.xfer_real(&mut self.creation_clear_distance)
-            .map_err(|err| {
-                format!("QueueProductionExitBehavior::xfer creation_clear_distance failed: {err}")
-            })?;
-        xfer.xfer_unsigned_int(&mut self.current_burst_count)
-            .map_err(|err| {
-                format!("QueueProductionExitBehavior::xfer current_burst_count failed: {err}")
-            })?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.data.handle().write().load_post_process()
-    }
-}
 
 impl game_engine::common::thing::module::ProductionExitBehavior for QueueProductionExitBehavior {
     fn can_exit(&self, object_id: ObjectID) -> bool {
@@ -775,19 +739,6 @@ impl QueueProductionExitBehaviorModule {
     }
 }
 
-impl Snapshotable for QueueProductionExitBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for QueueProductionExitBehaviorModule {
     fn get_production_rally_point_behavior(

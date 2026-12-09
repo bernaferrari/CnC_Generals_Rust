@@ -9,7 +9,6 @@ pub use crate::damage::{DamageInfo, DamageInfoInput, DamageInfoOutput, DamageTyp
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 use game_engine::common::bit_flags::{ArmorSetBitFlags, create_armor_set_flags};
 pub use game_engine::common::system::upgrade::MaxHealthChangeType;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 
 /// Legacy alias retained for compatibility with existing modules/tests.
 pub type ObjectId = ObjectID;
@@ -64,19 +63,6 @@ impl game_engine::common::thing::module::ModuleData for BodyModuleData {
     }
 }
 
-impl Snapshotable for BodyModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// Result type for body operations
 pub type BodyResult<T> = Result<T, BodyError>;
@@ -403,13 +389,6 @@ pub trait BodyModuleInterface: Send + Sync {
         self.set_armor_set_flag(ArmorSetType::PlayerUpgrade)
     }
 
-    /// C++ `xferSnapshot(getBodyModule())` payload. ActiveBody writes health/state.
-    fn snapshot_xfer(
-        &mut self,
-        _xfer: &mut dyn game_engine::common::system::Xfer,
-    ) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 /// Actor facts the body can use while the damage caller holds Object guards.
@@ -450,44 +429,6 @@ impl BodyModule {
     }
 }
 
-impl Snapshotable for BodyModule {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // BodyModule.cpp:14–20 delegates through BehaviorModule/ObjectModule
-        // to Module::crc, an empty chain. Versions belong only to Xfer.
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|err| err.to_string())?;
-
-        // C++ BodyModule::xfer calls BehaviorModule::xfer, which calls
-        // ObjectModule::xfer, which calls Module::xfer. Each writes version 1
-        // and no payload. The damage scalar comes after that chain.
-        let mut behavior_version: XferVersion = 1;
-        xfer.xfer_version(&mut behavior_version, 1)
-            .map_err(|err| err.to_string())?;
-        let mut object_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut object_module_version, 1)
-            .map_err(|err| err.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|err| err.to_string())?;
-
-        // C++ xfers `m_damageScalar` in place. Owned f32, so this cannot
-        // lock the scalar a second time on the same stack.
-        xfer.xfer_real(&mut self.damage_scalar)
-            .map_err(|err| err.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Default implementations for BodyModuleInterface that can be overridden
 impl BodyModuleInterface for BodyModule {

@@ -111,18 +111,7 @@ pub(super) fn to_locomotor_body_damage_type(
     }
 }
 
-pub(super) fn xfer_unit_coord3d(xfer: &mut dyn Xfer, coord: &mut Coord3D) -> Result<(), String> {
-    xfer.xfer_real(&mut coord.x).map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut coord.y).map_err(|e| e.to_string())?;
-    xfer.xfer_real(&mut coord.z).map_err(|e| e.to_string())?;
-    Ok(())
-}
 
-pub(super) fn xfer_unit_icoord2d(xfer: &mut dyn Xfer, coord: &mut ICoord2D) -> Result<(), String> {
-    xfer.xfer_int(&mut coord.x).map_err(|e| e.to_string())?;
-    xfer.xfer_int(&mut coord.y).map_err(|e| e.to_string())?;
-    Ok(())
-}
 
 pub(super) fn guard_target_type_from_u32(value: u32) -> Result<GuardTargetType, String> {
     match value {
@@ -134,16 +123,6 @@ pub(super) fn guard_target_type_from_u32(value: u32) -> Result<GuardTargetType, 
     }
 }
 
-pub(super) fn xfer_guard_target_type(
-    xfer: &mut dyn Xfer,
-    guard_target_type: &mut GuardTargetType,
-) -> Result<(), String> {
-    let mut value = *guard_target_type as u32;
-    xfer.xfer_unsigned_int(&mut value)
-        .map_err(|e| e.to_string())?;
-    *guard_target_type = guard_target_type_from_u32(value)?;
-    Ok(())
-}
 
 pub(super) fn locomotor_set_type_from_i32(value: i32) -> Result<LocomotorSetType, String> {
     match value {

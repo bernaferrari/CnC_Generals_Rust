@@ -40,7 +40,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -65,7 +64,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -337,9 +336,6 @@ impl StateImplementation for AIIdleState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIIdleState {
@@ -351,9 +347,6 @@ impl CppState for AIIdleState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         // C++ AIIdleState::onEnter() from AIStates.cpp line 1290
@@ -437,44 +430,6 @@ impl CppState for AIIdleState {
     }
 }
 
-impl Snapshotable for AIIdleState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut initial_sleep_offset = self.initial_sleep_offset;
-        xfer.xfer_unsigned_short(&mut initial_sleep_offset)
-            .map_err(|e| format!("Failed to crc initial_sleep_offset: {:?}", e))?;
-        let mut should_look_for_targets = self.should_look_for_targets;
-        xfer.xfer_bool(&mut should_look_for_targets)
-            .map_err(|e| format!("Failed to crc should_look_for_targets: {:?}", e))?;
-        let mut inited = self.inited;
-        xfer.xfer_bool(&mut inited)
-            .map_err(|e| format!("Failed to crc inited: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer.xfer_unsigned_short(&mut self.initial_sleep_offset)
-            .map_err(|e| format!("Failed to xfer initial_sleep_offset: {:?}", e))?;
-        xfer.xfer_bool(&mut self.should_look_for_targets)
-            .map_err(|e| format!("Failed to xfer should_look_for_targets: {:?}", e))?;
-        xfer.xfer_bool(&mut self.inited)
-            .map_err(|e| format!("Failed to xfer inited: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

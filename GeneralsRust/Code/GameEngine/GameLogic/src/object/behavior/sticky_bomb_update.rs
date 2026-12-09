@@ -1,7 +1,6 @@
 //! StickyBombUpdate - Sticky bomb that attaches to targets
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Coord3D, KindOf, LOGICFRAMES_PER_SECOND, ModuleData, ObjectID,
     ObjectStatusMaskType, PlayerMaskType, Real, UnsignedInt,
@@ -14,13 +13,12 @@ use crate::helpers::{
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::weapon::{WeaponBonus, WeaponTemplate, with_weapon_store};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     StickyBombControlInterface, Thing as ModuleThing,
@@ -59,19 +57,6 @@ impl Default for StickyBombUpdateModuleData {
     }
 }
 
-impl Snapshotable for StickyBombUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(StickyBombUpdateModuleData, base);
 
@@ -681,32 +666,6 @@ impl StickyBombControlInterface for StickyBombUpdate {
     }
 }
 
-impl Snapshotable for StickyBombUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_object_id(&mut self.target_id)
-            .map_err(|e| format!("Failed to xfer target_id: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.die_frame)
-            .map_err(|e| format!("Failed to xfer die_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.next_ping_frame)
-            .map_err(|e| format!("Failed to xfer next_ping_frame: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes StickyBombUpdate through the common Module trait.
 pub struct StickyBombUpdateModule {
@@ -738,19 +697,6 @@ impl StickyBombUpdateModule {
     }
 }
 
-impl Snapshotable for StickyBombUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for StickyBombUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

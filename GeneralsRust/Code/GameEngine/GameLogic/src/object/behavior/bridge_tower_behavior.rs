@@ -9,8 +9,7 @@
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
-use crate::common::xfer::XferExt;
-use crate::common::{AsciiString, BehaviorModuleData, Int, ObjectID, Real, XferVersion};
+use crate::common::{AsciiString, BehaviorModuleData, Int, ObjectID, Real};
 use crate::damage::{BodyDamageType, DamageInfo};
 use crate::modules::{BehaviorModuleInterface, DamageModuleInterface, DieModuleInterface};
 use crate::object::{
@@ -18,15 +17,13 @@ use crate::object::{
 };
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{
     BridgeTowerControlInterface, Module as EngineModule, ModuleData as EngineModuleData,
     NameKeyType, Thing as ModuleThing,
 };
-use game_engine::system::Xfer as EngineXfer;
 
 use super::behavior_module::{
-    BridgeTowerBehaviorInterface, BridgeTowerType, xfer_behavior_module_base_versions,
+    BridgeTowerBehaviorInterface, BridgeTowerType,
 };
 
 /// Wave 318: host-only path has no dual-world factory objects.
@@ -380,49 +377,7 @@ impl BridgeTowerBehavior {
         Ok(())
     }
 
-    pub fn crc(
-        &self,
-        xfer: &mut dyn EngineXfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
 
-        xfer_behavior_module_base_versions(xfer)?;
-
-        let mut bridge_id = self.bridge_id;
-        xfer.xfer_object_id(&mut bridge_id)?;
-
-        let mut tower_kind = self.tower_type as u32;
-        xfer.xfer_unsigned_int(&mut tower_kind)?;
-
-        Ok(())
-    }
-
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn EngineXfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-
-        xfer_behavior_module_base_versions(xfer)?;
-
-        xfer.xfer_object_id(&mut self.bridge_id)?;
-
-        let mut tower_kind = self.tower_type as u32;
-        xfer.xfer_unsigned_int(&mut tower_kind)?;
-        self.tower_type = match tower_kind {
-            0 => BridgeTowerType::North,
-            1 => BridgeTowerType::South,
-            2 => BridgeTowerType::East,
-            3 => BridgeTowerType::West,
-            _ => BridgeTowerType::North,
-        };
-
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
@@ -602,21 +557,6 @@ impl BridgeTowerBehaviorModule {
     }
 }
 
-impl Snapshotable for BridgeTowerBehaviorModule {
-    fn crc(&self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.behavior.crc(xfer).map_err(|err| err.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.behavior.xfer(xfer).map_err(|err| err.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior
-            .load_post_process()
-            .map_err(|err| err.to_string())
-    }
-}
 
 impl EngineModule for BridgeTowerBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

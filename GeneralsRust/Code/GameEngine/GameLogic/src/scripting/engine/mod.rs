@@ -16,14 +16,12 @@ use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::helpers::{TheAudio, TheGameLogic, TheThingFactory};
 use crate::object::object_types::ObjectTypes;
 use crate::object::registry::OBJECT_REGISTRY;
-use crate::scripting::XferSnapshot;
 use crate::team::{TEAM_ID_INVALID, TeamID, get_team_factory};
 use crate::{GameLogicError, GameLogicResult};
 use futures::executor::block_on;
 #[cfg(test)]
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::ScienceType;
-use game_engine::common::system::{Xfer, XferMode, XferStatus, XferVersion};
 use game_engine::common::thing::thing_factory::get_thing_factory;
 use game_engine::common::thing::thing_template::ThingTemplate as EngineThingTemplate;
 use generals_sim::scripting::attack_priorities::AttackPriorityTable;
@@ -62,7 +60,6 @@ fn dual_world_registry_unavailable() -> bool {
 mod attack_priorities;
 mod condition_queries;
 mod template_labels;
-use attack_priorities::xfer_attack_priorities;
 
 include!("types.rs");
 include!("init.rs");

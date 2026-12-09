@@ -1,6 +1,4 @@
 use game_engine::common::random_value::{SessionRandom, with_session_random};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-use gamelogic::scripting::XferSnapshot;
 use gamelogic::scripting::engine::{ScriptEngine, ScriptExecutionDriver};
 use gamelogic::scripting::executor::{
     ScriptActionDispatcher, ScriptConditionEvaluator, ScriptConditionResult};
@@ -11,7 +9,6 @@ use generals_sim::scripting::program::{
     ScriptActionType, THIS_PLAYER,
 };
 use std::cell::RefCell;
-use std::io::Cursor;
 
 fn counter_name(name: &str) -> Parameter {
     Parameter::with_string(ParameterType::Counter, name.into())
@@ -242,17 +239,4 @@ fn authored_conditions_admit_literal_names_in_evaluation_order_and_xfer_them() {
         peer.snapshot_named_trackers(),
         (vec![("Score".into(), 19, false)], vec![])
     );
-
-    let snapshot = source.snapshot_named_trackers();
-    let mut bytes = Cursor::new(Vec::new());
-    with_world_services(&services, || source.xfer(&mut XferSave::new(&mut bytes, 1))).unwrap();
-    let restore_services = new_world_services();
-    let mut restored = ScriptEngine::new_with_services(&restore_services).unwrap();
-    with_world_services(&restore_services, || {
-        restored.xfer(&mut XferLoad::new(Cursor::new(bytes.get_ref()), 1))
-    })
-    .unwrap();
-    assert_eq!(restored.snapshot_named_trackers(), snapshot);
-    assert_eq!(restored.allocate_counter("Next").unwrap(), 3);
-    assert_eq!(restored.allocate_flag("NextFlag").unwrap(), 4);
 }

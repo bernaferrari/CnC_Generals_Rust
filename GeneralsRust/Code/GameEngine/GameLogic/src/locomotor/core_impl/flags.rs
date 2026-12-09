@@ -6,79 +6,10 @@ impl Locomotor {
 
     /// CRC — checksum for save game validation.
     /// Matches C++ Locomotor::crc (Locomotor.cpp:712-715)
-    pub fn loco_crc(&self, xfer: &mut dyn game_engine::system::Xfer) -> Result<(), String> {
-        // C++ implementation is empty
-        let _ = xfer;
-        Ok(())
-    }
 
     /// Xfer — serialize/deserialize locomotor state for save/load.
     /// Matches C++ Locomotor::xfer (Locomotor.cpp:722-750)
     /// Version 2 adds donutTimer.
-    pub fn loco_xfer(&mut self, xfer: &mut dyn game_engine::system::Xfer) -> Result<(), String> {
-        self.loco_xfer_with_birth_policy(xfer, false)
-    }
-    fn loco_xfer_with_birth_policy(
-        &mut self,
-        xfer: &mut dyn game_engine::system::Xfer,
-        detached: bool,
-    ) -> Result<(), String> {
-        use game_engine::system::Xfer as XferTrait;
-
-        // Version
-        const CURRENT_VERSION: u8 = 2;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("Locomotor xfer version: {:?}", e))?;
-        if detached && xfer.is_loading() && version < 2 {
-            return Err(
-                "native Locomotor v1 restore requires an explicit receiving birth frame".into(),
-            );
-        }
-
-        if version >= 2 {
-            xfer.xfer_unsigned_int(&mut self.donut_timer)
-                .map_err(|e| format!("Locomotor xfer donutTimer: {:?}", e))?;
-        }
-
-        xfer.xfer_real(&mut self.maintain_pos.x)
-            .map_err(|e| format!("Locomotor xfer maintainPos.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.maintain_pos.y)
-            .map_err(|e| format!("Locomotor xfer maintainPos.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.maintain_pos.z)
-            .map_err(|e| format!("Locomotor xfer maintainPos.z: {:?}", e))?;
-
-        xfer.xfer_real(&mut self.braking_factor)
-            .map_err(|e| format!("Locomotor xfer brakingFactor: {:?}", e))?;
-        xfer.xfer_real(&mut self.max_lift)
-            .map_err(|e| format!("Locomotor xfer maxLift: {:?}", e))?;
-        xfer.xfer_real(&mut self.max_speed)
-            .map_err(|e| format!("Locomotor xfer maxSpeed: {:?}", e))?;
-        xfer.xfer_real(&mut self.max_accel)
-            .map_err(|e| format!("Locomotor xfer maxAccel: {:?}", e))?;
-        xfer.xfer_real(&mut self.max_braking)
-            .map_err(|e| format!("Locomotor xfer maxBraking: {:?}", e))?;
-        xfer.xfer_real(&mut self.max_turn_rate)
-            .map_err(|e| format!("Locomotor xfer maxTurnRate: {:?}", e))?;
-        xfer.xfer_real(&mut self.close_enough_dist)
-            .map_err(|e| format!("Locomotor xfer closeEnoughDist: {:?}", e))?;
-        let mut flags = self.flags & LOCO_FLAG_XFER_MASK;
-        xfer.xfer_unsigned_int(&mut flags)
-            .map_err(|e| format!("Locomotor xfer flags: {:?}", e))?;
-        if xfer.is_loading() {
-            self.flags = (self.flags & !LOCO_FLAG_XFER_MASK) | (flags & LOCO_FLAG_XFER_MASK);
-        }
-        xfer.xfer_real(&mut self.preferred_height)
-            .map_err(|e| format!("Locomotor xfer preferredHeight: {:?}", e))?;
-        xfer.xfer_real(&mut self.preferred_height_damping)
-            .map_err(|e| format!("Locomotor xfer preferredHeightDamping: {:?}", e))?;
-        xfer.xfer_real(&mut self.angle_offset)
-            .map_err(|e| format!("Locomotor xfer angleOffset: {:?}", e))?;
-        xfer.xfer_real(&mut self.offset_increment)
-            .map_err(|e| format!("Locomotor xfer offsetIncrement: {:?}", e))?;
-
-        Ok(())
-    }
 
     /// Load post-process — no-op, matches C++ Locomotor::loadPostProcess (Locomotor.cpp:755-758)
     pub fn loco_load_post_process(&mut self) -> Result<(), String> {

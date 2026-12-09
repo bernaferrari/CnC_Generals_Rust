@@ -111,7 +111,6 @@ use game_engine::common::rts::energy::{
 };
 use game_engine::common::rts::handles::{ObjectHandle, PlayerHandle};
 use game_engine::common::system::build_assistant::init_build_assistant;
-use game_engine::common::system::{Xfer, XferStatus, xfer_crc::XferCRC};
 use generals_game_domain::ObjectId as SimObjectId;
 use generals_sim::object::ObjectIds;
 use log::{debug, info, trace, warn};

@@ -5,8 +5,6 @@ use crate::common::{ModelConditionFlags, ObjectID, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
-use game_engine::common::system::{Snapshotable, Xfer};
 use generals_sim::object::animation_steering::{
     AnimationSteering, AnimationSteeringUpdateModuleData, PhysicsTurningType, SteeringAnimation,
 };
@@ -139,24 +137,6 @@ impl BehaviorModuleInterface for AnimationSteeringUpdate {
     }
 }
 
-impl Snapshotable for AnimationSteeringUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AnimationSteeringUpdate xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct AnimationSteeringUpdateFactory;
 impl AnimationSteeringUpdateFactory {

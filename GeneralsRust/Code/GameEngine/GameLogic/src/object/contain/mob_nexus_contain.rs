@@ -24,7 +24,6 @@ use crate::object::contain::OpenContain;
 use crate::object::contain::open_contain::ObjectRelationship;
 use crate::object::production::AIFreeToExitType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 
@@ -817,25 +816,6 @@ impl MobNexusContain {
     }
 }
 
-impl Snapshotable for MobNexusContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_int(&mut self.extra_slots_in_use)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for MobNexusContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {

@@ -2633,17 +2633,6 @@ pub(crate) struct ConstructionManagerReentryProbe {
     pub(crate) builder: Arc<RwLock<Object>>,
 }
 
-impl game_engine::common::system::Snapshotable for ConstructionManagerReentryProbe {
-    fn crc(&self, _: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl game_engine::common::thing::module::CreateInterface for ConstructionManagerReentryProbe {
     fn on_create(&self) {}

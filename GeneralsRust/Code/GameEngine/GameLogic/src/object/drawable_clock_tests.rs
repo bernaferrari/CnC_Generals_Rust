@@ -51,28 +51,3 @@ fn expiration_follows_fade_and_stops_later_effects_on_a_repeated_frame() {
     assert_eq!(drawable.get_flash_count(), 3);
 }
 
-#[test]
-fn restored_drawable_keeps_deadline_and_updates_on_same_client_frame() {
-    let mut drawable = receiver(3);
-    drawable.update(0., 30, 3).unwrap();
-    let mut bytes = Vec::new();
-    crate::common::Snapshot::xfer(
-        &mut drawable,
-        &mut game_engine::common::system::xfer_save::XferSave::new(
-            std::io::Cursor::new(&mut bytes), 1,
-        ),
-    );
-    let mut restored = receiver(3);
-    crate::common::Snapshot::xfer(
-        &mut restored,
-        &mut game_engine::common::system::xfer_load::XferLoad::new(std::io::Cursor::new(bytes), 1),
-    );
-    assert_eq!(restored.expiration_date(), 4);
-    assert_eq!(restored.get_flash_count(), 3);
-    drawable.update(0., 30, 3).unwrap();
-    restored.update(0., 30, 3).unwrap();
-    assert_eq!(drawable.get_flash_count(), 2);
-    assert_eq!(restored.get_flash_count(), 2);
-    restored.update(0., 30, 4).unwrap();
-    assert_eq!(restored.get_flash_count(), 2);
-}

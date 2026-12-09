@@ -325,22 +325,6 @@ impl HealCrateCollideFactory {
     }
 }
 
-impl game_engine::common::system::Snapshotable for HealCrateCollide {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base_crate.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        self.base_crate.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base_crate.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

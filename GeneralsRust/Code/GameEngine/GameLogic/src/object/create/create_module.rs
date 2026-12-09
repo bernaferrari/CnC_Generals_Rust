@@ -14,7 +14,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     BaseModuleData, CreateInterface, ModuleData, Thing as ThingTrait,
 };
@@ -54,19 +53,6 @@ impl ModuleData for CreateModuleData {
     }
 }
 
-impl Snapshotable for CreateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// Base create module implementation
 #[derive(Debug)]
@@ -119,31 +105,6 @@ impl CreateInterface for CreateModule {
     }
 }
 
-impl Snapshotable for CreateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::XferVersion = 1;
-        let current_version: game_engine::common::system::XferVersion = 1;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|err| err.to_string())?;
-
-        let mut need = self.need_to_run_on_build_complete.load(Ordering::Acquire);
-        xfer.xfer_bool(&mut need).map_err(|err| err.to_string())?;
-        self.need_to_run_on_build_complete
-            .store(need, Ordering::Release);
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // Thread-safe wrapper for create modules (legacy tests)
 pub type SafeCreateModule = Arc<dyn CreateInterface + Send + Sync>;

@@ -15,7 +15,6 @@ use crate::common::*;
 use crate::helpers::{MeshUvOverrideState, TheGameClient, TheGameLogic, TheParticleSystemManager};
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -225,21 +224,6 @@ impl DrawModuleData for W3DTankDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DTankDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ does not override `W3DTankDrawModuleData::xfer`. The inherited
-        // `W3DModelDrawModuleData::xfer` is the whole payload.
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn tank_data(data: &dyn ModuleData) -> &W3DTankDrawModuleData {
     let any = data as &dyn Any;
@@ -896,27 +880,6 @@ impl DrawModule for W3DTankDraw {
 
 super::drawable_archive::delegate_model_continuation!(W3DTankDraw);
 
-impl Snapshotable for W3DTankDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()?;
-        self.toss_emitters();
-        self.create_emitters();
-        Ok(())
-    }
-}
 
 /// Maximum number of treads per tank
 #[allow(dead_code)]

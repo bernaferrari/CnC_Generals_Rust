@@ -568,7 +568,6 @@ mod tests {
     use crate::common::{AsciiString, Coord3D};
     use crate::object::Object;
     use crate::object::behavior::physics_update::PhysicsBehaviorModuleData;
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use game_engine::common::thing::module::ModuleInterfaceType;
     use std::io::Cursor;
     use std::sync::RwLock;
@@ -598,43 +597,6 @@ mod tests {
         (physics, entry)
     }
 
-    #[test]
-    fn interface_borrows_the_same_owned_state_as_module_xfer() {
-        let owner = Arc::new(RwLock::new(Object::new_test(93_520, 100.0)));
-        let (physics, module) = installed_physics(&owner);
-        let clone = owner.read().unwrap().get_physics().unwrap();
-        assert!(physics.same_instance(&clone));
-        {
-            let mut state = physics.access().unwrap();
-            state.set_velocity(&Coord3D::new(1.0, 2.0, 3.0));
-            assert!(
-                matches!(clone.try_access(), Err(TryLockError::WouldBlock)),
-                "both descriptors borrow the canonical state"
-            );
-        }
-        module.with_module(|module| {
-            assert_eq!(
-                module_physics(module).get_velocity(),
-                Coord3D::new(1.0, 2.0, 3.0)
-            );
-        });
-        let mut bytes = Vec::new();
-        module.with_module(|module| {
-            module
-                .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap()
-        });
-        physics.access().unwrap().set_velocity(&Coord3D::ZERO);
-        module.with_module(|module| {
-            module
-                .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
-                .unwrap()
-        });
-        assert_eq!(
-            clone.access().unwrap().get_velocity(),
-            Coord3D::new(1.0, 2.0, 3.0)
-        );
-    }
 
     #[test]
     fn equal_owner_ids_and_retired_descriptors_preserve_module_identity() {

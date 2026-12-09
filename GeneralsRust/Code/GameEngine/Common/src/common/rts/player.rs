@@ -26,9 +26,7 @@ use crate::common::rts::{
     ProductionPrerequisite, SCIENCE_INVALID, ScienceType, ScoreKeeper,
     get_science_store,
 };
-use crate::common::system::{
-    Point2D, Snapshotable, Xfer, XferMode, XferVersion, kind_of::KindOfMask,
-};
+use crate::common::system::{Point2D, kind_of::KindOfMask};
 use crate::common::thing::{BuildableStatus, ThingTemplate, get_thing_factory};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Weak};
@@ -806,76 +804,6 @@ impl Default for BattlePlanBonuses {
     }
 }
 
-/// C++ `BitFlags<NUMBITS>::xfer` (BitFlagsIO.h:134-207): version + name list (save/load)
-/// or raw user bytes (CRC). Used by KindOf production entries and BattlePlanBonuses KindOf.
-fn xfer_kind_of_mask(xfer: &mut dyn Xfer, mask: &mut KindOfMask) -> Result<(), String> {
-    const CURRENT_VERSION: XferVersion = 1;
-    let mut version = CURRENT_VERSION;
-    xfer.xfer_version(&mut version, CURRENT_VERSION)
-        .map_err(|e| format!("KindOfMask version xfer failed: {}", e))?;
-
-    match xfer.get_xfer_mode() {
-        XferMode::Save => {
-            let names = mask.to_string_list();
-            let mut count = names.len() as i32;
-            xfer.xfer_int(&mut count)
-                .map_err(|e| format!("KindOfMask count xfer failed: {}", e))?;
-            for mut name in names {
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| format!("KindOfMask name xfer failed: {}", e))?;
-            }
-            Ok(())
-        }
-        XferMode::Load => {
-            *mask = KindOfMask::empty();
-            let mut count = 0i32;
-            xfer.xfer_int(&mut count)
-                .map_err(|e| format!("KindOfMask count load failed: {}", e))?;
-            for _ in 0..count {
-                let mut name = String::new();
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| format!("KindOfMask name load failed: {}", e))?;
-                let bit = KindOfMask::from_string(&name)
-                    .ok_or_else(|| format!("KindOfMask invalid bit name '{}'", name))?;
-                *mask |= bit;
-            }
-            Ok(())
-        }
-        XferMode::Crc => {
-            // C++ uses xferUser(this, sizeof(this)); we CRC the live 128-bit mask.
-            let mut bits = mask.bits();
-            xfer.xfer_u128(&mut bits)
-                .map_err(|e| format!("KindOfMask crc failed: {}", e))?;
-            Ok(())
-        }
-        _ => Err(format!(
-            "KindOfMask xfer - unknown mode {:?}",
-            xfer.get_xfer_mode()
-        )),
-    }
-}
-
-/// C++ `Upgrade::xfer` (Upgrade.cpp:63-74): version byte + status enum ONLY.
-fn xfer_upgrade_instance(xfer: &mut dyn Xfer, status: &mut UpgradeStatus) -> Result<(), String> {
-    const CURRENT_VERSION: XferVersion = 1;
-    let mut version = CURRENT_VERSION;
-    xfer.xfer_version(&mut version, CURRENT_VERSION)
-        .map_err(|e| format!("Upgrade::xfer version failed: {}", e))?;
-
-    let mut status_byte = match *status {
-        UpgradeStatus::Pending => 0u8, // UPGRADE_STATUS_INVALID
-        UpgradeStatus::InProduction => 1u8,
-        UpgradeStatus::Complete => 2u8,
-    };
-    xfer.xfer_unsigned_byte(&mut status_byte)
-        .map_err(|e| format!("Upgrade::xfer status failed: {}", e))?;
-    *status = match status_byte {
-        1 => UpgradeStatus::InProduction,
-        2 => UpgradeStatus::Complete,
-        _ => UpgradeStatus::Pending,
-    };
-    Ok(())
-}
 /// Information about an upgrade the player has
 #[derive(Debug, Clone)]
 pub struct UpgradeInfo {
@@ -1055,76 +983,6 @@ impl Default for PlayerRelationMap {
     }
 }
 
-impl Snapshotable for PlayerRelationMap {
-    /// CRC computation for network synchronization.
-    /// C++ Reference: PlayerRelationMap::crc() lines 165-168 - intentionally empty
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Save/load the player relation map.
-    /// C++ Reference: PlayerRelationMap::xfer() lines 170-221
-    /// Version History:
-    ///   1: Initial version
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("PlayerRelationMap xfer_version failed: {}", e))?;
-
-        // Player relation count
-        let mut relation_count = self.map.len() as u16;
-        xfer.xfer_unsigned_short(&mut relation_count)
-            .map_err(|e| format!("relation_count xfer failed: {}", e))?;
-
-        match xfer.get_xfer_mode() {
-            XferMode::Save | XferMode::Crc => {
-                // Go through all player relations and save them
-                for (&player_index, &relationship) in &self.map {
-                    let mut idx = player_index;
-                    let mut rel = relationship as i32; // Relationship is serialized as int
-
-                    // Write player index
-                    xfer.xfer_int(&mut idx)
-                        .map_err(|e| format!("relation player_idx xfer failed: {}", e))?;
-
-                    // Write relationship (xferUser in C++ serializes as raw bytes, but we use int for portability)
-                    xfer.xfer_int(&mut rel)
-                        .map_err(|e| format!("relation value xfer failed: {}", e))?;
-                }
-            }
-            XferMode::Load => {
-                // Load relationships
-                self.map.clear();
-                for _ in 0..relation_count {
-                    let mut player_index = 0i32;
-                    let mut rel_value = 0i32;
-
-                    // Read player index
-                    xfer.xfer_int(&mut player_index)
-                        .map_err(|e| format!("load relation player_idx failed: {}", e))?;
-
-                    // Read relationship
-                    xfer.xfer_int(&mut rel_value)
-                        .map_err(|e| format!("load relation value failed: {}", e))?;
-
-                    // Convert int back to Relationship enum
-                    let relationship = Relationship::from(rel_value);
-                    self.map.insert(player_index, relationship);
-                }
-            }
-            _ => {}
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // C++ implementation is empty
-        Ok(())
-    }
-}
 
 /// Player type enumeration - matches C++ PlayerType
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

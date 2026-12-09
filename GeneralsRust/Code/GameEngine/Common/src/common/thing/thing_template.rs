@@ -22,7 +22,6 @@ pub use receiving_candidate::{
     ReceivingTemplateSummary,
 };
 
-use crate::common::system::Snapshotable;
 use crate::common::thing::module::{BaseModuleData, CapturedModuleData};
 use crate::common::thing::module_factory::{
     ModuleFactory, ReceivingModuleError, get_module_factory,
@@ -30,27 +29,11 @@ use crate::common::thing::module_factory::{
 use crate::common::thing::sparse_match_finder::{
     SparseBitSet, SparseMatchCandidate, SparseMatchFinder,
 };
-use crate::common::{
-    audio::AudioEventRts,
-    global_data,
-    name_key_generator::NameKeyGenerator,
-    rts::{
-        AsciiString, Color, NameKeyType, ProductionPrerequisite, Real, SCIENCE_INVALID,
-        UnicodeString, UnsignedByte, UnsignedShort, get_science_store,
-    },
-    system::{
-        Overridable, Xfer,
-        geometry::{GeometryInfo, GeometryType},
-    },
-    thing::module::{ModuleData, ModuleDataHandle, ModuleInterfaceType, ModuleType},
-};
+use crate::common::{audio::AudioEventRts, global_data, name_key_generator::NameKeyGenerator, rts::{AsciiString, Color, NameKeyType, ProductionPrerequisite, Real, SCIENCE_INVALID, UnicodeString, UnsignedByte, UnsignedShort, get_science_store}, system::{Overridable, geometry::{GeometryInfo, GeometryType}}, thing::module::{ModuleData, ModuleDataHandle, ModuleInterfaceType, ModuleType}};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{Arc, RwLock, Weak},
 };
-
-#[path = "thing_template_snapshot.rs"]
-mod thing_template_snapshot;
 
 #[path = "object_ini_fields.rs"]
 mod object_ini_fields;

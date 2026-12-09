@@ -5,13 +5,11 @@
 
 use crate::common::science::{SCIENCE_INVALID, ScienceType};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataRead};
-use crate::common::xfer::{Xfer, XferExt, XferVersion};
 use crate::common::{NameKeyGenerator, UnsignedInt};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_module::Waypoint;
-use game_engine::common::system::Snapshotable;
 pub use generals_game_domain::command_options::SpecialPowerCommandOption;
 
 /// Base special power update module
@@ -91,30 +89,10 @@ impl SpecialPowerUpdateModule {
     }
 
     /// Match C++ SpecialPowerUpdateModule::crc (no additional state).
-    pub fn crc(&self, xfer: &mut dyn Xfer) {
-        xfer.xfer_version_write(1);
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        if let Err(err) = xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase) {
-            panic!("SpecialPowerUpdateModule::crc failed to xfer base state: {err}");
-        }
-    }
 
     /// Match C++ SpecialPowerUpdateModule::xfer.
-    pub fn save(&self, xfer: &mut dyn Xfer) {
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer.xfer_version_write(1);
-        if let Err(err) = xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase) {
-            panic!("SpecialPowerUpdateModule::save failed to xfer base state: {err}");
-        }
-    }
 
     /// Match C++ SpecialPowerUpdateModule::xfer.
-    pub fn load(&mut self, xfer: &mut dyn Xfer) {
-        let _version = xfer.xfer_version_read();
-        if let Err(err) = xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase) {
-            panic!("SpecialPowerUpdateModule::load failed to xfer base state: {err}");
-        }
-    }
 
     /// Match C++ SpecialPowerUpdateModule::loadPostProcess (no-op).
     pub fn load_post_process(&mut self) {}
@@ -242,26 +220,6 @@ impl crate::modules::BehaviorModuleInterface for SpecialPowerUpdateModule {
     }
 }
 
-impl Snapshotable for SpecialPowerUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl game_engine::common::thing::module::Module for SpecialPowerUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

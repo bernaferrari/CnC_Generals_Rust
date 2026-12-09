@@ -8,7 +8,6 @@
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, DisabledMaskType, KindOf, LOGICFRAMES_PER_SECOND, ModuleData, ObjectID,
     ObjectStatusTypes, Real, Relationship, UnsignedInt, WeaponBonusConditionFlags,
@@ -20,12 +19,11 @@ use crate::modules::{
     BehaviorModuleInterface, DieModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::player::{Player, player_list};
 use crate::upgrade::{UpgradeTemplate, UpgradeType, center::get_upgrade_center};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 
 /// Wave 363: host-only path has no dual-world factory objects.
@@ -632,70 +630,6 @@ impl BehaviorModuleInterface for PropagandaTowerBehavior {
     }
 }
 
-impl Snapshotable for PropagandaTowerBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
-            .map_err(|e| format!("Failed to xfer UpdateModule base state: {}", e))?;
-
-        let mut last_scan_frame = self.last_scan_frame;
-        xfer.xfer_unsigned_int(&mut last_scan_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut inside_count: u16 = self.inside_list.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_unsigned_short(&mut inside_count)
-            .map_err(|e| e.to_string())?;
-
-        for id in self.inside_list.iter().copied().take(inside_count as usize) {
-            let mut id_copy = id;
-            xfer.xfer_object_id(&mut id_copy)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("Failed to xfer UpdateModule base state: {}", e))?;
-
-        xfer.xfer_unsigned_int(&mut self.last_scan_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut inside_count: u16 = self.inside_list.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_unsigned_short(&mut inside_count)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.get_xfer_mode() == XferMode::Save {
-            for id in self.inside_list.iter().copied().take(inside_count as usize) {
-                let mut id_copy = id;
-                xfer.xfer_object_id(&mut id_copy)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            self.inside_list.clear();
-            for _ in 0..inside_count {
-                let mut id: ObjectID = 0;
-                xfer.xfer_object_id(&mut id).map_err(|e| e.to_string())?;
-                self.inside_list.push(id);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Module wrapper for PropagandaTowerBehavior.
 pub struct PropagandaTowerBehaviorModule {
@@ -727,19 +661,6 @@ impl PropagandaTowerBehaviorModule {
     }
 }
 
-impl Snapshotable for PropagandaTowerBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for PropagandaTowerBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

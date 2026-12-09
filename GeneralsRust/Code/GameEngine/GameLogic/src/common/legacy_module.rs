@@ -1,6 +1,5 @@
 use std::any::Any;
 
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{
     ActiveShroudUpgradeConfig, DynamicShroudClearingRangeUpdateConfig, ModuleData, NameKeyType,
     RadarUpdateConfig, RadarUpgradeConfig, ShroudCrateCollideConfig,
@@ -8,7 +7,7 @@ use game_engine::common::thing::module::{
 use game_engine::thing::StaticGameLodLevel;
 
 /// Legacy module-data bridge that mirrors the WW3D expectations.
-pub trait LegacyModuleData: Snapshotable + Clone + Send + Sync + std::fmt::Debug + Any {
+pub trait LegacyModuleData: Clone + Send + Sync + std::fmt::Debug + Any {
     fn as_any(&self) -> &dyn Any {
         self
     }
@@ -198,20 +197,6 @@ macro_rules! impl_legacy_module_data_via_base {
 #[macro_export]
 macro_rules! impl_behavior_module_data_via_base {
     ($ty:ty, $field:ident $(, $ai:ident)?) => {
-        impl ::game_engine::common::system::Snapshotable for $ty {
-            fn crc(&self, xfer: &mut dyn ::game_engine::system::Xfer) -> Result<(), String> {
-                self.$field.crc(xfer)
-            }
-
-            fn xfer(&mut self, xfer: &mut dyn ::game_engine::system::Xfer) -> Result<(), String> {
-                self.$field.xfer(xfer)
-            }
-
-            fn load_post_process(&mut self) -> Result<(), String> {
-                self.$field.load_post_process()
-            }
-        }
-
         $crate::impl_legacy_module_data_via_base!($ty, $field $(, $ai)?);
     };
 }

@@ -248,64 +248,6 @@ fn foreign_same_id_receiver_is_rejected_before_radar_or_disable_mutation() {
     assert_eq!(peer.energy(), (10, 15));
 }
 
-#[test]
-fn actual_installed_special_power_pauses_on_brownout_and_extends_ready_deadline() {
-    use crate::object::special_power_module::{SpecialPowerModule, SpecialPowerModuleData};
-    use crate::object::special_power_template::SpecialPowerTemplate;
-    use game_engine::common::system::{Snapshotable, xfer_save::XferSave};
-    use std::io::Cursor;
-    let world = Match::new(false);
-    let data = SpecialPowerModuleData {
-        special_power_template: Some(Arc::new(
-            SpecialPowerTemplate::new("OwnedPower".into(), 7).with_reload_time(100),
-        )),
-        ..Default::default()
-    };
-    let data = ModuleDataHandle::new(data);
-    let entry = Arc::new(ModuleEntry::new(
-        "SpecialPowerModule".into(),
-        "OwnedPower".into(),
-        ModuleInterfaceType::SPECIAL_POWER,
-        data.clone(),
-        Box::new(SpecialPowerModule::from_shared(
-            world.consumer.read().unwrap().get_id(),
-            data,
-            |data| data.as_any().downcast_ref::<SpecialPowerModuleData>().unwrap(),
-            |data| (data as &mut dyn std::any::Any).downcast_mut::<SpecialPowerModuleData>().unwrap(),
-        )),
-    ));
-    world.consumer.write().unwrap().modules.push(entry.clone());
-    let saved = || {
-        let mut bytes = Vec::new();
-        entry.with_module(|module| {
-            module
-                .as_any_mut()
-                .downcast_mut::<SpecialPowerModule>()
-                .unwrap()
-                .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap()
-        });
-        bytes
-    };
-    world.apply(true, 20);
-    let bytes = saved();
-    assert_eq!(i32::from_le_bytes(bytes[5..9].try_into().unwrap()), 1);
-    assert_eq!(u32::from_le_bytes(bytes[9..13].try_into().unwrap()), 20);
-    world.apply(true, 30);
-    assert_eq!(saved(), bytes, "repeat disable does not pause twice");
-    world
-        .players
-        .get_player(0)
-        .unwrap()
-        .write()
-        .unwrap()
-        .get_energy_mut()
-        .add_power_production(10);
-    world.apply(false, 50);
-    let bytes = saved();
-    assert_eq!(i32::from_le_bytes(bytes[5..9].try_into().unwrap()), 0);
-    assert_eq!(u32::from_le_bytes(bytes[1..5].try_into().unwrap()), 30);
-}
 
 #[test]
 fn injected_real_spy_name_is_not_a_supplied_module_capability() {

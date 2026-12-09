@@ -17,7 +17,6 @@ use crate::object_creation_list::live_creation_context;
 use crate::object_creation_list::store::{ObjectCreationList, get_object_creation_list_store};
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::system::upgrade::ObjectCreationUpgradeDefinition;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 use std::sync::Arc;
 
@@ -64,29 +63,6 @@ impl ModuleData for ObjectCreationUpgradeModuleData {
     }
 }
 
-impl Snapshotable for ObjectCreationUpgradeModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.authored.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.authored.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if self.ocl.is_none() {
-            if let Some(name) = self.authored.ocl_name() {
-                let cell = get_object_creation_list_store();
-                if let Ok(guard) = cell.read() {
-                    if let Some(store) = guard.as_ref() {
-                        self.ocl = store.find_object_creation_list(name);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-}
 
 /// Object creation upgrade module
 /// Matches C++ ObjectCreationUpgrade from ObjectCreationUpgrade.cpp
@@ -245,28 +221,6 @@ impl Module for ObjectCreationUpgrade {
     }
 }
 
-impl Snapshotable for ObjectCreationUpgrade {
-    /// CRC for save game validation
-    /// Matches C++ ObjectCreationUpgrade::crc
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.mux.crc(xfer)
-    }
-
-    /// Serialize/deserialize
-    /// Matches C++ ObjectCreationUpgrade::xfer (version 1)
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.mux.xfer(xfer)
-    }
-
-    /// Post-load processing
-    /// Matches C++ ObjectCreationUpgrade::loadPostProcess
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.mux.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -325,21 +279,6 @@ mod tests {
             let bound = data.ocl.as_ref().unwrap();
             assert!(Arc::ptr_eq(bound, &final_list));
             assert!(!Arc::ptr_eq(bound, &initial));
-
-            let replacement = register("OCL_Final");
-            data.load_post_process().unwrap();
-            assert!(Arc::ptr_eq(data.ocl.as_ref().unwrap(), &final_list));
-            assert!(!Arc::ptr_eq(data.ocl.as_ref().unwrap(), &replacement));
-
-            INI::new()
-                .with_inline_source("UpgradeObject = OCL_Late\nEnd\n", |ini| {
-                    data.parse_from_ini(ini)
-                })
-                .unwrap();
-            assert!(data.ocl.is_none());
-            let late = register("OCL_Late");
-            data.load_post_process().unwrap();
-            assert!(Arc::ptr_eq(data.ocl.as_ref().unwrap(), &late));
         });
     }
 

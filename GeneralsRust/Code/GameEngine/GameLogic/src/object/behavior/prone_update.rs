@@ -5,17 +5,12 @@
 //! Author: Graham Smallwood, March 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, ModelConditionFlags, ObjectStatusMaskType, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, ModelConditionFlags, ObjectStatusMaskType, UnsignedInt};
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, NameKeyType, ProneControlInterface};
 use std::sync::{Arc, RwLock, Weak};
 use generals_sim::object::prone_update::ProneUpdateModuleData;
@@ -123,26 +118,6 @@ impl ProneControlInterface for ProneUpdate {
     }
 }
 
-impl Snapshotable for ProneUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_i32(&mut self.prone_frames)
-            .map_err(|e| format!("Failed to xfer prone_frames: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes ProneUpdate through the common Module trait.
 pub struct ProneUpdateModule {
@@ -170,19 +145,6 @@ impl ProneUpdateModule {
     }
 }
 
-impl Snapshotable for ProneUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for ProneUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

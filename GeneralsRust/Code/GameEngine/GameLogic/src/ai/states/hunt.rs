@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -201,9 +200,6 @@ impl StateImplementation for AIHuntState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIHuntState {
@@ -215,9 +211,6 @@ impl CppState for AIHuntState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         let owner = self
@@ -332,63 +325,3 @@ impl CppState for AIHuntState {
     }
 }
 
-impl Snapshotable for AIHuntState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut has_machine = self.hunt_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to crc hunt has_machine: {:?}", e))?;
-
-        if let Some(machine) = self.hunt_machine.as_ref() {
-            machine.crc(xfer)?;
-        }
-
-        let mut next_enemy_scan_time = self.next_enemy_scan_time;
-        xfer.xfer_unsigned_int(&mut next_enemy_scan_time)
-            .map_err(|e| format!("Failed to crc next_enemy_scan_time: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut has_machine = self.hunt_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to xfer hunt has_machine: {:?}", e))?;
-
-        if xfer.is_loading() && !has_machine {
-            self.hunt_machine = None;
-        } else if xfer.is_loading() && has_machine && self.hunt_machine.is_none() {
-            let owner = self
-                .base
-                .get_machine_owner()
-                .ok_or_else(|| "hunt state missing machine owner".to_string())?;
-            self.hunt_machine = Some(AIAttackThenIdleStateMachine::new(
-                Arc::downgrade(&owner),
-                "AIAttackThenIdleStateMachine",
-            ));
-        }
-
-        if let Some(machine) = self.hunt_machine.as_mut() {
-            machine.xfer(xfer)?;
-        }
-
-        xfer.xfer_unsigned_int(&mut self.next_enemy_scan_time)
-            .map_err(|e| format!("Failed to xfer next_enemy_scan_time: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(machine) = self.hunt_machine.as_mut() {
-            machine.load_post_process()?;
-        }
-        Ok(())
-    }
-}

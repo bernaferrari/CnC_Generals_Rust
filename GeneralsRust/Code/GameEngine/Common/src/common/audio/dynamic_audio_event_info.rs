@@ -12,7 +12,6 @@
 use crate::common::audio::audio_event_rts::{
     AsciiString, AudioEventInfo, AudioPriority, AudioType,
 };
-use crate::common::system::xfer::{Xfer, XferMode};
 use std::io;
 
 // Type aliases
@@ -357,61 +356,6 @@ impl DynamicAudioEventInfo {
             _ => AudioPriority::Normal,
         }
     }
-
-    /// C++ parity: transfer all overridden fields except the customized audio name.
-    pub fn xfer_no_name(&mut self, xfer: &mut dyn Xfer) -> io::Result<()> {
-        // C++ uses UnsignedByte (u8) for version - matches C++ parity
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            let mut overridden_flags = 0u8;
-            xfer.xfer_unsigned_byte(&mut overridden_flags)?;
-            self.set_overridden_flags_from_byte(overridden_flags);
-        } else {
-            let mut overridden_flags = self.to_overridden_flags_byte();
-            xfer.xfer_unsigned_byte(&mut overridden_flags)?;
-        }
-
-        if self.was_loop_flag_overridden() {
-            let mut loop_flag = (self.audio_event_info.control & AC_LOOP) != 0;
-            xfer.xfer_bool(&mut loop_flag)?;
-            if loop_flag {
-                self.audio_event_info.control |= AC_LOOP;
-            } else {
-                self.audio_event_info.control &= !AC_LOOP;
-            }
-        }
-
-        if self.was_loop_count_overridden() {
-            xfer.xfer_int(&mut self.audio_event_info.loop_count)?;
-        }
-
-        if self.was_volume_overridden() {
-            xfer.xfer_real(&mut self.audio_event_info.volume)?;
-        }
-
-        if self.was_min_volume_overridden() {
-            xfer.xfer_real(&mut self.audio_event_info.min_volume)?;
-        }
-
-        if self.was_min_range_overridden() {
-            xfer.xfer_real(&mut self.audio_event_info.min_distance)?;
-        }
-
-        if self.was_max_range_overridden() {
-            xfer.xfer_real(&mut self.audio_event_info.max_distance)?;
-        }
-
-        if self.was_priority_overridden() {
-            let mut priority = Self::priority_to_cxx_byte(self.audio_event_info.priority);
-            xfer.xfer_unsigned_byte(&mut priority)?;
-            self.audio_event_info.priority = Self::priority_from_cxx_byte(priority);
-        }
-
-        Ok(())
-    }
 }
 
 impl Default for DynamicAudioEventInfo {
@@ -427,92 +371,5 @@ impl Clone for DynamicAudioEventInfo {
             overridden_fields: self.overridden_fields.clone(),
             original_name: self.original_name.clone(),
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::system::xfer_load::XferLoad;
-    use crate::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    fn make_base_info() -> AudioEventInfo {
-        AudioEventInfo {
-            sound_type: AudioType::SoundEffect,
-            control: 0,
-            audio_name: "TreeAmbient".to_string(),
-            volume: 0.5,
-            sounds_morning: Vec::new(),
-            sounds: vec!["tree_ambient_a.wav".to_string()],
-            sounds_night: Vec::new(),
-            sounds_evening: Vec::new(),
-            attack_sounds: Vec::new(),
-            decay_sounds: Vec::new(),
-            pitch_shift_min: 1.0,
-            pitch_shift_max: 1.0,
-            volume_shift: 0.0,
-            min_volume: 0.0,
-            limit: -1,
-            loop_count: 1,
-            delay_min: 0.0,
-            delay_max: 0.0,
-            filename: "tree_ambient_a.wav".to_string(),
-            sound_type_field: AudioType::SoundEffect,
-            type_field: 0,
-            priority: AudioPriority::Normal,
-            min_distance: 5.0,
-            max_distance: 150.0,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn xfer_no_name_round_trip_preserves_overrides() {
-        let base = make_base_info();
-
-        let mut saved = DynamicAudioEventInfo::from_base_info(&base);
-        saved.override_audio_name(" CUSTOM 77 TreeAmbient");
-        saved.override_loop_flag(true);
-        saved.override_loop_count(0);
-        saved.override_volume(0.67);
-        saved.override_min_volume(0.12);
-        saved.override_min_range(15.0);
-        saved.override_max_range(220.0);
-        saved.override_priority(AudioPriority::Critical);
-
-        let mut bytes = Vec::new();
-        {
-            let writer = Cursor::new(&mut bytes);
-            let mut saver = XferSave::new(writer, 1);
-            saved
-                .xfer_no_name(&mut saver)
-                .expect("failed to save dynamic audio overrides");
-        }
-
-        let mut loaded = DynamicAudioEventInfo::from_base_info(&base);
-        {
-            let reader = Cursor::new(bytes);
-            let mut loader = XferLoad::new(reader, 1);
-            loaded
-                .xfer_no_name(&mut loader)
-                .expect("failed to load dynamic audio overrides");
-        }
-
-        assert!(loaded.was_audio_name_overridden());
-        assert!(loaded.was_loop_flag_overridden());
-        assert!(loaded.was_loop_count_overridden());
-        assert!(loaded.was_volume_overridden());
-        assert!(loaded.was_min_volume_overridden());
-        assert!(loaded.was_min_range_overridden());
-        assert!(loaded.was_max_range_overridden());
-        assert!(loaded.was_priority_overridden());
-        assert_eq!(loaded.audio_event_info.loop_count, 0);
-        assert_eq!((loaded.audio_event_info.control & AC_LOOP) != 0, true);
-        assert!((loaded.audio_event_info.volume - 0.67).abs() < 0.0001);
-        assert!((loaded.audio_event_info.min_volume - 0.12).abs() < 0.0001);
-        assert!((loaded.audio_event_info.min_distance - 15.0).abs() < 0.0001);
-        assert!((loaded.audio_event_info.max_distance - 220.0).abs() < 0.0001);
-        assert_eq!(loaded.audio_event_info.priority, AudioPriority::Critical);
     }
 }

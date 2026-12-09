@@ -13,7 +13,6 @@ use super::body_module::{
 };
 use crate::common::INVALID_ID;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 
 /// Configuration data specific to structure bodies  
 #[derive(Debug, Clone)]
@@ -46,42 +45,7 @@ impl StructureBodyModuleData {
 
 crate::impl_legacy_module_data_via_base!(StructureBodyModuleData, base);
 
-impl Snapshotable for StructureBodyModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
-
-impl Snapshotable for StructureBody {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.active_body.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.active_body.xfer(xfer)?;
-
-        xfer.xfer_unsigned_int(&mut self.constructor_object_id)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.active_body.load_post_process()
-    }
-}
 
 /// Structure body implementation - extends ActiveBody for structures
 pub struct StructureBody {
@@ -373,15 +337,11 @@ impl BodyModuleInterface for StructureBody {
         self.active_body.update_body_particle_systems()
     }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     fn create_test_structure_body() -> StructureBody {
@@ -429,27 +389,6 @@ mod tests {
         assert_eq!(body.get_constructor_object_id(), constructor_id);
     }
 
-    #[test]
-    fn structure_body_xfer_roundtrips_constructor_after_active_body() {
-        let mut saved = create_test_structure_body();
-        let constructor_id = 0x1234_5678;
-        saved
-            .set_constructor_object(Some(constructor_id))
-            .expect("set constructor");
-
-        let mut backing = Cursor::new(Vec::new());
-        let mut save_xfer = XferSave::new(&mut backing, 1);
-        Snapshotable::xfer(&mut saved, &mut save_xfer).expect("save StructureBody");
-        drop(save_xfer);
-        let bytes = backing.into_inner();
-
-        let mut restored = create_test_structure_body();
-        let mut load_xfer = XferLoad::new(Cursor::new(bytes), 1);
-        Snapshotable::xfer(&mut restored, &mut load_xfer).expect("load StructureBody");
-
-        assert_eq!(restored.get_constructor_object_id(), constructor_id);
-        assert_eq!(restored.get_health(), 200.0);
-    }
 
     #[test]
     fn test_active_body_functionality_delegation() {

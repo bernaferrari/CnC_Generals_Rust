@@ -4,7 +4,6 @@ use super::ai_update_data::{AI_UPDATE_FIELDS, AIUpdateModuleData};
 use super::module::{ModuleData, NameKeyType};
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::{FieldParse, INI, INIError};
-use crate::common::system::{Snapshotable, Xfer};
 use std::any::Any;
 
 /// Module data for DozerAIUpdate (INI-driven).
@@ -66,27 +65,6 @@ impl ModuleData for DozerAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for DozerAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_real(&mut self.repair_health_percent_per_second))?;
-        xfer_io(xfer.xfer_real(&mut self.bored_time))?;
-        xfer_io(xfer.xfer_real(&mut self.bored_range))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 const DOZER_AI_UPDATE_FIELDS: &[FieldParse<DozerAIUpdateModuleData>] = &[
     FieldParse {
@@ -181,33 +159,6 @@ impl ModuleData for WorkerAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for WorkerAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_int(&mut self.max_boxes_data))?;
-        xfer_io(xfer.xfer_real(&mut self.repair_health_percent_per_second))?;
-        xfer_io(xfer.xfer_real(&mut self.bored_time))?;
-        xfer_io(xfer.xfer_real(&mut self.bored_range))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.center_delay))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.warehouse_delay))?;
-        xfer_io(xfer.xfer_real(&mut self.warehouse_scan_distance))?;
-        xfer_io(xfer.xfer_ascii_string(self.supplies_depleted_voice.as_mut_string_buffer()))?;
-        xfer_io(xfer.xfer_int(&mut self.upgraded_supply_boost))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 const WORKER_AI_UPDATE_FIELDS: &[FieldParse<WorkerAIUpdateModuleData>] = &[
     FieldParse {

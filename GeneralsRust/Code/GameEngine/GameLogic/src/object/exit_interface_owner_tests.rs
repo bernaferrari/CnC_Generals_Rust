@@ -5,7 +5,6 @@
 use super::*;
 use crate::helpers::TheThingFactory;
 use crate::modules::{ExitDoorType, ExitInterface};
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
 use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
 use std::io::Cursor;
@@ -88,21 +87,6 @@ fn set_contain_rally(owner: &Arc<RwLock<Object>>, point: Coord3D) {
     contain.lock().unwrap().set_rally_point(point);
 }
 
-fn ordered_module_bytes(owner: &Object) -> Vec<Vec<u8>> {
-    owner
-        .modules
-        .iter()
-        .map(|entry| {
-            let mut bytes = Vec::new();
-            entry.with_module(|module| {
-                module
-                    .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                    .unwrap()
-            });
-            bytes
-        })
-        .collect()
-}
 
 #[test]
 fn installed_same_id_exit_queries_keep_distinct_contain_state() {
@@ -172,71 +156,4 @@ fn retained_exit_query_does_not_rebind_replaced_contain_cache() {
     assert_eq!(rally(&fresh), Some(new));
 }
 
-#[test]
-fn authored_exit_precedes_contain_without_adding_snapshot_state() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_exit_precedes_contain_without_adding_snapshot_state"
-    )) {
-        return;
-    }
-    let _serial = crate::test_sync::lock();
-    let owner = installed("OrderedExitAndContain", true);
-    let guard = owner.read().unwrap();
-    let entries: Vec<_> = guard.modules.iter().cloned().collect();
-    let before = ordered_module_bytes(&guard);
-    let mut production_exit = guard.get_object_exit_interface().unwrap();
-    let contain_exit = guard.get_contain_exit_interface().unwrap();
-    // An unassigned DefaultProductionExit rally is None, while the authored
-    // contain runtime has its own explicit rally. CPP must select production.
-    let contain = guard.get_contain().unwrap();
-    let point = Coord3D::new(4.0, 8.0, 12.0);
-    contain.lock().unwrap().set_rally_point(point);
-    assert_eq!(rally(&production_exit), None);
-    assert_eq!(rally(&contain_exit), Some(point));
-    assert_eq!(reserve(&mut production_exit), ExitDoorType::Primary);
-    // Compare after the independent contain mutation, so only query and
-    // reservation operations are under the serialization-invariance assertion.
-    let stable = ordered_module_bytes(&guard);
-    let second = guard.get_object_exit_interface().unwrap();
-    assert_eq!(rally(&second), None);
-    assert_eq!(ordered_module_bytes(&guard), stable);
-    assert_eq!(before.len(), stable.len());
-    assert!(
-        entries
-            .iter()
-            .zip(&guard.modules)
-            .all(|(a, b)| Arc::ptr_eq(a, b))
-    );
-}
 
-#[test]
-fn exit_callback_can_query_the_same_canonical_module_again() {
-    if !child(concat!(
-        module_path!(),
-        "::exit_callback_can_query_the_same_canonical_module_again"
-    )) {
-        return;
-    }
-    let _serial = crate::test_sync::lock();
-    let owner = installed("NestedExitQuery", true);
-    let guard = owner.read().unwrap();
-    let entry = guard
-        .find_module_by_name("DefaultProductionExitUpdate")
-        .unwrap();
-    let before = ordered_module_bytes(&guard);
-    let door = guard.with_object_exit_interface(|exit| {
-        assert!(exit.can_exit(ID));
-        let door = exit.reserve_door_for_exit(None, None);
-        // with_object_exit_interface must not retain the canonical module guard
-        // across the user's callback. The original interface did not do so.
-        assert!(entry.module.try_lock().is_ok());
-        assert_eq!(
-            guard.with_object_exit_interface(|same| same.can_exit(ID)),
-            Some(true)
-        );
-        door
-    });
-    assert_eq!(door, Some(ExitDoorType::Primary));
-    assert_eq!(ordered_module_bytes(&guard), before);
-}

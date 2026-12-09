@@ -14,13 +14,11 @@ use crate::damage::{
 };
 use crate::modules::PhysicsBehavior;
 use crate::object::Object;
-use crate::object::behavior::behavior_module::xfer_behavior_module_base_versions;
 use crate::object::collide::collision_geometry::{
     GeometryInfo as CollisionGeometryInfo, GeometryType as CollisionGeometryType,
 };
 use crate::object::collide::partition_manager::world_partition_manager;
 use crate::object::registry::OBJECT_REGISTRY;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use game_engine::system::geometry::GeometryType as EngineGeometryType;
 use log::trace;
@@ -67,51 +65,7 @@ impl crate::common::LegacyModuleData for SquishCollideModuleData {
     }
 }
 
-impl Snapshotable for SquishCollideModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SquishCollideModuleData xfer version: {e:?}"))?;
-
-        xfer.xfer_unsigned_int(&mut self.module_tag_name_key)
-            .map_err(|e| format!("SquishCollideModuleData module_tag_name_key: {e:?}"))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for SquishCollide {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ SquishCollide::crc only delegates to CollideModule::crc.
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SquishCollide xfer version: {e:?}"))?;
-        let mut collide_version: u8 = 1;
-        xfer.xfer_version(&mut collide_version, 1)
-            .map_err(|e| format!("SquishCollide collide base xfer version: {e:?}"))?;
-        xfer_behavior_module_base_versions(xfer)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Runtime state for the crush collision module.
 #[derive(Debug)]
@@ -445,75 +399,12 @@ fn squish_victim_geometry(info: &crate::common::GeometryInfo) -> CollisionGeomet
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::{Snapshotable, XferBlockSize, XferMode, XferStatus};
 
     #[derive(Default)]
     struct CountingXfer {
         bytes: usize,
     }
 
-    impl Xfer for CountingXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            XferMode::Save
-        }
-
-        fn get_identifier(&self) -> &str {
-            "squish-collide-test"
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, _identifier: &str) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, data_size: i32) -> Result<(), XferStatus> {
-            self.bytes += data_size.max(0) as usize;
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, ascii_string_data: &mut String) -> std::io::Result<()> {
-            self.bytes += 1 + ascii_string_data.len();
-            Ok(())
-        }
-
-        fn xfer_unicode_string(&mut self, unicode_string_data: &mut String) -> std::io::Result<()> {
-            self.bytes += 1 + unicode_string_data.len();
-            Ok(())
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> std::io::Result<()> {
-            self.bytes += data.len();
-            Ok(())
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> std::io::Result<()> {
-            self.bytes += data.len();
-            Ok(())
-        }
-    }
 
     #[test]
     fn module_data_defaults() {
@@ -682,19 +573,6 @@ mod tests {
         assert!(module.should_allow_squish(&owner, &target));
     }
 
-    #[test]
-    fn crc_and_xfer_follow_cpp_base_chain() {
-        let _lock = crate::test_sync::lock();
-
-        let mut module = SquishCollide::new(1, ModuleDataHandle::new(SquishCollideModuleData::default()));
-        let mut crc_xfer = CountingXfer::default();
-        module.crc(&mut crc_xfer).expect("crc");
-        assert_eq!(crc_xfer.bytes, 0);
-
-        let mut save_xfer = CountingXfer::default();
-        module.xfer(&mut save_xfer).expect("xfer");
-        assert_eq!(save_xfer.bytes, 5);
-    }
 
     #[test]
     fn intersection_uses_partition_geometry_instead_of_bounding_radius() {

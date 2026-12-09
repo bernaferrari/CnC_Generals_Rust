@@ -4,15 +4,12 @@
 //! Author: Colin Day, April 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{
-    AsciiString, Bool, LegacyModuleData, ModuleData, NameKeyType, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Bool, LegacyModuleData, ModuleData, NameKeyType, Real, UnsignedInt};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, RadarUpdateConfig,
 };
@@ -34,19 +31,6 @@ impl Default for RadarUpdateModuleData {
     }
 }
 
-impl Snapshotable for RadarUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 impl LegacyModuleData for RadarUpdateModuleData {
     fn set_module_tag_name_key(&mut self, key: NameKeyType) {
@@ -182,42 +166,6 @@ impl RadarUpdate {
     }
 }
 
-impl Snapshotable for RadarUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        // UpdateModule.cpp:119–144: saved pre-Physics phase layouts are
-        // normalized through the concrete class while preserving wake bits.
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.next_call_frame_and_phase =
-                (self.next_call_frame_and_phase & !3) | self.get_update_phase() as UnsignedInt;
-        }
-        let mut deadline = self.extension.deadline();
-        let mut complete = self.extension.is_complete();
-        let mut active = self.extension.is_active();
-        xfer.xfer_unsigned_int(&mut deadline)
-            .map_err(|e| format!("Failed to xfer extend_done_frame: {e:?}"))?;
-        xfer.xfer_bool(&mut complete)
-            .map_err(|e| format!("Failed to xfer extend_complete: {e:?}"))?;
-        xfer.xfer_bool(&mut active)
-            .map_err(|e| format!("Failed to xfer radar_active: {e:?}"))?;
-        if xfer.is_reading() {
-            self.extension = RadarExtension::from_saved_fields(deadline, complete, active);
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpdateModuleInterface for RadarUpdate {
     // Installed execution is handled by ModuleUpdateProxy with its driving context.
@@ -262,19 +210,6 @@ impl RadarUpdateModule {
 
 }
 
-impl Snapshotable for RadarUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for RadarUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

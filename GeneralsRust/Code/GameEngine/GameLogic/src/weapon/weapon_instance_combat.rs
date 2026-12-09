@@ -26,7 +26,6 @@ use crate::weapon::projectile_launch_cast::{
 };
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
-use game_engine::common::system::Snapshotable;
 
 use super::helpers::{
     INVALID_OBJECT_ID, ObjectId, ammo_count_for_clip_size, dual_world_registry_unavailable,

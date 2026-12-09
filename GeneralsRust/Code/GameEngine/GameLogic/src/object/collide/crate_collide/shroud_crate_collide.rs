@@ -10,7 +10,6 @@ use crate::helpers::TheAudio;
 use crate::object::collide::crate_collide::crate_collide::CrateCollide as LegacyCrateCollide;
 use crate::object::collide::*;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType, ShroudCrateCollideConfig};
 
 /// Module data for shroud crates. C++ exposes only the inherited CrateCollide
@@ -123,21 +122,6 @@ impl crate::common::types::ModuleData for ShroudCrateCollideModuleData {
     }
 }
 
-impl Snapshotable for ShroudCrateCollideModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("ShroudCrateCollideModuleData xfer version: {e:?}"))
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Shroud Crate Collide Module
 ///
@@ -238,23 +222,6 @@ impl ShroudCrateCollide {
 
 // Mock-based tests removed to avoid mocks in fidelity-critical code.
 
-impl game_engine::common::system::Snapshotable for ShroudCrateCollide {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        // C++ parity: versioned xfer entry point (current version 1).
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn parse_kind_of_mask(tokens: &[&str]) -> Result<u128, INIError> {
     if tokens.is_empty() {

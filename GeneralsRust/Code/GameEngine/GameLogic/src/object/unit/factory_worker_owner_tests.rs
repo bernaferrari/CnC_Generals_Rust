@@ -177,15 +177,6 @@ fn worker_drawable_carrying(drawable: &Arc<RwLock<crate::object::drawable::Drawa
         .contains(crate::common::ModelConditionFlags::CARRYING)
 }
 
-fn worker_wire(ai: &mut dyn AIUpdateInterface) -> Vec<u8> {
-    let mut wire = Cursor::new(Vec::new());
-    assert!(
-        ai.xfer_ai_update_state(&mut XferSave::new(&mut wire, 1))
-            .unwrap()
-    );
-    assert!(!wire.get_ref().is_empty());
-    wire.into_inner()
-}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn admit_construction_worker(
@@ -375,58 +366,6 @@ fn installed_worker_enters_parent_movement_from_its_authored_start_dock() {
     assert!(peer_ai.get_worker_ai_update_interface_mut().unwrap().construction_order_for_test().is_none());
 }
 
-#[test]
-fn factory_worker_supply_interface_uses_authored_worker_capacity() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_worker_supply_interface_uses_authored_worker_capacity"
-    )) {
-        return;
-    }
-    worker_definitions();
-    let _frame = RestoreAmbientFrame::set(17);
-    let actual = WorkerRuntime::new("WorkerOwnerWorker", None);
-    assert!(actual.source.read().unwrap().is_kind_of(KindOf::Harvester));
-    let mut ai = actual.ai.lock().unwrap();
-    assert!(ai.get_worker_ai_update_interface_mut().is_some());
-    let supplies = ai.get_supply_truck_ai_interface_mut().unwrap();
-    assert!(
-        supplies.gain_one_box(1),
-        "CPP worker capacity is the authored MaxBoxes=1"
-    );
-    assert_eq!(supplies.get_number_boxes(), 1);
-    assert!(!supplies.gain_one_box(1));
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        1
-    );
-    let saved = worker_wire(&mut *ai);
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        1
-    );
-    assert_eq!(worker_wire(&mut *ai), saved);
-    assert!(
-        ai.get_supply_truck_ai_interface_mut()
-            .unwrap()
-            .lose_one_box()
-    );
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        0
-    );
-    assert!(
-        !ai.get_supply_truck_ai_interface_mut()
-            .unwrap()
-            .lose_one_box()
-    );
-}
 
 #[test]
 fn factory_generic_supply_interface_keeps_authored_truck_capacity() {
@@ -453,34 +392,6 @@ fn factory_generic_supply_interface_keeps_authored_truck_capacity() {
     );
 }
 
-#[test]
-fn factory_native_mine_query_reads_owner_and_preserves_ready_wire() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_native_mine_query_reads_owner_and_preserves_ready_wire"
-    )) {
-        return;
-    }
-    worker_definitions();
-    let _frame = RestoreAmbientFrame::set(17);
-    let actual = WorkerRuntime::new(
-        "WorkerOwnerWorker",
-        Some(WeaponAntiMask::MINE | WeaponAntiMask::GROUND),
-    );
-    actual.set_attacking(true);
-    let mut ai = actual.ai.lock().unwrap();
-    let before = worker_wire(&mut *ai);
-    let rng = game_engine::common::random_value::get_game_logic_random_seed_state();
-    assert!(
-        ai.is_clearing_mines(),
-        "CPP reads the actual factory Object without a legacy Unit"
-    );
-    assert_eq!(worker_wire(&mut *ai), before);
-    assert_eq!(
-        game_engine::common::random_value::get_game_logic_random_seed_state(),
-        rng
-    );
-}
 
 #[test]
 fn factory_native_mine_query_rejects_nonattacking_missing_weapon_and_ground_only() {
@@ -503,79 +414,6 @@ fn factory_native_mine_query_rejects_nonattacking_missing_weapon_and_ground_only
     }
 }
 
-#[test]
-fn factory_worker_full_mine_attack_drops_actual_carried_box() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_worker_full_mine_attack_drops_actual_carried_box"
-    )) {
-        return;
-    }
-    worker_definitions();
-    let _frame = RestoreAmbientFrame::set(17);
-    let actual = WorkerRuntime::new(
-        "WorkerOwnerWorker",
-        Some(WeaponAntiMask::MINE | WeaponAntiMask::GROUND),
-    );
-    let drawable = attach_worker_drawable(&actual.source);
-    let mut ai = actual.ai.lock().unwrap();
-    assert!(
-        ai.get_supply_truck_ai_interface_mut()
-            .unwrap()
-            .gain_one_box(1)
-    );
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        1
-    );
-    assert!(worker_drawable_carrying(&drawable));
-    let id = actual.source.read().unwrap().get_id();
-    let foreign_owner = Arc::new(RwLock::new(Object::new_test(id, 200.0)));
-    let foreign_drawable = attach_worker_drawable(&foreign_owner);
-    let foreign = Arc::new(RwLock::new(
-        super::super::Unit::new(
-            foreign_owner.clone(),
-            &crate::common::DefaultThingTemplate::new("ForeignMineDropOwner".into()),
-        ).unwrap(),
-    ));
-    crate::object::registry::OBJECT_REGISTRY.register_object(id, &foreign_owner);
-    crate::ai::object_registry::register_legacy_object(&foreign_owner);
-    super::super::register_unit(id, &foreign);
-    assert!(Arc::ptr_eq(&foreign_owner, &TheGameLogic::find_object_by_id(id).unwrap()));
-    let foreign_owner_lock = foreign_owner.write().unwrap();
-    let foreign_unit_lock = foreign.write().unwrap();
-    actual.attack(&mut *ai);
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        0,
-        "CPP WorkerAI command drops cargo after establishing mine-clearing attack"
-    );
-    assert!(!worker_drawable_carrying(&drawable));
-    assert!(!worker_drawable_carrying(&foreign_drawable));
-    assert!(ai.is_clearing_mines());
-    drop(foreign_unit_lock);
-    drop(foreign_owner_lock);
-    super::super::unregister_unit(id);
-    let saved = worker_wire(&mut *ai);
-    assert!(
-        ai.xfer_ai_update_state(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-            .unwrap()
-    );
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        0
-    );
-    assert!(ai.is_clearing_mines());
-    assert!(!worker_drawable_carrying(&drawable));
-    assert_eq!(worker_wire(&mut *ai), saved);
-    drop(ai);
-}
 
 #[test]
 fn factory_worker_ground_attack_retains_carried_box() {
@@ -738,56 +576,3 @@ fn factory_worker_cargo_notifies_exact_drawable_with_locked_foreign_owner() {
     super::super::unregister_unit(id);
 }
 
-#[test]
-#[ignore = "hq-d1xih: native derived WorkerAI snapshot routing is not implemented"]
-fn factory_worker_cargo_survives_native_derived_snapshot() {
-    if !child(concat!(
-        module_path!(),
-        "::factory_worker_cargo_survives_native_derived_snapshot"
-    )) {
-        return;
-    }
-    worker_definitions();
-    let _frame = RestoreAmbientFrame::set(17);
-    let actual = WorkerRuntime::new("WorkerOwnerWorker", None);
-    let mut ai = actual.ai.lock().unwrap();
-    assert!(
-        ai.get_supply_truck_ai_interface_mut()
-            .unwrap()
-            .gain_one_box(1)
-    );
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        1
-    );
-    let saved = worker_wire(&mut *ai);
-    assert!(
-        ai.get_supply_truck_ai_interface_mut()
-            .unwrap()
-            .lose_one_box()
-    );
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        0
-    );
-    assert!(
-        !ai.get_supply_truck_ai_interface_mut()
-            .unwrap()
-            .lose_one_box()
-    );
-    assert!(
-        ai.xfer_ai_update_state(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-            .unwrap()
-    );
-    assert_eq!(
-        ai.get_supply_truck_ai_interface()
-            .unwrap()
-            .get_number_boxes(),
-        1
-    );
-    assert_eq!(worker_wire(&mut *ai), saved);
-}

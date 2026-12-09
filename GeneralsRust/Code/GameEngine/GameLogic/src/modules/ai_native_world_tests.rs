@@ -960,119 +960,6 @@ fn teleport_and_finish_enter(game: &mut NativeMatch, frame: u32) {
     });
 }
 
-#[test]
-fn cached_native_enter_installed_path_save_load_continues_on_its_factory() {
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
-    let mut original = NativeMatch::with_container(150.0, transport_template());
-    let mut restored = NativeMatch::with_container(150.0, transport_template());
-    original.issue_enter(41);
-    // C++ processPathfindQueue recalculates dirty zones and returns before
-    // draining requests. Advance real operation frames through that phase.
-    for frame in 41..45 {
-        drive_enter_queue(&mut original, frame);
-        if installed_path_observation(&original).1 {
-            break;
-        }
-    }
-    let before = installed_path_observation(&original);
-    assert_eq!(before.0, Some(crate::ai::states::AIStateType::Enter as u32));
-    assert!(
-        before.1,
-        "actual distant Enter queue must install a concrete path before saving: {before:?}"
-    );
-    let ai = original
-        .source
-        .read()
-        .unwrap()
-        .get_ai_update_interface()
-        .unwrap();
-    let mut bytes = Vec::new();
-    assert!(
-        ai.lock()
-            .unwrap()
-            .xfer_ai_update_state(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    );
-    let restored_ai = restored
-        .source
-        .read()
-        .unwrap()
-        .get_ai_update_interface()
-        .unwrap();
-    // C++ LocomotorSet::xfer resolves names through the receiving engine's
-    // TheLocomotorStore; this owned fixture authored its Locomotor there.
-    let mut receiving_locomotors = |name: &str| {
-        Ok(crate::system::engine_stores::active_services()
-            .locomotor_store()
-            .get_template(name))
-    };
-    assert!(
-        restored_ai
-            .lock()
-            .unwrap()
-            .xfer_ai_update_state_with_locomotors(
-                &mut XferLoad::new(Cursor::new(bytes), 1),
-                &mut receiving_locomotors,
-            )
-            .unwrap()
-    );
-    // Hold the peer's same-ID objects inaccessible while the restored owner
-    // performs the real AIUpdate postload goal/position-cell reconstruction.
-    {
-        let _peer_source = original.source.write().unwrap();
-        let _peer_target = original.target.write().unwrap();
-        restored.operate(44, |world| {
-            restored_ai
-                .lock()
-                .unwrap()
-                .load_post_process_enter_with_world(world)
-                .unwrap()
-        });
-    }
-    assert_eq!(installed_path_observation(&restored), before);
-    for frame in 45..51 {
-        teleport_and_finish_enter(&mut original, frame);
-        teleport_and_finish_enter(&mut restored, frame);
-        assert_eq!(
-            installed_path_observation(&restored),
-            installed_path_observation(&original)
-        );
-        let original_source = original.source.read().unwrap();
-        let restored_source = restored.source.read().unwrap();
-        assert_eq!(
-            *original_source.get_position(),
-            *restored_source.get_position()
-        );
-        assert_eq!(
-            original_source.get_contained_by(),
-            restored_source.get_contained_by()
-        );
-        assert_eq!(
-            original_source.is_disabled_by_type(crate::common::DisabledType::Held),
-            restored_source.is_disabled_by_type(crate::common::DisabledType::Held)
-        );
-        if original_source.get_contained_by().is_some() {
-            break;
-        }
-    }
-    for game in [&original, &restored] {
-        let source = game.source.read().unwrap();
-        let target = game.target.read().unwrap();
-        assert_eq!(source.get_contained_by(), Some(target.get_id()));
-        assert!(source.is_disabled_by_type(crate::common::DisabledType::Held));
-        assert_eq!(
-            target
-                .get_contain()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .get_contained_objects()
-                .as_ref(),
-            &[source.get_id()]
-        );
-    }
-}
 
 #[test]
 fn cached_native_enter_queued_path_routes_around_actual_wall_through_gap() {
@@ -1515,9 +1402,6 @@ mod power_cancel_tests;
 #[path = "ai_native_world_tests/ai_restore.rs"]
 mod ai_restore_tests;
 
-#[path = "ai_native_world_tests/object_restore.rs"]
-mod object_restore_tests;
-
 #[path = "ai_native_world_tests/ordinary_damage.rs"]
 mod ordinary_damage;
 
@@ -1536,11 +1420,7 @@ mod locomotion;
 #[path = "ai_native_world_tests/waypoint_motion.rs"]
 mod waypoint_motion;
 
-pub(crate) use waypoint_motion::{
-    individual_waypoints_use_real_queue_physics_and_inline_second_goal as owned_native_waypoint_control,
-    other_path_moves_its_real_owner_and_continues_after_canonical_ai_xfer as owned_native_path_save_control,
-    other_turn_is_not_repeated_by_actual_physics_integration as owned_native_turn_control,
-};
+pub(crate) use waypoint_motion::other_turn_is_not_repeated_by_actual_physics_integration as owned_native_turn_control;
 
 pub(crate) use locomotion::explicit_goal_moves_canonical_owner_without_path_or_foreign_writes as owned_native_explicit_goal_control;
 

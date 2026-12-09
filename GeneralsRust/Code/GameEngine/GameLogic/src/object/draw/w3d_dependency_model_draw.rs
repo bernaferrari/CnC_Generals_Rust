@@ -5,7 +5,6 @@ use crate::helpers::TheGameLogic;
 use crate::object::drawable::DrawableArcExt;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 use std::sync::{Arc, RwLock};
@@ -91,17 +90,6 @@ impl ModuleData for W3DDependencyModelDrawModuleData {
 impl DrawModuleData for W3DDependencyModelDrawModuleData {
     fn as_any(&self) -> &dyn Any {
         self
-    }
-}
-impl Snapshotable for W3DDependencyModelDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
     }
 }
 
@@ -556,20 +544,3 @@ impl DrawableContinuation for W3DDependencyModelDraw {
     }
 }
 
-impl Snapshotable for W3DDependencyModelDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)?;
-        xfer.xfer_bool(&mut self.dependency_cleared)
-            .map_err(|e| e.to_string())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}

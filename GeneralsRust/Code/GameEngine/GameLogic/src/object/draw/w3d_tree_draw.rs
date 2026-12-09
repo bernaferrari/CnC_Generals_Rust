@@ -10,7 +10,6 @@ use super::draw_module::*;
 use crate::common::*;
 use crate::helpers::TheGameClient;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
 use generals_presentation::draw::{TerrainTreeAddRequest, TreeModuleData};
 use std::any::Any;
@@ -389,25 +388,6 @@ impl DrawModuleData for W3DTreeDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DTreeDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TreeRegistrationOwner {
@@ -589,39 +569,6 @@ impl DrawModule for W3DTreeDraw {
     fn react_to_geometry_change(&mut self) {}
 }
 
-impl Snapshotable for W3DTreeDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ W3DTreeDraw::xfer: version 1, DrawModule::xfer, no module payload.
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-
-        let mut draw_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut draw_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut drawable_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut drawable_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // C++ parity: xfer has no payload for this module; runtime state should be
-        // reconstructed from current world transform after load.
-        self.reset_runtime_state();
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

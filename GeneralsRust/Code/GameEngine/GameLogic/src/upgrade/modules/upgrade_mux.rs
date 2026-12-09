@@ -30,7 +30,6 @@ use game_engine::common::ini::INI;
 pub use game_engine::common::system::upgrade::UpgradeMuxData;
 #[cfg(test)]
 use game_engine::common::system::upgrade::UpgradeMuxDefinition;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::ModuleDataView;
 use generals_sim::upgrade::UpgradeConditions;
 
@@ -264,48 +263,6 @@ impl UpgradeMux {
     }
 }
 
-impl Snapshotable for UpgradeMux {
-    /// CRC for save game validation
-    /// Matches C++ UpgradeMux::upgradeMuxCRC
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // CRC calculation for save game validation
-        // Matches C++ UpgradeMux::upgradeMuxCRC
-        // CRC only reads state for validation, doesn't modify it
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        // CRC the upgrade_executed flag
-        // Note: In CRC mode, xfer is read-only but needs mutable reference
-        // This is a limitation of the Xfer trait design
-        let mut upgrade_executed = self.upgrade_executed;
-        xfer.xfer_bool(&mut upgrade_executed)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    /// Serialize/deserialize
-    /// Matches C++ UpgradeMux::upgradeMuxXfer
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // Version 1
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        // Serialize upgrade_executed flag
-        xfer.xfer_bool(&mut self.upgrade_executed)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    /// Post-load processing
-    /// Matches C++ UpgradeMux::upgradeMuxLoadPostProcess
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // INI parsing functions
 #[cfg(test)]
@@ -466,7 +423,6 @@ mod tests {
         });
     }
 
-    #[test]
     #[test]
     #[should_panic(expected = "which is not an Upgrade")]
     fn unknown_upgrade_name_fails_on_first_mask_resolve() {

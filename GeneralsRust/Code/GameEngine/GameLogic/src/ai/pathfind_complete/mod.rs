@@ -17,7 +17,6 @@ pub use generals_sim::pathfinding::{
 pub(crate) use check_movement::AdjustmentOwner;
 
 pub(crate) use crate::common::KindOf;
-pub(crate) use crate::common::xfer::{Xfer, XferExt};
 pub(crate) use crate::common::{
     Coord2D, Coord3D, ICoord2D, INVALID_ID, ObjectID, ObjectStatusTypes,
     PathfindLayerEnum as CommonPathfindLayerEnum, Relationship,

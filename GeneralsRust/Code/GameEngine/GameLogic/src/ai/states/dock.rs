@@ -40,7 +40,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -65,7 +64,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -187,9 +186,6 @@ impl StateImplementation for AIDockState {
         let _ = self.cpp_on_exit(status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIDockState {
@@ -201,9 +197,6 @@ impl CppState for AIDockState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.enter(None)
@@ -228,65 +221,6 @@ impl CppState for AIDockState {
     }
 }
 
-impl Snapshotable for AIDockState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut has_machine = self.dock_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to crc dock has_machine: {:?}", e))?;
-
-        if let Some(machine) = self.dock_machine.as_ref() {
-            machine.crc(xfer)?;
-        }
-
-        let mut using_precision_movement = self.using_precision_movement;
-        xfer.xfer_bool(&mut using_precision_movement)
-            .map_err(|e| format!("Failed to crc precision movement: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut has_machine = self.dock_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to xfer dock has_machine: {:?}", e))?;
-
-        if xfer.is_loading() && has_machine && self.dock_machine.is_none() {
-            let owner = self
-                .base
-                .get_machine_owner()
-                .ok_or_else(|| "dock state missing machine owner".to_string())?;
-            self.dock_machine = Some(AIDockMachine::new(owner)?);
-        }
-
-        // C++ AIStates.cpp:6040 gates child bytes on the wire flag, even
-        // when the receiving parent already has a child. Retain that child.
-        if has_machine {
-            if let Some(machine) = self.dock_machine.as_mut() {
-                machine.xfer(xfer)?;
-            }
-        }
-
-        xfer.xfer_bool(&mut self.using_precision_movement)
-            .map_err(|e| format!("Failed to xfer precision movement: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(machine) = self.dock_machine.as_mut() {
-            machine.load_post_process()?;
-        }
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 #[path = "dock_snapshot_tests.rs"]

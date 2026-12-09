@@ -3,11 +3,7 @@
 
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
 use crate::common::audio::AudioEventRts;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Coord2D, Coord3D, GameLogicRandomValue, LOGICFRAMES_PER_SECOND, Matrix3D,
-    ModelConditionFlags, ModuleData, ObjectID, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Coord2D, Coord3D, GameLogicRandomValue, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{
     TheAudio, TheGameLogic, ThePartitionManager, TheRadar, TheTerrainLogic, TheTerrainVisual,
@@ -18,10 +14,9 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::path::PATHFIND_CELL_SIZE_F;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use glam::Vec4;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -1020,58 +1015,6 @@ impl BehaviorModuleInterface for WaveGuideUpdate {
     }
 }
 
-impl Snapshotable for WaveGuideUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_unsigned_int(&mut self.active_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.need_disable)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.initialized)
-            .map_err(|e| e.to_string())?;
-
-        for point in &mut self.shape_points {
-            xfer.xfer_coord3d(point);
-        }
-
-        for point in &mut self.transformed_shape_points {
-            xfer.xfer_coord3d(point);
-        }
-
-        for effects in &mut self.shape_effects {
-            for effect in effects {
-                xfer.xfer_particle_system_id(effect);
-            }
-        }
-
-        let mut shape_point_count = self.shape_point_count as i32;
-        xfer.xfer_i32(&mut shape_point_count)
-            .map_err(|e| e.to_string())?;
-        self.shape_point_count =
-            shape_point_count.clamp(0, MAX_WAVEGUIDE_SHAPE_POINTS as i32) as usize;
-
-        xfer.xfer_unsigned_int(&mut self.splash_sound_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_coord3d(&mut self.final_destination);
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct WaveGuideUpdateFactory;
 impl WaveGuideUpdateFactory {

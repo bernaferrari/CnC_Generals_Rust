@@ -7,11 +7,7 @@
 //! Modified by: Kris Morness, September 2002 (added effects, radius healing, object type restrictions)
 //! Rust conversion: 2025
 
-use crate::common::{
-    AsciiString, Bool, Coord3D, DisabledMaskType, GameLogicRandomValue, Int, KIND_OF_MASK_ALL,
-    KIND_OF_MASK_NONE, KindOf, KindOfMaskType, NameKeyGenerator, ObjectID, ParticleSystemID,
-    ParticleSystemTemplate, Real, UnsignedInt, UpgradeMaskType, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, DisabledMaskType, GameLogicRandomValue, Int, KIND_OF_MASK_ALL, KIND_OF_MASK_NONE, KindOf, KindOfMaskType, NameKeyGenerator, ObjectID, ParticleSystemID, ParticleSystemTemplate, Real, UnsignedInt, UpgradeMaskType};
 
 use generals_sim::kind_of::classic::parse_kind_of_mask;
 
@@ -21,7 +17,6 @@ use crate::modules::{
     BehaviorModuleInterface, DamageModuleInterface, UpdateModuleInterface, UpdateSleepTime,
     UpgradeModuleInterface, UpgradeMuxData,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::{
     INVALID_ID as OBJECT_INVALID_ID, ModuleEntry, Object as GameObject, registry::OBJECT_REGISTRY,
 };
@@ -30,7 +25,6 @@ use game_engine::common::ini::ini_game_data::ensure_global_data;
 use game_engine::common::ini::ini_particle_sys::IniParticleSys;
 use game_engine::common::ini::{FieldParse, INI, INIError, get_anim2d_collection, get_global_data};
 use game_engine::common::rts::NameKeyType;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode};
 use game_engine::common::thing::module::{
     Module, ModuleData, Object as ModuleObjectTrait, Thing as ModuleThing,
 };
@@ -450,25 +444,6 @@ impl UpdateModuleData {
     }
 }
 
-impl Snapshotable for UpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(UpdateModuleData, module_tag_name_key);
 
@@ -1245,19 +1220,6 @@ impl AutoHealBehaviorModule {
     }
 }
 
-impl Snapshotable for AutoHealBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for AutoHealBehaviorModule {
     fn get_initial_wake_frame(&mut self) -> Option<u32> {
@@ -1560,52 +1522,6 @@ impl BehaviorModuleInterface for AutoHealBehavior {
     }
 }
 
-impl Snapshotable for AutoHealBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut upgrade_mux_version: XferVersion = 1;
-        xfer.xfer_version(&mut upgrade_mux_version, 1)
-            .map_err(|e| format!("AutoHealBehavior upgrade mux version: {:?}", e))?;
-        let mut upgrade_executed = self.upgrade_executed;
-        xfer.xfer_bool(&mut upgrade_executed)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AutoHealBehavior version xfer failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("AutoHealBehavior update module base state: {}", e))?;
-
-        let mut upgrade_mux_version: XferVersion = 1;
-        xfer.xfer_version(&mut upgrade_mux_version, 1)
-            .map_err(|e| format!("AutoHealBehavior upgrade mux version: {:?}", e))?;
-        xfer.xfer_bool(&mut self.upgrade_executed)
-            .map_err(|e| e.to_string())?;
-
-        xfer.xfer_unsigned_int(&mut self.radius_particle_system_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.soonest_heal_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.stopped)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.owned_birth_admitted = true;
-            if self.stopped {
-                self.set_wake_frame(UPDATE_SLEEP_FOREVER);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // Serialization support
 // Serialization support

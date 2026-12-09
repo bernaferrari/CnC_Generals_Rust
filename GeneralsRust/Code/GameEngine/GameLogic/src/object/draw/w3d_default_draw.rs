@@ -1,7 +1,6 @@
 use super::draw_module::*;
 use crate::common::*;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -58,23 +57,6 @@ impl DrawModuleData for W3DDefaultDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DDefaultDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct W3DDefaultDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
@@ -177,32 +159,6 @@ impl DrawModule for W3DDefaultDraw {
     fn react_to_geometry_change(&mut self) {}
 }
 
-impl Snapshotable for W3DDefaultDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // DrawModule::crc -> DrawableModule::crc -> Module::crc writes nothing.
-        let _ = xfer;
-        Ok(())
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        let mut draw_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut draw_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut drawable_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut drawable_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

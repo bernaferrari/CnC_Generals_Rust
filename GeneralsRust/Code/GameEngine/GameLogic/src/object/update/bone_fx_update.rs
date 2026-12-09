@@ -3,19 +3,16 @@
 
 use std::sync::Arc;
 
-use crate::common::xfer::XferExt;
 use crate::common::{AsciiString, name_key_generate};
 use crate::damage::DamageTypeFlags;
 use crate::helpers::{
     TheGameLogic, TheObjectCreationListStore, TheParticleSystemManager, get_fx_list_manager,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object_creation_list::{live_creation_context, nuggets::INVALID_ANGLE};
 use crate::prelude::*;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{BoneFxControlInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use generals_sim::object::bone_fx::{
     BODY_DAMAGE_TYPE_COUNT, BONE_FX_MAX_BONES, BoneFxDefinition, BoneFxKind, BoneFxSlot,
@@ -59,25 +56,6 @@ impl BoneFXUpdateModuleData {
     }
 }
 
-impl Snapshotable for BoneFXUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(BoneFXUpdateModuleData, module_tag_name_key);
 
@@ -1078,167 +1056,7 @@ impl BoneFXUpdate {
         self.particle_system_ids.clear();
     }
 
-    /// Save state to xfer.
-    /// Matches C++ BoneFXUpdate.cpp:548-629
-    pub fn save(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("BoneFXUpdate::save failed to xfer {field}: {err}");
-            }
-        };
 
-        xfer.xfer_version_write(1);
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_u16(&mut (self.particle_system_ids.len() as u16));
-        for id in &self.particle_system_ids {
-            let mut id_copy = *id;
-            xfer.xfer_particle_system_id(&mut id_copy);
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                let mut next_fx_frame = self.next_fx_frame[i][j];
-                xfer_io(xfer.xfer_i32(&mut next_fx_frame), "next_fx_frame");
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                let mut next_ocl_frame = self.next_ocl_frame[i][j];
-                xfer_io(xfer.xfer_i32(&mut next_ocl_frame), "next_ocl_frame");
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                let mut next_ps_frame = self.next_particle_system_frame[i][j];
-                xfer_io(
-                    xfer.xfer_i32(&mut next_ps_frame),
-                    "next_particle_system_frame",
-                );
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                xfer.xfer_coord3d(&mut self.fx_bone_positions[i][j].clone());
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                xfer.xfer_coord3d(&mut self.ocl_bone_positions[i][j].clone());
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                xfer.xfer_coord3d(&mut self.ps_bone_positions[i][j].clone());
-            }
-        }
-
-        let mut cur_body_state = self.cur_body_state as i32;
-        xfer_io(xfer.xfer_i32(&mut cur_body_state), "cur_body_state");
-
-        for resolved in &self.bones_resolved {
-            let mut value = *resolved;
-            xfer_io(xfer.xfer_bool(&mut value), "bones_resolved");
-        }
-
-        let mut active = self.active;
-        xfer_io(xfer.xfer_bool(&mut active), "active");
-
-        Ok(())
-    }
-
-    /// Load state from xfer.
-    /// Matches C++ BoneFXUpdate.cpp:548-629
-    pub fn load(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("BoneFXUpdate::load failed to xfer {field}: {err}");
-            }
-        };
-
-        let version = xfer.xfer_version_read();
-        if version >= 1 {
-            xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-            let mut count: u16 = 0;
-            xfer.xfer_u16(&mut count);
-            if !self.particle_system_ids.is_empty() {
-                self.particle_system_ids.clear();
-            }
-            for _ in 0..count {
-                let mut id = ParticleSystemId::default();
-                xfer.xfer_particle_system_id(&mut id);
-                self.particle_system_ids.push(id);
-            }
-
-            for i in 0..BODY_DAMAGE_TYPE_COUNT {
-                for j in 0..BONE_FX_MAX_BONES {
-                    xfer_io(
-                        xfer.xfer_i32(&mut self.next_fx_frame[i][j]),
-                        "next_fx_frame",
-                    );
-                }
-            }
-
-            for i in 0..BODY_DAMAGE_TYPE_COUNT {
-                for j in 0..BONE_FX_MAX_BONES {
-                    xfer_io(
-                        xfer.xfer_i32(&mut self.next_ocl_frame[i][j]),
-                        "next_ocl_frame",
-                    );
-                }
-            }
-
-            for i in 0..BODY_DAMAGE_TYPE_COUNT {
-                for j in 0..BONE_FX_MAX_BONES {
-                    xfer_io(
-                        xfer.xfer_i32(&mut self.next_particle_system_frame[i][j]),
-                        "next_particle_system_frame",
-                    );
-                }
-            }
-
-            for i in 0..BODY_DAMAGE_TYPE_COUNT {
-                for j in 0..BONE_FX_MAX_BONES {
-                    xfer.xfer_coord3d(&mut self.fx_bone_positions[i][j]);
-                }
-            }
-
-            for i in 0..BODY_DAMAGE_TYPE_COUNT {
-                for j in 0..BONE_FX_MAX_BONES {
-                    xfer.xfer_coord3d(&mut self.ocl_bone_positions[i][j]);
-                }
-            }
-
-            for i in 0..BODY_DAMAGE_TYPE_COUNT {
-                for j in 0..BONE_FX_MAX_BONES {
-                    xfer.xfer_coord3d(&mut self.ps_bone_positions[i][j]);
-                }
-            }
-
-            let mut state: i32 = 0;
-            xfer_io(xfer.xfer_i32(&mut state), "cur_body_state");
-            self.cur_body_state = match state {
-                0 => BodyDamageType::Pristine,
-                1 => BodyDamageType::Damaged,
-                2 => BodyDamageType::ReallyDamaged,
-                3 => BodyDamageType::Rubble,
-                _ => BodyDamageType::Pristine,
-            };
-
-            for resolved in &mut self.bones_resolved {
-                xfer_io(xfer.xfer_bool(resolved), "bones_resolved");
-            }
-
-            xfer_io(xfer.xfer_bool(&mut self.active), "active");
-        }
-        Ok(())
-    }
 }
 
 impl UpdateModuleInterface for BoneFXUpdate {
@@ -1277,85 +1095,6 @@ impl BoneFxControlInterface for BoneFXUpdate {
     }
 }
 
-impl Snapshotable for BoneFXUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_version_write(1);
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut count = self.particle_system_ids.len() as u16;
-        xfer.xfer_u16(&mut count);
-        for id in &self.particle_system_ids {
-            let mut id_copy = *id;
-            xfer.xfer_particle_system_id(&mut id_copy);
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                let mut next_fx_frame = self.next_fx_frame[i][j];
-                let _ = xfer.xfer_i32(&mut next_fx_frame);
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                let mut next_ocl_frame = self.next_ocl_frame[i][j];
-                let _ = xfer.xfer_i32(&mut next_ocl_frame);
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                let mut next_ps_frame = self.next_particle_system_frame[i][j];
-                let _ = xfer.xfer_i32(&mut next_ps_frame);
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                xfer.xfer_coord3d(&mut self.fx_bone_positions[i][j].clone());
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                xfer.xfer_coord3d(&mut self.ocl_bone_positions[i][j].clone());
-            }
-        }
-
-        for i in 0..BODY_DAMAGE_TYPE_COUNT {
-            for j in 0..BONE_FX_MAX_BONES {
-                xfer.xfer_coord3d(&mut self.ps_bone_positions[i][j].clone());
-            }
-        }
-
-        let mut cur_body_state = self.cur_body_state as i32;
-        let _ = xfer.xfer_i32(&mut cur_body_state);
-
-        for resolved in &self.bones_resolved {
-            let mut value = *resolved;
-            let _ = xfer.xfer_bool(&mut value);
-        }
-
-        let mut active = self.active;
-        let _ = xfer.xfer_bool(&mut active);
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if xfer.is_writing() {
-            self.save(xfer)?;
-        } else {
-            self.load(xfer)?;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes BoneFXUpdate through the common Module trait.
 pub struct BoneFXUpdateModule {
@@ -1384,19 +1123,6 @@ impl BoneFXUpdateModule {
     }
 }
 
-impl Snapshotable for BoneFXUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for BoneFXUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

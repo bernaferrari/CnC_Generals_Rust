@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 use crate::common::{AsciiString, Coord3D, ModelConditionFlags, ObjectID};
@@ -56,19 +55,6 @@ impl ModuleData for BaikonurLaunchPowerModuleData {
     }
 }
 
-impl Snapshotable for BaikonurLaunchPowerModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 pub struct BaikonurLaunchPower {
     module_name_key: NameKeyType,
@@ -248,22 +234,6 @@ impl BehaviorModuleInterface for BaikonurLaunchPower {
 }
 super::interface::impl_special_power_subclass!(BaikonurLaunchPower);
 
-impl Snapshotable for BaikonurLaunchPower {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base_module.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("BaikonurLaunchPower xfer version failed: {err:?}"))?;
-        self.base_module.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base_module.load_post_process()
-    }
-}
 
 fn parse_ascii_string_field(
     setter: &mut dyn FnMut(AsciiString),

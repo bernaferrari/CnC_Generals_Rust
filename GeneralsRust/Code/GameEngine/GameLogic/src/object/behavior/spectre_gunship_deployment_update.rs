@@ -3,11 +3,7 @@
 
 use crate::command_button::CommandButton;
 use crate::common::science::{SCIENCE_INVALID, ScienceType};
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Coord3D, DisabledMaskType, ModuleData, ObjectID, ObjectStatusTypes,
-    RadiusDecalTemplate, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Coord3D, DisabledMaskType, ModuleData, ObjectID, ObjectStatusTypes, RadiusDecalTemplate, Real, UnsignedInt};
 use crate::helpers::{TheGameLogic, TheTerrainLogic, TheThingFactory};
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, SpecialPowerCommandOptions,
@@ -16,7 +12,7 @@ use crate::modules::{
 };
 use crate::object::Object as GameObject;
 use crate::object::SpecialPowerTemplate;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::special_power_module::Waypoint;
 use crate::object::special_power_template::find_or_create_special_power_template;
 use crate::object::update::does_special_power_update_pass_science_test_for_object;
@@ -25,7 +21,6 @@ use crate::weapon::WeaponTemplate;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::get_science_store;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -545,28 +540,6 @@ impl BehaviorModuleInterface for SpectreGunshipDeploymentUpdate {
     }
 }
 
-impl Snapshotable for SpectreGunshipDeploymentUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_object_id(&mut self.gunship_id)
-            .map_err(|e| format!("Failed to xfer gunship_id: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct SpectreGunshipDeploymentUpdateFactory;
 
@@ -604,19 +577,6 @@ impl SpectreGunshipDeploymentUpdateModule {
     }
 }
 
-impl Snapshotable for SpectreGunshipDeploymentUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SpectreGunshipDeploymentUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

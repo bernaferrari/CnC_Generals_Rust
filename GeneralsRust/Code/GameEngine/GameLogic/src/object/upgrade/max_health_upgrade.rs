@@ -9,7 +9,6 @@ use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_reset_upgrade}
 #[cfg(test)]
 use game_engine::common::system::upgrade::MaxHealthChangeType;
 pub use game_engine::common::system::upgrade::MaxHealthUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 /// Installed mutable state belongs only to this module; definitions remain immutable.
@@ -79,22 +78,6 @@ impl Module for MaxHealthUpgrade {
     }
 }
 
-impl Snapshotable for MaxHealthUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            "MaxHealthUpgrade",
-        )
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod installed_tests;

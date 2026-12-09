@@ -9,10 +9,7 @@
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
-use crate::common::{
-    AsciiString, BehaviorModuleData, Coord3D, ObjectID, Real, UnsignedInt, Xfer, XferExt,
-    XferVersion,
-};
+use crate::common::{AsciiString, BehaviorModuleData, Coord3D, ObjectID, Real, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::{
@@ -20,14 +17,12 @@ use crate::object::{
 };
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as EngineModuleData, NameKeyType, Thing as ModuleThing,
 };
-use game_engine::system::Xfer as EngineXfer;
 
 use super::behavior_module::{
-    BridgeScaffoldBehaviorInterface, ScaffoldTargetMotion, xfer_update_module_base_state,
+    BridgeScaffoldBehaviorInterface, ScaffoldTargetMotion,
 };
 
 /// Wave 335: host-only path has no dual-world factory objects.
@@ -449,21 +444,6 @@ impl BridgeScaffoldBehaviorModule {
     }
 }
 
-impl Snapshotable for BridgeScaffoldBehaviorModule {
-    fn crc(&self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.behavior.crc(xfer).map_err(|err| err.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.behavior.xfer(xfer).map_err(|err| err.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior
-            .load_post_process()
-            .map_err(|err| err.to_string())
-    }
-}
 
 impl EngineModule for BridgeScaffoldBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -505,61 +485,7 @@ impl EngineModule for BridgeScaffoldBehaviorModule {
 }
 
 impl BridgeScaffoldBehavior {
-    pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
 
-        let mut motion_value: UnsignedInt = self.target_motion as UnsignedInt;
-        xfer.xfer_unsigned_int(&mut motion_value)?;
-
-        let mut create_pos = self.create_pos;
-        xfer.xfer_coord3d(&mut create_pos);
-        let mut rise_to_pos = self.rise_to_pos;
-        xfer.xfer_coord3d(&mut rise_to_pos);
-        let mut build_pos = self.build_pos;
-        xfer.xfer_coord3d(&mut build_pos);
-        let mut lateral_speed = self.lateral_speed;
-        xfer.xfer_real(&mut lateral_speed)?;
-        let mut vertical_speed = self.vertical_speed;
-        xfer.xfer_real(&mut vertical_speed)?;
-        let mut target_pos = self.target_pos;
-        xfer.xfer_coord3d(&mut target_pos);
-
-        Ok(())
-    }
-
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        let mut motion_value: UnsignedInt = self.target_motion as UnsignedInt;
-        xfer.xfer_unsigned_int(&mut motion_value)?;
-        self.target_motion = match motion_value {
-            0 => ScaffoldTargetMotion::Still,
-            1 => ScaffoldTargetMotion::Rise,
-            2 => ScaffoldTargetMotion::BuildAcross,
-            3 => ScaffoldTargetMotion::TearDownAcross,
-            4 => ScaffoldTargetMotion::Sink,
-            _ => ScaffoldTargetMotion::Still,
-        };
-
-        xfer.xfer_coord3d(&mut self.create_pos);
-        xfer.xfer_coord3d(&mut self.rise_to_pos);
-        xfer.xfer_coord3d(&mut self.build_pos);
-        xfer.xfer_real(&mut self.lateral_speed)?;
-        xfer.xfer_real(&mut self.vertical_speed)?;
-        xfer.xfer_coord3d(&mut self.target_pos);
-
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())

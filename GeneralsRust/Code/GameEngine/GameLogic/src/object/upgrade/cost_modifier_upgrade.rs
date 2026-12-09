@@ -4,7 +4,6 @@ use crate::common::{ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::upgrade::upgrade_module::mux_can_upgrade;
 pub use game_engine::common::system::upgrade::CostModifierUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataView, NameKeyType};
 
 /// Upgrade module that modifies production costs for buildings/factories.
@@ -83,26 +82,6 @@ impl Module for CostModifierUpgrade {
     }
 }
 
-impl Snapshotable for CostModifierUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            std::any::type_name::<Self>(),
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpgradeModuleInterface for CostModifierUpgrade {
     fn can_upgrade(&mut self, upgrade_mask: UpgradeMaskType) -> bool {

@@ -4,7 +4,6 @@ use super::*;
 use crate::common::{DefaultThingTemplate, TemplateModuleInfo, ThingTemplate};
 use crate::object::body::body_module::BodyModuleData;
 use crate::object::object_factory::{ObjectCreationFlags, ObjectFactory};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleInterfaceType};
 use std::io::Cursor;
 
@@ -94,39 +93,3 @@ fn factory_inactive_body_marks_only_exact_unpublished_owner() {
     assert!(body.is_indestructible());
 }
 
-#[test]
-fn installed_inactive_body_xfer_preserves_cpp_version_chain_and_peer() {
-    let mut source_factory = ObjectFactory::new();
-    let source = prepare(&mut source_factory);
-    let source_entry = body_entry(&source);
-    let mut bytes = Vec::new();
-    source_entry.with_module(|module| {
-        module
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    });
-    // InactiveBody, BodyModule, BehaviorModule, ObjectModule, Module versions,
-    // followed by BodyModule's original f32 damage scalar. No adapter payload.
-    let mut expected = vec![1; 5];
-    expected.extend_from_slice(&1.0_f32.to_le_bytes());
-    assert_eq!(bytes, expected);
-    let sentinel = 0x7654_3210_u32;
-    bytes.extend_from_slice(&sentinel.to_le_bytes());
-
-    let mut destination_factory = ObjectFactory::new();
-    let destination = prepare(&mut destination_factory);
-    let destination_entry = body_entry(&destination);
-    let mut held_source = source.write().unwrap();
-    held_source.set_effectively_dead(false);
-    let mut load = XferLoad::new(Cursor::new(bytes), 1);
-    destination_entry.with_module(|module| {
-        module.xfer(&mut load).unwrap();
-        module.load_post_process().unwrap();
-    });
-    assert_eq!(load.bytes_read(), expected.len() as u64);
-    let mut next = 0;
-    load.xfer_unsigned_int(&mut next).unwrap();
-    assert_eq!(next, sentinel);
-    assert!(destination.read().unwrap().is_effectively_dead());
-    assert!(!held_source.is_effectively_dead());
-}

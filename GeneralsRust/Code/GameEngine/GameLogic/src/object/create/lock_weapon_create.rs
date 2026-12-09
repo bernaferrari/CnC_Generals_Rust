@@ -7,7 +7,6 @@ use std::sync::Arc;
 use crate::object::create::{CreateModule, CreateModuleData};
 use crate::weapon::{WeaponLockType, WeaponSlotType};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
 
 /// Data structure for LockWeaponCreate module
@@ -46,19 +45,6 @@ impl ModuleData for LockWeaponCreateModuleData {
     }
 }
 
-impl Snapshotable for LockWeaponCreateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// LockWeaponCreate module implementation
 #[derive(Debug)]
@@ -104,19 +90,6 @@ impl CreateInterface for LockWeaponCreate {
     }
 }
 
-impl Snapshotable for LockWeaponCreate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn parse_slot_to_lock(
     _ini: &mut INI,

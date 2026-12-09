@@ -1967,59 +1967,50 @@ impl GameLogic {
     /// Compute CRC of game state for lockstep synchronization.
     /// Matches C++ GameLogic::getCRC(CRC_RECALC) at GameLogic.cpp:3988.
     fn compute_crc(&self) -> UnsignedInt {
-        use crate::common::Snapshot;
         use crate::helpers::get_game_logic_random_seed_crc;
+        use game_engine::common::crc::WordCrc;
 
-        let mut xfer = XferCRC::new();
-        let _ = xfer.open("lightCRC");
+        let mut crc = WordCrc::new();
 
-        let mut marker = "MARKER:Objects".to_string();
-        let _ = xfer.xfer_ascii_string(&mut marker);
+        crc.write_ascii("MARKER:Objects");
         // C++ walks `m_objList` (insertion / next-object link), not a sorted map.
         for obj_id in &self.all_objects {
             if let Some(obj_arc) = self.objects.get(obj_id) {
                 if let Ok(obj) = obj_arc.read() {
-                    Snapshot::crc(&*obj, &mut xfer);
+                    obj.write_crc(&mut crc);
                 }
             }
         }
 
-        let mut seed = get_game_logic_random_seed_crc();
-        let _ = xfer.xfer_unsigned_int(&mut seed);
+        crc.write_u32(get_game_logic_random_seed_crc());
 
-        let mut marker = "MARKER:ThePartitionManager".to_string();
-        let _ = xfer.xfer_ascii_string(&mut marker);
-        self.partition_manager().host_crc_into(&mut xfer);
+        crc.write_ascii("MARKER:ThePartitionManager");
+        self.partition_manager().host_crc_into(&mut crc);
 
-        let mut marker = "MARKER:ThePlayerList".to_string();
-        let _ = xfer.xfer_ascii_string(&mut marker);
+        crc.write_ascii("MARKER:ThePlayerList");
         let __player_list_arc = player_list();
         if let Ok(list) = __player_list_arc.read() {
-            let mut count = list.get_player_count() as i32;
-            let _ = xfer.xfer_int(&mut count);
+            crc.write_i32(list.get_player_count() as i32);
             for player_arc in list.iter() {
                 if let Ok(player) = player_arc.read() {
-                    let _ = player.write_crc(&mut xfer);
+                    player.write_crc(&mut crc);
                 }
             }
         }
 
-        let mut marker = "MARKER:TheAI".to_string();
-        let _ = xfer.xfer_ascii_string(&mut marker);
+        crc.write_ascii("MARKER:TheAI");
         let ai_store = crate::ai::the_ai();
         if let Ok(ai) = ai_store.read() {
             if let Some(pathfinder) = ai.pathfinder() {
                 if let Ok(pathfinder) = pathfinder.read() {
-                    pathfinder.crc_pathfinder(&mut xfer);
+                    pathfinder.crc_pathfinder(&mut crc);
                 }
             }
-            let mut ai_marker = "MARKER:TAiData".to_string();
-            let _ = xfer.xfer_ascii_string(&mut ai_marker);
-            crate::common::Snapshot::crc(ai.get_ai_data(), &mut xfer);
+            crc.write_ascii("MARKER:TAiData");
+            ai.get_ai_data().write_crc(&mut crc);
         }
 
-        let _ = xfer.close();
-        xfer.get_crc()
+        crc.digest()
     }
 
     /// Update victory conditions.

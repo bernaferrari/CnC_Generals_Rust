@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -231,9 +230,6 @@ impl StateImplementation for AIGuardState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIGuardState {
@@ -252,9 +248,6 @@ impl CppState for AIGuardState {
 
     fn cpp_freezes_parent_during_update(&self) -> bool {
         true
-    }
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
     }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
@@ -441,9 +434,6 @@ impl StateImplementation for AIGuardRetaliateState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIGuardRetaliateState {
@@ -455,9 +445,6 @@ impl CppState for AIGuardRetaliateState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.enter_retaliate(None)
@@ -627,9 +614,6 @@ impl StateImplementation for AITunnelNetworkGuardState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AITunnelNetworkGuardState {
@@ -641,9 +625,6 @@ impl CppState for AITunnelNetworkGuardState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         let owner = self
@@ -710,152 +691,8 @@ impl CppState for AITunnelNetworkGuardState {
     }
 }
 
-impl Snapshotable for AIGuardState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
 
-        let mut has_machine = self.guard_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to crc guard has_machine: {:?}", e))?;
 
-        if let Some(machine) = self.guard_machine.as_ref() {
-            machine.crc(xfer)?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut has_machine = self.guard_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to xfer guard has_machine: {:?}", e))?;
-
-        if xfer.is_loading() && has_machine && self.guard_machine.is_none() {
-            let owner = self
-                .base
-                .get_machine_owner()
-                .ok_or_else(|| "guard state missing machine owner".to_string())?;
-            self.guard_machine = Some(AIGuardMachine::new(Arc::downgrade(&owner)));
-        }
-
-        if let Some(machine) = self.guard_machine.as_mut() {
-            machine.xfer(xfer)?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(machine) = self.guard_machine.as_mut() {
-            machine.load_post_process()?;
-        }
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIGuardRetaliateState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut has_machine = self.guard_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to crc guard retaliate has_machine: {:?}", e))?;
-
-        if let Some(machine) = self.guard_machine.as_ref() {
-            machine.crc(xfer)?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut has_machine = self.guard_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to xfer guard retaliate has_machine: {:?}", e))?;
-
-        if xfer.is_loading() && has_machine && self.guard_machine.is_none() {
-            let owner = self
-                .base
-                .get_machine_owner()
-                .ok_or_else(|| "guard retaliate state missing machine owner".to_string())?;
-            self.guard_machine = Some(AIGuardRetaliateMachine::new(Arc::downgrade(&owner)));
-        }
-
-        if let Some(machine) = self.guard_machine.as_mut() {
-            machine.xfer(xfer)?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(machine) = self.guard_machine.as_mut() {
-            machine.load_post_process()?;
-        }
-        Ok(())
-    }
-}
-
-impl Snapshotable for AITunnelNetworkGuardState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut has_machine = self.guard_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to crc tunnel-guard has_machine: {:?}", e))?;
-
-        if let Some(machine) = self.guard_machine.as_ref() {
-            machine.crc(xfer)?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut has_machine = self.guard_machine.is_some();
-        xfer.xfer_bool(&mut has_machine)
-            .map_err(|e| format!("Failed to xfer tunnel-guard has_machine: {:?}", e))?;
-
-        if xfer.is_loading() && has_machine && self.guard_machine.is_none() {
-            let owner = self
-                .base
-                .get_machine_owner()
-                .ok_or_else(|| "tunnel network guard state missing machine owner".to_string())?;
-            self.guard_machine = Some(AITNGuardMachine::new(Arc::downgrade(&owner)));
-        }
-
-        if let Some(machine) = self.guard_machine.as_mut() {
-            machine.xfer(xfer)?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(machine) = self.guard_machine.as_mut() {
-            machine.load_post_process()?;
-        }
-        Ok(())
-    }
-}
 
 /// C++ `AIUpdateInterface::clearGuardTargetType` from the three guard-state onExits.
 fn clear_owner_guard_target_type(state: &State) {

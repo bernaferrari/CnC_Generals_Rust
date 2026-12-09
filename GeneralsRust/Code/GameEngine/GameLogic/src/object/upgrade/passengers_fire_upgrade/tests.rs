@@ -7,8 +7,6 @@ use crate::helpers::TheThingFactory;
 use crate::modules::ContainModuleInterface;
 use crate::object::contain::transport_contain::{TransportContain, TransportContainModuleData};
 use crate::object::{ModuleEntry, Object};
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
 use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
 use std::io::Cursor;
@@ -103,25 +101,7 @@ impl Installed {
         self.object.write().unwrap().apply_upgrade_modules(key);
     }
 
-    fn xfer_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entry.with_module(|module| {
-            module
-                .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap()
-        });
-        bytes
-    }
 
-    fn crc_bytes(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entry.with_module(|module| {
-            module
-                .crc(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap()
-        });
-        bytes
-    }
 }
 
 #[derive(Debug)]
@@ -244,32 +224,6 @@ fn authored_same_id_owners_interleave_reset_and_query_clone() {
     );
 }
 
-#[test]
-fn missing_contain_still_commits_executed_and_reset() {
-    if !child(concat!(
-        module_path!(),
-        "::missing_contain_still_commits_executed_and_reset"
-    )) {
-        return;
-    }
-    let _guard = crate::test_sync::lock();
-    let fixture = Installed::new("OwnedPassengerFireNoContain", "", false);
-    assert!(fixture.object.read().unwrap().get_contain().is_none());
-    assert!(!fixture.applied());
-    fixture.apply(mask(TRIGGER));
-    assert!(
-        fixture.applied(),
-        "CPP base commits after optional contain implementation"
-    );
-    assert_eq!(fixture.xfer_bytes(), vec![1, 1, 1, 1, 1, 1, 1]);
-    assert_eq!(fixture.crc_bytes(), vec![1, 1]);
-    fixture
-        .object
-        .write()
-        .unwrap()
-        .remove_upgrade_mask(mask(TRIGGER));
-    assert!(!fixture.applied());
-}
 
 #[test]
 fn self_removal_and_fx_retain_driving_owner_outside_module_guard() {
@@ -311,51 +265,3 @@ fn self_removal_and_fx_retain_driving_owner_outside_module_guard() {
     );
 }
 
-#[test]
-fn conflicting_key_skips_fx_and_xfer_restores_only_destination_state() {
-    if !child(concat!(
-        module_path!(),
-        "::conflicting_key_skips_fx_and_xfer_restores_only_destination_state"
-    )) {
-        return;
-    }
-    let _guard = crate::test_sync::lock();
-    let a = Installed::new(
-        "OwnedPassengerFireSave",
-        &format!("ConflictsWith = {CONFLICT}\n FXListUpgrade = FX_OwnedPassengerFire"),
-        true,
-    );
-    let b = Installed::new("OwnedPassengerFireRestore", "", true);
-    let recorder = effects(&a, false);
-    assert_eq!(a.xfer_bytes(), vec![1, 1, 1, 1, 1, 1, 0]);
-    assert_eq!(a.crc_bytes(), vec![1, 0]);
-    a.apply(mask(TRIGGER) | mask(CONFLICT));
-    assert!(!a.applied() && !a.fires());
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 0);
-    a.apply(mask(TRIGGER));
-    assert!(a.applied() && a.fires());
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
-    let bytes = a.xfer_bytes();
-    assert_eq!(bytes, vec![1, 1, 1, 1, 1, 1, 1]);
-    assert_eq!(a.crc_bytes(), vec![1, 1]);
-    b.entry.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap()
-    });
-    assert!(a.applied() && b.applied());
-    assert!(!b.fires(), "upgrade Xfer never replays the implementation");
-    b.apply(mask(TRIGGER));
-    assert!(
-        !b.fires(),
-        "restored execution flag prevents duplicate implementation"
-    );
-    a.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!a.applied() && b.applied() && a.fires());
-    b.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!b.applied() && !b.fires());
-    b.apply(mask(TRIGGER));
-    assert!(b.applied() && b.fires());
-    assert!(!a.applied() && a.fires());
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
-}

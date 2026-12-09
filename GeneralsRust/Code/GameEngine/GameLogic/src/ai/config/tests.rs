@@ -1,9 +1,7 @@
 use super::*;
-use crate::common::Snapshot;
 use game_engine::common::ini::{
     AIData as IniAIData, AiSideBuildList as IniBuildList, BuildListEntry,
 };
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use std::io::Cursor;
 
 #[test]
@@ -86,67 +84,4 @@ fn conversion_preserves_build_list_order_values_and_negative_rebuild_clamp() {
     );
 }
 
-#[test]
-fn authored_data_xfer_remains_version_only_and_load_keeps_definition() {
-    // TAiData::xfer (AI.cpp:960) serializes version 1 only.
-    let mut first = AiData {
-        resources_wealthy: 1200,
-        ..Default::default()
-    };
-    let mut bytes = Vec::new();
-    first.xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1));
-    assert_eq!(bytes, [1]);
-    let mut second = AiData {
-        resources_wealthy: 8000,
-        ..Default::default()
-    };
-    second.xfer(&mut XferLoad::new(Cursor::new(bytes), 1));
-    assert_eq!(second.resources_wealthy, 8000);
-    assert_eq!(first.resources_wealthy, 1200);
-}
 
-#[test]
-fn crc_matches_cpp_field_order_and_excludes_wall_height() {
-    // TAiData::crc, AI.cpp:929-955. Four-byte fields precede one byte bool.
-    let data = AiData {
-        structure_seconds: 1.0,
-        team_seconds: 2.0,
-        resources_wealthy: 3,
-        resources_poor: 4,
-        force_idle_frames_count: 5,
-        structures_wealthy_mod: 6.0,
-        team_wealthy_mod: 7.0,
-        structures_poor_mod: 8.0,
-        team_poor_mod: 9.0,
-        team_resources_to_build: 10.0,
-        guard_inner_modifier_ai: 11.0,
-        guard_outer_modifier_ai: 12.0,
-        guard_inner_modifier_human: 13.0,
-        guard_outer_modifier_human: 14.0,
-        guard_chase_unit_frames: 15,
-        guard_enemy_scan_rate: 16,
-        guard_enemy_return_scan_rate: 17,
-        alert_range_modifier: 18.0,
-        aggressive_range_modifier: 19.0,
-        attack_priority_distance_modifier: 20.0,
-        max_recruit_distance: 21.0,
-        skirmish_base_defense_extra_distance: 22.0,
-        repulsed_distance: 23.0,
-        enable_repulsors: true,
-        wall_height: 999.0,
-        ..Default::default()
-    };
-    let mut actual = Vec::new();
-    data.crc(&mut XferSave::new(Cursor::new(&mut actual), 1));
-    let mut expected = Vec::new();
-    for value in 1u32..=23 {
-        let bits = if matches!(value, 3..=5 | 15..=17) {
-            value
-        } else {
-            (value as f32).to_bits()
-        };
-        expected.extend_from_slice(&bits.to_le_bytes());
-    }
-    expected.push(1);
-    assert_eq!(actual, expected);
-}

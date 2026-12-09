@@ -10,19 +10,6 @@ struct PhaseModule {
     data: ModuleDataHandle,
 }
 
-impl EngineSnapshotable for PhaseModule {
-    fn crc(&self, _xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl Module for PhaseModule {
     fn get_module_name_key(&self) -> NameKeyType {

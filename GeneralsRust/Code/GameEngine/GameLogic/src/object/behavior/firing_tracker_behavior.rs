@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData};
 
 use crate::common::{DisabledMaskType, INVALID_ID, NameKeyType, ObjectID};
@@ -13,7 +12,6 @@ use crate::helpers::FiringTracker;
 use crate::modules::{
     BehaviorModuleInterface, SleepyUpdatePhase, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 
 #[derive(Debug, Clone, Default)]
 pub struct FiringTrackerBehaviorModuleData {
@@ -25,25 +23,6 @@ crate::impl_legacy_module_data_with_key_field!(
     module_tag_name_key
 );
 
-impl Snapshotable for FiringTrackerBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[derive(Debug)]
 pub struct FiringTrackerBehavior {
@@ -124,28 +103,6 @@ impl BehaviorModuleInterface for FiringTrackerBehavior {
     }
 }
 
-impl Snapshotable for FiringTrackerBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("FiringTrackerBehavior xfer version failed: {e:?}"))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|err| format!("FiringTrackerBehavior xfer update module base: {err}"))?;
-        self.tracker.xfer_cpp_runtime_state(xfer)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct FiringTrackerBehaviorModule {
     behavior: FiringTrackerBehavior,
@@ -180,19 +137,6 @@ impl FiringTrackerBehaviorModule {
     }
 }
 
-impl Snapshotable for FiringTrackerBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FiringTrackerBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -242,30 +186,6 @@ impl Module for FiringTrackerBehaviorModule {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
-    #[test]
-    fn firing_tracker_xfer_preserves_cpp_runtime_fields_only() {
-        let mut saved = FiringTrackerBehavior::new(INVALID_ID);
-        saved.next_call_frame_and_phase = 0x4532;
-        saved.tracker.set_xfer_test_state(4, 77, 900, 1200, 1300);
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).unwrap();
-        }
-
-        bytes.set_position(0);
-        let mut loaded = FiringTrackerBehavior::new(INVALID_ID);
-        loaded.tracker.set_xfer_test_state(0, 0, 0, 55, 66);
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).unwrap();
-        }
-
-        assert_eq!(loaded.next_call_frame_and_phase, 0x4532);
-        assert_eq!(loaded.tracker.xfer_test_state(), (4, 77, 900, 55, 66));
-    }
 }

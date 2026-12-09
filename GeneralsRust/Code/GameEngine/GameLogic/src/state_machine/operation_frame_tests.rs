@@ -3,7 +3,6 @@
 //! published clock, object registry, AI mock, or test serialization lock.
 use super::tests::FixedState;
 use super::*;
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use std::io::Cursor;
 
 fn machine() -> StateMachine {
@@ -55,27 +54,6 @@ fn actual_machine_uses_operation_frame_and_preserves_exact_wake_boundary() {
     );
 }
 
-#[test]
-fn saved_absolute_deadline_continues_on_operation_clock_without_readmitting_entry() {
-    let mut first = machine();
-    first.update_with_owner_at_frame(&mut (), 100);
-    let mut bytes = Vec::new();
-    first
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    let mut restored = machine();
-    restored
-        .xfer(&mut XferLoad::new(&mut Cursor::new(bytes), 1))
-        .unwrap();
-    assert_eq!(restored.control.sleep_till, 105);
-    for frame in [101, 104, 105, 108, 110] {
-        assert_eq!(
-            restored.update_with_owner_at_frame(&mut (), frame),
-            first.update_with_owner_at_frame(&mut (), frame)
-        );
-        assert_eq!(restored.control.sleep_till, first.control.sleep_till);
-    }
-}
 
 #[test]
 fn operation_sleep_preserves_cpp_wrapping_and_zero_deadline_sentinel() {

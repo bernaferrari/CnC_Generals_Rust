@@ -9,7 +9,6 @@ use crate::modules::{
 use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::{BehaviorModuleData, UpdateModuleClock};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::DeletionLifetimeInterface;
 use game_engine::common::thing::update_module::UpdateScheduleContext;
 use std::sync::{Arc, RwLock};
@@ -193,30 +192,6 @@ impl DeletionLifetimeInterface for DeletionUpdate {
     }
 }
 
-impl Snapshotable for DeletionUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("DeletionUpdate xfer version: {:?}", e))?;
-
-        self.clock.xfer(xfer)?;
-
-        let mut frame = self.deadline.frame();
-        xfer.xfer_unsigned_int(&mut frame)
-            .map_err(|e| format!("DeletionUpdate xfer delete_frame: {:?}", e))?;
-        self.deadline = LifecycleDeadline::from_frame(frame);
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct DeletionUpdateFactory;
 impl DeletionUpdateFactory {

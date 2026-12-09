@@ -5,6 +5,7 @@ pub mod ascii_string;
 pub mod big_file_system;
 pub mod build_assistant;
 pub mod cd_manager;
+pub mod color;
 pub mod compression;
 pub mod critical_section;
 pub mod data_chunk;
@@ -33,7 +34,6 @@ pub mod ram_file;
 pub mod registry;
 pub mod scene_submission;
 pub mod skirmish_game_info;
-pub mod snapshot;
 pub mod stack_dump;
 pub mod streaming_archive_file;
 pub mod string;
@@ -41,13 +41,6 @@ pub mod subsystem_interface;
 pub mod trig;
 pub mod unicode_string;
 pub mod upgrade;
-pub mod xfer;
-pub mod xfer_crc;
-pub mod xfer_load;
-pub mod xfer_save;
-
-#[cfg(test)]
-pub mod xfer_tests;
 
 
 // Re-export commonly used types
@@ -70,13 +63,9 @@ pub use registry::{
     get_registry_user_data, get_registry_version, get_string_from_registry,
     get_unsigned_int_from_registry,
 };
+pub use color::{Color, RGBAColorInt, RGBAColorReal, RealRange};
 pub use scene_submission::{SceneLineDesc, SceneLineId, SceneSubmission};
-pub use snapshot::Snapshotable;
 pub use subsystem_interface::{SubsystemInterface, SubsystemResult, SubsystemState};
-pub use xfer::{
-    Color, RGBAColorInt, RGBAColorReal, RealRange, Xfer, XferBlockSize, XferMode, XferOptions,
-    XferStatus, XferVersion, Xferable,
-};
 
 // Trait for overridable objects
 pub trait Overridable {

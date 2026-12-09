@@ -3,41 +3,6 @@
 use super::ai_data::UnitAiData;
 use super::imports::*;
 
-#[test]
-fn searched_bridge_layers_survive_the_installed_path_snapshot() {
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
-
-    let positions = [
-        Coord3D::new(25.0, 35.0, 6.0),
-        Coord3D::new(65.0, 35.0, 11.0),
-    ];
-    let layers = [ClassicPathLayer::Ground, ClassicPathLayer::Bridge2];
-    let mut live = UnitAiData::default();
-    live.set_current_path_snapshot(&positions, &layers, None);
-    assert_eq!(live.installed_path_last_layer(), Some(ClassicPathLayer::Bridge2 as u8));
-    let mut bytes = Vec::new();
-    live.current_path_snapshot
-        .as_mut()
-        .unwrap()
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-
-    let mut loaded = AiPath::new();
-    loaded
-        .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-        .unwrap();
-    assert_eq!(loaded.get_first_node().unwrap().get_layer(), AiPathLayer::Ground);
-    assert_eq!(loaded.get_last_node_position(), positions.last());
-    assert_eq!(loaded.get_last_node().unwrap().get_layer(), AiPathLayer::Bridge2);
-    let mut restored = UnitAiData::default();
-    restored.current_path_snapshot = Some(loaded);
-    assert_eq!(
-        restored.installed_path_last_layer(),
-        Some(ClassicPathLayer::Bridge2 as u8),
-        "the receiving AI must read the original bridge layer from the restored Path",
-    );
-}
 
 impl UnitAiData {
     pub(super) fn set_current_path_snapshot(

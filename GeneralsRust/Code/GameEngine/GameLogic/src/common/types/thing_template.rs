@@ -20,13 +20,6 @@ pub trait Thing: Any + Send + Sync {
     fn set_angle(&mut self, angle: Real);
 }
 
-/// Snapshot trait for serialization (matching C++ Snapshot)
-pub trait Snapshot {
-    fn crc(&self, xfer: &mut dyn Xfer);
-    fn xfer(&mut self, xfer: &mut dyn Xfer);
-    fn load_post_process(&mut self);
-}
-
 /// Thing template interface trait
 pub trait ThingTemplate: Any + AsAny + Send + Sync + std::fmt::Debug {
     fn get_name(&self) -> &AsciiString;

@@ -1,7 +1,6 @@
 //! FireOCLAfterWeaponCooldownUpdate - Spawns objects after weapon fires
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, LOGICFRAMES_PER_SECOND, ModuleData, ObjectID, SECONDS_PER_LOGICFRAME_REAL,
     UnsignedInt,
@@ -10,12 +9,11 @@ use crate::effects::ObjectCreationList;
 use crate::helpers::{TheGameLogic, TheObjectCreationListStore};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
 use crate::weapon::WeaponSlotType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -215,32 +213,6 @@ impl BehaviorModuleInterface for FireOCLAfterWeaponCooldownUpdate {
     }
 }
 
-impl Snapshotable for FireOCLAfterWeaponCooldownUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.upgrade_mux.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("Failed to xfer update base: {}", e))?;
-        self.upgrade_mux.xfer(xfer)?;
-        xfer.xfer_bool(&mut self.valid)
-            .map_err(|e| format!("Failed to xfer valid: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.consecutive_shots)
-            .map_err(|e| format!("Failed to xfer consecutive shots: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.start_frame)
-            .map_err(|e| format!("Failed to xfer start frame: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.upgrade_mux.load_post_process()
-    }
-}
 
 /// Glue that exposes FireOCLAfterWeaponCooldownUpdate through the common Module trait.
 pub struct FireOCLAfterWeaponCooldownUpdateModule {
@@ -268,19 +240,6 @@ impl FireOCLAfterWeaponCooldownUpdateModule {
     }
 }
 
-impl Snapshotable for FireOCLAfterWeaponCooldownUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FireOCLAfterWeaponCooldownUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

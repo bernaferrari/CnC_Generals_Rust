@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -108,9 +107,6 @@ impl StateImplementation for AIFaceObjectState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFaceObjectState {
@@ -166,9 +162,6 @@ impl CppState for AIFaceObjectState {
         Ok(())
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 /// Face position state
@@ -206,9 +199,6 @@ impl StateImplementation for AIFacePositionState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFacePositionState {
@@ -256,9 +246,6 @@ impl CppState for AIFacePositionState {
         Ok(())
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 /// C++ `ThePartitionManager->getRelativeAngle2D` used by `AIFaceState::update`.
@@ -310,42 +297,5 @@ fn face_towards(
     Ok(StateReturnType::Continue)
 }
 
-/// C++ `AIFaceState::xfer` version 1: `m_canTurnInPlace`.
-fn xfer_can_turn_in_place(xfer: &mut dyn Xfer, can_turn_in_place: &mut bool) -> Result<(), String> {
-    let mut version: game_engine::common::system::xfer::XferVersion = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|e| format!("AIFaceState xfer version failed: {:?}", e))?;
-    xfer.xfer_bool(can_turn_in_place)
-        .map_err(|e| format!("AIFaceState xfer canTurnInPlace failed: {:?}", e))?;
-    Ok(())
-}
 
-impl Snapshotable for AIFaceObjectState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut can_turn_in_place = self.can_turn_in_place;
-        xfer_can_turn_in_place(xfer, &mut can_turn_in_place)
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer_can_turn_in_place(xfer, &mut self.can_turn_in_place)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIFacePositionState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut can_turn_in_place = self.can_turn_in_place;
-        xfer_can_turn_in_place(xfer, &mut can_turn_in_place)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer_can_turn_in_place(xfer, &mut self.can_turn_in_place)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}

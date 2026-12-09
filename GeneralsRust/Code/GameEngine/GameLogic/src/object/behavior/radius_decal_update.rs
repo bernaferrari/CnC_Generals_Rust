@@ -4,21 +4,16 @@
 //! Used for targeting indicators and effect radii.
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Coord3D, CoordOrigin, INVALID_ID, ModuleData, ObjectID, ObjectStatusTypes,
-    RadiusDecal, RadiusDecalTemplate, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Coord3D, CoordOrigin, INVALID_ID, ModuleData, ObjectID, ObjectStatusTypes, RadiusDecal, RadiusDecalTemplate, Real, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_FOREVER, UPDATE_SLEEP_NONE, UpdateModuleInterface,
     UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::player::ThePlayerList;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -259,19 +254,6 @@ impl RadiusDecalUpdateModule {
     }
 }
 
-impl Snapshotable for RadiusDecalUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for RadiusDecalUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -335,28 +317,6 @@ impl RadiusDecalUpdateInterface for RadiusDecalUpdate {
     }
 }
 
-impl Snapshotable for RadiusDecalUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        // xfer_radius_decal_mut follows the legacy extension API and does not surface Result.
-        xfer.xfer_radius_decal_mut(&mut self.delivery_decal);
-        xfer.xfer_bool(&mut self.kill_when_no_longer_attacking)
-            .map_err(|e| format!("Failed to xfer kill_when_no_longer_attacking: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct RadiusDecalUpdateFactory;
 impl RadiusDecalUpdateFactory {

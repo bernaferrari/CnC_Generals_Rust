@@ -6,8 +6,6 @@ use super::registry::*;
 use super::types::*;
 use super::*;
 use crate::locomotor::LocomotorTemplate;
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use std::io::Cursor;
 
 fn assert_runtime_path_endpoints(
@@ -92,6 +90,7 @@ fn configure_ai_locomotor(ai: &mut UnitAIUpdate, template: LocomotorTemplate) {
     ai.apply_ai_update_module_data(&data);
     assert!(ai.get_locomotor_set_clone().unwrap().get_active().is_some());
 }
+
 
 /// These children own the temporary immutable catalog definitions and the
 /// residual legacy pose/path fixture until process exit, including unwinding.
@@ -858,27 +857,6 @@ fn check_for_crate_to_pickup_consumes_marker_before_lookup_like_cpp() {
     crate::ai::object_registry::unregister_legacy_object(crate_id);
 }
 
-#[test]
-fn crate_created_marker_is_owned_per_ai_and_roundtrips_xfer() {
-    let mut first = unit_ai_update_without_unit();
-    let mut second = unit_ai_update_without_unit();
-    first.notify_crate(58);
-    second.notify_crate(59);
-
-    assert_eq!(first.get_crate_id(), 58);
-    assert_eq!(second.get_crate_id(), 59);
-    assert_eq!(first.check_for_crate_to_pickup_id(), INVALID_ID);
-    assert_eq!(first.get_crate_id(), INVALID_ID);
-    assert_eq!(second.get_crate_id(), 59);
-
-    let bytes = save_unit_ai_update(&mut second);
-    let mut loaded = unit_ai_update_without_unit();
-    {
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-        loaded.xfer_ai_update_state(&mut xfer).unwrap();
-    }
-    assert_eq!(loaded.get_crate_id(), 59);
-}
 
 #[test]
 fn unit_choose_locomotor_set_preserves_current_when_set_missing_like_cpp() {
@@ -1753,14 +1731,6 @@ fn final_ground_path_install_updates_goal_layer_like_cpp_do_pathfind() {
     );
 }
 
-fn save_unit_ai_update(ai: &mut UnitAIUpdate) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    {
-        let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-        ai.xfer_ai_update_state(&mut xfer).unwrap();
-    }
-    bytes
-}
 
 #[test]
 fn unit_ai_update_blocked_speed_uses_cur_max_before_bump_decay() {
@@ -1967,42 +1937,7 @@ fn unit_ai_update_safe_path_distance_matches_cpp_inputs() {
     assert!((UnitAIUpdate::safe_path_search_distance(120.0, 35.0) - 155.0).abs() < 0.001);
 }
 
-#[test]
-fn unit_ai_update_xfer_serializes_turret_ai_snapshots_before_sync_flag() {
-    let mut without_turret = unit_ai_update_without_unit();
-    let without_turret_bytes = save_unit_ai_update(&mut without_turret);
 
-    let mut with_primary = unit_ai_update_without_unit();
-    with_primary.runtime.data.turret_primary_machine = Some(test_turret_machine());
-    let with_primary_bytes = save_unit_ai_update(&mut with_primary);
-
-    let mut with_both = unit_ai_update_without_unit();
-    with_both.runtime.data.turret_primary_machine = Some(test_turret_machine());
-    with_both.runtime.data.turret_secondary_machine = Some(test_turret_machine());
-    let with_both_bytes = save_unit_ai_update(&mut with_both);
-
-    assert!(with_primary_bytes.len() > without_turret_bytes.len());
-    assert!(with_both_bytes.len() > with_primary_bytes.len());
-    assert_eq!(
-        with_primary_bytes.len() - without_turret_bytes.len(),
-        with_both_bytes.len() - with_primary_bytes.len()
-    );
-}
-
-#[test]
-fn unit_ai_update_xfer_roundtrips_next_enemy_scan_time() {
-    let mut saved = unit_ai_update_without_unit();
-    saved.runtime.data.next_enemy_scan_time = 12_345;
-    let bytes = save_unit_ai_update(&mut saved);
-
-    let mut loaded = unit_ai_update_without_unit();
-    {
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-        loaded.xfer_ai_update_state(&mut xfer).unwrap();
-    }
-
-    assert_eq!(loaded.runtime.data.next_enemy_scan_time, 12_345);
-}
 
 #[test]
 fn unit_ai_update_guard_target_slots_match_cpp_shift_semantics() {
@@ -2019,96 +1954,7 @@ fn unit_ai_update_guard_target_slots_match_cpp_shift_semantics() {
     );
 }
 
-#[test]
-fn unit_ai_update_xfer_roundtrips_guard_target_slots() {
-    let mut saved = unit_ai_update_without_unit();
-    saved.push_guard_target_type(GuardTargetType::Location);
-    saved.runtime.data.location_to_guard = Coord3D::new(11.0, 22.0, 3.0);
-    saved.push_guard_target_type(GuardTargetType::Object);
-    saved.runtime.data.object_to_guard = 91;
-    let bytes = save_unit_ai_update(&mut saved);
 
-    let mut loaded = unit_ai_update_without_unit();
-    {
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-        loaded.xfer_ai_update_state(&mut xfer).unwrap();
-    }
-
-    assert_eq!(
-        loaded.runtime.data.guard_target_type[0],
-        GuardTargetType::Object
-    );
-    assert_eq!(
-        loaded.runtime.data.guard_target_type[1],
-        GuardTargetType::Location
-    );
-    assert_eq!(
-        loaded.runtime.data.location_to_guard,
-        Coord3D::new(11.0, 22.0, 3.0)
-    );
-    assert_eq!(loaded.runtime.data.object_to_guard, 91);
-}
-
-#[test]
-fn unit_ai_update_xfer_roundtrips_requested_path_and_locomotor_slots() {
-    let mut saved = unit_ai_update_without_unit();
-    saved.runtime.data.requested_victim_id = 77;
-    saved.runtime.data.requested_destination = Coord3D::new(10.0, 20.0, 3.0);
-    saved.runtime.data.requested_destination2 = Coord3D::new(30.0, 40.0, 5.0);
-    saved.runtime.data.pathfind_goal_cell = ICoord2D::new(11, 12);
-    saved.runtime.data.pathfind_cur_cell = ICoord2D::new(13, 14);
-    saved.runtime.data.final_position = Coord3D::new(50.0, 60.0, 7.0);
-    saved.runtime.data.do_final_position = true;
-    saved.runtime.data.is_attack_path = true;
-    saved.runtime.data.is_final_goal = true;
-    saved.runtime.data.is_approach_path = true;
-    saved.runtime.data.is_safe_path = true;
-    saved.runtime.data.movement_complete = true;
-    saved.runtime.data.current_locomotor_set = LocomotorSetType::Supersonic;
-    saved.runtime.data.locomotor_goal_type = 2;
-    saved.runtime.data.locomotor_goal_data = Coord3D::new(70.0, 80.0, 9.0);
-    let bytes = save_unit_ai_update(&mut saved);
-
-    let mut loaded = unit_ai_update_without_unit();
-    {
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-        loaded.xfer_ai_update_state(&mut xfer).unwrap();
-    }
-
-    assert_eq!(loaded.runtime.data.requested_victim_id, 77);
-    assert_eq!(
-        loaded.runtime.data.requested_destination,
-        Coord3D::new(10.0, 20.0, 3.0)
-    );
-    assert_eq!(
-        loaded.runtime.data.requested_destination2,
-        Coord3D::new(30.0, 40.0, 5.0)
-    );
-    assert_eq!(
-        loaded.runtime.data.pathfind_goal_cell,
-        ICoord2D::new(11, 12)
-    );
-    assert_eq!(loaded.runtime.data.pathfind_cur_cell, ICoord2D::new(13, 14));
-    assert_eq!(
-        loaded.runtime.data.final_position,
-        Coord3D::new(50.0, 60.0, 7.0)
-    );
-    assert!(loaded.runtime.data.do_final_position);
-    assert!(loaded.runtime.data.is_attack_path);
-    assert!(loaded.runtime.data.is_final_goal);
-    assert!(loaded.runtime.data.is_approach_path);
-    assert!(loaded.runtime.data.is_safe_path);
-    assert!(loaded.runtime.data.movement_complete);
-    assert_eq!(
-        loaded.runtime.data.current_locomotor_set,
-        LocomotorSetType::Supersonic
-    );
-    assert_eq!(loaded.runtime.data.locomotor_goal_type, 2);
-    assert_eq!(
-        loaded.runtime.data.locomotor_goal_data,
-        Coord3D::new(70.0, 80.0, 9.0)
-    );
-}
 
 #[test]
 fn unit_ai_update_rejects_invalid_locomotor_set_type() {
@@ -2118,66 +1964,8 @@ fn unit_ai_update_rejects_invalid_locomotor_set_type() {
     );
 }
 
-#[test]
-fn unit_ai_update_xfer_roundtrips_current_path_snapshot() {
-    let mut saved = unit_ai_update_without_unit();
-    saved.set_current_path_snapshot_from_coords(&[
-        Coord3D::new(1.0, 2.0, 3.0),
-        Coord3D::new(4.0, 5.0, 6.0),
-    ]);
-    let bytes = save_unit_ai_update(&mut saved);
 
-    let mut loaded = unit_ai_update_without_unit();
-    {
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-        loaded.xfer_ai_update_state(&mut xfer).unwrap();
-    }
 
-    let path = loaded.runtime.data.current_path_snapshot.as_ref().unwrap();
-    assert_eq!(
-        *path.get_first_node().unwrap().get_position(),
-        Coord3D::new(1.0, 2.0, 3.0)
-    );
-}
-
-#[test]
-fn unit_ai_update_xfer_roundtrips_planning_waypoint_queue() {
-    let mut saved = unit_ai_update_without_unit();
-    saved.queue_waypoint(&Coord3D::new(1.0, 2.0, 3.0));
-    saved.queue_waypoint(&Coord3D::new(4.0, 5.0, 6.0));
-    saved.execute_waypoint_queue();
-    let bytes = save_unit_ai_update(&mut saved);
-
-    let mut loaded = unit_ai_update_without_unit();
-    {
-        let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-        loaded.xfer_ai_update_state(&mut xfer).unwrap();
-    }
-
-    assert_eq!(loaded.runtime.data.planning_waypoint_count, 2);
-    assert_eq!(loaded.runtime.data.planning_waypoint_index, 0);
-    assert!(loaded.runtime.data.executing_waypoint_queue);
-    assert_eq!(
-        loaded.runtime.data.planning_waypoint_queue[0],
-        Coord3D::new(1.0, 2.0, 3.0)
-    );
-    assert_eq!(
-        loaded.runtime.data.planning_waypoint_queue[1],
-        Coord3D::new(4.0, 5.0, 6.0)
-    );
-}
-
-#[test]
-fn unit_ai_update_xfer_rejects_invalid_planning_waypoint_count() {
-    let mut ai = unit_ai_update_without_unit();
-    ai.runtime.data.planning_waypoint_count = AI_UPDATE_MAX_WAYPOINTS as Int + 1;
-    let mut bytes = Vec::new();
-    let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-
-    let err = ai.xfer_ai_update_state(&mut xfer).unwrap_err();
-
-    assert!(err.contains("Invalid AIUpdate waypoint count"));
-}
 
 #[path = "command_idle_query_tests.rs"]
 mod command_idle_query_tests;

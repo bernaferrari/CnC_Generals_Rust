@@ -25,7 +25,6 @@ use crate::common::{
 use crate::object::Object;
 use crate::object::drawable::Drawable;
 use crate::supply_system::SupplyTruckAIUpdate;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 mod combat_drop;
@@ -237,16 +236,3 @@ impl Module for ChinookAIUpdateModule {
     }
 }
 
-impl Snapshotable for ChinookAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.write().xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}

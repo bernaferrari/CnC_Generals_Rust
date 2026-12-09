@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use crate::ai::the_ai;
 use crate::common::audio::AudioEventRts;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, FROM_CENTER_2D, INVALID_ID, INVALID_WAYPOINT_ID, Int,
     ModelConditionFlags, ObjectID, Real, UnsignedInt, WaypointID,
@@ -24,7 +23,6 @@ use crate::object::behavior::PhysicsBehaviorModuleData;
 use crate::object::contain::open_contain::ObjectRelationship;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TrainControlInterface, TrainPullInfo,
 };
@@ -170,57 +168,6 @@ impl RailroadPhysicsHandle {
         }
     }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>| result.map_err(|e| e.to_string());
-        let mut version: u8 = 2;
-        xfer_io(xfer.xfer_version(&mut version, 2))?;
-        for _ in 0..4 {
-            let mut base_version: u8 = 1;
-            xfer_io(xfer.xfer_version(&mut base_version, 1))?;
-        }
-        xfer_io(xfer.xfer_real(&mut self.yaw_rate))?;
-        xfer_io(xfer.xfer_real(&mut self.roll_rate))?;
-        xfer_io(xfer.xfer_real(&mut self.pitch_rate))?;
-        let mut accel = Coord3D::ZERO;
-        let mut prev_accel = Coord3D::ZERO;
-        xfer.xfer_coord3d(&mut accel);
-        xfer.xfer_coord3d(&mut prev_accel);
-        xfer.xfer_coord3d(&mut self.velocity);
-        if version < 2 {
-            let mut removed_prev_pos = Coord3D::ZERO;
-            xfer.xfer_coord3d(&mut removed_prev_pos);
-        }
-        xfer_io(xfer.xfer_int(&mut self.turning))?;
-        xfer_io(xfer.xfer_object_id(&mut self.ignore_collisions_with))?;
-        let mut flags: i32 = 0;
-        if self.allow_bouncing {
-            flags |= 0x0002;
-        }
-        if self.allow_airborne_friction {
-            flags |= 0x0004;
-        }
-        if self.allow_to_fall {
-            flags |= 0x0040;
-        }
-        xfer_io(xfer.xfer_int(&mut flags))?;
-        if xfer.is_loading() {
-            self.allow_bouncing = (flags & 0x0002) != 0;
-            self.allow_airborne_friction = (flags & 0x0004) != 0;
-            self.allow_to_fall = (flags & 0x0040) != 0;
-        }
-        xfer_io(xfer.xfer_real(&mut self.mass))?;
-        let mut current_overlap = INVALID_ID;
-        let mut previous_overlap = INVALID_ID;
-        xfer_io(xfer.xfer_object_id(&mut current_overlap))?;
-        xfer_io(xfer.xfer_object_id(&mut previous_overlap))?;
-        let mut motive_force_expires: u32 = 0;
-        xfer_io(xfer.xfer_u32(&mut motive_force_expires))?;
-        xfer_io(xfer.xfer_real(&mut self.extra_bounciness))?;
-        xfer_io(xfer.xfer_real(&mut self.extra_friction))?;
-        let mut vel_mag = self.velocity.length();
-        xfer_io(xfer.xfer_real(&mut vel_mag))?;
-        Ok(())
-    }
 }
 
 impl PhysicsBehavior for RailroadPhysicsHandle {
@@ -370,27 +317,6 @@ impl PullInfo {
         self.current_waypoint = info.current_waypoint;
     }
 
-    fn xfer_pull_info(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>| result.map_err(|e| e.to_string());
-        let mut version: u8 = 1;
-        xfer_io(xfer.xfer_version(&mut version, 1))?;
-        xfer_io(xfer.xfer_real(&mut self.direction))?;
-        xfer_io(xfer.xfer_real(&mut self.speed))?;
-        xfer_io(xfer.xfer_real(&mut self.track_distance))?;
-        xfer_io(xfer.xfer_real(&mut self.tow_hitch_position.x))?;
-        xfer_io(xfer.xfer_real(&mut self.tow_hitch_position.y))?;
-        xfer_io(xfer.xfer_real(&mut self.tow_hitch_position.z))?;
-        let mut handle = self.most_recent_special_point_handle as u32;
-        xfer_io(xfer.xfer_u32(&mut handle))?;
-        self.most_recent_special_point_handle = handle as WaypointID;
-        let mut prev = self.previous_waypoint as u32;
-        xfer_io(xfer.xfer_u32(&mut prev))?;
-        self.previous_waypoint = prev as WaypointID;
-        let mut current = self.current_waypoint as u32;
-        xfer_io(xfer.xfer_u32(&mut current))?;
-        self.current_waypoint = current as WaypointID;
-        Ok(())
-    }
 }
 
 #[derive(Debug, Clone)]
@@ -2141,90 +2067,6 @@ impl CollideModuleInterface for RailroadBehavior {
     }
 }
 
-impl Snapshotable for RailroadBehavior {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>| result.map_err(|e| e.to_string());
-        let mut version: u8 = 3;
-        xfer_io(xfer.xfer_version(&mut version, 3))?;
-        if version >= 2 {
-            match self.physics_handle.lock() {
-                Ok(mut phys_guard) => phys_guard.xfer(xfer)?,
-                Err(poisoned) => poisoned.into_inner().xfer(xfer)?,
-            }
-
-            let mut next_station_task = self.next_station_task as i32;
-            xfer_io(xfer.xfer_i32(&mut next_station_task))?;
-            if xfer.is_loading() {
-                self.next_station_task = match next_station_task {
-                    1 => StationTask::Disembark,
-                    _ => StationTask::DoNothing,
-                };
-            }
-
-            xfer_io(xfer.xfer_object_id(&mut self.trailer_id))?;
-
-            let mut handle = self.current_point_handle as u32;
-            xfer_io(xfer.xfer_u32(&mut handle))?;
-            self.current_point_handle = handle as WaypointID;
-
-            xfer_io(xfer.xfer_i32(&mut self.wait_at_station_timer))?;
-            xfer_io(xfer.xfer_bool(&mut self.carriages_created))?;
-            xfer_io(xfer.xfer_bool(&mut self.has_ever_been_hitched))?;
-            xfer_io(xfer.xfer_bool(&mut self.waiting_in_wings))?;
-            xfer_io(xfer.xfer_bool(&mut self.end_of_line))?;
-            xfer_io(xfer.xfer_bool(&mut self.is_locomotive))?;
-            xfer_io(xfer.xfer_bool(&mut self.is_lead_carriage))?;
-            xfer_io(xfer.xfer_i32(&mut self.wants_to_be_lead_carriage))?;
-            xfer_io(xfer.xfer_bool(&mut self.disembark))?;
-            xfer_io(xfer.xfer_bool(&mut self.in_tunnel))?;
-
-            let mut conductor_state = self.conductor_state as i32;
-            xfer_io(xfer.xfer_i32(&mut conductor_state))?;
-            if xfer.is_loading() {
-                self.conductor_state = match conductor_state {
-                    0 => ConductorState::ApplyBrakes,
-                    1 => ConductorState::WaitAtStation,
-                    2 => ConductorState::Accelerate,
-                    3 => ConductorState::Coast,
-                    _ => ConductorState::WaitAtStation,
-                };
-            }
-
-            let mut anchor = self.anchor_waypoint_id as u32;
-            xfer_io(xfer.xfer_u32(&mut anchor))?;
-            self.anchor_waypoint_id = anchor as WaypointID;
-
-            self.pull_info.xfer_pull_info(xfer)?;
-            self.conductor_pull_info.xfer_pull_info(xfer)?;
-        }
-
-        if version >= 3 {
-            xfer_io(xfer.xfer_bool(&mut self.held))?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.track_data_loaded = false;
-        let data_guard = self.module_data.read();
-        let data = data_guard.downcast_ref::<RailroadBehaviorModuleData>().expect("RailroadBehavior data type");
-        self.running_sound = data.running_sound.clone();
-        self.clickety_clack_sound = data.clickety_clack_sound.clone();
-        self.whistle_sound = data.whistle_sound.clone();
-        let obj_id = self.object_id;
-        if obj_id != INVALID_ID {
-            self.running_sound.set_object_id(obj_id);
-            self.clickety_clack_sound.set_object_id(obj_id);
-            self.whistle_sound.set_object_id(obj_id);
-        }
-        Ok(())
-    }
-}
 
 #[derive(Debug)]
 pub struct RailroadBehaviorModule {
@@ -2334,19 +2176,6 @@ impl TrainControlInterface for RailroadBehaviorModule {
     }
 }
 
-impl Snapshotable for RailroadBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 fn std_angle_diff(angle1: Real, angle2: Real) -> Real {
     let mut diff = angle1 - angle2;

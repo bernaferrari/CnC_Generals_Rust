@@ -5,7 +5,6 @@ use crate::common::{ObjectID, UpgradeMaskType};
 use crate::object::Object;
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_reset_upgrade};
 pub use game_engine::common::system::upgrade::PassengersFireUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 /// Installed upgrade state. Definitions are immutable; execution belongs to this module.
@@ -75,26 +74,6 @@ impl Module for PassengersFireUpgrade {
     }
 }
 
-impl Snapshotable for PassengersFireUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ base CRCs are empty; UpgradeMux writes its version and executed flag.
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut executed = self.applied;
-        xfer.xfer_bool(&mut executed).map_err(|e| e.to_string())
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            "PassengersFireUpgrade",
-        )
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 #[path = "passengers_fire_upgrade/tests.rs"]

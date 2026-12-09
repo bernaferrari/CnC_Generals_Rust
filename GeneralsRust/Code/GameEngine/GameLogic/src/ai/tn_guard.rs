@@ -5,14 +5,12 @@ use crate::ai::{GuardMode, object_registry::get_legacy_object, the_ai, vision_fa
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::CommandSourceType;
 use crate::common::coord::*;
-use crate::common::xfer::{Xfer, XferExt, XferVersion};
 use crate::common::*;
 use crate::helpers::{TheGameLogic, ThePartitionManager, game_logic_random_value};
 use crate::modules::{AIUpdateInterfaceExt, ExitDoorType, ExitInterface};
 use crate::object::*;
 use crate::player::Player;
 use crate::state_machine::*;
-use game_engine::common::system::Snapshotable;
 
 #[cfg(test)]
 use std::sync::Mutex;
@@ -432,30 +430,7 @@ impl AITNGuardMachine {
         })
         .unwrap_or(100.0)
     }
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ AITNGuardMachine::crc is empty.
-        Ok(())
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        if version >= 2 {
-            self.state_machine.xfer(xfer).map_err(|e| e.to_string())?;
-        }
-
-        xfer.xfer_object_id(&mut self.nemesis_to_attack)
-            .map_err(|e| format!("Failed to xfer nemesis_to_attack: {:?}", e))?;
-        xfer.xfer_real(&mut self.position_to_guard.x)
-            .map_err(|e| format!("Failed to xfer position_to_guard.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.position_to_guard.y)
-            .map_err(|e| format!("Failed to xfer position_to_guard.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.position_to_guard.z)
-            .map_err(|e| format!("Failed to xfer position_to_guard.z: {:?}", e))?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         if self.state_machine.is_empty() {
@@ -530,16 +505,7 @@ impl AITNGuardInnerState {
     pub fn is_attack(&self) -> bool {
         self.is_attacking
     }
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -842,18 +808,7 @@ impl AITNGuardIdleState {
     pub fn is_guard_idle(&self) -> bool {
         true
     }
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.next_enemy_scan_time)
-            .map_err(|e| format!("Failed to xfer next_enemy_scan_time: {:?}", e))?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -1047,16 +1002,7 @@ impl AITNGuardOuterState {
     pub fn is_attack(&self) -> bool {
         self.is_attacking
     }
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -1262,23 +1208,9 @@ impl AITNGuardReturnState {
             next_return_scan_time: 0,
         }
     }
-    pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ AITNGuardReturnState::crc is AIEnterState::crc only.
-        Snapshotable::crc(&self.enter_state, xfer)
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        Snapshotable::xfer(&mut self.enter_state, xfer)?;
-        xfer.xfer_unsigned_int(&mut self.next_return_scan_time)
-            .map_err(|e| format!("Failed to xfer next_return_scan_time: {:?}", e))?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.enter_state)?;
         Ok(())
     }
 
@@ -1400,7 +1332,7 @@ impl StateImplementation for AITNGuardReturnState {
     }
 
     fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.enter_state)
+        Ok(())
     }
 
     fn note_step_owner(&mut self, owner: std::sync::Arc<std::sync::RwLock<Object>>) {
@@ -1576,16 +1508,7 @@ impl AITNGuardAttackAggressorState {
     pub fn is_attack(&self) -> bool {
         self.is_attacking
     }
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())

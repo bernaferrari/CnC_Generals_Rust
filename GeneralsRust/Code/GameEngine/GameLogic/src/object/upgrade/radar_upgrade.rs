@@ -3,7 +3,6 @@ use std::sync::Arc;
 use crate::common::{Bool, ObjectID, UpgradeMaskType};
 use crate::object::upgrade::upgrade_module::mux_can_upgrade;
 pub use game_engine::common::system::upgrade::RadarUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, NameKeyType};
 
 /// Upgrade module that grants radar to the owning player's UI.
@@ -79,23 +78,6 @@ impl Module for RadarUpgrade {
     }
 }
 
-impl Snapshotable for RadarUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            std::any::type_name::<Self>(),
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl RadarUpgrade {
     pub(crate) fn can_upgrade(&mut self, upgrade_mask: UpgradeMaskType) -> bool {

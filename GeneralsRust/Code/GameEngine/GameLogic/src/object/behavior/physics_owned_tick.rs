@@ -622,62 +622,6 @@ mod tests {
         assert!(physics.physics_handle.state.has_flag(FLAG_IS_IN_FREEFALL));
     }
 
-    #[test]
-    fn supplied_angular_owner_is_isolated_and_resumes_saved_rates() {
-        use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
-        let owner = Arc::new(RwLock::new(GameObject::new_test(93523, 100.0)));
-        let peer = Arc::new(RwLock::new(GameObject::new_test(93523, 100.0)));
-        let data = ModuleDataHandle::new(PhysicsBehaviorModuleData::default());
-        let mut physics = PhysicsBehaviorUpdate::new(owner.clone(), data.clone()).unwrap();
-        let mut other = PhysicsBehaviorUpdate::new(peer.clone(), data).unwrap();
-        physics.physics_handle.state.mass = 1.0;
-        other.physics_handle.state.mass = 1.0;
-        physics.physics_handle.state.roll_rate = 0.2;
-        physics.physics_handle.state.pitch_rate = 0.3;
-        physics.physics_handle.state.yaw_rate = 0.4;
-        physics
-            .physics_handle
-            .state
-            .set_flag(FLAG_HAS_PITCHROLLYAW, true);
-        let mut saved = Vec::new();
-        physics
-            .xfer(&mut XferSave::new(Cursor::new(&mut saved), 1))
-            .unwrap();
-        other
-            .xfer(&mut XferLoad::new(Cursor::new(&saved), 1))
-            .unwrap();
-        let mut peer_before = Vec::new();
-        other
-            .xfer(&mut XferSave::new(Cursor::new(&mut peer_before), 1))
-            .unwrap();
-        let step = physics
-            .integrate_owned_at(&mut owner.write().unwrap(), 5, -1.0, 0.0, |_, _| 0.0)
-            .unwrap();
-        let mut peer_after = Vec::new();
-        other
-            .xfer(&mut XferSave::new(Cursor::new(&mut peer_after), 1))
-            .unwrap();
-        assert_eq!(peer_before, peer_after);
-        let restored = other
-            .integrate_owned_at(&mut peer.write().unwrap(), 5, -1.0, 0.0, |_, _| 0.0)
-            .unwrap();
-        assert!(
-            step.transform
-                .unwrap()
-                .abs_diff_eq(restored.transform.unwrap(), 0.000001)
-        );
-        physics.begin_owned_landing_at(&owner.read().unwrap(), false);
-        other.begin_owned_landing_at(&peer.read().unwrap(), false);
-        assert_eq!(
-            physics.finish_owned_at(&mut owner.write().unwrap(), 5, false),
-            UPDATE_SLEEP_NONE
-        );
-        assert_eq!(
-            other.finish_owned_at(&mut peer.write().unwrap(), 5, false),
-            UPDATE_SLEEP_NONE
-        );
-    }
 
     #[test]
     fn cpp_angular_step_preserves_translation_and_rotates_existing_basis() {

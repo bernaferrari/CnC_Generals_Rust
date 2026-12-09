@@ -33,14 +33,73 @@ pub fn fold_crc_bytes(mut crc: u32, data: &[u8]) -> u32 {
     crc
 }
 
-/// Rolling CRC used for C++ INI and snapshot transfers. Each update is a
-/// distinct transfer because its partial word is flushed at that boundary.
+/// Rolling CRC used for C++ INI and lockstep game-state checksums. Each write
+/// is a distinct transfer because its partial word is flushed at that boundary.
 #[derive(Debug, Default)]
 pub struct WordCrc(u32);
 
 impl WordCrc {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
     pub fn update(&mut self, bytes: &[u8]) {
         self.0 = fold_crc_bytes(self.0, bytes);
+    }
+
+    pub fn write_bytes(&mut self, bytes: &[u8]) {
+        if !bytes.is_empty() {
+            self.update(bytes);
+        }
+    }
+
+    pub fn write_u8(&mut self, value: u8) {
+        self.update(&[value]);
+    }
+
+    pub fn write_i8(&mut self, value: i8) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_bool(&mut self, value: bool) {
+        self.update(&[u8::from(value)]);
+    }
+
+    pub fn write_u16(&mut self, value: u16) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_i16(&mut self, value: i16) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_u32(&mut self, value: u32) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_i32(&mut self, value: i32) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_u64(&mut self, value: u64) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_i64(&mut self, value: i64) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_f32(&mut self, value: f32) {
+        self.update(&value.to_ne_bytes());
+    }
+
+    pub fn write_ascii(&mut self, s: &str) {
+        self.update(s.as_bytes());
+    }
+
+    pub fn write_unicode(&mut self, s: &str) {
+        let bytes: Vec<u8> = s.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        self.update(&bytes);
     }
 
     pub fn digest(&self) -> u32 {
@@ -543,5 +602,64 @@ mod tests {
         let crc2 = compute_crc_of_value(&state2);
 
         assert_ne!(crc1, crc2, "Different game state should have different CRC");
+    }
+
+    #[test]
+    #[cfg(target_endian = "little")]
+    fn word_crc_write_bytes_folds_payload_once() {
+        let mut crc = WordCrc::new();
+        crc.write_bytes(&[]);
+        crc.write_bytes(&[1, 2, 3, 4, 5]);
+        assert_eq!(crc.digest(), 0x0d06_0402);
+    }
+
+    #[test]
+    fn word_crc_clear_resets_digest() {
+        let mut crc = WordCrc::new();
+        crc.write_u32(42);
+        let first = crc.digest();
+        assert_ne!(first, 0);
+        crc.clear();
+        assert_eq!(crc.digest(), 0);
+    }
+
+    #[test]
+    fn fold_crc_bytes_leftover_1_2_3_matches_cpp_double_htonl() {
+        fn cpp_fold(data: &[u8]) -> u32 {
+            let mut crc = 0u32;
+            let full_words = data.len() / 4;
+            for chunk in data[..full_words * 4].chunks_exact(4) {
+                let word = u32::from_ne_bytes(chunk.try_into().unwrap());
+                crc = add_crc_word(crc, word);
+            }
+            let leftover = &data[full_words * 4..];
+            if !leftover.is_empty() {
+                let mut word = 0u32;
+                for (index, byte) in leftover.iter().enumerate() {
+                    word = word.wrapping_add((*byte as u32) << (index * 8));
+                }
+                crc = add_crc_word(crc, word.to_be());
+            }
+            crc
+        }
+
+        for data in [
+            &[0xAB][..],
+            &[0xAB, 0xCD],
+            &[0xAB, 0xCD, 0xEF],
+            &[0x11, 0x22, 0x33, 0x44, 0xAB],
+            b"MARKER",
+            b"OBJECT",
+        ] {
+            assert_eq!(fold_crc_bytes(0, data), cpp_fold(data));
+        }
+        assert_ne!(fold_crc_bytes(0, &[0xAB]), add_crc_word(0, 0xAB));
+
+        let mut word_crc = WordCrc::new();
+        word_crc.write_bytes(&[0x11, 0x22, 0x33, 0x44, 0xAB]);
+        assert_eq!(
+            word_crc.digest(),
+            fold_crc_bytes(0, &[0x11, 0x22, 0x33, 0x44, 0xAB]).to_be()
+        );
     }
 }

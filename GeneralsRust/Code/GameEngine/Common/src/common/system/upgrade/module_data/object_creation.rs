@@ -1,8 +1,6 @@
 //! Authored ObjectCreationUpgrade rules. The receiving world owns OCL resolution.
 
-use super::{
-    FieldParse, INI, INIError, ModuleData, NameKeyType, Snapshotable, UpgradeMuxData, Xfer,
-};
+use super::{FieldParse, INI, INIError, ModuleData, NameKeyType, UpgradeMuxData};
 use crate::common::ascii_string::AsciiString;
 use std::any::Any;
 

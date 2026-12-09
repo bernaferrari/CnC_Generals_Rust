@@ -6,18 +6,15 @@
 //! Rust conversion: 2025
 
 use crate::ai::the_ai;
-use crate::common::{
-    GeometryInfo, ModelConditionFlag, ModuleData, ObjectID, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{GeometryInfo, ModelConditionFlag, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::helpers::get_game_logic_random_value;
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::drawable::DrawableArcExt;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Frames per second constant (C++: LOGICFRAMES_PER_SECOND)
@@ -273,32 +270,6 @@ impl BehaviorModuleInterface for CheckpointUpdate {
     }
 }
 
-impl Snapshotable for CheckpointUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("CheckpointUpdate xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_bool(&mut self.enemy_near)
-            .map_err(|e| format!("CheckpointUpdate xfer enemy_near: {:?}", e))?;
-        xfer.xfer_bool(&mut self.ally_near)
-            .map_err(|e| format!("CheckpointUpdate xfer ally_near: {:?}", e))?;
-        xfer.xfer_real(&mut self.max_bounding_radius)
-            .map_err(|e| format!("CheckpointUpdate xfer max_bounding_radius: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.enemy_scan_delay)
-            .map_err(|e| format!("CheckpointUpdate xfer enemy_scan_delay: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct CheckpointUpdateFactory;
 impl CheckpointUpdateFactory {

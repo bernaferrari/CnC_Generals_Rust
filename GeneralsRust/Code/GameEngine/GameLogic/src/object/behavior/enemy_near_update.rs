@@ -3,17 +3,13 @@
 //! Reacts when an enemy is within vision range by toggling the ENEMYNEAR model condition.
 
 use crate::ai::{the_ai, search_qualifiers};
-use crate::common::{
-    AsciiString, Bool, LOGICFRAMES_PER_SECOND, MODELCONDITION_ENEMYNEAR, ModuleData, ObjectID,
-    UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Bool, LOGICFRAMES_PER_SECOND, MODELCONDITION_ENEMYNEAR, ModuleData, ObjectID, UnsignedInt};
 use crate::helpers::get_game_logic_random_value;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -154,31 +150,6 @@ impl BehaviorModuleInterface for EnemyNearUpdate {
     }
 }
 
-impl Snapshotable for EnemyNearUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("EnemyNearUpdate xfer version failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_unsigned_int(&mut self.enemy_scan_delay)
-            .map_err(|e| format!("EnemyNearUpdate xfer enemy_scan_delay failed: {:?}", e))?;
-        game_engine::system::Xfer::xfer_bool(xfer, &mut self.enemy_near)
-            .map_err(|e| format!("EnemyNearUpdate xfer enemy_near failed: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes EnemyNearUpdate through the common Module trait.
 pub struct EnemyNearUpdateModule {
@@ -206,19 +177,6 @@ impl EnemyNearUpdateModule {
     }
 }
 
-impl Snapshotable for EnemyNearUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for EnemyNearUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -3,20 +3,16 @@
 //! Reacts to poison damage by applying periodic unresistable damage until the
 //! poison duration expires, preserving the C++ timing and save/load state.
 
-use crate::common::{
-    AsciiString, DisabledMaskType, INVALID_ID, ModuleData, ObjectID, Real, TheGameLogic,
-    UnsignedInt, XferVersion, xfer::XferExt,
-};
+use crate::common::{AsciiString, DisabledMaskType, INVALID_ID, ModuleData, ObjectID, Real, TheGameLogic, UnsignedInt};
 use crate::damage::{BodyDamageType, DamageInfo, DamageType, DeathType};
 use crate::modules::{
     BehaviorModuleInterface, DamageModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::drawable::TintStatus;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as EngineModuleData, NameKeyType,
 };
@@ -336,36 +332,6 @@ impl BehaviorModuleInterface for PoisonedBehavior {
     }
 }
 
-impl Snapshotable for PoisonedBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|err| err.to_string())?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_unsigned_int(&mut self.poison_damage_frame)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.poison_overall_stop_frame)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_real(&mut self.poison_damage_amount)
-            .map_err(|err| err.to_string())?;
-        if version >= 2 {
-            let mut death_type = self.death_type as u32;
-            xfer.xfer_unsigned_int(&mut death_type)
-                .map_err(|err| err.to_string())?;
-            self.death_type = DeathType::from_u32(death_type);
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct PoisonedBehaviorModule {
     behavior: PoisonedBehavior,
@@ -412,19 +378,6 @@ impl EngineModule for PoisonedBehaviorModule {
     }
 }
 
-impl Snapshotable for PoisonedBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl BehaviorModuleInterface for PoisonedBehaviorModule {
     fn get_module_name(&self) -> &'static str {

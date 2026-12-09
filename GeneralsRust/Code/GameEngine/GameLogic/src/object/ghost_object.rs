@@ -5,7 +5,7 @@
 use crate::common::{Bool, Coord3D, INVALID_ID, Int, ObjectID, Real};
 use crate::helpers::TheGameLogic;
 use crate::object::{Object, PartitionData};
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer, XferMode, XferVersion};
+use game_engine::common::system::GeometryType;
 use std::sync::{Arc, RwLock};
 
 fn geometry_type_to_u32(geo: GeometryType) -> u32 {
@@ -78,57 +78,6 @@ impl GhostObject {
     }
 }
 
-impl Snapshotable for GhostObject {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let mut parent_id = self.parent_object_id;
-        xfer.xfer_u32(&mut parent_id).map_err(|e| e.to_string())?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.parent_object_id = parent_id;
-            if parent_id != INVALID_ID && TheGameLogic::find_object_by_id(parent_id).is_none() {
-                return Err("GhostObject::xfer unable to connect parent object".to_string());
-            }
-        }
-
-        let mut geometry_type_raw = geometry_type_to_u32(self.parent_geometry_type);
-        xfer.xfer_u32(&mut geometry_type_raw)
-            .map_err(|e| e.to_string())?;
-        self.parent_geometry_type = geometry_type_from_u32(geometry_type_raw);
-
-        xfer.xfer_bool(&mut self.parent_geometry_is_small)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.parent_geometry_major_radius)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.parent_geometry_minor_radius)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.parent_angle)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.parent_position.x)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.parent_position.y)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.parent_position.z)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl Default for GhostObject {
     fn default() -> Self {
@@ -238,28 +187,6 @@ impl GhostObjectManager {
     }
 }
 
-impl Snapshotable for GhostObjectManager {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.local_player)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub fn the_ghost_object_manager() -> Arc<RwLock<GhostObjectManager>> {
     Arc::clone(crate::system::engine_stores::active_services().ghost_objects())

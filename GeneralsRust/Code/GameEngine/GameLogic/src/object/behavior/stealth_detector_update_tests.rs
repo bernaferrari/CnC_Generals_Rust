@@ -5,8 +5,6 @@ use crate::object::object_thing::ObjectThingHandle;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::{BehaviorModuleHandle, ModuleUpdateProxy};
 use crate::system::game_logic::GameLogic;
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::module::{ModuleInterfaceType, ModuleType};
 use game_engine::common::thing::module_factory::ModuleFactory;
 use game_engine::common::thing::update_module::UpdateModulePtr;
@@ -280,51 +278,6 @@ fn authored_factory_exposes_one_detector_for_control_update_and_snapshot() {
     });
 }
 
-#[test]
-fn canonical_detector_factory_xfer_round_trips_base_wake_and_enabled() {
-    const TEST_NAME: &str = concat!(
-        "object::behavior::stealth_detector_update::stealth_detector_update_tests::",
-        "canonical_detector_factory_xfer_round_trips_base_wake_and_enabled"
-    );
-    if let crate::test_process::TestProcess::ParentVerified =
-        crate::test_process::run_bounded(TEST_NAME, "GENERALS_DETECTOR_FACTORY_XFER_CHILD")
-    {
-        return;
-    }
-
-    let source = DetectorFixture::new(Default::default(), 0x5D37_0011);
-    let destination = DetectorFixture::new(Default::default(), 0x5D37_0012);
-    source.with_detector(|detector| {
-        detector.enabled = false;
-        detector.next_call_frame_and_phase = 12345;
-    });
-    let mut bytes = Vec::new();
-    source.module().with_module(|module| {
-        module
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    });
-    destination.module().with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
-            .unwrap()
-    });
-    destination.with_detector(|detector| {
-        assert!(!detector.enabled);
-        assert_eq!(detector.next_call_frame_and_phase, 12345);
-        assert_eq!(
-            detector.object_id, destination.id,
-            "Xfer must not rebind the admitted owner"
-        );
-        assert!(detector.grid_particle_ids.is_empty());
-        assert!(detector.ping_particle_id.is_none() && detector.beacon_particle_id.is_none());
-    });
-    assert_eq!(
-        bytes.len(),
-        10,
-        "version + four base versions + wake + enabled (CPP420–432)"
-    );
-}
 
 #[test]
 fn canonical_detector_dispatch_preserves_detection_rate_in_actual_sleepy_queue() {

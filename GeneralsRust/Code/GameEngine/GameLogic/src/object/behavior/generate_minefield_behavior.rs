@@ -6,7 +6,6 @@
 //! Author: Colin Day, December 2001 (Original C++)
 //! Converted to Rust: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Coord3D, Coord3DExt, PathfindLayerEnum, Real, UpgradeMaskType,
 };
@@ -17,13 +16,12 @@ use crate::modules::{
 };
 use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::{
-    BehaviorModuleData, xfer_behavior_module_base_versions,
+    BehaviorModuleData,
 };
 use crate::upgrade::center::get_upgrade_center;
 use game_engine::common::ini::ini_game_data::get_global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleDataHandle, ModuleDataView, NameKeyType, PayloadTargetControlInterface,
 };
@@ -1829,76 +1827,6 @@ impl DieModuleInterface for GenerateMinefieldBehavior {
     }
 }
 
-impl Snapshotable for GenerateMinefieldBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer version failed: {:?}", e))?;
-
-        xfer_behavior_module_base_versions(xfer)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer behavior base failed: {}", e))?;
-
-        let mut upgrade_mux_version: u8 = 1;
-        xfer.xfer_version(&mut upgrade_mux_version, 1)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer upgrade mux failed: {:?}", e))?;
-        xfer.xfer_bool(&mut self.state.upgrade_executed)
-            .map_err(|e| {
-                format!(
-                    "GenerateMinefieldBehavior xfer upgrade executed failed: {:?}",
-                    e
-                )
-            })?;
-
-        xfer.xfer_bool(&mut self.state.generated)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer generated failed: {:?}", e))?;
-
-        let mut has_target = self.state.target.is_some();
-        xfer.xfer_bool(&mut has_target)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer target flag failed: {:?}", e))?;
-
-        xfer.xfer_bool(&mut self.state.upgraded)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer upgraded failed: {:?}", e))?;
-
-        let mut target = self.state.target.unwrap_or_default();
-        xfer.xfer_coord3d(&mut target);
-        self.state.target = has_target.then_some(target);
-
-        let mut mine_count = self.state.mine_list.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut mine_count)
-            .map_err(|e| format!("GenerateMinefieldBehavior xfer mine count failed: {:?}", e))?;
-
-        if xfer.is_loading() {
-            self.state.mine_list.clear();
-            for _ in 0..mine_count {
-                let mut id = 0;
-                xfer.xfer_object_id(&mut id).map_err(|e| {
-                    format!("GenerateMinefieldBehavior xfer mine id failed: {:?}", e)
-                })?;
-                self.state.mine_list.push(id);
-            }
-        } else {
-            for id in &mut self.state.mine_list {
-                let mut id_copy = *id;
-                xfer.xfer_object_id(&mut id_copy).map_err(|e| {
-                    format!("GenerateMinefieldBehavior xfer mine id failed: {:?}", e)
-                })?;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpgradeModuleInterface for GenerateMinefieldBehavior {
     fn can_upgrade(&mut self, _upgrade_mask: UpgradeMaskType) -> bool {
@@ -1949,19 +1877,6 @@ impl GenerateMinefieldBehaviorModule {
     }
 }
 
-impl Snapshotable for GenerateMinefieldBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for GenerateMinefieldBehaviorModule {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -2142,8 +2057,6 @@ mod test_fixture;
 mod tests {
     use super::*;
     use game_engine::common::ini::ini_game_data::{GlobalData, ensure_global_data};
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use parking_lot::RwLock;
     use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
@@ -2447,39 +2360,6 @@ mod tests {
         assert!(behavior.state.upgraded);
     }
 
-    #[test]
-    fn minefield_snapshot_round_trip_preserves_owned_state_and_mine_order() {
-        let mut source = GenerateMinefieldBehaviorBuilder::new()
-            .upgradable(true)
-            .build(72);
-        source.state.target = Some(Coord3D::new(1.0, 2.0, 3.0));
-        source.state.generated = true;
-        source.state.upgraded = true;
-        source.state.upgrade_executed = true;
-        source.state.mine_list = vec![9, 3, 15];
-
-        let mut saved = Vec::new();
-        {
-            let cursor = std::io::Cursor::new(&mut saved);
-            let mut xfer = XferSave::new(cursor, 1);
-            Snapshotable::xfer(&mut source, &mut xfer).unwrap();
-        }
-
-        let mut loaded = GenerateMinefieldBehaviorBuilder::new()
-            .upgradable(true)
-            .build(72);
-        {
-            let cursor = std::io::Cursor::new(saved);
-            let mut xfer = XferLoad::new(cursor, 1);
-            Snapshotable::xfer(&mut loaded, &mut xfer).unwrap();
-        }
-
-        assert_eq!(loaded.state.target, Some(Coord3D::new(1.0, 2.0, 3.0)));
-        assert!(loaded.state.generated);
-        assert!(loaded.state.upgraded);
-        assert!(loaded.state.upgrade_executed);
-        assert_eq!(loaded.get_mine_list(), vec![9, 3, 15]);
-    }
 
     #[test]
     fn test_mine_placement() {

@@ -204,9 +204,6 @@ impl UnitAIUpdate {
     pub(super) fn wake_up_now(&self) {
         self.runtime.wake_up_now()
     }
-    pub(super) fn xfer_locomotor_set_state(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.runtime.xfer_locomotor_set_state(xfer)
-    }
     pub fn apply_ai_update_module_data(
         &mut self,
         data: &crate::object::update::AIUpdateModuleData,
@@ -313,12 +310,6 @@ impl UnitAIUpdate {
     /// owned outright — no shared handle.
     pub(super) fn build_turret_machine(&self, turret: TurretType) -> Option<TurretStateMachine> {
         self.runtime.build_turret_machine(turret)
-    }
-    pub(super) fn xfer_turret_ai(
-        machine: &mut TurretStateMachine,
-        xfer: &mut dyn Xfer,
-    ) -> Result<(), String> {
-        machine.turret_mut().xfer(xfer)
     }
     /// Resolve the construction-bound owner retained by the Unit or factory.
     pub(super) fn rappel_owner(&self) -> Option<Arc<RwLock<Object>>> {

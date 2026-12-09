@@ -509,69 +509,11 @@ fn disable_internet_center_spy_vision(
     Ok(())
 }
 
-impl game_engine::common::system::Snapshotable for SabotageInternetCenterCrateCollide {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        // C++ parity: versioned xfer entry point (current version 1).
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn sabotage_configuration_stays_with_its_module_across_xfer() {
-        use game_engine::common::system::Snapshotable;
-        use game_engine::common::system::xfer_load::XferLoad;
-        use game_engine::common::system::xfer_save::XferSave;
-        use std::io::Cursor;
-
-        let _lock = crate::test_sync::lock();
-        // Identical object identity and base state; authored definitions differ.
-        let first_object = Arc::new(RwLock::new(Object::new_test(77_301, 100.0)));
-        let second_object = Arc::new(RwLock::new(Object::new_test(77_301, 100.0)));
-        let mut first = SabotageInternetCenterCrateCollide::new(
-            &first_object,
-            ModuleDataHandle::new(CrateCollideDataAdapter::new(SabotageInternetCenterCrateCollideModuleData {
-                sabotage_frames: 45,
-                ..Default::default()
-            })),
-        );
-        let mut second = SabotageInternetCenterCrateCollide::new(
-            &second_object,
-            ModuleDataHandle::new(CrateCollideDataAdapter::new(SabotageInternetCenterCrateCollideModuleData {
-                sabotage_frames: 150,
-                ..Default::default()
-            })),
-        );
-        let mut first_bytes = Vec::new();
-        first
-            .xfer(&mut XferSave::new(Cursor::new(&mut first_bytes), 1))
-            .unwrap();
-        let mut second_bytes = Vec::new();
-        second
-            .xfer(&mut XferSave::new(Cursor::new(&mut second_bytes), 1))
-            .unwrap();
-        // C++ xfer writes only its version and CrateCollide base, never definitions.
-        assert_eq!(first_bytes, second_bytes);
-        second
-            .xfer(&mut XferLoad::new(Cursor::new(first_bytes), 1))
-            .unwrap();
-        assert_eq!(first.module_data.read().sabotage_frames, 45);
-        assert_eq!(second.module_data.read().sabotage_frames, 150);
-    }
 
     #[test]
     fn sabotage_duration_parse_from_ini_uses_cpp_duration_frames() {

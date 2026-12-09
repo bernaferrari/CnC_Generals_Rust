@@ -4,7 +4,6 @@
 //! Author: Kris Morness, August 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, INVALID_ID, KindOfMask, ModuleData, ObjectID, ObjectStatusTypes,
     Real, TheGameLogic, UnsignedInt,
@@ -14,7 +13,7 @@ use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::contain::open_contain::ObjectRelationship;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::weapon::{
@@ -23,7 +22,6 @@ use crate::weapon::{
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -475,30 +473,6 @@ impl UpdateModuleInterface for DemoTrapUpdate {
     }
 }
 
-impl Snapshotable for DemoTrapUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("DemoTrapUpdate xfer version failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_i32(&mut self.next_scan_frames)
-            .map_err(|e| format!("DemoTrapUpdate xfer scan frames failed: {:?}", e))?;
-        xfer.xfer_bool(&mut self.detonated)
-            .map_err(|e| format!("DemoTrapUpdate xfer detonated failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes DemoTrapUpdate through the common Module trait.
 pub struct DemoTrapUpdateModule {
@@ -526,19 +500,6 @@ impl DemoTrapUpdateModule {
     }
 }
 
-impl Snapshotable for DemoTrapUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for DemoTrapUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

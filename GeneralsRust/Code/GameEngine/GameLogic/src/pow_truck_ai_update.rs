@@ -15,7 +15,6 @@ use crate::modules::{AIUpdateInterface, POWTruckAIUpdateInterface};
 use crate::object::Object;
 use crate::object::unit::UnitAiStateRuntime;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 /// Wave 354: host-only path has no dual-world factory objects.
@@ -115,26 +114,6 @@ impl ModuleData for POWTruckAIUpdateModuleData {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for POWTruckAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 fn parse_bored_time(
@@ -203,44 +182,6 @@ mod tests {
         assert_eq!(data.base.hang_around_prison_distance, 23.5);
     }
 
-    #[test]
-    fn pow_truck_xfer_serializes_ai_mode_and_task_as_4_byte_enums() {
-        use game_engine::system::xfer_load::XferLoad;
-        use game_engine::system::xfer_save::XferSave;
-        use std::io::Cursor;
-
-        let handle = ModuleDataHandle::new(POWTruckAIUpdateModuleData::default());
-        let mut original = POWTruckAIUpdate::new(handle.clone(), 42);
-        original.ai_mode = POWTruckAIMode::Manual;
-        original.current_task = POWTruckTask::CollectingTarget;
-        original.target_id = 101;
-        original.prison_id = 202;
-        original.entered_waiting_frame = 303;
-        original.last_find_frame = 404;
-
-        let mut bytes = Vec::new();
-        {
-            let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-            original.xfer(&mut save).unwrap();
-        }
-        // Version (1) + ai_mode (4) + current_task (4) + target_id (4)
-        // + prison_id (4) + entered_waiting_frame (4) + last_find_frame (4) = 25 bytes.
-        assert_eq!(bytes.len(), 1 + 4 + 4 + 4 + 4 + 4 + 4);
-        assert_eq!(&bytes[1..5], &1i32.to_ne_bytes());
-        assert_eq!(&bytes[5..9], &2i32.to_ne_bytes());
-
-        let mut restored = POWTruckAIUpdate::new(handle, 42);
-        {
-            let mut load = XferLoad::new(Cursor::new(bytes.as_slice()), 1);
-            restored.xfer(&mut load).unwrap();
-        }
-        assert_eq!(restored.ai_mode, POWTruckAIMode::Manual);
-        assert_eq!(restored.current_task, POWTruckTask::CollectingTarget);
-        assert_eq!(restored.target_id, 101);
-        assert_eq!(restored.prison_id, 202);
-        assert_eq!(restored.entered_waiting_frame, 303);
-        assert_eq!(restored.last_find_frame, 404);
-    }
 }
 
 /// Module wrapper for POWTruckAIUpdate to align with module system expectations.
@@ -276,27 +217,6 @@ impl Module for POWTruckAIUpdateModule {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for POWTruckAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Current POW truck task (stored in save files in C++).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -327,56 +247,6 @@ pub struct POWTruckAIUpdate {
     last_find_frame: UnsignedInt,
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for POWTruckAIUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_int(&mut 0i32).map_err(|e| e.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        // C++ POWTruckAIUpdate.cpp:875-876: xferUser(&m_aiMode, sizeof(m_aiMode))
-        // and xferUser(&m_currentTask, sizeof(m_currentTask)), both 4-byte enums.
-        let mut ai_mode_bytes = (self.ai_mode as i32).to_ne_bytes();
-        xfer.xfer_user(&mut ai_mode_bytes)
-            .map_err(|e| e.to_string())?;
-        let ai_mode = i32::from_ne_bytes(ai_mode_bytes);
-        self.ai_mode = match ai_mode {
-            0 => POWTruckAIMode::Automatic,
-            _ => POWTruckAIMode::Manual,
-        };
-
-        let mut task_bytes = (self.current_task as i32).to_ne_bytes();
-        xfer.xfer_user(&mut task_bytes)
-            .map_err(|e| e.to_string())?;
-        let task = i32::from_ne_bytes(task_bytes);
-        self.current_task = match task.rem_euclid(4) {
-            0 => POWTruckTask::Waiting,
-            1 => POWTruckTask::FindTarget,
-            2 => POWTruckTask::CollectingTarget,
-            _ => POWTruckTask::ReturningPrisoners,
-        };
-
-        xfer.xfer_object_id(&mut self.target_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut self.prison_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.entered_waiting_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.last_find_frame)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 impl POWTruckAIUpdate {

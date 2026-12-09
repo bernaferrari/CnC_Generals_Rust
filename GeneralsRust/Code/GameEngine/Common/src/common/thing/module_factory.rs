@@ -9,17 +9,11 @@
 //! we look for that template and create it
 
 use crate::common::name_key_generator::NameKeyGenerator;
-use crate::common::system::Snapshotable;
 use crate::common::thing::thing_template::{
     ModuleDescriptor as TemplateModuleDescriptor,
     ModuleDescriptorSet as TemplateModuleDescriptorSet,
 };
-use crate::common::{
-    ini::{INIError, INI},
-    rts::{AsciiString, NameKeyType},
-    system::{SubsystemInterface, Xfer},
-    thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Thing},
-};
+use crate::common::{ini::{INIError, INI}, rts::{AsciiString, NameKeyType}, system::SubsystemInterface, thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Thing}};
 use std::{
     any::Any,
     collections::{HashMap, hash_map::Entry},
@@ -1149,35 +1143,6 @@ impl ModuleFactory {
     }
 }
 
-impl Snapshotable for ModuleFactory {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ ModuleFactory.cpp:681-687 — every registered ModuleData, not a unique-Arc subset.
-        for module_data in &self.module_data_list {
-            module_data.read().crc(xfer)?;
-        }
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ ModuleFactory.cpp:690-702
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("ModuleFactory::xfer version failed: {}", e))?;
-
-        // C++ visits every registered definition in insertion order. The
-        // exclusive guard also excludes readers through templates and modules.
-        for module_data in &self.module_data_list {
-            module_data.write().xfer(xfer)?;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // C++ ModuleFactory.cpp:705-707 is empty: no ModuleData callbacks.
-        Ok(())
-    }
-}
 
 /// Guard over the instance's `ModuleFactory` slot; holds its own `Arc` to the lock.
 pub struct ModuleFactoryGuard {
@@ -1253,7 +1218,6 @@ mod mask_validation_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::system::Xfer;
     use crate::common::thing::module::{
         Module, ModuleData, ModuleInterfaceType, ModuleType, Thing,
     };
@@ -1368,49 +1332,11 @@ mod tests {
         }
     }
 
-    impl Snapshotable for StubModuleData {
-        fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-            let mut version: u8 = 0;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-
-        fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-            let mut version: u8 = 0;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-
-        fn load_post_process(&mut self) -> Result<(), String> {
-            Ok(())
-        }
-    }
 
     #[derive(Debug)]
     struct TestStubModule;
     static TEST_STUB_MODULE_DATA: StubModuleData = StubModuleData;
 
-    impl Snapshotable for TestStubModule {
-        fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-            let mut version: u8 = 0;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-
-        fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-            let mut version: u8 = 0;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-
-        fn load_post_process(&mut self) -> Result<(), String> {
-            Ok(())
-        }
-    }
 
     impl Module for TestStubModule {
         fn as_any(&self) -> &dyn Any {

@@ -8,7 +8,7 @@ use super::DisarmDamageReaction;
 use crate::common::Coord3D;
 use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt, Xfer, XferMode, XferVersion};
+use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
 use crate::common::{KindOf, PathfindLayerEnum};
 use crate::common::{Matrix3D, TurretType};
 use crate::damage::{DamageType, DeathType};
@@ -27,7 +27,6 @@ use crate::weapon::projectile_launch_cast::{
 };
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::ini::ini_particle_sys::ParticleSystemTemplate;
-use game_engine::common::system::Snapshotable;
 
 use super::audio_event::AudioEventRts;
 use super::helpers::{

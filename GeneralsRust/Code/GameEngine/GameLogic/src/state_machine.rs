@@ -649,9 +649,6 @@ pub trait StateImplementation: Any + AsAny + std::fmt::Debug + Send + Sync {
     }
 
     /// Serialize state-specific snapshot data (default no-op).
-    fn xfer_snapshot(&mut self, _xfer: &mut dyn crate::common::xfer::Xfer) -> Result<(), String> {
-        Ok(())
-    }
 
     /// Evaluate an opaque transition payload against this concrete state.
     ///
@@ -955,9 +952,6 @@ impl State {
 }
 
 pub(crate) mod cpp_state;
-
-#[path = "state_machine_snapshot.rs"]
-pub(crate) mod snapshot_control;
 
 #[path = "state_machine_control.rs"]
 mod control;
@@ -2155,15 +2149,6 @@ impl StateMachine {
     /// Note: The C++ implementation is empty, which matches expected behavior.
     /// CRC calculation for state machines is intentionally a no-op as states
     /// are not typically included in save game CRC validation (only data values are).
-    pub fn crc(
-        &self,
-        _xfer: &mut dyn crate::common::xfer::Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        // Empty implementation matches C++ StateMachine::crc()
-        // State machine structure doesn't contribute to CRC as it's
-        // deterministic based on the current state ID and sleep timer
-        Ok(())
-    }
 
     /// Transfer data for save/load
     /// Matches C++ StateMachine.cpp lines 799-867
@@ -2177,139 +2162,6 @@ impl StateMachine {
     /// - Goal position
     /// - Lock status
     /// - Default state initialization flag
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn crate::common::xfer::Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        use crate::common::xfer::XferExt;
-
-        let mut cur_state_id = self.control.current_state_id.unwrap_or(INVALID_STATE_ID);
-        snapshot_control::xfer_prefix(
-            xfer,
-            &mut self.control.sleep_till,
-            &mut self.control.default_state_id,
-            &mut cur_state_id,
-        )?;
-
-        // On load, restore the current state reference
-        // C++ lines 811-815: We jump directly into the saved state without
-        // calling onEnter/onExit since the state was already active when saved
-        if xfer.get_xfer_mode() == game_engine::system::XferMode::Load {
-            let preferred_state_id = if cur_state_id == INVALID_STATE_ID {
-                self.control.default_state_id
-            } else {
-                cur_state_id
-            };
-
-            self.control.current_state_id = if self.state_map.contains_key(&preferred_state_id) {
-                Some(preferred_state_id)
-            } else if self.state_map.contains_key(&self.control.default_state_id) {
-                Some(self.control.default_state_id)
-            } else {
-                // C++ internalGetState throws when neither saved nor default
-                // state exists, before reading the snapshot selector.
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "StateMachine::xfer has no current/default state to restore",
-                )
-                .into());
-            };
-        }
-
-        // Transfer state snapshot data
-        // C++ lines 817-860: We only transfer the current state, not all states
-        // (snapshotAllStates is false in release builds)
-        let mut snapshot_all_states = false;
-        game_engine::system::Xfer::xfer_bool(xfer, &mut snapshot_all_states)?;
-
-        if snapshot_all_states {
-            // C++ uses std::map order, even when states were defined in a
-            // different order. Read and validate the signed count before any
-            // state payload; a malformed count never controls allocation.
-            let mut state_ids: Vec<_> = self.state_map.keys().copied().collect();
-            state_ids.sort_unstable();
-            let expected_count = i32::try_from(state_ids.len()).map_err(|_| {
-                std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "StateMachine::xfer state count exceeds signed Int",
-                )
-            })?;
-            let mut saved_count = expected_count;
-            game_engine::system::Xfer::xfer_int(xfer, &mut saved_count)?;
-            if saved_count != expected_count {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!(
-                        "StateMachine::xfer state count mismatch: expected {expected_count}, read {saved_count}"
-                    ),
-                ).into());
-            }
-            for map_id in state_ids {
-                let state = self.state_map.get_mut(&map_id).ok_or_else(|| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("StateMachine::xfer missing state {map_id}"),
-                    )
-                })?;
-                let expected_id = state.get_id();
-                let mut saved_id = expected_id;
-                game_engine::system::Xfer::xfer_unsigned_int(xfer, &mut saved_id)?;
-                if saved_id != expected_id {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!(
-                            "StateMachine::xfer state ID mismatch: expected {expected_id}, read {saved_id}"
-                        ),
-                    ).into());
-                }
-                state.xfer_snapshot(xfer).map_err(|error| {
-                    std::io::Error::new(
-                        std::io::ErrorKind::InvalidData,
-                        format!("StateMachine::xfer state {expected_id} snapshot failed: {error}"),
-                    )
-                })?;
-            }
-        } else {
-            // Normal mode: only transfer current state
-            // C++ lines 852-860
-            // StateImplementation dispatches the concrete state's payload.
-            let current_id = if let Some(current_id) = self.control.current_state_id {
-                current_id
-            } else if self.state_map.contains_key(&self.control.default_state_id) {
-                self.control.current_state_id = Some(self.control.default_state_id);
-                self.control.default_state_id
-            } else {
-                return Err(Box::new(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    "StateMachine::xfer has no current/default state to snapshot",
-                )));
-            };
-
-            let Some(state) = self.state_map.get_mut(&current_id) else {
-                return Err(Box::new(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    format!("StateMachine::xfer missing state {}", current_id),
-                )));
-            };
-
-            state.xfer_snapshot(xfer).map_err(|e| {
-                Box::new(std::io::Error::new(
-                    std::io::ErrorKind::Other,
-                    format!("StateMachine::xfer snapshot failed: {}", e),
-                )) as Box<dyn std::error::Error + Send + Sync>
-            })?;
-        }
-
-        snapshot_control::xfer_tail(
-            xfer,
-            &mut self.control.goal_object_id,
-            &mut self.control.goal_position,
-            &mut self.control.locked,
-            &mut self.control.default_state_inited,
-        )?;
-
-        Ok(())
-    }
 
     /// Post-process after loading
     /// Matches C++ StateMachine.cpp lines 873-876
@@ -2660,10 +2512,6 @@ mod owner_transition_tests;
 #[cfg(test)]
 #[path = "state_machine_object_owner_tests.rs"]
 mod object_owner_tests;
-
-#[cfg(test)]
-#[path = "state_machine_snapshot_contract_tests.rs"]
-mod snapshot_contract_tests;
 
 #[cfg(test)]
 #[path = "state_machine_callback_change_tests.rs"]

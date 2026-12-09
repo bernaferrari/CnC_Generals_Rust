@@ -4,12 +4,10 @@
 //! Author: EA Pacific (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{AsciiString, Bool, ObjectID, Real, UnsignedInt, XferVersion};
+use crate::common::{AsciiString, Bool, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::Module;
 use std::sync::{Arc, RwLock, Weak};
 use generals_sim::fire_spread::FlammableUpdateModuleData;
@@ -559,43 +557,6 @@ impl crate::modules::DamageModuleInterface for FlammableUpdate {
     }
 }
 
-impl Snapshotable for FlammableUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("FlammableUpdate xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        let mut status = self.status as i32;
-        xfer.xfer_int(&mut status)
-            .map_err(|e| format!("FlammableUpdate xfer status: {:?}", e))?;
-        self.status = match status {
-            0 => FlammabilityStatus::Normal,
-            1 => FlammabilityStatus::Aflame,
-            _ => FlammabilityStatus::Burned,
-        };
-        xfer.xfer_unsigned_int(&mut self.aflame_end_frame)
-            .map_err(|e| format!("FlammableUpdate xfer aflame_end_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.burned_end_frame)
-            .map_err(|e| format!("FlammableUpdate xfer burned_end_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.damage_end_frame)
-            .map_err(|e| format!("FlammableUpdate xfer damage_end_frame: {:?}", e))?;
-        xfer.xfer_real(&mut self.flame_damage_limit)
-            .map_err(|e| format!("FlammableUpdate xfer flame_damage_limit: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.last_flame_damage_dealt)
-            .map_err(|e| format!("FlammableUpdate xfer last_flame_damage_dealt: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Ignite the exact installed Flammable module on the supplied owner through
 /// the driving world's schedule context. C++ `FlammableUpdate::tryToIgnite`
@@ -1035,85 +996,6 @@ mod tests {
         });
     }
 
-    #[test]
-    fn compatibility_ignition_records_installed_self_wake_and_only_first_spread() {
-        let _serial = crate::test_sync::lock();
-        let stores = crate::system::engine_stores::new_for_world();
-        crate::system::engine_stores::with_active_stores(&stores, || {
-            let id = 9204;
-            let data = FlammableUpdateModuleData {
-                aflame_duration: 90,
-                aflame_damage_delay: 30,
-                ..Default::default()
-            };
-            let (object, _) = ignition_fixture(id, data, &[45, 60]);
-            let (flammable, proxies, spread, self_proxy) = {
-                let object = object.read().unwrap();
-                (
-                    object.find_update_module("FlammableUpdate").unwrap(),
-                    object.update_module_registrations().cloned().collect::<Vec<_>>(),
-                    object.named_update_registrations("FireSpreadUpdate"),
-                    object.named_update_registrations("FlammableUpdate").pop().unwrap(),
-                )
-            };
-            let ambient = crate::system::game_logic::get_game_logic();
-            {
-                let mut scheduler = ambient.lock().unwrap();
-                scheduler.admit_scheduling_owner(id, object.clone());
-                for proxy in proxies {
-                    scheduler.register_sleepy_update_module(id, proxy, 100);
-                }
-            }
-            flammable.with_module(|module| {
-                module
-                    .as_any_mut()
-                    .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
-                        FlammableUpdate,
-                    >>()
-                    .unwrap()
-                    .behavior_mut()
-                    .try_to_ignite();
-            });
-            let scheduler = ambient.lock().unwrap();
-            assert_eq!(scheduler.sleepy_entry_for(&spread[0]).unwrap().1, 45);
-            assert_eq!(scheduler.sleepy_entry_for(&spread[1]).unwrap().1, 100);
-            // aflame_damage_delay 30 is the nearest timer; the borrowed runtime
-            // stamps its own saved wake instead of re-entering the entry lock.
-            assert_eq!(scheduler.sleepy_entry_for(&self_proxy).unwrap().1, 30);
-            drop(scheduler);
-            let mut bytes = std::io::Cursor::new(Vec::new());
-            flammable.with_module(|module| {
-                let flammable = module
-                    .as_any_mut()
-                    .downcast_mut::<crate::contain_module_overrides::ActiveBehaviorModule<
-                        FlammableUpdate,
-                    >>()
-                    .unwrap()
-                    .behavior_mut();
-                flammable
-                    .xfer(&mut game_engine::common::system::xfer_save::XferSave::new(
-                        &mut bytes, 1,
-                    ))
-                    .unwrap();
-                let mut restored = FlammableUpdate::new_with_module_data(
-                    Arc::clone(&object),
-                    flammable.module_data.clone(),
-                )
-                .unwrap();
-                bytes.set_position(0);
-                restored
-                    .xfer(&mut game_engine::common::system::xfer_load::XferLoad::new(
-                        &mut bytes, 1,
-                    ))
-                    .unwrap();
-                assert_eq!(
-                    restored.next_call_frame_and_phase,
-                    (30 << 2) | crate::modules::SleepyUpdatePhase::Normal as u32
-                );
-                assert_eq!(restored.behavior_initial_wake_frame(), Some(30));
-            });
-        });
-    }
 
     #[test]
     fn do_aflame_damage_goes_through_damage_pipeline() {

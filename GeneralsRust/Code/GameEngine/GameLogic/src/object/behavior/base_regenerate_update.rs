@@ -3,20 +3,16 @@
 //! BaseRegenerateUpdate - Building self-repair
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::{
-    AsciiString, DamageInfo, DisabledMaskType, LOGICFRAMES_PER_SECOND, ObjectID, Real,
-    UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, DamageInfo, DisabledMaskType, LOGICFRAMES_PER_SECOND, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheGlobalData};
 use crate::modules::{
     BehaviorModuleInterface, DamageModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -242,24 +238,6 @@ impl DamageModuleInterface for BaseRegenerateUpdate {
     }
 }
 
-impl Snapshotable for BaseRegenerateUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("BaseRegenerateUpdate xfer version failed: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes BaseRegenerateUpdate through the common Module trait.
 pub struct BaseRegenerateUpdateModule {
@@ -287,19 +265,6 @@ impl BaseRegenerateUpdateModule {
     }
 }
 
-impl Snapshotable for BaseRegenerateUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for BaseRegenerateUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

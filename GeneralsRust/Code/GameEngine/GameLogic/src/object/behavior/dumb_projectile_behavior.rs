@@ -9,13 +9,7 @@
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, Coord3D, Int, KIND_OF_MASK_ALL, KIND_OF_MASK_NONE, KindOf, KindOfMaskType,
-    LOGICFRAMES_PER_SECOND, MODELCONDITION_JAMMED, ModuleData, ObjectID, ObjectStatusMaskType,
-    PathfindLayerEnum, Real, SECONDS_PER_LOGICFRAME_REAL, UnsignedInt, WeaponBonusConditionFlags,
-    XferMode, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, Int, KIND_OF_MASK_ALL, KIND_OF_MASK_NONE, KindOf, KindOfMaskType, LOGICFRAMES_PER_SECOND, MODELCONDITION_JAMMED, ModuleData, ObjectID, ObjectStatusMaskType, PathfindLayerEnum, Real, SECONDS_PER_LOGICFRAME_REAL, UnsignedInt, WeaponBonusConditionFlags};
 use crate::effects::FXList;
 use crate::helpers::{
     TheFXListStore, TheGameLogic, ThePartitionManager, get_game_logic_random_value_real,
@@ -24,7 +18,6 @@ use crate::modules::{
     BehaviorModuleInterface, CollideModuleInterface, ProjectileUpdateInterface,
     UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::{
     DrawableArcExt, INVALID_ID as OBJECT_INVALID_ID, Object as GameObject,
     registry::OBJECT_REGISTRY,
@@ -32,7 +25,6 @@ use crate::object::{
 use crate::weapon::{WeaponSlotType, WeaponTemplate};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -366,25 +358,6 @@ impl ThingModuleData for UpdateModuleData {
     }
 }
 
-impl Snapshotable for UpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct DumbProjectileBehaviorModuleData {
@@ -458,19 +431,6 @@ impl ThingModuleData for DumbProjectileBehaviorModuleData {
     }
 }
 
-impl Snapshotable for DumbProjectileBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 // -------------------------------------------------------------------------------------------------
 // Behavior implementation
@@ -1231,129 +1191,6 @@ impl DumbProjectileBehaviorModule {
     }
 }
 
-impl Snapshotable for DumbProjectileBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|err| err.to_string())?;
-
-        let mut next_call_frame_and_phase = self.behavior.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut launcher_id = self.behavior.launcher_id;
-        xfer.xfer_object_id(&mut launcher_id)
-            .map_err(|err| err.to_string())?;
-
-        let mut victim_id = self.behavior.victim_id;
-        xfer.xfer_object_id(&mut victim_id)
-            .map_err(|err| err.to_string())?;
-
-        let mut segments = self.behavior.flight_path_segments as Int;
-        xfer.xfer_int(&mut segments)
-            .map_err(|err| err.to_string())?;
-
-        let mut speed = self.behavior.flight_path_speed;
-        xfer.xfer_real(&mut speed).map_err(|err| err.to_string())?;
-
-        let mut start = self.behavior.flight_path_start;
-        xfer.xfer_coord3d(&mut start);
-
-        let mut end = self.behavior.flight_path_end;
-        xfer.xfer_coord3d(&mut end);
-
-        let mut weapon_name = self
-            .behavior
-            .detonation_weapon
-            .as_ref()
-            .map(|weapon| weapon.name.clone())
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut weapon_name)
-            .map_err(|err| err.to_string())?;
-
-        let mut lifespan = self.behavior.lifespan_frame;
-        xfer.xfer_unsigned_int(&mut lifespan)
-            .map_err(|err| err.to_string())?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|err| err.to_string())?;
-
-        xfer_update_module_base_state(xfer, &mut self.behavior.next_call_frame_and_phase)?;
-
-        let mut launcher_id = self.behavior.launcher_id;
-        xfer.xfer_object_id(&mut launcher_id)
-            .map_err(|err| err.to_string())?;
-        self.behavior.launcher_id = launcher_id;
-
-        let mut victim_id = self.behavior.victim_id;
-        xfer.xfer_object_id(&mut victim_id)
-            .map_err(|err| err.to_string())?;
-        self.behavior.victim_id = victim_id;
-
-        let mut segments = self.behavior.flight_path_segments as Int;
-        xfer.xfer_int(&mut segments)
-            .map_err(|err| err.to_string())?;
-        if segments < 0 {
-            segments = 0;
-        }
-        self.behavior.flight_path_segments = segments as usize;
-
-        let mut speed = self.behavior.flight_path_speed;
-        xfer.xfer_real(&mut speed).map_err(|err| err.to_string())?;
-        self.behavior.flight_path_speed = speed;
-
-        let mut start = self.behavior.flight_path_start;
-        xfer.xfer_coord3d(&mut start);
-        self.behavior.flight_path_start = start;
-
-        let mut end = self.behavior.flight_path_end;
-        xfer.xfer_coord3d(&mut end);
-        self.behavior.flight_path_end = end;
-
-        let mut weapon_name = self
-            .behavior
-            .detonation_weapon
-            .as_ref()
-            .map(|weapon| weapon.name.clone())
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut weapon_name)
-            .map_err(|err| err.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            if weapon_name.is_empty() {
-                self.behavior.detonation_weapon = None;
-            } else {
-                let template = crate::weapon::with_weapon_store(|store| {
-                    store.find_weapon_template(&weapon_name).cloned()
-                })
-                .map_err(|err| err.to_string())?;
-                let template = template.ok_or_else(|| {
-                    format!(
-                        "DumbProjectileBehavior::xfer missing template {}",
-                        weapon_name
-                    )
-                })?;
-                self.behavior.detonation_weapon = Some(template);
-            }
-        }
-
-        let mut lifespan = self.behavior.lifespan_frame;
-        xfer.xfer_unsigned_int(&mut lifespan)
-            .map_err(|err| err.to_string())?;
-        self.behavior.lifespan_frame = lifespan;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl EngineModule for DumbProjectileBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -1561,47 +1398,6 @@ mod tests {
         assert_eq!(peer.read().unwrap().get_producer_id(), OBJECT_INVALID_ID);
     }
 
-    #[test]
-    fn snapshot_load_keeps_the_receiving_projectile_owner() {
-        use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
-        let first = Arc::new(RwLock::new(GameObject::new_test(0xD00B_0002, 100.0)));
-        let second = Arc::new(RwLock::new(GameObject::new_test(0xD00B_0002, 250.0)));
-        let data = game_engine::common::thing::module::ModuleDataHandle::new(DumbProjectileBehaviorModuleData::default());
-        let mut saved = DumbProjectileBehaviorModule::new(
-            DumbProjectileBehavior::new_from_object(first.clone(), data.clone()),
-            &AsciiString::from("DumbProjectileBehavior"),
-            data.clone(),
-        );
-        saved.behavior.launcher_id = 17;
-        let mut bytes = Vec::new();
-        saved
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-        let mut loaded = DumbProjectileBehaviorModule::new(
-            DumbProjectileBehavior::new_from_object(second.clone(), data.clone()),
-            &AsciiString::from("DumbProjectileBehavior"),
-            data,
-        );
-        loaded
-            .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
-            .unwrap();
-        let mut resaved = Vec::new();
-        loaded
-            .xfer(&mut XferSave::new(Cursor::new(&mut resaved), 1))
-            .unwrap();
-        assert_eq!(bytes, resaved);
-        assert!(Arc::ptr_eq(&loaded.behavior.get_object().unwrap(), &second));
-        loaded
-            .behavior
-            .with_object_mut(|object| object.set_producer_id(99))
-            .unwrap();
-        assert_eq!(second.read().unwrap().get_producer_id(), 99);
-        assert_eq!(first.read().unwrap().get_producer_id(), OBJECT_INVALID_ID);
-        drop(first);
-        assert!(saved.behavior.get_object().is_err());
-        assert!(loaded.behavior.get_object().is_ok());
-    }
 
     #[test]
     fn parse_fx_field_keeps_missing_reference_none() {

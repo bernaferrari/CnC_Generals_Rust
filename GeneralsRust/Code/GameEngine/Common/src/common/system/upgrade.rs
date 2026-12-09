@@ -4,7 +4,6 @@
 // C++ Header:   /GeneralsMD/Code/GameEngine/Include/Common/Upgrade.h
 ///////////////////////////////////////////////////////////////////////////////
 
-use crate::common::system::{Snapshotable, Xfer, XferVersion};
 use std::collections::HashMap;
 
 pub mod center;
@@ -156,43 +155,3 @@ impl Default for CppUpgrade {
 // C++ Reference: Upgrade.cpp lines 53-82
 // ------------------------------------------------------------------------------------------------
 
-impl Snapshotable for CppUpgrade {
-    /// CRC - matches C++ Upgrade::crc() (Upgrade.cpp line 53)
-    /// C++ implementation is empty.
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Save/Load transfer - matches C++ Upgrade::xfer() (Upgrade.cpp lines 63-74)
-    ///
-    /// Version Info:
-    /// 1: Initial version
-    ///
-    /// Fields xfer'd (Upgrade.cpp lines 63-74):
-    ///   1. status (UpgradeStatusType via xferUser, sizeof=1 byte)
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version: XferVersion = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("CppUpgrade::xfer version error: {}", e))?;
-
-        // C++ line 72: xferUser(&m_status, sizeof(UpgradeStatusType))
-        let mut status_byte = self.status as u8;
-        xfer.xfer_unsigned_byte(&mut status_byte)
-            .map_err(|e| format!("CppUpgrade::xfer status error: {}", e))?;
-        self.status = match status_byte {
-            0 => UpgradeStatusType::Invalid,
-            1 => UpgradeStatusType::InProduction,
-            2 => UpgradeStatusType::Complete,
-            _ => UpgradeStatusType::Invalid,
-        };
-
-        Ok(())
-    }
-
-    /// Load post process - matches C++ Upgrade::loadPostProcess() (Upgrade.cpp line 79)
-    /// C++ implementation is empty.
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}

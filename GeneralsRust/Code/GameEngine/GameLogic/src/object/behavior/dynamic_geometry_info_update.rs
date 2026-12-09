@@ -5,17 +5,14 @@
 //! Author: Graham Smallwood, April 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{
-    AABox, Coord3D, GeometryInfo, ModuleData, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{AABox, Coord3D, GeometryInfo, ModuleData, Real, UnsignedInt};
 use crate::modules::{
     BehaviorModuleInterface, SleepyUpdatePhase, UPDATE_SLEEP_NONE, UpdateModuleInterface,
     UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock, Weak};
 
 /// INI-configurable data for DynamicGeometryInfoUpdate
@@ -274,50 +271,6 @@ fn geometry_with_dimensions(
     geometry
 }
 
-pub(crate) fn xfer_dynamic_geometry_info_update_logic(
-    xfer: &mut dyn Xfer,
-    logic: &mut DynamicGeometryInfoUpdateLogic,
-    label: &str,
-) -> Result<(), String> {
-    let mut version: XferVersion = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|e| format!("{label} xfer version: {e:?}"))?;
-
-    xfer_update_module_base_state(xfer, &mut logic.next_call_frame_and_phase)?;
-
-    xfer.xfer_unsigned_int(&mut logic.starting_delay_countdown)
-        .map_err(|e| format!("{label} xfer starting_delay_countdown: {e:?}"))?;
-    xfer.xfer_unsigned_int(&mut logic.time_active)
-        .map_err(|e| format!("{label} xfer time_active: {e:?}"))?;
-    xfer.xfer_bool(&mut logic.started)
-        .map_err(|e| format!("{label} xfer started: {e:?}"))?;
-    xfer.xfer_bool(&mut logic.finished)
-        .map_err(|e| format!("{label} xfer finished: {e:?}"))?;
-    xfer.xfer_bool(&mut logic.reverse_at_transition_time)
-        .map_err(|e| format!("{label} xfer reverse_at_transition_time: {e:?}"))?;
-
-    let mut direction = logic.direction as i32;
-    xfer.xfer_int(&mut direction)
-        .map_err(|e| format!("{label} xfer direction: {e:?}"))?;
-    logic.direction = DynamicGeometryDirection::from_i32(direction);
-
-    xfer.xfer_bool(&mut logic.switched_directions)
-        .map_err(|e| format!("{label} xfer switched_directions: {e:?}"))?;
-    xfer.xfer_real(&mut logic.initial_height)
-        .map_err(|e| format!("{label} xfer initial_height: {e:?}"))?;
-    xfer.xfer_real(&mut logic.initial_major_radius)
-        .map_err(|e| format!("{label} xfer initial_major_radius: {e:?}"))?;
-    xfer.xfer_real(&mut logic.initial_minor_radius)
-        .map_err(|e| format!("{label} xfer initial_minor_radius: {e:?}"))?;
-    xfer.xfer_real(&mut logic.final_height)
-        .map_err(|e| format!("{label} xfer final_height: {e:?}"))?;
-    xfer.xfer_real(&mut logic.final_major_radius)
-        .map_err(|e| format!("{label} xfer final_major_radius: {e:?}"))?;
-    xfer.xfer_real(&mut logic.final_minor_radius)
-        .map_err(|e| format!("{label} xfer final_minor_radius: {e:?}"))?;
-
-    Ok(())
-}
 
 /// DynamicGeometryInfoUpdate - smoothly transitions object geometry over time
 pub struct DynamicGeometryInfoUpdate {
@@ -427,20 +380,6 @@ impl BehaviorModuleInterface for DynamicGeometryInfoUpdate {
     }
 }
 
-impl Snapshotable for DynamicGeometryInfoUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer_dynamic_geometry_info_update_logic(xfer, &mut self.logic, "DynamicGeometryInfoUpdate")
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct DynamicGeometryInfoUpdateFactory;
 impl DynamicGeometryInfoUpdateFactory {
@@ -624,69 +563,4 @@ mod footprint_tests {
         );
     }
 
-    #[test]
-    fn mounted_geometry_uses_first_logic_frame_and_resumes_saved_wake() {
-        use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
-
-        let received = new_for_world();
-        let peer = new_for_world();
-        let first = Coord3D::new(135.0, 105.0, 0.0);
-        let second = Coord3D::new(225.0, 105.0, 0.0);
-        let (_, target) = with_active_stores(&received, || spawn_scene(first, second));
-        let (_, restored) = with_active_stores(&peer, || spawn_scene(first, second));
-        let name = "DynamicGeometryInfoUpdate".into();
-        let module = target.read().unwrap().module_by_name(&name).unwrap();
-        let restored_module = restored.read().unwrap().module_by_name(&name).unwrap();
-        let radius = |actor: &Arc<RwLock<GameObject>>| {
-            actor.read().unwrap().get_geometry_info().get_major_radius()
-        };
-
-        let mut saved = Vec::new();
-        with_active_stores(&received, || {
-            target.write().unwrap().set_geometry_info_z(2.0);
-            assert_eq!(module.with_module(|module| module.get_initial_wake_frame()), Some(1));
-            let mut logic = get_game_logic().lock().unwrap();
-            logic.update(0, || None).unwrap();
-            assert_eq!(radius(&target), 2.0);
-            logic.update(1, || None).unwrap();
-            assert_eq!(radius(&target), 3.0);
-            module.with_module(|module| {
-                assert_eq!(module.get_initial_wake_frame(), Some(2));
-                module.xfer(&mut XferSave::new(Cursor::new(&mut saved), 1)).unwrap();
-            });
-            logic.update(2, || None).unwrap();
-            assert_eq!(radius(&target), 119.0);
-            assert_eq!(module.with_module(|module| module.get_initial_wake_frame()), Some(3));
-        });
-
-        with_active_stores(&peer, || {
-            restored_module.with_module(|module| {
-                module.xfer(&mut XferLoad::new(saved.as_slice(), 1)).unwrap();
-                assert_eq!(module.get_initial_wake_frame(), Some(2));
-            });
-            let mut logic = get_game_logic().lock().unwrap();
-            GameObject::admit_update_schedule_from_handle(&restored, &mut logic).unwrap();
-            logic.update(1, || None).unwrap();
-            assert_eq!(radius(&restored), 3.0);
-            logic.update(2, || None).unwrap();
-            assert_eq!(radius(&restored), 119.0);
-        });
-
-        with_active_stores(&received, || {
-            let scheduler = get_game_logic();
-            scheduler.lock().unwrap().set_current_frame(17);
-            let template = TheThingFactory::find_template("ChangingFootprint").unwrap();
-            let team = Arc::new(RwLock::new(Team::new("ReinforcementTeam".into(), 13)));
-            let spawned = TheThingFactory::get()
-                .unwrap()
-                .new_object_with_team_handle(template, team)
-                .unwrap();
-            spawned.write().unwrap().set_geometry_info_z(2.0);
-            let module = spawned.read().unwrap().module_by_name(&name).unwrap();
-            assert_eq!(module.with_module(|module| module.get_initial_wake_frame()), Some(17));
-            scheduler.lock().unwrap().update(17, || None).unwrap();
-            assert_eq!(radius(&spawned), 3.0);
-        });
-    }
 }

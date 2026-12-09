@@ -308,18 +308,6 @@ impl Default for LegacyTintEnvelope {
 }
 
 impl LegacyTintEnvelope {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        let _ = xfer.xfer_version(&mut version, current_version);
-        xfer.xfer_coord3d(&mut self.attack_rate);
-        xfer.xfer_coord3d(&mut self.decay_rate);
-        xfer.xfer_coord3d(&mut self.peak_color);
-        xfer.xfer_coord3d(&mut self.current_color);
-        let _ = xfer.xfer_unsigned_int(&mut self.sustain_counter);
-        let _ = xfer.xfer_bool(&mut self.affect);
-        let _ = xfer.xfer_byte(&mut self.env_state);
-    }
 
     fn play(
         &mut self,
@@ -398,27 +386,6 @@ impl Default for LegacyDrawableLocoInfo {
 }
 
 impl LegacyDrawableLocoInfo {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let _ = xfer.xfer_real(&mut self.pitch);
-        let _ = xfer.xfer_real(&mut self.pitch_rate);
-        let _ = xfer.xfer_real(&mut self.roll);
-        let _ = xfer.xfer_real(&mut self.roll_rate);
-        let _ = xfer.xfer_real(&mut self.yaw);
-        let _ = xfer.xfer_real(&mut self.acceleration_pitch);
-        let _ = xfer.xfer_real(&mut self.acceleration_pitch_rate);
-        let _ = xfer.xfer_real(&mut self.acceleration_roll);
-        let _ = xfer.xfer_real(&mut self.acceleration_roll_rate);
-        let _ = xfer.xfer_real(&mut self.overlap_z_vel);
-        let _ = xfer.xfer_real(&mut self.overlap_z);
-        let _ = xfer.xfer_real(&mut self.wobble);
-        let _ = xfer.xfer_real(&mut self.wheel_front_left_height_offset);
-        let _ = xfer.xfer_real(&mut self.wheel_front_right_height_offset);
-        let _ = xfer.xfer_real(&mut self.wheel_rear_left_height_offset);
-        let _ = xfer.xfer_real(&mut self.wheel_rear_right_height_offset);
-        let _ = xfer.xfer_real(&mut self.wheel_angle);
-        let _ = xfer.xfer_int(&mut self.wheel_frames_airborne_counter);
-        let _ = xfer.xfer_int(&mut self.wheel_frames_airborne);
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -433,18 +400,6 @@ struct LegacyAnim2DState {
 }
 
 impl LegacyAnim2DState {
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        let _ = xfer.xfer_version(&mut version, current_version);
-        let _ = xfer.xfer_unsigned_short(&mut self.current_frame);
-        let _ = xfer.xfer_unsigned_int(&mut self.last_update_frame);
-        let _ = xfer.xfer_unsigned_byte(&mut self.status_bits);
-        let _ = xfer.xfer_unsigned_short(&mut self.min_frame);
-        let _ = xfer.xfer_unsigned_short(&mut self.max_frame);
-        let _ = xfer.xfer_unsigned_int(&mut self.frames_between_updates);
-        let _ = xfer.xfer_real(&mut self.alpha);
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -797,110 +752,10 @@ fn allocate_local_drawable_id(counter: &std::sync::atomic::AtomicU32) -> Drawabl
     }
 }
 
-fn xfer_matrix3d_rows_legacy(xfer: &mut dyn Xfer, matrix: &mut Matrix3D) {
-    let cols = matrix.to_cols_array();
-    let mut row0 = [cols[0], cols[4], cols[8], cols[12]];
-    let mut row1 = [cols[1], cols[5], cols[9], cols[13]];
-    let mut row2 = [cols[2], cols[6], cols[10], cols[14]];
 
-    for value in &mut row0 {
-        let _ = xfer.xfer_real(value);
-    }
-    for value in &mut row1 {
-        let _ = xfer.xfer_real(value);
-    }
-    for value in &mut row2 {
-        let _ = xfer.xfer_real(value);
-    }
 
-    let rebuilt_cols = [
-        row0[0], row1[0], row2[0], 0.0, row0[1], row1[1], row2[1], 0.0, row0[2], row1[2], row2[2],
-        0.0, row0[3], row1[3], row2[3], 1.0,
-    ];
-    *matrix = Matrix3D::from_cols_array(&rebuilt_cols);
-}
 
-fn xfer_matrix3d_legacy(xfer: &mut dyn Xfer, matrix: &mut Matrix3D) {
-    // C++ parity: Xfer::xferMatrix3D writes a version byte plus 3x4 matrix rows.
-    let current_version: u8 = 1;
-    let mut version = current_version;
-    let _ = xfer.xfer_version(&mut version, current_version);
-    xfer_matrix3d_rows_legacy(xfer, matrix);
-}
 
-fn xfer_matrix3d_user_legacy(xfer: &mut dyn Xfer, matrix: &mut Matrix3D) {
-    // C++ parity: xferUser(&Matrix3D,sizeof(Matrix3D)) for instance matrices (3x4 rows, no version).
-    xfer_matrix3d_rows_legacy(xfer, matrix);
-}
-
-fn xfer_model_condition_flags_legacy(xfer: &mut dyn Xfer, flags: &mut ModelConditionFlags) {
-    // C++ parity: BitFlags::xfer saves named bits (versioned), not raw bitmasks.
-    let current_version: u8 = 1;
-    let mut version = current_version;
-    let _ = xfer.xfer_version(&mut version, current_version);
-
-    match xfer.get_xfer_mode() {
-        game_engine::system::XferMode::Save => {
-            let mut named = create_model_condition_flags();
-            let bits = flags.bits();
-            let max_bits = named.size().min(u128::BITS as usize);
-            for i in 0..max_bits {
-                if (bits & (1u128 << i)) != 0 {
-                    named.set(i, true);
-                }
-            }
-
-            let mut count = named.count().min(i32::MAX as usize) as i32;
-            let _ = xfer.xfer_int(&mut count);
-            for i in 0..named.size() {
-                if let Some(bit_name) = named.get_bit_name_if_set(i) {
-                    let mut token = bit_name.to_string();
-                    let _ = xfer.xfer_ascii_string(&mut token);
-                }
-            }
-        }
-        game_engine::system::XferMode::Load => {
-            let mut named = create_model_condition_flags();
-            named.clear();
-
-            let mut count = 0i32;
-            let _ = xfer.xfer_int(&mut count);
-            for _ in 0..count.max(0) {
-                let mut token = String::new();
-                let _ = xfer.xfer_ascii_string(&mut token);
-                if !named.set_bit_by_name(&token) {
-                    panic!(
-                        "Drawable::xfer invalid ModelCondition flag token '{}'",
-                        token
-                    );
-                }
-            }
-
-            let mut bits: u128 = 0;
-            let max_bits = named.size().min(u128::BITS as usize);
-            for i in 0..max_bits {
-                if named.test(i) {
-                    bits |= 1u128 << i;
-                }
-            }
-            *flags = ModelConditionFlags::from_bits_retain(bits);
-        }
-        game_engine::system::XferMode::Crc => {
-            let mut bits = flags.bits();
-            xfer_u128_bits(xfer, &mut bits);
-            *flags = ModelConditionFlags::from_bits_retain(bits);
-        }
-        _ => {}
-    }
-}
-
-fn xfer_u128_bits(xfer: &mut dyn Xfer, value: &mut u128) {
-    let mut lo = (*value & 0xFFFF_FFFF_FFFF_FFFF) as u64;
-    let mut hi = (*value >> 64) as u64;
-    let _ = xfer.xfer_u64(&mut lo);
-    let _ = xfer.xfer_u64(&mut hi);
-    *value = ((hi as u128) << 64) | (lo as u128);
-}
 
 fn color_from_argb_u32(packed: u32) -> Color {
     Color::new(

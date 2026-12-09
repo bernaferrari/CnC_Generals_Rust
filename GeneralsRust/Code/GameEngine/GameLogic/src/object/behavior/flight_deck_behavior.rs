@@ -14,7 +14,6 @@ use std::sync::{Arc, RwLock};
 use crate::ai::group::GuardMode;
 use crate::ai::{AiCommandType, CommandSourceType, the_ai};
 use crate::common::ThingTemplate;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, CoordOrigin, FROM_CENTER_2D, Int, LOGICFRAMES_PER_SECOND, Matrix3D,
     ModelConditionFlags, NEVER, ObjectID, ObjectStatusMaskType, Real, SECONDS_PER_LOGICFRAME_REAL,
@@ -39,7 +38,6 @@ use crate::template::ObjectTemplate;
 use crate::weapon::NO_MAX_SHOTS_LIMIT;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType, Thing as ModuleThing};
 use glam::EulerRot;
 use std::any::Any;
@@ -2509,245 +2507,6 @@ impl BehaviorModuleInterface for FlightDeckBehavior {
     }
 }
 
-impl Snapshotable for FlightDeckBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("FlightDeckBehavior version xfer failed: {:?}", e))?;
-
-        let state = &self.state;
-
-        let mut spaces_count: u8 = state.parking_spaces.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut spaces_count)
-            .map_err(|e| e.to_string())?;
-        for space in state.parking_spaces.iter().take(spaces_count as usize) {
-            let mut object_id = space.object_id;
-            xfer.xfer_object_id(&mut object_id)
-                .map_err(|e| e.to_string())?;
-        }
-
-        let mut runways_count: u8 = state.runways.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut runways_count)
-            .map_err(|e| e.to_string())?;
-        for runway in state.runways.iter().take(runways_count as usize) {
-            let mut takeoff = runway.in_use_by_for_takeoff;
-            let mut landing = runway.in_use_by_for_landing;
-            xfer.xfer_object_id(&mut takeoff)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_object_id(&mut landing)
-                .map_err(|e| e.to_string())?;
-        }
-
-        let mut heal_count: u8 = state.healing_objects.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut heal_count)
-            .map_err(|e| e.to_string())?;
-        for info in state.healing_objects.iter().take(heal_count as usize) {
-            let mut healed_id = info.object_id;
-            let mut heal_start_frame = info.heal_start_frame;
-            xfer.xfer_object_id(&mut healed_id)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut heal_start_frame)
-                .map_err(|e| e.to_string())?;
-        }
-
-        let mut next_heal_frame = state.next_heal_frame;
-        xfer.xfer_unsigned_int(&mut next_heal_frame)
-            .map_err(|e| e.to_string())?;
-        let mut next_cleanup_frame = state.next_cleanup_frame;
-        xfer.xfer_unsigned_int(&mut next_cleanup_frame)
-            .map_err(|e| e.to_string())?;
-        let mut started_production_frame = state.started_production_frame;
-        xfer.xfer_unsigned_int(&mut started_production_frame)
-            .map_err(|e| e.to_string())?;
-        let mut next_allowed_production_frame = state.next_allowed_production_frame;
-        xfer.xfer_unsigned_int(&mut next_allowed_production_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut designated_target = self.designated_target;
-        xfer.xfer_object_id(&mut designated_target)
-            .map_err(|e| e.to_string())?;
-        let mut command_type = self.designated_command as i32;
-        xfer.xfer_int(&mut command_type)
-            .map_err(|e| e.to_string())?;
-        let mut designated_position = self.designated_position;
-        xfer.xfer_coord3d(&mut designated_position);
-
-        let mut max_runways: UnsignedInt = MAX_RUNWAYS as UnsignedInt;
-        xfer.xfer_unsigned_int(&mut max_runways)
-            .map_err(|e| e.to_string())?;
-        let state = &self.state;
-        for i in 0..MAX_RUNWAYS {
-            let mut next_launch_wave_frame = state.next_launch_wave_frame[i];
-            let mut ramp_up_frame = state.ramp_up_frame[i];
-            let mut catapult_system_frame = state.catapult_system_frame[i];
-            let mut lower_ramp_frame = state.lower_ramp_frame[i];
-            let mut ramp_up = state.ramp_up[i];
-            xfer.xfer_unsigned_int(&mut next_launch_wave_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut ramp_up_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut catapult_system_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut lower_ramp_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_bool(&mut ramp_up).map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("FlightDeckBehavior version xfer failed: {:?}", e))?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            let _ = self.build_info(false);
-        }
-
-        let mut spaces_count: u8 = self.state.parking_spaces.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut spaces_count)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save {
-            let state = &self.state;
-            for space in state.parking_spaces.iter().take(spaces_count as usize) {
-                let mut object_id = space.object_id;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            let state = &mut self.state;
-            for index in 0..spaces_count as usize {
-                let mut object_id: ObjectID = INVALID_OBJECT_ID;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-                if let Some(space) = state.parking_spaces.get_mut(index) {
-                    space.object_id = object_id;
-                }
-            }
-        }
-
-        let mut runways_count: u8 = self.state.runways.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut runways_count)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save {
-            let state = &self.state;
-            for runway in state.runways.iter().take(runways_count as usize) {
-                let mut takeoff = runway.in_use_by_for_takeoff;
-                let mut landing = runway.in_use_by_for_landing;
-                xfer.xfer_object_id(&mut takeoff)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_object_id(&mut landing)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            let state = &mut self.state;
-            for index in 0..runways_count as usize {
-                let mut takeoff: ObjectID = INVALID_OBJECT_ID;
-                let mut landing: ObjectID = INVALID_OBJECT_ID;
-                xfer.xfer_object_id(&mut takeoff)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_object_id(&mut landing)
-                    .map_err(|e| e.to_string())?;
-                if let Some(runway) = state.runways.get_mut(index) {
-                    runway.in_use_by_for_takeoff = takeoff;
-                    runway.in_use_by_for_landing = landing;
-                }
-            }
-        }
-
-        let mut heal_count: u8 = self.state.healing_objects.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut heal_count)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save {
-            let state = &self.state;
-            for info in state.healing_objects.iter().take(heal_count as usize) {
-                let mut healed_id = info.object_id;
-                let mut heal_start_frame = info.heal_start_frame;
-                xfer.xfer_object_id(&mut healed_id)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut heal_start_frame)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            let state = &mut self.state;
-            state.healing_objects.clear();
-            for _ in 0..heal_count {
-                let mut healed_id: ObjectID = INVALID_OBJECT_ID;
-                let mut heal_start_frame: UnsignedInt = 0;
-                xfer.xfer_object_id(&mut healed_id)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut heal_start_frame)
-                    .map_err(|e| e.to_string())?;
-                state.healing_objects.push_back(HealingInfo {
-                    object_id: healed_id,
-                    heal_start_frame,
-                });
-            }
-        }
-
-        {
-            let state = &mut self.state;
-            xfer.xfer_unsigned_int(&mut state.next_heal_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut state.next_cleanup_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut state.started_production_frame)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut state.next_allowed_production_frame)
-                .map_err(|e| e.to_string())?;
-        }
-
-        xfer.xfer_object_id(&mut self.designated_target)
-            .map_err(|e| e.to_string())?;
-        let mut command_type = self.designated_command as i32;
-        xfer.xfer_int(&mut command_type)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.designated_command = ai_command_type_from_i32(command_type);
-        }
-        xfer.xfer_coord3d(&mut self.designated_position);
-
-        let mut max_runways: UnsignedInt = MAX_RUNWAYS as UnsignedInt;
-        xfer.xfer_unsigned_int(&mut max_runways)
-            .map_err(|e| e.to_string())?;
-        let state = &mut self.state;
-        for i in 0..MAX_RUNWAYS {
-            if (max_runways as usize) <= MAX_RUNWAYS {
-                xfer.xfer_unsigned_int(&mut state.next_launch_wave_frame[i])
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut state.ramp_up_frame[i])
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut state.catapult_system_frame[i])
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut state.lower_ramp_frame[i])
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_bool(&mut state.ramp_up[i])
-                    .map_err(|e| e.to_string())?;
-            } else {
-                let mut dummy_int: UnsignedInt = 0;
-                let mut dummy_bool = false;
-                xfer.xfer_unsigned_int(&mut dummy_int)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut dummy_int)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut dummy_int)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut dummy_int)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_bool(&mut dummy_bool).map_err(|e| e.to_string())?;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.thing_template =
-            TheThingFactory::find_template(self.config.read().thing_template_name.as_str());
-        Ok(())
-    }
-}
 
 /// Glue that exposes FlightDeckBehavior through the common Module trait.
 pub struct FlightDeckBehaviorModule {
@@ -2779,19 +2538,6 @@ impl FlightDeckBehaviorModule {
     }
 }
 
-impl Snapshotable for FlightDeckBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface
     for FlightDeckBehavior
@@ -3078,7 +2824,6 @@ mod tests {
     use super::*;
     use crate::object::Object;
     use crate::object::registry::OBJECT_REGISTRY;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
     use std::sync::atomic::{AtomicU32, Ordering as AtomicOrdering};
     use std::sync::{Arc, RwLock};
@@ -3177,63 +2922,6 @@ mod tests {
         assert_eq!(second.get_statistics().total_parking_spaces, 2);
     }
 
-    #[test]
-    fn xfer_round_trip_preserves_flight_deck_instance_state() {
-        let config = FlightDeckBehaviorModuleData {
-            num_rows: 2,
-            num_cols: 1,
-            ..Default::default()
-        };
-        let mut saved = FlightDeckBehavior::new(44_445, config.clone());
-        saved.state.parking_spaces[0].object_id = 88_001;
-        saved.state.runways[0].in_use_by_for_takeoff = 88_001;
-        saved.state.healing_objects.push_back(HealingInfo {
-            object_id: 88_002,
-            heal_start_frame: 321,
-        });
-        saved.state.next_heal_frame = 333;
-        saved.state.next_cleanup_frame = 444;
-        saved.state.started_production_frame = 555;
-        saved.state.next_allowed_production_frame = 666;
-        saved.state.next_launch_wave_frame[0] = 777;
-        saved.state.ramp_up_frame[0] = 888;
-        saved.state.catapult_system_frame[0] = 999;
-        saved.state.lower_ramp_frame[0] = 1_111;
-        saved.state.ramp_up[0] = true;
-        saved.designated_target = 88_003;
-        saved.designated_position = Coord3D::new(12.0, 34.0, 56.0);
-        saved.designated_command = AiCommandType::AttackPosition;
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).expect("save flight-deck state");
-        }
-
-        bytes.set_position(0);
-        let mut loaded = FlightDeckBehavior::new(44_445, config);
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).expect("load flight-deck state");
-        }
-
-        assert_eq!(loaded.state.parking_spaces[0].object_id, 88_001);
-        assert_eq!(loaded.state.runways[0].in_use_by_for_takeoff, 88_001);
-        assert_eq!(loaded.state.healing_objects[0].object_id, 88_002);
-        assert_eq!(loaded.state.healing_objects[0].heal_start_frame, 321);
-        assert_eq!(loaded.state.next_heal_frame, 333);
-        assert_eq!(loaded.state.next_cleanup_frame, 444);
-        assert_eq!(loaded.state.started_production_frame, 555);
-        assert_eq!(loaded.state.next_allowed_production_frame, 666);
-        assert_eq!(loaded.state.next_launch_wave_frame[0], 777);
-        assert_eq!(loaded.state.ramp_up_frame[0], 888);
-        assert_eq!(loaded.state.catapult_system_frame[0], 999);
-        assert_eq!(loaded.state.lower_ramp_frame[0], 1_111);
-        assert!(loaded.state.ramp_up[0]);
-        assert_eq!(loaded.designated_target, 88_003);
-        assert_eq!(loaded.designated_command, AiCommandType::AttackPosition);
-        assert_eq!(loaded.designated_position, Coord3D::new(12.0, 34.0, 56.0));
-    }
 
     #[test]
     fn test_parking_space_reservation() {

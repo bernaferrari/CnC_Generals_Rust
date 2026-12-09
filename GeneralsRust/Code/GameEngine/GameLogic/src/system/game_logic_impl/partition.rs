@@ -46,21 +46,19 @@ impl HostObjectIndex {
 
     /// C++ PartitionManager::crc walks every cell. Host grid is sparse: dump
     /// cell size plus each occupied cell's sorted occupant IDs.
-    pub(crate) fn crc_into(&self, xfer: &mut dyn Xfer) {
-        let mut cell_size = self.cell_size;
-        let _ = xfer.xfer_real(&mut cell_size);
-        let mut total = self.object_cells.len() as i32;
-        let _ = xfer.xfer_int(&mut total);
+    pub(crate) fn crc_into(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        crc.write_f32(self.cell_size);
+        crc.write_i32(self.object_cells.len() as i32);
         let mut cells: Vec<(i32, i32, ObjectID)> = self
             .object_cells
             .iter()
             .map(|(&id, &(x, y))| (x, y, id))
             .collect();
         cells.sort_unstable();
-        for (mut x, mut y, mut id) in cells {
-            let _ = xfer.xfer_int(&mut x);
-            let _ = xfer.xfer_int(&mut y);
-            let _ = xfer.xfer_unsigned_int(&mut id);
+        for (x, y, id) in cells {
+            crc.write_i32(x);
+            crc.write_i32(y);
+            crc.write_u32(id);
         }
     }
 
@@ -560,8 +558,8 @@ impl PartitionManager {
     }
 
     /// C++ `PartitionManager::crc` host-side dump.
-    pub(crate) fn host_crc_into(&self, xfer: &mut dyn Xfer) {
-        self.host.crc_into(xfer);
+    pub(crate) fn host_crc_into(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        self.host.crc_into(crc);
     }
 
     pub(crate) fn host_cell_size_mut(&mut self) -> &mut Real {

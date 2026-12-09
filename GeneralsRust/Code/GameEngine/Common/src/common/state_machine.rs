@@ -5,7 +5,6 @@
 //! `enter`/`exit`/`update(dt)` helpers remain as thin wrappers.
 
 use crate::common::system::geometry::Coord3D;
-use crate::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use std::collections::HashMap;
 
 /// State machine state ID (`StateID` in C++).
@@ -510,57 +509,3 @@ impl StateMachine {
     }
 }
 
-impl Snapshotable for StateMachine {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version: XferVersion = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("StateMachine::xfer version error: {}", e))?;
-
-        xfer.xfer_unsigned_int(&mut self.sleep_till)
-            .map_err(|e| format!("StateMachine::xfer sleepTill error: {}", e))?;
-
-        xfer.xfer_unsigned_int(&mut self.default_state_id)
-            .map_err(|e| format!("StateMachine::xfer defaultStateID error: {}", e))?;
-
-        let mut cur_state_id = self.current_state_id;
-        xfer.xfer_unsigned_int(&mut cur_state_id)
-            .map_err(|e| format!("StateMachine::xfer currentStateID error: {}", e))?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            if self.states.contains_key(&cur_state_id) {
-                self.current_state = Some(cur_state_id);
-            } else if self.states.contains_key(&self.default_state_id) {
-                self.current_state = Some(self.default_state_id);
-            }
-            self.current_state_id = cur_state_id;
-        }
-
-        let mut snapshot_all_states = false;
-        xfer.xfer_bool(&mut snapshot_all_states)
-            .map_err(|e| format!("StateMachine::xfer snapshotAllStates error: {}", e))?;
-
-        if snapshot_all_states {
-            let mut count = self.states.len() as i32;
-            xfer.xfer_int(&mut count)
-                .map_err(|e| format!("StateMachine::xfer state count error: {}", e))?;
-            let mut state_ids: Vec<StateId> = self.states.keys().copied().collect();
-            state_ids.sort();
-            for id in state_ids {
-                let mut state_id = id;
-                xfer.xfer_unsigned_int(&mut state_id)
-                    .map_err(|e| format!("StateMachine::xfer state ID error: {}", e))?;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}

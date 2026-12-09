@@ -7,7 +7,6 @@
 //! terrain/partition maintenance, player colors, and concrete radius-decal
 //! handles remain host effects.
 
-use game_engine::common::system::Xfer;
 
 /// C++ `GRID_FX_DECAL_COUNT`.
 pub const GRID_FX_DECAL_COUNT: usize = 30;
@@ -209,34 +208,6 @@ impl DynamicShroudRuntime {
         effects
     }
 
-    /// Xfer fields in the exact C++ order after the base UpdateModule fields.
-    /// Versioning remains with the module adapter because the base class owns
-    /// the leading version token.
-    pub fn xfer_fields(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_i32(&mut self.state_countdown)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_i32(&mut self.total_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.grow_start_deadline)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.sustain_deadline)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.shrink_start_deadline)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.done_forever_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.change_interval_countdown)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.decals_created)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.vision_change_per_interval)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.native_clearing_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.current_clearing_range)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
 }
 
 /// C++ `animateGridDecals` planar positions in decal order. `center_x` and

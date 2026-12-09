@@ -29,8 +29,6 @@ use crate::object::drawable::DrawableExt;
 use crate::player::player_list;
 use crate::resource;
 use crate::state_machine::StateReturnType;
-use game_engine::common::system::snapshot::Snapshotable;
-use game_engine::common::system::xfer::{Xfer, XferVersion};
 
 pub use generals_sim::resource_gathering::{
     DEFAULT_WAREHOUSE_MAX_DISTANCE_SQUARED, ResourceGatheringManager,

@@ -4,7 +4,7 @@
 //! Original Author: Graham Smallwood, September 2002
 //! Rust conversion: 2025
 
-use crate::common::{ModuleData, ObjectID, Real, UnsignedInt, XferVersion};
+use crate::common::{ModuleData, ObjectID, Real, UnsignedInt};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Wave 395: host-only path has no dual-world factory objects.
@@ -22,11 +22,10 @@ use crate::modules::{
     UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::any::Any;
 
@@ -393,19 +392,6 @@ impl SupplyWarehouseCripplingBehaviorModule {
     }
 }
 
-impl Snapshotable for SupplyWarehouseCripplingBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SupplyWarehouseCripplingBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -428,46 +414,6 @@ impl Module for SupplyWarehouseCripplingBehaviorModule {
     }
 }
 
-impl Snapshotable for SupplyWarehouseCripplingBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
-            .map_err(|e| format!("Failed to xfer update module base state: {}", e))?;
-
-        let mut healing_suppressed_until_frame = self.healing.healing_suppressed_until_frame;
-        xfer.xfer_unsigned_int(&mut healing_suppressed_until_frame)
-            .map_err(|e| format!("Failed to xfer healing_suppressed_until_frame: {:?}", e))?;
-        let mut next_healing_frame = self.healing.next_healing_frame;
-        xfer.xfer_unsigned_int(&mut next_healing_frame)
-            .map_err(|e| format!("Failed to xfer next_healing_frame: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("Failed to xfer update module base state: {}", e))?;
-
-        xfer.xfer_unsigned_int(&mut self.healing.healing_suppressed_until_frame)
-            .map_err(|e| format!("Failed to xfer healing_suppressed_until_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.healing.next_healing_frame)
-            .map_err(|e| format!("Failed to xfer next_healing_frame: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

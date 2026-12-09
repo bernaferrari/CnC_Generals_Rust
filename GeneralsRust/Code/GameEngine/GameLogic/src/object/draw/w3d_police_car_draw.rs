@@ -5,7 +5,6 @@ use crate::helpers::{
     TheGameClient, TheGameLogic, create_scene_point_light, fade_scene_point_light,
     update_scene_point_light,
 };
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -45,17 +44,6 @@ impl ModuleData for W3DPoliceCarDrawModuleData {
 impl DrawModuleData for W3DPoliceCarDrawModuleData {
     fn as_any(&self) -> &dyn Any {
         self
-    }
-}
-impl Snapshotable for W3DPoliceCarDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
     }
 }
 
@@ -315,21 +303,6 @@ impl DrawModule for W3DPoliceCarDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DPoliceCarDraw);
 
-impl Snapshotable for W3DPoliceCarDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn police_light_color(cur_frame: Real) -> (Real, Real, Real) {
     let mut red = 0.0;

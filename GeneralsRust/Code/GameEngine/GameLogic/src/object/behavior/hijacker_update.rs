@@ -4,7 +4,6 @@
 //! Author: Mark Lorenzen, July 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     Bool, CommandSourceType, Coord3D, ModuleData, ObjectID, ObjectStatusMaskType, UnsignedInt,
 };
@@ -12,11 +11,10 @@ use crate::helpers::TheGameLogic;
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::HijackerControlInterface;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -362,35 +360,6 @@ impl HijackerControlInterface for HijackerUpdate {
     }
 }
 
-impl Snapshotable for HijackerUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("HijackerUpdate xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_object_id(&mut self.target_id)
-            .map_err(|e| format!("HijackerUpdate xfer target_id: {:?}", e))?;
-        xfer.xfer_coord3d(&mut self.eject_pos);
-        xfer.xfer_bool(&mut self.update)
-            .map_err(|e| format!("HijackerUpdate xfer update: {:?}", e))?;
-        xfer.xfer_bool(&mut self.is_in_vehicle)
-            .map_err(|e| format!("HijackerUpdate xfer is_in_vehicle: {:?}", e))?;
-        xfer.xfer_bool(&mut self.was_target_airborne)
-            .map_err(|e| format!("HijackerUpdate xfer was_target_airborne: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct HijackerUpdateFactory;
 impl HijackerUpdateFactory {

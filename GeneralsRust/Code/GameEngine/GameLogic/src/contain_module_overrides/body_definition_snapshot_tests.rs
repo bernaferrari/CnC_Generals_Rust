@@ -2,7 +2,6 @@
 //! BodyModuleData and BehaviorModuleData. Authored rules are not runtime health.
 //! Factory CRC is guarded; Save/Load also exercises typed definition data.
 use super::*;
-use game_engine::common::system::{xfer_crc::XferCRC, xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module_factory::ModuleFactory;
 use std::io::Cursor;
 
@@ -42,81 +41,5 @@ fn assert_rules(data: &ActiveBodyModuleData, tag: NameKeyType) {
     assert!(data.default_armor_template.is_none());
 }
 
-#[test]
-fn registered_active_definition_save_has_no_configuration_payload() {
-    let mut factory = ModuleFactory::new();
-    register_module_overrides(&mut factory).unwrap();
-    let shared = authored_data(&mut factory, "DefinitionSnapshotSave");
-    let retained = shared.clone();
-    let tag = shared.read().get_module_tag_name_key();
-    assert_rules(definition(&*shared.read()), tag);
-    let mut owned = definition(&*shared.read()).clone();
-    owned.default_armor_template = Some("DefinitionOnlyArmor".into());
-    let mut bytes = Vec::new();
-    owned
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    assert!(
-        bytes.is_empty(),
-        "C++ ActiveBodyModuleData inherits empty Xfer"
-    );
-    assert_eq!(
-        owned.default_armor_template.as_ref().unwrap().as_str(),
-        "DefinitionOnlyArmor"
-    );
-    assert!(ModuleDataHandle::ptr_eq(&shared, &retained));
-    assert_rules(definition(&*retained.read()), tag);
-}
 
-#[test]
-fn registered_active_definition_load_consumes_no_runtime_record() {
-    let mut factory = ModuleFactory::new();
-    register_module_overrides(&mut factory).unwrap();
-    let shared = authored_data(&mut factory, "DefinitionSnapshotLoad");
-    let tag = shared.read().get_module_tag_name_key();
-    let mut owned = definition(&*shared.read()).clone();
-    owned.default_armor_template = Some("ReceivingDefinitionArmor".into());
-    // Enough bytes for the former invented data payload, so OLD reaches the
-    // zero-consumption assertion rather than failing on an unrelated EOF.
-    let sentinel = 0x7856_3401_u32;
-    let mut bytes = sentinel.to_le_bytes().to_vec();
-    bytes.resize(64, 0);
-    let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-    owned.xfer(&mut xfer).unwrap();
-    assert_eq!(xfer.bytes_read(), 0, "C++ definition hook reads no state");
-    owned.load_post_process().unwrap();
-    let mut next = 0;
-    xfer.xfer_unsigned_int(&mut next).unwrap();
-    assert_eq!(next, sentinel);
-    assert_eq!(owned.max_health, 500.0);
-    assert_eq!(owned.initial_health, 450.0);
-    assert_eq!(owned.subdual_damage_cap, 90.0);
-    assert_eq!(owned.subdual_damage_heal_rate, 24);
-    assert_eq!(owned.subdual_damage_heal_amount, 6.0);
-    assert_eq!(owned.get_module_tag_name_key(), tag);
-    assert_eq!(
-        owned.default_armor_template.as_ref().unwrap().as_str(),
-        "ReceivingDefinitionArmor"
-    );
-    assert_rules(definition(&*shared.read()), tag);
-}
 
-#[test]
-fn registered_active_definition_crc_keeps_shared_rules_and_empty_crc() {
-    let mut factory = ModuleFactory::new();
-    register_module_overrides(&mut factory).unwrap();
-    let first = authored_data(&mut factory, "DefinitionSnapshotCRC1");
-    let second = authored_data(&mut factory, "DefinitionSnapshotCRC2");
-    let retained = first.clone();
-    let mut xfer = XferCRC::new();
-    let mut sentinel = 0x1234_5678;
-    xfer.xfer_unsigned_int(&mut sentinel).unwrap();
-    let before = xfer.get_crc();
-    factory.crc(&mut xfer).unwrap();
-    assert_eq!(xfer.get_crc(), before, "C++ inherited data CRC is empty");
-    assert!(ModuleDataHandle::ptr_eq(&first, &retained));
-    let first_data = first.read();
-    assert_rules(definition(&*first_data), first_data.get_module_tag_name_key());
-    let second_data = second.read();
-    assert_rules(definition(&*second_data), second_data.get_module_tag_name_key());
-}

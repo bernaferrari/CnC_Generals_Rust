@@ -4,7 +4,6 @@ use crate::ai::{GuardMode, object_registry::get_legacy_object, the_ai, vision_fa
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::coord::*;
 use crate::common::vector_ext::Vector3Ext;
-use crate::common::xfer::{Xfer, XferExt, XferVersion};
 use crate::common::*;
 use crate::game_logic::ai_internal_move_to_state::AIInternalMoveToState;
 use crate::helpers::{TheGameLogic, ThePartitionManager, game_logic_random_value};
@@ -963,51 +962,7 @@ impl AIGuardMachine {
         .unwrap_or(100.0)
     }
 
-    pub fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ AIGuardMachine::crc is empty.
-        Ok(())
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        if version >= 2 {
-            self.state_machine.xfer(xfer).map_err(|e| e.to_string())?;
-        }
-
-        xfer.xfer_object_id(&mut self.target_to_guard)
-            .map_err(|e| format!("Failed to xfer target_to_guard: {:?}", e))?;
-        xfer.xfer_object_id(&mut self.nemesis_to_attack)
-            .map_err(|e| format!("Failed to xfer nemesis_to_attack: {:?}", e))?;
-        xfer.xfer_real(&mut self.position_to_guard.x)
-            .map_err(|e| format!("Failed to xfer position_to_guard.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.position_to_guard.y)
-            .map_err(|e| format!("Failed to xfer position_to_guard.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.position_to_guard.z)
-            .map_err(|e| format!("Failed to xfer position_to_guard.z: {:?}", e))?;
-
-        let mut trigger_name = self
-            .area_to_guard
-            .as_ref()
-            .map(|area| area.get_trigger_name().str().to_string())
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut trigger_name)
-            .map_err(|e| format!("Failed to xfer guard trigger name: {:?}", e))?;
-        if xfer.is_loading() {
-            self.area_to_guard = None;
-            if !trigger_name.is_empty() {
-                if let Ok(terrain) = get_terrain_logic().read() {
-                    if let Some(trigger) = terrain.get_trigger_area_by_name(&trigger_name) {
-                        self.area_to_guard = Some(Arc::new(trigger.clone()));
-                    }
-                }
-            }
-        }
-
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         if self.state_machine.is_empty() {

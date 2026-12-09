@@ -4,9 +4,6 @@ use super::*;
 use crate::common::common_services::CommonServicesScope;
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::INI;
-use crate::common::system::Xfer;
-use crate::common::system::xfer_load::XferLoad;
-use crate::common::system::xfer_save::XferSave;
 use std::io::Cursor;
 use std::sync::{Arc, RwLock};
 
@@ -171,49 +168,6 @@ fn unknown_field_still_allocates_bit_like_cpp_new_upgrade() {
         .expect("newUpgrade ran first");
     assert_eq!(bad.get_mask().bits(), 1 << 3);
     assert_eq!(bad.get_cost(), 5, "fields before the error stay applied");
-}
-
-#[test]
-fn xfer_upgrade_mask_round_trips_by_name() {
-    let _scope = CommonServicesScope::new();
-    initialize_upgrade_center();
-    let mask = {
-        let center = get_upgrade_center();
-        let mut center = center.write().unwrap();
-        let a = center.new_upgrade(AsciiString::from("XferRoundTripParityA"));
-        center.new_upgrade(AsciiString::from("XferRoundTripParityB"));
-        let c = center.new_upgrade(AsciiString::from("XferRoundTripParityC"));
-        let heroic = center.find_veterancy_upgrade("HEROIC").unwrap();
-        a.get_mask().bits() | c.get_mask().bits() | heroic.get_mask().bits()
-    };
-
-    let mut saved = Vec::new();
-    {
-        let mut xfer = XferSave::new(Cursor::new(&mut saved), 0);
-        let mut bits = mask;
-        xfer.xfer_upgrade_mask(&mut bits).unwrap();
-    }
-    // version + count + names
-    assert_eq!(saved[0], 1);
-    assert_eq!(u16::from_le_bytes([saved[1], saved[2]]), 3);
-
-    let mut loaded = 0u128;
-    let mut xfer = XferLoad::new(Cursor::new(saved), 0);
-    xfer.xfer_upgrade_mask(&mut loaded).unwrap();
-    assert_eq!(loaded, mask);
-}
-
-#[test]
-fn xfer_upgrade_mask_rejects_unknown_name() {
-    let _scope = CommonServicesScope::new();
-    initialize_upgrade_center();
-    let mut bytes = vec![1u8, 1, 0];
-    let name = b"XferNeverDefinedParityUpgrade";
-    bytes.push(name.len() as u8);
-    bytes.extend_from_slice(name);
-    let mut loaded = 0u128;
-    let mut xfer = XferLoad::new(Cursor::new(bytes), 0);
-    assert!(xfer.xfer_upgrade_mask(&mut loaded).is_err());
 }
 
 #[test]

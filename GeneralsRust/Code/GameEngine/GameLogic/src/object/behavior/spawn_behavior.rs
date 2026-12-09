@@ -4,14 +4,13 @@
 //! Original Authors: Graham Smallwood, January 2002; Colin Day, October 2002
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Byte, Coord3D, DisabledType, INVALID_ID, Int, KindOf,
     ModuleData, ObjectID, PlayerMaskType, Real, TheObjectFactory,
     UnsignedInt, VeterancyLevel,
 };
 use crate::object::behavior::behavior_module::{
-    BehaviorModuleData, xfer_behavior_module_base_versions,
+    BehaviorModuleData,
 };
 use std::collections::HashMap;
 use generals_sim::object::spawn_behavior::SpawnBehaviorSchedule;
@@ -53,7 +52,6 @@ use crate::player::{CMD_FROM_AI, Player};
 use crate::team::Team;
 use crate::template::ObjectTemplate;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, SpawnControlInterface,
 };
@@ -1837,85 +1835,6 @@ impl Drop for SpawnBehavior {
     }
 }
 
-impl Snapshotable for SpawnBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ SpawnBehavior::crc (SpawnBehavior.cpp:1043-1048):
-        // BehaviorModule::crc only — no spawn-module payload.
-        xfer_behavior_module_base_versions(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|err| format!("SpawnBehavior::xfer version failed: {err}"))?;
-
-        xfer_behavior_module_base_versions(xfer)?;
-
-        if version >= 2 {
-            xfer.xfer_bool(&mut self.schedule.initial_times_inited)
-                .map_err(|err| {
-                    format!("SpawnBehavior::xfer initial_burst_times_inited failed: {err}")
-                })?;
-        }
-
-        let mut template_name = self
-            .spawn_template
-            .as_ref()
-            .map(|template| template.get_name().to_string())
-            .unwrap_or_default();
-        xfer.xfer_ascii_string(&mut template_name)
-            .map_err(|err| format!("SpawnBehavior::xfer spawn_template failed: {err}"))?;
-        if xfer.is_loading() {
-            self.spawn_template = if template_name.is_empty() {
-                None
-            } else {
-                let name = AsciiString::from(template_name.as_str());
-                Some(TheObjectFactory::find_template(&name).ok_or_else(|| {
-                    format!("SpawnBehavior::xfer unable to find template '{template_name}'")
-                })?)
-            };
-        }
-
-        xfer.xfer_int(&mut self.schedule.oneshot_remaining)
-            .map_err(|err| format!("SpawnBehavior::xfer one_shot_countdown failed: {err}"))?;
-        xfer.xfer_int(&mut self.schedule.frames_to_wait)
-            .map_err(|err| format!("SpawnBehavior::xfer frames_to_wait failed: {err}"))?;
-        xfer.xfer_int(&mut self.schedule.first_batch_count)
-            .map_err(|err| format!("SpawnBehavior::xfer first_batch_count failed: {err}"))?;
-
-        let mut replacement_times = if xfer.is_loading() {
-            Vec::new()
-        } else {
-            self.schedule.replacement_times().iter().map(|&due| due as i32).collect()
-        };
-        xfer.xfer_stl_int_list(&mut replacement_times)
-            .map_err(|err| format!("SpawnBehavior::xfer replacement_times failed: {err}"))?;
-        if xfer.is_loading() {
-            self.schedule
-                .restore_replacement_times(replacement_times.into_iter().map(|due| due as u32).collect());
-        }
-
-        if xfer.is_loading() {
-            self.spawn_ids.clear();
-        }
-        xfer.xfer_stl_object_id_list(&mut self.spawn_ids)
-            .map_err(|err| format!("SpawnBehavior::xfer spawn_ids failed: {err}"))?;
-
-        xfer.xfer_bool(&mut self.schedule.active)
-            .map_err(|err| format!("SpawnBehavior::xfer active failed: {err}"))?;
-        xfer.xfer_bool(&mut self.schedule.aggregate_health)
-            .map_err(|err| format!("SpawnBehavior::xfer aggregate_health failed: {err}"))?;
-        xfer.xfer_int(&mut self.schedule.spawn_count)
-            .map_err(|err| format!("SpawnBehavior::xfer spawn_count failed: {err}"))?;
-        xfer.xfer_unsigned_int(&mut self.schedule.self_tasking_spawn_count)
-            .map_err(|err| format!("SpawnBehavior::xfer self_tasking_spawn_count failed: {err}"))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes SpawnBehavior through the common Module trait.
 pub struct SpawnBehaviorModule {
@@ -1943,19 +1862,6 @@ impl SpawnBehaviorModule {
     }
 }
 
-impl Snapshotable for SpawnBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SpawnBehaviorModule {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -2036,46 +1942,6 @@ mod tests {
         assert!(BIG_DISTANCE > 1000000.0);
     }
 
-    #[test]
-    fn shared_schedule_preserves_spawn_xfer_order_and_constructor_state() {
-        use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
-
-        // SpawnBehavior.cpp:1058–1126 with an empty template pointer.
-        let mut wire = vec![2, 1, 1, 1, 1, 0];
-        for value in [3i32, 15, -7] {
-            wire.extend(value.to_ne_bytes());
-        }
-        wire.extend([1, 3, 0]);
-        for value in [-2i32, 120, -2] {
-            wire.extend(value.to_ne_bytes());
-        }
-        wire.extend([1, 2, 0]);
-        for id in [81u32, 78] {
-            wire.extend(id.to_ne_bytes());
-        }
-        wire.extend([0, 1]);
-        wire.extend((-1i32).to_ne_bytes());
-        wire.extend(5u32.to_ne_bytes());
-
-        let mut saved = SpawnBehavior::new_with_slaves_for_test(
-            77,
-            Arc::new(SpawnBehaviorModuleData::new()),
-            vec![99],
-        );
-        saved.schedule.initial_burst_remaining = 6;
-        saved.schedule.template_index = 4;
-        saved.xfer(&mut XferLoad::new(Cursor::new(&wire[..]), 1)).unwrap();
-        assert_eq!(saved.schedule.replacement_times(), &[(-2i32) as u32, 120, (-2i32) as u32]);
-        assert_eq!(saved.spawn_ids, [81, 78]);
-        assert_eq!(saved.schedule.spawn_count, -1);
-        assert_eq!(saved.schedule.template_index, 4);
-        assert_eq!(saved.schedule.initial_burst_remaining, 6);
-
-        let mut round_trip = Vec::new();
-        saved.xfer(&mut XferSave::new(Cursor::new(&mut round_trip), 1)).unwrap();
-        assert_eq!(round_trip, wire);
-    }
 
     #[test]
     fn parse_duration_frames_accepts_duration_suffixes() {

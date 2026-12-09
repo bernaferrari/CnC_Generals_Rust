@@ -356,18 +356,6 @@ impl ModuleData for BeaconDataView {
     }
 }
 
-impl game_engine::common::system::Snapshotable for BeaconDataView {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        game_engine::common::system::Snapshotable::crc(&self.0, xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        game_engine::common::system::Snapshotable::xfer(&mut self.0, xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        game_engine::common::system::Snapshotable::load_post_process(&mut self.0)
-    }
-}
-
 #[test]
 fn wrapped_beacon_view_is_rejected_during_preflight_before_any_receiving_mutation() {
     crate::test_support::ensure_ambient_host();

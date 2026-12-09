@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -150,9 +149,6 @@ impl StateImplementation for AIRappelIntoState {
         }
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIRappelIntoState {
@@ -164,9 +160,6 @@ impl CppState for AIRappelIntoState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         // Wave 257: empty dual-world → fail-closed state.
@@ -320,9 +313,6 @@ impl StateImplementation for AICombatDropState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AICombatDropState {
@@ -334,9 +324,6 @@ impl CppState for AICombatDropState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         let owner = self
@@ -376,65 +363,7 @@ impl CppState for AICombatDropState {
     }
 }
 
-impl Snapshotable for AIRappelIntoState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-        let mut rappel_rate = self.rappel_rate;
-        xfer.xfer_real(&mut rappel_rate)
-            .map_err(|e| format!("Failed to crc rappel_rate: {:?}", e))?;
-        let mut dest_z = self.dest_z;
-        xfer.xfer_real(&mut dest_z)
-            .map_err(|e| format!("Failed to crc rappel dest_z: {:?}", e))?;
-        let mut target_is_bldg = self.target_is_bldg;
-        xfer.xfer_bool(&mut target_is_bldg)
-            .map_err(|e| format!("Failed to crc rappel target_is_bldg: {:?}", e))?;
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer.xfer_real(&mut self.rappel_rate)
-            .map_err(|e| format!("Failed to xfer rappel_rate: {:?}", e))?;
-        xfer.xfer_real(&mut self.dest_z)
-            .map_err(|e| format!("Failed to xfer rappel dest_z: {:?}", e))?;
-        xfer.xfer_bool(&mut self.target_is_bldg)
-            .map_err(|e| format!("Failed to xfer rappel target_is_bldg: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AICombatDropState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-        let mut issued_command = self.issued_command;
-        xfer.xfer_bool(&mut issued_command)
-            .map_err(|e| format!("Failed to crc combat drop issued_command: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer.xfer_bool(&mut self.issued_command)
-            .map_err(|e| format!("Failed to xfer combat drop issued_command: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 #[path = "rappel_reset_tests.rs"]

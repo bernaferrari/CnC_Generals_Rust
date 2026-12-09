@@ -208,41 +208,10 @@ pub trait AIUpdateInterface: Send + Sync + std::fmt::Debug {
     fn validate_dozer_snapshot(&self) -> Result<(), String> {
         Err("AI runtime has no owned Dozer snapshot".into())
     }
-    fn xfer_dozer_snapshot_tail(
-        &mut self,
-        _xfer: &mut dyn crate::common::xfer::Xfer,
-    ) -> Result<(), String> {
-        Err("AI runtime has no owned Dozer snapshot".into())
-    }
 
-    fn xfer_ai_update_state(&mut self, _xfer: &mut dyn Xfer) -> Result<bool, String> {
-        Ok(false)
-    }
-    fn xfer_ai_update_state_with_locomotors(
-        &mut self,
-        _xfer: &mut dyn Xfer,
-        _lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-    ) -> Result<bool, String> {
-        Err("AI does not admit receiving locomotor definitions".into())
-    }
     /// Version-aware form used by the owning module. Version five adds the
     /// non-Jet specialized AI tails; version four saves contain only the legacy
     /// Jet tail. Test doubles keep their legacy behavior through this default.
-    fn xfer_ai_update_state_for_version(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        _ai_update_version: u8,
-    ) -> Result<bool, String> {
-        self.xfer_ai_update_state(xfer)
-    }
-    fn xfer_ai_update_state_with_locomotors_for_version(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-        _ai_update_version: u8,
-    ) -> Result<bool, String> {
-        self.xfer_ai_update_state_with_locomotors(xfer, lookup)
-    }
     fn load_post_process_with_world(
         &mut self,
         _world: &mut dyn ai_world::AiWorld,

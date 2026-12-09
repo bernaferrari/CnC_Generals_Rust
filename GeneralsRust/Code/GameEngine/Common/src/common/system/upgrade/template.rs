@@ -10,7 +10,6 @@ use crate::common::ascii_string::AsciiString;
 use crate::common::ini::ini_misc_audio::AudioEventRTS;
 use crate::common::ini::{FieldParse, INI, INIError};
 use crate::common::name_key_generator::{NameKeyGenerator, NameKeyType};
-use crate::common::system::{Snapshotable, Xfer};
 
 type Real = f32;
 type Int = i32;
@@ -243,25 +242,6 @@ impl Default for UpgradeTemplate {
     }
 }
 
-impl Snapshotable for UpgradeTemplate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // INI parsing functions
 fn parse_display_name(

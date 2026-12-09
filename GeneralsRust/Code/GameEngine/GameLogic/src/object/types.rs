@@ -2,8 +2,6 @@
 
 use std::sync::Arc;
 
-use crate::common::Snapshot;
-use crate::common::xfer::{Xfer, XferExt};
 use crate::common::{AsciiString, Bool, Int, ThingTemplate, UnsignedInt};
 use crate::helpers::TheThingFactory;
 use crate::player::Player;
@@ -47,48 +45,3 @@ impl LegacyObjectTypes for ObjectTypes {
     }
 }
 
-impl Snapshot for ObjectTypes {
-    fn crc(&self, _xfer: &mut dyn Xfer) {
-        // No CRC state beyond contents; handled elsewhere if needed.
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        // Versioning retained for parity even though binary compatibility is not yet finalised.
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        if let Err(err) = xfer.xfer_version(&mut version, current_version) {
-            log::warn!("ObjectTypes::xfer version negotiation failed: {}", err);
-        }
-
-        let (list_name, object_types) = self.snapshot_fields_mut();
-        // Transfer list name.
-        let _ = xfer.xfer_string(list_name.as_mut_string_buffer());
-
-        // Transfer vector size and elements.
-        let mut count = object_types.len() as u16;
-        xfer.xfer_u16(&mut count);
-
-        if !xfer.is_loading() {
-            for name in &mut *object_types {
-                let _ = xfer.xfer_string(name.as_mut_string_buffer());
-            }
-        } else {
-            if !object_types.is_empty() {
-                debug_assert!(
-                    object_types.is_empty(),
-                    "ObjectTypes::xfer - object_types should be empty on load"
-                );
-            }
-            object_types.clear();
-            for _ in 0..count {
-                let mut name = AsciiString::from("");
-                let _ = xfer.xfer_string(name.as_mut_string_buffer());
-                object_types.push(name);
-            }
-        }
-    }
-
-    fn load_post_process(&mut self) {
-        // No additional post-load logic required.
-    }
-}

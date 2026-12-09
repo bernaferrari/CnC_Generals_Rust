@@ -26,7 +26,6 @@ use crate::object::unit::UnitAiStateRuntime;
 use crate::terrain::get_terrain_logic;
 use crate::waypoint::Waypoint;
 use crate::weapon::{WeaponReloadType, WeaponSlotType, WeaponStatus};
-use game_engine::common::system::{Snapshotable, Xfer};
 pub use game_engine::common::thing::jet_ai_data::JetAIUpdateModuleData;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use generals_sim::aircraft_producer::AircraftProducerLocation;
@@ -2424,6 +2423,7 @@ impl JetAIUpdate {
         self.position_lockon();
     }
 
+
     pub fn store_most_recent_command(&mut self, params: &AiCommandParams) {
         let waypoint = if let Some(id) = params.waypoint {
             if let Ok(terrain) = get_terrain_logic().read() {
@@ -2555,170 +2555,6 @@ impl Drop for JetAIUpdate {
     }
 }
 
-impl Snapshotable for JetAIUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ JetAIUpdate::xfer version 2 (JetAIUpdate.cpp:2529-2585)
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        let mut version: u8 = 2;
-        xfer_io(xfer.xfer_version(&mut version, 2))?;
-
-        let mut producer_position = self.producer_location.position().unwrap_or_default();
-        for value in &mut producer_position {
-            xfer_io(xfer.xfer_real(value))?;
-        }
-        self.most_recent_command.do_xfer(xfer)?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.attack_loco_expire_frame))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.attackers_miss_expire_frame))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.return_to_base_frame))?;
-
-        let mut targeted_count = self.targeted_by.len() as i32;
-        xfer_io(xfer.xfer_int(&mut targeted_count))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.targeted_by.clear();
-            self.targeted_by.reserve(targeted_count.max(0) as usize);
-        }
-        for idx in 0..targeted_count.max(0) as usize {
-            let mut id = if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-                INVALID_ID
-            } else {
-                self.targeted_by.get(idx).copied().unwrap_or(INVALID_ID)
-            };
-            xfer_io(xfer.xfer_object_id(&mut id))?;
-            if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-                self.targeted_by.push(id);
-            }
-        }
-
-        xfer_io(xfer.xfer_unsigned_int(&mut self.untargetable_expire_frame))?;
-
-        let mut draw_name = if self.lockon_drawable.is_some() {
-            self.data().lockon_cursor.as_str().to_string()
-        } else {
-            String::new()
-        };
-        xfer_io(xfer.xfer_ascii_string(&mut draw_name))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load
-            && !draw_name.is_empty()
-            && self.lockon_drawable.is_none()
-        {
-            self.build_lockon_drawable_if_necessary();
-        }
-
-        let producer_location_flag = 1 << JetFlag::HasProducerLocation as u32;
-        let producer_flag =
-            u32::from(self.producer_location.position().is_some()) << JetFlag::HasProducerLocation as u32;
-        let mut flags = (self.flags | producer_flag) as i32;
-        xfer_io(xfer.xfer_int(&mut flags))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.flags = flags as u32 & !producer_location_flag;
-            self.producer_location = (flags as u32 & producer_location_flag != 0)
-                .then_some(producer_position)
-                .into();
-        }
-
-        if version >= 2 {
-            xfer_io(xfer.xfer_bool(&mut self.engines_on))?;
-        } else if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.engines_on = self.get_flag(JetFlag::TakeoffInProgress)
-                || self.get_flag(JetFlag::LandingInProgress)
-                || self
-                    .with_object(|guard| {
-                        guard.is_significantly_above_terrain()
-                            || guard.is_kind_of(KindOf::ProducedAtHelipad)
-                    })
-                    .unwrap_or(false);
-        }
-
-        // Runtime taxi/queue/heli state needed to resume mid-flight after load.
-        let mut state_id = match self.state_machine.state {
-            Some(JetAIStateType::ReturningForLanding) => 0i32,
-            Some(JetAIStateType::TakingOffAwaitClearance) => 1,
-            Some(JetAIStateType::TaxiToTakeoff) => 2,
-            Some(JetAIStateType::PauseBeforeTakeoff) => 3,
-            Some(JetAIStateType::TakingOff) => 4,
-            Some(JetAIStateType::LandingAwaitClearance) => 5,
-            Some(JetAIStateType::Landing) => 6,
-            Some(JetAIStateType::TaxiFromLanding) => 7,
-            Some(JetAIStateType::TaxiFromHangar) => 8,
-            Some(JetAIStateType::OrientForParkingPlace) => 9,
-            Some(JetAIStateType::ReloadAmmo) => 10,
-            Some(JetAIStateType::ReturnToDeadAirfield) => 11,
-            Some(JetAIStateType::CirclingDeadAirfield) => 12,
-            None => -1,
-        };
-        xfer_io(xfer.xfer_int(&mut state_id))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.state_machine.state = match state_id {
-                0 => Some(JetAIStateType::ReturningForLanding),
-                1 => Some(JetAIStateType::TakingOffAwaitClearance),
-                2 => Some(JetAIStateType::TaxiToTakeoff),
-                3 => Some(JetAIStateType::PauseBeforeTakeoff),
-                4 => Some(JetAIStateType::TakingOff),
-                5 => Some(JetAIStateType::LandingAwaitClearance),
-                6 => Some(JetAIStateType::Landing),
-                7 => Some(JetAIStateType::TaxiFromLanding),
-                8 => Some(JetAIStateType::TaxiFromHangar),
-                9 => Some(JetAIStateType::OrientForParkingPlace),
-                10 => Some(JetAIStateType::ReloadAmmo),
-                11 => Some(JetAIStateType::ReturnToDeadAirfield),
-                12 => Some(JetAIStateType::CirclingDeadAirfield),
-                _ => None,
-            };
-            if matches!(
-                self.state_machine.state,
-                Some(JetAIStateType::TaxiToTakeoff)
-            ) {
-                register_taxi_to_takeoff(self.object_id);
-            }
-        }
-        xfer_io(xfer.xfer_unsigned_int(&mut self.state_machine.pause_until))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.state_machine.pause_transfer))?;
-        xfer_io(xfer.xfer_object_id(&mut self.state_machine.waited_for_taxi_id))?;
-        xfer_io(xfer.xfer_bool(&mut self.state_machine.reset_timer))?;
-        xfer_io(xfer.xfer_bool(&mut self.state_machine.pause_afterburners))?;
-        xfer_io(xfer.xfer_int(&mut self.state_machine.heli_index))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_path[0].x))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_path[0].y))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_path[0].z))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_path[1].x))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_path[1].y))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_path[1].z))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_loc.x))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_loc.y))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_loc.z))?;
-        xfer_io(xfer.xfer_real(&mut self.state_machine.heli_parking_orientation))?;
-        let (mut duration, mut ready_frame) =
-            self.state_machine.rearm.map_or((0, 0), AirfieldRearm::frame_state);
-        xfer_io(xfer.xfer_unsigned_int(&mut duration))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut ready_frame))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.state_machine.rearm = AirfieldRearm::from_frame_state(duration, ready_frame);
-            self.state_machine.circling_airfield_search = AirfieldSearchCadence::default();
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if !self.engines_on {
-            let _ = self.with_object_mut(|guard| {
-                if let Some(drawable) = guard.get_drawable() {
-                    if let Ok(mut drawable_guard) = drawable.write() {
-                        drawable_guard.enable_ambient_sound_from_script(false);
-                    }
-                }
-            });
-        }
-        Ok(())
-    }
-}
 
 /// Module wrapper for JetAIUpdate to align with module system expectations.
 #[derive(Debug)]
@@ -2750,95 +2586,12 @@ impl Module for JetAIUpdateModule {
     }
 }
 
-impl Snapshotable for JetAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.write().xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
 
-    #[test]
-    fn jet_stored_attack_command_damage_survives_reconstitute_and_snapshot_replay() {
-        let target_id = 0xA771;
-        let other_target_id = 0xB882;
-        let mut params = AiCommandParams::new(
-            AiCommandType::AttackObject,
-            crate::common::CommandSourceType::FromScript,
-        );
-        params.obj = Some(target_id);
-        params.other_obj = Some(other_target_id);
-        params.pos = Coord3D::new(12.25, -31.5, 7.75);
-        params.int_value = 4;
-        params.damage.input.source_id = 0xD993;
-        params.damage.input.source_player_mask =
-            crate::common::PlayerMaskType::PLAYER_3 | crate::common::PlayerMaskType::PLAYER_7;
-        params.damage.input.damage_type = DamageType::JetMissiles;
-        params.damage.input.damage_status_type = crate::common::ObjectStatusTypes::NoAttack;
-        params.damage.input.damage_fx_override = DamageType::Flame;
-        params.damage.input.death_type = DeathType::Exploded;
-        params.damage.input.amount = 73.25;
-        params.damage.input.kill = true;
-        params.damage.input.shock_wave_vector = Coord3D::new(1.25, -2.5, 3.75);
-        params.damage.input.shock_wave_amount = 4.5;
-        params.damage.input.shock_wave_radius = 5.5;
-        params.damage.input.shock_wave_taper_off = 0.25;
-        params.damage.output.actual_damage_dealt = 59.75;
-        params.damage.output.actual_damage_clipped = 13.5;
-        params.damage.output.no_effect = true;
-        params.damage.sync_from_input();
-
-        let mut jet = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 0xC114);
-        jet.store_most_recent_command(&params);
-        let in_memory_replay = jet.reconstitute_command_params();
-        assert_eq!(in_memory_replay.cmd, AiCommandType::AttackObject);
-        assert_eq!(
-            in_memory_replay.cmd_source,
-            crate::common::CommandSourceType::FromScript
-        );
-        assert_eq!(in_memory_replay.obj, Some(target_id));
-        assert_eq!(in_memory_replay.other_obj, Some(other_target_id));
-        assert_eq!(in_memory_replay.pos, params.pos);
-        assert_eq!(in_memory_replay.int_value, params.int_value);
-        assert_damage_payload(&in_memory_replay.damage);
-
-        let mut bytes = Vec::new();
-        {
-            let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-            jet.xfer(&mut save).unwrap();
-        }
-        let mut restored_jet = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 0xC114);
-        {
-            let mut load = XferLoad::new(Cursor::new(bytes), 1);
-            restored_jet.xfer(&mut load).unwrap();
-        }
-
-        // This is the post-load command replay payload consumed by JetAIUpdate.
-        let replayed = restored_jet.reconstitute_command_params();
-        assert_eq!(replayed.cmd, AiCommandType::AttackObject);
-        assert_eq!(
-            replayed.cmd_source,
-            crate::common::CommandSourceType::FromScript
-        );
-        assert_eq!(replayed.obj, Some(target_id));
-        assert_eq!(replayed.other_obj, Some(other_target_id));
-        assert_eq!(replayed.pos, params.pos);
-        assert_eq!(replayed.int_value, params.int_value);
-        assert_damage_payload(&replayed.damage);
-    }
 
     fn assert_damage_payload(damage: &DamageInfo) {
         assert_eq!(damage.input.source_id, 0xD993);
@@ -2961,50 +2714,6 @@ mod tests {
         assert!((takeoff[0].x - takeoff[1].x).abs() < f32::EPSILON);
     }
 
-    #[test]
-    fn jet_runtime_xfer_restores_producer_queue_and_flags() {
-        let mut original = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 7);
-        original.producer_location.remember([11.0, 22.0, 33.0]);
-        original.return_to_base_frame = 99;
-        original.flags = 1 << JetFlag::TaxiInProgress as u32;
-        original.engines_on = true;
-        original.state_machine.state = Some(JetAIStateType::TaxiToTakeoff);
-        original.state_machine.waited_for_taxi_id = 5;
-        original.state_machine.pause_until = 40;
-        original.state_machine.rearm = Some(AirfieldRearm::begin(10, 240));
-        original.targeted_by.push(3);
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            original.xfer(&mut save).unwrap();
-        }
-
-        let mut restored = JetAIUpdate::new(ModuleDataHandle::new(JetAIUpdateModuleData::default()), 7);
-        restored.state_machine.circling_airfield_search = AirfieldSearchCadence::begin();
-        {
-            let cursor = Cursor::new(bytes);
-            let mut load = XferLoad::new(cursor, 1);
-            restored.xfer(&mut load).unwrap();
-        }
-
-        assert_eq!(restored.producer_location.position(), Some([11.0, 22.0, 33.0]));
-        assert_eq!(restored.return_to_base_frame, 99);
-        assert!(restored.get_flag(JetFlag::TaxiInProgress));
-        assert!(restored.engines_on);
-        assert_eq!(
-            restored.state_machine.state,
-            Some(JetAIStateType::TaxiToTakeoff)
-        );
-        assert_eq!(restored.state_machine.waited_for_taxi_id, 5);
-        assert_eq!(restored.state_machine.pause_until, 40);
-        assert_eq!(restored.state_machine.rearm.unwrap().frame_state(), (240, 250));
-        assert_eq!(restored.state_machine.rearm.unwrap().clip_fraction(130), 0.5);
-        assert!(restored.state_machine.circling_airfield_search.tick());
-        assert_eq!(restored.targeted_by, vec![3]);
-        unregister_taxi_to_takeoff(7);
-    }
 
     #[test]
     fn exit_production_does_not_leave_pending_replay() {

@@ -303,63 +303,6 @@ fn receiving_factory_error_stops_before_later_rows_and_retains_recalc_request() 
     assert!(draw.need_recalc_bone_particle_systems);
 }
 
-#[test]
-fn receiving_successful_prefix_is_not_duplicated_after_later_factory_error() {
-    let mut draw = model();
-    draw.model_data_mut().condition_states[0]
-        .particle_sys_bones
-        .push(ParticleSysBoneInfo {
-            bone_name: AsciiString::from("FXBONE"),
-            particle_system: AsciiString::from("LaterRow"),
-        });
-    let mut runtime = Receiver {
-        fail_template: Some("LaterRow"),
-        ..Receiver::default()
-    };
-    let error = Err("receiving manager rejected creation".into());
-    assert_eq!(
-        draw.prepare_state_particles_with_receiver(&context(37), &mut runtime),
-        error
-    );
-    assert_eq!(
-        runtime.events,
-        ["create:Smoke", "configure:41", "create:LaterRow"]
-    );
-    assert_eq!(draw.native_state_particle_count(), 1);
-    let events = runtime.events.clone();
-    runtime.fail_template = None;
-    assert_eq!(
-        draw.prepare_state_particles_with_receiver(&context(38), &mut runtime),
-        error
-    );
-    assert_eq!(runtime.events, events);
-    assert_eq!(runtime.frame, Some(37));
-    let mut bytes = Vec::new();
-    {
-        let mut save = game_engine::common::system::xfer_save::XferSave::new(
-            std::io::Cursor::new(&mut bytes),
-            1,
-        );
-        assert!(
-            draw.xfer(&mut save)
-                .unwrap_err()
-                .starts_with("cannot save failed native state-particle admission:")
-        );
-    }
-    assert!(bytes.is_empty());
-    draw.retire_native_state_particles(&mut runtime);
-    assert_eq!(runtime.events.last().unwrap(), "destroy:41");
-    assert!(draw.native_state_particle_failure.is_none());
-    assert_eq!(draw.native_state_particle_count(), 0);
-    draw.model_data_mut().condition_states[0].particle_sys_bones.pop();
-    assert_eq!(
-        draw.prepare_state_particles_with_receiver(&context(39), &mut runtime),
-        Ok(NativeStateParticlePreparation::Prepared(true))
-    );
-    assert_eq!(runtime.frame, Some(39));
-    assert_eq!(draw.native_state_particle_count(), 1);
-    draw.retire_native_state_particles(&mut runtime);
-}
 
 #[test]
 fn receiving_actual_state_transition_retires_failed_prefix_before_new_birth() {

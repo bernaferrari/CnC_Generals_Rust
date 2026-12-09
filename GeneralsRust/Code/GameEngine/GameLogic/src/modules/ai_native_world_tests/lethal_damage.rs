@@ -284,23 +284,6 @@ fn slow_proxy(game: &NativeMatch) -> game_engine::common::thing::update_module::
         .pop()
         .unwrap()
 }
-fn slow_snapshot(game: &NativeMatch) -> Vec<u8> {
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-    let entry = game
-        .target
-        .read()
-        .unwrap()
-        .module_by_name(&"SlowDeathBehavior".into())
-        .unwrap();
-    let mut bytes = Vec::new();
-    entry.with_module(|module| {
-        module
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    });
-    bytes
-}
 #[test]
 fn slow_death_retains_owner_until_actual_scheduled_final_phase() {
     let mut game = native_slow_world();
@@ -329,72 +312,6 @@ fn slow_death_retains_owner_until_actual_scheduled_final_phase() {
     assert_eq!(peer.target.read().unwrap().get_health(), 100.0);
 }
 
-#[test]
-fn slow_death_component_xfer_replaces_deadlines_without_replaying_on_die() {
-    use game_engine::common::system::xfer_load::XferLoad;
-    use std::io::Cursor;
-    let mut original = native_slow_world();
-    let mut restored = native_slow_world();
-    let first = original.target.clone();
-    let second = restored.target.clone();
-    original.operate(100, |world| {
-        world.attempt_damage_owned(&first, &mut fatal(1)).unwrap()
-    });
-    restored.operate(400, |world| {
-        world.attempt_damage_owned(&second, &mut fatal(1)).unwrap()
-    });
-    let saved = slow_snapshot(&original);
-    assert_ne!(
-        saved,
-        slow_snapshot(&restored),
-        "actual different operation frames must differ before load"
-    );
-    let entry = second
-        .read()
-        .unwrap()
-        .module_by_name(&"SlowDeathBehavior".into())
-        .unwrap();
-    entry.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-            .unwrap()
-    });
-    assert_eq!(saved, slow_snapshot(&restored));
-    // The paired worlds already executed the same lethal body/score/onDie input.
-    // This is the installed component's future, not a claim of whole-world Xfer.
-    Object::admit_update_schedule_from_handle(&second, &mut restored.scheduler).unwrap();
-    let first_proxy = slow_proxy(&original);
-    let second_proxy = slow_proxy(&restored);
-    assert_eq!(
-        original.scheduler.sleepy_entry_for(&first_proxy).unwrap().1,
-        restored
-            .scheduler
-            .sleepy_entry_for(&second_proxy)
-            .unwrap()
-            .1
-    );
-    assert_eq!(
-        original.operate(119, |world| world.tick_owned_updates(119).unwrap()),
-        1
-    );
-    assert_eq!(
-        restored.operate(119, |world| world.tick_owned_updates(119).unwrap()),
-        1
-    );
-    assert!(!first.read().unwrap().is_destroyed());
-    assert!(!second.read().unwrap().is_destroyed());
-    assert_eq!(
-        original.operate(120, |world| world.tick_owned_updates(120).unwrap()),
-        1
-    );
-    assert_eq!(
-        restored.operate(120, |world| world.tick_owned_updates(120).unwrap()),
-        1
-    );
-    assert!(first.read().unwrap().is_destroyed());
-    assert!(second.read().unwrap().is_destroyed());
-    assert_eq!(slow_snapshot(&original), slow_snapshot(&restored));
-}
 
 fn instant_ai_actor() -> Arc<dyn ThingTemplate> {
     let actual = instant_actor();

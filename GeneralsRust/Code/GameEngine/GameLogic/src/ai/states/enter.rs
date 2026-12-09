@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -503,9 +502,6 @@ impl StateImplementation for AIEnterState {
         let _ = self.finish_exit_with_optional_ai(status, Some(ai));
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIEnterState {
@@ -517,9 +513,6 @@ impl CppState for AIEnterState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.classic_on_enter_with_optional_ai(None)
@@ -606,9 +599,6 @@ impl StateImplementation for AIExitState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIExitState {
@@ -620,9 +610,6 @@ impl CppState for AIExitState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -818,9 +805,6 @@ impl StateImplementation for AIExitInstantlyState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIExitInstantlyState {
@@ -832,9 +816,6 @@ impl CppState for AIExitInstantlyState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -951,102 +932,8 @@ impl CppState for AIExitInstantlyState {
     }
 }
 
-impl Snapshotable for AIExitState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
 
-        let mut entry_to_clear = self.entry_to_clear;
-        xfer.xfer_object_id(&mut entry_to_clear)
-            .map_err(|e| format!("Failed to crc entry_to_clear: {:?}", e))?;
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer.xfer_object_id(&mut self.entry_to_clear)
-            .map_err(|e| format!("Failed to xfer entry_to_clear: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIExitInstantlyState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut entry_to_clear = self.entry_to_clear;
-        xfer.xfer_object_id(&mut entry_to_clear)
-            .map_err(|e| format!("Failed to crc entry_to_clear: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer.xfer_object_id(&mut self.entry_to_clear)
-            .map_err(|e| format!("Failed to xfer entry_to_clear: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIEnterState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        if version >= 2 {
-            self.base.crc(xfer)?;
-        }
-
-        let mut entry_to_clear = self.entry_to_clear;
-        xfer.xfer_object_id(&mut entry_to_clear)
-            .map_err(|e| format!("Failed to crc entry_to_clear: {:?}", e))?;
-        let mut goal_position = self.goal_position.clone();
-        xfer.xfer_coord3d(&mut goal_position);
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        if version >= 2 {
-            self.base.xfer(xfer)?;
-        }
-
-        xfer.xfer_object_id(&mut self.entry_to_clear)
-            .map_err(|e| format!("Failed to xfer entry_to_clear: {:?}", e))?;
-        xfer.xfer_coord3d(&mut self.goal_position);
-        if xfer.is_loading() {
-            self.base.goal_position = self.goal_position;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 #[path = "enter/owned_exit.rs"]
 mod owned_exit;

@@ -5,7 +5,6 @@ use super::module::{ModuleData, NameKeyType};
 use super::radius_decal_data::{RADIUS_DECAL_TEMPLATE_FIELDS, RadiusDecalTemplate};
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::{FieldParse, INI, INIError};
-use crate::common::system::{Snapshotable, Xfer};
 use glam::Vec3;
 use std::any::Any;
 
@@ -80,35 +79,6 @@ impl ModuleData for DeliverPayloadAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for DeliverPayloadAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.door_delay))?;
-        xfer_io(xfer.xfer_real(&mut self.max_distance_to_target))?;
-        xfer_io(xfer.xfer_int(&mut self.max_number_attempts))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.drop_delay))?;
-        for vector in [&mut self.drop_offset, &mut self.drop_variance] {
-            let _ = xfer.xfer_real(&mut vector.x);
-            let _ = xfer.xfer_real(&mut vector.y);
-            let _ = xfer.xfer_real(&mut vector.z);
-        }
-        xfer_io(xfer.xfer_ascii_string(self.put_in_container_name.as_mut_string_buffer()))?;
-        xfer_io(xfer.xfer_real(&mut self.delivery_decal_radius))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn required_value<'a>(tokens: &'a [&'a str]) -> Result<&'a str, INIError> {
     tokens

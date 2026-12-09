@@ -8,7 +8,6 @@ use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::common::audio::AudioEventRts;
 use crate::common::types::Relationship;
 use crate::common::types::SHADOW_NAMES;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, CoordOrigin, DisabledMaskType, DisabledType, GameLogicRandomValue,
     KindOf, LocomotorSetType, MODELCONDITION_DOOR_1_CLOSING, MODELCONDITION_DOOR_1_OPENING,
@@ -27,7 +26,7 @@ use crate::modules::{
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
 use crate::object::SpecialPowerTemplate;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::special_power_module::Waypoint;
 use crate::object::special_power_template::find_or_create_special_power_template;
 use crate::object::update::does_special_power_update_pass_science_test_for_object;
@@ -37,7 +36,6 @@ use crate::weapon::WeaponTemplate;
 use crate::weapon::with_weapon_store;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -1399,59 +1397,6 @@ impl BehaviorModuleInterface for SpectreGunshipUpdate {
     }
 }
 
-impl Snapshotable for SpectreGunshipUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_coord3d(&mut self.initial_target_position);
-        xfer.xfer_coord3d(&mut self.override_target_destination);
-        xfer.xfer_coord3d(&mut self.satellite_position);
-
-        let mut status = self.status as i32;
-        xfer.xfer_i32(&mut status)
-            .map_err(|e| format!("Failed to xfer status: {:?}", e))?;
-        self.status = match status {
-            1 => GunshipStatus::Orbiting,
-            2 => GunshipStatus::Departing,
-            3 => GunshipStatus::Idle,
-            _ => GunshipStatus::Inserting,
-        };
-
-        xfer.xfer_unsigned_int(&mut self.orbit_escape_frame)
-            .map_err(|e| format!("Failed to xfer orbit_escape_frame: {:?}", e))?;
-        if version < 2 {
-            let mut attack_decal = RadiusDecal::new(Coord3D::origin(), 0.0);
-            let mut targeting_decal = RadiusDecal::new(Coord3D::origin(), 0.0);
-            xfer.xfer_radius_decal_mut(&mut attack_decal);
-            xfer.xfer_radius_decal_mut(&mut targeting_decal);
-            self.attack_area_decal = Some(attack_decal);
-            self.targeting_reticle_decal = Some(targeting_decal);
-        }
-        if version >= 2 {
-            xfer.xfer_coord3d(&mut self.gattling_target_position);
-            xfer.xfer_coord3d(&mut self.position_to_shoot_at);
-            xfer.xfer_unsigned_int(&mut self.ok_to_fire_howitzer_counter)
-                .map_err(|e| format!("Failed to xfer ok_to_fire_howitzer_counter: {:?}", e))?;
-            xfer.xfer_object_id(&mut self.gattling_id)
-                .map_err(|e| format!("Failed to xfer gattling_id: {:?}", e))?;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct SpectreGunshipUpdateFactory;
 
@@ -1486,19 +1431,6 @@ impl SpectreGunshipUpdateModule {
     }
 }
 
-impl Snapshotable for SpectreGunshipUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SpectreGunshipUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

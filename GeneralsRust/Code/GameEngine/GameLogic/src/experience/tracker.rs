@@ -10,7 +10,6 @@
 //! documented on [`ExperienceTracker::DEFAULT_EXPERIENCE_REQUIRED`].
 
 use crate::common::types::{ObjectID, VeterancyLevel};
-use crate::common::{Xfer, XferMode, XferVersion};
 use crate::helpers::TheGameLogic;
 
 /// Wave 420: host-only path has no dual-world factory objects.
@@ -494,36 +493,6 @@ impl ExperienceTracker {
         0
     }
 
-    /// Serialize tracker state for save/load parity with C++ ExperienceTracker::xfer.
-    pub fn xfer_state(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        // C++ parity: xferUser(&m_currentLevel, sizeof(VeterancyLevel))
-        let mut current_level = (self.current_level as i32).to_ne_bytes();
-        xfer.xfer_user(&mut current_level)
-            .map_err(|e| e.to_string())?;
-        let current_level = i32::from_ne_bytes(current_level);
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.current_level = match current_level {
-                1 => VeterancyLevel::Veteran,
-                2 => VeterancyLevel::Elite,
-                3 => VeterancyLevel::Heroic,
-                _ => VeterancyLevel::Regular,
-            };
-        }
-
-        xfer.xfer_int(&mut self.current_experience)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut self.experience_sink)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.experience_scalar)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
 }
 
 impl Default for ExperienceTracker {

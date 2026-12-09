@@ -15,10 +15,9 @@ use crate::modules::{
     ProductionRallyBehavior, UPDATE_SLEEP_FOREVER, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::path::PATHFIND_CELL_SIZE_F;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleInterfaceType, Thing as ModuleThing,
 };
@@ -393,19 +392,6 @@ impl DefaultProductionExitBehaviorModule {
     }
 }
 
-impl Snapshotable for DefaultProductionExitBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for DefaultProductionExitBehaviorModule {
     fn get_production_rally_point_behavior(
@@ -507,37 +493,6 @@ const DEFAULT_PRODUCTION_EXIT_FIELDS: &[FieldParse<DefaultProductionExitModuleDa
     },
 ];
 
-impl Snapshotable for DefaultProductionExitBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data
-            .read()
-            .downcast_ref::<DefaultProductionExitModuleData>()
-            .expect("Invalid module data")
-            .crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("DefaultProductionExitBehavior::xfer version failed: {err}"))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_coord3d(&mut self.rally_point);
-        xfer.xfer_bool(&mut self.rally_point_exists)
-            .map_err(|err| {
-                format!("DefaultProductionExitBehavior::xfer rally_point_exists failed: {err}")
-            })?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        let mut guard = self.data.write();
-        let data = (&mut *guard as &mut dyn Any)
-            .downcast_mut::<DefaultProductionExitModuleData>()
-            .expect("Invalid module data");
-        data.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

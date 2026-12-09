@@ -10,7 +10,6 @@ use super::body_module::{
     ArmorSetType, BodyDamageType, BodyModuleInterface, BodyResult, DamageInfo, DamageInfoInput,
     DamageType, MaxHealthChangeType, ObjectId, VeterancyLevel,
 };
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 
 /// Highlander body implementation - resists normal damage but vulnerable to unresistable
 pub struct HighlanderBody {
@@ -299,28 +298,8 @@ impl BodyModuleInterface for HighlanderBody {
         self.active_body.update_body_particle_systems()
     }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
-impl Snapshotable for HighlanderBody {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.active_body.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.active_body.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.active_body.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

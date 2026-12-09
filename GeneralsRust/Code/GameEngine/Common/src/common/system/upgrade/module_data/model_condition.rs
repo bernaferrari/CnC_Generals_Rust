@@ -1,8 +1,6 @@
 //! Authored ModelConditionUpgrade module data and its INI fields.
 
-use super::{
-    FieldParse, INI, INIError, ModuleData, NameKeyType, Snapshotable, UpgradeMuxData, Xfer,
-};
+use super::{FieldParse, INI, INIError, ModuleData, NameKeyType, UpgradeMuxData};
 use crate::common::model_condition::ModelConditionFlags;
 use std::any::Any;
 

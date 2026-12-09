@@ -9,8 +9,6 @@
 use game_engine::common::game_common::MAX_PLAYER_COUNT;
 use serde::{Deserialize, Serialize};
 
-mod xfer;
-
 pub const INVALID_OBJECT_ID: u32 = u32::MAX;
 pub const INVALID_DRAWABLE_ID: u32 = 0;
 

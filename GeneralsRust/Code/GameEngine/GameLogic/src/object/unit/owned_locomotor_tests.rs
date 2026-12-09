@@ -8,7 +8,6 @@ use crate::locomotor::{LocomotorTemplate};
 use crate::modules::AIUpdateInterface;
 use crate::object::object_factory::{ObjectCreationFlags, ObjectFactory};
 use crate::object::update::AIUpdateModuleData;
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
 use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
 use std::io::Cursor;
@@ -159,42 +158,6 @@ fn same_id_runtime_locomotors_are_independent() {
     assert_eq!(second.get_active().unwrap().preferred_height, 90.0);
 }
 
-#[test]
-fn same_id_restore_preserves_current_locomotor_without_unit_registry() {
-    if !child(concat!(
-        module_path!(),
-        "::same_id_restore_preserves_current_locomotor_without_unit_registry"
-    )) {
-        return;
-    }
-    let _serial = crate::test_sync::lock();
-    definitions();
-    let mut saved = runtime(730022, "OwnedNormalLoco");
-    saved.with_cur_locomotor_mut(&mut |loco| loco.preferred_height = 47.0);
-    let mut bytes = Cursor::new(Vec::new());
-    saved
-        .xfer_locomotor_set_state(&mut XferSave::new(&mut bytes, 1))
-        .unwrap();
-    let mut restored = runtime(730022, "OwnedOtherLoco");
-    // AIUpdate.cpp version4 clears the existing set before loading all runtime members.
-    restored
-        .xfer_locomotor_set_state(&mut XferLoad::new(Cursor::new(bytes.into_inner()), 1))
-        .unwrap();
-    let restored = restored
-        .get_locomotor_set_clone()
-        .expect("loaded AI owns saved set and current pointer");
-    assert_eq!(restored.active_name(), Some("OwnedNormalLoco"));
-    assert_eq!(restored.get_active().unwrap().preferred_height, 47.0);
-    assert_eq!(
-        saved
-            .get_locomotor_set_clone()
-            .unwrap()
-            .get_active()
-            .unwrap()
-            .preferred_height,
-        47.0
-    );
-}
 
 #[test]
 fn authored_generic_and_transport_ai_proxies_have_initial_phase() {

@@ -19,7 +19,6 @@ use crate::modules::{AIUpdateInterface, HackInternetAIUpdateInterface};
 use crate::object::unit::UnitAiStateRuntime;
 use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 /// Wave 358: host-only path has no dual-world factory objects.
@@ -117,34 +116,6 @@ impl ModuleData for HackInternetAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for HackInternetAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.unpack_time))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.pack_time))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.cash_update_delay))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.cash_update_delay_fast))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.regular_cash_amount))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.veteran_cash_amount))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.elite_cash_amount))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.heroic_cash_amount))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.xp_per_cash_update))?;
-        xfer_io(xfer.xfer_real(&mut self.pack_unpack_variation_factor))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_auto_acquire_field(
     _ini: &mut INI,
@@ -338,19 +309,6 @@ impl Module for HackInternetAIUpdateModule {
     }
 }
 
-impl Snapshotable for HackInternetAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.write().xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// HackInternet AI runtime logic.
 #[derive(Debug, Clone)]
@@ -829,51 +787,6 @@ impl HackInternetAIUpdate {
     }
 }
 
-impl Snapshotable for HackInternetAIUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-
-        let mut version: u8 = 1;
-        xfer_io(xfer.xfer_version(&mut version, 1))?;
-
-        let mut state_id = hack_internet_state_id(self.state);
-        let mut frames_remaining = hack_internet_state_frames(self.state);
-        xfer_io(xfer.xfer_unsigned_int(&mut state_id))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut frames_remaining))?;
-        if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.state = hack_internet_state_from_xfer(state_id, frames_remaining);
-        }
-
-        let mut has_pending_command = self.pending_command.is_some();
-        xfer_io(xfer.xfer_bool(&mut has_pending_command))?;
-        if has_pending_command {
-            let mut storage = self
-                .pending_command
-                .as_ref()
-                .map(hack_internet_command_storage_from_params)
-                .unwrap_or_else(hack_internet_default_command_storage);
-            storage.do_xfer(xfer)?;
-            if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-                self.pending_command = Some(hack_internet_command_params_from_storage(&storage));
-            }
-        } else if xfer.get_xfer_mode() == game_engine::common::system::XferMode::Load {
-            self.pending_command = None;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn hack_internet_state_id(state: HackInternetState) -> UnsignedInt {
     match state {
@@ -982,8 +895,6 @@ impl HackInternetAIUpdateInterface for HackInternetAIUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::xfer_load::XferLoad;
-    use game_engine::system::xfer_save::XferSave;
     use std::io::Cursor;
 
     fn parse_field(data: &mut HackInternetAIUpdateModuleData, token: &str, values: &[&str]) {
@@ -1036,52 +947,4 @@ mod tests {
         assert_eq!(data.xp_per_cash_update, 9);
     }
 
-    #[test]
-    fn hack_internet_xfer_preserves_pending_command_and_state_timer() {
-        let mut original = HackInternetAIUpdate::new(ModuleDataHandle::new(HackInternetAIUpdateModuleData::default()), 77);
-        original.state = HackInternetState::Packing {
-            frames_remaining: 123,
-        };
-
-        let mut command =
-            AiCommandParams::new(AiCommandType::MoveToPosition, CommandSourceType::FromAi);
-        command.pos = Coord3D::new(12.0, 34.0, 56.0);
-        command.obj = Some(4321);
-        command.other_obj = Some(8765);
-        command.team = Some("Hackers".to_string());
-        command.coords = vec![Coord3D::new(1.0, 2.0, 3.0)];
-        command.int_value = 44;
-        original.pending_command = Some(command);
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            original.xfer(&mut save).unwrap();
-        }
-
-        let mut loaded = HackInternetAIUpdate::new(ModuleDataHandle::new(HackInternetAIUpdateModuleData::default()), 77);
-        {
-            let cursor = Cursor::new(bytes.as_slice());
-            let mut load = XferLoad::new(cursor, 1);
-            loaded.xfer(&mut load).unwrap();
-        }
-
-        assert_eq!(
-            loaded.state,
-            HackInternetState::Packing {
-                frames_remaining: 123
-            }
-        );
-
-        let pending = loaded.pending_command.expect("pending command restored");
-        assert_eq!(pending.cmd, AiCommandType::MoveToPosition);
-        assert_eq!(pending.cmd_source, CommandSourceType::FromAi);
-        assert_eq!(pending.pos, Coord3D::new(12.0, 34.0, 56.0));
-        assert_eq!(pending.obj, Some(4321));
-        assert_eq!(pending.other_obj, Some(8765));
-        assert_eq!(pending.team.as_deref(), Some("Hackers"));
-        assert_eq!(pending.coords, vec![Coord3D::new(1.0, 2.0, 3.0)]);
-        assert_eq!(pending.int_value, 44);
-    }
 }

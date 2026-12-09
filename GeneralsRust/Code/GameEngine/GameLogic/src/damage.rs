@@ -3,11 +3,7 @@
 //! Mirrors the original `Damage.h` / `Damage.cpp` definitions with full
 //! behavior parity: types, enums, serialization, and helper functions.
 
-use crate::common::XferExt;
-use crate::common::{
-    AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, Real, Snapshot, ThingTemplate,
-    xfer::Xfer,
-};
+use crate::common::{AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, Real, ThingTemplate};
 pub use crate::common::{BodyDamageType, PlayerMaskType};
 pub use generals_sim::damage::{
     DAMAGE_TYPE_COUNT, DAMAGE_TYPE_FLAG_NAMES, DAMAGE_TYPE_FLAGS_ALL, DAMAGE_TYPE_FLAGS_NONE,
@@ -62,82 +58,6 @@ impl Default for DamageInfoInput {
     }
 }
 
-impl Snapshot for DamageInfoInput {
-    fn crc(&self, _xfer: &mut dyn Xfer) {
-        // C++ DamageInfoInput::crc is empty. ActiveBody checksums go through xfer().
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        const CURRENT_VERSION: u8 = 3;
-        let mut version = CURRENT_VERSION;
-        let _ = xfer.xfer_version(&mut version, CURRENT_VERSION);
-
-        let mut source_id = self.source_id;
-        let _ = xfer.xfer_unsigned_int(&mut source_id);
-        self.source_id = source_id;
-
-        let mut player_mask_bits = self.source_player_mask.bits() as u16;
-        let _ = xfer.xfer_unsigned_short(&mut player_mask_bits);
-        self.source_player_mask = PlayerMaskType::from_bits_truncate(player_mask_bits as u32);
-
-        let mut damage_type = self.damage_type as u32;
-        let _ = xfer.xfer_unsigned_int(&mut damage_type);
-        self.damage_type = DamageType::from_u32(damage_type);
-
-        if version >= 2 {
-            let mut damage_fx_override = self.damage_fx_override as u32;
-            let _ = xfer.xfer_unsigned_int(&mut damage_fx_override);
-            self.damage_fx_override = DamageType::from_u32(damage_fx_override);
-        }
-
-        let mut death_type = self.death_type as u32;
-        let _ = xfer.xfer_unsigned_int(&mut death_type);
-        self.death_type = DeathType::from_u32(death_type);
-
-        let mut amount = self.amount;
-        let _ = xfer.xfer_real(&mut amount);
-        self.amount = amount;
-
-        // C++ tests currentVersion (the constant 3), not the loaded version.
-        let mut kill = self.kill;
-        let _ = xfer.xfer_bool(&mut kill);
-        self.kill = kill;
-
-        let mut status_type = self.damage_status_type as u32;
-        let _ = xfer.xfer_unsigned_int(&mut status_type);
-        self.damage_status_type = ObjectStatusTypes::from_u32(status_type);
-
-        let mut shock_vec = self.shock_wave_vector;
-        let _ = xfer.xfer_coord3d(&mut shock_vec);
-        self.shock_wave_vector = shock_vec;
-
-        let mut shock_amount = self.shock_wave_amount;
-        let _ = xfer.xfer_real(&mut shock_amount);
-        self.shock_wave_amount = shock_amount;
-
-        let mut shock_radius = self.shock_wave_radius;
-        let _ = xfer.xfer_real(&mut shock_radius);
-        self.shock_wave_radius = shock_radius;
-
-        let mut shock_taper = self.shock_wave_taper_off;
-        let _ = xfer.xfer_real(&mut shock_taper);
-        self.shock_wave_taper_off = shock_taper;
-
-        if version >= 3 {
-            let mut thing_name = if let Some(template) = &self.source_template {
-                template.get_name().clone()
-            } else {
-                AsciiString::TheEmptyString()
-            };
-            let _ = xfer.xfer_string(thing_name.as_mut_string_buffer());
-            if xfer.is_loading() {
-                self.source_template = crate::helpers::TheThingFactory::find_template(&thing_name);
-            }
-        }
-    }
-
-    fn load_post_process(&mut self) {}
-}
 
 /// Outputs populated once damage processing completes (`DamageInfoOutput`).
 #[derive(Debug, Clone)]
@@ -163,34 +83,6 @@ impl Default for DamageInfoOutput {
     }
 }
 
-impl Snapshot for DamageInfoOutput {
-    fn crc(&self, _xfer: &mut dyn Xfer) {}
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        let _ = xfer.xfer_version(&mut version, CURRENT_VERSION);
-
-        let mut dealt = self.actual_damage_dealt;
-        let _ = xfer.xfer_real(&mut dealt);
-        self.actual_damage_dealt = dealt;
-
-        let mut clipped = self.actual_damage_clipped;
-        let _ = xfer.xfer_real(&mut clipped);
-        self.actual_damage_clipped = clipped;
-
-        let mut no_effect = self.no_effect;
-        let _ = xfer.xfer_bool(&mut no_effect);
-        self.no_effect = no_effect;
-
-        if xfer.is_loading() {
-            self.killed_target = false;
-            self.experience_awarded = 0.0;
-        }
-    }
-
-    fn load_post_process(&mut self) {}
-}
 
 /// Combined snapshot describing both the requested damage and the resolved results.
 #[derive(Debug, Clone, Default)]
@@ -207,26 +99,6 @@ pub struct DamageInfo {
     pub source_id: ObjectID,
 }
 
-impl Snapshot for DamageInfo {
-    fn crc(&self, _xfer: &mut dyn Xfer) {}
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        let _ = xfer.xfer_version(&mut version, CURRENT_VERSION);
-
-        self.input.xfer(xfer);
-        self.output.xfer(xfer);
-
-        // Sync compatibility fields after xfer
-        self.sync_from_input();
-    }
-
-    fn load_post_process(&mut self) {
-        // Ensure compatibility fields are in sync after loading
-        self.sync_from_input();
-    }
-}
 
 impl DamageInfo {
     /// Create an empty damage packet (matching the old `DamageInfo::DamageInfo` ctor).

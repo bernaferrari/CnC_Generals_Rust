@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 use crate::common::audio::TimeOfDay;
@@ -99,42 +98,6 @@ impl PrisonBehaviorModuleData {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for PrisonBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.base.crc(xfer)?;
-        let mut show_prisoners = self.show_prisoners;
-        xfer.xfer_bool(&mut show_prisoners)
-            .map_err(|e| e.to_string())?;
-        let mut prefix = self.prison_yard_bone_prefix.to_string();
-        xfer.xfer_ascii_string(&mut prefix)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)?;
-        xfer.xfer_bool(&mut self.show_prisoners)
-            .map_err(|e| e.to_string())?;
-        let mut prefix = self.prison_yard_bone_prefix.to_string();
-        xfer.xfer_ascii_string(&mut prefix)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == game_engine::common::system::xfer::XferMode::Load {
-            self.prison_yard_bone_prefix = AsciiString::from(prefix.as_str());
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 crate::impl_legacy_module_data_with_key_field!(PrisonBehaviorModuleData, module_tag_name_key);
@@ -608,110 +571,7 @@ impl ContainModuleInterface for PrisonBehaviorContainHandle {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for PrisonBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let guard = self
-            .behavior
-            .lock()
-            .map_err(|_| "PrisonBehaviorModule: behavior lock poisoned".to_string())?;
-        Snapshotable::crc(&*guard, xfer)
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // Live module snapshot is PrisonBehavior::xfer (version, OpenContain,
-        // visualCount + each yard objectID/drawableID). Do not skip visuals.
-        let mut guard = self
-            .behavior
-            .lock()
-            .map_err(|_| "PrisonBehaviorModule: behavior lock poisoned".to_string())?;
-        Snapshotable::xfer(&mut *guard, xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        let mut guard = self
-            .behavior
-            .lock()
-            .map_err(|_| "PrisonBehaviorModule: behavior lock poisoned".to_string())?;
-        Snapshotable::load_post_process(&mut *guard)
-    }
-}
-
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for PrisonBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        Snapshotable::crc(&self.contain, xfer)?;
-
-        let mut visual_count = self.visuals.len() as u16;
-        xfer.xfer_unsigned_short(&mut visual_count)
-            .map_err(|e| e.to_string())?;
-
-        for visual in &self.visuals {
-            let mut object_id = visual.object_id;
-            xfer.xfer_object_id(&mut object_id)
-                .map_err(|e| e.to_string())?;
-            let mut drawable_id = visual.drawable_id;
-            xfer.xfer_drawable_id(&mut drawable_id)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // Matches C++ PrisonBehavior::xfer (version 1)
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        // extend OpenContain base class
-        Snapshotable::xfer(&mut self.contain, xfer)?;
-
-        // C++ PrisonBehavior::xfer: visualCount then each m_objectID/m_drawableID.
-        let mut visual_count = self.visuals.len() as u16;
-        xfer.xfer_unsigned_short(&mut visual_count)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.is_reading() {
-            if !self.visuals.is_empty() {
-                return Err(
-                    "PrisonBehavior::xfer - the visual list should be empty but is not".to_string(),
-                );
-            }
-            for _ in 0..visual_count {
-                let mut object_id: ObjectID = 0;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-                let mut drawable_id: crate::common::DrawableID = 0;
-                xfer.xfer_drawable_id(&mut drawable_id)
-                    .map_err(|e| e.to_string())?;
-                self.visuals.push(PrisonVisual {
-                    object_id,
-                    drawable_id,
-                });
-            }
-        } else {
-            for visual in &self.visuals {
-                let mut object_id = visual.object_id;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-                let mut drawable_id = visual.drawable_id;
-                xfer.xfer_drawable_id(&mut drawable_id)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 impl Module for PrisonBehaviorModule {

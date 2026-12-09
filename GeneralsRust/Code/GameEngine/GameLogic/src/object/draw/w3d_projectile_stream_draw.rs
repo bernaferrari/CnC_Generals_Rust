@@ -9,7 +9,6 @@ use crate::helpers::TheGameClient;
 use crate::object::behavior::projectile_stream_update::MAX_PROJECTILE_STREAM;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData};
 use std::any::Any;
 
@@ -160,25 +159,6 @@ impl DrawModuleData for W3DProjectileStreamDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DProjectileStreamDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct W3DProjectileStreamDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
@@ -361,34 +341,6 @@ impl DrawModule for W3DProjectileStreamDraw {
     fn react_to_geometry_change(&mut self) {}
 }
 
-impl Snapshotable for W3DProjectileStreamDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ W3DProjectileStreamDraw::xfer: version 1, DrawModule::xfer, no payload.
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-        let mut draw_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut draw_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut drawable_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut drawable_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

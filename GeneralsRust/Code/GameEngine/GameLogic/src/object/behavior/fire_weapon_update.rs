@@ -53,11 +53,9 @@ use crate::common::ModuleData;
 use crate::common::{AsciiString, Bool, INVALID_ID as OBJECT_INVALID_ID, ObjectID, UnsignedInt};
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::weapon::{Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
@@ -103,31 +101,6 @@ impl FireWeaponUpdateModuleData {
 
 crate::impl_legacy_module_data_with_key_field!(FireWeaponUpdateModuleData, module_tag_name_key);
 
-impl Snapshotable for FireWeaponUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_string(&mut self.weapon_template_name)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.initial_delay_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.exclusive_weapon_delay)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// FireWeaponUpdate - fires weapon at object's own position continuously
 pub struct FireWeaponUpdate {
@@ -370,42 +343,6 @@ impl BehaviorModuleInterface for FireWeaponUpdate {
     }
 }
 
-impl Snapshotable for FireWeaponUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // Version
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        self.ensure_weapon_for_xfer()?;
-        if let Some(ref mut weapon) = self.weapon {
-            weapon.xfer(xfer)?;
-        }
-
-        // Version 2 fields
-        if version >= 2 {
-            xfer.xfer_unsigned_int(&mut self.initial_delay_frame)
-                .map_err(|e| format!("Failed to xfer initial_delay_frame: {:?}", e))?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // Post-load processing
-        if let Some(ref mut weapon) = self.weapon {
-            weapon.load_post_process()?;
-        }
-        Ok(())
-    }
-}
 
 /// Glue that exposes FireWeaponUpdate through the common Module trait.
 pub struct FireWeaponUpdateModule {
@@ -433,19 +370,6 @@ impl FireWeaponUpdateModule {
     }
 }
 
-impl Snapshotable for FireWeaponUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FireWeaponUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

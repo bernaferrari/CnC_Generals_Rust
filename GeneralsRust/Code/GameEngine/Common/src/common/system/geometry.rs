@@ -3,7 +3,6 @@
 //! C++ Reference: /GeneralsMD/Code/GameEngine/Source/Common/System/Geometry.cpp
 //! C++ Header:   /GeneralsMD/Code/GameEngine/Include/Common/Geometry.h
 
-use crate::common::system::{Snapshotable, Xfer, XferVersion};
 use serde::{Deserialize, Serialize};
 
 /// 2D Point structure (`Coord2D` in C++ `BaseType.h`).
@@ -1163,75 +1162,6 @@ impl Default for GeometryInfo {
 // C++ Reference: Geometry.cpp lines 534-581
 // ------------------------------------------------------------------------------------------------
 
-impl Snapshotable for GeometryInfo {
-    /// CRC - matches C++ GeometryInfo::crc() (Geometry.cpp line 534)
-    /// C++ implementation is empty.
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Save/Load transfer - matches C++ GeometryInfo::xfer() (Geometry.cpp lines 544-573)
-    ///
-    /// Version Info:
-    /// 1: Initial version
-    ///
-    /// Fields xfer'd (Geometry.cpp lines 553-571):
-    ///   1. type (GeometryType via xferUser, sizeof(enum)=4 on MSVC)
-    ///   2. isSmall (Bool)
-    ///   3. height (Real)
-    ///   4. majorRadius (Real)
-    ///   5. minorRadius (Real)
-    ///   6. boundingCircleRadius (Real)
-    ///   7. boundingSphereRadius (Real)
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version: XferVersion = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("GeometryInfo::xfer version error: {}", e))?;
-
-        // C++ Geometry.cpp:553 `xferUser(&m_type, sizeof(GeometryType))` — unscoped enum is int.
-        let mut geo_type = self.geometry_type as i32;
-        xfer.xfer_int(&mut geo_type)
-            .map_err(|e| format!("GeometryInfo::xfer type error: {}", e))?;
-        self.geometry_type = match geo_type {
-            0 => GeometryType::Sphere,
-            1 => GeometryType::Cylinder,
-            2 => GeometryType::Box,
-            _ => {
-                return Err(format!(
-                    "GeometryInfo::xfer invalid geometry type {geo_type}"
-                ));
-            }
-        };
-
-        xfer.xfer_bool(&mut self.is_small)
-            .map_err(|e| format!("GeometryInfo::xfer isSmall error: {}", e))?;
-
-        xfer.xfer_real(&mut self.height)
-            .map_err(|e| format!("GeometryInfo::xfer height error: {}", e))?;
-
-        // C++ xfers m_majorRadius (our `width`) and m_minorRadius (our `depth`)
-        xfer.xfer_real(&mut self.width)
-            .map_err(|e| format!("GeometryInfo::xfer majorRadius error: {}", e))?;
-
-        xfer.xfer_real(&mut self.depth)
-            .map_err(|e| format!("GeometryInfo::xfer minorRadius error: {}", e))?;
-
-        xfer.xfer_real(&mut self.bounding_circle_radius)
-            .map_err(|e| format!("GeometryInfo::xfer boundingCircleRadius error: {}", e))?;
-
-        xfer.xfer_real(&mut self.bounding_sphere_radius)
-            .map_err(|e| format!("GeometryInfo::xfer boundingSphereRadius error: {}", e))?;
-
-        Ok(())
-    }
-
-    /// Load post process - matches C++ GeometryInfo::loadPostProcess() (Geometry.cpp line 578)
-    /// C++ implementation is empty.
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod coord3d_cpp_parity {

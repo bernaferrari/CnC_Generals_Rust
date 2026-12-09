@@ -4,8 +4,7 @@
 //! Original C++ Author: Matthew D. Campbell, May 2002
 //! Rust conversion: 2025
 
-use super::{DieModule, DieModuleData, DieModuleInterface, xfer_die_module_base_versions};
-use crate::common::xfer::XferExt;
+use super::{DieModule, DieModuleData, DieModuleInterface};
 use crate::common::{Bool, ObjectID};
 use crate::damage::DamageInfo;
 use crate::object::Object;
@@ -15,7 +14,6 @@ use crate::object::die::{
 };
 use crate::scripting::engine::get_script_engine;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock};
 
 /// Module data for SpecialPowerCompletionDie
@@ -36,49 +34,6 @@ impl Default for SpecialPowerCompletionDieModuleData {
     }
 }
 
-impl Snapshotable for SpecialPowerCompletionDieModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SpecialPowerCompletionDieModuleData crc version: {e:?}"))?;
-        self.base.crc(xfer)?;
-        let mut has_template = self.special_power_template.is_some();
-        xfer.xfer_bool(&mut has_template)
-            .map_err(|e| format!("SpecialPowerCompletionDieModuleData crc has_template: {e:?}"))?;
-        if has_template {
-            let mut name = self.special_power_template.clone().unwrap_or_default();
-            xfer.xfer_ascii_string(&mut name)
-                .map_err(|e| format!("SpecialPowerCompletionDieModuleData crc template: {e:?}"))?;
-        }
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SpecialPowerCompletionDieModuleData xfer version: {e:?}"))?;
-
-        self.base.xfer(xfer)?;
-
-        let mut has_template = self.special_power_template.is_some();
-        xfer.xfer_bool(&mut has_template)
-            .map_err(|e| format!("SpecialPowerCompletionDieModuleData has_template: {e:?}"))?;
-        if has_template {
-            let mut name = self.special_power_template.take().unwrap_or_default();
-            xfer.xfer_ascii_string(&mut name)
-                .map_err(|e| format!("SpecialPowerCompletionDieModuleData template: {e:?}"))?;
-            self.special_power_template = Some(name);
-        } else {
-            self.special_power_template = None;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl crate::common::LegacyModuleData for SpecialPowerCompletionDieModuleData {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -299,50 +254,8 @@ impl SpecialPowerCompletionDie {
     }
 }
 
-impl Snapshotable for SpecialPowerCompletionDie {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SpecialPowerCompletionDie version xfer failed: {:?}", e))?;
-
-        xfer_die_module_base_versions(xfer)?;
-
-        let mut creator_id = self.creator_id;
-        xfer.xfer_object_id(&mut creator_id)
-            .map_err(|e| format!("SpecialPowerCompletionDie creator_id xfer failed: {:?}", e))?;
-        self.creator_id = creator_id;
-
-        let mut creator_set = self.creator_set;
-        xfer.xfer_bool(&mut creator_set)
-            .map_err(|e| format!("SpecialPowerCompletionDie creator_set xfer failed: {:?}", e))?;
-        self.creator_set = creator_set;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl DieModuleInterface for SpecialPowerCompletionDie {
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        <Self as Snapshotable>::crc(self, xfer)
-    }
-
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        <Self as Snapshotable>::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        <Self as Snapshotable>::load_post_process(self)
-    }
-
     fn set_creator(&mut self, creator_id: ObjectID) {
         SpecialPowerCompletionDie::set_creator(self, creator_id);
     }

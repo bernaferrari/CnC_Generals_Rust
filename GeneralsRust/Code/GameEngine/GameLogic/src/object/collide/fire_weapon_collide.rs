@@ -7,10 +7,8 @@
 use super::*;
 use crate::common::types::WeaponBonusConditionFlags;
 use crate::helpers::TheGameLogic;
-use crate::object::behavior::behavior_module::xfer_behavior_module_base_versions;
 use crate::weapon::{Weapon, WeaponSlotType, WeaponTemplate, with_weapon_store};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 use generals_sim::object::collision_weapon::CollisionWeapon;
 use std::sync::Arc;
@@ -72,19 +70,6 @@ impl FireWeaponCollideModuleData {
 
 // The module factory retains the authored data. FireWeaponCollide::xfer
 // transfers runtime weapon state only, as in FireWeaponCollide.cpp:107–139.
-impl Snapshotable for FireWeaponCollideModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Fire Weapon Collide Module
 ///
@@ -184,41 +169,6 @@ impl FireWeaponCollide {
     }
 }
 
-impl Snapshotable for FireWeaponCollide {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ FireWeaponCollide::crc only delegates to CollideModule::crc.
-        // There is no Rust base collide state to serialize here; weapon state is xfer-only.
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.version = version as u32;
-
-        // CollideModule::xfer is its own version, then BehaviorModule versions.
-        let mut collide_version: u8 = 1;
-        xfer.xfer_version(&mut collide_version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer_behavior_module_base_versions(xfer)?;
-        let mut collide_weapon_present = true;
-        xfer.xfer_bool(&mut collide_weapon_present)
-            .map_err(|e| e.to_string())?;
-        if collide_weapon_present {
-            self.collide_weapon.xfer(xfer)?;
-        }
-
-        xfer.xfer_bool(&mut self.ever_fired)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.collide_weapon.load_post_process()
-    }
-}
 
 fn first_value_token<'a>(tokens: &'a [&'a str]) -> Option<&'a str> {
     tokens.iter().copied().find(|token| *token != "=")
@@ -363,75 +313,12 @@ impl CollideModule for FireWeaponCollide {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::{Snapshotable, XferBlockSize, XferMode, XferStatus};
 
     #[derive(Default)]
     struct CountingCrcXfer {
         bytes: usize,
     }
 
-    impl Xfer for CountingCrcXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            XferMode::Crc
-        }
-
-        fn get_identifier(&self) -> &str {
-            "fire-weapon-crc-test"
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, _identifier: &str) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, data_size: i32) -> Result<(), XferStatus> {
-            self.bytes += data_size.max(0) as usize;
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, ascii_string_data: &mut String) -> std::io::Result<()> {
-            self.bytes += 1 + ascii_string_data.len();
-            Ok(())
-        }
-
-        fn xfer_unicode_string(&mut self, unicode_string_data: &mut String) -> std::io::Result<()> {
-            self.bytes += 1 + unicode_string_data.len();
-            Ok(())
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> std::io::Result<()> {
-            self.bytes += data.len();
-            Ok(())
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> std::io::Result<()> {
-            self.bytes += data.len();
-            Ok(())
-        }
-    }
 
     #[test]
     fn parser_preserves_cpp_fields() {
@@ -476,20 +363,4 @@ mod tests {
         assert!(Arc::ptr_eq(&other.template_override.unwrap(), &template));
     }
 
-    #[test]
-    fn crc_does_not_include_weapon_or_ever_fired_like_cpp() {
-        let _lock = crate::test_sync::lock();
-
-        crate::weapon::initialize_weapon_store().expect("weapon store init");
-        let template = Arc::new(WeaponTemplate::new("FireWeaponCollideCrcTest".to_string()));
-        let mut data = FireWeaponCollideModuleData::default();
-        data.set_weapon_template(template);
-        let module =
-            FireWeaponCollide::new(42, ModuleDataHandle::new(data)).expect("fire weapon collide module");
-
-        let mut xfer = CountingCrcXfer::default();
-        module.crc(&mut xfer).expect("crc");
-
-        assert_eq!(xfer.bytes, 0);
-    }
 }

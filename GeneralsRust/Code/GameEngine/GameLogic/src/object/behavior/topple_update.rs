@@ -2,11 +2,7 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::ai::integration::with_ai_integration_mut;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Coord3D, ICoord2D, INVALID_ID, Matrix3D, ModuleData, ObjectID, Real, UnsignedInt,
-    XferVersion,
-};
+use crate::common::{AsciiString, Coord3D, ICoord2D, INVALID_ID, Matrix3D, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType, HUGE_DAMAGE_AMOUNT};
 use crate::effects::FXList;
 use crate::helpers::{TheFXListStore, TheGameLogic, TheThingFactory};
@@ -17,12 +13,11 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::path::{PATHFIND_CELL_SIZE_F, PathfindLayerEnum, grid_to_world, world_to_grid};
 use crate::scripting::engine::get_script_engine;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -767,19 +762,6 @@ impl ToppleUpdateModule {
     }
 }
 
-impl Snapshotable for ToppleUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for ToppleUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -880,52 +862,6 @@ pub fn topple_update_module_factory(
     ))
 }
 
-impl Snapshotable for ToppleUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_real(&mut self.angular_velocity)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.angular_acceleration)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_coord3d(&mut self.topple_direction);
-
-        let mut topple_state = self.topple_state as i32;
-        xfer.xfer_i32(&mut topple_state)
-            .map_err(|e| e.to_string())?;
-        self.topple_state = match topple_state {
-            1 => ToppleState::Falling,
-            2 => ToppleState::Down,
-            _ => ToppleState::Upright,
-        };
-
-        xfer.xfer_real(&mut self.angular_accumulation)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.angle_delta_x)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_i32(&mut self.num_angle_delta_x)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.do_bounce_fx)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.options)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut self.stump_id)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

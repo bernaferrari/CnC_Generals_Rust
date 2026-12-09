@@ -10,22 +10,18 @@
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
 
-use crate::common::{
-    AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, PlayerMaskType, Real,
-    UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, ObjectID, ObjectStatusTypes, PlayerMaskType, Real, UnsignedInt};
 use crate::effects::FXList;
 use crate::helpers::{TheFXListStore, TheGameLogic};
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::upgrade::template::UpgradeTemplate;
 use crate::weapon::WeaponTemplate;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -469,23 +465,7 @@ impl BunkerBusterBehavior {
         ai_guard.get_current_victim()
     }
 
-    pub fn crc(
-        &self,
-        _xfer: &mut dyn Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        Ok(())
-    }
 
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn Xfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
@@ -577,19 +557,6 @@ impl BehaviorModuleInterface for BunkerBusterBehavior {
     }
 }
 
-impl Snapshotable for BunkerBusterBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.crc(xfer).map_err(|err| err.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer(xfer).map_err(|err| err.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.load_post_process().map_err(|err| err.to_string())
-    }
-}
 
 /// Factory for creating bunker buster behaviors
 pub struct BunkerBusterBehaviorFactory;
@@ -633,21 +600,6 @@ impl BunkerBusterBehaviorModule {
     }
 }
 
-impl Snapshotable for BunkerBusterBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer).map_err(|err| err.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer).map_err(|err| err.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior
-            .load_post_process()
-            .map_err(|err| err.to_string())
-    }
-}
 
 impl EngineModule for BunkerBusterBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

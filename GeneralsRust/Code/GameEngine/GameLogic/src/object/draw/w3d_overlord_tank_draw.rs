@@ -10,7 +10,6 @@ use super::draw_module::*;
 use super::w3d_tank_draw::*;
 use crate::common::*;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -62,20 +61,6 @@ impl DrawModuleData for W3DOverlordTankDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DOverlordTankDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // No C++ override. Inherited tank/model-draw module data is the payload.
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 pub struct W3DOverlordTankDraw {
     data: ModuleDataHandle,
@@ -260,24 +245,6 @@ impl DrawModule for W3DOverlordTankDraw {
 
 super::drawable_archive::delegate_model_continuation!(W3DOverlordTankDraw);
 
-impl Snapshotable for W3DOverlordTankDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ parity: W3DOverlordTankDraw::xfer writes version before delegating to W3DTankDraw.
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

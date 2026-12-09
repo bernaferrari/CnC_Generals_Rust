@@ -832,32 +832,32 @@ impl Object {
         self.behaviors = behaviors;
     }
 
-    /// Tags written for ctor helpers in C++ Object::xfer v9 module-list order.
+    /// Tags for ctor helpers in C++ Object module-list order.
     pub(crate) fn ctor_helper_xfer_tags(&self) -> Vec<&'static str> {
         let mut tags = Vec::new();
         if self.smc_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_SMC);
+            tags.push("ModuleTag_SMCHelper");
         }
         if self.status_damage_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_STATUS);
+            tags.push("ModuleTag_StatusDamageHelper");
         }
         if self.subdual_damage_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_SUBDUAL);
+            tags.push("ModuleTag_SubdualDamageHelper");
         }
         if self.repulsor_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_REPULSOR);
+            tags.push("ModuleTag_RepulsorHelper");
         }
         if self.defection_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_DEFECTION);
+            tags.push("ModuleTag_DefectionHelper");
         }
         if self.ws_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_WEAPON_STATUS);
+            tags.push("ModuleTag_WeaponStatusHelper");
         }
         if self.firing_tracker.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_FIRING_TRACKER);
+            tags.push("ModuleTag_FiringTrackerHelper");
         }
         if self.temp_weapon_bonus_helper.is_some() {
-            tags.push(super::object_xfer::HELPER_TAG_TEMP_WEAPON_BONUS);
+            tags.push("ModuleTag_TempWeaponBonusHelper");
         }
         tags
     }

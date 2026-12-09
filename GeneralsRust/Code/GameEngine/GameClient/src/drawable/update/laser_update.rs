@@ -8,7 +8,6 @@ use gamelogic::object::drawable::DrawableArcExt;
 use gamelogic::player::ThePlayerList;
 use gamelogic::prelude::*;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     ClientUpdateInterface, LaserUpdateInterface, Module, ModuleData, ModuleDataHandle,
     ModuleDataRead, NameKeyType,
@@ -38,32 +37,6 @@ impl Default for LaserUpdateModuleData {
 impl LaserUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
         ini.init_from_ini_with_fields(self, LASER_UPDATE_FIELDS)
-    }
-}
-
-impl Snapshotable for LaserUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_string(&mut self.particle_system_name)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_string(&mut self.target_particle_system_name)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.punch_through_scalar)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
     }
 }
 
@@ -336,105 +309,6 @@ impl LaserUpdateModule {
     }
 }
 
-impl Snapshotable for LaserUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // LaserUpdate::crc only calls ClientUpdateModule::crc, which writes nothing.
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let u = &mut self.update.state;
-
-        let drawable_module_version = current_version;
-        let mut drawable_version = drawable_module_version;
-        xfer.xfer_version(&mut drawable_version, drawable_module_version)
-            .map_err(|e| e.to_string())?;
-
-        let module_version = current_version;
-        let mut base_version = module_version;
-        xfer.xfer_version(&mut base_version, module_version)
-            .map_err(|e| e.to_string())?;
-
-        xfer.xfer_real(&mut u.start_pos[0])
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut u.start_pos[1])
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut u.start_pos[2])
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut u.end_pos[0])
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut u.end_pos[1])
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut u.end_pos[2])
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut u.dirty).map_err(|e| e.to_string())?;
-
-        let mut ps_id = u.particle_system_id.unwrap_or(0);
-        xfer.xfer_unsigned_int(&mut ps_id)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            u.particle_system_id = if ps_id == 0 { None } else { Some(ps_id) };
-        }
-
-        let mut tps_id = u.target_particle_system_id.unwrap_or(0);
-        xfer.xfer_unsigned_int(&mut tps_id)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            u.target_particle_system_id = if tps_id == 0 { None } else { Some(tps_id) };
-        }
-
-        xfer.xfer_bool(&mut u.widening).map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut u.decaying).map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut u.widen_start_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut u.widen_finish_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut u.current_width_scalar)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut u.decay_start_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut u.decay_finish_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut parent_id = u.parent_id.unwrap_or(0);
-        xfer.xfer_drawable_id(&mut parent_id)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            u.parent_id = if parent_id == 0 {
-                None
-            } else {
-                Some(parent_id)
-            };
-        }
-
-        let mut target_id = u.target_id.unwrap_or(0);
-        xfer.xfer_drawable_id(&mut target_id)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            u.target_id = if target_id == 0 {
-                None
-            } else {
-                Some(target_id)
-            };
-        }
-
-        xfer.xfer_ascii_string(&mut u.parent_bone_name)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
 impl LaserUpdate {
     pub fn new(thing: ThingId, module_data: LaserUpdateModuleData) -> Self {
         Self::with_module_data(thing, ModuleDataHandle::new(module_data))
@@ -541,104 +415,6 @@ impl LaserUpdate {
 
         0.0
     }
-
-    pub fn save(&self, xfer: &mut dyn Xfer) {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("LaserUpdate::save failed to xfer {field}: {err}");
-            }
-        };
-
-        xfer.xfer_version_write(1);
-        let mut start_pos = self.get_start_pos();
-        xfer.xfer_coord3d(&mut start_pos);
-        let mut end_pos = self.get_end_pos();
-        xfer.xfer_coord3d(&mut end_pos);
-        let mut dirty = self.state.dirty;
-        xfer_io(xfer.xfer_bool(&mut dirty), "dirty");
-        let mut particle_system_id = self.state.particle_system_id;
-        xfer.xfer_option_particle_system_id("particle_system_id", &mut particle_system_id);
-        let mut target_particle_system_id = self.state.target_particle_system_id;
-        xfer.xfer_option_particle_system_id(
-            "target_particle_system_id",
-            &mut target_particle_system_id,
-        );
-        let mut widening = self.state.widening;
-        xfer_io(xfer.xfer_bool(&mut widening), "widening");
-        let mut decaying = self.state.decaying;
-        xfer_io(xfer.xfer_bool(&mut decaying), "decaying");
-        let mut widen_start_frame = self.state.widen_start_frame;
-        xfer_io(xfer.xfer_u32(&mut widen_start_frame), "widen_start_frame");
-        let mut widen_finish_frame = self.state.widen_finish_frame;
-        xfer_io(xfer.xfer_u32(&mut widen_finish_frame), "widen_finish_frame");
-        let mut current_width_scalar = self.state.current_width_scalar;
-        xfer_io(
-            xfer.xfer_f32(&mut current_width_scalar),
-            "current_width_scalar",
-        );
-        let mut decay_start_frame = self.state.decay_start_frame;
-        xfer_io(xfer.xfer_u32(&mut decay_start_frame), "decay_start_frame");
-        let mut decay_finish_frame = self.state.decay_finish_frame;
-        xfer_io(xfer.xfer_u32(&mut decay_finish_frame), "decay_finish_frame");
-        let mut parent_id = self.state.parent_id;
-        xfer.xfer_option_drawable_id("parent_id", &mut parent_id);
-        let mut target_id = self.state.target_id;
-        xfer.xfer_option_drawable_id("target_id", &mut target_id);
-        let mut parent_bone_name = self.state.parent_bone_name.clone();
-        xfer_io(xfer.xfer_string(&mut parent_bone_name), "parent_bone_name");
-    }
-
-    pub fn load(&mut self, xfer: &mut dyn Xfer) {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("LaserUpdate::load failed to xfer {field}: {err}");
-            }
-        };
-
-        let version = xfer.xfer_version_read();
-        if version >= 1 {
-            let mut start_pos = self.get_start_pos();
-            xfer.xfer_coord3d(&mut start_pos);
-            self.state.start_pos = start_pos.to_array();
-            let mut end_pos = self.get_end_pos();
-            xfer.xfer_coord3d(&mut end_pos);
-            self.state.end_pos = end_pos.to_array();
-            xfer_io(xfer.xfer_bool(&mut self.state.dirty), "dirty");
-            xfer.xfer_option_particle_system_id("particle_system_id", &mut self.state.particle_system_id);
-            xfer.xfer_option_particle_system_id(
-                "target_particle_system_id",
-                &mut self.state.target_particle_system_id,
-            );
-            xfer_io(xfer.xfer_bool(&mut self.state.widening), "widening");
-            xfer_io(xfer.xfer_bool(&mut self.state.decaying), "decaying");
-            xfer_io(
-                xfer.xfer_u32(&mut self.state.widen_start_frame),
-                "widen_start_frame",
-            );
-            xfer_io(
-                xfer.xfer_u32(&mut self.state.widen_finish_frame),
-                "widen_finish_frame",
-            );
-            xfer_io(
-                xfer.xfer_f32(&mut self.state.current_width_scalar),
-                "current_width_scalar",
-            );
-            xfer_io(
-                xfer.xfer_u32(&mut self.state.decay_start_frame),
-                "decay_start_frame",
-            );
-            xfer_io(
-                xfer.xfer_u32(&mut self.state.decay_finish_frame),
-                "decay_finish_frame",
-            );
-            xfer.xfer_option_drawable_id("parent_id", &mut self.state.parent_id);
-            xfer.xfer_option_drawable_id("target_id", &mut self.state.target_id);
-            xfer_io(
-                xfer.xfer_string(&mut self.state.parent_bone_name),
-                "parent_bone_name",
-            );
-        }
-    }
 }
 
 impl Drop for LaserUpdate {
@@ -660,11 +436,8 @@ impl Drop for LaserUpdate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use generals_presentation::laser_update::{LaserDrawableObservation, LaserExecution};
     use std::collections::HashMap;
-    use std::io::Cursor;
 
     struct TestLaserExecution {
         frame: u32,
@@ -726,118 +499,6 @@ mod tests {
         fn destroy_owner(&mut self, _id: u32) -> Result<(), String> {
             Ok(())
         }
-    }
-
-    #[test]
-    fn laser_update_xfer_preserves_cpp_runtime_fields() {
-        let module_data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-        let mut saved = LaserUpdateModule::new_with_module_data(11, module_data.clone(), Some(22));
-        let update = saved.update_mut();
-        update.state.start_pos = Coord3D {
-            x: 1.25,
-            y: -2.5,
-            z: 3.75,
-        }.to_array();
-        update.state.end_pos = Coord3D {
-            x: 4.5,
-            y: -5.75,
-            z: 6.125,
-        }.to_array();
-        update.state.dirty = true;
-        update.state.particle_system_id = Some(0x0102_0304);
-        update.state.target_particle_system_id = Some(0x0506_0708);
-        update.state.widening = true;
-        update.state.decaying = true;
-        update.state.widen_start_frame = 123;
-        update.state.widen_finish_frame = 456;
-        update.state.current_width_scalar = 0.625;
-        update.state.decay_start_frame = 789;
-        update.state.decay_finish_frame = 999;
-        update.state.parent_id = Some(0x1111_2222);
-        update.state.target_id = Some(0x3333_4444);
-        update.state.parent_bone_name = "MuzzleFX01".to_string();
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            save.open("laser_update").unwrap();
-            saved.xfer(&mut save).unwrap();
-            save.close().unwrap();
-        }
-
-        let mut loaded = LaserUpdateModule::new_with_module_data(11, module_data, Some(22));
-        {
-            let mut load = XferLoad::new(Cursor::new(bytes), 1);
-            load.open("laser_update").unwrap();
-            loaded.xfer(&mut load).unwrap();
-            load.close().unwrap();
-        }
-
-        let update = loaded.update_mut();
-        assert_eq!(
-            update.get_start_pos(),
-            Coord3D {
-                x: 1.25,
-                y: -2.5,
-                z: 3.75,
-            }
-        );
-        assert_eq!(
-            update.get_end_pos(),
-            Coord3D {
-                x: 4.5,
-                y: -5.75,
-                z: 6.125,
-            }
-        );
-        assert!(update.state.dirty);
-        assert_eq!(update.state.particle_system_id, Some(0x0102_0304));
-        assert_eq!(update.state.target_particle_system_id, Some(0x0506_0708));
-        assert!(update.state.widening);
-        assert!(update.state.decaying);
-        assert_eq!(update.state.widen_start_frame, 123);
-        assert_eq!(update.state.widen_finish_frame, 456);
-        assert_eq!(update.state.current_width_scalar, 0.625);
-        assert_eq!(update.state.decay_start_frame, 789);
-        assert_eq!(update.state.decay_finish_frame, 999);
-        assert_eq!(update.state.parent_id, Some(0x1111_2222));
-        assert_eq!(update.state.target_id, Some(0x3333_4444));
-        assert_eq!(update.state.parent_bone_name, "MuzzleFX01");
-    }
-
-    #[test]
-    fn laser_update_xfer_loads_cpp_invalid_ids_as_none() {
-        let module_data = ModuleDataHandle::new(LaserUpdateModuleData::default());
-        let mut saved = LaserUpdateModule::new_with_module_data(11, module_data.clone(), Some(22));
-        saved.update_mut().set_dirty(true);
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            save.open("laser_update").unwrap();
-            saved.xfer(&mut save).unwrap();
-            save.close().unwrap();
-        }
-
-        let mut loaded = LaserUpdateModule::new_with_module_data(11, module_data, Some(22));
-        loaded.update_mut().state.particle_system_id = Some(1);
-        loaded.update_mut().state.target_particle_system_id = Some(2);
-        loaded.update_mut().state.parent_id = Some(3);
-        loaded.update_mut().state.target_id = Some(4);
-        {
-            let mut load = XferLoad::new(Cursor::new(bytes), 1);
-            load.open("laser_update").unwrap();
-            loaded.xfer(&mut load).unwrap();
-            load.close().unwrap();
-        }
-
-        let update = loaded.update_mut();
-        assert_eq!(update.state.particle_system_id, None);
-        assert_eq!(update.state.target_particle_system_id, None);
-        assert_eq!(update.state.parent_id, None);
-        assert_eq!(update.state.target_id, None);
     }
 
     #[test]

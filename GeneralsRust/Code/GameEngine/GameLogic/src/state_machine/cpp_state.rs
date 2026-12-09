@@ -118,12 +118,6 @@ pub(crate) trait CppState: std::fmt::Debug + Send + Sync + Any {
     /// Optional hook for starting movement audio (C++ StartMoveSound).
     fn start_move_sound(&mut self, _owner_guard: &Object) {}
     /// Optional snapshot hook used by registered C++ states.
-    fn cpp_xfer_snapshot(
-        &mut self,
-        _xfer: &mut dyn crate::common::xfer::Xfer,
-    ) -> Result<(), String> {
-        Ok(())
-    }
     /// Override only for the explicit Busy state (Common/StateMachine.h:136).
     fn cpp_is_busy(&self) -> bool {
         false
@@ -334,9 +328,6 @@ impl<S: CppState + 'static> core::StateImplementation for CppStateAdapter<S> {
         self.inner.base_state().get_machine()
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn crate::common::xfer::Xfer) -> Result<(), String> {
-        self.inner.cpp_xfer_snapshot(xfer)
-    }
 
     fn bind_goal_object_id(&mut self, id: crate::common::ObjectID) {
         self.inner.base_state_mut().goal_object_id = id;

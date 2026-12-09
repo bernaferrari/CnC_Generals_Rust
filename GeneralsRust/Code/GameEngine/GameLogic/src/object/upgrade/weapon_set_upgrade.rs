@@ -3,7 +3,6 @@ use crate::common::{ObjectID, UpgradeMaskType};
 use crate::modules::UpgradeModuleInterface;
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_give_self_upgrade_for_object};
 pub use game_engine::common::system::upgrade::WeaponSetUpgradeModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, NameKeyType};
 
 /// Wave 448: host-only path has no dual-world factory objects.
@@ -58,23 +57,6 @@ impl Module for WeaponSetUpgrade {
     }
 }
 
-impl Snapshotable for WeaponSetUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            std::any::type_name::<Self>(),
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpgradeModuleInterface for WeaponSetUpgrade {
     fn can_upgrade(&mut self, upgrade_mask: UpgradeMaskType) -> bool {

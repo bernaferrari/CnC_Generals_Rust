@@ -3,7 +3,6 @@
 
 use crate::ai::integration::with_ai_integration_mut;
 use crate::common::GameLogicRandomValueReal;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, BodyDamageType, Bool, Coord3D, ICoord2D, INVALID_ID, KindOf, ModuleData, ObjectID,
     Real, UnsignedInt,
@@ -12,14 +11,13 @@ use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, TheTerrainLogi
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::AudioEventRts;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::path::{PATHFIND_CELL_SIZE_F, PathfindLayerEnum, grid_to_world, world_to_grid};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -562,28 +560,6 @@ impl BehaviorModuleInterface for TensileFormationUpdate {
     }
 }
 
-impl Snapshotable for TensileFormationUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_bool(&mut self.enabled)
-            .map_err(|e| format!("Failed to xfer enabled: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes TensileFormationUpdate through the common Module trait.
 pub struct TensileFormationUpdateModule {
@@ -611,19 +587,6 @@ impl TensileFormationUpdateModule {
     }
 }
 
-impl Snapshotable for TensileFormationUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for TensileFormationUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

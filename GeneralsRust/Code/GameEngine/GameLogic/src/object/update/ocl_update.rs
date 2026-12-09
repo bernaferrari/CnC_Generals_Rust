@@ -11,12 +11,10 @@ use crate::modules::{
     OCLUpdateInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object_creation_list::live_creation_context;
 use crate::player::PlayerArcExt;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, Object as ModuleObject, OclUpdateControlInterface,
     Thing as ModuleThing,
@@ -62,33 +60,6 @@ impl OCLUpdateModuleData {
     }
 }
 
-impl Snapshotable for OCLUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.min_delay)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.max_delay)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.is_create_at_edge)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.is_faction_triggered)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(OCLUpdateModuleData, module_tag_name_key);
 
@@ -424,26 +395,6 @@ impl OCLUpdate {
         self.next_creation_frame.wrapping_sub(now)
     }
 
-    fn xfer_runtime(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("OCLUpdate::xfer version failed: {err}"))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_unsigned_int(&mut self.next_creation_frame)
-            .map_err(|err| format!("OCLUpdate::xfer next_creation_frame failed: {err}"))?;
-        xfer.xfer_unsigned_int(&mut self.timer_started_frame)
-            .map_err(|err| format!("OCLUpdate::xfer timer_started_frame failed: {err}"))?;
-        xfer.xfer_bool(&mut self.is_faction_neutral)
-            .map_err(|err| format!("OCLUpdate::xfer is_faction_neutral failed: {err}"))?;
-
-        let mut packed_color = pack_color(self.current_player_color);
-        xfer.xfer_int(&mut packed_color)
-            .map_err(|err| format!("OCLUpdate::xfer current_player_color failed: {err}"))?;
-        self.current_player_color = unpack_color(packed_color);
-        Ok(())
-    }
 }
 
 fn pack_color(color: Color) -> i32 {
@@ -464,20 +415,6 @@ fn unpack_color(packed: i32) -> Color {
     }
 }
 
-impl Snapshotable for OCLUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_runtime(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpdateModuleInterface for OCLUpdate {
     fn update(&mut self) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
@@ -564,19 +501,6 @@ impl OCLUpdateModule {
     }
 }
 
-impl Snapshotable for OCLUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.update.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.update.xfer_runtime(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.update.load_post_process()
-    }
-}
 
 impl Module for OCLUpdateModule {
     fn get_module_name_key(&self) -> NameKeyType {

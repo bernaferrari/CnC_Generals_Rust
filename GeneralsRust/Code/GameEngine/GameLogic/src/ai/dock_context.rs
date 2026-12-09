@@ -51,9 +51,6 @@ pub(super) trait DockState: std::fmt::Debug + Send + Sync + 'static {
     fn dock_unlocks_on_exit(&self) -> bool {
         self.dock_locks_machine()
     }
-    fn dock_xfer_snapshot(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
     fn dock_locks_machine(&self) -> bool {
         false
     }
@@ -153,9 +150,6 @@ impl<S: DockState> StateImplementation for DockStateAdapter<S> {
     }
     fn locks_machine(&self) -> bool {
         self.0.dock_locks_machine()
-    }
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.0.dock_xfer_snapshot(xfer)
     }
     fn note_step_owner(&mut self, owner: Arc<RwLock<Object>>) {
         self.0.base_state_mut().bind_owner(&owner);

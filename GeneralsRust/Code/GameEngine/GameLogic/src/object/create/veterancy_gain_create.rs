@@ -9,7 +9,6 @@ use crate::helpers::TheGameLogic;
 use crate::object::create::{CreateModule, CreateModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
 
 /// Data structure for VeterancyGainCreate module
@@ -50,19 +49,6 @@ impl ModuleData for VeterancyGainCreateModuleData {
     }
 }
 
-impl Snapshotable for VeterancyGainCreateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// VeterancyGainCreate module implementation
 #[derive(Debug)]
@@ -157,19 +143,6 @@ impl CreateInterface for VeterancyGainCreate {
     }
 }
 
-impl Snapshotable for VeterancyGainCreate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn parse_starting_level(
     _ini: &mut INI,

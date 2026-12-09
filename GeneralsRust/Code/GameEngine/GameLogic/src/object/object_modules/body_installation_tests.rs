@@ -9,7 +9,6 @@ use crate::object::body::body_module::{BodyModuleInterface, MaxHealthChangeType}
 use crate::object::body::inactive_body::InactiveBody;
 use crate::object::{ModuleEntry, Object};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module::{
     BaseModuleData, Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Thing,
 };
@@ -82,17 +81,6 @@ impl ModuleData for CacheProbeData {
     }
 }
 
-impl Snapshotable for CacheProbeData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 struct CacheProbe {
     data: ModuleDataHandle,
@@ -143,17 +131,6 @@ impl Module for CacheProbe {
     }
 }
 
-impl Snapshotable for CacheProbe {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn probe_factory(_: Arc<dyn Thing>, data: ModuleDataHandle) -> Box<dyn Module> {
     // This is the actual next authored factory constructor. C++ caches the
@@ -315,24 +292,6 @@ impl Installed {
         );
         Self { owner, entry, body }
     }
-    fn save(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entry.with_module(|module| {
-            module
-                .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap()
-        });
-        bytes
-    }
-    fn save_interface(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.body
-            .lock()
-            .unwrap()
-            .snapshot_xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-        bytes
-    }
 }
 
 #[test]
@@ -372,96 +331,7 @@ fn authored_body_kinds_same_id_install_distinct_state_before_callbacks() {
     }
 }
 
-#[test]
-fn authored_body_cached_snapshot_and_binding_xfer_restore_one_runtime() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_body_cached_snapshot_and_binding_xfer_restore_one_runtime"
-    )) {
-        return;
-    }
-    for module in ACTIVE_KINDS {
-        let first = Installed::new(&format!("BodyXferFirst{module}"), module, 400.0, 300.0);
-        let second = Installed::new(&format!("BodyXferSecond{module}"), module, 800.0, 600.0);
-        {
-            let mut body = first.body.lock().unwrap();
-            body.set_max_health(600.0, MaxHealthChangeType::SameCurrentHealth)
-                .unwrap();
-            body.set_initial_health(25).unwrap();
-            body.set_front_crushed(true).unwrap();
-            body.set_back_crushed(true).unwrap();
-            body.apply_damage_scalar(2.5).unwrap();
-        }
-        let saved = first.save();
-        assert_eq!(
-            first.save_interface(),
-            saved,
-            "cached interface preserves derived C++ Snapshot chain: {module}"
-        );
-        second.entry.with_module(|module| {
-            module
-                .xfer(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-                .unwrap();
-            module.load_post_process().unwrap();
-        });
-        assert_eq!(second.save(), saved);
-        assert_eq!(second.save_interface(), saved);
-        {
-            let body = second.body.lock().unwrap();
-            assert_eq!(body.get_health(), 150.0);
-            assert_eq!(body.get_previous_health(), 300.0);
-            assert_eq!(body.get_max_health(), 600.0);
-            assert_eq!(body.get_initial_health(), 600.0);
-            assert!(body.get_front_crushed());
-            assert!(body.get_back_crushed());
-            assert_eq!(body.get_damage_scalar(), 2.5);
-        }
-        assert!(Arc::ptr_eq(
-            &second.body,
-            &second.owner.read().unwrap().get_body().unwrap()
-        ));
-        first.body.lock().unwrap().apply_damage_scalar(3.0).unwrap();
-        assert_eq!(second.body.lock().unwrap().get_damage_scalar(), 2.5);
-    }
-    let inactive = Installed::new("BodyXferInactive", "InactiveBody", 0.0, 0.0);
-    assert_eq!(
-        inactive.save_interface(),
-        inactive.save(),
-        "inactive concrete Snapshot prefix"
-    );
-}
 
-#[test]
-fn authored_body_object_module_list_xfer_reaches_exact_cached_body() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_body_object_module_list_xfer_reaches_exact_cached_body"
-    )) {
-        return;
-    }
-    let first = Installed::new("BodyListXferFirst", "StructureBody", 400.0, 300.0);
-    let second = Installed::new("BodyListXferSecond", "StructureBody", 800.0, 600.0);
-    first.body.lock().unwrap().set_initial_health(20).unwrap();
-    let mut saved = Vec::new();
-    first
-        .owner
-        .write()
-        .unwrap()
-        .xfer_behavior_module_list(&mut XferSave::new(Cursor::new(&mut saved), 1), true)
-        .unwrap();
-    second
-        .owner
-        .write()
-        .unwrap()
-        .xfer_behavior_module_list(&mut XferLoad::new(Cursor::new(saved), 1), false)
-        .unwrap();
-    assert_eq!(second.body.lock().unwrap().get_health(), 60.0);
-    assert_eq!(second.body.lock().unwrap().get_max_health(), 400.0);
-    assert!(Arc::ptr_eq(
-        &second.body,
-        &second.owner.read().unwrap().get_body().unwrap()
-    ));
-}
 
 #[test]
 fn inactive_construction_is_inert_and_installation_mutates_exact_same_id_owner() {
@@ -519,94 +389,4 @@ fn inactive_construction_is_inert_and_installation_mutates_exact_same_id_owner()
     ));
 }
 
-#[test]
-fn authored_inactive_body_wire_matches_cpp_prefix_and_restores_same_runtime() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_inactive_body_wire_matches_cpp_prefix_and_restores_same_runtime"
-    )) {
-        return;
-    }
-    let installed = Installed::new("BodyOriginalInactiveWire", "InactiveBody", 0.0, 0.0);
-    // InactiveBody.cpp:157–169 -> BodyModule.cpp:28–43 ->
-    // BehaviorModule/ObjectModule/Module: version 1 each, then Real scalar 1.
-    let expected = vec![1, 1, 1, 1, 1, 0, 0, 128, 63];
-    assert_eq!(installed.save(), expected);
-    assert_eq!(installed.save_interface(), expected);
-    let retained = installed.body.clone();
-    installed.entry.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(expected.clone()), 1))
-            .unwrap();
-        module.load_post_process().unwrap();
-    });
-    assert!(Arc::ptr_eq(
-        &retained,
-        &installed.owner.read().unwrap().get_body().unwrap()
-    ));
-    assert_eq!(installed.save(), expected);
-    assert_eq!(installed.save_interface(), expected);
-    assert!(installed.owner.read().unwrap().is_effectively_dead());
-    assert_eq!(retained.lock().unwrap().get_health(), 0.0);
-    assert_eq!(retained.lock().unwrap().get_damage_scalar(), 1.0);
-}
 
-#[test]
-fn authored_body_crc_chain_emits_no_cpp_payload_or_version() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_body_crc_chain_emits_no_cpp_payload_or_version"
-    )) {
-        return;
-    }
-    use game_engine::common::system::xfer_crc::XferCRC;
-    for module in ACTIVE_KINDS.into_iter().chain(["InactiveBody"]) {
-        let installed = Installed::new(&format!("BodyOriginalCrc{module}"), module, 400.0, 300.0);
-        // C++ concrete Body crc delegates through BodyModule/BehaviorModule/
-        // ObjectModule into empty Module::crc. No version or mutable HP bytes.
-        let mut bytes = Vec::new();
-        installed.entry.with_module(|binding| {
-            binding
-                .crc(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap();
-        });
-        assert!(
-            bytes.is_empty(),
-            "original CRC payload must be empty: {module}"
-        );
-
-        // Real XferCRC with a nonzero existing prefix detects an extra zero
-        // version byte too; an unseeded zero CRC alone could miss that bug.
-        let mut crc = XferCRC::new();
-        let mut prefix = 0x1234_5678u32;
-        crc.xfer_unsigned_int(&mut prefix).unwrap();
-        let before = crc.get_crc();
-        assert_ne!(before, 0);
-        installed
-            .entry
-            .with_module(|binding| binding.crc(&mut crc).unwrap());
-        assert_eq!(crc.get_crc(), before, "body adds no CRC bytes: {module}");
-        if module != "InactiveBody" {
-            installed
-                .body
-                .lock()
-                .unwrap()
-                .set_initial_health(20)
-                .unwrap();
-            installed
-                .body
-                .lock()
-                .unwrap()
-                .apply_damage_scalar(2.0)
-                .unwrap();
-            installed
-                .entry
-                .with_module(|binding| binding.crc(&mut crc).unwrap());
-            assert_eq!(
-                crc.get_crc(),
-                before,
-                "mutable health is not Body CRC payload: {module}"
-            );
-        }
-    }
-}

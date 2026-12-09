@@ -54,19 +54,6 @@ impl Module for MissingOwnerModule {
     }
 }
 
-impl Snapshotable for MissingOwnerModule {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.validate_initialization()
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.validate_initialization()
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.validate_initialization()
-    }
-}
 
 pub(super) fn failed_initialization_module(
     module_name: &str,
@@ -108,13 +95,13 @@ pub(super) fn owner_weak(owner_id: ObjectID) -> Weak<RwLock<crate::object::Objec
 }
 
 #[derive(Debug)]
-pub(crate) struct ActiveBehaviorModule<T: BehaviorModuleInterface + Snapshotable + 'static> {
+pub(crate) struct ActiveBehaviorModule<T: BehaviorModuleInterface + 'static> {
     module_name_key: NameKeyType,
     data: ModuleDataHandle,
     behavior: T,
 }
 
-impl<T: BehaviorModuleInterface + Snapshotable + 'static> ActiveBehaviorModule<T> {
+impl<T: BehaviorModuleInterface + 'static> ActiveBehaviorModule<T> {
     pub(crate) fn new(module_name: &str, data: ModuleDataHandle, behavior: T) -> Self {
         Self {
             module_name_key: NameKeyGenerator::name_to_key(module_name),
@@ -132,7 +119,7 @@ impl<T: BehaviorModuleInterface + Snapshotable + 'static> ActiveBehaviorModule<T
     }
 }
 
-impl<T: BehaviorModuleInterface + Snapshotable + 'static> Module for ActiveBehaviorModule<T> {
+impl<T: BehaviorModuleInterface + 'static> Module for ActiveBehaviorModule<T> {
     fn get_module_data(&self) -> ModuleDataRead<'_> {
         ModuleDataRead::shared(&self.data)
     }
@@ -182,20 +169,6 @@ impl<T: BehaviorModuleInterface + Snapshotable + 'static> Module for ActiveBehav
     }
 }
 
-impl<T: BehaviorModuleInterface + Snapshotable + 'static> Snapshotable for ActiveBehaviorModule<T> {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
-
 pub(super) fn active_behavior_module<TBehavior, TData>(
     thing: Arc<dyn ModuleThing>,
     module_data: ModuleDataHandle,
@@ -206,7 +179,7 @@ pub(super) fn active_behavior_module<TBehavior, TData>(
     ) -> Result<TBehavior, Box<dyn std::error::Error + Send + Sync>>,
 ) -> Box<dyn Module>
 where
-    TBehavior: BehaviorModuleInterface + Snapshotable + 'static,
+    TBehavior: BehaviorModuleInterface + 'static,
     TData: ModuleData + 'static,
 {
     if !module_data.read().as_any().is::<TData>() {
@@ -238,13 +211,13 @@ where
 }
 
 #[derive(Debug)]
-struct ActiveCreateModule<T: CreateInterface + Snapshotable + Send + Sync + 'static> {
+struct ActiveCreateModule<T: CreateInterface + Send + Sync + 'static> {
     module_name_key: NameKeyType,
     data: ModuleDataHandle,
     create: T,
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> ActiveCreateModule<T> {
+impl<T: CreateInterface + Send + Sync + 'static> ActiveCreateModule<T> {
     fn new(module_name: &str, data: ModuleDataHandle, create: T) -> Self {
         Self {
             module_name_key: NameKeyGenerator::name_to_key(module_name),
@@ -254,7 +227,7 @@ impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> ActiveCreateModu
     }
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Module for ActiveCreateModule<T> {
+impl<T: CreateInterface + Send + Sync + 'static> Module for ActiveCreateModule<T> {
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
     }
@@ -272,21 +245,6 @@ impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Module for Activ
     }
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Snapshotable
-    for ActiveCreateModule<T>
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.create.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.create.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.create.load_post_process()
-    }
-}
 
 macro_rules! parsed_create_factories {
     ($data_factory:ident, $module_factory:ident, $data_ty:ty, $module_ty:ty, $module_name:literal) => {

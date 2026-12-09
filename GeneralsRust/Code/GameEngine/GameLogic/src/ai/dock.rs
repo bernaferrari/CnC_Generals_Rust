@@ -14,7 +14,6 @@ fn selected_airborne(ai: &dyn crate::modules::ai_state_runtime::AiStateRuntime) 
 }
 
 use crate::common::LOGICFRAMES_PER_SECOND;
-use crate::common::xfer::{Xfer, XferVersion};
 use crate::common::*;
 #[path = "dock_context.rs"]
 mod execution;
@@ -326,26 +325,8 @@ impl AIDockMachine {
     }
 
     /// CRC calculation for state synchronization
-    pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.state_machine.crc(xfer).map_err(|err| err.to_string())
-    }
 
     /// Xfer method for serialization
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.state_machine
-            .xfer(xfer)
-            .map_err(|err| err.to_string())?;
-
-        xfer.xfer_int(&mut self.context.approach_position)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
 
     /// Load post process
     pub fn load_post_process(&mut self) -> Result<(), String> {
@@ -377,18 +358,6 @@ impl AIDockApproachState {
         }
     }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 2;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        if version >= 2 {
-            self.move_helper.xfer(xfer)?;
-        }
-
-        Ok(())
-    }
 
     fn goal_owner(&self) -> Result<(ObjectID, ObjectID), String> {
         fetch_owner_and_goal_ids_from_move(
@@ -502,9 +471,6 @@ impl DockState for AIDockApproachState {
         Ok(())
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer(xfer)
-    }
 }
 
 /// Wait for clearance state - wait at queue position until dock gives clearance
@@ -526,21 +492,6 @@ impl AIDockWaitForClearanceState {
         }
     }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 2;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        if version >= 2 {
-            xfer.xfer_unsigned_int(&mut self.enter_frame)
-                .map_err(|e| e.to_string())?;
-        } else {
-            self.enter_frame = TheGameLogic::try_get_frame().map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
 
     fn owner_and_goal(&self) -> Result<(ObjectID, ObjectID), String> {
         let goal_id = self
@@ -655,9 +606,6 @@ impl DockState for AIDockWaitForClearanceState {
         Ok(())
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer(xfer)
-    }
 }
 
 /// Advance position state - move forward in the queue
@@ -791,9 +739,6 @@ impl DockState for AIDockAdvancePositionState {
         Ok(())
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.move_helper.xfer(xfer)
-    }
 }
 
 /// Move to entry state - move to dock entrance
@@ -926,9 +871,6 @@ impl DockState for AIDockMoveToEntryState {
         Ok(())
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.move_helper.xfer(xfer)
-    }
 }
 
 /// Move to dock state - move to actual docking position
@@ -1092,9 +1034,6 @@ impl DockState for AIDockMoveToDockState {
             .on_exit_with_ai(exit, ai.ok_or("dock move missing borrowed AI")?)
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.move_helper.xfer(xfer)
-    }
 
     fn dock_locks_machine(&self) -> bool {
         true
@@ -1430,9 +1369,6 @@ impl DockState for AIDockMoveToExitState {
             .on_exit_with_ai(exit, ai.ok_or("dock move missing borrowed AI")?)
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.move_helper.xfer(xfer)
-    }
 }
 
 /// Move to rally state - move to rally point after docking
@@ -1529,9 +1465,6 @@ impl DockState for AIDockMoveToRallyState {
             .on_exit_with_ai(exit, ai.ok_or("dock move missing borrowed AI")?)
     }
 
-    fn dock_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.move_helper.xfer(xfer)
-    }
 }
 
 /// Helper struct for drone finding (ID-first).

@@ -13,12 +13,7 @@ use std::fmt;
 use std::sync::{Arc, Mutex, RwLock};
 
 use crate::ai::the_ai;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, AudioEventRTS, BehaviorModuleData, Bool, Bridge, Coord3D, FXList, Int, KindOf,
-    ObjectCreationList, ObjectID, PathfindLayerEnum, Real, Team, TerrainRoadType, UnsignedInt,
-    XferVersion,
-};
+use crate::common::{AsciiString, AudioEventRTS, BehaviorModuleData, Bool, Bridge, Coord3D, FXList, Int, KindOf, ObjectCreationList, ObjectID, PathfindLayerEnum, Real, Team, TerrainRoadType, UnsignedInt};
 use crate::damage::{BodyDamageType, DamageInfo};
 use crate::helpers::{
     TheAudio, TheFXListStore, TheGameLogic, TheObjectCreationListStore, ThePartitionManager,
@@ -30,19 +25,17 @@ use crate::modules::{
 };
 use crate::object::{
     INVALID_ID as OBJECT_INVALID_ID, Object as GameObject,
-    behavior::behavior_module::xfer_update_module_base_state, drawable::DrawableExt,
+    drawable::DrawableExt,
     registry::OBJECT_REGISTRY,
 };
 use game_engine::ascii_string::AsciiString as EngineAsciiString;
 use game_engine::common::ini::ini_terrain_bridge::IniTerrainBridge;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, XferMode};
 use game_engine::common::thing::module::{
     BridgeControlInterface, Module as EngineModule, ModuleData as ThingModuleData, NameKeyType,
     Thing as ModuleThing,
 };
-use game_engine::system::Xfer as EngineXfer;
 use log::warn;
 
 use super::behavior_module::{
@@ -385,27 +378,6 @@ impl ThingModuleData for BridgeBehaviorModuleData {
     }
 }
 
-impl Snapshotable for BridgeBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// BridgeBehavior - Main implementation of bridge behavior
 pub struct BridgeBehavior {
@@ -1505,82 +1477,7 @@ impl BridgeBehavior {
         Ok(TheGameLogic::get_frame())
     }
 
-    pub fn crc(
-        &self,
-        xfer: &mut dyn EngineXfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
 
-        for tower_id in &self.tower_id {
-            let mut id = *tower_id;
-            xfer.xfer_object_id(&mut id)?;
-        }
-
-        let mut scaffold_present = self.scaffold_present;
-        xfer.xfer_bool(&mut scaffold_present)?;
-
-        let mut scaffold_count: u16 =
-            self.scaffold_object_id_list.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_u16(&mut scaffold_count);
-        for object_id in self
-            .scaffold_object_id_list
-            .iter()
-            .take(scaffold_count as usize)
-        {
-            let mut id_copy = *object_id;
-            xfer.xfer_object_id(&mut id_copy)?;
-        }
-
-        let mut death_frame = self.death_frame;
-        xfer.xfer_unsigned_int(&mut death_frame)?;
-
-        Ok(())
-    }
-
-    pub fn xfer(
-        &mut self,
-        xfer: &mut dyn EngineXfer,
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        for tower_id in &mut self.tower_id {
-            xfer.xfer_object_id(tower_id)?;
-        }
-
-        xfer.xfer_bool(&mut self.scaffold_present)?;
-
-        let mut scaffold_count: u16 =
-            self.scaffold_object_id_list.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_u16(&mut scaffold_count);
-        if xfer.get_xfer_mode() == XferMode::Save {
-            for object_id in self
-                .scaffold_object_id_list
-                .iter()
-                .take(scaffold_count as usize)
-            {
-                let mut id_copy = *object_id;
-                xfer.xfer_object_id(&mut id_copy)?;
-            }
-        } else {
-            self.scaffold_object_id_list.clear();
-            for _ in 0..scaffold_count {
-                let mut object_id = OBJECT_INVALID_ID;
-                xfer.xfer_object_id(&mut object_id)?;
-                self.scaffold_object_id_list.push(object_id);
-            }
-        }
-
-        xfer.xfer_unsigned_int(&mut self.death_frame)?;
-
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Ok(())
@@ -2054,21 +1951,6 @@ impl GameObject {
     }
 }
 
-impl Snapshotable for BridgeBehaviorModule {
-    fn crc(&self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.behavior.crc(xfer).map_err(|err| err.to_string())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.behavior.xfer(xfer).map_err(|err| err.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior
-            .load_post_process()
-            .map_err(|err| err.to_string())
-    }
-}
 
 impl EngineModule for BridgeBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

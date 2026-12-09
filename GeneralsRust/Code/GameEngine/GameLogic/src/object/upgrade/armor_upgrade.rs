@@ -9,7 +9,6 @@ use crate::object::body::body_module::ArmorSetType;
 use crate::object::draw::draw_module::TerrainDecalType;
 use crate::object::drawable::DrawableArcExt;
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_reset_upgrade};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 pub use game_engine::common::system::upgrade::ArmorUpgradeModuleData;
@@ -95,23 +94,6 @@ impl Module for ArmorUpgrade {
     }
 }
 
-impl Snapshotable for ArmorUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            "ArmorUpgrade",
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests;

@@ -8,13 +8,9 @@ use super::{
     WeaponTemplate,
 };
 use crate::attack::{AbleToAttackType, CanAttackResult};
-use crate::common::{
-    CommandSourceType, Coord3D, KindOf, ModelConditionFlags, ObjectID, WEAPONSLOT_COUNT, Xfer,
-    XferMode, XferVersion,
-};
+use crate::common::{CommandSourceType, Coord3D, KindOf, ModelConditionFlags, ObjectID, WEAPONSLOT_COUNT};
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::ascii_string::AsciiString;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::system::kind_of::KindOfMask;
 use game_engine::thing::thing_template::WeaponTemplateSet as EngineWeaponTemplateSet;
 use std::collections::HashMap;
@@ -317,198 +313,19 @@ impl WeaponSet {
     }
 
     /// Serialize WeaponSet state for save/load parity with C++ WeaponSet::xfer.
-    pub fn xfer_state(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_state_at_frame(xfer, crate::helpers::TheGameLogic::get_frame())
-    }
 
     /// Same record with the driving logic's frame supplied by the caller, so a
     /// save that already holds TheGameLogic never re-enters it for the clock.
-    pub fn xfer_state_at_frame(&mut self, xfer: &mut dyn Xfer, frame: u32) -> Result<(), String> {
-        self.xfer_with_definitions(
-            xfer,
-            frame,
-            &mut |name| crate::helpers::TheThingFactory::find_template(name).is_some(),
-            &mut |name| {
-                super::store::with_weapon_store(|store| store.find_weapon_template(name).cloned())
-                    .map_err(|error| error.to_string())
-            },
-        )
-    }
 
     /// Preserve WeaponSet.cpp:197-299 wire ordering with supplied immutable definitions.
     /// The owner has installed sets for its exact remembered ThingTemplate name.
     /// A different saved name is rejected rather than using another template's
     /// definitions. SparseMatchFinder selection and constructor time use this
     /// receiving owner; full fresh Object admission supplies these dependencies.
-    pub fn xfer_with_definitions(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        frame: u32,
-        thing_exists: &mut dyn FnMut(&str) -> bool,
-        weapon_template: &mut dyn FnMut(&str) -> Result<Option<Arc<WeaponTemplate>>, String>,
-    ) -> Result<(), String> {
-        self.xfer_definition_record(xfer, frame, thing_exists, weapon_template, None)
-    }
 
     /// Resolve the serialized Thing name through this session's effective
     /// definitions, then use the same SparseMatchFinder and original wire.
-    pub fn xfer_with_named_definitions(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        frame: u32,
-        sets: &mut dyn FnMut(&str) -> Result<Option<Vec<Arc<WeaponTemplateSet>>>, String>,
-        weapon_template: &mut dyn FnMut(&str) -> Result<Option<Arc<WeaponTemplate>>, String>,
-    ) -> Result<(), String> {
-        self.xfer_definition_record(xfer, frame, &mut |_| false, weapon_template, Some(sets))
-    }
 
-    fn xfer_definition_record(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        frame: u32,
-        thing_exists: &mut dyn FnMut(&str) -> bool,
-        weapon_template: &mut dyn FnMut(&str) -> Result<Option<Arc<WeaponTemplate>>, String>,
-        mut named_sets: Option<
-            &mut dyn FnMut(&str) -> Result<Option<Vec<Arc<WeaponTemplateSet>>>, String>,
-        >,
-    ) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let receiving_template_name = self.thing_template_name.clone();
-        // C++ WeaponSet.cpp:197-235: name and flags are Save/Load only. CRC starts at the slots.
-        let mode = xfer.get_xfer_mode();
-        if mode == XferMode::Save || mode == XferMode::Load {
-            let mut tt_name = self.thing_template_name.clone();
-            if mode == XferMode::Save && self.current_weapon_template_set.is_none() {
-                tt_name.clear();
-            }
-            xfer.xfer_ascii_string(&mut tt_name)
-                .map_err(|e| e.to_string())?;
-            if mode == XferMode::Load {
-                self.thing_template_name = tt_name;
-            }
-
-            let mut ws_flags_bits = self
-                .current_weapon_template_set
-                .as_ref()
-                .map(|set| set.conditions.bits() as u128)
-                .unwrap_or(0);
-            xfer_named_weapon_set_flags(xfer, &mut ws_flags_bits)?;
-            if mode == XferMode::Load {
-                if self.thing_template_name.is_empty() {
-                    self.current_weapon_template_set = None;
-                } else {
-                    let wanted = WeaponSetFlags::from_bits(ws_flags_bits as u32);
-                    let matched = if let Some(resolve) = named_sets.as_mut() {
-                        let sets = resolve(&self.thing_template_name)?.ok_or_else(|| {
-                            format!(
-                                "WeaponSet::xfer missing thing template {}",
-                                self.thing_template_name,
-                            )
-                        })?;
-                        Self::find_best_weapon_template_set_in(&sets, &wanted)
-                    } else {
-                        if !thing_exists(&self.thing_template_name) {
-                            return Err(format!(
-                                "WeaponSet::xfer missing thing template {}",
-                                self.thing_template_name
-                            ));
-                        }
-                        if self.thing_template_name != receiving_template_name {
-                            return Err(format!(
-                                "WeaponSet::xfer receiving definitions belong to {}, not {}",
-                                receiving_template_name, self.thing_template_name
-                            ));
-                        }
-                        self.find_best_weapon_template_set(&wanted)
-                    }
-                    .ok_or_else(|| {
-                        format!(
-                            "WeaponSet::xfer missing weapon set flags for {}",
-                            self.thing_template_name
-                        )
-                    })?;
-                    self.current_weapon_template_set = Some(matched);
-                }
-            }
-        }
-
-        for slot in [
-            WeaponSlotType::Primary,
-            WeaponSlotType::Secondary,
-            WeaponSlotType::Tertiary,
-        ] {
-            let index = slot as usize;
-            let mut has_weapon = self.weapons[index].is_some();
-            xfer.xfer_bool(&mut has_weapon).map_err(|e| e.to_string())?;
-
-            if has_weapon {
-                if xfer.get_xfer_mode() == XferMode::Load && self.weapons[index].is_none() {
-                    let template = self.current_weapon_template_set.as_ref().and_then(|set| {
-                        set.get_weapon_template(slot)
-                            .cloned()
-                            .or_else(|| set.get_weapon_template(WeaponSlotType::Primary).cloned())
-                    });
-
-                    if let Some(template) = template {
-                        self.weapons[index] = Some(Weapon::new_at(template, slot, frame));
-                    }
-                }
-
-                let weapon = self.weapons[index].as_mut().ok_or_else(|| {
-                    format!("WeaponSet::xfer_state missing weapon in slot {:?}", slot)
-                })?;
-                weapon.xfer_with_templates(xfer, weapon_template)?;
-            } else if xfer.get_xfer_mode() == XferMode::Load {
-                self.weapons[index] = None;
-            }
-        }
-
-        let mut current_weapon = weapon_slot_to_u32(self.current_weapon);
-        xfer.xfer_unsigned_int(&mut current_weapon)
-            .map_err(|e| e.to_string())?;
-        self.current_weapon = weapon_slot_from_u32(current_weapon);
-
-        let mut lock_status = weapon_lock_type_to_u32(self.current_weapon_locked_status);
-        xfer.xfer_unsigned_int(&mut lock_status)
-            .map_err(|e| e.to_string())?;
-        self.current_weapon_locked_status = weapon_lock_type_from_u32(lock_status);
-
-        let mut filled_weapon_slot_mask = self.filled_weapon_slot_mask as u32;
-        xfer.xfer_unsigned_int(&mut filled_weapon_slot_mask)
-            .map_err(|e| e.to_string())?;
-        self.filled_weapon_slot_mask = (filled_weapon_slot_mask & 0xFF) as u8;
-
-        let mut total_anti_mask = self.total_anti_mask as i32;
-        xfer.xfer_int(&mut total_anti_mask)
-            .map_err(|e| e.to_string())?;
-        self.total_anti_mask = total_anti_mask as u32;
-
-        let mut has_damage_weapon_a = self.has_damage_weapon;
-        xfer.xfer_bool(&mut has_damage_weapon_a)
-            .map_err(|e| e.to_string())?;
-        self.has_damage_weapon = has_damage_weapon_a;
-
-        // C++ xfers m_hasDamageWeapon twice; the second value overwrites the first.
-        let mut has_damage_weapon_b = self.has_damage_weapon;
-        xfer.xfer_bool(&mut has_damage_weapon_b)
-            .map_err(|e| e.to_string())?;
-        self.has_damage_weapon = has_damage_weapon_b;
-
-        let mut damage_bits = self.total_damage_type_mask.bits() as u128;
-        xfer_named_damage_type_flags(xfer, &mut damage_bits)?;
-        self.total_damage_type_mask =
-            crate::damage::DamageTypeFlags::from_bits_retain(damage_bits as u64);
-
-        // C++ WeaponSet::xfer does not recompute anti-mask, damage flags, or
-        // m_hasPitchLimit. It retains the receiving object's installed value
-        // (ThingFactory::newObject -> initObject -> updateWeaponSet precedes load).
-
-        Ok(())
-    }
 
     /// Update from the borrowed owner's conditions and source/container bonus mask.
     /// Resolve bonuses only when the set changes, as C++ does. Never reborrow the owner.
@@ -1213,62 +1030,8 @@ const WEAPON_SET_XFER_NAMES: &[&str] = &[
     "WEAPON_RIDER8",
 ];
 
-fn xfer_named_bits(xfer: &mut dyn Xfer, bits: &mut u128, names: &[&str]) -> Result<(), String> {
-    let current_version: u8 = 1;
-    let mut version = current_version;
-    xfer.xfer_version(&mut version, current_version)
-        .map_err(|e| e.to_string())?;
 
-    match xfer.get_xfer_mode() {
-        XferMode::Save => {
-            let mut count = 0i32;
-            for i in 0..names.len() {
-                if (*bits & (1u128 << i)) != 0 {
-                    count += 1;
-                }
-            }
-            xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-            for (i, name) in names.iter().enumerate() {
-                if (*bits & (1u128 << i)) != 0 {
-                    let mut token = (*name).to_string();
-                    xfer.xfer_ascii_string(&mut token)
-                        .map_err(|e| e.to_string())?;
-                }
-            }
-        }
-        XferMode::Load => {
-            *bits = 0;
-            let mut count = 0i32;
-            xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-            if count < 0 {
-                return Err("negative WeaponSet named-flag count".into());
-            }
-            for _ in 0..count {
-                let mut token = String::new();
-                xfer.xfer_ascii_string(&mut token)
-                    .map_err(|e| e.to_string())?;
-                if let Some(index) = names
-                    .iter()
-                    .position(|name| name.eq_ignore_ascii_case(&token))
-                {
-                    *bits |= 1u128 << index;
-                } else {
-                    return Err(format!("unknown WeaponSet named flag {token}"));
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
-}
 
-fn xfer_named_weapon_set_flags(xfer: &mut dyn Xfer, bits: &mut u128) -> Result<(), String> {
-    xfer_named_bits(xfer, bits, WEAPON_SET_XFER_NAMES)
-}
-
-fn xfer_named_damage_type_flags(xfer: &mut dyn Xfer, bits: &mut u128) -> Result<(), String> {
-    xfer_named_bits(xfer, bits, &crate::damage::DAMAGE_TYPE_FLAG_NAMES)
-}
 
 #[cfg(test)]
 mod tests {
@@ -1278,10 +1041,6 @@ mod tests {
     use game_engine::common::bit_flags::WeaponSetFlags as EngineWeaponSetBits;
     use game_engine::common::system::kind_of::KindOfMask;
     use game_engine::thing::thing_template::WeaponTemplateSet as EngineWeaponTemplateSet;
-
-    mod owned_xfer_tests {
-        include!("owned_xfer_tests.rs");
-    }
 
     fn test_weapon_template(name: &str, clip_size: i32) -> Arc<WeaponTemplate> {
         let mut template = WeaponTemplate::new(name.to_string());

@@ -5,7 +5,6 @@
 pub use crate::ai::modules::WorkerAIUpdate;
 
 pub use game_engine::common::thing::builder_ai_data::WorkerAIUpdateModuleData;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 /// Module wrapper for WorkerAIUpdate to align with module system expectations.
@@ -38,19 +37,6 @@ impl Module for WorkerAIUpdateModule {
     }
 }
 
-impl Snapshotable for WorkerAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.write().xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

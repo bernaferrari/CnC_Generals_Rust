@@ -3,7 +3,6 @@ use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::common::audio::AudioEventRts;
 use crate::common::coord::*;
 use crate::common::types::ModelConditionFlags;
-use crate::common::xfer::{Xfer, XferVersion};
 use crate::common::*;
 use crate::game_logic::game_logic::TheGameLogic;
 use crate::helpers::{TheAudio, ThePartitionManager};
@@ -13,7 +12,6 @@ use crate::state_machine::*;
 use crate::team::TeamID;
 use crate::terrain::{BridgeAttackInfo, get_terrain_logic};
 use crate::weapon::{Weapon, WeaponChoiceCriteria, WeaponSlotType};
-use game_engine::common::system::Snapshotable;
 use std::any::Any;
 
 use std::sync::Arc;
@@ -2021,14 +2019,6 @@ impl StateImplementation for TurretAIIdleState {
 
     fn on_exit(&mut self, _status: StateExitType) {}
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("TurretAIIdleState xfer version failed: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.next_idle_scan)
-            .map_err(|e| format!("TurretAIIdleState xfer next_idle_scan failed: {:?}", e))?;
-        Ok(())
-    }
 
     fn get_name(&self) -> &str {
         self.base.get_name()
@@ -2132,14 +2122,6 @@ impl StateImplementation for TurretAIIdleScanState {
 
     fn on_exit(&mut self, _status: StateExitType) {}
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("TurretAIIdleScanState xfer version failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.desired_angle)
-            .map_err(|e| format!("TurretAIIdleScanState xfer desired_angle failed: {:?}", e))?;
-        Ok(())
-    }
 
     fn get_name(&self) -> &str {
         self.base.get_name()
@@ -2741,14 +2723,6 @@ impl StateImplementation for TurretAIHoldTurretState {
         }
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("TurretAIHoldTurretState xfer version failed: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.timestamp)
-            .map_err(|e| format!("TurretAIHoldTurretState xfer timestamp failed: {:?}", e))?;
-        Ok(())
-    }
 
     fn get_name(&self) -> &str {
         self.base.get_name()
@@ -2771,153 +2745,6 @@ impl StateImplementation for TurretAIHoldTurretState {
     }
 }
 
-impl Snapshotable for TurretAI {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 2;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("TurretAI version crc failed: {:?}", e))?;
-        if !self.state_machine.is_empty() {
-            self.state_machine.crc(xfer).map_err(|e| e.to_string())?;
-        }
-        let mut current_angle = self.current_angle;
-        xfer.xfer_real(&mut current_angle)
-            .map_err(|e| format!("TurretAI current_angle crc failed: {:?}", e))?;
-        let mut current_pitch = self.current_pitch;
-        xfer.xfer_real(&mut current_pitch)
-            .map_err(|e| format!("TurretAI current_pitch crc failed: {:?}", e))?;
-        let mut enable_sweep_until = self.enable_sweep_until;
-        xfer.xfer_unsigned_int(&mut enable_sweep_until)
-            .map_err(|e| format!("TurretAI enable_sweep_until crc failed: {:?}", e))?;
-        let mut target_kind_val = match self.target_kind {
-            TurretTargetKind::None => 0u32,
-            TurretTargetKind::Object => 1u32,
-            TurretTargetKind::Position => 2u32,
-        };
-        xfer.xfer_unsigned_int(&mut target_kind_val)
-            .map_err(|e| format!("TurretAI target_kind crc failed: {:?}", e))?;
-        let mut continuous_fire_expiration_frame = self.continuous_fire_expiration_frame;
-        xfer.xfer_unsigned_int(&mut continuous_fire_expiration_frame)
-            .map_err(|e| format!("TurretAI continuous_fire_expiration crc failed: {:?}", e))?;
-        let mut play_rot_sound = self.play_rot_sound;
-        xfer.xfer_bool(&mut play_rot_sound)
-            .map_err(|e| format!("TurretAI play_rot_sound crc failed: {:?}", e))?;
-        let mut play_pitch_sound = self.play_pitch_sound;
-        xfer.xfer_bool(&mut play_pitch_sound)
-            .map_err(|e| format!("TurretAI play_pitch_sound crc failed: {:?}", e))?;
-        let mut positive_sweep = self.positive_sweep;
-        xfer.xfer_bool(&mut positive_sweep)
-            .map_err(|e| format!("TurretAI positive_sweep crc failed: {:?}", e))?;
-        let mut did_fire = self.did_fire;
-        xfer.xfer_bool(&mut did_fire)
-            .map_err(|e| format!("TurretAI did_fire crc failed: {:?}", e))?;
-        Ok(())
-    }
-
-    /// Serialize/deserialize TurretAI state
-    /// Matches C++ TurretAI::xfer (version 2)
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 2;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("TurretAI version xfer failed: {:?}", e))?;
-
-        // C++ line 332: xferSnapshot(m_turretStateMachine)
-        if !self.state_machine.is_empty() {
-            self.state_machine.xfer(xfer).map_err(|e| e.to_string())?;
-        }
-
-        // C++ line 334: xferReal(&m_angle)
-        xfer.xfer_real(&mut self.current_angle)
-            .map_err(|e| format!("TurretAI current_angle xfer failed: {:?}", e))?;
-
-        // C++ line 335: xferReal(&m_pitch)
-        xfer.xfer_real(&mut self.current_pitch)
-            .map_err(|e| format!("TurretAI current_pitch xfer failed: {:?}", e))?;
-
-        // C++ line 336: xferUnsignedInt(&m_enableSweepUntil)
-        xfer.xfer_unsigned_int(&mut self.enable_sweep_until)
-            .map_err(|e| format!("TurretAI enable_sweep_until xfer failed: {:?}", e))?;
-
-        // C++ line 338: xferUser(&m_target, sizeof(m_target))
-        let mut target_kind_val = match self.target_kind {
-            TurretTargetKind::None => 0u32,
-            TurretTargetKind::Object => 1u32,
-            TurretTargetKind::Position => 2u32,
-        };
-        xfer.xfer_unsigned_int(&mut target_kind_val)
-            .map_err(|e| format!("TurretAI target_kind xfer failed: {:?}", e))?;
-        if xfer.is_loading() {
-            self.target_kind = match target_kind_val {
-                0 => TurretTargetKind::None,
-                1 => TurretTargetKind::Object,
-                2 => TurretTargetKind::Position,
-                _ => TurretTargetKind::None,
-            };
-        }
-
-        // C++ line 339: xferUnsignedInt(&m_continuousFireExpirationFrame)
-        xfer.xfer_unsigned_int(&mut self.continuous_fire_expiration_frame)
-            .map_err(|e| format!("TurretAI continuous_fire_expiration xfer failed: {:?}", e))?;
-
-        // C++ lines 341-348: 7 Bool fields via UNPACK_AND_XFER macro
-        // m_playRotSound
-        xfer.xfer_bool(&mut self.play_rot_sound)
-            .map_err(|e| format!("TurretAI play_rot_sound xfer failed: {:?}", e))?;
-
-        // m_playPitchSound
-        xfer.xfer_bool(&mut self.play_pitch_sound)
-            .map_err(|e| format!("TurretAI play_pitch_sound xfer failed: {:?}", e))?;
-
-        // m_positiveSweep
-        xfer.xfer_bool(&mut self.positive_sweep)
-            .map_err(|e| format!("TurretAI positive_sweep xfer failed: {:?}", e))?;
-
-        // m_didFire
-        xfer.xfer_bool(&mut self.did_fire)
-            .map_err(|e| format!("TurretAI did_fire xfer failed: {:?}", e))?;
-
-        // m_enabled
-        xfer.xfer_bool(&mut self.enabled)
-            .map_err(|e| format!("TurretAI enabled xfer failed: {:?}", e))?;
-
-        // m_firesWhileTurning
-        xfer.xfer_bool(&mut self.fires_while_turning)
-            .map_err(|e| format!("TurretAI fires_while_turning xfer failed: {:?}", e))?;
-
-        // m_targetWasSetByIdleMood
-        xfer.xfer_bool(&mut self.target_was_set_by_idle_mood)
-            .map_err(|e| format!("TurretAI target_was_set_by_idle_mood xfer failed: {:?}", e))?;
-
-        // C++ line 351-352: version >= 2: xferUnsignedInt(&m_sleepUntil)
-        if version >= 2 {
-            xfer.xfer_unsigned_int(&mut self.sleep_until)
-                .map_err(|e| format!("TurretAI sleep_until xfer failed: {:?}", e))?;
-        }
-
-        Ok(())
-    }
-
-    /// Post-load processing
-    /// Matches C++ TurretAI::loadPostProcess
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // Wave 276: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        // C++ TurretAI.cpp line 359-364: captures victim initial team
-        // The turret state machine's goal object is the victim
-        if self.target_kind == TurretTargetKind::Object {
-            if let Some(target_id) = self.current_target {
-                self.victim_initial_team = OBJECT_REGISTRY
-                    .with_object(target_id, |guard| guard.get_team_id())
-                    .flatten();
-            }
-        }
-        Ok(())
-    }
-}
 
 /// Helper function to calculate frame sleep time
 pub fn frame_to_sleep_time(

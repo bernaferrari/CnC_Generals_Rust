@@ -263,61 +263,6 @@ fn factory_object_without_ai_has_zero_adjusted_vision() {
     );
 }
 
-#[test]
-fn native_mood_timer_and_offset_survive_base_xfer() {
-    if !child(concat!(
-        module_path!(),
-        "::native_mood_timer_and_offset_survive_base_xfer"
-    )) {
-        return;
-    }
-    let _frame = super::super::super::RestoreAmbientFrame::set(17);
-    let fixture = MoodFixture::new("Yes");
-    let _rng = RestoreRng::set();
-    let before = get_game_logic_random_seed_state();
-    // C++ LocomotorSet::xfer recreates the one admitted locomotor on load.
-    // Locomotor.cpp:647-649 consumes these three constructor draws before
-    // restoring its saved fields; the AI query then consumes one mood draw.
-    game_engine::common::random_value::get_game_logic_random_value_real(
-        -std::f32::consts::PI / 6.0,
-        std::f32::consts::PI / 6.0,
-    );
-    game_engine::common::random_value::get_game_logic_random_value_real(0.8, 1.2);
-    game_engine::common::random_value::get_game_logic_random_value(0, 1);
-    let restored_rng = get_game_logic_random_seed_state();
-    let offset = game_engine::common::random_value::get_game_logic_random_value(-30, 30);
-    let expected = get_game_logic_random_seed_state();
-    set_game_logic_random_seed_state(before);
-    let mut ai = fixture.ai.lock().unwrap();
-    ai.wake_up_and_attempt_to_target();
-    let mut saved = Cursor::new(Vec::new());
-    assert!(
-        ai.xfer_ai_update_state(&mut XferSave::new(&mut saved, 1))
-            .unwrap()
-    );
-    let saved = saved.into_inner();
-    assert!(!saved.is_empty());
-    ai.set_next_mood_check_time(1000);
-    assert!(
-        ai.xfer_ai_update_state(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-            .unwrap()
-    );
-    let mut resaved = Cursor::new(Vec::new());
-    assert!(
-        ai.xfer_ai_update_state(&mut XferSave::new(&mut resaved, 1))
-            .unwrap()
-    );
-    assert_eq!(resaved.into_inner(), saved);
-    assert_eq!(ai.get_next_mood_check_time(), 17);
-    assert_eq!(get_game_logic_random_seed_state(), restored_rng);
-    assert_eq!(ai.get_next_mood_target_id(true, true), fixture.target_id);
-    assert_eq!(
-        ai.get_next_mood_check_time(),
-        77u32.wrapping_add(offset as u32)
-    );
-    assert_eq!(get_game_logic_random_seed_state(), expected);
-    assert!(!ai.take_random_mood_offset());
-}
 
 fn refresh_partition() {
     crate::system::game_logic::get_game_logic()

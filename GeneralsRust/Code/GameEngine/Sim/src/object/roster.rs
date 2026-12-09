@@ -1119,8 +1119,6 @@ mod tests {
     }
 
     #[test]
-
-    #[test]
     fn construction_audio_loop_component_follows_object_lifetimes() {
         let id = ObjectId(7);
         let mut world = ObjectRoster::default();

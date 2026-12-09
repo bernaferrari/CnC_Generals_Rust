@@ -22,7 +22,6 @@ use crate::object::behavior::behavior_module::{
 use crate::path::PATHFIND_CELL_SIZE_F;
 use crate::player::player_list;
 use crate::state_machine::StateReturnType;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 /// Wave 351: host-only path has no dual-world factory objects.
@@ -1653,9 +1652,6 @@ impl crate::modules::DozerAIUpdateInterface for DozerAIUpdate {
     fn validate_owned_snapshot(&self) -> Result<(), String> {
         DozerAIUpdate::validate_owned_snapshot(self)
     }
-    fn xfer_owned_snapshot_tail(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_owned_tail(xfer)
-    }
     fn finish_cancelled_task_with_world(
         &mut self,
         task: DozerTask,
@@ -1729,50 +1725,6 @@ impl DozerAIUpdateModule {
     pub(crate) fn runtime_ai_owned(&self) -> Option<Arc<Mutex<dyn AIUpdateInterface>>> {
         self.inherited.runtime_ai_owned()
     }
-    pub(crate) fn xfer_with_locomotors(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-    ) -> Result<(), String> {
-        self.xfer_owned(xfer, Some(lookup))
-    }
-    fn xfer_owned(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
-    ) -> Result<(), String> {
-        let runtime = self
-            .inherited
-            .runtime_ai_owned()
-            .ok_or("Dozer snapshot runtime absent")?;
-        if !xfer.is_reading() {
-            runtime
-                .lock()
-                .map_err(|_| "Dozer snapshot runtime poisoned")?
-                .validate_dozer_snapshot()?;
-        }
-        let mut version = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|error| error.to_string())?;
-        match lookup {
-            Some(lookup) => self.inherited.xfer_with_locomotors(xfer, lookup)?,
-            None => self.inherited.xfer(xfer)?,
-        }
-        runtime
-            .lock()
-            .map_err(|_| "Dozer snapshot runtime poisoned")?
-            .xfer_dozer_snapshot_tail(xfer)?;
-        Ok(())
-    }
-    /// Only the inherited AI/Update portion, not a complete Dozer snapshot.
-    #[cfg(test)]
-    pub(crate) fn xfer_inherited_with_locomotors(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-    ) -> Result<(), String> {
-        self.inherited.xfer_with_locomotors(xfer, lookup)
-    }
 }
 
 impl Module for DozerAIUpdateModule {
@@ -1799,20 +1751,6 @@ impl Module for DozerAIUpdateModule {
     }
 }
 
-impl Snapshotable for DozerAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // CPP DozerAIUpdate.cpp2421: CRC extends only AIUpdateInterface.
-        self.inherited.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_owned(xfer, None)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.inherited.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

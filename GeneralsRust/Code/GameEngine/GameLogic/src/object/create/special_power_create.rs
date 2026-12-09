@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use crate::object::create::CreateModule;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{CreateInterface, Thing as ThingTrait};
 
 #[derive(Debug)]
@@ -57,16 +56,3 @@ impl CreateInterface for SpecialPowerCreate {
     }
 }
 
-impl Snapshotable for SpecialPowerCreate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}

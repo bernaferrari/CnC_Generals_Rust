@@ -18,7 +18,6 @@ use super::prerequisite_checker::{
 };
 use super::queue::{BuildQueue, BuildQueueEntry, ProductionType};
 use super::rally_point::RallyPointManager;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::common::{
     MODELCONDITION_ACTIVELY_CONSTRUCTING, MODELCONDITION_DOOR_1_CLOSING,
@@ -36,7 +35,7 @@ use crate::modules::{
     MODULEINTERFACE_DIE, MODULEINTERFACE_UPDATE, ProductionUpdateInterface, UPDATE_SLEEP_NONE,
     UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::system::game_logic;
 use crate::upgrade::UpgradeStatus;
 use crate::upgrade::UpgradeTemplatePlayerExt;
@@ -45,7 +44,6 @@ use crate::upgrade::template::UpgradeType;
 use game_engine::bit_flags::create_model_condition_flags;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleDataHandle, ModuleDataRead, NameKeyType, ProductionControlInterface,
 };
@@ -2005,198 +2003,9 @@ impl ProductionControlInterface for ProductionUpdateComplete {
     }
 }
 
-impl Snapshotable for ProductionUpdateComplete {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |res: std::io::Result<()>| res.map_err(|e| e.to_string());
 
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
 
-        let mut production_count: u16 = self.production_count().min(u16::MAX as usize) as u16;
-        xfer_io(xfer.xfer_unsigned_short(&mut production_count))?;
-
-        if xfer.is_writing() {
-            if let Some(current) = &self.current_production {
-                xfer_cpp_production_entry(xfer, current)?;
-            }
-            for entry in self.queue.entries() {
-                let state = ProductionEntryState::from_entry(entry.clone());
-                xfer_cpp_production_entry(xfer, &state)?;
-            }
-        } else {
-            self.current_production = None;
-            let mut new_queue = BuildQueue::new(self.with_data(|data| data.max_queue_entries));
-            for index in 0..production_count {
-                let state = xfer_read_cpp_production_entry(xfer)?;
-                if index == 0 {
-                    self.current_production = Some(state);
-                } else {
-                    let _ = new_queue.enqueue(state.entry);
-                }
-            }
-            self.queue = new_queue;
-        }
-
-        xfer_io(xfer.xfer_u32(&mut self.unique_id))?;
-        let mut stored_count = self.production_count() as u32;
-        xfer_io(xfer.xfer_u32(&mut stored_count))?;
-        xfer_io(xfer.xfer_u32(&mut self.construction_complete_frame))?;
-
-        for door in &mut self.doors {
-            xfer_io(xfer.xfer_u32(&mut door.door_opened_frame))?;
-            xfer_io(xfer.xfer_u32(&mut door.door_wait_open_frame))?;
-            xfer_io(xfer.xfer_u32(&mut door.door_closed_frame))?;
-            xfer_io(xfer.xfer_bool(&mut door.hold_open))?;
-        }
-
-        xfer_model_condition_flags(xfer, &mut self.clear_flags)?;
-        xfer_model_condition_flags(xfer, &mut self.set_flags)?;
-        xfer_io(xfer.xfer_bool(&mut self.flags_dirty))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-fn xfer_cpp_production_entry(
-    xfer: &mut dyn Xfer,
-    state: &ProductionEntryState,
-) -> Result<(), String> {
-    let xfer_io = |res: std::io::Result<()>| res.map_err(|e| e.to_string());
-    let mut production_type = production_type_to_cpp(state.entry.production_type);
-    xfer_io(xfer.xfer_i32(&mut production_type))?;
-    let mut name = state.entry.template_name.clone();
-    xfer_io(xfer.xfer_ascii_string(&mut name))?;
-    let mut production_id = state.entry.production_id;
-    xfer_io(xfer.xfer_u32(&mut production_id))?;
-    let mut percent = state.percent_complete;
-    xfer_io(xfer.xfer_f32(&mut percent))?;
-    let mut frames = state.entry.time_spent as i32;
-    xfer_io(xfer.xfer_i32(&mut frames))?;
-    let mut qty_total = state.quantity_total;
-    let mut qty_produced = state.quantity_produced;
-    xfer_io(xfer.xfer_i32(&mut qty_total))?;
-    xfer_io(xfer.xfer_i32(&mut qty_produced))?;
-    let mut exit_door = state.exit_door;
-    xfer_io(xfer.xfer_i32(&mut exit_door))?;
-    Ok(())
-}
-
-fn xfer_read_cpp_production_entry(xfer: &mut dyn Xfer) -> Result<ProductionEntryState, String> {
-    let xfer_io = |res: std::io::Result<()>| res.map_err(|e| e.to_string());
-    let mut production_type = 0i32;
-    xfer_io(xfer.xfer_i32(&mut production_type))?;
-    let mut name = String::new();
-    xfer_io(xfer.xfer_ascii_string(&mut name))?;
-    let mut production_id = 0u32;
-    xfer_io(xfer.xfer_u32(&mut production_id))?;
-    let mut percent = 0.0f32;
-    xfer_io(xfer.xfer_f32(&mut percent))?;
-    let mut frames = 0i32;
-    xfer_io(xfer.xfer_i32(&mut frames))?;
-    let mut qty_total = 1i32;
-    let mut qty_produced = 0i32;
-    xfer_io(xfer.xfer_i32(&mut qty_total))?;
-    xfer_io(xfer.xfer_i32(&mut qty_produced))?;
-    let mut exit_door = -1i32;
-    xfer_io(xfer.xfer_i32(&mut exit_door))?;
-
-    let time_spent = frames.max(0) as u32;
-    let raw_frames = |seconds: f32| -> u32 {
-        (seconds.max(0.0) * LOGICFRAMES_PER_SECOND as f32)
-            .round()
-            .max(1.0) as u32
-    };
-    let build_time = if production_type == 2 {
-        crate::upgrade::center::get_upgrade_center()
-            .read()
-            .ok()
-            .and_then(|center| center.find_upgrade(&name))
-            .map(|upgrade| raw_frames(upgrade.get_build_time()))
-            .unwrap_or_else(|| time_spent.max(1))
-    } else {
-        TheThingFactory::find_template(&name)
-            .map(|template| raw_frames(template.get_build_time()))
-            .unwrap_or_else(|| time_spent.max(1))
-    };
-    let mut entry = BuildQueueEntry::new(
-        name,
-        production_type_from_cpp(production_type),
-        0,
-        build_time,
-        0,
-    )
-    .with_production_id(production_id);
-    entry.time_spent = time_spent;
-    entry.exit_door = exit_door;
-    let mut state = ProductionEntryState::from_entry(entry);
-    state.quantity_total = qty_total;
-    state.quantity_produced = qty_produced;
-    state.exit_door = exit_door;
-    state.percent_complete = percent;
-    Ok(state)
-}
-
-fn xfer_model_condition_flags(
-    xfer: &mut dyn Xfer,
-    flags: &mut ModelConditionFlags,
-) -> Result<(), String> {
-    let current_version: u8 = 1;
-    let mut version = current_version;
-    xfer.xfer_version(&mut version, current_version)
-        .map_err(|e| e.to_string())?;
-
-    if xfer.is_writing() {
-        let mut named = create_model_condition_flags();
-        let bits = flags.bits();
-        let max_bits = named.size().min(u128::BITS as usize);
-        for i in 0..max_bits {
-            if (bits & (1u128 << i)) != 0 {
-                named.set(i, true);
-            }
-        }
-        let mut count = named.count().min(i32::MAX as usize) as i32;
-        xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-        for i in 0..named.size() {
-            if let Some(bit_name) = named.get_bit_name_if_set(i) {
-                let mut token = bit_name.to_string();
-                xfer.xfer_ascii_string(&mut token)
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-    } else if xfer.is_reading() {
-        let mut named = create_model_condition_flags();
-        named.clear();
-        let mut count = 0i32;
-        xfer.xfer_int(&mut count).map_err(|e| e.to_string())?;
-        for _ in 0..count.max(0) {
-            let mut token = String::new();
-            xfer.xfer_ascii_string(&mut token)
-                .map_err(|e| e.to_string())?;
-            let _ = named.set_bit_by_name(&token);
-        }
-        let mut bits: u128 = 0;
-        let max_bits = named.size().min(u128::BITS as usize);
-        for i in 0..max_bits {
-            if named.test(i) {
-                bits |= 1u128 << i;
-            }
-        }
-        *flags = ModelConditionFlags::from_bits_truncate(bits);
-    }
-    Ok(())
-}
 
 #[derive(Debug)]
 pub struct ProductionUpdateCompleteModule {
@@ -2280,19 +2089,6 @@ impl Module for ProductionUpdateCompleteModule {
     }
 }
 
-impl Snapshotable for ProductionUpdateCompleteModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

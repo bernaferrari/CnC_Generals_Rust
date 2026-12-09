@@ -37,10 +37,7 @@
 //! - Entry 2: TechCenter (no flag)
 
 use super::{handles::ThingTemplateHandle, science::ScienceType};
-use crate::common::{
-    system::{Snapshotable, Xfer},
-    thing::thing_factory::get_thing_factory,
-};
+use crate::common::thing::thing_factory::get_thing_factory;
 
 /// Maximum number of prerequisites that can be efficiently processed
 ///
@@ -455,76 +452,6 @@ impl Clone for ProductionPrerequisite {
 // In Rust we keep the same behavior: transfer science IDs, prereq unit names, and flags, and
 // then resolve template handles on post-load.
 
-impl Snapshotable for ProductionPrerequisite {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut tmp = self.clone();
-        tmp.xfer(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ uses UnsignedByte (u8) for version - matches C++ parity
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-
-        // Sciences
-        xfer.xfer_vec_int(&mut self.prereq_sciences)
-            .map_err(|e| e.to_string())?;
-
-        // Units: count + per-record (name, flags)
-        let mut unit_count: u16 = self.prereq_units.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_unsigned_short(&mut unit_count)
-            .map_err(|e| e.to_string())?;
-
-        match xfer.get_xfer_mode() {
-            crate::common::system::XferMode::Save | crate::common::system::XferMode::Crc => {
-                for rec in self.prereq_units.iter().take(unit_count as usize) {
-                    let mut name = rec.name.clone();
-                    if name.is_empty() {
-                        if let Some(handle) = rec.unit {
-                            if let Some(template_name) = name_for_template_handle(handle) {
-                                name = template_name;
-                            }
-                        }
-                    }
-                    xfer.xfer_ascii_string(&mut name)
-                        .map_err(|e| e.to_string())?;
-
-                    let mut flags = rec.flags.flags;
-                    xfer.xfer_u32(&mut flags).map_err(|e| e.to_string())?;
-                }
-            }
-            crate::common::system::XferMode::Load => {
-                self.prereq_units.clear();
-                self.prereq_units.reserve(unit_count as usize);
-
-                for _ in 0..unit_count {
-                    let mut name = String::new();
-                    xfer.xfer_ascii_string(&mut name)
-                        .map_err(|e| e.to_string())?;
-
-                    let mut flags = 0u32;
-                    xfer.xfer_u32(&mut flags).map_err(|e| e.to_string())?;
-
-                    self.prereq_units.push(PrereqUnitRec {
-                        name,
-                        flags: PrereqUnitFlags { flags },
-                        unit: None,
-                    });
-                }
-            }
-            _ => {}
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.resolve_names();
-        Ok(())
-    }
-}
 
 fn resolve_thing_template_handle_by_name(name: &str) -> Option<ThingTemplateHandle> {
     let factory_guard = get_thing_factory().ok()?;

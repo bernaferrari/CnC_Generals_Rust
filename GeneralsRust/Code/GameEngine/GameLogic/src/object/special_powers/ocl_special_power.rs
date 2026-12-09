@@ -17,7 +17,6 @@
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, NameKeyType};
 
 use crate::common::science::ScienceType;
@@ -137,19 +136,6 @@ impl ModuleData for OclSpecialPowerModuleData {
     }
 }
 
-impl Snapshotable for OclSpecialPowerModuleData {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// OCLSpecialPower module.
 ///
@@ -545,26 +531,6 @@ impl Module for OclSpecialPower {
     }
 }
 
-impl Snapshotable for OclSpecialPower {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        super::interface::xfer_special_power_subclass(
-            &mut self.base_module,
-            xfer,
-            "OCLSpecialPower",
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        super::interface::load_post_process_special_power_subclass(&mut self.base_module)
-    }
-}
 
 impl BehaviorModuleInterface for OclSpecialPower {
     fn get_module_name(&self) -> &'static str {

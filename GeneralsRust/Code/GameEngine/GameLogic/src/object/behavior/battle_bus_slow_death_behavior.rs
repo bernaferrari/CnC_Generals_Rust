@@ -13,10 +13,7 @@ use log::warn;
 use std::any::Any;
 use std::sync::{Arc, Mutex, RwLock};
 
-use crate::common::{
-    AsciiString, Bool, Coord3D, DisabledType, Int, ModelConditionFlags, ModuleData, ObjectID, Real,
-    UnsignedInt, Xfer, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, DisabledType, Int, ModelConditionFlags, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheFXListStore, TheGameLogic, TheObjectCreationListStore};
 use crate::modules::{
@@ -36,7 +33,6 @@ use crate::object::{
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as ThingModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -497,27 +493,6 @@ impl ThingModuleData for BattleBusSlowDeathBehaviorModuleData {
     }
 }
 
-impl Snapshotable for BattleBusSlowDeathBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // -------------------------------------------------------------------------------------------------
 // Behavior implementation
@@ -959,56 +934,6 @@ impl BehaviorModuleInterface for BattleBusSlowDeathBehavior {
     }
 }
 
-impl Snapshotable for BattleBusSlowDeathBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        // Base SlowDeathBehavior CRC is not available via &self, but we still feed own state
-        let mut is_real_death = self.is_real_death;
-        xfer.xfer_bool(&mut is_real_death)
-            .map_err(|e| e.to_string())?;
-        let mut is_in_first_death = self.is_in_first_death;
-        xfer.xfer_bool(&mut is_in_first_death)
-            .map_err(|e| e.to_string())?;
-        let mut ground_check_frame = self.ground_check_frame;
-        xfer.xfer_unsigned_int(&mut ground_check_frame)
-            .map_err(|e| e.to_string())?;
-        let mut penalty_death_frame = self.penalty_death_frame;
-        xfer.xfer_unsigned_int(&mut penalty_death_frame)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        self.ensure_base_behavior()
-            .map_err(|e| e.to_string())?
-            .xfer(xfer)?;
-
-        xfer.xfer_bool(&mut self.is_real_death)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.is_in_first_death)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.ground_check_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.penalty_death_frame)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl DieModuleInterface for BattleBusSlowDeathBehavior {
     fn on_die(
@@ -1051,19 +976,6 @@ impl BattleBusSlowDeathBehaviorModule {
     }
 }
 
-impl Snapshotable for BattleBusSlowDeathBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl EngineModule for BattleBusSlowDeathBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

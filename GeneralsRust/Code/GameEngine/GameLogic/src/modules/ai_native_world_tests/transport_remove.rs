@@ -130,18 +130,6 @@ fn another_armed_rider(game: &mut NativeMatch) -> Arc<RwLock<Object>> {
     });
     object
 }
-fn saved_module(game: &NativeMatch) -> Vec<u8> {
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-    let contain = game.target.read().unwrap().get_contain().unwrap();
-    let mut bytes = Vec::new();
-    contain
-        .lock()
-        .unwrap()
-        .snapshot_xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    bytes
-}
 
 #[test]
 fn native_remove_last_armed_rider_restores_own_world_and_wakes_real_cached_ai() {
@@ -225,83 +213,6 @@ fn native_remove_last_armed_rider_restores_own_world_and_wakes_real_cached_ai() 
     );
 }
 
-#[test]
-fn native_remove_preserves_remaining_armed_rider_and_module_xfer_future() {
-    bind_test_world();
-    let mut original = removal_game();
-    let mut restored = removal_game();
-    let rider = another_armed_rider(&mut original);
-    let loaded_rider = another_armed_rider(&mut restored);
-    let first = original.source.read().unwrap().get_id();
-    let goal = original.target.read().unwrap().get_id();
-    original.operate(207, |world| {
-        world.remove_contained(first, goal, false).unwrap()
-    });
-    restored.operate(407, |world| {
-        world.remove_contained(first, goal, false).unwrap()
-    });
-    assert!(original
-        .target
-        .read()
-        .unwrap()
-        .test_weapon_set_flag(WeaponSetType::PlayerUpgrade));
-    assert_eq!(rider.read().unwrap().get_contained_by(), Some(goal));
-    let bytes = saved_module(&original);
-    let module = Object::install_fresh_contain_snapshot_for_test(&restored.target, bytes);
-    {
-        let _foreign = original.target.write().unwrap();
-        restored.operate(1000, |world| {
-            module
-                .lock()
-                .unwrap()
-                .snapshot_load_post_process_with_world(world)
-                .unwrap()
-        });
-    }
-    assert_eq!(
-        loaded_rider.read().unwrap().get_contained_by_frame(),
-        147,
-        "CPP friend-set pointer must retain the saved admission timestamp"
-    );
-    let last = rider.read().unwrap().get_id();
-    assert_eq!(last, loaded_rider.read().unwrap().get_id());
-    for game in [&mut original, &mut restored] {
-        game.operate(210, |world| assert!(world.contain_exit_busy(goal).unwrap()));
-        game.operate(211, |world| {
-            assert!(!world.contain_exit_busy(goal).unwrap())
-        });
-        game.operate(213, |world| {
-            world.remove_contained(last, goal, false).unwrap()
-        });
-        let owner = game.target.read().unwrap();
-        assert!(!owner.test_weapon_set_flag(WeaponSetType::PlayerUpgrade));
-        assert_eq!(
-            owner
-                .get_current_weapon()
-                .unwrap()
-                .0
-                .when_last_reload_started,
-            213
-        );
-        assert_eq!(
-            owner
-                .get_contain()
-                .unwrap()
-                .lock()
-                .unwrap()
-                .get_contain_count(),
-            0
-        );
-        drop(owner);
-        game.operate(216, |world| assert!(world.contain_exit_busy(goal).unwrap()));
-        game.operate(217, |world| {
-            assert!(!world.contain_exit_busy(goal).unwrap())
-        });
-    }
-    assert_eq!(rider.read().unwrap().get_contained_by(), None);
-    assert_eq!(loaded_rider.read().unwrap().get_contained_by(), None);
-    assert_eq!(saved_module(&original), saved_module(&restored));
-}
 
 #[derive(Debug)]
 struct OrientedTransport(Arc<dyn ThingTemplate>);

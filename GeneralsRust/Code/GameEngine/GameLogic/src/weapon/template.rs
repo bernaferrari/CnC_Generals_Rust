@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock, Weak};
 use crate::common::Coord3D;
 use crate::common::LOGICFRAMES_PER_SECOND;
 use crate::common::Relationship;
-use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt, Xfer, XferMode, XferVersion};
+use crate::common::{INVALID_ID, ObjectID, Real, UnsignedInt};
 use crate::common::{KindOf, PathfindLayerEnum};
 use crate::common::{Matrix3D, TurretType};
 use crate::damage::{DamageType, DeathType};
@@ -26,7 +26,6 @@ use crate::weapon::projectile_launch_cast::{
 use crate::{GameLogicError, GameLogicResult};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::ini_particle_sys::{IniParticleSys, ParticleSystemTemplate};
-use game_engine::common::system::Snapshotable;
 
 use generals_sim::weapon::WeaponDefinition;
 use super::helpers::{

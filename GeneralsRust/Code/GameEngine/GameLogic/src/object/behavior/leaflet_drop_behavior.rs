@@ -3,10 +3,7 @@
 //! Drops leaflets and disables enemy infantry/vehicles in range.
 
 use crate::common::DisabledType;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, Coord3D, ModuleData, ObjectID, Real, Relationship, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, ModuleData, ObjectID, Real, Relationship, UnsignedInt};
 use crate::helpers::{TheGameLogic, TheParticleSystemManager, ThePartitionManager};
 use crate::modules::{
     BehaviorModuleInterface, DieModuleInterface, UpdateModuleInterface, UpdateSleepTime,
@@ -15,7 +12,6 @@ use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Wave 393: host-only path has no dual-world factory objects.
@@ -293,25 +289,6 @@ impl BehaviorModuleInterface for LeafletDropBehavior {
     }
 }
 
-impl Snapshotable for LeafletDropBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.start_frame)
-            .map_err(|e| format!("Failed to xfer start_frame: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct LeafletDropBehaviorFactory;
 impl LeafletDropBehaviorFactory {

@@ -8,13 +8,11 @@ use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
 use crate::common::*;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::player::player_list;
 use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, SpyVisionControlInterface,
 };
@@ -88,32 +86,6 @@ impl ModuleData for SpyVisionUpdateModuleData {
     }
 }
 
-impl Snapshotable for SpyVisionUpdateModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_u128(&mut self.spy_on_kind_of)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.self_powered)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.self_powered_duration)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.self_powered_interval)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.needs_upgrade)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[derive(Debug)]
 pub struct SpyVisionController {
@@ -549,41 +521,6 @@ impl Module for SpyVisionUpdate {
     }
 }
 
-impl Snapshotable for SpyVisionUpdate {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ SpyVisionUpdate::crc only calls UpdateModule::crc, which is empty.
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("SpyVisionUpdate xfer version failed: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_unsigned_int(&mut self.controller.deactivate_frame)
-            .map_err(|e| format!("SpyVisionUpdate xfer deactivate_frame failed: {:?}", e))?;
-        xfer.xfer_bool(&mut self.controller.currently_active)
-            .map_err(|e| format!("SpyVisionUpdate xfer currently_active failed: {:?}", e))?;
-        if version >= 2 {
-            xfer.xfer_bool(&mut self.controller.reset_timers_next_update)
-                .map_err(|e| {
-                    format!(
-                        "SpyVisionUpdate xfer reset_timers_next_update failed: {:?}",
-                        e
-                    )
-                })?;
-            xfer.xfer_unsigned_int(&mut self.controller.disabled_until_frame)
-                .map_err(|e| {
-                    format!("SpyVisionUpdate xfer disabled_until_frame failed: {:?}", e)
-                })?;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes SpyVisionUpdate through the common Module trait.
 pub struct SpyVisionUpdateModule {
@@ -620,19 +557,6 @@ impl SpyVisionUpdateModule {
     }
 }
 
-impl Snapshotable for SpyVisionUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SpyVisionUpdateModule {
     fn record_scheduled_wake(&mut self, frame: u32, phase: crate::modules::SleepyUpdatePhase) {

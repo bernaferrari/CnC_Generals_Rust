@@ -2,10 +2,8 @@
 // Author: Graham Smallwood, April 2002
 // Ported to Rust
 
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::prelude::*;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     FireSpreadControlInterface, Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
@@ -126,42 +124,9 @@ impl FireSpreadUpdate {
         })
     }
 
-    /// Save state to xfer
-    /// Matches C++ FireSpreadUpdate.cpp:174-184
-    pub fn save(&self, xfer: &mut dyn Xfer) {
-        xfer.xfer_version_write(1);
-        // No instance data to save, only module data
-    }
 
-    /// Load state from xfer
-    /// Matches C++ FireSpreadUpdate.cpp:174-184
-    pub fn load(&mut self, xfer: &mut dyn Xfer) {
-        let version = xfer.xfer_version_read();
-        if version >= 1 {
-            // No instance data to load
-        }
-    }
 }
 
-impl Snapshotable for FireSpreadUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes FireSpreadUpdate through the common Module trait.
 pub struct FireSpreadUpdateModule {
@@ -190,19 +155,6 @@ impl FireSpreadUpdateModule {
     }
 }
 
-impl Snapshotable for FireSpreadUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FireSpreadUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

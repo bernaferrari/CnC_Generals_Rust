@@ -1,8 +1,6 @@
 //! Authored maximum-health change and how it affects current health.
 
-use super::{
-    FieldParse, INI, INIError, ModuleData, NameKeyType, Snapshotable, UpgradeMuxData, Xfer,
-};
+use super::{FieldParse, INI, INIError, ModuleData, NameKeyType, UpgradeMuxData};
 use std::any::Any;
 
 /// How to handle max health changes

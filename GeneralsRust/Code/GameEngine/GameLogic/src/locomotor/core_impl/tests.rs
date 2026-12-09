@@ -1,8 +1,6 @@
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
 
     struct RegisteredObjectCleanup(ObjectID);
@@ -182,63 +180,7 @@ mod tests {
         assert!(loco.is_some());
     }
 
-    #[test]
-    fn locomotor_xfer_roundtrips_maintain_pos() {
-        let mut saved = fixture_store().create_locomotor("Hover").unwrap();
-        saved.maintain_pos = Coord3D::new(12.0, 34.0, 5.0);
 
-        let mut bytes = Vec::new();
-        {
-            let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-            saved.loco_xfer(&mut xfer).unwrap();
-        }
-
-        let mut loaded = fixture_store().create_locomotor("Hover").unwrap();
-        {
-            let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-            loaded.loco_xfer(&mut xfer).unwrap();
-        }
-
-        assert_eq!(loaded.maintain_pos, Coord3D::new(12.0, 34.0, 5.0));
-    }
-
-    #[test]
-    fn locomotor_set_xfer_roundtrips_current_locomotor_pointer() {
-        let store = std::sync::Arc::new(fixture_store());
-        let infantry = store.create_locomotor("Infantry").unwrap();
-        let wheeled = store.create_locomotor("Wheeled").unwrap();
-        let mut saved = LocomotorSet::new();
-        saved.add_locomotor("Infantry".to_string(), infantry);
-        saved.add_locomotor("Wheeled".to_string(), wheeled);
-        assert!(saved.set_active("Wheeled"));
-        let mut saved_current = Some("Wheeled".to_string());
-
-        let mut bytes = Vec::new();
-        {
-            let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-            saved
-                .xfer_self_and_cur_loco_ptr(&mut xfer, &mut saved_current, Some(&store))
-                .unwrap();
-        }
-
-        let mut loaded = LocomotorSet::new();
-        let mut loaded_current = None;
-        {
-            let mut xfer = XferLoad::new(Cursor::new(bytes), 1);
-            loaded
-                .xfer_self_and_cur_loco_ptr(&mut xfer, &mut loaded_current, Some(&store))
-                .unwrap();
-        }
-
-        assert_eq!(loaded.len(), 2);
-        assert_eq!(loaded_current.as_deref(), Some("Wheeled"));
-        assert_eq!(loaded.active_name(), Some("Wheeled"));
-        assert!(loaded.get_locomotor("Infantry").is_some());
-        assert_eq!(
-            loaded.get_locomotor("Wheeled").unwrap().get_template_name(),
-            "Wheeled"
-        );
-    }
 
     #[test]
     fn test_active_path_creation() {

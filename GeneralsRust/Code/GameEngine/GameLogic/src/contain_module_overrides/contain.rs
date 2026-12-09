@@ -23,21 +23,6 @@ impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ContainModuleDataAdapte
     }
 }
 
-impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> Snapshotable
-    for ContainModuleDataAdapter<T>
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ModuleData
     for ContainModuleDataAdapter<T>
@@ -266,31 +251,6 @@ impl CreateInterface for ContainBindingModule {
     }
 }
 
-impl Snapshotable for ContainBindingModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if let Ok(contain) = self.contain.lock() {
-            contain.snapshot_crc(xfer)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if let Ok(mut contain) = self.contain.lock() {
-            contain.snapshot_xfer(xfer)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Ok(mut contain) = self.contain.lock() {
-            contain.snapshot_load_post_process()
-        } else {
-            Ok(())
-        }
-    }
-}
 
 pub(super) fn build_contain_module(
     module_name: &str,

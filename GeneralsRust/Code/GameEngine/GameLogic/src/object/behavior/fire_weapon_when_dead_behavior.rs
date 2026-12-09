@@ -7,15 +7,12 @@
 //! FILE: FireWeaponWhenDeadBehavior.cpp lines 1-145
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, ModuleData, ObjectID, ObjectStatusTypes, UpgradeMaskType, XferVersion,
-};
+use crate::common::{AsciiString, Bool, ModuleData, ObjectID, ObjectStatusTypes, UpgradeMaskType};
 use crate::damage::DamageInfo;
 use crate::modules::{BehaviorModuleInterface, DieModuleInterface, UpgradeModuleInterface};
 use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::{
-    BehaviorModuleData, xfer_behavior_module_base_versions,
+    BehaviorModuleData,
 };
 use crate::object::die::{
     DieMuxData, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
@@ -27,7 +24,6 @@ use crate::weapon::WeaponTemplate;
 use crate::weapon::with_weapon_store;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -405,24 +401,6 @@ impl BehaviorModuleInterface for FireWeaponWhenDeadBehavior {
     }
 }
 
-impl Snapshotable for FireWeaponWhenDeadBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.upgrade_mux.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_behavior_module_base_versions(xfer)
-            .map_err(|e| format!("Failed to xfer behavior base: {}", e))?;
-        self.upgrade_mux.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.upgrade_mux.load_post_process()
-    }
-}
 
 /// Glue that exposes FireWeaponWhenDeadBehavior through the common Module trait.
 pub struct FireWeaponWhenDeadBehaviorModule {
@@ -450,19 +428,6 @@ impl FireWeaponWhenDeadBehaviorModule {
     }
 }
 
-impl Snapshotable for FireWeaponWhenDeadBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FireWeaponWhenDeadBehaviorModule {
     fn as_any(&self) -> &dyn std::any::Any {

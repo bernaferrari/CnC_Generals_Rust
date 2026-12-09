@@ -13,12 +13,10 @@ use std::collections::VecDeque;
 use std::sync::{Arc, RwLock, Weak};
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use glam::EulerRot;
 
 use crate::ai::the_ai;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, CoordOrigin, Int, KindOf, LOGICFRAMES_PER_SECOND, ModuleData,
     NameKeyGenerator, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, Real, UnsignedInt,
@@ -29,7 +27,7 @@ use crate::modules::{
     ExitInterface as ModuleExitInterface, ProductionRallyBehavior, UPDATE_SLEEP_NONE,
     UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::behavior::behavior_module::{
     ObjectTemplate, PPInfo as BehaviorPPInfo,
     ParkingPlaceBehaviorInterface as ParkingPlaceBehaviorInterfaceTrait,
@@ -157,19 +155,6 @@ impl Default for ParkingPlaceBehaviorModuleData {
     }
 }
 
-impl Snapshotable for ParkingPlaceBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(ParkingPlaceBehaviorModuleData, base);
 
@@ -1013,192 +998,6 @@ impl BehaviorModuleInterface for ParkingPlaceBehavior {
     }
 }
 
-impl Snapshotable for ParkingPlaceBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 3;
-        xfer.xfer_version(&mut version, 3)
-            .map_err(|e| format!("ParkingPlaceBehavior version xfer failed: {:?}", e))?;
-
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut spaces_count: u8 = self.spaces.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut spaces_count)
-            .map_err(|e| e.to_string())?;
-        for space in self.spaces.iter().take(spaces_count as usize) {
-            let mut object_id = space.reservation.object_id.unwrap_or(OBJECT_INVALID_ID);
-            let mut reserved_for_exit = space.reservation.reserved_for_exit;
-            xfer.xfer_object_id(&mut object_id)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_bool(&mut reserved_for_exit)
-                .map_err(|e| e.to_string())?;
-        }
-
-        let mut runways_count: u8 = self.runways.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut runways_count)
-            .map_err(|e| e.to_string())?;
-        for runway in self.runways.iter().take(runways_count as usize) {
-            let mut in_use_by = runway.reservation.occupant.unwrap_or(OBJECT_INVALID_ID);
-            let mut next_in_line = runway.reservation.next_takeoff.unwrap_or(OBJECT_INVALID_ID);
-            let mut was_in_line = runway.reservation.was_in_line;
-            xfer.xfer_object_id(&mut in_use_by)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_object_id(&mut next_in_line)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_bool(&mut was_in_line)
-                .map_err(|e| e.to_string())?;
-        }
-
-        let mut heal_count: u8 = self.healing.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut heal_count)
-            .map_err(|e| e.to_string())?;
-        for info in self.healing.iter().take(heal_count as usize) {
-            let mut healed_id = info.getting_healed_id;
-            let mut heal_start_frame = info.heal_start_frame;
-            xfer.xfer_object_id(&mut healed_id)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut heal_start_frame)
-                .map_err(|e| e.to_string())?;
-        }
-
-        if version >= 2 {
-            let mut heli_rally_point = self.heli_rally_point;
-            xfer.xfer_coord3d(&mut heli_rally_point);
-            let mut heli_rally_point_exists = self.heli_rally_point_exists;
-            xfer.xfer_bool(&mut heli_rally_point_exists)
-                .map_err(|e| e.to_string())?;
-        }
-
-        if version >= 3 {
-            let mut next_heal_frame = self.next_heal_frame;
-            xfer.xfer_unsigned_int(&mut next_heal_frame)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 3;
-        xfer.xfer_version(&mut version, 3)
-            .map_err(|e| format!("ParkingPlaceBehavior version xfer failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.build_info();
-        }
-
-        let mut spaces_count: u8 = self.spaces.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut spaces_count)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save {
-            for space in self.spaces.iter().take(spaces_count as usize) {
-                let mut object_id = space.reservation.object_id.unwrap_or(OBJECT_INVALID_ID);
-                let mut reserved_for_exit = space.reservation.reserved_for_exit;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_bool(&mut reserved_for_exit)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            for (index, _) in (0..spaces_count).enumerate() {
-                let mut object_id: ObjectID = OBJECT_INVALID_ID;
-                let mut reserved_for_exit = false;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_bool(&mut reserved_for_exit)
-                    .map_err(|e| e.to_string())?;
-                if let Some(space) = self.spaces.get_mut(index) {
-                    space.reservation.object_id = (object_id != OBJECT_INVALID_ID).then_some(object_id);
-                    space.reservation.reserved_for_exit = reserved_for_exit;
-                }
-            }
-        }
-
-        let mut runways_count: u8 = self.runways.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut runways_count)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save {
-            for runway in self.runways.iter().take(runways_count as usize) {
-                let mut in_use_by = runway.reservation.occupant.unwrap_or(OBJECT_INVALID_ID);
-                let mut next_in_line = runway.reservation.next_takeoff.unwrap_or(OBJECT_INVALID_ID);
-                let mut was_in_line = runway.reservation.was_in_line;
-                xfer.xfer_object_id(&mut in_use_by)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_object_id(&mut next_in_line)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_bool(&mut was_in_line)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            for (index, _) in (0..runways_count).enumerate() {
-                let mut in_use_by: ObjectID = OBJECT_INVALID_ID;
-                let mut next_in_line: ObjectID = OBJECT_INVALID_ID;
-                let mut was_in_line = false;
-                xfer.xfer_object_id(&mut in_use_by)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_object_id(&mut next_in_line)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_bool(&mut was_in_line)
-                    .map_err(|e| e.to_string())?;
-                if let Some(runway) = self.runways.get_mut(index) {
-                    runway.reservation.occupant = (in_use_by != OBJECT_INVALID_ID).then_some(in_use_by);
-                    runway.reservation.next_takeoff =
-                        (next_in_line != OBJECT_INVALID_ID).then_some(next_in_line);
-                    runway.reservation.was_in_line = was_in_line;
-                }
-            }
-        }
-
-        let mut heal_count: u8 = self.healing.len().min(u8::MAX as usize) as u8;
-        xfer.xfer_unsigned_byte(&mut heal_count)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save {
-            for info in self.healing.iter().take(heal_count as usize) {
-                let mut healed_id = info.getting_healed_id;
-                let mut heal_start_frame = info.heal_start_frame;
-                xfer.xfer_object_id(&mut healed_id)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut heal_start_frame)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            self.healing.clear();
-            for _ in 0..heal_count {
-                let mut healed_id: ObjectID = OBJECT_INVALID_ID;
-                let mut heal_start_frame: UnsignedInt = 0;
-                xfer.xfer_object_id(&mut healed_id)
-                    .map_err(|e| e.to_string())?;
-                xfer.xfer_unsigned_int(&mut heal_start_frame)
-                    .map_err(|e| e.to_string())?;
-                self.healing.push_back(HealingInfo {
-                    getting_healed_id: healed_id,
-                    heal_start_frame,
-                });
-            }
-        }
-
-        if version >= 2 {
-            xfer.xfer_coord3d(&mut self.heli_rally_point);
-            xfer.xfer_bool(&mut self.heli_rally_point_exists)
-                .map_err(|e| e.to_string())?;
-        }
-
-        if version >= 3 {
-            xfer.xfer_unsigned_int(&mut self.next_heal_frame)
-                .map_err(|e| e.to_string())?;
-        } else if xfer.get_xfer_mode() == XferMode::Load {
-            self.next_heal_frame = 0;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes ParkingPlaceBehavior through the common Module trait.
 pub struct ParkingPlaceBehaviorModule {
@@ -1230,19 +1029,6 @@ impl ParkingPlaceBehaviorModule {
     }
 }
 
-impl Snapshotable for ParkingPlaceBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl crate::object::behavior::behavior_module::ParkingPlaceOwnerControlInterface
     for ParkingPlaceBehavior

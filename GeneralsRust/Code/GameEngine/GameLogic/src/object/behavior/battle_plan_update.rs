@@ -13,7 +13,7 @@ use crate::modules::{
     SpecialPowerUpdateInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::body::body_module::MaxHealthChangeType;
 use crate::object::special_power_template::{
     SpecialPowerTemplate, find_or_create_special_power_template,
@@ -25,7 +25,6 @@ use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::system::kind_of::{KIND_OF_BIT_NAMES, kind_of_bit_from_name};
 use game_engine::common::system::radar::RadarEventType;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use game_engine::common::thing::update_module::{UpdateModulePtr, UpdateScheduleContext};
 use generals_sim::battle_plan::BattlePlanBonuses;
@@ -1329,165 +1328,14 @@ impl BattlePlanUpdateModule {
     }
 }
 
-fn xfer_battle_plan_status(
-    xfer: &mut dyn Xfer,
-    status: &mut BattlePlanStatus,
-) -> Result<(), String> {
-    // C++ xferUser writes the native i32 enum representation directly.
-    let mut bytes = (*status as i32).to_ne_bytes();
-    xfer.xfer_user(&mut bytes)
-        .map_err(|e| format!("BattlePlanStatus xfer failed: {:?}", e))?;
 
-    if xfer.is_reading() {
-        *status = match i32::from_ne_bytes(bytes) {
-            0 => BattlePlanStatus::None,
-            1 => BattlePlanStatus::Bombardment,
-            2 => BattlePlanStatus::HoldTheLine,
-            3 => BattlePlanStatus::SearchAndDestroy,
-            _ => BattlePlanStatus::None,
-        };
-    }
 
-    Ok(())
-}
-
-fn xfer_transition_status(
-    xfer: &mut dyn Xfer,
-    status: &mut TransitionStatus,
-) -> Result<(), String> {
-    // C++ xferUser writes the native i32 enum representation directly.
-    let mut bytes = (*status as i32).to_ne_bytes();
-    xfer.xfer_user(&mut bytes)
-        .map_err(|e| format!("TransitionStatus xfer failed: {:?}", e))?;
-
-    if xfer.is_reading() {
-        *status = match i32::from_ne_bytes(bytes) {
-            0 => TransitionStatus::Idle,
-            1 => TransitionStatus::Unpacking,
-            2 => TransitionStatus::Active,
-            3 => TransitionStatus::Packing,
-            _ => TransitionStatus::Idle,
-        };
-    }
-
-    Ok(())
-}
-
-fn xfer_kind_of_mask(xfer: &mut dyn Xfer, mask: &mut KindOfMask) -> Result<(), String> {
-    let mut version = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|e| format!("KindOfMask version xfer failed: {:?}", e))?;
-
-    match xfer.get_xfer_mode() {
-        game_engine::system::XferMode::Save => {
-            // BitFlagsIO.h walks each retail bit once in numerical order.
-            // GameLogic KindOf aliases share bits and are not snapshot names.
-            let mut count = KIND_OF_BIT_NAMES
-                .iter()
-                .enumerate()
-                .filter(|(bit, _)| (*mask & (1u128 << bit)) != 0)
-                .count() as i32;
-            xfer.xfer_int(&mut count)
-                .map_err(|e| format!("KindOfMask count xfer failed: {:?}", e))?;
-
-            for (bit, name) in KIND_OF_BIT_NAMES.iter().enumerate() {
-                if (*mask & (1u128 << bit)) != 0 {
-                    let mut name = name.to_string();
-                    xfer.xfer_ascii_string(&mut name)
-                        .map_err(|e| format!("KindOfMask name xfer failed: {:?}", e))?;
-                }
-            }
-            Ok(())
-        }
-        game_engine::system::XferMode::Load => {
-            *mask = 0;
-            let mut count = 0;
-            xfer.xfer_int(&mut count)
-                .map_err(|e| format!("KindOfMask count xfer failed: {:?}", e))?;
-
-            for _ in 0..count {
-                let mut name = String::new();
-                xfer.xfer_ascii_string(&mut name)
-                    .map_err(|e| format!("KindOfMask name xfer failed: {:?}", e))?;
-                let bit = kind_of_bit_from_name(&name)
-                    .ok_or_else(|| format!("KindOfMask unknown kind '{}'", name))?;
-                *mask |= 1u128 << bit;
-            }
-            Ok(())
-        }
-        game_engine::system::XferMode::Crc => xfer
-            .xfer_readonly(&mask.to_ne_bytes())
-            .map_err(|e| format!("KindOfMask crc xfer failed: {:?}", e)),
-        mode => Err(format!("KindOfMask unsupported xfer mode: {:?}", mode)),
-    }
-}
 
 fn kindof_bit(kind: KindOf) -> Option<KindOfMask> {
     let mask = kind.cpp_mask();
     if mask == 0 { None } else { Some(mask) }
 }
 
-impl Snapshotable for BattlePlanUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let b = &mut self.behavior;
-
-        xfer_update_module_base_state(xfer, &mut b.next_call_frame_and_phase)?;
-
-        xfer_battle_plan_status(xfer, &mut b.current_plan)?;
-        xfer_battle_plan_status(xfer, &mut b.desired_plan)?;
-        xfer_battle_plan_status(xfer, &mut b.plan_affecting_army)?;
-        xfer_transition_status(xfer, &mut b.status)?;
-
-        xfer.xfer_unsigned_int(&mut b.next_ready_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut b.invalid_settings)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut b.centering_turret)
-            .map_err(|e| e.to_string())?;
-
-        xfer.xfer_real(&mut b.bonuses.armor_scalar)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut b.bonuses.bombardment)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut b.bonuses.search_and_destroy)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut b.bonuses.hold_the_line)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut b.bonuses.sight_range_scalar)
-            .map_err(|e| e.to_string())?;
-        xfer_kind_of_mask(xfer, &mut b.bonuses.valid_kind_of)?;
-        xfer_kind_of_mask(xfer, &mut b.bonuses.invalid_kind_of)?;
-
-        let mut vision_id = b.vision_object_id.unwrap_or(0u32);
-        xfer.xfer_object_id(&mut vision_id)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            b.vision_object_id = if vision_id == 0 {
-                None
-            } else {
-                Some(vision_id)
-            };
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl Module for BattlePlanUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

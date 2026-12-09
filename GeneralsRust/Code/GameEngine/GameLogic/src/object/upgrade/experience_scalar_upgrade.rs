@@ -5,7 +5,6 @@ use crate::common::Real;
 
 use crate::common::{ObjectID, UpgradeMaskType};
 use crate::object::upgrade::upgrade_module::{mux_can_upgrade, mux_reset_upgrade};
-use game_engine::common::system::{Snapshotable, Xfer};
 pub use game_engine::common::system::upgrade::ExperienceScalarUpgradeModuleData;
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataView, NameKeyType};
 
@@ -52,24 +51,6 @@ impl Module for ExperienceScalarUpgrade {
     }
 }
 
-impl Snapshotable for ExperienceScalarUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ derived CRC delegates to the base; only UpgradeMux contributes bytes.
-        crate::object::upgrade::upgrade_module::crc_upgrade_module_state(xfer, self.applied)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        crate::object::upgrade::upgrade_module::xfer_upgrade_module_with_version(
-            xfer,
-            &mut self.applied,
-            std::any::type_name::<Self>(),
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl ExperienceScalarUpgrade {
     pub(crate) fn can_upgrade(&self, mask: UpgradeMaskType) -> bool {

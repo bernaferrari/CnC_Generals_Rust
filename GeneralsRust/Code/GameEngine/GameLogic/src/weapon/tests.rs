@@ -100,24 +100,23 @@ fn test_weapon_creation() {
 
 #[test]
 fn weapon_crc_matches_cpp_weapon_cpp_field_order() {
-    let src = include_str!("crc_snapshot.rs");
+    let src = include_str!("../object/object_crc.rs");
     let crc = src
-        .split("impl Snapshotable for Weapon {")
+        .split("fn write_weapon_crc(")
         .nth(1)
-        .and_then(|s| s.split("fn xfer(&mut self, xfer: &mut dyn Xfer)").next())
-        .expect("Weapon::crc");
+        .and_then(|s| s.split("fn write_matrix3d_crc(").next())
+        .expect("write_weapon_crc");
     assert!(crc.contains("crc_snapshot_fields"));
-    assert!(crc.contains("xfer_ascii_string"));
-    assert!(crc.contains("xfer_readonly"));
-    assert!(!crc.contains("xfer_version"));
+    assert!(crc.contains("write_ascii"));
+    assert!(crc.contains("write_bytes"));
     assert!(!crc.contains("weapon_status_to_u32"));
     let keys = [
-        "let mut ammo",
-        "let mut when_fire",
-        "let mut laser_id_unused",
-        "let mut scatter_count",
-        "let mut pitch_limited",
-        "let mut leech",
+        "snap.ammo_in_clip",
+        "snap.when_we_can_fire_again",
+        "crate::common::INVALID_ID",
+        "snap.scatter_targets_unused",
+        "snap.pitch_limited",
+        "snap.leech_weapon_range_active",
     ];
     let mut last = 0usize;
     for key in keys {

@@ -3,7 +3,6 @@
 use super::UpgradeMuxData;
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::{FieldParse, INI, INIError};
-use crate::common::system::{Snapshotable, Xfer};
 use crate::common::thing::module::{
     ActiveShroudUpgradeConfig, ModuleData, NameKeyType, RadarUpgradeConfig,
 };
@@ -27,23 +26,6 @@ macro_rules! impl_definition {
             $($method)*
         }
 
-        impl Snapshotable for $data {
-            fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-                let mut version = 0;
-                xfer.xfer_version(&mut version, 1)
-                    .map_err(|error| error.to_string())
-            }
-
-            fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-                let mut version = 0;
-                xfer.xfer_version(&mut version, 1)
-                    .map_err(|error| error.to_string())
-            }
-
-            fn load_post_process(&mut self) -> Result<(), String> {
-                Ok(())
-            }
-        }
     };
 }
 

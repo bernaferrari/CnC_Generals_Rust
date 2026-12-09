@@ -99,7 +99,7 @@ where
 
 struct LegacyCrateCollideModule<T>
 where
-    T: CollideModuleTrait + Snapshotable + Send + Sync + 'static,
+    T: CollideModuleTrait + Send + Sync + 'static,
 {
     module_name_key: NameKeyType,
     data: ModuleDataHandle,
@@ -109,7 +109,7 @@ where
 
 impl<T> LegacyCrateCollideModule<T>
 where
-    T: CollideModuleTrait + Snapshotable + Send + Sync + 'static,
+    T: CollideModuleTrait + Send + Sync + 'static,
 {
     fn new(
         module_name: &str,
@@ -128,7 +128,7 @@ where
 
 impl<T> Module for LegacyCrateCollideModule<T>
 where
-    T: CollideModuleTrait + Snapshotable + Send + Sync + 'static,
+    T: CollideModuleTrait + Send + Sync + 'static,
 {
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
@@ -159,34 +159,6 @@ where
     }
 }
 
-impl<T> Snapshotable for LegacyCrateCollideModule<T>
-where
-    T: CollideModuleTrait + Snapshotable + Send + Sync + 'static,
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let collide = self
-            .collide
-            .lock()
-            .map_err(|_| "crate collide lock poisoned".to_string())?;
-        collide.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut collide = self
-            .collide
-            .lock()
-            .map_err(|_| "crate collide lock poisoned".to_string())?;
-        collide.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        let mut collide = self
-            .collide
-            .lock()
-            .map_err(|_| "crate collide lock poisoned".to_string())?;
-        collide.load_post_process()
-    }
-}
 
 pub(super) fn convert_to_car_bomb_crate_collide_data_factory(
     ini: Option<&mut INI>,
@@ -770,31 +742,6 @@ impl Module for FireWeaponCollideModule {
     }
 }
 
-impl Snapshotable for FireWeaponCollideModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let collide = self
-            .collide
-            .lock()
-            .map_err(|_| "FireWeaponCollide lock poisoned".to_string())?;
-        collide.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut collide = self
-            .collide
-            .lock()
-            .map_err(|_| "FireWeaponCollide lock poisoned".to_string())?;
-        collide.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        let mut collide = self
-            .collide
-            .lock()
-            .map_err(|_| "FireWeaponCollide lock poisoned".to_string())?;
-        collide.load_post_process()
-    }
-}
 
 pub(super) fn fire_weapon_collide_data_factory(ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     let mut data = FireWeaponCollideModuleData::default();
@@ -880,31 +827,6 @@ impl Module for SquishCollideModule {
     }
 }
 
-impl Snapshotable for SquishCollideModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if let Ok(collide) = self.collide.lock() {
-            collide.crc(xfer)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if let Ok(mut collide) = self.collide.lock() {
-            collide.xfer(xfer)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Ok(mut collide) = self.collide.lock() {
-            collide.load_post_process()
-        } else {
-            Ok(())
-        }
-    }
-}
 
 pub(super) fn squish_collide_data_factory(_ini: Option<&mut INI>) -> Box<dyn ModuleData> {
     Box::new(SquishCollideModuleData::default())

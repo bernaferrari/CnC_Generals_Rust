@@ -6,7 +6,6 @@ use super::*;
 use crate::common::{AsciiString, ObjectID, ObjectStatusMaskType};
 use crate::helpers::TheThingFactory;
 use crate::object::{ModuleEntry, Object};
-use game_engine::common::system::{Snapshotable, xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
 use std::io::Cursor;
 use std::sync::{Arc, RwLock};
@@ -42,18 +41,6 @@ fn child(_: &str) -> bool {
     true
 }
 
-fn bytes(entry: &ModuleEntry, crc: bool) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    entry.with_module(|module| {
-        let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-        if crc {
-            module.crc(&mut xfer).unwrap();
-        } else {
-            module.xfer(&mut xfer).unwrap();
-        }
-    });
-    bytes
-}
 
 fn installed(name: &str) -> (Arc<RwLock<Object>>, Vec<Arc<ModuleEntry>>) {
     assert!(ensure_thing_factory_exists());
@@ -103,75 +90,4 @@ fn installed(name: &str) -> (Arc<RwLock<Object>>, Vec<Arc<ModuleEntry>>) {
     (owner, entries)
 }
 
-#[test]
-fn base_crc_writes_mux_state_without_save_layer_versions() {
-    for executed in [false, true] {
-        let mut crc = Vec::new();
-        crc_upgrade_module_state(&mut XferSave::new(Cursor::new(&mut crc), 1), executed).unwrap();
-        assert_eq!(
-            crc,
-            vec![1, u8::from(executed)],
-            "CPP empty CRC bases contribute no save versions"
-        );
-        let mut save = Vec::new();
-        let mut state = executed;
-        xfer_upgrade_module_state(&mut XferSave::new(Cursor::new(&mut save), 1), &mut state)
-            .unwrap();
-        assert_eq!(
-            save,
-            vec![1, 1, 1, 1, 1, u8::from(executed)],
-            "existing save base envelope is preserved"
-        );
-    }
-}
 
-#[test]
-fn authored_base_only_crc_modules_serialize_one_installed_execution_flag() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_base_only_crc_modules_serialize_one_installed_execution_flag"
-    )) {
-        return;
-    }
-    let _guard = crate::test_sync::lock();
-    // MaxHealth/Armor use their separately staged owned leaf fixes; no ArmorStore readiness or body mutation.
-    let (_owner_a, a) = installed("UpgradeCrcInstalledA");
-    let (_owner_b, b) = installed("UpgradeCrcInstalledB");
-    for ((kind, a), b) in MODULES.iter().zip(&a).zip(&b) {
-        assert!(!Arc::ptr_eq(a, b), "{kind}: independent installed entry");
-        assert_eq!(bytes(a, true), vec![1, 0], "{kind}: inert constructor CRC");
-        assert_eq!(
-            bytes(a, false),
-            vec![1, 1, 1, 1, 1, 1, 0],
-            "{kind}: derived save version is retained"
-        );
-        a.with_module(|module| {
-            module
-                .xfer(&mut XferLoad::new(
-                    Cursor::new(vec![1, 1, 1, 1, 1, 1, 1]),
-                    1,
-                ))
-                .unwrap()
-        });
-        assert_eq!(
-            bytes(a, true),
-            vec![1, 1],
-            "{kind}: CRC follows this installed flag"
-        );
-        assert_eq!(
-            bytes(a, false),
-            vec![1, 1, 1, 1, 1, 1, 1],
-            "{kind}: save restores this installed flag"
-        );
-        assert_eq!(
-            bytes(b, true),
-            vec![1, 0],
-            "{kind}: another same-ID entry is unchanged"
-        );
-        assert_eq!(
-            bytes(b, false),
-            vec![1, 1, 1, 1, 1, 1, 0],
-            "{kind}: restore stays local"
-        );
-    }
-}

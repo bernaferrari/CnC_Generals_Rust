@@ -1,12 +1,10 @@
 //! BoneFXDamage - damage hook for BoneFXUpdate transitions.
 
-use crate::common::xfer::XferExt;
 use crate::common::{AsciiString, BodyDamageType, ObjectID};
 use crate::damage::DamageInfo;
 use crate::modules::{BehaviorModuleInterface, DamageModuleInterface};
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     BoneFxControlInterface, Module, ModuleDataHandle, NameKeyType as EngineNameKeyType,
 };
@@ -111,33 +109,6 @@ impl BehaviorModuleInterface for BoneFXDamage {
     }
 }
 
-impl Snapshotable for BoneFXDamage {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: u32 = 1;
-        xfer.xfer_version_write(CURRENT_VERSION);
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: u32 = 1;
-        if xfer.is_loading() {
-            let version = xfer.xfer_version_read();
-            if version > CURRENT_VERSION {
-                return Err(format!(
-                    "BoneFXDamage version {} > current version {}",
-                    version, CURRENT_VERSION
-                ));
-            }
-        } else {
-            xfer.xfer_version_write(CURRENT_VERSION);
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct BoneFXDamageModule {
     behavior: BoneFXDamage,
@@ -163,19 +134,6 @@ impl BoneFXDamageModule {
     }
 }
 
-impl Snapshotable for BoneFXDamageModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for BoneFXDamageModule {
     fn get_module_name_key(&self) -> EngineNameKeyType {

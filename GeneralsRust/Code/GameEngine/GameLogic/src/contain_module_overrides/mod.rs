@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use game_engine::common::ini::INI;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     BaseModuleData, CreateInterface, DeletionLifetimeInterface, Drawable as ModuleDrawableTrait,
     Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleType, NameKeyType, Object as ModuleObjectTrait, Thing as ModuleThing,
@@ -442,6 +441,3 @@ pub(crate) use update_modules::register_inert_auto_heal;
 pub(crate) use death::register_owned_death_constructors;
 
 pub(crate) use body::has_owned_empty_body_delete;
-
-#[cfg(test)]
-pub(crate) use body::xfer_active_body_with_templates;

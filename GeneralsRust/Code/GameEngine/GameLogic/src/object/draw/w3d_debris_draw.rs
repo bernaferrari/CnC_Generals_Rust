@@ -13,7 +13,6 @@ use crate::common::*;
 use crate::effects::FXList;
 use crate::helpers::{TheGameClient, TheGameLogic};
 use generals_presentation::draw::{ModelDrawState, TerrainDecalDesc};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData};
 use log::debug;
 use std::any::Any;
@@ -58,25 +57,6 @@ impl DrawModuleData for W3DDebrisDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DDebrisDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DebrisAnimState {
@@ -684,99 +664,6 @@ impl DrawableContinuation for W3DDebrisDraw {
     }
 }
 
-impl Snapshotable for W3DDebrisDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // W3DDebrisDraw::crc only calls DrawModule::crc, which writes nothing.
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-
-        // C++ parity: DrawModule::xfer -> DrawableModule::xfer -> Module::xfer
-        // Each writes a version(1) byte. Match the 3-byte base class chain.
-        let mut draw_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut draw_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut drawable_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut drawable_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|e| e.to_string())?;
-
-        let mut model_name = self.model_name.as_str().to_string();
-        xfer.xfer_ascii_string(&mut model_name)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.model_name = AsciiString::from(model_name.as_str());
-            self.model_created = !self.model_name.is_empty();
-        }
-
-        let mut packed_color = color_to_packed_i32(self.model_color);
-        xfer.xfer_color(&mut packed_color)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.model_color = color_from_packed_i32(packed_color);
-        }
-        if xfer.is_reading() {
-            self.model_created = false;
-            self.set_model_name(self.model_name.clone(), self.model_color, ShadowType::None);
-        }
-
-        let mut anim_initial = self.anim_initial.as_str().to_string();
-        xfer.xfer_ascii_string(&mut anim_initial)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.anim_initial = AsciiString::from(anim_initial.as_str());
-        }
-
-        let mut anim_flying = self.anim_flying.as_str().to_string();
-        xfer.xfer_ascii_string(&mut anim_flying)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.anim_flying = AsciiString::from(anim_flying.as_str());
-        }
-
-        let mut anim_final = self.anim_final.as_str().to_string();
-        xfer.xfer_ascii_string(&mut anim_final)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.anim_final = AsciiString::from(anim_final.as_str());
-            self.set_anim_names(
-                self.anim_initial.clone(),
-                self.anim_flying.clone(),
-                self.anim_final.clone(),
-                None,
-            );
-        }
-
-        let mut state = debris_state_to_i32(self.current_state);
-        xfer.xfer_int(&mut state).map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.current_state = debris_state_from_i32(state);
-        }
-
-        let mut frames = self.state_frame_count as i32;
-        xfer.xfer_int(&mut frames).map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.state_frame_count = frames.max(0) as u32;
-        }
-
-        xfer.xfer_bool(&mut self.final_stopped)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

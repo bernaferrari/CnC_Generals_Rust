@@ -26,7 +26,6 @@ use crate::object::Object;
 use crate::object::contain::OpenContain;
 use crate::object::drawable::DrawableArcExt;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -977,57 +976,9 @@ impl ParachuteContain {
     }
 }
 
-impl Snapshotable for ParachuteContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_real(&mut self.pitch).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.roll).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.pitch_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.roll_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.start_z)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.is_landing_override_set)
-            .map_err(|e| e.to_string())?;
-        OpenContainXfer::coord(xfer, &mut self.landing_override)?;
-        OpenContainXfer::coord(xfer, &mut self.rider_attach_bone)?;
-        OpenContainXfer::coord(xfer, &mut self.rider_sway_bone)?;
-        OpenContainXfer::coord(xfer, &mut self.para_attach_bone)?;
-        OpenContainXfer::coord(xfer, &mut self.para_sway_bone)?;
-        OpenContainXfer::coord(xfer, &mut self.rider_attach_offset)?;
-        OpenContainXfer::coord(xfer, &mut self.rider_sway_offset)?;
-        OpenContainXfer::coord(xfer, &mut self.para_attach_offset)?;
-        OpenContainXfer::coord(xfer, &mut self.para_sway_offset)?;
-        xfer.xfer_bool(&mut self.need_to_update_rider_bones)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.need_to_update_para_bones)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.opened)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 struct OpenContainXfer;
 impl OpenContainXfer {
-    fn coord(xfer: &mut dyn Xfer, coord: &mut Coord3D) -> Result<(), String> {
-        xfer.xfer_real(&mut coord.x).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut coord.y).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut coord.z).map_err(|e| e.to_string())?;
-        Ok(())
-    }
 }
 
 impl ContainModuleInterface for ParachuteContain {

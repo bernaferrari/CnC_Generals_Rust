@@ -4,17 +4,14 @@
 //! Author: Colin Day, May 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
-use crate::common::{AsciiString, Bool, ObjectID, UnsignedInt, XferVersion};
+use crate::common::{AsciiString, Bool, ObjectID, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::drawable::DrawableArcExt;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, NameKeyType};
 use generals_sim::object::float_update::{
     FloatUpdateModuleData, rocked_instance_z_up, sway_angles,
@@ -117,26 +114,6 @@ impl BehaviorModuleInterface for FloatUpdate {
     }
 }
 
-impl Snapshotable for FloatUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_bool(&mut self.enabled)
-            .map_err(|e| format!("Failed to xfer enabled: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes FloatUpdate through the common Module trait.
 pub struct FloatUpdateModule {
@@ -164,19 +141,6 @@ impl FloatUpdateModule {
     }
 }
 
-impl Snapshotable for FloatUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FloatUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

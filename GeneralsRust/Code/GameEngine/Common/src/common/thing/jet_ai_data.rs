@@ -4,7 +4,6 @@ use super::ai_update_data::{AI_UPDATE_FIELDS, AIUpdateModuleData, LocomotorSetTy
 use super::module::{ModuleData, NameKeyType};
 use crate::common::ascii_string::AsciiString;
 use crate::common::ini::{FieldParse, INI, INIError};
-use crate::common::system::{Snapshotable, Xfer};
 use std::any::Any;
 
 const LOCOMOTOR_SET_NAMES: &[&str] = &[
@@ -109,47 +108,6 @@ impl ModuleData for JetAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for JetAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_real(&mut self.out_of_ammo_damage_per_second))?;
-        xfer_io(xfer.xfer_bool(&mut self.needs_runway))?;
-        xfer_io(xfer.xfer_bool(&mut self.keeps_parking_space_when_airborne))?;
-        xfer_io(xfer.xfer_real(&mut self.takeoff_dist_for_max_lift))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.takeoff_pause))?;
-        xfer_io(xfer.xfer_real(&mut self.min_height))?;
-        xfer_io(xfer.xfer_real(&mut self.parking_offset))?;
-        xfer_io(xfer.xfer_real(&mut self.sneaky_offset_when_attacking))?;
-        let mut attacking_loco = self.attacking_loco as i32;
-        xfer_io(xfer.xfer_int(&mut attacking_loco))?;
-        self.attacking_loco = locomotor_set_from_xfer(attacking_loco)?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.attack_loco_persist_time))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.attackers_miss_persist_time))?;
-        let mut returning_loco = self.returning_loco as i32;
-        xfer_io(xfer.xfer_int(&mut returning_loco))?;
-        self.returning_loco = locomotor_set_from_xfer(returning_loco)?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.lockon_time))?;
-        xfer_io(xfer.xfer_ascii_string(self.lockon_cursor.as_mut_string_buffer()))?;
-        xfer_io(xfer.xfer_real(&mut self.lockon_initial_dist))?;
-        xfer_io(xfer.xfer_real(&mut self.lockon_freq))?;
-        xfer_io(xfer.xfer_real(&mut self.lockon_angle_spin))?;
-        xfer_io(xfer.xfer_bool(&mut self.lockon_blinky))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.return_to_base_idle_time))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_bool_field(setter: &mut dyn FnMut(bool), tokens: &[&str]) -> Result<(), INIError> {
     let token = required_value(tokens)?;
@@ -349,7 +307,6 @@ const JET_AI_UPDATE_FIELDS: &[FieldParse<JetAIUpdateModuleData>] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     fn parse_field(data: &mut JetAIUpdateModuleData, token: &str, values: &[&str]) {
@@ -411,31 +368,5 @@ mod tests {
         );
         assert!(data.lockon_blinky);
         assert_eq!(data.return_to_base_idle_time, 90);
-    }
-
-    #[test]
-    fn jet_xfer_restores_locomotor_sets() {
-        let mut original = JetAIUpdateModuleData {
-            attacking_loco: LocomotorSetType::Supersonic,
-            returning_loco: LocomotorSetType::Taxiing,
-            ..JetAIUpdateModuleData::default()
-        };
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            original.xfer(&mut save).unwrap();
-        }
-
-        let mut restored = JetAIUpdateModuleData::default();
-        {
-            let cursor = Cursor::new(bytes);
-            let mut load = XferLoad::new(cursor, 1);
-            restored.xfer(&mut load).unwrap();
-        }
-
-        assert_eq!(restored.attacking_loco, LocomotorSetType::Supersonic);
-        assert_eq!(restored.returning_loco, LocomotorSetType::Taxiing);
     }
 }

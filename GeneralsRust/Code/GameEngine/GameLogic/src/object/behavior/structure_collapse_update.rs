@@ -1,7 +1,6 @@
 //! StructureCollapseUpdate - Building collapse death animation
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Coord3D, GameLogicRandomValue, ModelConditionFlags, ModuleData, ObjectID,
     PLAYERMASK_ALL, Real, UnsignedInt,
@@ -14,7 +13,7 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::die::{
     DieMuxData, ObjectStatusMask, parse_death_type_flags_tokens, parse_object_status_mask_tokens,
     parse_veterancy_level_flags_tokens,
@@ -23,8 +22,6 @@ use crate::physics::GRAVITY;
 use game_engine::common::global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
-use game_engine::common::system::Xfer;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use glam::Vec4;
 use std::sync::{Arc, RwLock, Weak};
@@ -708,46 +705,6 @@ impl BehaviorModuleInterface for StructureCollapseUpdate {
     }
 }
 
-impl Snapshotable for StructureCollapseUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_unsigned_int(&mut self.collapse_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.burst_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut collapse_state = self.collapse_state as i32;
-        xfer.xfer_i32(&mut collapse_state)
-            .map_err(|e| e.to_string())?;
-        self.collapse_state = match collapse_state {
-            1 => StructureCollapseStateType::WaitingForCollapseStart,
-            2 => StructureCollapseStateType::Collapsing,
-            3 => StructureCollapseStateType::Done,
-            _ => StructureCollapseStateType::Standing,
-        };
-
-        xfer.xfer_real(&mut self.collapse_velocity)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.current_height)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes StructureCollapseUpdate through the common Module trait.
 pub struct StructureCollapseUpdateModule {
@@ -779,19 +736,6 @@ impl StructureCollapseUpdateModule {
     }
 }
 
-impl Snapshotable for StructureCollapseUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for StructureCollapseUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -14,8 +14,6 @@ use game_engine::common::ini::INI;
 use game_engine::common::ini::INILoadType;
 use game_engine::common::ini::ini_damage_fx::{DamageType as FxDamageType, get_damage_fx_store};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module::{
     BaseModuleData, Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Thing,
 };
@@ -180,17 +178,6 @@ impl ModuleData for ProbeData {
         self.base.get_module_tag_name_key()
     }
 }
-impl Snapshotable for ProbeData {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 struct Probe {
     data: ModuleDataHandle,
     observed: bool,
@@ -224,17 +211,6 @@ impl Module for Probe {
             expected,
         );
         self.observed = true;
-    }
-}
-impl Snapshotable for Probe {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
     }
 }
 fn probe_factory(_: Arc<dyn Thing>, data: ModuleDataHandle) -> Box<dyn Module> {
@@ -410,24 +386,6 @@ impl Installed {
             )
         );
     }
-    fn save(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entry.with_module(|module| {
-            module
-                .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-                .unwrap()
-        });
-        bytes
-    }
-    fn save_cache(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.cached
-            .lock()
-            .unwrap()
-            .snapshot_xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-        bytes
-    }
 }
 
 #[test]
@@ -538,56 +496,6 @@ fn authored_sparse_flags_choose_exact_then_combined_and_none_clears_previous_arm
     body.expect_names("A", "Base");
 }
 
-#[test]
-fn authored_module_restore_keeps_receiving_definition_and_the_same_cached_runtime() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_module_restore_keeps_receiving_definition_and_the_same_cached_runtime"
-    )) {
-        return;
-    }
-    let _assets = Assets::load();
-    for kind in KINDS {
-        let source = Installed::new(&format!("ArmorSource_{kind}"), kind, "A", ID, false);
-        let receiving = Installed::new(&format!("ArmorReceiving_{kind}"), kind, "B", ID, false);
-        {
-            let mut body = source.cached.lock().unwrap();
-            body.set_armor_set_flag(ArmorSetType::Hero).unwrap();
-            body.set_armor_set_flag(ArmorSetType::PlayerUpgrade)
-                .unwrap();
-        }
-        source.hit(5.0);
-        let saved = source.save();
-        assert_eq!(
-            source.save_cache(),
-            saved,
-            "canonical derived Snapshot dispatch: {kind}"
-        );
-        receiving.entry.with_module(|module| {
-            module
-                .xfer(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-                .unwrap();
-            module.load_post_process().unwrap();
-        });
-        assert_eq!(receiving.save_cache(), saved);
-        assert_eq!(receiving.save(), saved);
-        assert!(Arc::ptr_eq(
-            &receiving.cached,
-            &receiving.owner.read().unwrap().get_body().unwrap()
-        ));
-        receiving.hit(30.0);
-        receiving.expect_names("B", "Combined");
-        assert_damage_close(
-            source
-                .cached
-                .lock()
-                .unwrap()
-                .estimate_damage(&input())
-                .unwrap(),
-            5.0,
-        );
-    }
-}
 
 #[test]
 fn admitted_factory_and_unadmitted_same_id_bind_their_actual_templates() {

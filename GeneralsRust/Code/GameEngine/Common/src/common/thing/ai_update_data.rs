@@ -4,7 +4,6 @@ use super::module::{ModuleData, NameKeyType};
 use crate::common::ascii_string::AsciiString;
 use crate::common::game_common::LOGICFRAMES_PER_SECOND;
 use crate::common::ini::{FieldParse, INI, INIError, INILoadType};
-use crate::common::system::{Snapshotable, Xfer};
 use std::{any::Any, collections::HashMap};
 
 const WEAPONSLOT_COUNT: usize = 3;
@@ -248,26 +247,6 @@ impl ModuleData for AIUpdateModuleData {
     }
 }
 
-impl Snapshotable for AIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_auto_acquire_field(
     _ini: &mut INI,

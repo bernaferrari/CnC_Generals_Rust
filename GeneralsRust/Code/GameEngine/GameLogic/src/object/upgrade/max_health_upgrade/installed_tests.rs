@@ -4,7 +4,6 @@ use super::*;
 use crate::common::{Coord3D, FXListId, FXListManagerInterface, ThingId};
 use crate::helpers::TheThingFactory;
 use crate::object::{ModuleEntry, Object};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
 use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
 use std::io::Cursor;
@@ -95,18 +94,6 @@ impl Installed {
     fn apply(&self) {
         self.object.write().unwrap().apply_upgrade_modules(mask());
     }
-    fn bytes(&self, crc: bool) -> Vec<u8> {
-        let mut data = Vec::new();
-        self.entry.with_module(|module| {
-            let mut xfer = XferSave::new(Cursor::new(&mut data), 1);
-            if crc {
-                module.crc(&mut xfer).unwrap();
-            } else {
-                module.xfer(&mut xfer).unwrap();
-            }
-        });
-        data
-    }
 }
 #[cfg(not(target_arch = "wasm32"))]
 fn child(name: &str) -> bool {
@@ -167,37 +154,6 @@ fn authored_same_id_owners_apply_reset_and_query_clone_independently() {
     assert_eq!(b.health(), (100.0, 150.0));
 }
 
-#[test]
-fn installed_crc_and_xfer_are_exact_cpp_v1_and_restore_only_receiver_execution() {
-    if !child(concat!(
-        module_path!(),
-        "::installed_crc_and_xfer_are_exact_cpp_v1_and_restore_only_receiver_execution"
-    )) {
-        return;
-    }
-    let _guard = crate::test_sync::lock();
-    let a = Installed::new("OwnedMaxHealthWireA", "");
-    let b = Installed::new("OwnedMaxHealthWireB", "");
-    assert_eq!(a.bytes(true), [1, 0]);
-    assert_eq!(a.bytes(false), [1, 1, 1, 1, 1, 1, 0]);
-    a.apply();
-    assert_eq!(a.bytes(true), [1, 1]);
-    let saved = a.bytes(false);
-    assert_eq!(saved, [1, 1, 1, 1, 1, 1, 1]);
-    b.entry.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(saved), 1))
-            .unwrap()
-    });
-    assert!(a.applied() && b.applied());
-    assert_eq!(
-        b.health(),
-        (100.0, 100.0),
-        "module restore does not repeat upgrade implementation"
-    );
-    b.object.write().unwrap().remove_upgrade_mask(mask());
-    assert!(a.applied() && !b.applied());
-}
 
 #[derive(Debug)]
 struct Effects {

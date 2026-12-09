@@ -206,11 +206,9 @@ use thiserror::Error;
 
 use crate::common::ini::{INI, INIError, INILoadType, INIResult};
 use crate::common::name_key_generator::{NameKeyGenerator, NameKeyNamespace};
-use crate::common::system::snapshot::Snapshotable;
 use crate::common::system::subsystem_interface::{
     SubsystemDescriptor, SubsystemError, SubsystemInterface, SubsystemResult, SubsystemState,
 };
-use crate::common::system::xfer::{Xfer, XferVersion};
 
 use super::{AsciiString, NameKeyType};
 
@@ -1813,62 +1811,6 @@ impl GeneralsExperience {
 impl Default for GeneralsExperience {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-// =========================================================================
-// Xfer / Snapshotable for GeneralsExperience
-// C++ Reference: Player::xfer() (Player.cpp lines 4269-4281, 4301-4304)
-// =========================================================================
-
-/// Current Xfer version for GeneralsExperience.
-/// Version 1: rank_level, skill_points, science_purchase_points, level_up, level_down
-/// Version 2: + skill_points_modifier
-const GENERALS_EXPERIENCE_XFER_VERSION: XferVersion = 2;
-
-impl Snapshotable for GeneralsExperience {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut sp = self.skill_points;
-        let mut spp = self.science_purchase_points;
-        xfer.xfer_int(&mut sp)
-            .map_err(|e| format!("GeneralsExperience crc skill_points: {}", e))?;
-        xfer.xfer_int(&mut spp)
-            .map_err(|e| format!("GeneralsExperience crc science_purchase_points: {}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version = GENERALS_EXPERIENCE_XFER_VERSION;
-        xfer.xfer_version(&mut version, GENERALS_EXPERIENCE_XFER_VERSION)
-            .map_err(|e| format!("GeneralsExperience version: {}", e))?;
-
-        xfer.xfer_int(&mut self.rank_level)
-            .map_err(|e| format!("GeneralsExperience rank_level: {}", e))?;
-
-        xfer.xfer_int(&mut self.skill_points)
-            .map_err(|e| format!("GeneralsExperience skill_points: {}", e))?;
-
-        xfer.xfer_int(&mut self.science_purchase_points)
-            .map_err(|e| format!("GeneralsExperience science_purchase_points: {}", e))?;
-
-        xfer.xfer_int(&mut self.level_up)
-            .map_err(|e| format!("GeneralsExperience level_up: {}", e))?;
-
-        xfer.xfer_int(&mut self.level_down)
-            .map_err(|e| format!("GeneralsExperience level_down: {}", e))?;
-
-        if version >= 2 {
-            xfer.xfer_real(&mut self.skill_points_modifier)
-                .map_err(|e| format!("GeneralsExperience skill_points_modifier: {}", e))?;
-        } else {
-            self.skill_points_modifier = 1.0;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
     }
 }
 

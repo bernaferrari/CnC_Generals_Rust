@@ -12,7 +12,6 @@ use crate::common::{AsciiString, UnsignedInt, audio::AudioEventRts};
 use crate::helpers::{TheAudio, TheGameLogic};
 use crate::object::create::{CreateModule, CreateModuleData};
 use crate::player::{PLAYER_INDEX_INVALID, player_list};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{CreateInterface, ModuleData, Thing as ThingTrait};
 
 /// Data structure for EvaAnnounceClientCreate module
@@ -57,19 +56,6 @@ impl ModuleData for EvaAnnounceClientCreateData {
     }
 }
 
-impl Snapshotable for EvaAnnounceClientCreateData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// EvaAnnounceClientCreate module implementation
 #[derive(Debug)]
@@ -187,16 +173,3 @@ impl CreateInterface for EvaAnnounceClientCreate {
     }
 }
 
-impl Snapshotable for EvaAnnounceClientCreate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}

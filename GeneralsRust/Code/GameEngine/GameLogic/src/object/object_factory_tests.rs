@@ -2,10 +2,7 @@ use super::*;
 use crate::object::body::active_body::ActiveBodyModuleData;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{BaseModuleData, ModuleDataHandle, ModuleDataRead};
-use game_engine::system::xfer_load::XferLoad;
-use game_engine::system::xfer_save::XferSave;
 use std::any::Any;
 use std::io::Cursor;
 
@@ -61,17 +58,6 @@ impl Module for CreationProbe {
     }
 }
 
-impl Snapshotable for CreationProbe {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn probe_factory(thing: Arc<dyn ModuleThing>, data: ModuleDataHandle) -> Box<dyn Module> {
     Box::new(CreationProbe {
@@ -168,128 +154,6 @@ fn register_creation_probe(factory: &ObjectFactory) {
         .expect("probe descriptor");
 }
 
-#[test]
-fn factory_authored_body_creates_once_and_restores_live_health() {
-    let _lock = crate::test_sync::lock();
-    // Full Object wire requires its saved team to exist in the receiving
-    // TeamFactory (CPP Object.cpp4104). Keep the actual compatibility owner
-    // alive through creation, transfer, callbacks and canonical retirement.
-    struct ReceivingTeams(Option<crate::team::TeamFactory>);
-    impl Drop for ReceivingTeams {
-        fn drop(&mut self) {
-            *crate::team::get_team_factory().lock().unwrap() = self.0.take().unwrap();
-        }
-    }
-    let _receiving_teams = ReceivingTeams(Some(std::mem::replace(
-        &mut *crate::team::get_team_factory().lock().unwrap(),
-        crate::team::TeamFactory::new(),
-    )));
-    let team = {
-        let published_team_factory = crate::team::get_team_factory();
-        let mut teams = published_team_factory.lock().unwrap();
-        let prototype = teams
-            .init_team_owned("AuthoredBodyProbeTeam".into(), "".into(), false, None, None)
-            .unwrap();
-        teams
-            .create_team_on_prototype_with_id(&prototype, 91_301)
-            .unwrap()
-    };
-    let mut factory = ObjectFactory::new();
-    register_creation_probe(&factory);
-    // Avoid retail database startup while still taking the complete production
-    // factory -> constructor -> module override -> Object Xfer route.
-    crate::system::game_logic::get_game_logic()
-        .lock()
-        .unwrap()
-        .set_object_id_counter(91_301);
-    factory.template_cache.insert(
-        "AuthoredBodyProbe".into(),
-        Arc::new(AuthoredBodyTemplate::new("AuthoredBodyProbe", true)),
-    );
-    let saved_id = factory
-        .create_object(
-            "AuthoredBodyProbe",
-            Coord3D::new(20.0, 3.0, 45.0),
-            Some(team.clone()),
-            ObjectCreationFlags::NO_DRAWABLE,
-        )
-        .expect("factory object");
-    let saved = factory
-        .get_object(saved_id)
-        .unwrap()
-        .get_base_object()
-        .unwrap();
-    let mut bytes = Vec::new();
-    {
-        let mut object = saved.write().unwrap();
-        assert!(Arc::ptr_eq(&object.get_team().unwrap(), &team));
-        assert_eq!(object.modules.len(), 2);
-        assert_eq!(
-            object.body_module_handles.len(),
-            1,
-            "one authored body interface"
-        );
-        object.set_health(55.0).expect("damage");
-        object
-            .status_damage_helper()
-            .unwrap()
-            .set_frame_to_heal_for_test(77);
-        object
-            .status_damage_helper()
-            .unwrap()
-            .set_status_to_heal_for_test(ObjectStatusTypes::Stealthed);
-        object
-            .xfer_checked(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .expect("complete authored object save");
-    }
-    assert_eq!(bytes[0], 9, "Object Xfer framing stays version9");
-    let loaded_id = factory
-        .create_object(
-            "AuthoredBodyProbe",
-            Coord3D::default(),
-            Some(team.clone()),
-            ObjectCreationFlags::NO_DRAWABLE,
-        )
-        .expect("restore object");
-    let loaded = factory
-        .get_object(loaded_id)
-        .unwrap()
-        .get_base_object()
-        .unwrap();
-    {
-        let mut object = loaded.write().unwrap();
-        object
-            .xfer_checked(&mut XferLoad::new(Cursor::new(&bytes), 1))
-            .expect("complete authored object load");
-        object.load_post_process();
-        assert!(
-            Arc::ptr_eq(&object.get_team().unwrap(), &team),
-            "full transfer retains the actually admitted receiving team"
-        );
-        let drawable = object.get_drawable().expect("created drawable");
-        let drawable = drawable.read().unwrap();
-        assert_eq!(drawable.get_object_id(), object.get_id());
-        assert_eq!(
-            drawable.get_transform_matrix(),
-            object.get_transform_matrix()
-        );
-        drop(drawable);
-        assert_eq!(object.get_health(), 55.0, "Xfer must restore the live body");
-        assert_eq!(
-            object.status_damage_helper().unwrap().get_frame_to_heal(),
-            77
-        );
-        assert_eq!(
-            object.status_damage_helper().unwrap().get_status_to_heal(),
-            ObjectStatusTypes::Stealthed
-        );
-        object.set_health(40.0).expect("damage after restore");
-        assert_eq!(object.get_health(), 40.0);
-    }
-    // Registry identities were allocated before load; Object Xfer restores the
-    // saved id in the payload. Remove both original registrations explicitly.
-    retire_factory_fixture_objects(&[saved_id, loaded_id]);
-}
 
 #[test]
 fn factory_behavior_views_keep_identity_and_release_owner_before_callbacks() {
@@ -448,26 +312,6 @@ fn retire_factory_fixture_objects(admitted_ids: &[ObjectID]) {
     }
 }
 
-#[test]
-fn factory_fixture_retirement_leaves_no_admitted_objects_for_later_reset() {
-    factory_authored_body_creates_once_and_restores_live_health();
-    factory_behavior_views_keep_identity_and_release_owner_before_callbacks();
-    let still_admitted = {
-        let logic = crate::system::game_logic::get_game_logic().lock().unwrap();
-        [91_301, 91_302, 91_411, 91_412]
-            .into_iter()
-            .filter(|id| logic.find_object_by_id(*id).is_some())
-            .collect::<Vec<_>>()
-    };
-    assert!(
-        still_admitted.is_empty(),
-        "fixture objects remain admitted after their lookup keys were removed: {still_admitted:?}"
-    );
-    crate::system::game_logic::get_game_logic()
-        .lock()
-        .unwrap()
-        .clear_all_objects();
-}
 
 #[test]
 fn wrappers_retain_exact_same_id_owner_and_constructors_do_not_publish() {

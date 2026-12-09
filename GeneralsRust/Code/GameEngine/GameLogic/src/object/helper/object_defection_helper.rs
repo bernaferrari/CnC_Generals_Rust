@@ -17,8 +17,6 @@
 
 use super::{DisabledMaskType, ObjectHelperInterface, UpdateSleepTime};
 use crate::common::*;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use std::sync::{Arc, RwLock};
 
 /// Maximum defection detection time (10 seconds at 30 FPS)
@@ -243,67 +241,10 @@ impl ObjectHelperInterface for ObjectDefectionHelper {
     }
 }
 
-impl Snapshotable for ObjectDefectionHelper {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| format!("ObjectDefectionHelper crc version: {err:?}"))?;
-
-        let mut object_helper_version = CURRENT_VERSION;
-        xfer.xfer_version(&mut object_helper_version, CURRENT_VERSION)
-            .map_err(|err| format!("ObjectDefectionHelper crc object helper version: {err:?}"))?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
-            .map_err(|err| format!("ObjectDefectionHelper crc update module base: {err}"))?;
-
-        let mut defection_detection_start = self.defection_detection_start;
-        xfer.xfer_unsigned_int(&mut defection_detection_start)
-            .map_err(|err| format!("ObjectDefectionHelper crc detection_start: {err:?}"))?;
-        let mut defection_detection_end = self.defection_detection_end;
-        xfer.xfer_unsigned_int(&mut defection_detection_end)
-            .map_err(|err| format!("ObjectDefectionHelper crc detection_end: {err:?}"))?;
-        let mut defection_detection_flash_phase = self.defection_detection_flash_phase;
-        xfer.xfer_real(&mut defection_detection_flash_phase)
-            .map_err(|err| format!("ObjectDefectionHelper crc flash_phase: {err:?}"))?;
-        let mut do_defector_fx = self.do_defector_fx;
-        xfer.xfer_bool(&mut do_defector_fx)
-            .map_err(|err| format!("ObjectDefectionHelper crc do_defector_fx: {err:?}"))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| format!("ObjectDefectionHelper xfer version: {err:?}"))?;
-
-        let mut object_helper_version = CURRENT_VERSION;
-        xfer.xfer_version(&mut object_helper_version, CURRENT_VERSION)
-            .map_err(|err| format!("ObjectDefectionHelper xfer object helper version: {err:?}"))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|err| format!("ObjectDefectionHelper xfer update module base: {err}"))?;
-
-        xfer.xfer_unsigned_int(&mut self.defection_detection_start)
-            .map_err(|err| format!("ObjectDefectionHelper xfer detection_start: {err:?}"))?;
-        xfer.xfer_unsigned_int(&mut self.defection_detection_end)
-            .map_err(|err| format!("ObjectDefectionHelper xfer detection_end: {err:?}"))?;
-        xfer.xfer_real(&mut self.defection_detection_flash_phase)
-            .map_err(|err| format!("ObjectDefectionHelper xfer flash_phase: {err:?}"))?;
-        xfer.xfer_bool(&mut self.do_defector_fx)
-            .map_err(|err| format!("ObjectDefectionHelper xfer do_defector_fx: {err:?}"))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     #[test]
@@ -450,43 +391,4 @@ mod tests {
         assert_eq!(helper.wake_frame, u32::MAX); // Sleep forever
     }
 
-    #[test]
-    fn xfer_preserves_detection_timer_state() {
-        let mut saved = ObjectDefectionHelper::new(ObjectDefectionHelperModuleData::new());
-        saved.start_defection_timer(300, true, 100, true);
-        saved.defection_detection_flash_phase = 2.75;
-        saved.next_call_frame_and_phase = 0x1234;
-        saved.wake_frame = 42;
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).unwrap();
-        }
-
-        bytes.set_position(0);
-        let mut loaded = ObjectDefectionHelper::new(ObjectDefectionHelperModuleData::new());
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).unwrap();
-        }
-
-        assert_eq!(
-            loaded.defection_detection_start,
-            saved.defection_detection_start
-        );
-        assert_eq!(
-            loaded.defection_detection_end,
-            saved.defection_detection_end
-        );
-        assert_eq!(
-            loaded.defection_detection_flash_phase,
-            saved.defection_detection_flash_phase
-        );
-        assert_eq!(loaded.do_defector_fx, saved.do_defector_fx);
-        assert_eq!(
-            loaded.next_call_frame_and_phase,
-            saved.next_call_frame_and_phase
-        );
-    }
 }

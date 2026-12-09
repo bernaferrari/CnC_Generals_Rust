@@ -6,15 +6,7 @@
 
 //! Draw module base types and traits for rendering system
 
-use crate::common::{
-    ini::{Coord3D, Matrix3D},
-    rts::Real,
-    system::{Snapshotable, Xfer},
-    thing::module::{
-        BaseDrawableModule, BaseModuleData, Drawable, DrawableModule as BaseDrawableModuleTrait,
-        Module, ModuleDataHandle, ModuleDataRead, NameKeyType,
-    },
-};
+use crate::common::{ini::{Coord3D, Matrix3D}, rts::Real, thing::module::{BaseDrawableModule, BaseModuleData, Drawable, DrawableModule as BaseDrawableModuleTrait, Module, ModuleDataHandle, ModuleDataRead, NameKeyType}};
 use std::sync::Arc;
 
 /// Module type enumeration
@@ -292,11 +284,6 @@ pub trait DrawableModuleTrait {
     fn as_laser_draw_interface_mut(&mut self) -> Option<&mut dyn LaserDrawInterface> {
         None
     }
-
-    // Serialization support
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String>;
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String>;
-    fn load_post_process(&mut self);
 }
 
 /// Concrete draw module implementation
@@ -330,24 +317,6 @@ impl Default for DrawModule {
     }
 }
 
-impl Snapshotable for DrawModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ DrawModule::xfer writes its own version before DrawableModule::xfer.
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("DrawModule::xfer version failed: {}", e))?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 impl Module for DrawModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -401,37 +370,5 @@ impl DrawableModuleTrait for DrawModule {
 
     fn react_to_geometry_change(&mut self) {
         // Base implementation
-    }
-
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        <Self as Snapshotable>::crc(self, _xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        <Self as Snapshotable>::xfer(self, xfer)
-    }
-
-    fn load_post_process(&mut self) {
-        let _ = <Self as Snapshotable>::load_post_process(self);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    #[test]
-    fn draw_module_xfer_extends_drawable_and_module_versions() {
-        let mut module = DrawModule::new();
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut xfer = XferSave::new(cursor, 0);
-            DrawableModuleTrait::xfer(&mut module, &mut xfer).unwrap();
-        }
-
-        assert_eq!(bytes, vec![1, 1, 1]);
     }
 }

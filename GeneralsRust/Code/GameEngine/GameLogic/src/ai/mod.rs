@@ -18,8 +18,6 @@ use self::pathfind_complete::{
 };
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::build_list_info::BuildListInfo;
-use crate::common::Snapshot;
-use crate::common::xfer::{Xfer, XferExt};
 use crate::common::{
     BodyDamageType, DisabledType, FROM_BOUNDING_SPHERE_2D, INVALID_ID, KindOf, ObjectID,
     ObjectStatusTypes, Relationship,
@@ -963,23 +961,6 @@ impl AiGroup {
         }
     }
 
-    /// C++ `AIGroup::crc` — member IDs, size, unused leader, speed, dirty, id.
-    pub fn crc(&self, xfer: &mut dyn Xfer) {
-        for &id in &self.member_list {
-            let mut member_id = id;
-            let _ = xfer.xfer_object_id(&mut member_id);
-        }
-        let mut size = self.member_list.len() as u32;
-        let _ = xfer.xfer_unsigned_int(&mut size);
-        let mut leader = INVALID_ID;
-        let _ = xfer.xfer_object_id(&mut leader);
-        let mut speed = self.speed;
-        let _ = xfer.xfer_real(&mut speed);
-        let mut dirty = self.dirty;
-        let _ = xfer.xfer_bool(&mut dirty);
-        let mut id = self.id;
-        let _ = xfer.xfer_unsigned_int(&mut id);
-    }
 }
 
 fn to_module_attitude(attitude: AttitudeType) -> AIAttitudeType {
@@ -1345,37 +1326,6 @@ impl Default for AI {
     }
 }
 
-impl Snapshot for AI {
-    /// C++ `AI::crc` — pathfinder snapshot, then TAiData / AIGroup markers.
-    fn crc(&self, xfer: &mut dyn Xfer) {
-        if let Some(pathfinder) = &self.pathfinder {
-            if let Ok(pf) = pathfinder.read() {
-                pf.crc_pathfinder(xfer);
-            }
-        }
-
-        {
-            let mut marker = String::from("MARKER:TAiData");
-            let _ = xfer.xfer_ascii_string(&mut marker);
-            self.ai_data.crc(xfer);
-        }
-
-        for group in &self.group_list {
-            if let Ok(group_guard) = group.read() {
-                let mut marker = String::from("MARKER:AIGroup");
-                let _ = xfer.xfer_ascii_string(&mut marker);
-                group_guard.crc(xfer);
-            }
-        }
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let mut version: u8 = 1;
-        let _ = xfer.xfer_version(&mut version, 1);
-    }
-
-    fn load_post_process(&mut self) {}
-}
 
 #[derive(Debug)]
 pub struct Pathfinder {
@@ -1772,18 +1722,8 @@ impl Pathfinder {
     }
 
     /// C++ `Pathfinder::crc`.
-    pub fn crc_pathfinder(&self, xfer: &mut dyn crate::common::xfer::Xfer) {
-        self.inner.crc(xfer);
-    }
-
-    /// C++ `Pathfinder::xfer`.
-    pub fn xfer_pathfinder(&mut self, xfer: &mut dyn crate::common::xfer::Xfer) {
-        self.inner.xfer(xfer);
-    }
-
-    /// C++ `Pathfinder::loadPostProcess`.
-    pub fn load_post_process_pathfinder(&mut self) {
-        self.inner.load_post_process();
+    pub fn crc_pathfinder(&self, crc: &mut game_engine::common::crc::WordCrc) {
+        self.inner.crc(crc);
     }
 
     /// C++ `Pathfinder::patchPath`.

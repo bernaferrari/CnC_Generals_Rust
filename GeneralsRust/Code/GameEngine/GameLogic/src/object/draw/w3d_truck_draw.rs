@@ -7,7 +7,6 @@ use crate::helpers::{
 };
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -234,17 +233,6 @@ impl DrawModuleData for W3DTruckDrawModuleData {
         self
     }
 }
-impl Snapshotable for W3DTruckDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 fn truck_data(data: &dyn ModuleData) -> &W3DTruckDrawModuleData {
     let any = data as &dyn Any;
@@ -449,9 +437,6 @@ impl W3DTruckDraw {
         self.base.update_sub_objects();
     }
 
-    pub fn xfer_model_draw(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
 
     fn bone_index(&self, state: &ModelConditionInfo, name: &AsciiString) -> i32 {
         if name.is_empty() {
@@ -1079,23 +1064,6 @@ impl DrawModule for W3DTruckDraw {
 
 super::drawable_archive::delegate_model_continuation!(W3DTruckDraw);
 
-impl Snapshotable for W3DTruckDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()?;
-        self.toss_emitters();
-        Ok(())
-    }
-}
 
 fn relative_angle_2d(from: Coord3D, facing: Real, to: Coord3D) -> Real {
     let dx = to.x - from.x;

@@ -9,16 +9,19 @@ impl GameLogic {
     /// GameLogic.cpp:4584–4651 removes map actors in object-list order,
     /// queuing each bridge's towers immediately before that bridge.
     #[cfg(test)]
-    fn prepare_logic_for_object_load(&mut self) -> Result<(), XferStatus> {
+    fn prepare_logic_for_object_load(&mut self) -> Result<(), String> {
         let terrain = self
             .owning_world_services()
             .map(|world| Arc::clone(world.terrain()))
             .unwrap_or_else(crate::terrain::get_terrain_logic);
-        let terrain = terrain.read().map_err(|_| XferStatus::InvalidData)?;
+        let terrain = terrain.read().map_err(|_| "terrain lock poisoned".to_string())?;
         let mut ids_to_destroy = Vec::new();
         for &id in &self.all_objects {
-            let object = self.objects.get(&id).ok_or(XferStatus::InvalidData)?;
-            let object = object.read().map_err(|_| XferStatus::InvalidData)?;
+            let object = self
+                .objects
+                .get(&id)
+                .ok_or_else(|| format!("missing object {id}"))?;
+            let object = object.read().map_err(|_| "object lock poisoned".to_string())?;
             if object.is_kind_of(KindOf::Bridge) {
                 let bridge = terrain
                     .find_bridge_at(object.get_position())
@@ -26,7 +29,7 @@ impl GameLogic {
                     .filter(|info| info.bridge_object_id == id)
                     .ok_or_else(|| {
                         warn!("Core Object load could not find map metadata for bridge {id}");
-                        XferStatus::InvalidData
+                        format!("missing bridge metadata for {id}")
                     })?;
                 ids_to_destroy.extend(
                     bridge
@@ -47,7 +50,7 @@ impl GameLogic {
         }
         self.process_destroy_list().map_err(|error| {
             warn!("Core Object load could not retire map actors: {error:?}");
-            XferStatus::InvalidData
+            format!("{error:?}")
         })
     }
 
@@ -94,7 +97,7 @@ impl GameLogic {
     }
 
     /// Rebuild IDs, the update heap and cave links after objects have transferred.
-    pub fn load_post_process(&mut self) -> Result<(), XferStatus> {
+    pub fn load_post_process(&mut self) -> Result<(), String> {
         let next = self
             .all_objects
             .iter()
@@ -109,19 +112,21 @@ impl GameLogic {
     }
 
     /// Rebind loaded cave modules to the driving logic's installed tracker slots.
-    fn rebind_cave_trackers_after_restore(&mut self) -> Result<(), XferStatus> {
+    fn rebind_cave_trackers_after_restore(&mut self) -> Result<(), String> {
         let objects: Vec<_> = self.objects.values().cloned().collect();
         for object in objects {
             let contain = object
                 .read()
-                .map_err(|_| XferStatus::InvalidData)?
+                .map_err(|_| "object lock poisoned".to_string())?
                 .get_contain();
             let Some(contain) = contain else {
                 continue;
             };
-            let mut contain = contain.lock().map_err(|_| XferStatus::InvalidData)?;
+            let mut contain = contain
+                .lock()
+                .map_err(|_| "contain lock poisoned".to_string())?;
             if let Some(result) = contain.rebind_after_cave_restore(&self.cave_system) {
-                result.map_err(|_| XferStatus::InvalidData)?;
+                result.map_err(|e| e.to_string())?;
             }
         }
         Ok(())

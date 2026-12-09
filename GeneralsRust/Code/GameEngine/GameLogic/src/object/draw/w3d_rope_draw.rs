@@ -7,9 +7,7 @@
 
 use super::draw_module::*;
 use crate::common::*;
-use game_engine::common::system::{
-    SceneLineDesc, SceneLineId, SceneSubmission, Snapshotable, Xfer, XferVersion,
-};
+use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
 use game_engine::common::thing::module::{Module, ModuleData};
 use std::any::Any;
 
@@ -52,25 +50,6 @@ impl DrawModuleData for W3DRopeDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DRopeDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone)]
 struct RopeSegment {
@@ -433,76 +412,6 @@ impl DrawableContinuation for W3DRopeDraw {
     }
 }
 
-impl Snapshotable for W3DRopeDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // W3DRopeDraw::crc only calls DrawModule::crc, which writes nothing.
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-
-        // C++ parity: DrawModule::xfer -> DrawableModule::xfer -> Module::xfer
-        // Each writes a version(1) byte. Match the 3-byte base class chain.
-        let mut draw_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut draw_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut drawable_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut drawable_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|e| e.to_string())?;
-
-        xfer.xfer_real(&mut self.cur_len)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.max_len)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.width).map_err(|e| e.to_string())?;
-        let mut color_r = self.color.r as Real;
-        let mut color_g = self.color.g as Real;
-        let mut color_b = self.color.b as Real;
-        xfer.xfer_real(&mut color_r).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut color_g).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut color_b).map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.color = RGBColor::new(
-                color_r.clamp(0.0, 255.0) as u8,
-                color_g.clamp(0.0, 255.0) as u8,
-                color_b.clamp(0.0, 255.0) as u8,
-            );
-        }
-        xfer.xfer_real(&mut self.cur_speed)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.max_speed)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.accel).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.wobble_len)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.wobble_amp)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.wobble_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.cur_wobble_phase)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.cur_z_offset)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.is_reading() {
-            self.toss_segments();
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

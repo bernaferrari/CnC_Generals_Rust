@@ -20,10 +20,8 @@ use super::{DisabledMaskType, ObjectHelperInterface, UpdateSleepTime};
 use crate::common::*;
 use crate::damage::{DamageInfo, DamageType};
 use crate::helpers::TheGameLogic;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::body::body_module::BodyModuleInterface;
 use std::sync::{Arc, Mutex};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 
 /// Module data for SubdualDamageHelper
 ///
@@ -232,57 +230,10 @@ impl ObjectHelperInterface for SubdualDamageHelper {
     }
 }
 
-impl Snapshotable for SubdualDamageHelper {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| format!("SubdualDamageHelper crc version: {err:?}"))?;
-
-        let mut object_helper_version = CURRENT_VERSION;
-        xfer.xfer_version(&mut object_helper_version, CURRENT_VERSION)
-            .map_err(|err| format!("SubdualDamageHelper crc object helper version: {err:?}"))?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
-            .map_err(|err| format!("SubdualDamageHelper crc update module base: {err}"))?;
-
-        let mut healing_step_countdown = self.healing_step_countdown;
-        xfer.xfer_unsigned_int(&mut healing_step_countdown)
-            .map_err(|err| format!("SubdualDamageHelper crc healing_step_countdown: {err:?}"))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| format!("SubdualDamageHelper xfer version: {err:?}"))?;
-
-        let mut object_helper_version = CURRENT_VERSION;
-        xfer.xfer_version(&mut object_helper_version, CURRENT_VERSION)
-            .map_err(|err| format!("SubdualDamageHelper xfer object helper version: {err:?}"))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|err| format!("SubdualDamageHelper xfer update module base: {err}"))?;
-
-        xfer.xfer_unsigned_int(&mut self.healing_step_countdown)
-            .map_err(|err| format!("SubdualDamageHelper xfer healing_step_countdown: {err:?}"))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.wake_frame = if self.healing_step_countdown == 0 {
-            u32::MAX
-        } else {
-            0
-        };
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     #[test]
@@ -431,31 +382,4 @@ mod tests {
         );
     }
 
-    #[test]
-    fn xfer_preserves_healing_countdown_state() {
-        let mut saved = SubdualDamageHelper::new(INVALID_ID, SubdualDamageHelperModuleData::new());
-        saved.notify_subdual_damage(100.0, 45);
-        saved.next_call_frame_and_phase = 0x3234;
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).unwrap();
-        }
-
-        bytes.set_position(0);
-        let mut loaded = SubdualDamageHelper::new(INVALID_ID, SubdualDamageHelperModuleData::new());
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).unwrap();
-        }
-        loaded.load_post_process().unwrap();
-
-        assert_eq!(loaded.healing_step_countdown, saved.healing_step_countdown);
-        assert_eq!(
-            loaded.next_call_frame_and_phase,
-            saved.next_call_frame_and_phase
-        );
-        assert_eq!(loaded.wake_frame, 0);
-    }
 }

@@ -9,9 +9,7 @@
 use super::draw_module::*;
 use crate::common::*;
 use game_engine::common::ini::{FieldParse, INIError, INI};
-use game_engine::common::system::{
-    SceneLineDesc, SceneLineId, SceneSubmission, Snapshotable, Xfer, XferVersion,
-};
+use game_engine::common::system::{SceneLineDesc, SceneLineId, SceneSubmission};
 use game_engine::common::thing::module::{Module, ModuleData};
 pub use generals_presentation::draw::LaserDrawInput;
 use std::any::Any;
@@ -396,25 +394,6 @@ impl DrawModuleData for W3DLaserDrawModuleData {
     }
 }
 
-impl Snapshotable for W3DLaserDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct W3DLaserDraw {
     data: game_engine::common::thing::module::ModuleDataHandle,
@@ -906,35 +885,6 @@ impl LaserDrawInterface for W3DLaserDraw {
     }
 }
 
-impl Snapshotable for W3DLaserDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ W3DLaserDraw::xfer: version 1, DrawModule::xfer, no payload.
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-        let mut draw_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut draw_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut drawable_module_version: XferVersion = 1;
-        xfer.xfer_version(&mut drawable_module_version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut module_version: XferVersion = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.self_dirty = true;
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 struct LaserLine {

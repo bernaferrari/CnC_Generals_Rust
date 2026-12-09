@@ -1,10 +1,7 @@
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 use crate::ai::the_ai;
-use crate::common::{
-    BodyDamageType, Coord3D, KindOf, LOGICFRAMES_PER_SECOND, ModelConditionFlags,
-    ObjectStatusTypes, PathfindLayerEnum, UnsignedInt, Xfer, XferExt, XferMode, XferVersion,
-};
+use crate::common::{BodyDamageType, Coord3D, KindOf, LOGICFRAMES_PER_SECOND, ModelConditionFlags, ObjectStatusTypes, PathfindLayerEnum, UnsignedInt};
 use crate::helpers::{TheAudio, TheGameLogic};
 use crate::locomotor::LocomotorAppearance;
 use crate::modules::{AIUpdateInterface, PhysicsBehavior};
@@ -488,71 +485,6 @@ impl AIInternalMoveToState {
         diff_x * diff_x + diff_y * diff_y <= tolerance_sqr
     }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIInternalMoveToState xfer version failed: {:?}", e))?;
-
-        xfer.xfer_real(&mut self.goal_position.x)
-            .map_err(|e| format!("AIInternalMoveToState xfer goal_position.x failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.y)
-            .map_err(|e| format!("AIInternalMoveToState xfer goal_position.y failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.z)
-            .map_err(|e| format!("AIInternalMoveToState xfer goal_position.z failed: {:?}", e))?;
-
-        let mut goal_layer_value = self.goal_layer as u32;
-        xfer.xfer_unsigned_int(&mut goal_layer_value)
-            .map_err(|e| format!("AIInternalMoveToState xfer goal_layer failed: {:?}", e))?;
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.goal_layer = PathfindLayerEnum::from_u32(goal_layer_value);
-        }
-
-        game_engine::system::Xfer::xfer_bool(xfer, &mut self.waiting_for_path).map_err(|e| {
-            format!(
-                "AIInternalMoveToState xfer waiting_for_path failed: {:?}",
-                e
-            )
-        })?;
-
-        xfer.xfer_real(&mut self.path_goal_position.x)
-            .map_err(|e| {
-                format!(
-                    "AIInternalMoveToState xfer path_goal_position.x failed: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_real(&mut self.path_goal_position.y)
-            .map_err(|e| {
-                format!(
-                    "AIInternalMoveToState xfer path_goal_position.y failed: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_real(&mut self.path_goal_position.z)
-            .map_err(|e| {
-                format!(
-                    "AIInternalMoveToState xfer path_goal_position.z failed: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_unsigned_int(&mut self.path_timestamp)
-            .map_err(|e| format!("AIInternalMoveToState xfer path_timestamp failed: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.blocked_repath_timestamp)
-            .map_err(|e| {
-                format!(
-                    "AIInternalMoveToState xfer blocked_repath_timestamp failed: {:?}",
-                    e
-                )
-            })?;
-        game_engine::system::Xfer::xfer_bool(xfer, &mut self.adjusts_destination).map_err(|e| {
-            format!(
-                "AIInternalMoveToState xfer adjusts_destination failed: {:?}",
-                e
-            )
-        })?;
-
-        Ok(())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         if let Ok(owner) = self.get_machine_owner() {

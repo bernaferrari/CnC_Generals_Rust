@@ -18,7 +18,6 @@ use crate::modules::{
 use crate::object::Object;
 use crate::player::Player;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -808,30 +807,6 @@ impl HelixContain {
     }
 }
 
-impl Snapshotable for HelixContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| e.to_string())?;
-
-        if version >= 2 {
-            let mut portable_id = self.portable_structure_id.unwrap_or(0);
-            xfer.xfer_object_id(&mut portable_id)
-                .map_err(|e| e.to_string())?;
-            self.portable_structure_id = (portable_id != 0).then_some(portable_id);
-        }
-
-        Snapshotable::xfer(&mut self.base, xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for HelixContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
@@ -888,17 +863,7 @@ impl ContainModuleInterface for HelixContain {
         (total, full, true)
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
 
     fn on_owner_created(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         HelixContain::on_object_created(self).map_err(|e| e.into())
@@ -1148,7 +1113,6 @@ mod tests {
     use crate::damage::DamageInfo;
     use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
     use crate::object::registry::OBJECT_REGISTRY;
-    use game_engine::common::system::{XferBlockSize, XferMode, XferStatus};
     use std::io;
 
     struct RecordingXfer {
@@ -1161,65 +1125,6 @@ mod tests {
         }
     }
 
-    impl Xfer for RecordingXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            XferMode::Save
-        }
-
-        fn get_identifier(&self) -> &str {
-            "helix-contain-test"
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, _identifier: &str) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, _data_size: i32) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, _ascii_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_unicode_string(&mut self, _unicode_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-    }
 
     fn object_with_kind(name: &str, id: ObjectID, kind_of: &str) -> Arc<RwLock<Object>> {
         let mut template = DefaultThingTemplate::new(name.to_string());
@@ -1315,24 +1220,6 @@ mod tests {
         assert_eq!(ContainModuleInterface::get_container_pips_to_show(&contain), (0, 0, false));
     }
 
-    #[test]
-    fn xfer_writes_portable_structure_id_before_transport_state_like_cpp() {
-        let mut contain = crate::object::contain::bound_to_test_world(HelixContain::new(Weak::new(), ModuleDataHandle::new(ContainModuleDataAdapter::new(HelixContainModuleData::default())))
-            .expect("helix contain constructs"));
-        contain.set_portable_structure_id(Some(0x0102_0304));
-        contain.base.set_payload_created(true);
-
-        let mut xfer = RecordingXfer::new();
-        Snapshotable::xfer(&mut contain, &mut xfer).expect("helix xfer succeeds");
-
-        assert_eq!(xfer.bytes[0], 2, "HelixContain xfer version");
-        assert_eq!(
-            &xfer.bytes[1..5],
-            &0x0102_0304_u32.to_le_bytes(),
-            "C++ xfers m_portableStructureID before TransportContain state"
-        );
-        assert_eq!(xfer.bytes[5], 1, "delegated TransportContain xfer version");
-    }
 
     #[test]
     fn helix_payload_created_uses_transport_state() {

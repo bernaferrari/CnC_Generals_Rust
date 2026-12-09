@@ -66,43 +66,8 @@ impl FiringTracker {
         }
     }
 
-    pub(crate) fn xfer_cpp_runtime_state(
-        &mut self,
-        xfer: &mut dyn game_engine::common::system::Xfer,
-    ) -> Result<(), String> {
-        xfer.xfer_int(&mut self.consecutive_shots)
-            .map_err(|err| format!("FiringTracker xfer consecutive_shots: {err:?}"))?;
-        xfer.xfer_object_id(&mut self.victim_id)
-            .map_err(|err| format!("FiringTracker xfer victim_id: {err:?}"))?;
-        xfer.xfer_unsigned_int(&mut self.frame_to_start_cooldown)
-            .map_err(|err| format!("FiringTracker xfer frame_to_start_cooldown: {err:?}"))?;
-        Ok(())
-    }
 
     /// C++ FiringTracker::xfer: version + UpdateModule base + 3 runtime fields.
-    pub(crate) fn xfer_ctor_helper_state(
-        &mut self,
-        xfer: &mut dyn game_engine::common::system::Xfer,
-    ) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("FiringTracker xfer version: {err:?}"))?;
-        let mut update_module_version: u8 = 1;
-        xfer.xfer_version(&mut update_module_version, 1)
-            .map_err(|err| format!("FiringTracker UpdateModule xfer version: {err:?}"))?;
-        let mut behavior_module_version: u8 = 1;
-        xfer.xfer_version(&mut behavior_module_version, 1)
-            .map_err(|err| format!("FiringTracker BehaviorModule xfer version: {err:?}"))?;
-        let mut object_module_version: u8 = 1;
-        xfer.xfer_version(&mut object_module_version, 1)
-            .map_err(|err| format!("FiringTracker ObjectModule xfer version: {err:?}"))?;
-        let mut module_version: u8 = 1;
-        xfer.xfer_version(&mut module_version, 1)
-            .map_err(|err| format!("FiringTracker Module xfer version: {err:?}"))?;
-        xfer.xfer_unsigned_int(&mut self.next_call_frame_and_phase)
-            .map_err(|err| format!("FiringTracker xfer next_call_frame_and_phase: {err:?}"))?;
-        self.xfer_cpp_runtime_state(xfer)
-    }
 
     #[cfg(test)]
     pub(crate) fn set_xfer_test_state(

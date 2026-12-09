@@ -11,7 +11,6 @@ use super::super::UpgradeMask;
 use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
 use crate::common::*;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 /// Module data for stealth upgrade
@@ -42,25 +41,6 @@ impl ModuleData for StealthUpgradeModuleData {
     }
 }
 
-impl Snapshotable for StealthUpgradeModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_triggered_by(
     _ini: &mut INI,
@@ -246,28 +226,6 @@ impl Module for StealthUpgrade {
     }
 }
 
-impl Snapshotable for StealthUpgrade {
-    /// CRC for save game validation
-    /// Matches C++ StealthUpgrade::crc
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.mux.crc(xfer)
-    }
-
-    /// Serialize/deserialize
-    /// Matches C++ StealthUpgrade::xfer (version 1)
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.mux.xfer(xfer)
-    }
-
-    /// Post-load processing
-    /// Matches C++ StealthUpgrade::loadPostProcess
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.mux.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

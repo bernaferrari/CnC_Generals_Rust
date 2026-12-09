@@ -12,7 +12,6 @@ use crate::modules::{
 use crate::object::Object as GameObject;
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 use crate::object::production::queue::{BuildQueueEntry, ProductionType};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::collections::VecDeque;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -41,19 +40,6 @@ impl Default for ProductionUpdateModuleData {
     }
 }
 
-impl Snapshotable for ProductionUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(ProductionUpdateModuleData, base);
 

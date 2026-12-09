@@ -4,7 +4,6 @@ use crate::common::*;
 use crate::player::ThePlayerList;
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::rts::{SCIENCE_INVALID, ScienceType, get_science_store};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use generals_presentation::draw::{ReceivingSciencePlayer, science_model_is_hidden};
 use std::any::Any;
@@ -99,17 +98,6 @@ impl ModuleData for W3DScienceModelDrawModuleData {
 impl DrawModuleData for W3DScienceModelDrawModuleData {
     fn as_any(&self) -> &dyn Any {
         self
-    }
-}
-impl Snapshotable for W3DScienceModelDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
     }
 }
 
@@ -276,21 +264,6 @@ impl DrawModule for W3DScienceModelDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DScienceModelDraw);
 
-impl Snapshotable for W3DScienceModelDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// C++ `W3DScienceModelDraw::doDrawModule` hide gate.
 /// Invalid science or an active local player lacking it hides the mesh.

@@ -40,7 +40,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -65,7 +64,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -364,74 +363,5 @@ impl FollowWaypointPathCore {
         Ok(())
     }
 
-    pub(crate) fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut group_offset_x = self.group_offset.x;
-        let mut group_offset_y = self.group_offset.y;
-        let mut angle = self.angle;
-        let mut frames_sleeping = self.frames_sleeping;
-        let mut append_goal_position = self.append_goal_position;
-        let mut goal_position_x = self.goal_position.x;
-        let mut goal_position_y = self.goal_position.y;
-        let mut goal_position_z = self.goal_position.z;
-        let (mut current_id, _) = self.waypoint_ids();
-        let (_, mut prior_id) = self.waypoint_ids();
-        xfer.xfer_real(&mut group_offset_x)
-            .map_err(|e| format!("Failed to crc group_offset.x: {:?}", e))?;
-        xfer.xfer_real(&mut group_offset_y)
-            .map_err(|e| format!("Failed to crc group_offset.y: {:?}", e))?;
-        xfer.xfer_real(&mut angle)
-            .map_err(|e| format!("Failed to crc angle: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut frames_sleeping)
-            .map_err(|e| format!("Failed to crc frames_sleeping: {:?}", e))?;
-        xfer.xfer_bool(&mut append_goal_position)
-            .map_err(|e| format!("Failed to crc append_goal_position: {:?}", e))?;
-        xfer.xfer_real(&mut goal_position_x)
-            .map_err(|e| format!("Failed to crc goal_position.x: {:?}", e))?;
-        xfer.xfer_real(&mut goal_position_y)
-            .map_err(|e| format!("Failed to crc goal_position.y: {:?}", e))?;
-        xfer.xfer_real(&mut goal_position_z)
-            .map_err(|e| format!("Failed to crc goal_position.z: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut current_id)
-            .map_err(|e| format!("Failed to crc current waypoint id: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut prior_id)
-            .map_err(|e| format!("Failed to crc prior waypoint id: {:?}", e))?;
-        Ok(())
-    }
 
-    pub(crate) fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_real(&mut self.group_offset.x)
-            .map_err(|e| format!("Failed to xfer group_offset.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.group_offset.y)
-            .map_err(|e| format!("Failed to xfer group_offset.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.angle)
-            .map_err(|e| format!("Failed to xfer angle: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.frames_sleeping)
-            .map_err(|e| format!("Failed to xfer frames_sleeping: {:?}", e))?;
-        xfer.xfer_bool(&mut self.append_goal_position)
-            .map_err(|e| format!("Failed to xfer append_goal_position: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.x)
-            .map_err(|e| format!("Failed to xfer goal_position.x: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.y)
-            .map_err(|e| format!("Failed to xfer goal_position.y: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.z)
-            .map_err(|e| format!("Failed to xfer goal_position.z: {:?}", e))?;
-
-        let (mut current_id, _) = self.waypoint_ids();
-        xfer.xfer_unsigned_int(&mut current_id)
-            .map_err(|e| format!("Failed to xfer current waypoint id: {:?}", e))?;
-
-        let (_, mut prior_id) = self.waypoint_ids();
-        xfer.xfer_unsigned_int(&mut prior_id)
-            .map_err(|e| format!("Failed to xfer prior waypoint id: {:?}", e))?;
-        if xfer.is_loading() {
-            self.current_waypoint = None;
-            self.prior_waypoint = None;
-            self.pending_waypoints = Some((
-                (current_id != INVALID_ID).then_some(current_id),
-                (prior_id != INVALID_ID).then_some(prior_id),
-            ));
-        }
-
-        Ok(())
-    }
 }

@@ -1,7 +1,6 @@
 //! MobMemberSlavedUpdate - Mob/horde member behavior
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, CommandSourceType, Coord3D, Int, ModuleData, ObjectID, Real, UnsignedInt,
 };
@@ -9,13 +8,12 @@ use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, SlavedUpdateInterface, UpdateModuleInterface,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::draw::draw_module::RGBColor;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use crate::path::PATHFIND_CELL_SIZE_F;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -512,79 +510,6 @@ impl SlavedUpdateInterface for MobMemberSlavedUpdate {
     }
 }
 
-impl Snapshotable for MobMemberSlavedUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        let mut slaver = self.mob_leader;
-        xfer.xfer_object_id(&mut slaver)
-            .map_err(|e| e.to_string())?;
-        self.mob_leader = slaver;
-
-        let mut frames_to_wait = self.frames_to_wait;
-        xfer.xfer_i32(&mut frames_to_wait)
-            .map_err(|e| e.to_string())?;
-        self.frames_to_wait = frames_to_wait;
-
-        let mut mob_state = self.mob_state as u32;
-        xfer.xfer_u32(&mut mob_state).map_err(|e| e.to_string())?;
-        self.mob_state = match mob_state {
-            1 => MobStates::Idle,
-            2 => MobStates::CatchupNow,
-            3 => MobStates::CatchingUp,
-            4 => MobStates::Attack,
-            _ => MobStates::None,
-        };
-
-        let mut r = self.personal_color.r as Real / 255.0;
-        let mut g = self.personal_color.g as Real / 255.0;
-        let mut b = self.personal_color.b as Real / 255.0;
-        xfer.xfer_real(&mut r).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut g).map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut b).map_err(|e| e.to_string())?;
-        self.personal_color = RGBColor::new(
-            (r.clamp(0.0, 1.0) * 255.0).round() as u8,
-            (g.clamp(0.0, 1.0) * 255.0).round() as u8,
-            (b.clamp(0.0, 1.0) * 255.0).round() as u8,
-        );
-
-        let mut primary_victim_id = self.primary_victim_id;
-        xfer.xfer_object_id(&mut primary_victim_id)
-            .map_err(|e| e.to_string())?;
-        self.primary_victim_id = primary_victim_id;
-
-        let mut squirrelliness = self.squirrelliness_ratio;
-        xfer.xfer_real(&mut squirrelliness)
-            .map_err(|e| e.to_string())?;
-        self.squirrelliness_ratio = squirrelliness;
-
-        let mut is_self_tasking = self.is_self_tasking;
-        xfer.xfer_bool(&mut is_self_tasking)
-            .map_err(|e| e.to_string())?;
-        self.is_self_tasking = is_self_tasking;
-
-        let mut catch_up_timer = self.catch_up_crisis_timer;
-        xfer.xfer_unsigned_int(&mut catch_up_timer)
-            .map_err(|e| e.to_string())?;
-        self.catch_up_crisis_timer = catch_up_timer;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes MobMemberSlavedUpdate through the common Module trait.
 pub struct MobMemberSlavedUpdateModule {
@@ -612,19 +537,6 @@ impl MobMemberSlavedUpdateModule {
     }
 }
 
-impl Snapshotable for MobMemberSlavedUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for MobMemberSlavedUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

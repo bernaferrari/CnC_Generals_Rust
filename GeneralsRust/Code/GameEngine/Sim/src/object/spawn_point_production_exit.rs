@@ -2,7 +2,6 @@
 
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{BaseModuleData, ModuleData, NameKeyType};
 use game_engine::common::thing::thing_template::ModuleInfo;
 
@@ -56,19 +55,6 @@ impl ModuleData for SpawnPointProductionExitModuleData {
     }
 }
 
-impl Snapshotable for SpawnPointProductionExitModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// C++ MAX_SPAWN_POINTS, from SpawnPointProductionExitUpdate.h.
 pub const MAX_SPAWN_POINTS: usize = 10;

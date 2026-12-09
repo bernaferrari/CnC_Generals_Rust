@@ -13,7 +13,6 @@ use crate::common::ObjectID;
 use crate::common::{ModuleData as LegacyModuleData, NameKeyType};
 use crate::modules::DestroyModuleInterface;
 use crate::object::Object;
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::any::Any;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -47,28 +46,6 @@ impl DestroyModuleData for KeepObjectDieModuleData {
     }
 }
 
-impl Snapshotable for KeepObjectDieModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // Version 1: Initial version
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        // No additional fields to serialize
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// KeepObjectDie - Keeps object in world after destruction
 ///

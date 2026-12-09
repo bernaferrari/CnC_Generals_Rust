@@ -600,10 +600,8 @@ fn move_allies_depth_and_empty_path() {
 
 #[test]
 fn pathfinder_xfer_version_only() {
-    use crate::common::xfer::XferExt;
     // smoke compile surface for xfer/loadPostProcess
     let mut system = PathfindingSystem::new(4, 4);
-    system.load_post_process();
     assert!(!system.is_tunneling());
     system.set_is_tunneling(true);
     assert!(system.is_tunneling());

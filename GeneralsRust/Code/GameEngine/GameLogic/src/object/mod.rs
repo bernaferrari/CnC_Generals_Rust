@@ -84,37 +84,19 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use game_engine::common::thing::module_factory::{
     ModuleFactory, get_module_factory, init_module_factory,
 };
-use game_engine::common::{
-    audio::AudioPriority,
-    audio::dynamic_audio_event_info::DynamicAudioEventInfo,
-    name_key_generator::NameKeyGenerator,
-    system::{Snapshotable as EngineSnapshotable, Xfer as EngineXfer},
-    thing::module::{
-        self as engine_module, Drawable as ModuleDrawableTrait, Module, ModuleData,
-        ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType,
-        Object as ModuleObjectTrait, Thing as ModuleThing, TimeOfDay,
-    },
-};
+use game_engine::common::{audio::AudioPriority, audio::dynamic_audio_event_info::DynamicAudioEventInfo, name_key_generator::NameKeyGenerator, thing::module::{self as engine_module, Drawable as ModuleDrawableTrait, Module, ModuleData, ModuleDataHandle, ModuleDataRead, ModuleInterfaceType, ModuleType, Object as ModuleObjectTrait, Thing as ModuleThing, TimeOfDay}};
 use log::warn;
 
 // Forward declarations - assume these exist in other modules
 use crate::ai::object_registry::{register_legacy_object, unregister_legacy_object};
 use crate::common::types::ControlBarInterface;
-use crate::common::{
-    AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate,
-    Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int,
-    KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags,
-    NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId,
-    PlayerMaskType, Real, Relationship, Snapshot, TeamMemberList, Thing, ThingTemplate, TurretType,
-    UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags,
-};
+use crate::common::{AsciiString, Bool, Byte, Color, CommandSourceType, Coord2D, Coord3D, DefaultThingTemplate, Dict, DictType, DisabledMaskType, DisabledType, FormationID, GeometryInfo, ICoord3D, Int, KindOf, KindOfMask, KindOfMaskType, LOGICFRAMES_PER_SECOND, Matrix3D, ModelConditionFlags, NameKeyType, ObjectID, ObjectShroudStatus, ObjectStatusMaskType, PathfindLayerEnum, PlayerId, PlayerMaskType, Real, Relationship, TeamMemberList, Thing, ThingTemplate, TurretType, UnsignedByte, UnsignedInt, UpgradeMaskType, VeterancyLevel, WeaponBonusConditionFlags};
 use game_engine::common::game_common::FOREVER;
 use glam::{EulerRot, Mat4};
 
 // Type alias for CommandSource
 pub type CommandSource = CommandSourceType;
 use crate::ai::HackerAttackMode;
-use crate::common::xfer::Xfer;
 use crate::contain_module_overrides::ContainModuleDataKind;
 
 use crate::ai::AIGroup;
@@ -961,20 +943,6 @@ impl BehaviorModuleProxy {
     }
 }
 
-impl EngineSnapshotable for BehaviorModuleProxy {
-    fn crc(&self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.entry.with_module(|module| module.crc(xfer))
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn EngineXfer) -> Result<(), String> {
-        self.entry.with_module(|module| module.xfer(xfer))
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.entry.with_module(|module| module.load_post_process())
-    }
-}
-
 impl engine_module::Module for BehaviorModuleProxy {
     fn get_module_name_key(&self) -> NameKeyType {
         self.entry
@@ -1598,7 +1566,7 @@ mod owned_pose_tests;
 mod power_brownout_owner_tests;
 pub use object_partition_services::ObjectPartitionServices;
 mod object_vision;
-pub(crate) mod object_xfer;
+pub(crate) mod object_crc;
 mod status_cmds;
 mod vision;
 
@@ -1608,8 +1576,6 @@ pub(crate) use object_thing::{
     ObjectThingHandle, make_drawable_module_thing_handle, supplied_module_birth_frame,
     supplied_module_owner, supplied_module_world,
 };
-pub use object_xfer::ObjectXferError;
-
 pub type ObjectId = ObjectID;
 
 #[cfg(test)]
@@ -1638,5 +1604,27 @@ mod factory_inactive_body_tests;
 
 #[cfg(test)]
 mod team_power_owner_tests;
+
+#[cfg(test)]
+impl Object {
+    pub(crate) fn admit_update_schedule_from_handle(
+        source: &Arc<RwLock<Object>>,
+        scheduler: &mut crate::system::game_logic::GameLogic,
+    ) -> Result<(), String> {
+        let (id, updates) = {
+            let object = source
+                .read()
+                .map_err(|_| "restored scheduler owner poisoned")?;
+            let updates = object.update_registrations_with_wakes().collect::<Vec<_>>();
+            (object.id, updates)
+        };
+        scheduler.validate_scheduling_owner(id, source)?;
+        scheduler.admit_scheduling_owner(id, source.clone());
+        for (module, wake) in updates {
+            scheduler.register_sleepy_update_module(id, module, wake);
+        }
+        Ok(())
+    }
+}
 
 mod object_destroy_owned;

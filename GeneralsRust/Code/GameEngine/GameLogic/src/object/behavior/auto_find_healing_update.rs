@@ -4,17 +4,14 @@
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
 use crate::ai::{AiCommandParams, AiCommandType, CommandSourceType};
-use crate::common::{
-    AsciiString, FROM_CENTER_2D, KindOf, ModuleData, ObjectID, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, FROM_CENTER_2D, KindOf, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::helpers::ThePartitionManager;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::player::PlayerType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -218,33 +215,6 @@ impl AutoFindHealingUpdateFactory {
     }
 }
 
-impl Snapshotable for AutoFindHealingUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AutoFindHealingUpdate xfer version failed: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        let mut next_scan_frames = self.next_scan_frames;
-        xfer.xfer_int(&mut next_scan_frames).map_err(|e| {
-            format!(
-                "AutoFindHealingUpdate xfer next_scan_frames failed: {:?}",
-                e
-            )
-        })?;
-        self.next_scan_frames = next_scan_frames;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes AutoFindHealingUpdate through the common Module trait.
 pub struct AutoFindHealingUpdateModule {
@@ -273,19 +243,6 @@ impl AutoFindHealingUpdateModule {
     }
 }
 
-impl Snapshotable for AutoFindHealingUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for AutoFindHealingUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

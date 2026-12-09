@@ -9,7 +9,6 @@
 
 use std::sync::{Arc, Mutex};
 
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 use crate::ai::states::AIStateType;
@@ -2177,47 +2176,6 @@ impl AIUpdateInterfaceModule {
 
     /// Preserve the module's versioned prefix and full runtime field order;
     /// only immutable locomotor-name resolution comes from the receiving owner.
-    pub(crate) fn xfer_with_locomotors(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: &mut crate::locomotor::LocomotorTemplateLookup<'_>,
-    ) -> Result<(), String> {
-        let mut wake = self.next_call_frame_and_phase;
-        self.xfer_runtime(xfer, Some(lookup), &mut wake)?;
-        self.next_call_frame_and_phase = wake & !3;
-        Ok(())
-    }
-    fn xfer_runtime(
-        &self,
-        xfer: &mut dyn Xfer,
-        lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
-        wake: &mut u32,
-    ) -> Result<(), String> {
-        if lookup.is_some() && self.runtime_ai.is_none() {
-            return Err("supplied AI snapshot runtime absent".into());
-        }
-        // Rust save version five adds the specialized non-Jet AI tails. Version
-        // four remains readable: those bytes were absent there, while the Jet
-        // tail already present in version four stays unconditional below.
-        let mut version = 5u8;
-        xfer.xfer_version(&mut version, 5)
-            .map_err(|e| e.to_string())?;
-        crate::object::behavior::behavior_module::xfer_update_module_base_state(xfer, wake)?;
-        if let Some(runtime) = &self.runtime_ai {
-            let mut actor = runtime
-                .lock()
-                .map_err(|_| "AIUpdate runtime poisoned during Xfer")?;
-            match lookup {
-                Some(lookup) => {
-                    actor.xfer_ai_update_state_with_locomotors_for_version(xfer, lookup, version)?;
-                }
-                None => {
-                    actor.xfer_ai_update_state_for_version(xfer, version)?;
-                }
-            }
-        }
-        Ok(())
-    }
 
     #[cfg(test)]
     pub(crate) fn runtime_ai_for_test(
@@ -2269,28 +2227,6 @@ impl Module for AIUpdateInterfaceModule {
     }
 }
 
-impl Snapshotable for AIUpdateInterfaceModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut wake = self.next_call_frame_and_phase;
-        self.xfer_runtime(xfer, None, &mut wake)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut wake = self.next_call_frame_and_phase;
-        self.xfer_runtime(xfer, None, &mut wake)?;
-        self.next_call_frame_and_phase = wake & !3;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(runtime_ai) = &self.runtime_ai {
-            let mut guard = runtime_ai.lock().map_err(|_| {
-                "AIUpdate runtime lock poisoned during load post process".to_string()
-            })?;
-            guard.load_post_process_path_cells();
-        }
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 #[path = "ai_update_interface/turret_owner_tests.rs"]
@@ -2302,7 +2238,6 @@ mod tests {
     use generals_sim::pathfinding::PathfindCellType;
     use crate::locomotor::SURFACE_WATER;
     use crate::object::Object;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
     use std::sync::RwLock;
 
@@ -2456,10 +2391,6 @@ mod tests {
             Ok(())
         }
 
-        fn xfer_ai_update_state(&mut self, _xfer: &mut dyn Xfer) -> Result<bool, String> {
-            self.calls += 1;
-            Ok(true)
-        }
 
         fn is_moving(&self) -> bool {
             false
@@ -2555,21 +2486,6 @@ mod tests {
         object.refresh_weapon_set().unwrap();
     }
 
-    #[test]
-    fn ai_update_module_xfer_forwards_to_runtime_ai() {
-        let data = ModuleDataHandle::new(AIUpdateModuleData::default());
-        let mut module = AIUpdateInterfaceModule::new(1, data);
-        let runtime_ai = Arc::new(Mutex::new(RecordingAi { calls: 0 }));
-        module.set_runtime_ai(runtime_ai.clone());
-
-        let writer = Cursor::new(Vec::new());
-        let mut xfer = XferSave::new(writer, 1);
-        module
-            .xfer(&mut xfer)
-            .expect("AIUpdate module xfer should forward to runtime AI");
-
-        assert_eq!(runtime_ai.lock().unwrap().calls, 1);
-    }
 
     #[test]
     fn set_queue_for_path_time_stores_absolute_frame() {

@@ -10,15 +10,7 @@
 
 use super::ai_update_data::AIUpdateModuleData;
 pub use crate::common::rts::NameKeyType;
-use crate::common::{
-    ascii_string::AsciiString,
-    game_common::{AiCommandType, CommandSourceType},
-    ini::ini_fx_list::fx_list_obj_runtime,
-    system::upgrade::{
-        ObjectCreationUpgradeDefinition, UpgradeCenter, UpgradeTemplate, get_upgrade_center,
-    },
-    system::{Snapshotable, Xfer, build_assistant::ObjectID},
-};
+use crate::common::{ascii_string::AsciiString, game_common::{AiCommandType, CommandSourceType}, ini::ini_fx_list::fx_list_obj_runtime, system::upgrade::{ObjectCreationUpgradeDefinition, UpgradeCenter, UpgradeTemplate, get_upgrade_center}, system::build_assistant::ObjectID};
 use std::{
     any::Any,
     collections::HashMap,
@@ -114,7 +106,7 @@ impl<T: ModuleData + Clone> ModuleDataClone for T {
 }
 
 /// Base trait for data read from INI files for modules
-pub trait ModuleData: Snapshotable + ModuleDataClone + Send + Sync + std::fmt::Debug + Any {
+pub trait ModuleData: ModuleDataClone + Send + Sync + std::fmt::Debug + Any {
     fn set_module_tag_name_key(&mut self, key: NameKeyType);
     fn get_module_tag_name_key(&self) -> NameKeyType;
     fn is_ai_module_data(&self) -> bool {
@@ -504,20 +496,6 @@ impl ModuleData for BaseModuleData {
     }
 }
 
-impl Snapshotable for BaseModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ Module.h:102-104: definition snapshots have no base payload.
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Fail-closed capture of a module INI body when the factory has no data_proc.
 ///
@@ -578,22 +556,6 @@ impl ModuleData for CapturedModuleData {
     }
 }
 
-impl Snapshotable for CapturedModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Common interface for thing modules
 /// Create interface for modules that need initialization
@@ -1242,7 +1204,7 @@ impl<T: Any> ModuleAny for T {
     }
 }
 
-pub trait Module: ModuleAny + Snapshotable + Send + Sync + Any {
+pub trait Module: ModuleAny + Send + Sync + Any {
     /// Check an infallible create-proc's result before the factory exposes it.
     /// Successful modules need no extra state. Adapters for a failed constructor
     /// retain its error instead of presenting an unusable module as initialized.
@@ -1571,25 +1533,6 @@ impl Module for BaseModule {
     }
 }
 
-impl Snapshotable for BaseModule {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ BaseModule::crc() is intentionally empty
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ Module.cpp lines 68-76: version only
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("BaseModule::xfer version failed: {}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Forward declarations for game object types
 pub trait Object: Send + Sync {
@@ -1724,24 +1667,6 @@ impl ObjectModule for BaseObjectModule {
     }
 }
 
-impl Snapshotable for BaseObjectModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ ObjectModule::xfer writes its own version before extending Module::xfer.
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("BaseObjectModule::xfer version failed: {}", e))?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// Module interface specific for Drawables
 pub trait DrawableModule: Module {
@@ -1787,24 +1712,6 @@ impl DrawableModule for BaseDrawableModule {
     }
 }
 
-impl Snapshotable for BaseDrawableModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ DrawableModule::xfer writes its own version before extending Module::xfer.
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("BaseDrawableModule::xfer version failed: {}", e))?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// Upgrade processing data
 #[derive(Debug, Clone)]
@@ -2001,25 +1908,9 @@ impl UpgradeMuxData {
 }
 
 #[cfg(test)]
-#[path = "definition_snapshot_tests.rs"]
-mod definition_snapshot_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::common::system::upgrade::{get_upgrade_center, initialize_upgrade_center};
-    use crate::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-
-    fn xfer_bytes<T: Snapshotable>(snapshot: &mut T) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut xfer = XferSave::new(cursor, 0);
-            snapshot.xfer(&mut xfer).unwrap();
-        }
-        bytes
-    }
 
     struct LaserProbe {
         dirty: bool,
@@ -2078,25 +1969,6 @@ mod tests {
     #[derive(Default)]
     struct DefaultAnyModule;
 
-    impl Snapshotable for DefaultAnyModule {
-        fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-            let mut version: u8 = 0;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-
-        fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-            let mut version: u8 = 0;
-            xfer.xfer_version(&mut version, 1)
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        }
-
-        fn load_post_process(&mut self) -> Result<(), String> {
-            Ok(())
-        }
-    }
 
     impl Module for DefaultAnyModule {}
 
@@ -2153,22 +2025,6 @@ mod tests {
         assert!(std::ptr::eq(allocation, &*data.read()));
         assert_eq!(untouched.read().get_module_tag_name_key(), 6);
         assert_eq!(session_data.read().get_module_tag_name_key(), 21);
-    }
-
-    #[test]
-    fn base_object_module_xfer_writes_object_and_module_versions() {
-        let module_data = ModuleDataHandle::new(BaseModuleData::new());
-        let mut module = BaseObjectModule::new(module_data, 0, None);
-
-        assert_eq!(xfer_bytes(&mut module), vec![1, 1]);
-    }
-
-    #[test]
-    fn base_drawable_module_xfer_writes_drawable_and_module_versions() {
-        let module_data = ModuleDataHandle::new(BaseModuleData::new());
-        let mut module = BaseDrawableModule::new(module_data, 0, None);
-
-        assert_eq!(xfer_bytes(&mut module), vec![1, 1]);
     }
 
     #[test]

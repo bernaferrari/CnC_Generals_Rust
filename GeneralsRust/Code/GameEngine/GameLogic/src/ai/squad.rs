@@ -2,11 +2,9 @@ use crate::ai::group::AIGroup;
 use crate::ai::object_registry::{
     get_legacy_object, register_legacy_object, unregister_legacy_object,
 };
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::object::*;
 use crate::team::Team;
-use game_engine::common::system::{Snapshotable, Xfer};
 
 use std::sync::{Arc, RwLock};
 
@@ -306,51 +304,3 @@ impl Clone for Squad {
     }
 }
 
-impl Snapshotable for Squad {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc Squad version: {:?}", e))?;
-        let mut object_count = self.object_ids.len() as u16;
-        xfer.xfer_unsigned_short(&mut object_count)
-            .map_err(|e| format!("Failed to crc Squad object count: {:?}", e))?;
-        for &object_id in &self.object_ids {
-            let mut id = object_id;
-            xfer.xfer_object_id(&mut id)
-                .map_err(|e| format!("Failed to crc Squad object id: {:?}", e))?;
-        }
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer Squad version: {:?}", e))?;
-
-        let mut object_count = self.object_ids.len() as u16;
-        xfer.xfer_unsigned_short(&mut object_count)
-            .map_err(|e| format!("Failed to xfer Squad object count: {:?}", e))?;
-
-        if xfer.is_loading() {
-            self.object_ids.clear();
-            for _ in 0..object_count {
-                let mut object_id = crate::common::INVALID_ID;
-                xfer.xfer_object_id(&mut object_id)
-                    .map_err(|e| format!("Failed to xfer Squad object id: {:?}", e))?;
-                self.object_ids.push(object_id);
-            }
-        } else {
-            for &object_id in &self.object_ids {
-                let mut id = object_id;
-                xfer.xfer_object_id(&mut id)
-                    .map_err(|e| format!("Failed to xfer Squad object id: {:?}", e))?;
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}

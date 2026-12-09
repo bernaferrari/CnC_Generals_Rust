@@ -20,17 +20,6 @@ impl Module for MarkerModule {
     }
 }
 
-impl Snapshotable for MarkerModule {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn xfer(&mut self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn create_module(_: Arc<dyn Thing>, data: ModuleDataHandle) -> Box<dyn Module> {
     Box::new(MarkerModule { data, marker: 1 })
@@ -359,20 +348,6 @@ impl ModuleData for PostLoadErrorData {
     }
 }
 
-impl Snapshotable for PostLoadErrorData {
-    fn crc(&self, _: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_unsigned_int(&mut self.payload).map_err(|e| e.to_string())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.payload = 99;
-        Err("ModuleFactory must not visit this data hook".into())
-    }
-}
 
 fn create_post_load_error_data(_: Option<&mut INI>) -> Box<dyn ModuleData> {
     Box::new(PostLoadErrorData {
@@ -405,154 +380,7 @@ fn new_post_load_error_data(factory: &mut ModuleFactory) -> ModuleDataHandle {
 }
 
 #[test]
-fn factory_post_load_is_inert_when_registered_data_has_one_owner() {
-    let mut factory = post_load_error_factory();
-    let data = new_post_load_error_data(&mut factory);
-    let tag_key = data.read().get_module_tag_name_key();
-    assert_ne!(tag_key, 0);
-    let identity = std::ptr::from_ref(&*data.read());
-    drop(data);
-
-    assert_eq!(factory.load_post_process(), Ok(()));
-
-    let data = &factory.module_data_list[0];
-    assert!(std::ptr::eq(identity, &*data.read()));
-    assert_eq!(data.read().get_module_tag_name_key(), tag_key);
-    assert_eq!(
-        data.read()
-            .as_any()
-            .downcast_ref::<PostLoadErrorData>()
-            .unwrap()
-            .payload,
-        17,
-        "the registered data's error-producing hook must not run"
-    );
-}
-
-#[test]
-fn factory_post_load_preserves_aliased_registered_data_identity_and_payload() {
-    let mut factory = post_load_error_factory();
-    let data = new_post_load_error_data(&mut factory);
-    let alias = data.clone();
-    let tag_key = data.read().get_module_tag_name_key();
-
-    assert_eq!(factory.load_post_process(), Ok(()));
-
-    assert!(ModuleDataHandle::ptr_eq(&data, &alias));
-    assert!(ModuleDataHandle::ptr_eq(&alias, &factory.module_data_list[0]));
-    assert_eq!(alias.read().get_module_tag_name_key(), tag_key);
-    assert_eq!(
-        alias
-            .read()
-            .as_any()
-            .downcast_ref::<PostLoadErrorData>()
-            .unwrap()
-            .payload,
-        17
-    );
-    drop(alias);
-    drop(data);
-}
-
-#[test]
-fn factory_xfer_preserves_order_identity_and_two_world_isolation() {
-    use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use crate::common::thing::thing_template::ThingTemplate;
-    use std::io::Cursor;
-
-    fn bytes(first: u32, second: u32) -> Vec<u8> {
-        let mut bytes = vec![1];
-        bytes.extend_from_slice(&first.to_ne_bytes());
-        bytes.extend_from_slice(&second.to_ne_bytes());
-        bytes
-    }
-
-    fn payload(data: &dyn ModuleData) -> u32 {
-        data.as_any().downcast_ref::<PostLoadErrorData>().unwrap().payload
-    }
-
-    let mut first = post_load_error_factory();
-    let mut second = post_load_error_factory();
-    for factory in [&mut first, &mut second] {
-        factory.add_module_internal(
-            Some(create_module),
-            Some(create_post_load_error_data),
-            ModuleType::Draw,
-            "SnapshotDraw",
-            ModuleInterfaceType::DRAW,
-        );
-    }
-    let mut first_template = ThingTemplate::new();
-    let mut second_template = ThingTemplate::new();
-    for (factory, template) in [
-        (&mut first, &mut first_template),
-        (&mut second, &mut second_template),
-    ] {
-        for tag in ["SnapshotFirst", "SnapshotSecond"] {
-            let data = factory
-                .new_module_data_from_ini(None, "SnapshotDraw", ModuleType::Draw, tag)
-                .unwrap();
-            template.add_draw_module_info(
-                "SnapshotDraw".to_owned(),
-                tag.to_owned(),
-                data,
-                ModuleInterfaceType::DRAW,
-            );
-        }
-    }
-    let first_inherited = first_template.clone();
-    let second_inherited = second_template.clone();
-    let first_data = first_template.get_draw_module_info();
-    let second_data = second_template.get_draw_module_info();
-    let first_module = first.new_module(
-        Arc::new(Owner), "SnapshotDraw", first_data.get_nth_data(0).unwrap().clone(), ModuleType::Draw,
-    ).unwrap();
-    let second_module = second.new_module(
-        Arc::new(Owner), "SnapshotDraw", second_data.get_nth_data(0).unwrap().clone(), ModuleType::Draw,
-    ).unwrap();
-
-    for round in 0..3 {
-        let first_values = (10 + round, 20 + round);
-        let second_values = (30 + round, 40 + round);
-        first.xfer(&mut XferLoad::new(Cursor::new(bytes(first_values.0, first_values.1)), 1)).unwrap();
-        assert_eq!(payload(&*first_module.get_module_data()), first_values.0);
-        assert_eq!(payload(&*first_data.get_nth_data(1).unwrap().read()), first_values.1);
-        assert_eq!(payload(&*second_module.get_module_data()), if round == 0 { 17 } else { second_values.0 - 1 });
-        second.xfer(&mut XferLoad::new(Cursor::new(bytes(second_values.0, second_values.1)), 1)).unwrap();
-        assert_eq!(payload(&*second_data.get_nth_data(1).unwrap().read()), second_values.1);
-        assert_eq!(payload(&*first_module.get_module_data()), first_values.0);
-        for (module, template, inherited, expected) in [
-            (&first_module, &first_template, &first_inherited, first_values.0),
-            (&second_module, &second_template, &second_inherited, second_values.0),
-        ] {
-            let original = template.get_draw_module_info().get_nth_data(0).unwrap();
-            let shared = inherited.get_draw_module_info().get_nth_data(0).unwrap();
-            assert!(ModuleDataHandle::ptr_eq(original, shared));
-            assert!(std::ptr::eq(&*module.get_module_data(), &*shared.read()));
-            assert_eq!(payload(&*shared.read()), expected);
-        }
-
-        for (factory, expected) in [(&mut first, first_values), (&mut second, second_values)] {
-            let mut saved = Vec::new();
-            factory.xfer(&mut XferSave::new(Cursor::new(&mut saved), 1)).unwrap();
-            assert_eq!(saved, bytes(expected.0, expected.1));
-        }
-    }
-}
-
-#[test]
 fn cloning_populated_factory_forks_data_and_preserves_internal_aliases() {
-    use crate::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
-
-    fn bytes(first: u32, second: u32, alias: u32) -> Vec<u8> {
-        let mut bytes = vec![1];
-        for value in [first, second, alias] {
-            bytes.extend_from_slice(&value.to_ne_bytes());
-        }
-        bytes
-    }
-
     fn payload(data: &dyn ModuleData) -> u32 {
         data.as_any().downcast_ref::<PostLoadErrorData>().unwrap().payload
     }
@@ -561,7 +389,7 @@ fn cloning_populated_factory_forks_data_and_preserves_internal_aliases() {
     let first = new_post_load_error_data(&mut original);
     let second = new_post_load_error_data(&mut original);
     original.module_data_list.push(first.clone());
-    let mut cloned = original.clone();
+    let cloned = original.clone();
 
     assert!(ModuleDataHandle::ptr_eq(&first, &original.module_data_list[2]));
     assert!(ModuleDataHandle::ptr_eq(&cloned.module_data_list[0], &cloned.module_data_list[2]));
@@ -575,7 +403,19 @@ fn cloning_populated_factory_forks_data_and_preserves_internal_aliases() {
     let cloned_module = cloned.new_module(
         Arc::new(Owner), "PostLoadErrorProbe", cloned.module_data_list[0].clone(), ModuleType::Behavior,
     ).unwrap();
-    cloned.xfer(&mut XferLoad::new(Cursor::new(bytes(31, 47, 31)), 1)).unwrap();
+
+    cloned.module_data_list[0]
+        .write()
+        .as_any_mut()
+        .downcast_mut::<PostLoadErrorData>()
+        .unwrap()
+        .payload = 31;
+    cloned.module_data_list[1]
+        .write()
+        .as_any_mut()
+        .downcast_mut::<PostLoadErrorData>()
+        .unwrap()
+        .payload = 47;
 
     assert_eq!(payload(&*original_module.get_module_data()), 17);
     assert_eq!(payload(&*second.read()), 17);
@@ -583,11 +423,4 @@ fn cloning_populated_factory_forks_data_and_preserves_internal_aliases() {
     assert_eq!(payload(&*cloned.module_data_list[1].read()), 47);
     assert!(std::ptr::eq(&*original_module.get_module_data(), &*first.read()));
     assert!(std::ptr::eq(&*cloned_module.get_module_data(), &*cloned.module_data_list[2].read()));
-
-    let mut original_bytes = Vec::new();
-    original.xfer(&mut XferSave::new(Cursor::new(&mut original_bytes), 1)).unwrap();
-    assert_eq!(original_bytes, bytes(17, 17, 17));
-    let mut cloned_bytes = Vec::new();
-    cloned.xfer(&mut XferSave::new(Cursor::new(&mut cloned_bytes), 1)).unwrap();
-    assert_eq!(cloned_bytes, bytes(31, 47, 31));
 }

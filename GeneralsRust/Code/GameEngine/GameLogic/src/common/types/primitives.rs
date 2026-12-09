@@ -11,7 +11,6 @@
 
 pub use generals_game_domain::primitives::*;
 
-pub use super::xfer::{Xfer, XferBlockSize, XferMode, XferStatus, XferVersion};
 
 #[derive(Clone)]
 pub struct TemplateModuleInfo {

@@ -4,12 +4,7 @@
 //! mine-clearer immunity, scooting after placement, damage synchronization, and
 //! save/load state.
 
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, Coord3D, INVALID_ID, Int, KindOf, MODELCONDITION_RUBBLE, ModuleData,
-    ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, Relationship,
-    TheGameLogic, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, INVALID_ID, Int, KindOf, MODELCONDITION_RUBBLE, ModuleData, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, Relationship, TheGameLogic, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::effects::ObjectCreationList;
 use crate::helpers::{TheObjectCreationListStore, TheTerrainLogic, TheWeaponStore};
@@ -20,12 +15,11 @@ use crate::modules::{
 use crate::object::{BehaviorModuleHandle, Object as GameObject};
 use crate::object::behavior::auto_heal_behavior::AutoHealBehaviorModule;
 use crate::object::behavior::behavior_module::{
-    BehaviorModuleData, LandMineInterface, xfer_update_module_base_state,
+    BehaviorModuleData, LandMineInterface,
 };
 use crate::weapon::{WeaponTemplate, with_weapon_store};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::update_module::UpdateScheduleContext;
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as EngineModuleData, NameKeyType,
@@ -1040,92 +1034,6 @@ impl LandMineInterface for MinefieldBehavior {
     }
 }
 
-impl Snapshotable for MinefieldBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-        let mut virtual_mines_remaining = self.virtual_mines_remaining;
-        xfer.xfer_unsigned_int(&mut virtual_mines_remaining)
-            .map_err(|err| err.to_string())?;
-        let mut next_death_check_frame = self.next_death_check_frame;
-        xfer.xfer_unsigned_int(&mut next_death_check_frame)
-            .map_err(|err| err.to_string())?;
-        let mut scoot_frames_left = self.scoot_frames_left;
-        xfer.xfer_unsigned_int(&mut scoot_frames_left)
-            .map_err(|err| err.to_string())?;
-        let mut scoot_vel = self.scoot_vel;
-        xfer.xfer_coord3d(&mut scoot_vel);
-        let mut scoot_accel = self.scoot_accel;
-        xfer.xfer_coord3d(&mut scoot_accel);
-        let mut ignore_damage = self.ignore_damage;
-        xfer.xfer_bool(&mut ignore_damage)
-            .map_err(|err| err.to_string())?;
-        let mut regenerates = self.regenerates;
-        xfer.xfer_bool(&mut regenerates)
-            .map_err(|err| err.to_string())?;
-        let mut draining = self.draining;
-        xfer.xfer_bool(&mut draining)
-            .map_err(|err| err.to_string())?;
-        let mut max_immunity = MAX_IMMUNITY as u8;
-        xfer.xfer_unsigned_byte(&mut max_immunity)
-            .map_err(|err| err.to_string())?;
-        for immune in &self.immunes {
-            let mut id = immune.id;
-            xfer.xfer_object_id(&mut id)
-                .map_err(|err| err.to_string())?;
-            let mut collide_time = immune.collide_time;
-            xfer.xfer_unsigned_int(&mut collide_time)
-                .map_err(|err| err.to_string())?;
-        }
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_unsigned_int(&mut self.virtual_mines_remaining)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.next_death_check_frame)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.scoot_frames_left)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_coord3d(&mut self.scoot_vel);
-        xfer.xfer_coord3d(&mut self.scoot_accel);
-        xfer.xfer_bool(&mut self.ignore_damage)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_bool(&mut self.regenerates)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_bool(&mut self.draining)
-            .map_err(|err| err.to_string())?;
-
-        let mut max_immunity = MAX_IMMUNITY as u8;
-        xfer.xfer_unsigned_byte(&mut max_immunity)
-            .map_err(|err| err.to_string())?;
-        if max_immunity as usize != MAX_IMMUNITY {
-            return Err(format!(
-                "MinefieldBehavior::xfer expected MAX_IMMUNITY {}, got {}",
-                MAX_IMMUNITY, max_immunity
-            ));
-        }
-        for immune in &mut self.immunes {
-            xfer.xfer_object_id(&mut immune.id)
-                .map_err(|err| err.to_string())?;
-            xfer.xfer_unsigned_int(&mut immune.collide_time)
-                .map_err(|err| err.to_string())?;
-        }
-        self.detonators.clear();
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct MinefieldBehaviorModule {
     behavior: MinefieldBehavior,
@@ -1203,19 +1111,6 @@ impl MinefieldBehaviorModule {
     }
 }
 
-impl Snapshotable for MinefieldBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl EngineModule for MinefieldBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -1468,99 +1363,6 @@ mod tests {
         });
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    #[test]
-    fn mounted_mine_birth_uses_the_locked_driver_frame_and_restores_the_saved_wake() {
-        use crate::object::body::active_body::BodyDefinitionCatalog;
-        use crate::object::object_factory::{ObjectCreationFlags, ObjectFactory};
-        use crate::test_process::{TestProcess, run_bounded};
-        use game_engine::common::global_data::GlobalData;
-        use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-        use std::io::Cursor;
-
-        const NAME: &str = concat!(
-            module_path!(),
-            "::mounted_mine_birth_uses_the_locked_driver_frame_and_restores_the_saved_wake"
-        );
-        if let TestProcess::ParentVerified = run_bounded(
-            NAME.strip_prefix("gamelogic::").unwrap_or(NAME),
-            "GENERALS_CORE_MINE_BIRTH_FRAME_CHILD",
-        ) {
-            return;
-        }
-
-        let world = new_for_world();
-        with_active_stores(&world, || {
-            let template = install_mine_template();
-            // Clone the catalog before assembly instead of holding the owner
-            // mutex across re-entrant module construction.
-            let modules = get_module_factory().unwrap().as_ref().unwrap().clone();
-            let definitions = Arc::new(
-                BodyDefinitionCatalog::new(
-                    Some(&GlobalData::default()),
-                    Default::default(),
-                    Default::default(),
-                )
-                .unwrap(),
-            );
-            let mut factory = ObjectFactory::new();
-            let mut logic = world.game_logic_mutex().lock().unwrap();
-            logic.set_current_frame(384);
-            let id = factory
-                .prepare_object_owned(
-                    &mut logic,
-                    Arc::clone(&template),
-                    Coord3D::ZERO,
-                    None,
-                    ObjectCreationFlags::NO_AI,
-                    &mut |_: &str| Ok(None),
-                    Arc::clone(&definitions),
-                    &modules,
-                    Some(false),
-                )
-                .unwrap();
-            let field = logic
-                .find_object_by_id(id)
-                .unwrap()
-                .read()
-                .unwrap()
-                .module_by_name(&"MinefieldBehavior".into())
-                .unwrap();
-            let mut saved = Vec::new();
-            field
-                .with_module_downcast::<MinefieldBehaviorModule, _, _>(|module| {
-                    assert_eq!(module.initial_wake_frame(), 385);
-                    module
-                        .xfer(&mut XferSave::new(Cursor::new(&mut saved), 1))
-                        .unwrap();
-                })
-                .unwrap();
-
-            logic.set_current_frame(717);
-            let mut restored = ObjectFactory::new();
-            restored
-                .prepare_saved_object(template, id, &mut |_: &str| Ok(None), definitions, &modules, Some(false))
-                .unwrap();
-            restored
-                .get_object(id)
-                .unwrap()
-                .get_base_object()
-                .unwrap()
-                .read()
-                .unwrap()
-                .module_by_name(&"MinefieldBehavior".into())
-                .unwrap()
-                .with_module_downcast::<MinefieldBehaviorModule, _, _>(|module| {
-                    module
-                        .xfer(&mut XferLoad::new(saved.as_slice(), 1))
-                        .unwrap();
-                    assert_eq!(module.initial_wake_frame(), 385);
-                })
-                .unwrap();
-            assert_eq!(logic.get_frame(), 717);
-            drop(logic);
-        });
-    }
 
     fn mount_regrowing_mine(
         world: &Arc<crate::system::engine_stores::EngineStores>,

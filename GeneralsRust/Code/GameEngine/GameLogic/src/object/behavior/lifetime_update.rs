@@ -4,7 +4,7 @@
 //! Author: Colin Day, December 2001 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{AsciiString, Bool, Int, KindOf, UnsignedInt, XferVersion};
+use crate::common::{AsciiString, Bool, Int, KindOf, UnsignedInt};
 use generals_sim::object::lifetime::LifecycleDeadline;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::behavior::behavior_module::{BehaviorModuleData, UpdateModuleClock};
@@ -12,7 +12,6 @@ use crate::object::{ModuleEntry, Object as GameObject};
 use game_engine::common::common_services::{LogicRandom, ReceivingLogicRandom};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     LifetimeControlInterface, Module, ModuleData as EngineModuleData, ModuleDataHandle,
     NameKeyType, Thing as ModuleThing,
@@ -575,33 +574,6 @@ impl BehaviorModuleInterface for LifetimeUpdate {
     }
 }
 
-impl Snapshotable for LifetimeUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // version -- C++ LifetimeUpdate.cpp line 96: currentVersion = 1
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("LifetimeUpdate version xfer failed: {:?}", e))?;
-
-        self.clock.xfer(xfer)?;
-
-        // die frame -- C++ LifetimeUpdate.cpp line 104
-        let mut frame = self.deadline.frame();
-        xfer.xfer_unsigned_int(&mut frame)
-            .map_err(|e| format!("LifetimeUpdate die_frame xfer failed: {:?}", e))?;
-        self.deadline = LifecycleDeadline::from_frame(frame);
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes LifetimeUpdate through the common Module trait.
 pub struct LifetimeUpdateModule {
@@ -645,19 +617,6 @@ impl LifetimeUpdateModule {
     }
 }
 
-impl Snapshotable for LifetimeUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for LifetimeUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -225,19 +225,7 @@ pub trait ContainModuleInterface: Send + Sync + std::fmt::Debug {
         false
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
 
     fn snapshot_load_post_process_with_world(
         &mut self,

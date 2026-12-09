@@ -24,13 +24,11 @@ type UpdateSleepTime = crate::modules::UpdateSleepTime;
 const UPDATE_SLEEP_FOREVER: UpdateSleepTime = crate::modules::UPDATE_SLEEP_FOREVER;
 const UPDATE_SLEEP_NONE: UpdateSleepTime = crate::modules::UPDATE_SLEEP_NONE;
 
-use crate::common::xfer::Xfer;
 use crate::modules::{
     BehaviorModuleInterface, PhysicsBehaviorExt, SpecialPowerCommandOptions,
     SpecialPowerModuleInterface, SpecialPowerUpdateInterface, UpdateModuleInterface,
 };
 use crate::object::behavior::behavior_module::BehaviorModuleData;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 // use crate::object::behavior::ObjectBehavior;
 use crate::command_button::CommandButton;
 use crate::helpers::TheThingFactory;
@@ -52,7 +50,6 @@ use crate::common::Relationship;
 use crate::path::PATHFIND_CELL_SIZE_F;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use log::warn;
 use std::sync::RwLock;
@@ -2124,240 +2121,6 @@ impl BehaviorModuleInterface for SpecialAbilityUpdate {
     // get_module_data, crc, save, load removed as they are not part of BehaviorModuleInterface in this codebase
 }
 
-impl Snapshotable for SpecialAbilityUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SpecialAbilityUpdate version xfer failed: {:?}", e))?;
-
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut active = self.active;
-        xfer.xfer_bool(&mut active)
-            .map_err(|e| format!("SpecialAbilityUpdate active xfer failed: {:?}", e))?;
-
-        let mut prep_frames = self.prep_frames;
-        xfer.xfer_unsigned_int(&mut prep_frames)
-            .map_err(|e| format!("SpecialAbilityUpdate prep_frames xfer failed: {:?}", e))?;
-
-        let mut anim_frames = self.anim_frames;
-        xfer.xfer_unsigned_int(&mut anim_frames)
-            .map_err(|e| format!("SpecialAbilityUpdate anim_frames xfer failed: {:?}", e))?;
-
-        let mut target_id = self.target_id;
-        xfer.xfer_object_id(&mut target_id)
-            .map_err(|e| format!("SpecialAbilityUpdate target_id xfer failed: {:?}", e))?;
-
-        let mut target_pos = self.target_pos;
-        xfer.xfer_real(&mut target_pos.x)
-            .map_err(|e| format!("SpecialAbilityUpdate target_pos.x xfer failed: {:?}", e))?;
-        xfer.xfer_real(&mut target_pos.y)
-            .map_err(|e| format!("SpecialAbilityUpdate target_pos.y xfer failed: {:?}", e))?;
-        xfer.xfer_real(&mut target_pos.z)
-            .map_err(|e| format!("SpecialAbilityUpdate target_pos.z xfer failed: {:?}", e))?;
-
-        let mut location_count = self.location_count;
-        xfer.xfer_int(&mut location_count)
-            .map_err(|e| format!("SpecialAbilityUpdate location_count xfer failed: {:?}", e))?;
-
-        let mut special_object_id_list: Vec<ObjectID> =
-            self.special_object_id_list.iter().copied().collect();
-        xfer.xfer_stl_object_id_list(&mut special_object_id_list)
-            .map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate special_object_id_list xfer failed: {:?}",
-                    e
-                )
-            })?;
-
-        {
-            let mut entries: u32 = self.special_object_id_list.len() as u32;
-            xfer.xfer_unsigned_int(&mut entries).map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate special_object_entries xfer failed: {:?}",
-                    e
-                )
-            })?;
-        }
-
-        let mut no_target_command = self.no_target_command;
-        xfer.xfer_bool(&mut no_target_command).map_err(|e| {
-            format!(
-                "SpecialAbilityUpdate no_target_command xfer failed: {:?}",
-                e
-            )
-        })?;
-
-        {
-            let state_val = (self.packing_state as i32).to_ne_bytes();
-            xfer.xfer_readonly(&state_val)
-                .map_err(|e| format!("SpecialAbilityUpdate packing_state xfer failed: {:?}", e))?;
-        }
-
-        let mut facing_initiated = self.facing_initiated;
-        xfer.xfer_bool(&mut facing_initiated)
-            .map_err(|e| format!("SpecialAbilityUpdate facing_initiated xfer failed: {:?}", e))?;
-
-        let mut facing_complete = self.facing_complete;
-        xfer.xfer_bool(&mut facing_complete)
-            .map_err(|e| format!("SpecialAbilityUpdate facing_complete xfer failed: {:?}", e))?;
-
-        let mut within_start_ability_range = self.within_start_ability_range;
-        xfer.xfer_bool(&mut within_start_ability_range)
-            .map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate within_start_ability_range xfer failed: {:?}",
-                    e
-                )
-            })?;
-
-        let mut do_disable_fx_particles = self.do_disable_fx_particles;
-        xfer.xfer_bool(&mut do_disable_fx_particles).map_err(|e| {
-            format!(
-                "SpecialAbilityUpdate do_disable_fx_particles xfer failed: {:?}",
-                e
-            )
-        })?;
-
-        let mut capture_flash_phase = self.capture_flash_phase;
-        xfer.xfer_real(&mut capture_flash_phase).map_err(|e| {
-            format!(
-                "SpecialAbilityUpdate capture_flash_phase xfer failed: {:?}",
-                e
-            )
-        })?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // version -- C++ SpecialAbilityUpdate.cpp line 1991: currentVersion = 1
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SpecialAbilityUpdate version xfer failed: {:?}", e))?;
-
-        // extend base class -- C++ SpecialAbilityUpdate.cpp line 1996: UpdateModule::xfer( xfer )
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        // active -- C++ SpecialAbilityUpdate.cpp line 1999
-        xfer.xfer_bool(&mut self.active)
-            .map_err(|e| format!("SpecialAbilityUpdate active xfer failed: {:?}", e))?;
-
-        // prep frames -- C++ SpecialAbilityUpdate.cpp line 2002
-        xfer.xfer_unsigned_int(&mut self.prep_frames)
-            .map_err(|e| format!("SpecialAbilityUpdate prep_frames xfer failed: {:?}", e))?;
-
-        // anim frames -- C++ SpecialAbilityUpdate.cpp line 2005
-        xfer.xfer_unsigned_int(&mut self.anim_frames)
-            .map_err(|e| format!("SpecialAbilityUpdate anim_frames xfer failed: {:?}", e))?;
-
-        // target ID -- C++ SpecialAbilityUpdate.cpp line 2008
-        xfer.xfer_object_id(&mut self.target_id)
-            .map_err(|e| format!("SpecialAbilityUpdate target_id xfer failed: {:?}", e))?;
-
-        // target position -- C++ SpecialAbilityUpdate.cpp line 2011
-        xfer.xfer_real(&mut self.target_pos.x)
-            .map_err(|e| format!("SpecialAbilityUpdate target_pos.x xfer failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.target_pos.y)
-            .map_err(|e| format!("SpecialAbilityUpdate target_pos.y xfer failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.target_pos.z)
-            .map_err(|e| format!("SpecialAbilityUpdate target_pos.z xfer failed: {:?}", e))?;
-
-        // location count -- C++ SpecialAbilityUpdate.cpp line 2014
-        xfer.xfer_int(&mut self.location_count)
-            .map_err(|e| format!("SpecialAbilityUpdate location_count xfer failed: {:?}", e))?;
-
-        // special object id list -- C++ SpecialAbilityUpdate.cpp line 2017: xferSTLObjectIDList
-        xfer.xfer_stl_object_id_list(&mut self.special_object_id_list)
-            .map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate special_object_id_list xfer failed: {:?}",
-                    e
-                )
-            })?;
-
-        // special object entries -- C++ SpecialAbilityUpdate.cpp line 2020
-        // This field tracks active special object count. The Rust port doesn't store it
-        // separately, so we use a local variable for save format compatibility.
-        {
-            let mut entries: u32 = self.special_object_id_list.len() as u32;
-            xfer.xfer_unsigned_int(&mut entries).map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate special_object_entries xfer failed: {:?}",
-                    e
-                )
-            })?;
-            // On load, entries is discarded; it will be recalculated from the list
-        }
-
-        // no target command -- C++ SpecialAbilityUpdate.cpp line 2023
-        xfer.xfer_bool(&mut self.no_target_command).map_err(|e| {
-            format!(
-                "SpecialAbilityUpdate no_target_command xfer failed: {:?}",
-                e
-            )
-        })?;
-
-        // packing state -- C++ SpecialAbilityUpdate.cpp line 2026: xferUser( &m_packingState, sizeof(PackingState) )
-        {
-            let mut state_val = (self.packing_state as i32).to_ne_bytes();
-            xfer.xfer_user(&mut state_val)
-                .map_err(|e| format!("SpecialAbilityUpdate packing_state xfer failed: {:?}", e))?;
-            let state_val = i32::from_ne_bytes(state_val);
-            self.packing_state = match state_val {
-                0 => PackingState::None,
-                1 => PackingState::Packing,
-                2 => PackingState::Unpacking,
-                3 => PackingState::Packed,
-                4 => PackingState::Unpacked,
-                _ => PackingState::None,
-            };
-        }
-
-        // facing initiated -- C++ SpecialAbilityUpdate.cpp line 2029
-        xfer.xfer_bool(&mut self.facing_initiated)
-            .map_err(|e| format!("SpecialAbilityUpdate facing_initiated xfer failed: {:?}", e))?;
-
-        // facing complete -- C++ SpecialAbilityUpdate.cpp line 2032
-        xfer.xfer_bool(&mut self.facing_complete)
-            .map_err(|e| format!("SpecialAbilityUpdate facing_complete xfer failed: {:?}", e))?;
-
-        // within start ability range -- C++ SpecialAbilityUpdate.cpp line 2035
-        xfer.xfer_bool(&mut self.within_start_ability_range)
-            .map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate within_start_ability_range xfer failed: {:?}",
-                    e
-                )
-            })?;
-
-        // do disable fx particles -- C++ SpecialAbilityUpdate.cpp line 2038
-        xfer.xfer_bool(&mut self.do_disable_fx_particles)
-            .map_err(|e| {
-                format!(
-                    "SpecialAbilityUpdate do_disable_fx_particles xfer failed: {:?}",
-                    e
-                )
-            })?;
-
-        // capture flash phase -- C++ SpecialAbilityUpdate.cpp line 2041
-        xfer.xfer_real(&mut self.capture_flash_phase).map_err(|e| {
-            format!(
-                "SpecialAbilityUpdate capture_flash_phase xfer failed: {:?}",
-                e
-            )
-        })?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // C++ SpecialAbilityUpdate.cpp line 2048-2053: UpdateModule::loadPostProcess()
-        self.base.load_post_process();
-        Ok(())
-    }
-}
 
 impl SpecialPowerUpdateInterface for SpecialAbilityUpdate {
     fn does_special_power_update_pass_science_test(&self) -> bool {
@@ -2539,19 +2302,6 @@ impl SpecialAbilityUpdateModule {
     }
 }
 
-impl Snapshotable for SpecialAbilityUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SpecialAbilityUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

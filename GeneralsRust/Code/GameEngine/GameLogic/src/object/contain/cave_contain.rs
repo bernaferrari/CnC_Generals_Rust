@@ -21,7 +21,6 @@ use crate::system::game_logic::GameLogic;
 use crate::team::{TEAM_ID_INVALID, Team, TeamID};
 use crate::tunnel_tracker::TunnelTracker;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -1011,37 +1010,6 @@ impl CaveContain {
     }
 }
 
-impl Snapshotable for CaveContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-
-        xfer.xfer_bool(&mut self.need_to_run_on_build_complete)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.cave_index)
-            .map_err(|e| e.to_string())?;
-
-        let mut team_id = self.original_team_id().to_ne_bytes();
-        xfer.xfer_user(&mut team_id).map_err(|e| e.to_string())?;
-        let team_id = TeamID::from_ne_bytes(team_id);
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.restore_original_team_by_id(team_id)?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for CaveContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
@@ -1163,17 +1131,7 @@ impl ContainModuleInterface for CaveContain {
         if max < 0 { usize::MAX } else { max as usize }
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
 
     fn try_to_set_cave_index(
         &mut self,

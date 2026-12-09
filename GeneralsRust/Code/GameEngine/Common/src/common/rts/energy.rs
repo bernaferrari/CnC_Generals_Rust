@@ -7,7 +7,6 @@
 //! Based on `/GeneralsMD/Code/GameEngine/Source/Common/RTS/Energy.cpp`
 //! and `/GeneralsMD/Code/GameEngine/Include/Common/Energy.h`
 
-use crate::common::system::{Xfer, XferMode};
 use crate::common::time;
 
 use super::handles::{FrameNumber, ObjectHandle, PlayerHandle};
@@ -338,90 +337,6 @@ impl Default for Energy {
 /// # C++ Reference
 /// Energy.cpp lines 220-272 (crc, xfer, loadPostProcess methods)
 impl Energy {
-    /// Compute CRC for save game validation
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 222-225
-    ///
-    /// Note: The C++ implementation has an empty CRC method, which suggests
-    /// that energy state is reconstructed from buildings during load rather
-    /// than being directly serialized.
-    pub fn crc(&self, _xfer: &mut dyn Xfer) {
-        // C++ Energy.cpp line 224: Empty implementation
-        // Energy values are reconstructed when buildings are loaded
-    }
-
-    /// Transfer data for save/load
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 232-264
-    ///
-    /// Version History:
-    /// - Version 1: Initial version (deprecated)
-    /// - Version 2: Removed direct serialization of production/consumption (line 244-249)
-    ///              These are now reconstructed from buildings
-    /// - Version 3: Added power sabotage frame (line 259-262)
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        // C++ Energy.cpp lines 236-238: Version management
-        const CURRENT_VERSION: u8 = 3;
-        let mut version = CURRENT_VERSION;
-
-        // C++ Energy.cpp line 238: xferVersion
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| format!("Energy::xfer version failed: {}", e))
-            .ok();
-
-        // C++ Energy.cpp lines 243-249: Production and consumption
-        // NOTE: As of version 2, these are NOT saved because they are reconstructed
-        // when buildings are loaded. The C++ comment says:
-        // "It is actually incorrect to save these, as they are reconstructed when the buildings are loaded"
-        if version < 2 {
-            xfer.xfer_int(&mut self.energy_production)
-                .map_err(|e| format!("Energy::xfer production failed: {}", e))
-                .ok();
-            xfer.xfer_int(&mut self.energy_consumption)
-                .map_err(|e| format!("Energy::xfer consumption failed: {}", e))
-                .ok();
-        }
-
-        // C++ Energy.cpp lines 252-256: Owning player index
-        match xfer.get_xfer_mode() {
-            XferMode::Save => {
-                let mut owning_player_index = self.owner.value() as i32;
-                xfer.xfer_int(&mut owning_player_index)
-                    .map_err(|e| format!("Energy::xfer owner failed: {}", e))
-                    .ok();
-            }
-            XferMode::Load => {
-                let mut owning_player_index: i32 = 0;
-                xfer.xfer_int(&mut owning_player_index)
-                    .map_err(|e| format!("Energy::xfer owner failed: {}", e))
-                    .ok();
-                self.owner = PlayerHandle::new(owning_player_index.max(0) as u32);
-            }
-            XferMode::Crc | XferMode::Invalid => {}
-        }
-
-        // C++ Energy.cpp lines 259-262: Power sabotage (version 3+)
-        if version >= 3 {
-            xfer.xfer_unsigned_int(&mut self.power_sabotaged_till_frame)
-                .map_err(|e| format!("Energy::xfer sabotage failed: {}", e))
-                .ok();
-        }
-    }
-
-    /// Post-process after loading from save game
-    ///
-    /// # C++ Reference
-    /// Energy.cpp lines 269-272
-    ///
-    /// Note: The C++ implementation is empty because energy production and consumption
-    /// are reconstructed from buildings during the load process rather than being
-    /// directly loaded from save data.
-    pub fn load_post_process(&mut self) {
-        // C++ Energy.cpp line 271: Empty implementation
-        // Energy values are reconstructed from loaded buildings
-    }
 }
 
 // ================================================================================================

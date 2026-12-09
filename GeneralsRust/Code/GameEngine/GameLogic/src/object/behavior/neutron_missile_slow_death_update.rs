@@ -12,13 +12,11 @@ use crate::modules::{
     BehaviorModuleInterface, SlowDeathBehaviorInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::behavior::slow_death_behavior::SlowDeathPhaseType;
 use crate::object::behavior::topple_update::{TOPPLE_OPTIONS_NO_BOUNCE, TOPPLE_OPTIONS_NO_FX};
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     Thing as ModuleThing,
@@ -87,17 +85,6 @@ impl Default for NeutronMissileSlowDeathUpdateModuleData {
 crate::impl_legacy_module_data_via_base!(NeutronMissileSlowDeathUpdateModuleData, base);
 // Preserve existing immutable-module metadata payload; parser inheritance must
 // not append SlowDeath configuration to this API's historical Xfer layout.
-impl Snapshotable for NeutronMissileSlowDeathUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.base.load_post_process()
-    }
-}
 
 impl NeutronMissileSlowDeathUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -633,93 +620,6 @@ impl BehaviorModuleInterface for NeutronMissileSlowDeathUpdate {
     }
 }
 
-impl Snapshotable for NeutronMissileSlowDeathUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("NeutronMissileSlowDeathUpdate xfer version: {:?}", e))?;
-
-        let mut slow_death_version: XferVersion = 1;
-        xfer.xfer_version(&mut slow_death_version, 1).map_err(|e| {
-            format!(
-                "NeutronMissileSlowDeathUpdate xfer slow death version: {:?}",
-                e
-            )
-        })?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_unsigned_int(&mut self.slow_death_sink_frame)
-            .map_err(|e| format!("NeutronMissileSlowDeathUpdate xfer sink frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.slow_death_midpoint_frame)
-            .map_err(|e| format!("NeutronMissileSlowDeathUpdate xfer midpoint frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.slow_death_destruction_frame)
-            .map_err(|e| {
-                format!(
-                    "NeutronMissileSlowDeathUpdate xfer destruction frame: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_real(&mut self.slow_death_accelerated_time_scale)
-            .map_err(|e| format!("NeutronMissileSlowDeathUpdate xfer time scale: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.slow_death_flags)
-            .map_err(|e| {
-                format!(
-                    "NeutronMissileSlowDeathUpdate xfer slow death flags: {:?}",
-                    e
-                )
-            })?;
-
-        xfer.xfer_unsigned_int(&mut self.activation_frame)
-            .map_err(|e| {
-                format!(
-                    "NeutronMissileSlowDeathUpdate xfer activation_frame: {:?}",
-                    e
-                )
-            })?;
-
-        let mut max_neutron_blasts: UnsignedByte = MAX_NEUTRON_BLASTS as UnsignedByte;
-        xfer.xfer_unsigned_byte(&mut max_neutron_blasts)
-            .map_err(|e| format!("NeutronMissileSlowDeathUpdate xfer blast count: {:?}", e))?;
-        if max_neutron_blasts as usize != MAX_NEUTRON_BLASTS {
-            return Err(format!(
-                "NeutronMissileSlowDeathUpdate invalid blast count: {}",
-                max_neutron_blasts
-            ));
-        }
-
-        for completed in &mut self.completed_blasts {
-            xfer.xfer_bool(completed).map_err(|e| {
-                format!(
-                    "NeutronMissileSlowDeathUpdate xfer completed_blast: {:?}",
-                    e
-                )
-            })?;
-        }
-        for completed in &mut self.completed_scorch_blasts {
-            xfer.xfer_bool(completed).map_err(|e| {
-                format!(
-                    "NeutronMissileSlowDeathUpdate xfer completed_scorch: {:?}",
-                    e
-                )
-            })?;
-        }
-        xfer.xfer_bool(&mut self.scorch_placed)
-            .map_err(|e| format!("NeutronMissileSlowDeathUpdate xfer scorch_placed: {:?}", e))?;
-
-        self.activated = (self.slow_death_flags & SLOW_DEATH_ACTIVATED) != 0;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct NeutronMissileSlowDeathUpdateFactory;
 impl NeutronMissileSlowDeathUpdateFactory {
@@ -754,19 +654,6 @@ impl NeutronMissileSlowDeathUpdateModule {
     }
 }
 
-impl Snapshotable for NeutronMissileSlowDeathUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl EngineModule for NeutronMissileSlowDeathUpdateModule {
     fn get_module_name_key(&self) -> NameKeyType {

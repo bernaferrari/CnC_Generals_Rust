@@ -10,7 +10,6 @@ use std::sync::Arc;
 use crate::common::{AsciiString, Bool, Int, Real, UnsignedInt};
 use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use game_engine::common::ini::{FieldParse, INI, INIError, INILoadType};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 const AUTO_ACQUIRE_ENEMIES_NAMES: &[&str] = &[
@@ -84,29 +83,6 @@ impl ModuleData for SupplyTruckAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for SupplyTruckAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_int(&mut self.max_boxes_data))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.center_delay))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.warehouse_delay))?;
-        xfer_io(xfer.xfer_real(&mut self.warehouse_scan_distance))?;
-        xfer_io(xfer.xfer_ascii_string(self.supplies_depleted_voice.as_mut_string_buffer()))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_auto_acquire_field(
     _ini: &mut INI,
@@ -352,19 +328,6 @@ impl Module for SupplyTruckAIUpdateModule {
     }
 }
 
-impl Snapshotable for SupplyTruckAIUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.write().xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

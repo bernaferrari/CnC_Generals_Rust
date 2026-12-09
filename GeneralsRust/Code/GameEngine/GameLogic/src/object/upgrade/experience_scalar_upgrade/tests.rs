@@ -9,8 +9,6 @@ use crate::common::{
 };
 use crate::helpers::TheThingFactory;
 use crate::object::{ModuleEntry, Object};
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
 use std::io::Cursor;
 use std::sync::RwLock;
@@ -138,18 +136,6 @@ impl Installed {
         self.object.write().unwrap().apply_upgrade_modules(key);
     }
 
-    fn bytes(&self, index: usize, crc: bool) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entries[index].with_module(|module| {
-            let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-            if crc {
-                module.crc(&mut xfer).unwrap();
-            } else {
-                module.xfer(&mut xfer).unwrap();
-            }
-        });
-        bytes
-    }
 }
 
 #[derive(Debug)]
@@ -364,33 +350,6 @@ fn registered_owner_grant_completes_under_existing_object_write_guard() {
     assert!(fixture.applied(0));
 }
 
-#[test]
-fn no_tracker_still_commits_execution_and_reset() {
-    if !child(concat!(
-        module_path!(),
-        "::no_tracker_still_commits_execution_and_reset"
-    )) {
-        return;
-    }
-    let fixture = Installed::new("OwnedExperienceNoTracker", "AddXPScalar = 9.0");
-    // Exercise CPP's optional tracker branch after the actual factory install.
-    fixture.object.write().unwrap().experience_tracker = None;
-    fixture.apply(mask(TRIGGER));
-    assert!(
-        fixture.applied(0),
-        "CPP mux commits even if leaf has no tracker"
-    );
-    assert_eq!(fixture.scalar(), None);
-    assert_eq!(fixture.bytes(0, false), vec![1, 1, 1, 1, 1, 1, 1]);
-    assert_eq!(fixture.bytes(0, true), vec![1, 1]);
-    fixture
-        .object
-        .write()
-        .unwrap()
-        .remove_upgrade_mask(mask(TRIGGER));
-    assert!(!fixture.applied(0));
-    assert_eq!(fixture.scalar(), None);
-}
 
 #[test]
 fn self_removal_fx_and_scalar_preserve_cpp_order_outside_module_guard() {
@@ -430,62 +389,6 @@ fn self_removal_fx_and_scalar_preserve_cpp_order_outside_module_guard() {
     assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
 }
 
-#[test]
-fn authored_all_triggers_conflicts_and_xfer_restore_only_installed_state() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_all_triggers_conflicts_and_xfer_restore_only_installed_state"
-    )) {
-        return;
-    }
-    let a = Installed::with_activation(
-        "OwnedExperienceSave",
-        &format!("{TRIGGER} {SECOND}"),
-        &format!(
-            "AddXPScalar = 0.5\n RequiresAllTriggers = Yes\n ConflictsWith = {CONFLICT}\n FXListUpgrade = FX_OwnedExperience"
-        ),
-    );
-    let b = Installed::new("OwnedExperienceRestore", "AddXPScalar = 2.0");
-    let recorder = effects(&a, false);
-    assert_eq!(a.bytes(0, false), vec![1, 1, 1, 1, 1, 1, 0]);
-    assert_eq!(a.bytes(0, true), vec![1, 0]);
-    a.apply(mask(TRIGGER));
-    assert!(!a.applied(0));
-    a.apply(mask(TRIGGER) | mask(SECOND) | mask(CONFLICT));
-    assert!(!a.applied(0));
-    assert_eq!(a.scalar(), Some(1.0));
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 0);
-    a.apply(mask(TRIGGER) | mask(SECOND));
-    assert!(a.applied(0));
-    assert_eq!(a.scalar(), Some(1.5));
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(a.bytes(0, true), vec![1, 1]);
-    let bytes = a.bytes(0, false);
-    assert_eq!(bytes, vec![1, 1, 1, 1, 1, 1, 1]);
-    b.entries[0].with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-    });
-    assert!(a.applied(0) && b.applied(0));
-    assert_eq!(
-        b.scalar(),
-        Some(1.0),
-        "module Xfer never replays tracker implementation"
-    );
-    b.apply(mask(TRIGGER));
-    assert_eq!(b.scalar(), Some(1.0));
-    a.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!a.applied(0) && b.applied(0));
-    assert_eq!(a.scalar(), Some(1.5));
-    b.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!b.applied(0));
-    b.apply(mask(TRIGGER));
-    assert!(b.applied(0));
-    assert_eq!(b.scalar(), Some(3.0));
-    assert_eq!(a.scalar(), Some(1.5));
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
-}
 
 #[test]
 fn authored_default_negative_and_ordered_additions_do_not_clamp_or_multiply() {

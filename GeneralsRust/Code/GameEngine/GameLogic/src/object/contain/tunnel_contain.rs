@@ -23,7 +23,6 @@ use crate::object::contain::OpenContain;
 use crate::object::contain::open_contain::ObjectRelationship;
 use crate::object::{INVALID_ID, Object, ObjectID};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -952,33 +951,6 @@ impl TunnelContain {
     }
 }
 
-impl Snapshotable for TunnelContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_bool(&mut self.need_to_run_on_build_complete)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.is_currently_registered)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.get_xfer_mode() == XferMode::Load && !self.is_currently_registered {
-            self.contained_object_ids.clear();
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for TunnelContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
@@ -1060,17 +1032,7 @@ impl ContainModuleInterface for TunnelContain {
         max as usize
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
 
     fn update(
         &mut self,

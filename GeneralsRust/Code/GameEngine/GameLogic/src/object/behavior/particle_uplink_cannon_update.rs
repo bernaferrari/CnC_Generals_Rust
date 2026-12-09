@@ -3,7 +3,6 @@
 
 use crate::command_button::CommandButton;
 use crate::common::audio::AudioEventRts;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, Coord3D, DisabledMaskType, DisabledType, DrawableID, LOGICFRAMES_PER_SECOND,
     Matrix3D,
@@ -21,7 +20,7 @@ use crate::modules::{
     UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::DrawableArcExt;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::special_power_module::SpecialPowerCommandOptions;
 use crate::object::special_power_module::Waypoint;
 use crate::object::special_power_template::{
@@ -33,7 +32,6 @@ use crate::system::shroud_manager::get_shroud_manager;
 use crate::weapon::{DamageType, DeathType};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataRead, ModuleDataView, NameKeyType,
 };
@@ -2152,261 +2150,11 @@ fn particle_uplink_laser_status_from_raw(raw: UnsignedInt) -> LaserStatus {
     }
 }
 
-fn xfer_matrix3d_user_rows(xfer: &mut dyn Xfer, matrix: &mut Matrix3D) -> Result<(), String> {
-    let cols = matrix.to_cols_array();
-    let mut row0 = [cols[0], cols[4], cols[8], cols[12]];
-    let mut row1 = [cols[1], cols[5], cols[9], cols[13]];
-    let mut row2 = [cols[2], cols[6], cols[10], cols[14]];
 
-    for value in &mut row0 {
-        xfer.xfer_real(value).map_err(|e| e.to_string())?;
-    }
-    for value in &mut row1 {
-        xfer.xfer_real(value).map_err(|e| e.to_string())?;
-    }
-    for value in &mut row2 {
-        xfer.xfer_real(value).map_err(|e| e.to_string())?;
-    }
 
-    let rebuilt_cols = [
-        row0[0], row1[0], row2[0], 0.0, row0[1], row1[1], row2[1], 0.0, row0[2], row1[2], row2[2],
-        0.0, row0[3], row1[3], row2[3], 1.0,
-    ];
-    *matrix = Matrix3D::from_cols_array(&rebuilt_cols);
 
-    Ok(())
-}
 
-fn xfer_fixed_particle_ids(
-    xfer: &mut dyn Xfer,
-    ids: &mut Vec<ParticleSystemID>,
-) -> Result<(), String> {
-    ids.resize(MAX_OUTER_NODES, INVALID_PARTICLE_SYSTEM_ID);
-    for id in ids.iter_mut().take(MAX_OUTER_NODES) {
-        xfer.xfer_unsigned_int(id).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
 
-fn xfer_fixed_drawable_ids(xfer: &mut dyn Xfer, ids: &mut Vec<DrawableID>) -> Result<(), String> {
-    ids.resize(MAX_OUTER_NODES, INVALID_DRAWABLE_ID);
-    for id in ids.iter_mut().take(MAX_OUTER_NODES) {
-        xfer.xfer_drawable_id(id).map_err(|e| e.to_string())?;
-    }
-    Ok(())
-}
-
-fn xfer_fixed_coord3d_array(xfer: &mut dyn Xfer, values: &mut Vec<Coord3D>) -> Result<(), String> {
-    values.resize(MAX_OUTER_NODES, Coord3D::ZERO);
-    for value in values.iter_mut().take(MAX_OUTER_NODES) {
-        xfer.xfer_coord3d(value);
-    }
-    Ok(())
-}
-
-fn xfer_fixed_matrix3d_array(
-    xfer: &mut dyn Xfer,
-    values: &mut Vec<Matrix3D>,
-) -> Result<(), String> {
-    values.resize(MAX_OUTER_NODES, Matrix3D::IDENTITY);
-    for value in values.iter_mut().take(MAX_OUTER_NODES) {
-        xfer_matrix3d_user_rows(xfer, value)?;
-    }
-    Ok(())
-}
-
-impl Snapshotable for ParticleUplinkCannonUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 3;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let b = &self.behavior;
-
-        let mut next_call_frame_and_phase = b.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut status = b.status as u32;
-        xfer.xfer_unsigned_int(&mut status)
-            .map_err(|e| e.to_string())?;
-
-        let mut laser_status = b.laser_status as u32;
-        xfer.xfer_unsigned_int(&mut laser_status)
-            .map_err(|e| e.to_string())?;
-
-        let mut frames = b.frames;
-        xfer.xfer_unsigned_int(&mut frames)
-            .map_err(|e| e.to_string())?;
-
-        let mut outer_system_ids = b.outer_system_ids.clone();
-        xfer_fixed_particle_ids(xfer, &mut outer_system_ids)?;
-        let mut laser_beam_ids = b.laser_beam_ids.clone();
-        xfer_fixed_drawable_ids(xfer, &mut laser_beam_ids)?;
-        let mut ground_to_orbit_beam_id = b.ground_to_orbit_beam_id;
-        xfer.xfer_drawable_id(&mut ground_to_orbit_beam_id)
-            .map_err(|e| e.to_string())?;
-        let mut orbit_to_target_beam_id = b.orbit_to_target_beam_id;
-        xfer.xfer_drawable_id(&mut orbit_to_target_beam_id)
-            .map_err(|e| e.to_string())?;
-        let mut connector_system_id = b.connector_system_id;
-        xfer.xfer_unsigned_int(&mut connector_system_id)
-            .map_err(|e| e.to_string())?;
-        let mut laser_base_system_id = b.laser_base_system_id;
-        xfer.xfer_unsigned_int(&mut laser_base_system_id)
-            .map_err(|e| e.to_string())?;
-        let mut outer_node_positions = b.outer_node_positions.clone();
-        xfer_fixed_coord3d_array(xfer, &mut outer_node_positions)?;
-        let mut outer_node_orientations = b.outer_node_orientations.clone();
-        xfer_fixed_matrix3d_array(xfer, &mut outer_node_orientations)?;
-        let mut connector_node_position = b.connector_node_position;
-        xfer.xfer_coord3d(&mut connector_node_position);
-        let mut laser_origin_position = b.laser_origin_position;
-        xfer.xfer_coord3d(&mut laser_origin_position);
-        let mut override_target_destination = b.override_target_destination;
-        xfer.xfer_coord3d(&mut override_target_destination);
-        let mut up_bones_cached = b.up_bones_cached;
-        xfer.xfer_bool(&mut up_bones_cached)
-            .map_err(|e| e.to_string())?;
-        let mut default_info_cached = b.default_info_cached;
-        xfer.xfer_bool(&mut default_info_cached)
-            .map_err(|e| e.to_string())?;
-        let mut invalid_settings = b.invalid_settings;
-        xfer.xfer_bool(&mut invalid_settings)
-            .map_err(|e| e.to_string())?;
-        let mut initial_target_position = b.initial_target_position;
-        xfer.xfer_coord3d(&mut initial_target_position);
-        let mut current_target_position = b.current_target_position;
-        xfer.xfer_coord3d(&mut current_target_position);
-        let mut scorch_marks_made = b.scorch_marks_made;
-        xfer.xfer_unsigned_int(&mut scorch_marks_made)
-            .map_err(|e| e.to_string())?;
-        let mut next_scorch_mark_frame = b.next_scorch_mark_frame;
-        xfer.xfer_unsigned_int(&mut next_scorch_mark_frame)
-            .map_err(|e| e.to_string())?;
-        let mut next_launch_fx_frame = b.next_launch_fx_frame;
-        xfer.xfer_unsigned_int(&mut next_launch_fx_frame)
-            .map_err(|e| e.to_string())?;
-        let mut damage_pulses_made = b.damage_pulses_made;
-        xfer.xfer_unsigned_int(&mut damage_pulses_made)
-            .map_err(|e| e.to_string())?;
-        let mut next_damage_pulse_frame = b.next_damage_pulse_frame;
-        xfer.xfer_unsigned_int(&mut next_damage_pulse_frame)
-            .map_err(|e| e.to_string())?;
-        let mut start_attack_frame = b.start_attack_frame;
-        xfer.xfer_unsigned_int(&mut start_attack_frame)
-            .map_err(|e| e.to_string())?;
-        let mut start_decay_frame = b.start_decay_frame;
-        xfer.xfer_unsigned_int(&mut start_decay_frame)
-            .map_err(|e| e.to_string())?;
-        let mut last_driving_click_frame = b.last_driving_click_frame;
-        xfer.xfer_unsigned_int(&mut last_driving_click_frame)
-            .map_err(|e| e.to_string())?;
-        let mut second_last_driving_click_frame = b.second_last_driving_click_frame;
-        xfer.xfer_unsigned_int(&mut second_last_driving_click_frame)
-            .map_err(|e| e.to_string())?;
-        if version >= 3 {
-            let mut manual_target_mode = b.manual_target_mode;
-            xfer.xfer_bool(&mut manual_target_mode)
-                .map_err(|e| e.to_string())?;
-            let mut scripted_waypoint_mode = b.scripted_waypoint_mode;
-            xfer.xfer_bool(&mut scripted_waypoint_mode)
-                .map_err(|e| e.to_string())?;
-            let mut next_dest_waypoint_id = b.next_dest_waypoint_id;
-            xfer.xfer_unsigned_int(&mut next_dest_waypoint_id)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 3;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let b = &mut self.behavior;
-
-        xfer_update_module_base_state(xfer, &mut b.next_call_frame_and_phase)?;
-
-        let mut status = b.status as u32;
-        xfer.xfer_unsigned_int(&mut status)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            b.status = particle_uplink_status_from_raw(status);
-        }
-
-        let mut laser_status = b.laser_status as u32;
-        xfer.xfer_unsigned_int(&mut laser_status)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            b.laser_status = particle_uplink_laser_status_from_raw(laser_status);
-        }
-
-        xfer.xfer_unsigned_int(&mut b.frames)
-            .map_err(|e| e.to_string())?;
-        xfer_fixed_particle_ids(xfer, &mut b.outer_system_ids)?;
-        xfer_fixed_drawable_ids(xfer, &mut b.laser_beam_ids)?;
-        xfer.xfer_drawable_id(&mut b.ground_to_orbit_beam_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_drawable_id(&mut b.orbit_to_target_beam_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.connector_system_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.laser_base_system_id)
-            .map_err(|e| e.to_string())?;
-        xfer_fixed_coord3d_array(xfer, &mut b.outer_node_positions)?;
-        xfer_fixed_matrix3d_array(xfer, &mut b.outer_node_orientations)?;
-        xfer.xfer_coord3d(&mut b.connector_node_position);
-        xfer.xfer_coord3d(&mut b.laser_origin_position);
-        xfer.xfer_coord3d(&mut b.override_target_destination);
-        xfer.xfer_bool(&mut b.up_bones_cached)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut b.default_info_cached)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut b.invalid_settings)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_coord3d(&mut b.initial_target_position);
-        xfer.xfer_coord3d(&mut b.current_target_position);
-        xfer.xfer_unsigned_int(&mut b.scorch_marks_made)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.next_scorch_mark_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.next_launch_fx_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.damage_pulses_made)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.next_damage_pulse_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.start_attack_frame)
-            .map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == XferMode::Save || version >= 2 {
-            xfer.xfer_unsigned_int(&mut b.start_decay_frame)
-                .map_err(|e| e.to_string())?;
-        } else {
-            b.start_decay_frame = b.start_attack_frame + b.module_data.read().total_firing_frames;
-        }
-        xfer.xfer_unsigned_int(&mut b.last_driving_click_frame)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut b.second_last_driving_click_frame)
-            .map_err(|e| e.to_string())?;
-        if version >= 3 {
-            xfer.xfer_bool(&mut b.manual_target_mode)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_bool(&mut b.scripted_waypoint_mode)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_unsigned_int(&mut b.next_dest_waypoint_id)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl Module for ParticleUplinkCannonUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

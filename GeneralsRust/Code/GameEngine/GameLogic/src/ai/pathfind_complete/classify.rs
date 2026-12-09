@@ -536,60 +536,36 @@ impl PathfindingSystem {
     }
 
     /// C++ `Pathfinder::crc` (AIPathfind.cpp:11043-11082).
-    pub fn crc(&self, xfer: &mut dyn Xfer) {
+    pub fn crc(&self, crc: &mut game_engine::common::crc::WordCrc) {
         // m_extent as two ICoord2D (lo, hi) — C++ xferUser sizeof(IRegion2D)
-        let mut lo_x = self.extent_lo.x;
-        let mut lo_y = self.extent_lo.y;
-        let mut hi_x = self.extent_hi.x;
-        let mut hi_y = self.extent_hi.y;
-        let _ = xfer.xfer_int(&mut lo_x);
-        let _ = xfer.xfer_int(&mut lo_y);
-        let _ = xfer.xfer_int(&mut hi_x);
-        let _ = xfer.xfer_int(&mut hi_y);
+        crc.write_i32(self.extent_lo.x);
+        crc.write_i32(self.extent_lo.y);
+        crc.write_i32(self.extent_hi.x);
+        crc.write_i32(self.extent_hi.y);
 
-        let mut map_ready = self.is_map_ready;
-        let _ = xfer.xfer_bool(&mut map_ready);
-        let mut tunneling = self.is_tunneling;
-        let _ = xfer.xfer_bool(&mut tunneling);
+        crc.write_bool(self.is_map_ready);
+        crc.write_bool(self.is_tunneling);
 
-        let mut obsolete1: i32 = 0;
-        let _ = xfer.xfer_int(&mut obsolete1);
+        crc.write_i32(0); // obsolete1
 
-        let mut ignore = self.ignore_obstacle_id;
-        let _ = xfer.xfer_object_id(&mut ignore);
+        crc.write_u32(self.ignore_obstacle_id);
 
         // m_queuedPathfindRequests full ring + head/tail
         let queue = &self.object_path_queue;
-        for slot in &queue.slots {
-            let mut id = *slot;
-            let _ = xfer.xfer_object_id(&mut id);
+        for &slot in &queue.slots {
+            crc.write_u32(slot);
         }
-        let mut head = queue.head as i32;
-        let mut tail = queue.tail as i32;
-        let _ = xfer.xfer_int(&mut head);
-        let _ = xfer.xfer_int(&mut tail);
+        crc.write_i32(queue.head as i32);
+        crc.write_i32(queue.tail as i32);
 
-        let mut num_wall = self.wall_pieces.len() as i32;
-        let _ = xfer.xfer_int(&mut num_wall);
+        crc.write_i32(self.wall_pieces.len() as i32);
         for i in 0..MAX_WALL_PIECES {
-            let mut id = self.wall_pieces.get(i).copied().unwrap_or(INVALID_ID);
-            let _ = xfer.xfer_object_id(&mut id);
+            crc.write_u32(self.wall_pieces.get(i).copied().unwrap_or(INVALID_ID));
         }
 
-        let mut wall_h = self.wall_height;
-        let _ = xfer.xfer_real(&mut wall_h);
-        let mut cells = self.cumulative_cells_allocated();
-        let _ = xfer.xfer_int(&mut cells);
+        crc.write_f32(self.wall_height);
+        crc.write_i32(self.cumulative_cells_allocated());
     }
-
-    /// C++ `Pathfinder::xfer` — version only (AIPathfind.cpp:11085-11093).
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let mut version: u8 = 1;
-        let _ = xfer.xfer_version(&mut version, 1);
-    }
-
-    /// C++ `Pathfinder::loadPostProcess` — empty.
-    pub fn load_post_process(&mut self) {}
 
     /// C++ `Pathfinder::moveAllies` (AIPathfind.cpp:10088-10164).
     ///

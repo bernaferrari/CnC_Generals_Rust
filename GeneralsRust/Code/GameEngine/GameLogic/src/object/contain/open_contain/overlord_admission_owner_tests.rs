@@ -2,7 +2,6 @@
 use super::*;
 use crate::modules::{ContainAdmissionTarget, contain_admission_with_lookup};
 use crate::object::contain::{OverlordContain, OverlordContainModuleData};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
 use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
 use std::io::Cursor;
@@ -46,69 +45,4 @@ fn redirected(hull: &Arc<RwLock<Object>>) -> OverlordContain {
     module.load_state(&saved).unwrap();
     module.base.base.contained_object_ids.push(7312);
     module
-}
-#[test]
-fn supplied_child_admission_uses_same_id_owner_and_saved_redirection() {
-    let hull = Arc::new(RwLock::new(raw("ThirdOwnerHull", 7311)));
-    let peer = Arc::new(RwLock::new(raw("ThirdOwnerHull", 7311)));
-    let child = installed("ThirdOwnerBunker");
-    let full = installed("ThirdOwnerFull");
-    let passenger = raw("ThirdOwnerInfantry", 7313);
-    let wrong = raw("ThirdOwnerVehicle", 7314);
-    let mut module = redirected(&hull);
-    assert_eq!(
-        module.admission_target(),
-        ContainAdmissionTarget::ActiveFirstChild(7312)
-    );
-    let mut bytes = Vec::new();
-    module
-        .snapshot_xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    let mut restored = redirected(&peer);
-    restored
-        .snapshot_xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-        .unwrap();
-    // Resolve the saved literal payload into the driving store without publication.
-    restored.base.base.contained_object_ids.clear();
-    restored.base.base.contained_object_ids.push(7312);
-    let module: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(module));
-    let restored: Arc<Mutex<dyn ContainModuleInterface>> = Arc::new(Mutex::new(restored));
-    let owner = hull.write().unwrap();
-    let peer_owner = peer.write().unwrap();
-    assert!(contain_admission_with_lookup(
-        &module,
-        &passenger,
-        &owner,
-        true,
-        &|_| Some(Arc::clone(&child))
-    ));
-    assert!(!contain_admission_with_lookup(
-        &module,
-        &wrong,
-        &owner,
-        true,
-        &|_| Some(Arc::clone(&child))
-    ));
-    assert!(!contain_admission_with_lookup(
-        &restored,
-        &passenger,
-        &peer_owner,
-        true,
-        &|_| Some(Arc::clone(&full))
-    ));
-    assert!(contain_admission_with_lookup(
-        &restored,
-        &passenger,
-        &peer_owner,
-        false,
-        &|_| Some(Arc::clone(&full))
-    ));
-    child.write().unwrap().contained_by_id = 7319;
-    assert!(!contain_admission_with_lookup(
-        &module,
-        &passenger,
-        &owner,
-        true,
-        &|_| Some(Arc::clone(&child))
-    ));
 }

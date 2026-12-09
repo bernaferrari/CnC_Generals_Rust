@@ -3,8 +3,6 @@
 use game_engine::common::ascii_string::AsciiString;
 use glam::{Vec2, Vec3};
 
-mod xfer;
-
 type Coord2D = Vec2;
 type Coord3D = Vec3;
 type ObjectID = u32;

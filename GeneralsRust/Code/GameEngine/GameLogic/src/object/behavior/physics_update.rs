@@ -24,13 +24,7 @@ pub(crate) use physics_owned_tick::{OwnedLanding, OwnedPhysicsStep, PreparedOwne
 use physics_reset::PhysicsResetWake;
 
 use crate::common::audio::AudioEventRts;
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Coord3D, DisabledType, KindOf, LOGICFRAMES_PER_SECOND, LocomotorSetType,
-    MODELCONDITION_FREEFALL, MODELCONDITION_SPLATTED, MODELCONDITION_STUNNED,
-    MODELCONDITION_STUNNED_FLAILING, ObjectID, ObjectStatusTypes, Real,
-    SECONDS_PER_LOGICFRAME_REAL, UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Coord3D, DisabledType, KindOf, LOGICFRAMES_PER_SECOND, LocomotorSetType, MODELCONDITION_FREEFALL, MODELCONDITION_SPLATTED, MODELCONDITION_STUNNED, MODELCONDITION_STUNNED_FLAILING, ObjectID, ObjectStatusTypes, Real, SECONDS_PER_LOGICFRAME_REAL, UnsignedInt};
 use crate::damage::{DamageInfo, DamageType, DeathType};
 use crate::helpers::{TheGameLogic, TheTerrainLogic};
 use crate::modules::{
@@ -43,7 +37,6 @@ use crate::object::behavior::behavior_module::BehaviorModuleData;
 use game_engine::common::global_data;
 use game_engine::common::ini::{INI, INIError};
 use generals_sim::physics_definition::{DEFAULT_LATERAL_FRICTION, PhysicsBehaviorDefinition};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, ModuleDataHandle, ModuleDataView};
 use glam::{Mat4, Quat, Vec3};
 use std::any::Any;
@@ -1344,103 +1337,6 @@ impl PhysicsBehaviorUpdate {
     }
 }
 
-impl Snapshotable for PhysicsBehaviorUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("PhysicsBehavior xfer version failed: {:?}", e))?;
-
-        let handle = &self.physics_handle;
-        let mut yaw_rate = handle.state.yaw_rate;
-        xfer.xfer_real(&mut yaw_rate).map_err(|e| e.to_string())?;
-        let mut roll_rate = handle.state.roll_rate;
-        xfer.xfer_real(&mut roll_rate).map_err(|e| e.to_string())?;
-        let mut pitch_rate = handle.state.pitch_rate;
-        xfer.xfer_real(&mut pitch_rate).map_err(|e| e.to_string())?;
-        let mut accel = handle.state.accel;
-        xfer.xfer_coord3d(&mut accel);
-        let mut prev_accel = handle.state.prev_accel;
-        xfer.xfer_coord3d(&mut prev_accel);
-        let mut vel = handle.state.vel;
-        xfer.xfer_coord3d(&mut vel);
-
-        let mut turning = handle.state.turning;
-        xfer.xfer_int(&mut turning).map_err(|e| e.to_string())?;
-        let mut ignore_collisions_with = handle.state.ignore_collisions_with;
-        xfer.xfer_object_id(&mut ignore_collisions_with)
-            .map_err(|e| e.to_string())?;
-        let mut flags = handle.state.flags;
-        xfer.xfer_int(&mut flags).map_err(|e| e.to_string())?;
-        let mut mass = handle.state.mass;
-        xfer.xfer_real(&mut mass).map_err(|e| e.to_string())?;
-        let mut current_overlap = handle.state.current_overlap;
-        xfer.xfer_object_id(&mut current_overlap)
-            .map_err(|e| e.to_string())?;
-        let mut previous_overlap = handle.state.previous_overlap;
-        xfer.xfer_object_id(&mut previous_overlap)
-            .map_err(|e| e.to_string())?;
-        let mut motive_force_expires = handle.state.motive_force_expires;
-        xfer.xfer_unsigned_int(&mut motive_force_expires)
-            .map_err(|e| e.to_string())?;
-        let mut extra_bounciness = handle.state.extra_bounciness;
-        xfer.xfer_real(&mut extra_bounciness)
-            .map_err(|e| e.to_string())?;
-        let mut extra_friction = handle.state.extra_friction;
-        xfer.xfer_real(&mut extra_friction)
-            .map_err(|e| e.to_string())?;
-        let mut vel_mag = handle.state.vel_mag;
-        xfer.xfer_real(&mut vel_mag).map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("PhysicsBehavior xfer version failed: {:?}", e))?;
-
-        let handle = &mut self.physics_handle;
-        xfer.xfer_real(&mut handle.state.yaw_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut handle.state.roll_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut handle.state.pitch_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_coord3d(&mut handle.state.accel);
-        xfer.xfer_coord3d(&mut handle.state.prev_accel);
-        xfer.xfer_coord3d(&mut handle.state.vel);
-
-        if version < 2 {
-            let mut tmp = Coord3D::ZERO;
-            xfer.xfer_coord3d(&mut tmp);
-        }
-
-        xfer.xfer_int(&mut handle.state.turning)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut handle.state.ignore_collisions_with)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut handle.state.flags)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut handle.state.mass)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut handle.state.current_overlap)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut handle.state.previous_overlap)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut handle.state.motive_force_expires)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut handle.state.extra_bounciness)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut handle.state.extra_friction)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut handle.state.vel_mag)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct PhysicsBehaviorFactory;
 
@@ -1515,48 +1411,6 @@ mod tests {
         assert!((second.physics_handle.get_forward_speed_2d() - 4.0).abs() < 1.0e-5);
     }
 
-    #[test]
-    fn physics_restore_keeps_destination_owner_and_dropped_owner_never_rebinds() {
-        use game_engine::common::system::xfer_load::XferLoad;
-        use game_engine::common::system::xfer_save::XferSave;
-        use std::io::Cursor;
-
-        let first_owner = Arc::new(RwLock::new(GameObject::new_test(100_733, 100.0)));
-        let second_owner = Arc::new(RwLock::new(GameObject::new_test(100_733, 200.0)));
-        let mut first = module_for_owner(&first_owner, 3.0);
-        let mut second = module_for_owner(&second_owner, 7.0);
-        first.physics_handle.set_velocity(&Vec3::new(6.0, 2.0, 1.0));
-        let mut bytes = Vec::new();
-        first
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-        second
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-        assert_eq!(
-            second.physics_handle.get_velocity(),
-            Vec3::new(6.0, 2.0, 1.0)
-        );
-        assert!(Arc::ptr_eq(
-            &second.physics_handle.object_arc().unwrap(),
-            &second_owner
-        ));
-        assert!(Arc::ptr_eq(
-            &first.physics_handle.object_arc().unwrap(),
-            &first_owner
-        ));
-
-        drop(first_owner);
-        assert!(first.physics_handle.object_arc().is_none());
-        assert!(Arc::ptr_eq(
-            &second.physics_handle.object_arc().unwrap(),
-            &second_owner
-        ));
-        // A stale module never drives another object's update after ID reuse.
-        let second_pose = *second_owner.read().unwrap().get_position();
-        assert_eq!(first.update_simple(), UpdateSleepTime::None);
-        assert_eq!(*second_owner.read().unwrap().get_position(), second_pose);
-    }
 
     #[test]
     fn set_allow_to_fall_is_readable() {

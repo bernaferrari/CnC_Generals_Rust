@@ -5,11 +5,8 @@
 //!
 //! Ported from GeneralsMD/Code/GameEngine/Source/GameLogic/Object/Update/HeightDieUpdate.cpp
 
-use crate::common::xfer::XferExt;
 
-use crate::common::{
-    Bool, Coord3D, KindOf, ModuleData, ObjectID, PathfindLayerEnum, Real, UnsignedInt, XferVersion,
-};
+use crate::common::{Bool, Coord3D, KindOf, ModuleData, ObjectID, PathfindLayerEnum, Real, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::helpers::TheParticleSystemManager;
 use crate::helpers::ThePartitionManager;
@@ -18,9 +15,8 @@ use crate::modules::{
     BehaviorModuleInterface, UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Module data for HeightDieUpdate.
@@ -387,47 +383,6 @@ impl BehaviorModuleInterface for HeightDieUpdate {
     }
 }
 
-impl Snapshotable for HeightDieUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    /// Matches C++ HeightDieUpdate::xfer() at HeightDieUpdate.cpp:266-291
-    /// Version 2 includes m_earliestDeathFrame
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("HeightDieUpdate xfer version failed: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        // has died. C++ line 278
-        xfer.xfer_bool(&mut self.has_died)
-            .map_err(|e| format!("HeightDieUpdate xfer has_died: {:?}", e))?;
-
-        // particles destroyed. C++ line 281
-        xfer.xfer_bool(&mut self.particles_destroyed)
-            .map_err(|e| format!("HeightDieUpdate xfer particles_destroyed: {:?}", e))?;
-
-        // last position. C++ line 284
-        xfer.xfer_coord3d(&mut self.last_position);
-
-        // earliest death frame (version >= 2). C++ line 286-289
-        if version >= 2 {
-            xfer.xfer_unsigned_int(&mut self.earliest_death_frame)
-                .map_err(|e| format!("HeightDieUpdate xfer earliest_death_frame: {:?}", e))?;
-        } else {
-            self.earliest_death_frame = 0;
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct HeightDieUpdateFactory;
 impl HeightDieUpdateFactory {

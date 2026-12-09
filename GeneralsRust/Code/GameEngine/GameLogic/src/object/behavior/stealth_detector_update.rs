@@ -4,21 +4,15 @@
 //! Author: Steven Johnson, May 2002 (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::{
-    AsciiString, Bool, Coord3D, DisabledMaskType, KindOf, KindOfMaskType,
-    ObjectShroudStatus, ObjectStatusMaskType, ObjectStatusTypes, ParticleSystemID,
-    UnsignedInt, XferVersion,
-};
+use crate::common::{AsciiString, Bool, Coord3D, DisabledMaskType, KindOf, KindOfMaskType, ObjectShroudStatus, ObjectStatusMaskType, ObjectStatusTypes, ParticleSystemID, UnsignedInt};
 use crate::helpers::{
     EvaEvent, TheAudio, TheEva, TheGameText, TheInGameUI, TheParticleSystemManager,
     ThePartitionManager,
 };
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject, ObjectID};
 use crate::stealth_update::StealthUpdateHandle;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::Thing as ModuleThing;
 use game_engine::common::thing::module::{
     Module, ModuleData, NameKeyType as EngineNameKeyType,
@@ -539,28 +533,6 @@ impl StealthDetectorUpdate {
     }
 }
 
-impl Snapshotable for StealthDetectorUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_bool(&mut self.enabled)
-            .map_err(|e| format!("Failed to xfer enabled: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpdateModuleInterface for StealthDetectorUpdate {
     /// Update callback - matches C++ StealthDetectorUpdate::update (lines 123-401)
@@ -777,19 +749,6 @@ impl StealthDetectorUpdateModule {
     }
 }
 
-impl Snapshotable for StealthDetectorUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for StealthDetectorUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

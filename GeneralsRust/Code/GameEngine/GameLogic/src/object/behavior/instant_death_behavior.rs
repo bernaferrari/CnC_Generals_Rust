@@ -3,7 +3,6 @@
 use std::sync::{Arc, RwLock};
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 
 use crate::common::{GameLogicRandomValue, ModuleData, TheFXListStore, TheObjectCreationListStore};
 use crate::damage::DamageInfo;
@@ -35,19 +34,6 @@ impl Default for InstantDeathBehaviorModuleData {
     }
 }
 
-impl Snapshotable for InstantDeathBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(InstantDeathBehaviorModuleData, base);
 

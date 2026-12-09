@@ -29,7 +29,6 @@ use crate::object::behavior::slow_death_behavior::{
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView, NameKeyType,
 };
@@ -940,62 +939,6 @@ impl DieModuleInterface for HelicopterSlowDeathBehavior {
     }
 }
 
-impl Snapshotable for HelicopterSlowDeathBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_int(&mut self.orbit_direction)
-            .map_err(|e| format!("HelicopterSlowDeathBehavior xfer orbit_direction: {:?}", e))?;
-        xfer.xfer_real(&mut self.forward_angle)
-            .map_err(|e| format!("HelicopterSlowDeathBehavior xfer forward_angle: {:?}", e))?;
-        xfer.xfer_real(&mut self.forward_speed)
-            .map_err(|e| format!("HelicopterSlowDeathBehavior xfer forward_speed: {:?}", e))?;
-        xfer.xfer_real(&mut self.self_spin)
-            .map_err(|e| format!("HelicopterSlowDeathBehavior xfer self_spin: {:?}", e))?;
-        xfer.xfer_bool(&mut self.self_spin_towards_max)
-            .map_err(|e| {
-                format!(
-                    "HelicopterSlowDeathBehavior xfer self_spin_towards_max: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_unsigned_int(&mut self.last_self_spin_update_frame)
-            .map_err(|e| {
-                format!(
-                    "HelicopterSlowDeathBehavior xfer last_self_spin_update_frame: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_unsigned_int(&mut self.blade_fly_off_frame)
-            .map_err(|e| {
-                format!(
-                    "HelicopterSlowDeathBehavior xfer blade_fly_off_frame: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_unsigned_int(&mut self.hit_ground_frame)
-            .map_err(|e| format!("HelicopterSlowDeathBehavior xfer hit_ground_frame: {:?}", e))?;
-        xfer.xfer_bool(&mut self.active)
-            .map_err(|e| format!("HelicopterSlowDeathBehavior xfer active: {:?}", e))?;
-        xfer.xfer_bool(&mut self.pending_particle_attach)
-            .map_err(|e| {
-                format!(
-                    "HelicopterSlowDeathBehavior xfer pending_particle_attach: {:?}",
-                    e
-                )
-            })?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct HelicopterSlowDeathBehaviorModule {
     behavior: HelicopterSlowDeathBehavior,
@@ -1017,19 +960,6 @@ impl HelicopterSlowDeathBehaviorModule {
     }
 }
 
-impl Snapshotable for HelicopterSlowDeathBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl EngineModule for HelicopterSlowDeathBehaviorModule {
     fn get_module_name_key(&self) -> NameKeyType {

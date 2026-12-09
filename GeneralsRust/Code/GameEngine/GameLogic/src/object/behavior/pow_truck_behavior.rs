@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex, RwLock, Weak};
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::rts::AsciiString;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 use crate::common::{GameError, INVALID_ID, LegacyModuleData, ObjectID};
@@ -54,28 +53,6 @@ impl POWTruckBehaviorModuleData {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for POWTruckBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.base.crc(xfer)?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 crate::impl_legacy_module_data_with_key_field!(POWTruckBehaviorModuleData, module_tag_name_key);
@@ -522,32 +499,6 @@ impl ContainModuleInterface for POWTruckBehaviorContainHandle {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for POWTruckBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let guard = self
-            .behavior
-            .lock()
-            .map_err(|_| "POWTruckBehaviorModule lock poisoned".to_string())?;
-        Snapshotable::crc(&guard.contain, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut guard = self
-            .behavior
-            .lock()
-            .map_err(|_| "POWTruckBehaviorModule lock poisoned".to_string())?;
-        Snapshotable::xfer(&mut guard.contain, xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        let mut behavior = self
-            .behavior
-            .lock()
-            .map_err(|_| "POWTruckBehaviorModule lock poisoned".to_string())?;
-        Snapshotable::load_post_process(&mut behavior.contain)
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 impl Module for POWTruckBehaviorModule {

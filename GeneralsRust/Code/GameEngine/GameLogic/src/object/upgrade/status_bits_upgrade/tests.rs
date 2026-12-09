@@ -5,8 +5,6 @@ use super::*;
 use crate::common::{Coord3D, FXListId, FXListManagerInterface, ThingId};
 use crate::helpers::TheThingFactory;
 use crate::object::ModuleEntry;
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
 use std::io::Cursor;
 use std::sync::RwLock;
@@ -152,18 +150,6 @@ impl Installed {
             .set_status(ObjectStatusMaskType::MASKED, value);
     }
 
-    fn bytes(&self, crc: bool) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entries[0].with_module(|module| {
-            let mut save = XferSave::new(Cursor::new(&mut bytes), 1);
-            if crc {
-                module.crc(&mut save).unwrap();
-            } else {
-                module.xfer(&mut save).unwrap();
-            }
-        });
-        bytes
-    }
 }
 
 #[derive(Debug)]
@@ -411,48 +397,6 @@ fn self_removal_runs_fx_and_status_outside_the_installed_entry_guard() {
     );
 }
 
-#[test]
-fn crc_and_xfer_restore_only_execution_without_replaying_status() {
-    if !child(concat!(
-        module_path!(),
-        "::crc_and_xfer_restore_only_execution_without_replaying_status"
-    )) {
-        return;
-    }
-    let a = Installed::new("OwnedStatusSave", &[("Set", "StatusToSet = MASKED")]);
-    let b = Installed::new("OwnedStatusLoad", &[("Clear", "StatusToClear = MASKED")]);
-    assert_eq!(a.bytes(true), vec![1, 0]);
-    assert_eq!(a.bytes(false), vec![1, 1, 1, 1, 1, 1, 0]);
-    a.apply();
-    assert_eq!(a.bytes(true), vec![1, 1]);
-    let bytes = a.bytes(false);
-    assert_eq!(bytes, vec![1, 1, 1, 1, 1, 1, 1]);
-    b.set_masked(true);
-    b.entries[0].with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-        module.load_post_process().unwrap();
-    });
-    assert!(a.applied(0) && b.applied(0));
-    assert!(
-        a.masked() && b.masked(),
-        "Xfer/load must not execute destination clear"
-    );
-    b.object
-        .write()
-        .unwrap()
-        .force_refresh_sub_object_upgrade_status();
-    assert!(
-        b.masked(),
-        "subobject refresh must not replay StatusBitsUpgrade"
-    );
-    b.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(a.applied(0) && !b.applied(0));
-    assert!(a.masked() && b.masked(), "reset has no status undo");
-    b.apply();
-    assert!(a.masked() && !b.masked());
-}
 
 /// Retire only this fixture's admission, including an assertion unwind. The
 /// child owns its PlayerList/template catalog until process exit; object and

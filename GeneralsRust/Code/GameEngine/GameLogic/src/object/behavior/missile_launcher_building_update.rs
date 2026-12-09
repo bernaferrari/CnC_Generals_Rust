@@ -26,10 +26,9 @@ use crate::modules::{
     UPDATE_SLEEP_NONE, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -608,61 +607,6 @@ impl MissileLauncherBuildingUpdateModule {
     }
 }
 
-impl Snapshotable for MissileLauncherBuildingUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u8 = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-
-        let b = &mut self.behavior;
-
-        xfer_update_module_base_state(xfer, &mut b.next_call_frame_and_phase)?;
-
-        let mut door_state = b.door_state as i32;
-        xfer.xfer_int(&mut door_state).map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            b.door_state = match door_state {
-                0 => DoorStateType::Closed,
-                1 => DoorStateType::Opening,
-                2 => DoorStateType::Open,
-                3 => DoorStateType::WaitingToClose,
-                4 => DoorStateType::Closing,
-                _ => DoorStateType::Closed,
-            };
-        }
-
-        let mut timeout_state = b.timeout_state as i32;
-        xfer.xfer_int(&mut timeout_state)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            b.timeout_state = match timeout_state {
-                0 => DoorStateType::Closed,
-                1 => DoorStateType::Opening,
-                2 => DoorStateType::Open,
-                3 => DoorStateType::WaitingToClose,
-                4 => DoorStateType::Closing,
-                _ => DoorStateType::Closed,
-            };
-        }
-
-        xfer.xfer_unsigned_int(&mut b.timeout_frame)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl Module for MissileLauncherBuildingUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

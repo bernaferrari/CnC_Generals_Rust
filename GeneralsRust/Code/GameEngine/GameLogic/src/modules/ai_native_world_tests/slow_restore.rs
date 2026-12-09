@@ -121,23 +121,6 @@ fn full_dead_slow_object_restore_uses_receiving_history_and_original_final_wake(
     assert!(!peer.target.read().unwrap().is_effectively_dead());
 }
 
-fn module_payload(game: &NativeMatch, name: &str) -> Vec<u8> {
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-    let entry = game
-        .target
-        .read()
-        .unwrap()
-        .module_by_name(&name.into())
-        .unwrap();
-    let mut bytes = Vec::new();
-    entry.with_module(|module| {
-        module
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    });
-    bytes
-}
 fn payload_offset(record: &ObjectSnapshotRecord, payload: &[u8]) -> usize {
     let positions: Vec<_> = record
         .bytes
@@ -167,91 +150,4 @@ fn rejected_receiver(catalog: &Catalog, records: &[ObjectSnapshotRecord], expect
         error.contains(expected),
         "unexpected receiving error: {error}"
     );
-}
-#[test]
-fn corrupt_full_slow_record_rejects_airborne_flags_and_invalid_scale_before_schedule() {
-    let sending = death_catalog();
-    let receiving = death_catalog();
-    let mut original = fresh_death(&sending, None);
-    let peer = fresh_death(&death_catalog(), None);
-    let target = original.target.clone();
-    original.operate(100, |world| {
-        world
-            .attempt_damage_owned(&target, &mut lethal_damage::fatal(1))
-            .unwrap()
-    });
-    let payload = module_payload(&original, "SlowDeathBehavior");
-    // CPP v1 tail: acceleratedTimeScale (Real), then flags (UnsignedInt).
-    let tail = payload.len();
-    let peer_guard = peer.target.write().unwrap();
-    for (offset, bytes, message) in [
-        (
-            tail - 4,
-            (1u32 | (1 << 2)).to_le_bytes(),
-            "saved SlowDeath flags",
-        ),
-        (
-            tail - 4,
-            (1u32 | (1 << 3)).to_le_bytes(),
-            "saved SlowDeath flags",
-        ),
-        (
-            tail - 4,
-            (1u32 | (1 << 31)).to_le_bytes(),
-            "saved SlowDeath flags",
-        ),
-        (tail - 8, f32::NAN.to_le_bytes(), "SlowDeath time scale"),
-        (tail - 8, (-1.0f32).to_le_bytes(), "SlowDeath time scale"),
-        (tail - 8, 0.0f32.to_le_bytes(), "SlowDeath time scale"),
-    ] {
-        let mut records = capture_at(&mut original, &sending, 105);
-        let base = payload_offset(&records[0], &payload);
-        records[0].bytes[base + offset..base + offset + 4].copy_from_slice(&bytes);
-        rejected_receiver(&receiving, &records, message);
-    }
-    assert_eq!(module_payload(&original, "SlowDeathBehavior"), payload);
-    drop(peer_guard);
-    assert_eq!(peer.target.read().unwrap().get_health(), 100.0);
-    assert!(!peer.target.read().unwrap().is_effectively_dead());
-    assert_eq!(
-        original.operate(120, |world| world.tick_owned_updates(120).unwrap()),
-        1
-    );
-    assert!(original.target.read().unwrap().is_destroyed());
-}
-#[test]
-fn full_body_history_missing_receiving_template_rejects_without_ambient_fallback() {
-    let sending = death_catalog();
-    let receiving = death_catalog();
-    let mut original = fresh_death(&sending, None);
-    let peer = fresh_death(&death_catalog(), None);
-    let target = original.target.clone();
-    original.operate(100, |world| {
-        world
-            .attempt_damage_owned(&target, &mut lethal_damage::fatal(1))
-            .unwrap()
-    });
-    let payload = module_payload(&original, "ActiveBody");
-    let source_name = b"OwnedDamagePeer";
-    let absent_name = b"AbsentHistoryXX";
-    assert_eq!(source_name.len(), absent_name.len());
-    let name_offset = payload
-        .windows(source_name.len())
-        .position(|bytes| bytes == source_name)
-        .unwrap();
-    let mut records = capture_at(&mut original, &sending, 105);
-    let base = payload_offset(&records[0], &payload);
-    records[0].bytes[base + name_offset..base + name_offset + source_name.len()]
-        .copy_from_slice(absent_name);
-    let peer_guard = peer.target.write().unwrap();
-    rejected_receiver(&receiving, &records, "AbsentHistoryXX");
-    assert_eq!(history(&original), (1, "OwnedDamagePeer".into()));
-    drop(peer_guard);
-    assert_eq!(peer.target.read().unwrap().get_health(), 100.0);
-    assert!(!peer.target.read().unwrap().is_effectively_dead());
-    assert_eq!(
-        original.operate(120, |world| world.tick_owned_updates(120).unwrap()),
-        1
-    );
-    assert!(original.target.read().unwrap().is_destroyed());
 }

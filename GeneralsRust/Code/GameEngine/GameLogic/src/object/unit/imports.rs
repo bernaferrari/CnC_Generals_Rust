@@ -54,7 +54,6 @@ pub(super) use crate::supply_system::{SupplyTruckAIUpdate, WorkerAIUpdate};
 pub(super) use crate::team::Team;
 pub(super) use crate::upgrade::center::get_upgrade_center;
 pub(super) use crate::weapon::{WeaponAntiMask, WeaponChoiceCriteria, WeaponSet, WeaponSlotType};
-pub(super) use game_engine::common::system::{Snapshotable, Xfer};
 pub(super) use log::error;
 pub(super) use std::collections::HashMap;
 pub(super) use std::sync::RwLock as StdRwLock;

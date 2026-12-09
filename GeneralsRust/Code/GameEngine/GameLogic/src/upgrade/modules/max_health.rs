@@ -5,7 +5,6 @@ use super::upgrade_mux::{UpgradeModuleInterface, UpgradeMux, UpgradeMuxData};
 use crate::common::*;
 use crate::object::body::body_module::MaxHealthChangeType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 #[derive(Debug, Clone, Default)]
@@ -34,23 +33,6 @@ impl MaxHealthUpgradeModuleData {
     }
 }
 
-impl Snapshotable for MaxHealthUpgradeModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct MaxHealthUpgrade {
     module_name_key: NameKeyType,
@@ -143,21 +125,6 @@ impl Module for MaxHealthUpgrade {
     }
 }
 
-impl Snapshotable for MaxHealthUpgrade {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.mux.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|e| e.to_string())?;
-        self.mux.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.mux.load_post_process()
-    }
-}
 
 fn parse_add_max_health(
     _ini: &mut INI,

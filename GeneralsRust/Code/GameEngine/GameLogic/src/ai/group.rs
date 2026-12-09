@@ -8,11 +8,9 @@ use crate::upgrade::UpgradeCenterPlayerExt;
 
 use crate::action_manager::TheActionManager;
 use crate::ai::the_ai;
-use crate::common::Snapshot;
 use crate::common::command::*;
 use crate::common::coord::*;
 use crate::common::science::SCIENCE_INVALID;
-use crate::common::xfer::{Xfer, XferExt};
 use crate::common::*;
 use crate::damage::*;
 use crate::formation::{
@@ -2617,27 +2615,7 @@ impl AIGroup {
     }
 
     /// C++ `AIGroup::crc`.
-    pub fn crc(&self, xfer: &mut dyn Xfer) {
-        for &id in &self.member_list {
-            let mut member_id = id;
-            let _ = xfer.xfer_object_id(&mut member_id);
-        }
-        let mut size = self.member_list_size as u32;
-        let _ = xfer.xfer_unsigned_int(&mut size);
-        let mut leader = crate::common::INVALID_ID;
-        let _ = xfer.xfer_object_id(&mut leader);
-        let mut speed = self.speed;
-        let _ = xfer.xfer_real(&mut speed);
-        let mut dirty = self.dirty;
-        let _ = xfer.xfer_bool(&mut dirty);
-        let mut id = self.id;
-        let _ = xfer.xfer_unsigned_int(&mut id);
-    }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        let mut version: u8 = 1;
-        let _ = xfer.xfer_version(&mut version, 1);
-    }
 
     pub fn load_post_process(&mut self) {}
 }
@@ -2653,19 +2631,6 @@ fn normalize_coord2(v: &mut Coord2D) {
     }
 }
 
-impl Snapshot for AIGroup {
-    fn crc(&self, xfer: &mut dyn Xfer) {
-        AIGroup::crc(self, xfer);
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) {
-        AIGroup::xfer(self, xfer);
-    }
-
-    fn load_post_process(&mut self) {
-        AIGroup::load_post_process(self);
-    }
-}
 
 impl Drop for AIGroup {
     fn drop(&mut self) {

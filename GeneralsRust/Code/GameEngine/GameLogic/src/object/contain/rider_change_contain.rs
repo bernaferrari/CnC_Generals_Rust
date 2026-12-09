@@ -19,7 +19,6 @@ use crate::object::{Object, ObjectId};
 use crate::upgrade::modules::model_condition::parse_model_condition_flag as parse_model_condition_name;
 use crate::weapon::WeaponSetType;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -356,7 +355,6 @@ mod tests {
     use crate::object::registry::OBJECT_REGISTRY;
     use crate::player::{Player, ThePlayerList};
     use crate::team::Team;
-    use game_engine::common::system::{XferBlockSize, XferMode, XferStatus};
     use std::io;
 
     #[test]
@@ -436,65 +434,6 @@ mod tests {
         }
     }
 
-    impl Xfer for RecordingXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            XferMode::Save
-        }
-
-        fn get_identifier(&self) -> &str {
-            "rider-change-contain-test"
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, _identifier: &str) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, _data_size: i32) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, _ascii_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_unicode_string(&mut self, _unicode_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-    }
 
     #[test]
     fn rider_change_parse_accepts_cpp_canonical_rider_tokens() {
@@ -1023,32 +962,6 @@ mod tests {
         cleanup_objects(&[97018, 97019]);
     }
 
-    #[test]
-    fn trait_snapshot_xfer_appends_rider_change_shadow_fields_like_cpp() {
-        let _lock = crate::test_sync::lock();
-        reset_players();
-        let owner = owned_object("CombatBikeXfer", 97007, 0);
-        let mut contain = rider_change_for(&owner);
-        contain.base.set_payload_created(true);
-        contain.extra_slots_in_use = 7;
-        contain.frame_exit_not_busy = 1234;
-
-        let mut xfer = RecordingXfer::new();
-        ContainModuleInterface::snapshot_xfer(&mut contain, &mut xfer)
-            .expect("rider change snapshot xfer");
-
-        assert_eq!(xfer.bytes[0], 1, "RiderChangeContain xfer version");
-        assert_eq!(xfer.bytes[1], 1, "delegated TransportContain xfer version");
-        assert_eq!(xfer.bytes[2], 2, "delegated OpenContain xfer version");
-
-        // C++ Bool is one byte; the duplicated fields occupy 1 + 4 + 4 bytes.
-        let tail = &xfer.bytes[xfer.bytes.len() - 9..];
-        assert_eq!(&tail[0..1], &[1], "duplicated m_payloadCreated");
-        assert_eq!(&tail[1..5], &7_i32.to_le_bytes());
-        assert_eq!(&tail[5..9], &1234_u32.to_le_bytes());
-
-        cleanup_objects(&[97007]);
-    }
 
     #[test]
     fn trait_update_returns_base_transport_sleep_time_like_cpp() {
@@ -1974,34 +1887,6 @@ impl RiderChangeContain {
     }
 }
 
-impl Snapshotable for RiderChangeContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Snapshotable::xfer(&mut self.base, xfer)?;
-
-        let mut payload_created = self.base.is_payload_created();
-        xfer.xfer_bool(&mut payload_created)
-            .map_err(|e| e.to_string())?;
-        self.base.set_payload_created(payload_created);
-
-        xfer.xfer_int(&mut self.extra_slots_in_use)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.frame_exit_not_busy)
-            .map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for RiderChangeContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
@@ -2056,17 +1941,7 @@ impl ContainModuleInterface for RiderChangeContain {
         (0, 0, false)
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
 
     fn update(&mut self) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
         RiderChangeContain::update(self).map_err(|e| e.into())

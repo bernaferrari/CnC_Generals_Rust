@@ -11,12 +11,10 @@ use crate::modules::{
     AssistedTargetingUpdateInterface, BehaviorModuleInterface, UpdateModuleInterface,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::{OBJECT_REGISTRY, Object as GameObject};
 use crate::weapon::{WeaponLockType, WeaponSlotType, WeaponStatus};
 use generals_sim::weapon::AssistedTargetingUpdateModuleData;
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -246,25 +244,6 @@ impl AssistedTargetingUpdateInterface for AssistedTargetingUpdate {
     }
 }
 
-impl Snapshotable for AssistedTargetingUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AssistedTargetingUpdate xfer version failed: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.refresh_laser_templates();
-        Ok(())
-    }
-}
 
 /// Glue that exposes AssistedTargetingUpdate through the common Module trait.
 pub struct AssistedTargetingUpdateModule {
@@ -293,19 +272,6 @@ impl AssistedTargetingUpdateModule {
     }
 }
 
-impl Snapshotable for AssistedTargetingUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for AssistedTargetingUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

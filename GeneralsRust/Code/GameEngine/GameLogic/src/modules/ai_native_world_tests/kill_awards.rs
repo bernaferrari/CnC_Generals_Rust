@@ -221,53 +221,6 @@ fn disappeared_experience_sink_falls_back_to_the_actual_source_tracker() {
     );
 }
 
-#[test]
-fn actual_tracker_xfer_preserves_scaled_next_kill_continuation() {
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
-    let mut original = award_world(20);
-    original
-        .source
-        .write()
-        .unwrap()
-        .with_experience_tracker_mut(|t| {
-            t.add_experience_points_after_trainable_check(10, true, &[0, 100, 300, 600]);
-            t.set_experience_scalar(1.5);
-        })
-        .unwrap();
-    let mut encoded = Cursor::new(Vec::new());
-    original
-        .source
-        .write()
-        .unwrap()
-        .with_experience_tracker_mut(|t| t.xfer_state(&mut XferSave::new(&mut encoded, 1)))
-        .unwrap()
-        .unwrap();
-    let mut restored = award_world(20);
-    let mut input = Cursor::new(encoded.into_inner());
-    restored
-        .source
-        .write()
-        .unwrap()
-        .with_experience_tracker_mut(|t| t.xfer_state(&mut XferLoad::new(&mut input, 1)))
-        .unwrap()
-        .unwrap();
-    for game in [&mut original, &mut restored] {
-        let target = Arc::clone(&game.target);
-        game.operate(74, |world| {
-            world
-                .attempt_damage_owned(&target, &mut lethal_damage::fatal(1))
-                .unwrap()
-        });
-    }
-    assert_eq!(xp(&original.source), 40);
-    assert_eq!(xp(&restored.source), 40);
-    assert_eq!(
-        original.source.read().unwrap().get_veterancy_level(),
-        restored.source.read().unwrap().get_veterancy_level()
-    );
-    assert_eq!(original.kill_awards, restored.kill_awards);
-}
 
 #[test]
 fn experience_sink_is_the_receiving_factory_object_before_its_death_callback() {

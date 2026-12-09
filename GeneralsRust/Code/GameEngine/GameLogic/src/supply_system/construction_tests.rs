@@ -3,7 +3,6 @@ use super::*;
 use crate::object::create::PreorderCreate;
 use crate::object::drawable::{Drawable, DrawableExt, DrawableType};
 use crate::object::update::ai_update::dozer_ai_update::construction_callback_tests::CompletionFixture;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     BaseModuleData, CreateInterface, Module, ModuleData, ModuleInterfaceType, Thing,
 };
@@ -34,7 +33,7 @@ struct ObservedCreate<T> {
     data: game_engine::common::thing::module::ModuleDataHandle,
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> CreateInterface
+impl<T: CreateInterface + Send + Sync + 'static> CreateInterface
     for ObservedCreate<T>
 {
     fn on_create(&self) {
@@ -76,7 +75,7 @@ impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> CreateInterface
     }
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Module for ObservedCreate<T> {
+impl<T: CreateInterface + Send + Sync + 'static> Module for ObservedCreate<T> {
     fn get_module_name_key(&self) -> u32 {
         crate::common::name_key_generate("ObservedPreorderCreate")
     }
@@ -88,17 +87,6 @@ impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Module for Obser
     }
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Snapshotable for ObservedCreate<T> {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.create.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.create.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.create.load_post_process()
-    }
-}
 
 #[test]
 fn worker_create_modules_observe_completed_player_and_ai_phases() {
@@ -295,63 +283,6 @@ fn real_supply_center_create_completes_without_relocking_its_object() {
     );
 }
 
-#[test]
-fn supply_center_completion_flag_survives_xfer() {
-    use crate::object::create::SupplyCenterCreate;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
-    use std::io::Cursor;
-    let _isolation = crate::object::registry::test_isolation_lock()
-        .lock()
-        .unwrap();
-    let fixture = CompletionFixture::new(0);
-    fixture.player.write().unwrap().init_from_dict_defaults();
-    let thing = Arc::new(crate::object::ObjectThingHandle::new(&fixture.structure));
-    let mut create = SupplyCenterCreate::new(thing.clone());
-    assert!(create.should_do_on_build_complete());
-    create.on_build_complete_with_owner(&mut *fixture.structure.write().unwrap());
-    assert!(!create.should_do_on_build_complete());
-    let id = fixture.structure.read().unwrap().get_id();
-    assert_eq!(
-        fixture
-            .player
-            .read()
-            .unwrap()
-            .get_resource_manager()
-            .unwrap()
-            .get_supply_centers(),
-        &[id]
-    );
-    let mut bytes = Vec::new();
-    create
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    let mut restored = SupplyCenterCreate::new(thing);
-    restored
-        .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-        .unwrap();
-    restored.load_post_process().unwrap();
-    assert!(!restored.should_do_on_build_complete());
-    // An already completed module must not re-register a subsequently removed
-    // center, including after restoring its one-time state.
-    fixture
-        .player
-        .write()
-        .unwrap()
-        .get_resource_manager_mut()
-        .unwrap()
-        .remove_supply_center(id);
-    restored.on_build_complete_with_owner(&mut *fixture.structure.write().unwrap());
-    assert!(
-        fixture
-            .player
-            .read()
-            .unwrap()
-            .get_resource_manager()
-            .unwrap()
-            .get_supply_centers()
-            .is_empty()
-    );
-}
 
 #[test]
 fn worker_runs_real_player_upgrade_grant_after_notification() {

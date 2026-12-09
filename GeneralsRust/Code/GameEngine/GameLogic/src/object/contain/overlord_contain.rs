@@ -22,7 +22,6 @@ use crate::modules::{
 use crate::object::{Object, ObjectId};
 use crate::player::Player;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -885,26 +884,6 @@ impl OverlordContain {
     }
 }
 
-impl Snapshotable for OverlordContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_bool(&mut self.redirection_activated)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for OverlordContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
@@ -1016,17 +995,7 @@ impl ContainModuleInterface for OverlordContain {
         OverlordContain::get_container_pips_to_show(self)
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
 
     fn on_owner_created(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         OverlordContain::on_object_created(self).map_err(|e| e.into())
@@ -1327,7 +1296,6 @@ mod tests {
     }
 
     use super::*;
-    use game_engine::common::system::{XferBlockSize, XferMode, XferStatus};
     use std::io;
 
     struct RecordingXfer {
@@ -1340,65 +1308,6 @@ mod tests {
         }
     }
 
-    impl Xfer for RecordingXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            XferMode::Save
-        }
-
-        fn get_identifier(&self) -> &str {
-            "overlord-contain-test"
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, _identifier: &str) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, _data_size: i32) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, _ascii_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_unicode_string(&mut self, _unicode_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-    }
 
     #[test]
     fn test_overlord_module_data_defaults() {
@@ -1426,24 +1335,6 @@ mod tests {
         assert_eq!(state.get("redirection_activated"), Some(&vec![0]));
     }
 
-    #[test]
-    fn xfer_writes_transport_state_before_overlord_redirection_like_cpp() {
-        let mut contain = OverlordContain::new(Weak::new(), ModuleDataHandle::new(ContainModuleDataAdapter::new(OverlordContainModuleData::default())))
-            .expect("overlord contain constructs");
-        contain.base.set_payload_created(true);
-        contain.redirection_activated = true;
-
-        let mut xfer = RecordingXfer::new();
-        Snapshotable::xfer(&mut contain, &mut xfer).expect("overlord xfer succeeds");
-
-        assert_eq!(xfer.bytes[0], 1, "OverlordContain xfer version");
-        assert_eq!(xfer.bytes[1], 1, "delegated TransportContain xfer version");
-        assert_eq!(
-            xfer.bytes.last(),
-            Some(&1),
-            "C++ xfers m_redirectionActivated after TransportContain state"
-        );
-    }
 
     #[test]
     fn get_contained_objects_redirects_to_bunker_when_active() {

@@ -7,7 +7,7 @@
 
 use crate::common::EmissionVolumeType;
 use crate::common::types::ParticleSystemManagerInterface;
-use crate::common::{Coord3D, ModuleData, ObjectID, Real, XferVersion};
+use crate::common::{Coord3D, ModuleData, ObjectID, Real};
 use crate::damage::{DamageInfo, DamageInfoInput, DamageType, DeathType};
 use crate::helpers::{
     TheFXList, TheGameClient, TheGameLogic, TheParticleSystemManager, ThePartitionManager,
@@ -19,10 +19,8 @@ use crate::modules::{
 use crate::object::Object as GameObject;
 use crate::object::behavior::dynamic_geometry_info_update::{
     DynamicGeometryInfoUpdateLogic, DynamicGeometryInfoUpdateModuleData,
-    xfer_dynamic_geometry_info_update_logic,
 };
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::mem::size_of;
 use std::sync::{Arc, RwLock, Weak};
 
@@ -408,64 +406,6 @@ impl BehaviorModuleInterface for FirestormDynamicGeometryInfoUpdate {
     }
 }
 
-impl Snapshotable for FirestormDynamicGeometryInfoUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("FirestormDynamicGeometryInfoUpdate xfer version: {e:?}"))?;
-
-        xfer_dynamic_geometry_info_update_logic(
-            xfer,
-            &mut self.logic,
-            "FirestormDynamicGeometryInfoUpdate base",
-        )?;
-
-        let mut bytes = [0u8; MAX_FIRESTORM_SYSTEMS * size_of::<u32>()];
-        for (id, chunk) in self.particle_system_ids.iter().zip(bytes.chunks_exact_mut(size_of::<u32>())) {
-            chunk.copy_from_slice(&id.to_ne_bytes());
-        }
-        let result = xfer.xfer_user(&mut bytes);
-        for (id, chunk) in self.particle_system_ids.iter_mut().zip(bytes.chunks_exact(size_of::<u32>())) {
-            *id = u32::from_ne_bytes(chunk.try_into().unwrap());
-        }
-        result.map_err(|e| {
-            format!("FirestormDynamicGeometryInfoUpdate xfer particle_system_ids: {e:?}")
-        })?;
-
-        // Transfer firestorm-specific state
-        xfer.xfer_bool(&mut self.effects_fired).map_err(|e| {
-            format!(
-                "FirestormDynamicGeometryInfoUpdate xfer effects_fired: {:?}",
-                e
-            )
-        })?;
-        xfer.xfer_bool(&mut self.scorch_placed).map_err(|e| {
-            format!(
-                "FirestormDynamicGeometryInfoUpdate xfer scorch_placed: {:?}",
-                e
-            )
-        })?;
-        xfer.xfer_unsigned_int(&mut self.last_damage_frame)
-            .map_err(|e| {
-                format!(
-                    "FirestormDynamicGeometryInfoUpdate xfer last_damage_frame: {:?}",
-                    e
-                )
-            })?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct FirestormDynamicGeometryInfoUpdateFactory;
 impl FirestormDynamicGeometryInfoUpdateFactory {

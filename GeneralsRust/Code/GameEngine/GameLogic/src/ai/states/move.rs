@@ -42,7 +42,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -67,7 +66,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 use generals_sim::object::ai::{
     WanderInPlace, repulsor_scan_interval, sample_wander_in_place_offset,
     try_sample_wander_in_place_offset,
@@ -291,9 +290,6 @@ impl StateImplementation for AIWanderInPlaceState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIWanderInPlaceState {
@@ -305,9 +301,6 @@ impl CppState for AIWanderInPlaceState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.wander_in_place_enter(None)
@@ -859,9 +852,6 @@ impl StateImplementation for AIMoveAndTightenState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIMoveAndTightenState {
@@ -873,9 +863,6 @@ impl CppState for AIMoveAndTightenState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.base.set_adjusts_destination(false);
@@ -1036,9 +1023,6 @@ impl StateImplementation for AIMoveAndDeleteState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIMoveAndDeleteState {
@@ -1054,9 +1038,6 @@ impl CppState for AIMoveAndDeleteState {
         true
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         // C++ AIStates.cpp:3700, 3707
@@ -1355,20 +1336,6 @@ impl CppState for AIMoveAwayFromRepulsorsState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // AIStateMachine.h:408 inherits AIMoveAndTightenState's version-1 block.
-        xfer_move_and_tighten_state(
-            &mut self.base,
-            &mut self.ok_to_repath_times,
-            &mut self.check_for_path,
-            xfer,
-        )?;
-        if xfer.is_loading() {
-            self.goal_position = self.base.goal_position;
-            self.base.set_repath_limit(self.ok_to_repath_times, false);
-        }
-        Ok(())
-    }
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -2100,9 +2067,6 @@ impl StateImplementation for AIMoveToState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIMoveToState {
@@ -2114,9 +2078,6 @@ impl CppState for AIMoveToState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.enter_move(None)
@@ -2601,9 +2562,6 @@ impl StateImplementation for AIMoveAndEvacuateState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIMoveAndEvacuateState {
@@ -2623,9 +2581,6 @@ impl CppState for AIMoveAndEvacuateState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         let owner = self
@@ -2669,262 +2624,8 @@ impl CppState for AIMoveAndEvacuateState {
     }
 }
 
-impl Snapshotable for AIMoveToState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveToState crc version failed: {:?}", e))?;
-        let mut goal_position_x = self.goal_position.x;
-        xfer.xfer_real(&mut goal_position_x)
-            .map_err(|e| format!("AIMoveToState crc goal_position.x failed: {:?}", e))?;
-        let mut goal_position_y = self.goal_position.y;
-        xfer.xfer_real(&mut goal_position_y)
-            .map_err(|e| format!("AIMoveToState crc goal_position.y failed: {:?}", e))?;
-        let mut goal_position_z = self.goal_position.z;
-        xfer.xfer_real(&mut goal_position_z)
-            .map_err(|e| format!("AIMoveToState crc goal_position.z failed: {:?}", e))?;
-        let mut goal_layer = self.goal_layer as u8;
-        xfer.xfer_u8(&mut goal_layer);
-        let mut waiting_for_path = self.waiting_for_path;
-        xfer.xfer_bool(&mut waiting_for_path)
-            .map_err(|e| format!("AIMoveToState crc waiting_for_path failed: {:?}", e))?;
-        let mut path_goal_position_x = self.path_goal_position.x;
-        xfer.xfer_real(&mut path_goal_position_x)
-            .map_err(|e| format!("AIMoveToState crc path_goal_position.x failed: {:?}", e))?;
-        let mut path_goal_position_y = self.path_goal_position.y;
-        xfer.xfer_real(&mut path_goal_position_y)
-            .map_err(|e| format!("AIMoveToState crc path_goal_position.y failed: {:?}", e))?;
-        let mut path_goal_position_z = self.path_goal_position.z;
-        xfer.xfer_real(&mut path_goal_position_z)
-            .map_err(|e| format!("AIMoveToState crc path_goal_position.z failed: {:?}", e))?;
-        let mut path_timestamp = self.path_timestamp;
-        xfer.xfer_unsigned_int(&mut path_timestamp)
-            .map_err(|e| format!("AIMoveToState crc path_timestamp failed: {:?}", e))?;
-        let mut blocked_repath_timestamp = self.blocked_repath_timestamp;
-        xfer.xfer_unsigned_int(&mut blocked_repath_timestamp)
-            .map_err(|e| format!("AIMoveToState crc blocked_repath_timestamp failed: {:?}", e))?;
-        let mut adjust_destinations = self.adjust_destinations;
-        xfer.xfer_bool(&mut adjust_destinations)
-            .map_err(|e| format!("AIMoveToState crc adjust_destinations failed: {:?}", e))?;
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveToState xfer version failed: {:?}", e))?;
 
-        xfer.xfer_real(&mut self.goal_position.x)
-            .map_err(|e| format!("AIMoveToState xfer goal_position.x failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.y)
-            .map_err(|e| format!("AIMoveToState xfer goal_position.y failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.goal_position.z)
-            .map_err(|e| format!("AIMoveToState xfer goal_position.z failed: {:?}", e))?;
-        // C++ AIInternalMoveToState::xfer writes PathfindLayerEnum via
-        // xferUser(sizeof(enum)); this is a four-byte payload, not a byte.
-        xfer.xfer_unsigned_int(&mut self.goal_layer)
-            .map_err(|e| format!("AIMoveToState xfer goal_layer failed: {e:?}"))?;
-        xfer.xfer_bool(&mut self.waiting_for_path)
-            .map_err(|e| format!("AIMoveToState xfer waiting_for_path failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.path_goal_position.x)
-            .map_err(|e| format!("AIMoveToState xfer path_goal_position.x failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.path_goal_position.y)
-            .map_err(|e| format!("AIMoveToState xfer path_goal_position.y failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.path_goal_position.z)
-            .map_err(|e| format!("AIMoveToState xfer path_goal_position.z failed: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.path_timestamp)
-            .map_err(|e| format!("AIMoveToState xfer path_timestamp failed: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.blocked_repath_timestamp)
-            .map_err(|e| {
-                format!(
-                    "AIMoveToState xfer blocked_repath_timestamp failed: {:?}",
-                    e
-                )
-            })?;
-        xfer.xfer_bool(&mut self.adjust_destinations)
-            .map_err(|e| format!("AIMoveToState xfer adjust_destinations failed: {:?}", e))?;
 
-        if xfer.is_loading() {
-            self.adjust_destinations_override = None;
-            self.repath_limit = None;
-            self.ambient_playing_handle = 0;
-        }
 
-        Ok(())
-    }
 
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if let Some(owner) = self.base.get_machine_owner() {
-            if let Ok(owner_guard) = owner.read() {
-                self.start_move_sound(&owner_guard);
-            }
-        }
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIWanderInPlaceState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIWanderInPlaceState crc version failed: {:?}", e))?;
-        Snapshotable::crc(&self.base, xfer)?;
-        let mut origin_x = self.continuation.origin.x;
-        xfer.xfer_real(&mut origin_x)
-            .map_err(|e| format!("AIWanderInPlaceState crc origin.x failed: {:?}", e))?;
-        let mut origin_y = self.continuation.origin.y;
-        xfer.xfer_real(&mut origin_y)
-            .map_err(|e| format!("AIWanderInPlaceState crc origin.y failed: {:?}", e))?;
-        let mut origin_z = self.continuation.origin.z;
-        xfer.xfer_real(&mut origin_z)
-            .map_err(|e| format!("AIWanderInPlaceState crc origin.z failed: {:?}", e))?;
-        let mut wait_frames = self.continuation.wait_frames;
-        xfer.xfer_int(&mut wait_frames)
-            .map_err(|e| format!("AIWanderInPlaceState crc wait_frames failed: {:?}", e))?;
-        let mut timer = self.continuation.timer;
-        xfer.xfer_int(&mut timer)
-            .map_err(|e| format!("AIWanderInPlaceState crc timer failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIWanderInPlaceState xfer version failed: {:?}", e))?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_real(&mut self.continuation.origin.x)
-            .map_err(|e| format!("AIWanderInPlaceState xfer origin.x failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.continuation.origin.y)
-            .map_err(|e| format!("AIWanderInPlaceState xfer origin.y failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.continuation.origin.z)
-            .map_err(|e| format!("AIWanderInPlaceState xfer origin.z failed: {:?}", e))?;
-        xfer.xfer_int(&mut self.continuation.wait_frames)
-            .map_err(|e| format!("AIWanderInPlaceState xfer wait_frames failed: {:?}", e))?;
-        xfer.xfer_int(&mut self.continuation.timer)
-            .map_err(|e| format!("AIWanderInPlaceState xfer timer failed: {:?}", e))?;
-
-        if xfer.is_loading() {
-            self.continuation.hop = self.base.goal_position;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
-
-/// AIStates.cpp:2189 writes the inherited base movement block and these two
-/// fields for both MoveAndTighten and MoveAwayFromRepulsors.
-fn xfer_move_and_tighten_state(
-    base: &mut AIMoveToState,
-    ok_to_repath_times: &mut i32,
-    check_for_path: &mut bool,
-    xfer: &mut dyn Xfer,
-) -> Result<(), String> {
-    let mut version: game_engine::common::system::xfer::XferVersion = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|e| format!("AIMoveAndTightenState xfer version failed: {e:?}"))?;
-    Snapshotable::xfer(base, xfer)?;
-    xfer.xfer_int(ok_to_repath_times)
-        .map_err(|e| format!("AIMoveAndTightenState xfer ok_to_repath_times failed: {e:?}"))?;
-    xfer.xfer_bool(check_for_path)
-        .map_err(|e| format!("AIMoveAndTightenState xfer check_for_path failed: {e:?}"))?;
-    Ok(())
-}
-
-impl Snapshotable for AIMoveAndTightenState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveAndTightenState crc version failed: {:?}", e))?;
-        Snapshotable::crc(&self.base, xfer)?;
-        let mut ok_to_repath_times = self.ok_to_repath_times;
-        xfer.xfer_int(&mut ok_to_repath_times).map_err(|e| {
-            format!(
-                "AIMoveAndTightenState crc ok_to_repath_times failed: {:?}",
-                e
-            )
-        })?;
-        let mut check_for_path = self.check_for_path;
-        xfer.xfer_bool(&mut check_for_path)
-            .map_err(|e| format!("AIMoveAndTightenState crc check_for_path failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer_move_and_tighten_state(
-            &mut self.base,
-            &mut self.ok_to_repath_times,
-            &mut self.check_for_path,
-            xfer,
-        )
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
-
-impl Snapshotable for AIMoveAndDeleteState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveAndDeleteState crc version failed: {:?}", e))?;
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveAndDeleteState xfer version failed: {:?}", e))?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_bool(&mut self.append_goal_position)
-            .map_err(|e| format!("AIMoveAndDeleteState xfer append_goal_position failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
-
-impl Snapshotable for AIMoveAndEvacuateState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveAndEvacuateState crc version failed: {:?}", e))?;
-        Snapshotable::crc(&self.base, xfer)?;
-        let mut origin_x = self.origin.x;
-        xfer.xfer_real(&mut origin_x)
-            .map_err(|e| format!("AIMoveAndEvacuateState crc origin.x failed: {:?}", e))?;
-        let mut origin_y = self.origin.y;
-        xfer.xfer_real(&mut origin_y)
-            .map_err(|e| format!("AIMoveAndEvacuateState crc origin.y failed: {:?}", e))?;
-        let mut origin_z = self.origin.z;
-        xfer.xfer_real(&mut origin_z)
-            .map_err(|e| format!("AIMoveAndEvacuateState crc origin.z failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("AIMoveAndEvacuateState xfer version failed: {:?}", e))?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_real(&mut self.origin.x)
-            .map_err(|e| format!("AIMoveAndEvacuateState xfer origin.x failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.origin.y)
-            .map_err(|e| format!("AIMoveAndEvacuateState xfer origin.y failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.origin.z)
-            .map_err(|e| format!("AIMoveAndEvacuateState xfer origin.z failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}

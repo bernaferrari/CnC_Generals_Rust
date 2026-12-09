@@ -1,7 +1,6 @@
 //! Authored boat flotation and rocking, from FloatUpdate.cpp.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::Bool;
 use glam::Mat4;
@@ -37,19 +36,6 @@ impl ModuleData for FloatUpdateModuleData {
     }
 }
 
-impl Snapshotable for FloatUpdateModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl FloatUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

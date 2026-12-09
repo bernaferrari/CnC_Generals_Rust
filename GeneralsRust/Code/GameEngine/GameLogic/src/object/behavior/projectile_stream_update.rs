@@ -1,18 +1,13 @@
 //! ProjectileStreamUpdate - Continuous projectile stream weapon
 //! Author: EA Pacific (C++ version) | Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, CoordOrigin, INVALID_ID, ModuleData, ObjectID, Real, UnsignedInt,
-    XferVersion,
-};
+use crate::common::{AsciiString, Bool, CoordOrigin, INVALID_ID, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::helpers::TheGameLogic;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::{INVALID_ID as OBJECT_INVALID_ID, Object as GameObject};
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Object as ModuleObject,
     ProjectileStreamDrawInterface, Thing as ModuleThing,
@@ -311,41 +306,6 @@ impl ProjectileStreamDrawInterface for ProjectileStreamUpdate {
     }
 }
 
-impl Snapshotable for ProjectileStreamUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // UpdateModule::crc -> BehaviorModule::crc -> Module::crc writes nothing.
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 2;
-        xfer.xfer_version(&mut version, 2)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        for id in &mut self.projectile_ids {
-            xfer.xfer_object_id(id).map_err(|e| e.to_string())?;
-        }
-        xfer.xfer_i32(&mut self.next_free_index)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_i32(&mut self.first_valid_index)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_object_id(&mut self.owning_object)
-            .map_err(|e| e.to_string())?;
-        if version >= 2 {
-            xfer.xfer_object_id(&mut self.target_object)
-                .map_err(|e| e.to_string())?;
-            xfer.xfer_coord3d(&mut self.target_position);
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes ProjectileStreamUpdate through the common Module trait.
 pub struct ProjectileStreamUpdateModule {
@@ -373,19 +333,6 @@ impl ProjectileStreamUpdateModule {
     }
 }
 
-impl Snapshotable for ProjectileStreamUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for ProjectileStreamUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -3,7 +3,6 @@ use super::{SupplyCenterCreate, SupplyWarehouseCreate};
 use crate::object::update::ai_update::dozer_ai_update::construction_callback_tests::CompletionFixture;
 use crate::object::{Object, ObjectThingHandle};
 use crate::player::{Player, player_list};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     BaseModuleData, CreateInterface, Module, ModuleDataHandle, ModuleInterfaceType,
 };
@@ -16,7 +15,7 @@ struct SupplyCreateModule<T> {
     data: ModuleDataHandle,
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Module for SupplyCreateModule<T> {
+impl<T: CreateInterface + Send + Sync + 'static> Module for SupplyCreateModule<T> {
     fn get_module_name_key(&self) -> u32 {
         crate::common::name_key_generate("SupplyCreateTest")
     }
@@ -28,21 +27,7 @@ impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Module for Suppl
     }
 }
 
-impl<T: CreateInterface + Snapshotable + Send + Sync + 'static> Snapshotable
-    for SupplyCreateModule<T>
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.create.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.create.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.create.load_post_process()
-    }
-}
-
-fn install<T: CreateInterface + Snapshotable + Send + Sync + 'static>(
+fn install<T: CreateInterface + Send + Sync + 'static>(
     object: &Arc<RwLock<Object>>,
     name: &str,
     create: T,
@@ -58,6 +43,8 @@ fn install<T: CreateInterface + Snapshotable + Send + Sync + 'static>(
         ModuleInterfaceType::CREATE,
     );
 }
+
+
 
 #[test]
 fn warehouse_init_registers_with_all_resource_managers_without_relocking_owner() {

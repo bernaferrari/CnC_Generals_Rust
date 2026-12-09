@@ -1,8 +1,6 @@
 //! Authored CostModifierUpgrade module data and its INI fields.
 
-use super::{
-    FieldParse, INI, INIError, ModuleData, NameKeyType, Snapshotable, UpgradeMuxData, Xfer,
-};
+use super::{FieldParse, INI, INIError, ModuleData, NameKeyType, UpgradeMuxData};
 use crate::common::system::kind_of::KindOfMask;
 use std::any::Any;
 

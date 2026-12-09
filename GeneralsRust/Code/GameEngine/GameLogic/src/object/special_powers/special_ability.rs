@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use game_engine::common::ini::{INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::Snapshotable;
 use game_engine::common::thing::module::{Module, ModuleData, NameKeyType};
 
 use crate::common::{Coord3D, ObjectID};
@@ -47,19 +46,6 @@ impl ModuleData for SpecialAbilityModuleData {
     }
 }
 
-impl Snapshotable for SpecialAbilityModuleData {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 pub struct SpecialAbility {
     module_name_key: NameKeyType,
@@ -211,19 +197,3 @@ impl BehaviorModuleInterface for SpecialAbility {
 }
 super::interface::impl_special_power_subclass!(SpecialAbility);
 
-impl Snapshotable for SpecialAbility {
-    fn crc(&self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-        super::interface::xfer_special_power_subclass(&mut self.base_module, xfer, "SpecialAbility")
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        super::interface::load_post_process_special_power_subclass(&mut self.base_module)
-    }
-}

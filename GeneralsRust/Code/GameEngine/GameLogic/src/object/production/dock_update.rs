@@ -3,7 +3,6 @@
 //! Provides docking infrastructure for units to enter buildings for various
 //! purposes: repair, supply collection, transport, etc.
 
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfoInput;
 use crate::helpers::{
@@ -11,11 +10,10 @@ use crate::helpers::{
 };
 
 use crate::modules::{BehaviorModule, BehaviorModuleInterface, DockUpdateInterface};
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::drawable::DrawableArcExt;
 use crate::object::{Object, ObjectLockExt};
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead};
 use generals_game_domain::ObjectId;
 use generals_sim::docking::{DYNAMIC_APPROACH_VECTOR_FLAG, DockApproachQueue, RepairDockCache};
@@ -742,91 +740,6 @@ impl DockUpdateInterface for DockUpdate {
     }
 }
 
-impl Snapshotable for DockUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("DockUpdate::xfer version failed: {err}"))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_coord3d(&mut self.enter_position);
-        xfer.xfer_coord3d(&mut self.dock_position);
-        xfer.xfer_coord3d(&mut self.exit_position);
-        // A rejected vector must leave the receiving slot table internally consistent.
-        let mut staged_approach = xfer.is_reading().then(|| {
-            let mut queue = DockApproachQueue::new(0);
-            queue.number_approach_position_bones = self.approach.number_approach_position_bones;
-            queue
-        });
-        let approach = staged_approach.as_mut().unwrap_or(&mut self.approach);
-        xfer.xfer_int(&mut approach.number_approach_positions)
-            .map_err(|err| format!("DockUpdate::xfer number_approach_positions failed: {err}"))?;
-        xfer.xfer_bool(&mut self.positions_loaded)
-            .map_err(|err| format!("DockUpdate::xfer positions_loaded failed: {err}"))?;
-
-        let mut position_count = approach.waiting_bones.len() as Int;
-        xfer.xfer_int(&mut position_count)
-            .map_err(|err| format!("DockUpdate::xfer approach_positions size failed: {err}"))?;
-        let count = usize::try_from(position_count)
-            .map_err(|_| "DockUpdate::xfer negative approach position count")?;
-        approach.waiting_bones.resize(count, Coord3D::ZERO);
-        for position in &mut approach.waiting_bones {
-            xfer.xfer_coord3d(position);
-        }
-
-        let mut owner_count = approach.owners.len() as Int;
-        xfer.xfer_int(&mut owner_count)
-            .map_err(|err| format!("DockUpdate::xfer approach_position_owners size failed: {err}"))?;
-        if owner_count != position_count {
-            return Err("DockUpdate::xfer approach position and owner counts differ".into());
-        }
-        approach.owners.resize(count, None);
-        for owner in &mut approach.owners {
-            let mut id = owner.map_or(INVALID_ID, |docker| docker.0);
-            xfer.xfer_object_id(&mut id)
-                .map_err(|err| format!("DockUpdate::xfer approach_position_owner failed: {err}"))?;
-            *owner = (id != INVALID_ID).then_some(ObjectId(id));
-        }
-
-        let mut reached_count = approach.reached.len() as Int;
-        xfer.xfer_int(&mut reached_count)
-            .map_err(|err| format!("DockUpdate::xfer approach_position_reached size failed: {err}"))?;
-        if reached_count != position_count {
-            return Err("DockUpdate::xfer approach position and reached counts differ".into());
-        }
-        approach.reached.resize(count, false);
-        for reached in &mut approach.reached {
-            xfer.xfer_bool(reached).map_err(|err| {
-                format!("DockUpdate::xfer approach_position_reached failed: {err}")
-            })?;
-        }
-
-        xfer.xfer_object_id(&mut self.active_docker)
-            .map_err(|err| format!("DockUpdate::xfer active_docker failed: {err}"))?;
-        xfer.xfer_bool(&mut self.docker_inside)
-            .map_err(|err| format!("DockUpdate::xfer docker_inside failed: {err}"))?;
-        xfer.xfer_bool(&mut self.dock_crippled)
-            .map_err(|err| format!("DockUpdate::xfer dock_crippled failed: {err}"))?;
-        xfer.xfer_bool(&mut self.dock_open)
-            .map_err(|err| format!("DockUpdate::xfer dock_open failed: {err}"))?;
-        if let Some(approach) = staged_approach {
-            self.approach = approach;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 // ============================================================================
 // SPECIALIZED DOCK TYPES
@@ -865,19 +778,6 @@ impl Default for RepairDockUpdateData {
     }
 }
 
-impl Snapshotable for RepairDockUpdateData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(RepairDockUpdateData, base);
 
@@ -1189,19 +1089,6 @@ impl Default for SupplyCenterDockUpdateData {
     }
 }
 
-impl Snapshotable for SupplyCenterDockUpdateData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(SupplyCenterDockUpdateData, base);
 
@@ -1630,31 +1517,6 @@ impl RepairDockUpdateModule {
     }
 }
 
-impl Snapshotable for RepairDockUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("RepairDockUpdateModule::xfer version failed: {err}"))?;
-        self.behavior.base.xfer(xfer)?;
-        let cache = &mut self.behavior.repair_cache;
-        let mut last_repair = cache.last_repair.map_or(INVALID_ID, |id| id.0);
-        xfer.xfer_object_id(&mut last_repair)
-            .map_err(|err| format!("RepairDockUpdateModule::xfer last_repair failed: {err}"))?;
-        cache.last_repair = (last_repair != INVALID_ID).then_some(ObjectId(last_repair));
-        xfer.xfer_real(&mut cache.health_per_frame)
-            .map_err(|err| {
-                format!("RepairDockUpdateModule::xfer health_to_add_per_frame failed: {err}")
-            })
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.base.load_post_process()
-    }
-}
 
 impl Module for RepairDockUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -1716,22 +1578,6 @@ impl SupplyCenterDockUpdateModule {
     }
 }
 
-impl Snapshotable for SupplyCenterDockUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| format!("SupplyCenterDockUpdateModule::xfer version failed: {err}"))?;
-        self.behavior.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.base.load_post_process()
-    }
-}
 
 impl Module for SupplyCenterDockUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {
@@ -1768,7 +1614,6 @@ mod tests;
 #[cfg(test)]
 mod approach_tests {
     use super::*;
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     #[test]
@@ -1844,67 +1689,6 @@ mod approach_tests {
         assert!(!dock.positions_loaded);
     }
 
-    #[test]
-    fn core_dock_wire_round_trip_retains_original_slot_vectors() {
-        let data = DockUpdateModuleData {
-            number_approach_positions_data: 2,
-            ..Default::default()
-        };
-        let mut source = DockUpdate::new(data, 51, &Coord3D::ZERO);
-        source.next_call_frame_and_phase = 403;
-        source.positions_loaded = true;
-        source.approach.waiting_bones[1] = Coord3D::new(1.25, -2.0, 3.5);
-        source.approach.owners[1] = Some(ObjectId(42));
-        source.approach.reached[1] = true;
-        source.active_docker = 42;
-        source.docker_inside = true;
-
-        let mut bytes = Vec::new();
-        source
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-
-        // DockUpdate.cpp:532–603 writes distinct coordinate, owner and reached vectors.
-        let mut expected = vec![1; 5];
-        expected.extend(403u32.to_le_bytes());
-        expected.extend([0; 36]);
-        expected.extend([2, 0, 0, 0, 1]);
-        expected.extend(2i32.to_le_bytes());
-        for coordinate in [0.0f32, 0.0, 0.0, 1.25, -2.0, 3.5] {
-            expected.extend(coordinate.to_le_bytes());
-        }
-        let owner_count_offset = expected.len();
-        expected.extend([2, 0, 0, 0, 0, 0, 0, 0, 42, 0, 0, 0]);
-        expected.extend([2, 0, 0, 0, 0, 1]);
-        expected.extend([42, 0, 0, 0, 1, 0, 1]);
-        assert_eq!(bytes, expected);
-
-        let mut receiving = DockUpdate::new(DockUpdateModuleData::default(), 51, &Coord3D::ZERO);
-        receiving
-            .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
-            .unwrap();
-        assert_eq!(receiving.approach.number_approach_positions, 2);
-        assert_eq!(
-            receiving.approach.waiting_bones[1],
-            Coord3D::new(1.25, -2.0, 3.5)
-        );
-        assert_eq!(receiving.approach.owners, [None, Some(ObjectId(42))]);
-        assert_eq!(receiving.approach.reached, [false, true]);
-        assert_eq!(receiving.active_docker_id(), 42);
-        assert!(receiving.docker_inside());
-        assert!(!receiving.dock_crippled);
-        assert!(receiving.dock_open);
-
-        bytes[owner_count_offset..owner_count_offset + 4].copy_from_slice(&1i32.to_le_bytes());
-        assert!(
-            receiving
-                .xfer(&mut XferLoad::new(Cursor::new(&bytes), 1))
-                .unwrap_err()
-                .contains("approach position and owner counts differ")
-        );
-        assert_eq!(receiving.approach.owners, [None, Some(ObjectId(42))]);
-        assert_eq!(receiving.approach.reached, [false, true]);
-    }
 }
 
 #[cfg(test)]

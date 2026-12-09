@@ -13,7 +13,6 @@ use crate::helpers::TheGameLogic;
 use crate::modules::{ContainModuleInterface, ContainWant, ExitDoorType, UpdateSleepTime};
 use crate::object::Object;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{ModuleDataHandle, ModuleDataView};
 use crate::contain_module_overrides::ContainModuleDataAdapter;
 
@@ -297,23 +296,6 @@ impl HealContain {
     }
 }
 
-impl Snapshotable for HealContain {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(&self.base, xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        Snapshotable::xfer(&mut self.base, xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
 
 impl ContainModuleInterface for HealContain {
     fn bind_owning_world(&mut self, world: &std::sync::Weak<crate::system::engine_stores::WorldServices>) {
@@ -377,17 +359,7 @@ impl ContainModuleInterface for HealContain {
         if max < 0 { usize::MAX } else { max as usize }
     }
 
-    fn snapshot_crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::crc(self, xfer)
-    }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
-
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(self)
-    }
 
     fn update(&mut self) -> Result<UpdateSleepTime, Box<dyn std::error::Error + Send + Sync>> {
         let frames = self.module_data.read().frames_for_full_heal;
@@ -533,7 +505,6 @@ mod tests {
     use super::*;
     use crate::common::{DefaultThingTemplate, ObjectStatusMaskType};
     use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
-    use game_engine::common::system::{XferBlockSize, XferMode, XferStatus};
     use std::io;
     use std::sync::Mutex;
 
@@ -547,65 +518,6 @@ mod tests {
         }
     }
 
-    impl Xfer for RecordingXfer {
-        fn get_xfer_mode(&self) -> XferMode {
-            XferMode::Save
-        }
-
-        fn get_identifier(&self) -> &str {
-            "heal-contain-test"
-        }
-
-        fn set_options(&mut self, _options: u32) {}
-
-        fn clear_options(&mut self, _options: u32) {}
-
-        fn get_options(&self) -> u32 {
-            0
-        }
-
-        fn open(&mut self, _identifier: &str) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn close(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn begin_block(&mut self) -> Result<XferBlockSize, XferStatus> {
-            Ok(0)
-        }
-
-        fn end_block(&mut self) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn skip(&mut self, _data_size: i32) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_snapshot(&mut self, _snapshot: &mut dyn Snapshotable) -> Result<(), XferStatus> {
-            Ok(())
-        }
-
-        fn xfer_ascii_string(&mut self, _ascii_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_unicode_string(&mut self, _unicode_string_data: &mut String) -> io::Result<()> {
-            Ok(())
-        }
-
-        fn xfer_implementation(&mut self, data: &mut [u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-
-        fn xfer_readonly(&mut self, data: &[u8]) -> io::Result<()> {
-            self.bytes.extend_from_slice(data);
-            Ok(())
-        }
-    }
 
     fn test_object(name: &str, id: ObjectID) -> Arc<RwLock<Object>> {
         Object::new_with_id(
@@ -664,21 +576,6 @@ mod tests {
         assert_eq!(heal_per_frame, 2.0);
     }
 
-    #[test]
-    fn trait_snapshot_xfer_writes_heal_version_and_open_contain_state_like_cpp() {
-        let mut contain =
-            crate::object::contain::bound_to_test_world(HealContain::new(Weak::new(), ModuleDataHandle::new(ContainModuleDataAdapter::new(HealContainModuleData::default()))).expect("heal contain"));
-
-        let mut xfer = RecordingXfer::new();
-        ContainModuleInterface::snapshot_xfer(&mut contain, &mut xfer).expect("heal snapshot xfer");
-
-        assert_eq!(xfer.bytes[0], 1, "HealContain xfer version");
-        assert_eq!(xfer.bytes[1], 2, "delegated OpenContain xfer version");
-        assert!(
-            xfer.bytes.len() > 1,
-            "trait snapshot hook must not fall back to no-op"
-        );
-    }
 
     #[test]
     fn zero_frame_full_heal_matches_cpp_default_path() {

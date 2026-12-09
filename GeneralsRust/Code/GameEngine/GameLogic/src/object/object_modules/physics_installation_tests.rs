@@ -4,7 +4,6 @@
 use crate::common::{AsciiString, ObjectID, ObjectStatusMaskType};
 use crate::helpers::TheThingFactory;
 use crate::object::{BehaviorModuleHandle, Object, PhysicsInterfaceHandle};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use game_engine::common::thing::module_factory::{get_module_factory, init_module_factory};
 use game_engine::common::thing::thing_factory::{get_thing_factory, init_thing_factory};
 use glam::Vec3;
@@ -145,44 +144,3 @@ fn authored_physics_same_id_owners_install_distinct_canonical_state() {
     );
 }
 
-#[test]
-fn authored_physics_binding_xfer_mutates_the_installed_interface_state() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_physics_binding_xfer_mutates_the_installed_interface_state"
-    )) {
-        return;
-    }
-    let first = Installed::new("PhysicsXferFirst", 3.0);
-    let second = Installed::new("PhysicsXferSecond", 9.0);
-    first
-        .physics
-        .access()
-        .unwrap()
-        .set_velocity(&Vec3::new(7.0, 11.0, 13.0));
-    let mut bytes = Vec::new();
-    first.module.with_module(|module| {
-        module
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap()
-    });
-    second.module.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap()
-    });
-    assert_eq!(
-        second.physics.access().unwrap().get_velocity(),
-        Vec3::new(7.0, 11.0, 13.0)
-    );
-    assert_eq!(
-        second.physics.access().unwrap().get_mass(),
-        3.0,
-        "C++ Physics Xfer serializes mutable mass"
-    );
-    assert_eq!(
-        first.physics.access().unwrap().get_velocity(),
-        Vec3::new(7.0, 11.0, 13.0)
-    );
-    assert!(!first.physics.same_instance(&second.physics));
-}

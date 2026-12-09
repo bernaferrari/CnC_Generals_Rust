@@ -24,9 +24,7 @@
 use super::{DisabledMaskType, ObjectHelperInterface, UpdateSleepTime};
 use crate::common::*;
 use crate::object::Object;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::drawable::TintStatus;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 
 /// Module data for TempWeaponBonusHelper
 ///
@@ -371,73 +369,10 @@ fn weapon_bonus_from_cpp_value(value: u32) -> WeaponBonusConditionType {
     }
 }
 
-impl Snapshotable for TempWeaponBonusHelper {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| format!("TempWeaponBonusHelper crc version: {err:?}"))?;
-
-        let mut object_helper_version = CURRENT_VERSION;
-        xfer.xfer_version(&mut object_helper_version, CURRENT_VERSION)
-            .map_err(|err| format!("TempWeaponBonusHelper crc object helper version: {err:?}"))?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
-            .map_err(|err| format!("TempWeaponBonusHelper crc update module base: {err}"))?;
-
-        let mut bonus = weapon_bonus_to_cpp_value(self.current_bonus);
-        xfer.xfer_unsigned_int(&mut bonus)
-            .map_err(|err| format!("TempWeaponBonusHelper crc current_bonus: {err:?}"))?;
-        let mut frame_to_remove = self.frame_to_remove;
-        xfer.xfer_unsigned_int(&mut frame_to_remove)
-            .map_err(|err| format!("TempWeaponBonusHelper crc frame_to_remove: {err:?}"))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| format!("TempWeaponBonusHelper xfer version: {err:?}"))?;
-
-        let mut object_helper_version = CURRENT_VERSION;
-        xfer.xfer_version(&mut object_helper_version, CURRENT_VERSION)
-            .map_err(|err| format!("TempWeaponBonusHelper xfer object helper version: {err:?}"))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|err| format!("TempWeaponBonusHelper xfer update module base: {err}"))?;
-
-        let mut bonus = weapon_bonus_to_cpp_value(self.current_bonus);
-        xfer.xfer_unsigned_int(&mut bonus)
-            .map_err(|err| format!("TempWeaponBonusHelper xfer current_bonus: {err:?}"))?;
-        self.current_bonus = weapon_bonus_from_cpp_value(bonus);
-
-        xfer.xfer_unsigned_int(&mut self.frame_to_remove)
-            .map_err(|err| format!("TempWeaponBonusHelper xfer frame_to_remove: {err:?}"))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        if self.current_bonus == WeaponBonusConditionType::Invalid {
-            self.frame_to_remove = 0;
-            self.current_tint = TintStatus::NONE;
-            self.wake_frame = u32::MAX;
-        } else {
-            self.current_tint = match self.current_bonus {
-                WeaponBonusConditionType::FrenzyOne
-                | WeaponBonusConditionType::FrenzyTwo
-                | WeaponBonusConditionType::FrenzyThree => TintStatus::FRENZY,
-                _ => TintStatus::NONE,
-            };
-            self.wake_frame = self.frame_to_remove;
-        }
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     #[test]
@@ -580,37 +515,6 @@ mod tests {
         assert_eq!(helper.current_bonus, WeaponBonusConditionType::SoloAiHard);
     }
 
-    #[test]
-    fn xfer_preserves_temp_weapon_bonus_timer_state() {
-        let mut saved =
-            TempWeaponBonusHelper::new(INVALID_ID, TempWeaponBonusHelperModuleData::new());
-        saved.do_temp_weapon_bonus(WeaponBonusConditionType::FrenzyTwo, 90, 120);
-        saved.next_call_frame_and_phase = 0x4234;
-
-        let mut bytes = Cursor::new(Vec::new());
-        {
-            let mut xfer = XferSave::new(&mut bytes, 1);
-            saved.xfer(&mut xfer).unwrap();
-        }
-
-        bytes.set_position(0);
-        let mut loaded =
-            TempWeaponBonusHelper::new(INVALID_ID, TempWeaponBonusHelperModuleData::new());
-        {
-            let mut xfer = XferLoad::new(&mut bytes, 1);
-            loaded.xfer(&mut xfer).unwrap();
-        }
-        loaded.load_post_process().unwrap();
-
-        assert_eq!(loaded.current_bonus, saved.current_bonus);
-        assert_eq!(loaded.frame_to_remove, saved.frame_to_remove);
-        assert_eq!(
-            loaded.next_call_frame_and_phase,
-            saved.next_call_frame_and_phase
-        );
-        assert_eq!(loaded.wake_frame, saved.frame_to_remove);
-        assert_eq!(loaded.current_tint, TintStatus::FRENZY);
-    }
 
     #[test]
     fn weapon_bonus_cpp_wire_values_match_retail_order() {

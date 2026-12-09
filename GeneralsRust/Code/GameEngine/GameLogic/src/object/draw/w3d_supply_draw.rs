@@ -2,7 +2,6 @@ use super::draw_module::*;
 use super::w3d_model_draw::*;
 use crate::common::*;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -90,17 +89,6 @@ impl ModuleData for W3DSupplyDrawModuleData {
 impl DrawModuleData for W3DSupplyDrawModuleData {
     fn as_any(&self) -> &dyn Any {
         self
-    }
-}
-impl Snapshotable for W3DSupplyDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
     }
 }
 
@@ -461,21 +449,6 @@ impl ObjectDrawInterface for W3DSupplyDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DSupplyDraw);
 
-impl Snapshotable for W3DSupplyDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

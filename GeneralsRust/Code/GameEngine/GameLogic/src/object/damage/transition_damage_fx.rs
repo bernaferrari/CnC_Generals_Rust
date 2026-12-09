@@ -5,10 +5,7 @@ use crate::common::ObjectID;
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
-use crate::common::{
-    AsciiString, Bool, Coord3D, DamageTypeFlags, NameKeyType, Real, TheFXListStore,
-    TheObjectCreationListStore, XferExt, game_logic_random_value,
-};
+use crate::common::{AsciiString, Bool, Coord3D, DamageTypeFlags, NameKeyType, Real, TheFXListStore, TheObjectCreationListStore, game_logic_random_value};
 use crate::damage::{BodyDamageType, DamageInfo, DamageType, get_damage_type_flag};
 use crate::helpers::{TheGameLogic, TheParticleSystemManager};
 use crate::modules::{BehaviorModuleInterface, BodyModuleInterfaceExt, DamageModuleInterface};
@@ -20,7 +17,6 @@ use crate::object_creation_list::nuggets::INVALID_ANGLE;
 use crate::object_creation_list::{ObjectCreationList, live_creation_context};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleDataHandle, ModuleDataView,
     NameKeyType as EngineNameKeyType, Thing as ModuleThing,
@@ -136,19 +132,6 @@ impl Default for TransitionDamageFXModuleData {
     }
 }
 
-impl Snapshotable for TransitionDamageFXModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(TransitionDamageFXModuleData, base);
 
@@ -1191,42 +1174,7 @@ impl TransitionDamageFX {
         }
     }
 
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u32 = 1;
-        xfer.xfer_version_write(current_version);
-        for state in 0..BODY_DAMAGE_TYPE_COUNT {
-            for slot in 0..DAMAGE_MODULE_MAX_FX {
-                let mut id = self.particle_system_ids[state][slot];
-                let _ = game_engine::system::Xfer::xfer_unsigned_int(xfer, &mut id);
-            }
-        }
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: u32 = 1;
-        if xfer.is_loading() {
-            let version = xfer.xfer_version_read();
-            if version > current_version {
-                return Err(format!(
-                    "TransitionDamageFX version {} > current version {}",
-                    version, current_version
-                ));
-            }
-        } else {
-            xfer.xfer_version_write(current_version);
-        }
-
-        for state in 0..BODY_DAMAGE_TYPE_COUNT {
-            for slot in 0..DAMAGE_MODULE_MAX_FX {
-                let mut id = self.particle_system_ids[state][slot];
-                let _ = game_engine::system::Xfer::xfer_unsigned_int(xfer, &mut id);
-                self.particle_system_ids[state][slot] = id;
-            }
-        }
-
-        Ok(())
-    }
 
     fn load_post_process(&mut self) -> Result<(), String> {
         Ok(())
@@ -1349,19 +1297,6 @@ impl TransitionDamageFXModule {
     }
 }
 
-impl Snapshotable for TransitionDamageFXModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for TransitionDamageFXModule {
     fn as_any(&self) -> &dyn std::any::Any {

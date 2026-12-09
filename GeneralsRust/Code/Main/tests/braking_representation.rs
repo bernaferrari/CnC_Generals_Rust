@@ -5,20 +5,15 @@
 use game_engine::common::ini::ini::INI;
 use game_engine::common::common_services::CommonServices;
 use game_engine::common::ini::ini_locomotor::{LocomotorStore, LocomotorTemplate as CommonTemplate};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use gamelogic::locomotor::{core::Locomotor, ini_bridge::from_common_ini_template};
 use generals_main::game_logic::locomotor_bootstrap::{
     apply_host_locomotor_binding, resolve_host_locomotor_binding_from_store,
 };
 use generals_main::game_logic::object::{Object, ObjectType};
 use generals_main::game_logic::{ObjectId, Team, ThingTemplate};
-use std::{io::Cursor, sync::Arc};
+use std::sync::Arc;
 
 const ORIGINAL: &str = include_str!("fixtures/braking_original.txt");
-// C++ Locomotor.cpp:722-749: v2, donutTimer, maintainPos[3], brakingFactor,
-// maxLift, maxSpeed, maxAccel, then maxBraking. XferVersion is one byte.
-const CAP_OFFSET_V2: usize = 1 + 4 + 3 * 4 + 4 * 4;
-const XFER_LENGTH_V2: usize = 65;
 
 fn bits(text: &str) -> u32 {
     u32::from_str_radix(text, 16).unwrap()
@@ -71,18 +66,6 @@ fn object() -> Object {
     )
 }
 
-fn save(loco: &mut Locomotor) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    loco.loco_xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    assert_eq!(bytes.len(), XFER_LENGTH_V2);
-    bytes
-}
-
-fn saved_cap(bytes: &[u8]) -> u32 {
-    u32::from_le_bytes(bytes[CAP_OFFSET_V2..CAP_OFFSET_V2 + 4].try_into().unwrap())
-}
-
 fn assert_loader_column(prefix: &str, column: usize, read: impl Fn(&CommonTemplate) -> f32) {
     let mut differences = Vec::new();
     let mut count = 0;
@@ -119,66 +102,6 @@ fn gamelogic_getter_uses_original_effective_frame2_braking() {
     assert_loader_column("Getter", 4, |t| {
         Locomotor::new(Arc::new(from_common_ini_template(t))).get_braking()
     });
-}
-
-#[test]
-fn new_gamelogic_cap_is_independent_of_authored_template_and_saved_in_frame2() {
-    assert_loader_column("Cap", 3, |t| {
-        let mut loco = Locomotor::new(Arc::new(from_common_ini_template(t)));
-        f32::from_bits(saved_cap(&save(&mut loco)))
-    });
-}
-
-#[test]
-fn ordered_getter_comparison_preserves_nan_and_signed_zero_with_restored_caps() {
-    let controls = rows("cap");
-    assert_eq!(controls.len(), 8);
-    for row in controls {
-        // Special IEEE inputs test the getter, not INI token acceptance.
-        let mut template =
-            gamelogic::locomotor::core::LocomotorTemplate::new("IeeeControl".to_owned());
-        template.braking = f32::from_bits(bits(row[1]));
-        let mut loco = Locomotor::new(Arc::new(template));
-        let mut snapshot = save(&mut loco);
-        // Authored snapshot input exercises the existing public load boundary;
-        // the cap is private and the Rust port has no setMaxBraking equivalent.
-        snapshot[CAP_OFFSET_V2..CAP_OFFSET_V2 + 4].copy_from_slice(&bits(row[2]).to_le_bytes());
-        loco.loco_xfer(&mut XferLoad::new(Cursor::new(&snapshot), 1))
-            .unwrap();
-        assert_eq!(loco.get_braking().to_bits(), bits(row[3]), "{row:?}");
-        let mut cloned = loco.clone();
-        assert_eq!(cloned.get_braking().to_bits(), bits(row[3]));
-        assert_eq!(
-            save(&mut cloned),
-            snapshot,
-            "clone retains the cap and snapshot state"
-        );
-    }
-}
-
-#[test]
-fn clone_and_v1_v2_xfer_keep_cap_independent_of_destination_template() {
-    let source = load("CloneSource", 0, "100", true);
-    let high = load("CloneHigh", 0, "90000000", true);
-    let mut loco = Locomotor::new(Arc::new(from_common_ini_template(&source)));
-    let mut clone = loco.clone();
-    let snapshot = save(&mut loco);
-    assert_eq!(snapshot, save(&mut clone));
-    assert_eq!(saved_cap(&snapshot), bits(rows("load")[0][3]));
-    for version in [1, 2] {
-        let mut input = snapshot.clone();
-        if version == 1 {
-            input[0] = 1;
-            input.drain(1..5); // Original v1 has no donutTimer.
-        }
-        let mut restored = Locomotor::new(Arc::new(from_common_ini_template(&high)));
-        restored
-            .loco_xfer(&mut XferLoad::new(Cursor::new(input), 1))
-            .unwrap();
-        assert_eq!(restored.get_braking().to_bits(), bits(rows("load")[0][4]));
-        assert_eq!(saved_cap(&save(&mut restored)), saved_cap(&snapshot));
-        assert_eq!(restored.get_template_name(), high.name.as_str());
-    }
 }
 
 #[test]

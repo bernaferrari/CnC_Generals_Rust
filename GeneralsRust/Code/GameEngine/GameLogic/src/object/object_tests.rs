@@ -62,42 +62,28 @@ mod tests {
 
     #[test]
     fn object_crc_matches_cpp_object_cpp_field_order() {
-        let src = include_str!("object_xfer.rs");
-        let wire = include_str!("object_xfer_wire.rs");
-        let crc = src
-            .split("impl Snapshot for Object {")
-            .nth(1)
-            .and_then(|s| s.split("fn xfer(").next())
-            .expect("Object::crc");
-        assert!(crc.contains("xfer_unsigned_byte(&mut private_status)"));
-        assert!(crc.contains("xfer_matrix3d_user_blob"));
-        assert!(crc.contains("xfer_readonly("));
-        assert!(crc.contains("self.id.to_ne_bytes()"));
-        assert!(
-            wire.contains("fn xfer_matrix3d_user_blob")
-                && wire.contains("xfer_user(")
-                && wire.contains("CPP_MATRIX3D_FLOATS"),
-            "crc must dump WWMath 3x4 Matrix3D via xferUser blob"
-        );
-        assert!(crc.contains("upgrades.to_ne_bytes()"));
-        assert!(crc.contains("experience_tracker"));
-        assert!(crc.contains("get_current_experience"));
-        assert!(crc.contains("level.to_ne_bytes()"));
-        let health = crc.find("get_health()").expect("health");
-        let bonus = crc.find("weapon_bonus_condition").expect("bonus");
-        let scalar = crc.find("get_damage_scalar()").expect("scalar");
+        let src = include_str!("object_crc.rs");
+        assert!(src.contains("crc.write_u8(self.private_status)"));
+        assert!(src.contains("write_matrix3d_crc"));
+        assert!(src.contains("CPP_MATRIX3D_FLOATS"));
+        assert!(src.contains("crc.write_u32(self.id)"));
+        assert!(src.contains("crc.write_i64(upgrades)"));
+        assert!(src.contains("experience_tracker"));
+        assert!(src.contains("get_current_experience"));
+        assert!(src.contains("get_veterancy_level"));
+        let health = src.find("get_health()").expect("health");
+        let bonus = src.find("weapon_bonus_condition").expect("bonus");
+        let scalar = src.find("get_damage_scalar()").expect("scalar");
         assert!(
             health < bonus && bonus < scalar,
             "C++ order is health, weaponBonus, damageScalar"
         );
-        assert!(crc.contains("WEAPONSLOT_COUNT"));
-        assert!(crc.contains("xfer_weapon_crc_like_cpp"));
-        assert!(wire.contains("fn xfer_weapon_crc_like_cpp"));
-        assert!(wire.contains("crc_snapshot_fields"));
-        assert!(wire.contains("laser_id_unused"));
-        assert!(wire.contains("scatter_count"));
-        assert!(wire.contains("pitch_limited"));
-        assert!(wire.contains("leech_weapon_range_active"));
+        assert!(src.contains("WEAPONSLOT_COUNT"));
+        assert!(src.contains("write_weapon_crc"));
+        assert!(src.contains("crc_snapshot_fields"));
+        assert!(src.contains("scatter_targets_unused"));
+        assert!(src.contains("pitch_limited"));
+        assert!(src.contains("leech_weapon_range_active"));
     }
 
     #[test]
@@ -319,46 +305,6 @@ mod tests {
         assert!(obj.has_ctor_helpers());
     }
 
-    #[test]
-    fn object_xfer_routes_through_body_snapshot_and_helpers() {
-        use crate::object::object_xfer::native_tests::{Candidate, Definitions};
-        let definitions = Definitions::new(100.0);
-        let receiving_definitions = Definitions::new(100.0);
-        let mut sender = Candidate::new();
-        let saved_owner = sender.prepare_source_with_id(&definitions, 42);
-        let mut saved = saved_owner.write().unwrap();
-        assert!(saved.set_health(55.0).is_ok());
-        assert_eq!(saved.get_health(), 55.0);
-        if let Some(helper) = saved.status_damage_helper() {
-            helper.set_frame_to_heal_for_test(77);
-            helper.set_status_to_heal_for_test(ObjectStatusTypes::Stealthed);
-        }
-        drop(saved);
-        let record = sender.operate(&definitions, 17, |services| {
-            services.save_object(&saved_owner).unwrap()
-        });
-        let mut candidate = Candidate::new();
-        let loaded_owner = candidate
-            .restore(&receiving_definitions, &[record])
-            .unwrap()
-            .remove(0);
-        let mut loaded = loaded_owner.write().unwrap();
-        assert_eq!(loaded.get_id(), 42);
-        assert!(
-            (loaded.get_health() - 55.0).abs() < 0.01,
-            "body Snapshot must restore HP, got {}",
-            loaded.get_health()
-        );
-        let heal_frame = loaded
-            .status_damage_helper()
-            .map(|helper| helper.get_frame_to_heal())
-            .unwrap_or(0);
-        assert_eq!(heal_frame, 77, "StatusDamageHelper must xfer with Object");
-        assert_eq!(
-            loaded.status_damage_helper().unwrap().get_status_to_heal(),
-            ObjectStatusTypes::Stealthed
-        );
-    }
 
     #[test]
     fn timed_helper_effects_use_the_registered_write_locked_owner() {
@@ -417,152 +363,6 @@ mod tests {
         OBJECT_REGISTRY.unregister_object(id);
     }
 
-    #[test]
-    fn owned_ctor_helper_state_isolated_by_instance_and_round_trips() {
-        use game_engine::system::xfer_load::XferLoad;
-        use game_engine::system::xfer_save::XferSave;
-        use std::io::Cursor;
-
-        let helper_owner = |id| {
-            let mut object = Object::new_raw(
-                Arc::new(DefaultThingTemplate::new("CtorHelperState".into())),
-                id,
-                ObjectStatusMaskType::none(),
-                None,
-            );
-            object.ambient_lifecycle_admitted = false;
-            object.install_ctor_helpers(None);
-            object
-        };
-        let mut first = helper_owner(77);
-        let mut second = helper_owner(77);
-        for object in [&mut first, &mut second] {
-            if object.repulsor_helper.is_none() {
-                object.repulsor_helper = Some(crate::object::helper::ObjectRepulsorHelper::new(
-                    crate::object::helper::ObjectRepulsorHelperModuleData::default(),
-                ));
-            }
-            if object.defection_helper.is_none() {
-                object.defection_helper = Some(crate::object::helper::ObjectDefectionHelper::new(
-                    crate::object::helper::ObjectDefectionHelperModuleData::default(),
-                ));
-            }
-        }
-
-        first
-            .status_damage_helper()
-            .expect("status ctor helper")
-            .set_frame_to_heal_for_test(77);
-        first
-            .status_damage_helper()
-            .expect("status ctor helper")
-            .set_status_to_heal_for_test(ObjectStatusTypes::Stealthed);
-        second
-            .status_damage_helper()
-            .expect("status ctor helper")
-            .set_frame_to_heal_for_test(88);
-        second
-            .status_damage_helper()
-            .expect("status ctor helper")
-            .set_status_to_heal_for_test(ObjectStatusTypes::UnderConstruction);
-
-        first
-            .smc_helper
-            .as_mut()
-            .expect("SMC ctor helper")
-            .wake_for_clear(456);
-        first.repulsor_helper.as_mut().unwrap().wake_for_clear(321);
-        first
-            .defection_helper
-            .as_mut()
-            .expect("defection ctor helper")
-            .start_defection_timer(88, true, 10, true);
-
-        assert_eq!(
-            first.status_damage_helper().unwrap().get_frame_to_heal(),
-            77
-        );
-        assert_eq!(
-            second.status_damage_helper().unwrap().get_frame_to_heal(),
-            88
-        );
-        assert_eq!(
-            first.status_damage_helper().unwrap().get_status_to_heal(),
-            ObjectStatusTypes::Stealthed
-        );
-        assert_eq!(
-            second.status_damage_helper().unwrap().get_status_to_heal(),
-            ObjectStatusTypes::UnderConstruction
-        );
-        assert!(first.smc_helper.as_ref().unwrap().needs_clearing());
-        assert!(!second.smc_helper.as_ref().unwrap().needs_clearing());
-        assert!(first.repulsor_helper.as_ref().unwrap().needs_clearing());
-        assert!(!second.repulsor_helper.as_ref().unwrap().needs_clearing());
-        assert_eq!(
-            first
-                .defection_helper
-                .as_ref()
-                .unwrap()
-                .get_defection_detection_end(),
-            98
-        );
-        assert_eq!(
-            second
-                .defection_helper
-                .as_ref()
-                .unwrap()
-                .get_defection_detection_end(),
-            0
-        );
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            // Exercise the actual constructor-helper named blocks. This
-            // fixture has no team/body and does not claim full Object Xfer.
-            first.xfer_behavior_module_list(&mut save, true).unwrap();
-        }
-        let mut restored = helper_owner(1);
-        restored.repulsor_helper = Some(crate::object::helper::ObjectRepulsorHelper::new(
-            crate::object::helper::ObjectRepulsorHelperModuleData::default(),
-        ));
-        restored.defection_helper = Some(crate::object::helper::ObjectDefectionHelper::new(
-            crate::object::helper::ObjectDefectionHelperModuleData::default(),
-        ));
-        {
-            let cursor = Cursor::new(&bytes);
-            let mut load = XferLoad::new(cursor, 1);
-            restored
-                .xfer_behavior_module_list(&mut load, false)
-                .unwrap();
-        }
-        // C++ SMC/repulsor Xfer stores only the update-module base state; it
-        // does not serialize their transient clear flags. Defection Xfer does
-        // serialize its timer and effect state.
-        assert!(!restored.smc_helper.as_ref().unwrap().needs_clearing());
-        assert!(!restored.repulsor_helper.as_ref().unwrap().needs_clearing());
-        assert_eq!(
-            restored
-                .defection_helper
-                .as_ref()
-                .unwrap()
-                .get_defection_detection_end(),
-            98
-        );
-        assert_eq!(
-            second.status_damage_helper().unwrap().get_frame_to_heal(),
-            88
-        );
-        assert_eq!(
-            second
-                .defection_helper
-                .as_ref()
-                .unwrap()
-                .get_defection_detection_end(),
-            0
-        );
-    }
 
     #[test]
     fn destroy_walks_get_behavior_modules() {
@@ -617,20 +417,6 @@ mod tests {
         struct Probe {
             events: Arc<Mutex<Vec<&'static str>>>,
             data: ModuleDataHandle,
-        }
-        impl game_engine::common::system::snapshot::Snapshotable for Probe {
-            fn crc(&self, _: &mut dyn game_engine::common::system::Xfer) -> Result<(), String> {
-                Ok(())
-            }
-            fn xfer(
-                &mut self,
-                _: &mut dyn game_engine::common::system::Xfer,
-            ) -> Result<(), String> {
-                Ok(())
-            }
-            fn load_post_process(&mut self) -> Result<(), String> {
-                Ok(())
-            }
         }
         impl Module for Probe {
             fn get_module_data(&self) -> ModuleDataRead<'_> {
@@ -789,67 +575,7 @@ mod tests {
         assert_eq!(names[2], "SubdualDamageHelper");
     }
 
-    #[test]
-    fn object_xfer_module_count_includes_ctor_helpers() {
-        use crate::object::object_xfer::native_tests::{Candidate, Definitions};
-        let definitions = Definitions::new(100.0);
-        let receiving_definitions = Definitions::new(100.0);
-        let mut sender = Candidate::new();
-        let saved_owner = sender.prepare_source_with_id(&definitions, 7);
-        let mut saved = saved_owner.write().unwrap();
-        assert!(saved.behavior_module_xfer_count() >= 3);
-        if let Some(helper) = saved.status_damage_helper() {
-            helper.set_frame_to_heal_for_test(88);
-        }
-        let expected_count = saved.behavior_module_xfer_count();
-        drop(saved);
-        let record = sender.operate(&definitions, 17, |services| {
-            services.save_object(&saved_owner).unwrap()
-        });
-        let mut candidate = Candidate::new();
-        let loaded_owner = candidate
-            .restore(&receiving_definitions, &[record])
-            .unwrap()
-            .remove(0);
-        let mut loaded = loaded_owner.write().unwrap();
-        assert_eq!(loaded.behavior_module_xfer_count(), expected_count);
-        let heal_frame = loaded
-            .status_damage_helper()
-            .map(|helper| helper.get_frame_to_heal())
-            .unwrap_or(0);
-        assert_eq!(heal_frame, 88);
-    }
 
-    #[test]
-    fn object_xfer_skips_unknown_module_tag_block() {
-        use game_engine::system::xfer_load::XferLoad;
-        use game_engine::system::xfer_save::XferSave;
-        use std::io::Cursor;
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            let mut count: u16 = 1;
-            let _ = save.xfer_unsigned_short(&mut count);
-            let mut tag = String::from("ModuleTag_DoesNotExist");
-            let _ = save.xfer_ascii_string(&mut tag);
-            assert!(save.begin_block().is_ok());
-            let mut payload: u32 = 0xA1B2_C3D4;
-            let _ = save.xfer_unsigned_int(&mut payload);
-            let _ = save.end_block();
-        }
-
-        let mut obj = Object::new_test(3, 100.0);
-        let before = obj.behavior_module_xfer_count();
-        {
-            let cursor = Cursor::new(&bytes);
-            let mut load = XferLoad::new(cursor, 1);
-            obj.xfer_behavior_module_list(&mut load, false).unwrap();
-        }
-        assert_eq!(obj.behavior_module_xfer_count(), before);
-        assert!(obj.has_ctor_helpers());
-    }
 
     fn behavior_names(obj: &Object) -> Vec<String> {
         obj.get_behavior_modules()
@@ -955,38 +681,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn ctor_helpers_default_tank_installs_weapon_helpers_in_cpp_order() {
-        let template = std::sync::Arc::new(
-            CtorSpecTemplate::named("AmericaTankCrusader").with_primary_weapon(),
-        );
-        let obj = Object::new_test_from_template(0x7A11, 100.0, template);
-        let names = behavior_names(&obj);
-        assert_eq!(
-            names,
-            vec![
-                "ObjectSMCHelper",
-                "StatusDamageHelper",
-                "SubdualDamageHelper",
-                "ObjectDefectionHelper",
-                "ObjectWeaponStatusHelper",
-                "FiringTracker",
-                "TempWeaponBonusHelper",
-            ]
-        );
-        assert_eq!(
-            obj.ctor_helper_xfer_tags(),
-            vec![
-                "ModuleTag_SMCHelper",
-                "ModuleTag_StatusDamageHelper",
-                "ModuleTag_SubdualDamageHelper",
-                "ModuleTag_DefectionHelper",
-                "ModuleTag_WeaponStatusHelper",
-                "ModuleTag_FiringTrackerHelper",
-                "ModuleTag_TempWeaponBonusHelper",
-            ]
-        );
-    }
 
     #[test]
     fn ctor_helpers_shrubbery_omits_defection() {
@@ -1033,58 +727,7 @@ mod tests {
         assert_eq!(names[3], "ObjectDefectionHelper");
     }
 
-    #[test]
-    fn ctor_helpers_xfer_tag_sequence_round_trips() {
-        use game_engine::system::xfer_load::XferLoad;
-        use game_engine::system::xfer_save::XferSave;
-        use std::io::Cursor;
 
-        let template = std::sync::Arc::new(
-            CtorSpecTemplate::named("AmericaTankCrusader").with_primary_weapon(),
-        );
-        let mut saved = Object::new_test_from_template(0x0FE4, 100.0, template);
-        let expected = saved.ctor_helper_xfer_tags();
-        assert_eq!(saved.behavior_module_xfer_count() as usize, expected.len());
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            saved.xfer(&mut save);
-        }
-
-        let loaded_template = std::sync::Arc::new(
-            CtorSpecTemplate::named("AmericaTankCrusader").with_primary_weapon(),
-        );
-        let mut loaded = Object::new_test_from_template(1, 100.0, loaded_template);
-        {
-            let cursor = Cursor::new(&bytes);
-            let mut load = XferLoad::new(cursor, 1);
-            loaded.xfer(&mut load);
-        }
-        assert_eq!(loaded.ctor_helper_xfer_tags(), expected);
-        assert_eq!(
-            loaded.behavior_module_xfer_count(),
-            saved.behavior_module_xfer_count()
-        );
-    }
-
-    #[test]
-    fn object_xfer_writes_cpp_version_9() {
-        use game_engine::system::xfer_save::XferSave;
-        use std::io::Cursor;
-
-        let mut object = Object::new_test(0x0102_0304, 100.0);
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            object.xfer(&mut save);
-        }
-
-        assert_eq!(bytes.first().copied(), Some(9));
-        assert_eq!(&bytes[1..5], &0x0102_0304u32.to_le_bytes());
-    }
 
     #[test]
     fn test_set_health() {

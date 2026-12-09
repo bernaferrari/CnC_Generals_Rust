@@ -12,7 +12,6 @@ use crate::helpers::ThePartitionManager;
 use crate::modules::{BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime};
 use crate::object::behavior::behavior_module::BehaviorModuleData;
 use crate::object::Object as GameObject;
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Wave 450: host-only path has no dual-world factory objects.
@@ -210,22 +209,6 @@ impl BehaviorModuleInterface for AutoFindHealingUpdate {
 }
 
 /// Factory for creating AutoFindHealingUpdate behaviors
-impl Snapshotable for AutoFindHealingUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_int(&mut self.next_scan_frames)
-            .map_err(|e| format!("AutoFindHealingUpdate xfer next_scan_frames: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct AutoFindHealingUpdateFactory;
 

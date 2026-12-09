@@ -45,7 +45,7 @@ bind_derived_body!(HiveStructureBody, UndeadBody);
 struct BodyBindingModule<T, B>
 where
     T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
-    B: BodyModuleInterface + Snapshotable + 'static,
+    B: BodyModuleInterface + 'static,
 {
     module_name_key: NameKeyType,
     data: ModuleDataHandle,
@@ -56,7 +56,7 @@ where
 impl<T, B> BodyBindingModule<T, B>
 where
     T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
-    B: BodyModuleInterface + Snapshotable + BindBodyData + 'static,
+    B: BodyModuleInterface + BindBodyData + 'static,
 {
     fn new(
         module_name: &str,
@@ -90,7 +90,7 @@ where
 impl<T, B> Module for BodyBindingModule<T, B>
 where
     T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
-    B: BodyModuleInterface + Snapshotable + BindBodyData + 'static,
+    B: BodyModuleInterface + BindBodyData + 'static,
 {
     fn get_module_name_key(&self) -> NameKeyType {
         self.module_name_key
@@ -169,25 +169,6 @@ pub(crate) fn install_body_for_module_with_definitions(
     Ok(false)
 }
 
-impl<T, B> Snapshotable for BodyBindingModule<T, B>
-where
-    T: ModuleData + Clone + Send + Sync + std::fmt::Debug + 'static,
-    B: BodyModuleInterface + Snapshotable + BindBodyData + 'static,
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.snapshot_body()?.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // No adapter version byte: each concrete body owns the C++ version
-        // chain and payload, including ActiveBody's health and damage state.
-        self.snapshot_body()?.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.snapshot_body()?.load_post_process()
-    }
-}
 
 pub(super) fn inactive_body_instance(
     data: BodyModuleData,
@@ -428,21 +409,6 @@ pub(crate) fn has_owned_empty_body_delete(module: &dyn Module) -> bool {
 
 /// Receiving catalog selection for the actual Body binding; the original full
 /// ActiveBody serializer remains shared with the compatibility adapter.
-#[cfg(test)]
-pub(crate) fn xfer_active_body_with_templates(
-    module: &mut dyn Module,
-    xfer: &mut dyn game_engine::common::system::Xfer,
-    lookup: &mut crate::object::body::active_body::DamageTemplateLookup<'_>,
-) -> Option<Result<(), String>> {
-    let binding = module
-        .as_any_mut()
-        .downcast_mut::<BodyBindingModule<ActiveBodyModuleData, ActiveBody>>()?;
-    Some(
-        binding
-            .snapshot_body()
-            .and_then(|mut body| body.xfer_with_template_lookup(xfer, Some(lookup))),
-    )
-}
 
 /// Native Object restore has no receiving particle manager yet, so decoded
 /// process-local particle IDs must be rejected before candidate admission.

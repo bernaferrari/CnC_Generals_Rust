@@ -7,7 +7,7 @@
 //! FILE: FireWeaponWhenDamagedBehavior.cpp lines 1-342
 
 use crate::upgrade::modules::upgrade_mux::UpgradeMuxRuntime;
-use crate::common::{AsciiString, Bool, ModuleData, ObjectID, Real, UnsignedInt, XferVersion};
+use crate::common::{AsciiString, Bool, ModuleData, ObjectID, Real, UnsignedInt};
 use crate::damage::{
     BodyDamageType, DamageInfo, DamageType, DamageTypeFlags, get_damage_type_flag,
 };
@@ -17,13 +17,12 @@ use crate::modules::{
     UpgradeModuleInterface,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::upgrade::{UpgradeMask, UpgradeMux, UpgradeMuxData};
 use crate::weapon::with_weapon_store;
 use crate::weapon::{Weapon, WeaponSlotType, WeaponStatus, WeaponTemplate};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::str::FromStr;
 use std::sync::{Arc, RwLock, Weak};
@@ -576,29 +575,6 @@ impl FireWeaponWhenDamagedBehavior {
         Ok(Self::allocate_weapon(template.clone(), object_id))
     }
 
-    fn xfer_weapon_option(
-        xfer: &mut dyn Xfer,
-        weapon: &mut Option<Weapon>,
-        template: &Option<Arc<WeaponTemplate>>,
-        object_id: crate::common::ObjectID,
-    ) -> Result<(), String> {
-        let mut has_weapon = weapon.is_some();
-        xfer.xfer_bool(&mut has_weapon)
-            .map_err(|e| format!("Failed to xfer weapon presence: {:?}", e))?;
-
-        if has_weapon {
-            if weapon.is_none() {
-                *weapon = Some(Self::ensure_weapon_for_xfer(template, object_id)?);
-            }
-            if let Some(weapon) = weapon.as_mut() {
-                weapon.xfer(xfer)?;
-            }
-        } else {
-            *weapon = None;
-        }
-
-        Ok(())
-    }
 }
 
 impl DamageModuleInterface for FireWeaponWhenDamagedBehavior {
@@ -786,117 +762,6 @@ impl BehaviorModuleInterface for FireWeaponWhenDamagedBehavior {
     }
 }
 
-impl Snapshotable for FireWeaponWhenDamagedBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.upgrade_mux.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-            .map_err(|e| format!("Failed to xfer update module base state: {}", e))?;
-        self.upgrade_mux
-            .xfer(xfer)
-            .map_err(|e| format!("Failed to xfer upgrade mux: {}", e))?;
-
-        let object_id = (if self.object_id == crate::common::INVALID_ID {
-            None
-        } else {
-            crate::helpers::TheGameLogic::find_object_by_id(self.object_id)
-                .or_else(|| crate::object::registry::OBJECT_REGISTRY.get_object(self.object_id))
-        })
-        .and_then(|obj| obj.read().ok().map(|guard| guard.get_id()))
-        .unwrap_or(crate::common::INVALID_ID);
-        let guard = self.module_data.read();
-        let data = guard.downcast_ref::<FireWeaponWhenDamagedBehaviorModuleData>()
-            .expect("Invalid module data");
-
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.reaction_weapon_pristine,
-            &data.reaction_weapon_pristine,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.reaction_weapon_damaged,
-            &data.reaction_weapon_damaged,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.reaction_weapon_really_damaged,
-            &data.reaction_weapon_really_damaged,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.reaction_weapon_rubble,
-            &data.reaction_weapon_rubble,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.continuous_weapon_pristine,
-            &data.continuous_weapon_pristine,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.continuous_weapon_damaged,
-            &data.continuous_weapon_damaged,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.continuous_weapon_really_damaged,
-            &data.continuous_weapon_really_damaged,
-            object_id,
-        )?;
-        Self::xfer_weapon_option(
-            xfer,
-            &mut self.continuous_weapon_rubble,
-            &data.continuous_weapon_rubble,
-            object_id,
-        )?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.upgrade_mux
-            .load_post_process()
-            .map_err(|e| format!("Failed to load upgrade mux: {}", e))?;
-
-        if let Some(weapon) = self.reaction_weapon_pristine.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.reaction_weapon_damaged.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.reaction_weapon_really_damaged.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.reaction_weapon_rubble.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.continuous_weapon_pristine.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.continuous_weapon_damaged.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.continuous_weapon_really_damaged.as_mut() {
-            weapon.load_post_process()?;
-        }
-        if let Some(weapon) = self.continuous_weapon_rubble.as_mut() {
-            weapon.load_post_process()?;
-        }
-
-        Ok(())
-    }
-}
 
 /// Glue that exposes FireWeaponWhenDamagedBehavior through the common Module trait.
 pub struct FireWeaponWhenDamagedBehaviorModule {
@@ -928,19 +793,6 @@ impl FireWeaponWhenDamagedBehaviorModule {
     }
 }
 
-impl Snapshotable for FireWeaponWhenDamagedBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for FireWeaponWhenDamagedBehaviorModule {
     fn as_any(&self) -> &dyn std::any::Any {

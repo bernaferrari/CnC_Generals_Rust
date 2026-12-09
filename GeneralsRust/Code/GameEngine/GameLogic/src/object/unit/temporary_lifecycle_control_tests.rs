@@ -208,11 +208,6 @@ fn local_goal(ai: &mut dyn AIUpdateInterface) -> Coord3D {
         .goal_position
 }
 #[test]
-fn native_path_distance_and_tick_use_exact_factory_owner_after_xfer() {
-    crate::modules::owned_native_path_save_control();
-}
-
-#[test]
 fn quickexit_preserves_lock_and_orders_replacement_callbacks() {
     if !child(concat!(
         module_path!(),
@@ -606,11 +601,6 @@ fn native_move_out_missing_path_fails_with_its_own_synchronous_cleanup() {
 }
 
 #[test]
-fn native_waypoint_command_requests_and_completes_path_for_factory_owner() {
-    crate::modules::owned_native_waypoint_control();
-}
-
-#[test]
 fn dirty_native_formation_recompute_uses_held_members_exact_identity() {
     if !child(concat!(
         module_path!(),
@@ -920,11 +910,6 @@ fn owner_aware_physics_queries_use_held_factory_object_facing_and_real_cargo() {
         assert!((native_mass - 7.0).abs() < 1.0e-5);
         assert!((legacy_mass - 2.0).abs() < 1.0e-5);
     });
-}
-
-#[test]
-fn native_waypoint_continuation_updates_inline_parent_goal_and_completes() {
-    crate::modules::owned_native_waypoint_control();
 }
 
 #[test]

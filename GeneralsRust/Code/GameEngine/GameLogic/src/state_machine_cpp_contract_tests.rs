@@ -1,7 +1,6 @@
 //! Dispatch-contract preservation tests, separate from native game parity fixtures.
 use super::*;
 use crate::state_machine::cpp_state::{CppState, CppStateAdapter, cpp_transition};
-use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
 use std::io::Cursor;
 
 #[derive(Debug)]
@@ -122,13 +121,6 @@ impl CppState for RecordingState {
         _: Option<Arc<crate::polygon_trigger::PolygonTrigger>>,
     ) {
         self.payload = mode as u32;
-    }
-    fn cpp_xfer_snapshot(
-        &mut self,
-        xfer: &mut dyn crate::common::xfer::Xfer,
-    ) -> Result<(), String> {
-        xfer.xfer_unsigned_int(&mut self.payload)
-            .map_err(|err| err.to_string())
     }
 }
 #[derive(Debug, Default)]
@@ -376,24 +368,3 @@ fn typed_predicates_preserve_payload_and_fail_closed_on_errors_or_wrong_types() 
     ));
 }
 
-#[test]
-fn state_payload_xfer_consumes_the_original_exact_wire() {
-    let mut state = CppStateAdapter::new(RecordingState::new());
-    let mut bytes = Cursor::new(Vec::new());
-    state
-        .xfer_snapshot(&mut XferSave::new(&mut bytes, 1))
-        .unwrap();
-    assert_eq!(bytes.get_ref(), &7u32.to_le_bytes());
-    let mut input = 31u32.to_le_bytes().to_vec();
-    input.extend_from_slice(&0xCAFE1234u32.to_le_bytes());
-    let mut load = XferLoad::new(Cursor::new(input), 1);
-    state.xfer_snapshot(&mut load).unwrap();
-    let mut sentinel = 0;
-    game_engine::common::system::Xfer::xfer_unsigned_int(&mut load, &mut sentinel).unwrap();
-    assert_eq!(sentinel, 0xCAFE1234);
-    let mut bytes = Cursor::new(Vec::new());
-    state
-        .xfer_snapshot(&mut XferSave::new(&mut bytes, 1))
-        .unwrap();
-    assert_eq!(bytes.get_ref(), &31u32.to_le_bytes());
-}

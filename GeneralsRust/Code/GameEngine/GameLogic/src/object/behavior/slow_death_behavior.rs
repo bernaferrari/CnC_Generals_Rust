@@ -40,9 +40,8 @@ use crate::modules::{
     UPDATE_SLEEP_FOREVER, UPDATE_SLEEP_NONE, UpdateModule, UpdateModuleInterface, UpdateModulePtr,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::weapon::with_weapon_store;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 pub type DieMuxData = crate::object::die::DieMuxData;
 use crate::helpers::TheWeaponStore;
 use crate::object::die::{
@@ -111,74 +110,6 @@ pub struct SlowDeathBehaviorModuleData {
 
 impl ModuleData for SlowDeathBehaviorModuleData {}
 
-impl Snapshotable for SlowDeathBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        let mut sink_rate = self.sink_rate;
-        xfer.xfer_real(&mut sink_rate).map_err(|e| e.to_string())?;
-        let mut probability_modifier = self.probability_modifier;
-        xfer.xfer_int(&mut probability_modifier)
-            .map_err(|e| e.to_string())?;
-        let mut modifier_bonus_per_overkill_percent = self.modifier_bonus_per_overkill_percent;
-        xfer.xfer_real(&mut modifier_bonus_per_overkill_percent)
-            .map_err(|e| e.to_string())?;
-        let mut sink_delay = self.sink_delay;
-        xfer.xfer_unsigned_int(&mut sink_delay)
-            .map_err(|e| e.to_string())?;
-        let mut sink_delay_variance = self.sink_delay_variance;
-        xfer.xfer_unsigned_int(&mut sink_delay_variance)
-            .map_err(|e| e.to_string())?;
-        let mut destruction_altitude = self.destruction_altitude;
-        xfer.xfer_real(&mut destruction_altitude)
-            .map_err(|e| e.to_string())?;
-        let mut destruction_delay = self.destruction_delay;
-        xfer.xfer_unsigned_int(&mut destruction_delay)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.sink_rate)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.probability_modifier)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.modifier_bonus_per_overkill_percent)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.sink_delay)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.sink_delay_variance)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.destruction_altitude)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.destruction_delay)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.destruction_delay_variance)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.fling_force)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.fling_force_variance)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.fling_pitch)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.fling_pitch_variance)
-            .map_err(|e| e.to_string())?;
-        let mut mask = self.mask_of_loaded_effects as i8;
-        xfer.xfer_byte(&mut mask).map_err(|e| e.to_string())?;
-        if xfer.get_xfer_mode() == game_engine::common::system::xfer::XferMode::Load {
-            self.mask_of_loaded_effects = mask as u8;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl EngineModuleData for SlowDeathBehaviorModuleData {
     fn set_module_tag_name_key(&mut self, key: NameKeyType) {
@@ -1389,36 +1320,6 @@ impl Module for SlowDeathBehavior {
     }
 }
 
-impl Snapshotable for SlowDeathBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SlowDeathBehavior xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_unsigned_int(&mut self.sink_frame)
-            .map_err(|e| format!("SlowDeathBehavior xfer sink_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.midpoint_frame)
-            .map_err(|e| format!("SlowDeathBehavior xfer midpoint_frame: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.destruction_frame)
-            .map_err(|e| format!("SlowDeathBehavior xfer destruction_frame: {:?}", e))?;
-        xfer.xfer_real(&mut self.accelerated_time_scale)
-            .map_err(|e| format!("SlowDeathBehavior xfer accelerated_time_scale: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.flags)
-            .map_err(|e| format!("SlowDeathBehavior xfer flags: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

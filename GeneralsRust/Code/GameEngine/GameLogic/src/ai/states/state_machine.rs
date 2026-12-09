@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -1051,125 +1050,3 @@ impl AIStateMachine {
     }
 }
 
-impl Snapshotable for AIStateMachine {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base
-            .crc(xfer)
-            .map_err(|e| format!("Failed to crc AIStateMachine base: {}", e))
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // AIStates.cpp:733-765 transfers the Coord3D vector, not Path nodes.
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer AIStateMachine version: {:?}", e))?;
-
-        self.base
-            .xfer(xfer)
-            .map_err(|e| format!("Failed to xfer AIStateMachine base: {}", e))?;
-
-        let mut count = self.data.goal_path.len() as i32;
-        xfer.xfer_int(&mut count)
-            .map_err(|e| format!("Failed to xfer AIStateMachine goal path size: {:?}", e))?;
-        if xfer.is_loading() {
-            self.data.goal_path.clear();
-        }
-
-        for i in 0..count.max(0) {
-            let mut pos = if xfer.is_loading() {
-                Coord3D::new(0.0, 0.0, 0.0)
-            } else {
-                self.data
-                    .goal_path
-                    .get(i as usize)
-                    .copied()
-                    .unwrap_or_else(|| Coord3D::new(0.0, 0.0, 0.0))
-            };
-            xfer.xfer_real(&mut pos.x)
-                .map_err(|e| format!("Failed to xfer goal_path[{i}].x: {:?}", e))?;
-            xfer.xfer_real(&mut pos.y)
-                .map_err(|e| format!("Failed to xfer goal_path[{i}].y: {:?}", e))?;
-            xfer.xfer_real(&mut pos.z)
-                .map_err(|e| format!("Failed to xfer goal_path[{i}].z: {:?}", e))?;
-            if xfer.is_loading() {
-                self.data.goal_path.push(pos);
-            }
-        }
-
-        let mut waypoint_name = self
-            .data
-            .pending_goal_waypoint_name
-            .clone()
-            .unwrap_or_else(|| {
-                self.data
-                    .goal_waypoint
-                    .as_ref()
-                    .map(|waypoint| waypoint.name.clone())
-                    .unwrap_or_default()
-            });
-        xfer.xfer_ascii_string(&mut waypoint_name)
-            .map_err(|e| format!("Failed to xfer AIStateMachine waypoint name: {:?}", e))?;
-        if xfer.is_loading() {
-            self.data.goal_waypoint = None;
-            self.data.pending_goal_waypoint_name = Some(waypoint_name);
-            // A loaded name has not been admitted against the driving terrain.
-            // Clear the old resolved ID until the explicit reference commit.
-            self.base.set_goal_waypoint(None);
-        } else if self.data.pending_goal_waypoint_name.is_none() {
-            self.base
-                .set_goal_waypoint(self.data.goal_waypoint.as_ref().map(|waypoint| waypoint.id));
-        }
-
-        let mut has_squad = self.data.goal_squad.is_some();
-        xfer.xfer_bool(&mut has_squad)
-            .map_err(|e| format!("Failed to xfer has_squad: {:?}", e))?;
-
-        if xfer.is_loading() {
-            if has_squad && self.data.goal_squad.is_none() {
-                self.data.goal_squad = Some(Arc::new(Squad::new()));
-            }
-        }
-
-        if has_squad {
-            if let Some(squad) = self.data.goal_squad.as_mut() {
-                Arc::make_mut(squad).xfer(xfer)?;
-            }
-        }
-
-        self.base.set_goal_squad(
-            self.data
-                .goal_squad
-                .as_ref()
-                .map(|value| Arc::downgrade(value)),
-        );
-
-        let mut temp_state_id = self.data.temporary_state_id.unwrap_or(INVALID_STATE_ID);
-
-        xfer.xfer_unsigned_int(&mut temp_state_id)
-            .map_err(|e| format!("Failed to xfer temporary_state_id: {:?}", e))?;
-
-        if xfer.is_loading() && temp_state_id != INVALID_STATE_ID {
-            self.data.temporary_state_id = self
-                .base
-                .get_state_name_by_id(temp_state_id)
-                .map(|_| temp_state_id);
-        }
-
-        if temp_state_id != INVALID_STATE_ID {
-            if let Some(state) = self.base.get_state_mut(temp_state_id) {
-                state.xfer_snapshot(xfer)?;
-            }
-        }
-
-        xfer.xfer_unsigned_int(&mut self.data.temporary_state_frame_end)
-            .map_err(|e| format!("Failed to xfer temporary_state_frame_end: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base
-            .load_post_process()
-            .map_err(|e| format!("Failed to load_post_process AIStateMachine base: {}", e))
-    }
-}

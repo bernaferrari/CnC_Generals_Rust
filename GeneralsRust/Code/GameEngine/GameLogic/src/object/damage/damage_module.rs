@@ -10,7 +10,6 @@
 
 use crate::common::{INVALID_ID, NameKeyType, ObjectID};
 use crate::object::Object;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::ModuleDataView;
 use std::sync::{Arc, RwLock};
 
@@ -34,28 +33,6 @@ impl Default for DamageModuleData {
     }
 }
 
-impl Snapshotable for DamageModuleData {
-    /// CRC for damage module data (C++ DamageModule::crc).
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    /// Serialize/deserialize damage module data (C++ DamageModule::xfer, version 1).
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: u8 = 1;
-        let mut version = CURRENT_VERSION;
-        let _ = xfer.xfer_version(&mut version, CURRENT_VERSION);
-        Ok(())
-    }
-
-    /// Post-process after loading (C++ DamageModule::loadPostProcess).
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(DamageModuleData, module_tag_name_key);
 

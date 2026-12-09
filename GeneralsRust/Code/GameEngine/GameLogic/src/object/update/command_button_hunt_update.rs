@@ -23,13 +23,10 @@ use crate::modules::{
     AIUpdateInterface, AIUpdateInterfaceExt, BehaviorModuleInterface, SpecialAbilityUpdateExt,
     UpdateModuleInterface, UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::object::special_power_template::{SpecialPowerTemplate, get_special_power_store};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::xfer::XferMode;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     CommandButtonHuntControlInterface, Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType,
 };
@@ -77,29 +74,6 @@ impl ModuleData for CommandButtonHuntUpdateModuleData {
     }
 }
 
-impl Snapshotable for CommandButtonHuntUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.scan_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.scan_range)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn first_value_token<'a>(tokens: &'a [&str]) -> Option<&'a str> {
     tokens.iter().copied().find(|token| *token != "=")
@@ -689,67 +663,6 @@ impl CommandButtonHuntUpdate {
     }
 }
 
-impl Snapshotable for CommandButtonHuntUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-        let mut command_button_name = self.command_button_name.clone();
-        xfer.xfer_ascii_string(&mut command_button_name)
-            .map_err(|e| format!("Failed to xfer command button name: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_ascii_string(&mut self.command_button_name)
-            .map_err(|e| format!("Failed to xfer command button name: {:?}", e))?;
-
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.command_button = None;
-            if !self.command_button_name.is_empty() {
-                let Some(object_arc) = self.object_arc() else {
-                    return Ok(());
-                };
-                let Ok(object) = object_arc.read() else {
-                    return Ok(());
-                };
-                let Some(control_bar) = crate::control_bar::control_bar_bridge_for(&object) else {
-                    return Ok(());
-                };
-                let canonical_name = control_bar
-                    .find_command_button_by_name(&self.command_button_name)
-                    .map(|button| button.get_name().to_owned())
-                    .unwrap_or_else(|| self.command_button_name.clone());
-                if let Some(command_set) =
-                    control_bar.find_command_set_by_name(object.get_command_set_string())
-                {
-                    for i in 0..MAX_COMMANDS_PER_SET {
-                        if let Some(button) = command_set.get_command_button(i) {
-                            if !button.get_name().is_empty()
-                                && button.get_name() == canonical_name.as_str()
-                            {
-                                self.command_button = Some(button.get_name().to_owned());
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl UpdateModuleInterface for CommandButtonHuntUpdate {
     fn update_simple(&mut self) -> UpdateSleepTime {
@@ -803,19 +716,6 @@ impl CommandButtonHuntUpdateModule {
     }
 }
 
-impl Snapshotable for CommandButtonHuntUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for CommandButtonHuntUpdateModule {
     fn get_module_name_key(&self) -> NameKeyType {

@@ -10,8 +10,6 @@ use crate::modules::{
     ExitInterface as ModuleExitInterface, UPDATE_SLEEP_FOREVER, UpdateModuleInterface,
     UpdateSleepTime,
 };
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
-use game_engine::common::system::{Snapshotable, Xfer, XferMode};
 use game_engine::common::thing::module::{Module, NameKeyType, Thing as ModuleThing};
 pub use generals_sim::object::spawn_point_production_exit::SpawnPointProductionExitModuleData;
 use generals_sim::object::spawn_point_production_exit::{MAX_SPAWN_POINTS, SpawnPointExitState};
@@ -328,19 +326,6 @@ impl SpawnPointProductionExitBehaviorModule {
     }
 }
 
-impl Snapshotable for SpawnPointProductionExitBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SpawnPointProductionExitBehaviorModule {
     fn get_production_exit_behavior(
@@ -381,75 +366,10 @@ impl Module for SpawnPointProductionExitBehaviorModule {
     }
 }
 
-impl Snapshotable for SpawnPointProductionExitBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.data.read().crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1).map_err(|err| {
-            format!("SpawnPointProductionExitBehavior::xfer version failed: {err}")
-        })?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        let mut occupants = [None; MAX_SPAWN_POINTS];
-        for (slot, occupant) in occupants.iter_mut().enumerate() {
-            let mut id = self
-                .exit
-                .occupants()
-                .get(slot)
-                .copied()
-                .flatten()
-                .unwrap_or(INVALID_ID);
-            xfer.xfer_object_id(&mut id).map_err(|err| {
-                format!("SpawnPointProductionExitBehavior::xfer spawn_point_occupier failed: {err}")
-            })?;
-            *occupant = (id != INVALID_ID).then_some(id);
-        }
-        if xfer.get_xfer_mode() == XferMode::Load {
-            self.exit.restore(occupants.into());
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.data.handle().write().load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
-    #[test]
-    fn spawn_point_xfer_keeps_occupant_order_and_rebuilds_poses() {
-        let mut source = SpawnPointProductionExitBehavior::new(Default::default(), 1);
-        source
-            .exit
-            .initialize(vec![(Coord3D::new(8.0, 9.0, 0.0), 0.0); MAX_SPAWN_POINTS]);
-        source.exit.set_occupant(1, Some(7));
-        source.exit.set_occupant(MAX_SPAWN_POINTS - 1, Some(19));
-        let mut bytes = Vec::new();
-        source
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-
-        let mut restored = SpawnPointProductionExitBehavior::new(Default::default(), 1);
-        restored.exit.initialize(Vec::new());
-        restored
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-        assert_eq!(restored.exit.occupants(), source.exit.occupants());
-        assert!(restored.exit.poses().is_none());
-        restored
-            .exit
-            .initialize(vec![(Coord3D::new(5.0, 9.0, 0.0), 1.0); MAX_SPAWN_POINTS]);
-        let (slot, &(position, orientation)) = restored.exit.first_free().unwrap();
-        assert_eq!(slot, 0);
-        assert_eq!(position.x, 5.0);
-        assert_eq!(orientation, 1.0);
-    }
 }

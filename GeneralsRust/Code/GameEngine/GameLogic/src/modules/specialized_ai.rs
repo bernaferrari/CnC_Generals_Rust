@@ -144,12 +144,6 @@ pub trait DozerAIUpdateInterface: Send + Sync {
     fn validate_owned_snapshot(&self) -> Result<(), String> {
         Err("Dozer owned snapshot unavailable".into())
     }
-    fn xfer_owned_snapshot_tail(
-        &mut self,
-        _xfer: &mut dyn crate::common::xfer::Xfer,
-    ) -> Result<(), String> {
-        Err("Dozer owned snapshot unavailable".into())
-    }
 
     fn finish_cancelled_task_with_world(
         &mut self,

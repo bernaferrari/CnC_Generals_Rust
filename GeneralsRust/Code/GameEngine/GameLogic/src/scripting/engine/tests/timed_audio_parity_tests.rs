@@ -14,56 +14,6 @@ fn in_child(test: &str) -> bool {
     )
 }
 
-#[test]
-#[cfg(not(target_arch = "wasm32"))]
-fn first_canonical_queries_insert_at_the_front_without_reordering_existing_rows() {
-    if !in_child("first_canonical_queries_insert_at_the_front_without_reordering_existing_rows") {
-        return;
-    }
-    let mut first = ScriptEngine::new_in_published_world().unwrap();
-    first.interpreter_mut().new_map();
-    let foreign = ScriptEngine::new_in_published_world().unwrap();
-    let names = ["TimerParity_Missing_First", "TimerParity_Missing_Second"];
-    for (slot, name) in names.iter().enumerate() {
-        let frame = 10 + slot as u32;
-        assert!(first.is_speech_complete_at_frame(name, false, frame));
-        assert!(first.is_audio_complete_at_frame(name, false, frame));
-    }
-    let expected = vec![(names[1].into(), 11), (names[0].into(), 10)];
-    assert_eq!(first.snapshot_xfer_tail().testing_speech, expected);
-    assert_eq!(first.snapshot_xfer_tail().testing_audio, expected);
-    // Actual version-6 engine wire must keep both list order and deadlines.
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
-    use std::io::Cursor;
-    let random_before = game_engine::common::random_value::get_game_logic_random_seed_state();
-    let mut saved = Cursor::new(Vec::new());
-    first.xfer(&mut XferSave::new(&mut saved, 1)).unwrap();
-    let saved = saved.into_inner();
-    let mut restored = ScriptEngine::new_in_published_world().unwrap();
-    restored
-        .xfer(&mut XferLoad::new(Cursor::new(saved.clone()), 1))
-        .unwrap();
-    assert_eq!(restored.snapshot_xfer_tail().testing_speech, expected);
-    assert_eq!(restored.snapshot_xfer_tail().testing_audio, expected);
-    let mut resaved = Cursor::new(Vec::new());
-    restored.xfer(&mut XferSave::new(&mut resaved, 1)).unwrap();
-    assert_eq!(resaved.into_inner(), saved);
-    assert_eq!(
-        game_engine::common::random_value::get_game_logic_random_seed_state(),
-        random_before
-    );
-    // Querying an existing row keeps its position and deadline.
-    assert!(first.is_speech_complete_at_frame(names[0], false, 12));
-    assert_eq!(first.snapshot_xfer_tail().testing_speech, expected);
-    assert!(first.is_audio_complete_at_frame(names[0], true, 12));
-    assert_eq!(
-        first.snapshot_xfer_tail().testing_audio,
-        [(names[1].into(), 11)]
-    );
-    assert!(foreign.snapshot_xfer_tail().testing_speech.is_empty());
-    assert!(foreign.snapshot_xfer_tail().testing_audio.is_empty());
-}
 
 #[cfg(not(target_arch = "wasm32"))]
 struct AudioFixtureDirectory {

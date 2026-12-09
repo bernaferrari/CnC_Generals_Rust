@@ -12,8 +12,6 @@ use crate::common::{
 use crate::helpers::TheThingFactory;
 use crate::object::{ModuleEntry, Object};
 use crate::weapon::{WeaponSlotType, WeaponStatus, WeaponTemplate, WeaponTemplateSet};
-use game_engine::common::system::xfer_load::XferLoad;
-use game_engine::common::system::xfer_save::XferSave;
 use game_engine::common::thing::thing_factory::{ensure_thing_factory_exists, get_thing_factory};
 use std::io::Cursor;
 use std::sync::RwLock;
@@ -105,18 +103,6 @@ impl Installed {
         self.object.write().unwrap().apply_upgrade_modules(key);
     }
 
-    fn bytes(&self, crc: bool) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        self.entry.with_module(|module| {
-            let mut xfer = XferSave::new(Cursor::new(&mut bytes), 1);
-            if crc {
-                module.crc(&mut xfer).unwrap();
-            } else {
-                module.xfer(&mut xfer).unwrap();
-            }
-        });
-        bytes
-    }
 
     fn player(&self) {
         if crate::player::player_list()
@@ -482,63 +468,6 @@ fn self_removal_fx_and_bonus_preserve_cpp_order_outside_module_guard() {
     assert_eq!(fixture.flags(), CommonBonusFlags::PLAYER_UPGRADE);
 }
 
-#[test]
-fn authored_all_triggers_conflicts_and_xfer_restore_only_installed_state() {
-    if !child(concat!(
-        module_path!(),
-        "::authored_all_triggers_conflicts_and_xfer_restore_only_installed_state"
-    )) {
-        return;
-    }
-    let _guard = crate::test_sync::lock();
-    let a = Installed::with_activation(
-        "OwnedWeaponBonusSave",
-        &format!("{TRIGGER} {SECOND}"),
-        &format!(
-            "RequiresAllTriggers = Yes\n ConflictsWith = {CONFLICT}\n FXListUpgrade = FX_OwnedWeaponBonus"
-        ),
-    );
-    let b = Installed::new("OwnedWeaponBonusRestore", "");
-    let recorder = effects(&a, false);
-    assert_eq!(a.bytes(true), vec![1, 0]);
-    assert_eq!(a.bytes(false), vec![1, 1, 1, 1, 1, 1, 0]);
-    a.apply(mask(TRIGGER));
-    assert!(!a.applied());
-    a.apply(mask(TRIGGER) | mask(SECOND) | mask(CONFLICT));
-    assert!(!a.applied());
-    assert!(a.flags().is_empty());
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 0);
-    a.apply(mask(TRIGGER) | mask(SECOND));
-    assert!(a.applied());
-    assert_eq!(a.flags(), CommonBonusFlags::PLAYER_UPGRADE);
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
-    assert_eq!(a.bytes(true), vec![1, 1]);
-    let bytes = a.bytes(false);
-    assert_eq!(bytes, vec![1, 1, 1, 1, 1, 1, 1]);
-    b.entry.with_module(|module| {
-        module
-            .xfer(&mut XferLoad::new(Cursor::new(bytes), 1))
-            .unwrap();
-        module.load_post_process().unwrap();
-    });
-    assert!(a.applied() && b.applied());
-    assert!(
-        b.flags().is_empty(),
-        "module restore does not replay owner flag implementation"
-    );
-    assert_eq!(b.bytes(true), vec![1, 1]);
-    b.apply(mask(TRIGGER));
-    assert!(b.flags().is_empty());
-    a.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!a.applied() && b.applied());
-    assert_eq!(a.flags(), CommonBonusFlags::PLAYER_UPGRADE);
-    b.object.write().unwrap().remove_upgrade_mask(mask(TRIGGER));
-    assert!(!b.applied());
-    b.apply(mask(TRIGGER));
-    assert!(b.applied());
-    assert_eq!(b.flags(), CommonBonusFlags::PLAYER_UPGRADE);
-    assert_eq!(recorder.calls.load(Ordering::SeqCst), 1);
-}
 
 #[test]
 fn bonus_change_notifies_exact_owner_weapons_once_and_reset_keeps_flag() {

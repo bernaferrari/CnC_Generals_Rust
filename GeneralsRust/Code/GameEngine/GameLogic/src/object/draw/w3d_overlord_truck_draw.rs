@@ -5,7 +5,6 @@ use crate::drawable::Drawable as DrawableTrait;
 use crate::object::drawable::DrawableArcExt;
 use crate::object::drawable::TintStatus;
 use game_engine::common::ini::{INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType, TimeOfDay};
 use std::any::Any;
 
@@ -42,17 +41,6 @@ impl ModuleData for W3DOverlordTruckDrawModuleData {
 impl DrawModuleData for W3DOverlordTruckDrawModuleData {
     fn as_any(&self) -> &dyn Any {
         self
-    }
-}
-impl Snapshotable for W3DOverlordTruckDrawModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
     }
 }
 
@@ -241,21 +229,6 @@ impl DrawModule for W3DOverlordTruckDraw {
 }
 super::drawable_archive::delegate_model_continuation!(W3DOverlordTruckDraw);
 
-impl Snapshotable for W3DOverlordTruckDraw {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)
-    }
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 #[cfg(test)]
 mod tests {

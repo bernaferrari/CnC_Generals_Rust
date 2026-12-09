@@ -1532,62 +1532,6 @@ impl fmt::Debug for SpecialPowerModule {
     }
 }
 
-impl game_engine::common::system::snapshot::Snapshotable for SpecialPowerModule {
-    fn crc(&self, xfer: &mut dyn crate::common::Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn crate::common::Xfer) -> Result<(), String> {
-        let mut version: crate::common::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("SpecialPowerModule version xfer failed: {:?}", e))?;
-
-        xfer.xfer_unsigned_int(&mut self.available_on_frame)
-            .map_err(|e| format!("SpecialPowerModule available_on_frame xfer failed: {:?}", e))?;
-        xfer.xfer_int(&mut self.paused_count)
-            .map_err(|e| format!("SpecialPowerModule paused_count xfer failed: {:?}", e))?;
-        xfer.xfer_unsigned_int(&mut self.paused_on_frame)
-            .map_err(|e| format!("SpecialPowerModule paused_on_frame xfer failed: {:?}", e))?;
-        xfer.xfer_real(&mut self.paused_percent)
-            .map_err(|e| format!("SpecialPowerModule paused_percent xfer failed: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        // Wave 353: empty dual-world → Ok(()).
-        if dual_world_registry_unavailable() {
-            return Ok(());
-        }
-
-        self.resolve_special_power();
-
-        if let Some(template) = &self.special_power_template() {
-            if self.paused_count == 0 && template.is_shared_n_sync() && template.has_public_timer()
-            {
-                let _ = crate::object::registry::OBJECT_REGISTRY.with_object(
-                    self.owner_object_id,
-                    |owner_guard| {
-                        if owner_guard.is_kind_of(KindOf::Structure) {
-                            owner_guard.with_controlling_player(|player_guard| {
-                                TheInGameUI::add_superweapon(
-                                    owner_guard.owning_world_services().as_deref(),
-                                    player_guard.get_player_index(),
-                                    self.get_power_name(),
-                                    self.owner_object_id,
-                                    template,
-                                );
-                            });
-                        }
-                    },
-                );
-            }
-        }
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

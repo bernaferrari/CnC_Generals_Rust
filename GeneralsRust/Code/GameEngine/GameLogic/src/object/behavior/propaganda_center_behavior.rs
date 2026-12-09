@@ -27,12 +27,10 @@ use game_engine::common::name_key_generator::NameKeyGenerator;
 #[cfg(feature = "allow_surrender")]
 use game_engine::common::rts::AsciiString;
 #[cfg(feature = "allow_surrender")]
-use game_engine::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 #[cfg(feature = "allow_surrender")]
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView, NameKeyType};
 
 #[cfg(feature = "allow_surrender")]
-use crate::common::xfer::XferExt;
 #[cfg(feature = "allow_surrender")]
 use crate::common::{INVALID_ID, ObjectID, UnsignedInt};
 #[cfg(feature = "allow_surrender")]
@@ -91,33 +89,6 @@ impl PropagandaCenterBehaviorModuleData {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for PropagandaCenterBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.base.crc(xfer)?;
-        let mut brainwash_duration = self.brainwash_duration;
-        xfer.xfer_unsigned_int(&mut brainwash_duration)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        self.base.xfer(xfer)?;
-        xfer.xfer_unsigned_int(&mut self.brainwash_duration)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 crate::impl_legacy_module_data_with_key_field!(
@@ -467,84 +438,6 @@ impl BehaviorModuleInterface for PropagandaCenterBehavior {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for PropagandaCenterBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("xfer version failed: {e:?}"))?;
-
-        Snapshotable::crc(&self.prison_behavior, xfer).map_err(|e| e.to_string())?;
-
-        let mut brainwashing_subject_id = self.brainwashing_subject_id;
-        xfer.xfer_object_id(&mut brainwashing_subject_id)
-            .map_err(|e| e.to_string())?;
-        let mut brainwashing_subject_start_frame = self.brainwashing_subject_start_frame;
-        xfer.xfer_unsigned_int(&mut brainwashing_subject_start_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut list_count: u16 = self.brainwashed_list.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_unsigned_short(&mut list_count)
-            .map_err(|e| e.to_string())?;
-
-        for id in self
-            .brainwashed_list
-            .iter()
-            .copied()
-            .take(list_count as usize)
-        {
-            let mut id_copy = id;
-            xfer.xfer_object_id(&mut id_copy)
-                .map_err(|e| e.to_string())?;
-        }
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("xfer version failed: {e:?}"))?;
-
-        Snapshotable::xfer(&mut self.prison_behavior, xfer).map_err(|e| e.to_string())?;
-
-        xfer.xfer_object_id(&mut self.brainwashing_subject_id)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.brainwashing_subject_start_frame)
-            .map_err(|e| e.to_string())?;
-
-        let mut list_count: u16 = self.brainwashed_list.len().min(u16::MAX as usize) as u16;
-        xfer.xfer_unsigned_short(&mut list_count)
-            .map_err(|e| e.to_string())?;
-
-        if xfer.get_xfer_mode() == XferMode::Save {
-            for id in self
-                .brainwashed_list
-                .iter()
-                .copied()
-                .take(list_count as usize)
-            {
-                let mut id_copy = id;
-                xfer.xfer_object_id(&mut id_copy)
-                    .map_err(|e| e.to_string())?;
-            }
-        } else {
-            self.brainwashed_list.clear();
-            for _ in 0..list_count {
-                let mut id: ObjectID = 0;
-                xfer.xfer_object_id(&mut id).map_err(|e| e.to_string())?;
-                self.brainwashed_list.push(id);
-            }
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.prison_behavior).map_err(|e| e.to_string())?;
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 #[derive(Debug)]
@@ -640,28 +533,6 @@ impl ContainModuleInterface for PropagandaCenterBehaviorContainHandle {
     }
 }
 
-#[cfg(feature = "allow_surrender")]
-impl Snapshotable for PropagandaCenterBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if let Ok(guard) = self.behavior.lock() {
-            Snapshotable::crc(&*guard, xfer)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if let Ok(mut guard) = self.behavior.lock() {
-            Snapshotable::xfer(&mut *guard, xfer)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(feature = "allow_surrender")]
 impl Module for PropagandaCenterBehaviorModule {

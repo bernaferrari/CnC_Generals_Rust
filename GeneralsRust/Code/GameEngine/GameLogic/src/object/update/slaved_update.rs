@@ -6,7 +6,6 @@
 use std::sync::{Arc, RwLock};
 
 use crate::common::ObjectStatus;
-use crate::common::xfer::XferExt;
 use crate::common::{
     AsciiString, Bool, CommandSourceType, Coord3D, DisabledType, FROM_BOUNDING_SPHERE_2D,
     FROM_CENTER_3D, INVALID_ID, Int, LOGICFRAMES_PER_SECOND, ModelConditionFlag, ObjectID,
@@ -21,10 +20,8 @@ use crate::modules::{
     StealthControllerExt, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataRead, NameKeyType};
 
 /// Wave 402: host-only path has no dual-world factory objects.
@@ -95,69 +92,6 @@ impl SlavedUpdateModuleData {
     }
 }
 
-impl Snapshotable for SlavedUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.guard_max_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.guard_wander_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.attack_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.attack_wander_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.scout_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.scout_wander_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.dist_to_target_to_grant_range_bonus)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.repair_range)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.repair_min_altitude)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.repair_max_altitude)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_real(&mut self.repair_rate_per_second)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_int(&mut self.repair_when_health_below_percentage)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.min_ready_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.max_ready_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.min_weld_frames)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.max_weld_frames)
-            .map_err(|e| e.to_string())?;
-        let mut welding_sys = self.welding_sys_name.to_string();
-        xfer.xfer_ascii_string(&mut welding_sys)
-            .map_err(|e| e.to_string())?;
-        let mut welding_bone = self.welding_fx_bone.to_string();
-        xfer.xfer_ascii_string(&mut welding_bone)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut self.stay_on_same_layer_as_master)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.welding_sys_name = crate::common::AsciiString::from(welding_sys.as_str());
-            self.welding_fx_bone = crate::common::AsciiString::from(welding_bone.as_str());
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(SlavedUpdateModuleData, module_tag_name_key);
 
@@ -1040,62 +974,7 @@ impl SlavedUpdate {
         }
     }
 
-    fn save(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("SlavedUpdate::save failed to xfer {field}: {err}");
-            }
-        };
 
-        xfer.xfer_version_write(1);
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        let mut slaver = self.slaver;
-        let mut guard_point_offset = self.guard_point_offset;
-        let mut frames_to_wait = self.frames_to_wait;
-        let mut repair_state = self.repair_state as i32;
-        let mut repairing = self.repairing;
-
-        xfer_io(xfer.xfer_object_id(&mut slaver), "slaver");
-        xfer.xfer_coord3d(&mut guard_point_offset);
-        xfer_io(xfer.xfer_i32(&mut frames_to_wait), "frames_to_wait");
-        xfer_io(xfer.xfer_i32(&mut repair_state), "repair_state");
-        xfer_io(xfer.xfer_bool(&mut repairing), "repairing");
-
-        Ok(())
-    }
-
-    fn load(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("SlavedUpdate::load failed to xfer {field}: {err}");
-            }
-        };
-
-        let version = xfer.xfer_version_read();
-        if version >= 1 {
-            xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-            xfer_io(xfer.xfer_object_id(&mut self.slaver), "slaver");
-            xfer.xfer_coord3d(&mut self.guard_point_offset);
-            xfer_io(xfer.xfer_i32(&mut self.frames_to_wait), "frames_to_wait");
-
-            let mut repair_state = 0i32;
-            xfer_io(xfer.xfer_i32(&mut repair_state), "repair_state");
-            self.repair_state = match repair_state {
-                1 => RepairState::Unpacking,
-                2 => RepairState::Packing,
-                3 => RepairState::Ready,
-                4 => RepairState::Extending,
-                5 => RepairState::Retracting,
-                6 => RepairState::Welding,
-                _ => RepairState::None,
-            };
-
-            xfer_io(xfer.xfer_bool(&mut self.repairing), "repairing");
-        }
-        Ok(())
-    }
 }
 
 impl UpdateModuleInterface for SlavedUpdate {
@@ -1404,43 +1283,6 @@ impl SlavedUpdateInterface for SlavedUpdate {
     }
 }
 
-impl Snapshotable for SlavedUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer.xfer_version_write(1);
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-
-        let mut slaver = self.slaver;
-        let mut guard_point_offset = self.guard_point_offset.clone();
-        let mut frames_to_wait = self.frames_to_wait;
-        let mut repair_state = self.repair_state as i32;
-        let mut repairing = self.repairing;
-
-        xfer.xfer_object_id(&mut slaver)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_coord3d(&mut guard_point_offset);
-        xfer.xfer_i32(&mut frames_to_wait)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_i32(&mut repair_state)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_bool(&mut repairing).map_err(|e| e.to_string())?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        if xfer.is_writing() {
-            self.save(xfer)?;
-        } else {
-            self.load(xfer)?;
-        }
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes SlavedUpdate through the common Module trait.
 pub struct SlavedUpdateModule {
@@ -1469,19 +1311,6 @@ impl SlavedUpdateModule {
     }
 }
 
-impl Snapshotable for SlavedUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for SlavedUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

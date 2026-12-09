@@ -1465,38 +1465,6 @@ impl UnitAiRuntime {
             }
         }
     }
-    pub(super) fn xfer_locomotor_set_state(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.xfer_locomotor_set_state_with_lookup(xfer, None)
-    }
-    pub(super) fn xfer_locomotor_set_state_with_lookup(
-        &mut self,
-        xfer: &mut dyn Xfer,
-        lookup: Option<&mut crate::locomotor::LocomotorTemplateLookup<'_>>,
-    ) -> Result<(), String> {
-        // C++ AIUpdate.cpp:5130-5145 clears only the receiving set before load.
-        if xfer.is_loading() {
-            self.data.locomotor_set.clear();
-        }
-        let mut current_name = self.data.locomotor_set.active_name().map(str::to_owned);
-        match lookup {
-            Some(lookup) => self
-                .data
-                .locomotor_set
-                .xfer_self_and_cur_loco_ptr_with_lookup(xfer, &mut current_name, lookup)?,
-            None => {
-                let store = self.owning_locomotor_store();
-                self.data
-                    .locomotor_set
-                    .xfer_self_and_cur_loco_ptr(xfer, &mut current_name, store.as_deref())?
-            }
-        }
-        let mut current_set = self.data.current_locomotor_set as i32;
-        xfer.xfer_int(&mut current_set).map_err(|e| e.to_string())?;
-        if xfer.is_loading() {
-            self.data.current_locomotor_set = locomotor_set_type_from_i32(current_set)?;
-        }
-        Ok(())
-    }
     pub(super) fn friend_get_turret_sync(&self) -> TurretType {
         self.data.friend_get_turret_sync()
     }

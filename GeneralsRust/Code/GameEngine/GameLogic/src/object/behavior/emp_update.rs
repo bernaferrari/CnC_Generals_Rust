@@ -6,12 +6,7 @@
 //! Author: EA Pacific (C++ version)
 //! Rust conversion: 2025
 
-use crate::common::xfer::XferExt;
-use crate::common::{
-    AsciiString, Bool, Color, Coord3D, GameLogicRandomValue, GameLogicRandomValueReal, Int, KindOf,
-    KindOfMaskType, Matrix3D, ModuleData, ObjectID, PI, Real, Relationship, UnsignedInt,
-    XferVersion,
-};
+use crate::common::{AsciiString, Bool, Color, Coord3D, GameLogicRandomValue, GameLogicRandomValueReal, Int, KindOf, KindOfMaskType, Matrix3D, ModuleData, ObjectID, PI, Real, Relationship, UnsignedInt};
 use crate::helpers::{TheGameLogic, TheParticleSystemManager, ThePartitionManager};
 use crate::modules::{
     AIUpdateInterfaceExt, BehaviorModuleInterface, UpdateModuleInterface, UpdateSleepTime,
@@ -25,7 +20,6 @@ use crate::object::{
 use crate::weapon::WeaponAffectsMask;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, NameKeyType};
 use std::sync::{Arc, RwLock, Weak};
 
@@ -623,23 +617,6 @@ impl BehaviorModuleInterface for EMPUpdate {
     }
 }
 
-impl Snapshotable for EMPUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes EMPUpdate through the common Module trait.
 pub struct EMPUpdateModule {
@@ -667,19 +644,6 @@ impl EMPUpdateModule {
     }
 }
 
-impl Snapshotable for EMPUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for EMPUpdateModule {
     fn as_any(&self) -> &dyn std::any::Any {

@@ -1206,39 +1206,7 @@ impl ProductionUpdate {
         }
     }
 
-    pub fn save(&mut self, xfer: &mut dyn Xfer) {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("ProductionUpdate::save failed to xfer {field}: {err}");
-            }
-        };
 
-        xfer.xfer_version_write(1);
-        xfer_io(xfer.xfer_u32(&mut self.unique_id), "unique_id");
-        xfer_io(
-            xfer.xfer_u32(&mut self.construction_complete_frame),
-            "construction_complete_frame",
-        );
-        // Save production queue, doors, flags, etc.
-    }
-
-    pub fn load(&mut self, xfer: &mut dyn Xfer) {
-        let xfer_io = |result: std::io::Result<()>, field: &str| {
-            if let Err(err) = result {
-                panic!("ProductionUpdate::load failed to xfer {field}: {err}");
-            }
-        };
-
-        let version = xfer.xfer_version_read();
-        if version >= 1 {
-            xfer_io(xfer.xfer_u32(&mut self.unique_id), "unique_id");
-            xfer_io(
-                xfer.xfer_u32(&mut self.construction_complete_frame),
-                "construction_complete_frame",
-            );
-            // Load production queue, doors, flags, etc.
-        }
-    }
 }
 
 pub type ProductionID = u32;

@@ -2,7 +2,6 @@
 use super::AIStateMachine;
 use crate::ai::squad::Squad;
 use crate::object::Object;
-use game_engine::common::system::{Snapshotable, xfer_load::XferLoad, xfer_save::XferSave};
 use std::io::Cursor;
 use std::sync::{Arc, RwLock};
 
@@ -21,13 +20,6 @@ fn ids(goal: &Arc<Squad>) -> Vec<u32> {
 }
 fn machine(owner: &Arc<RwLock<Object>>) -> AIStateMachine {
     AIStateMachine::new(Arc::downgrade(owner), "owned squad")
-}
-fn save(machine: &mut AIStateMachine) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    machine
-        .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-        .unwrap();
-    bytes
 }
 #[test]
 fn assigning_squad_copies_membership_and_keeps_source_independent() {
@@ -62,29 +54,6 @@ fn same_id_machine_goals_stay_separate_during_interleaved_replacement_and_clear(
     assert!(a.get_goal_squad().is_none());
     assert!(a.base.get_goal_squad().is_none());
     assert_eq!(ids(&b.get_goal_squad().unwrap()), vec![13, 17]);
-}
-#[test]
-fn restoring_squad_replaces_existing_membership_and_resaves_identical_bytes() {
-    let _serial = crate::test_sync::lock();
-    let owner = Arc::new(RwLock::new(Object::new_test(0x7AF11012, 100.0)));
-    let mut source = machine(&owner);
-    assert_eq!(
-        source.base.init_default_state(),
-        crate::state_machine::StateReturnType::Continue
-    );
-    source.set_goal_squad(Some(goal(&[41, 43, 47])));
-    let bytes = save(&mut source);
-    let mut loaded = machine(&owner);
-    loaded.set_goal_squad(Some(goal(&[101, 103])));
-    loaded
-        .xfer(&mut XferLoad::new(Cursor::new(bytes.clone()), 1))
-        .unwrap();
-    assert_eq!(ids(&loaded.get_goal_squad().unwrap()), vec![41, 43, 47]);
-    assert_eq!(
-        ids(&loaded.base.get_goal_squad().unwrap()),
-        vec![41, 43, 47]
-    );
-    assert_eq!(save(&mut loaded), bytes);
 }
 #[test]
 fn live_member_query_does_not_change_authored_membership() {

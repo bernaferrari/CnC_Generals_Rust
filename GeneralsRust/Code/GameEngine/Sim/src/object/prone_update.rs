@@ -1,7 +1,6 @@
 //! ProneUpdate.cpp damage-to-frames conversion and countdown.
 
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use generals_game_domain::primitives::Real;
 use serde::{Deserialize, Serialize};
@@ -37,19 +36,6 @@ impl ModuleData for ProneUpdateModuleData {
     }
 }
 
-impl Snapshotable for ProneUpdateModuleData {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn xfer(&mut self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 impl ProneUpdateModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {

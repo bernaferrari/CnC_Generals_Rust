@@ -3,7 +3,6 @@
 use crate::kind_of::classic::kindof_from_name;
 use game_engine::common::ini::{FieldParse as IniFieldParse, INI, INIError};
 use game_engine::common::rts::science::{SCIENCE_INVALID, ScienceType, get_science_store};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     BaseModuleData, ModuleData, ModuleDataHandle, NameKeyType,
 };
@@ -109,21 +108,6 @@ impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> ModuleData for CrateCol
     }
 }
 
-impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> Snapshotable
-    for CrateCollideDataAdapter<T>
-{
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 /// Upgrade pair structure for bonus calculations
 #[derive(Debug, Clone, PartialEq)]

@@ -15,7 +15,6 @@ use crate::object::die::{
 use crate::object::registry::OBJECT_REGISTRY;
 use crate::system::game_logic::get_game_logic;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock};
 
 /// Wave 452: host-only path has no dual-world factory objects.
@@ -41,19 +40,6 @@ impl Default for DamDieModuleData {
     }
 }
 
-impl Snapshotable for DamDieModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 crate::impl_legacy_module_data_via_base!(DamDieModuleData, base);
 

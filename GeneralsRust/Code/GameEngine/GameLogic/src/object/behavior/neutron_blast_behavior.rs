@@ -7,10 +7,7 @@
 //! - Optionally affects airborne targets and allies
 
 use crate::ai::CommandSourceType;
-use crate::common::{
-    Bool, KindOf, ModuleData, ObjectID, PLAYERMASK_ALL, Real, Relationship, UnsignedInt,
-    XferVersion,
-};
+use crate::common::{Bool, KindOf, ModuleData, ObjectID, PLAYERMASK_ALL, Real, Relationship, UnsignedInt};
 use crate::damage::DamageInfo;
 use crate::helpers::{TheGameLogic, ThePartitionManager};
 use crate::modules::{
@@ -19,11 +16,10 @@ use crate::modules::{
 };
 use crate::object::DrawableArcExt;
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::{BehaviorModuleData, xfer_update_module_base_state};
+use crate::object::behavior::behavior_module::{BehaviorModuleData};
 use crate::object::draw::TerrainDecalType;
 use crate::object::registry::OBJECT_REGISTRY;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::sync::{Arc, RwLock, Weak};
 
 /// Wave 327: host-only path has no dual-world factory objects.
@@ -259,28 +255,6 @@ impl BehaviorModuleInterface for NeutronBlastBehavior {
     }
 }
 
-impl Snapshotable for NeutronBlastBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct NeutronBlastBehaviorFactory;
 impl NeutronBlastBehaviorFactory {

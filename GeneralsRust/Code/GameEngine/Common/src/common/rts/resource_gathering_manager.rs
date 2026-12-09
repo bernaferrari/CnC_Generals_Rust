@@ -5,7 +5,6 @@
 
 use std::collections::VecDeque;
 
-use crate::common::system::{Snapshotable, Xfer, XferMode, XferVersion};
 
 /// Object ID type for tracking game objects
 pub type ObjectId = u32;
@@ -264,44 +263,6 @@ impl Default for ResourceGatheringManager {
     }
 }
 
-impl Snapshotable for ResourceGatheringManager {
-    fn crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ ResourceGatheringManager::crc() is intentionally empty
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        const CURRENT_VERSION: XferVersion = 1;
-        let mut version = CURRENT_VERSION;
-        xfer.xfer_version(&mut version, CURRENT_VERSION)
-            .map_err(|err| err.to_string())?;
-
-        let mut warehouses: Vec<u32> = match xfer.get_xfer_mode() {
-            XferMode::Load => Vec::new(),
-            _ => self.supply_warehouses.iter().copied().collect(),
-        };
-        let mut centers: Vec<u32> = match xfer.get_xfer_mode() {
-            XferMode::Load => Vec::new(),
-            _ => self.supply_centers.iter().copied().collect(),
-        };
-
-        xfer.xfer_vec_unsigned_int(&mut warehouses)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_vec_unsigned_int(&mut centers)
-            .map_err(|err| err.to_string())?;
-
-        if matches!(xfer.get_xfer_mode(), XferMode::Load) {
-            self.supply_warehouses = VecDeque::from(warehouses);
-            self.supply_centers = VecDeque::from(centers);
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

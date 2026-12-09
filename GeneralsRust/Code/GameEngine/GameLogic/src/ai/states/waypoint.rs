@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -63,7 +62,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -372,9 +371,6 @@ impl StateImplementation for AIFollowWaypointPathAsTeamState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFollowWaypointPathAsTeamState {
@@ -386,9 +382,6 @@ impl CppState for AIFollowWaypointPathAsTeamState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.waypoint_enter(None, None)
@@ -952,9 +945,6 @@ impl StateImplementation for AIFollowWaypointPathAsTeamExactState {
         let _ = self.cpp_on_exit(status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFollowWaypointPathAsTeamExactState {
@@ -966,9 +956,6 @@ impl CppState for AIFollowWaypointPathAsTeamExactState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.exact_team_enter(None, None)
@@ -1329,9 +1316,6 @@ impl StateImplementation for AIFollowWaypointPathAsIndividualsState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFollowWaypointPathAsIndividualsState {
@@ -1343,9 +1327,6 @@ impl CppState for AIFollowWaypointPathAsIndividualsState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.individuals_enter(None, None)
@@ -1740,9 +1721,6 @@ impl StateImplementation for AIFollowWaypointPathAsIndividualsExactState {
         let _ = self.cpp_on_exit(status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl CppState for AIFollowWaypointPathAsIndividualsExactState {
@@ -1754,9 +1732,6 @@ impl CppState for AIFollowWaypointPathAsIndividualsExactState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter(&mut self) -> Result<StateReturnType, String> {
         self.exact_individuals_enter(None, None)
@@ -1911,194 +1886,15 @@ impl AIFollowWaypointPathAsIndividualsExactState {
     }
 }
 
-impl Snapshotable for AIFollowWaypointPathAsTeamState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
 
-        self.core.crc(xfer)
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
 
-        self.core.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIFollowWaypointPathAsIndividualsState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        self.core.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        self.core.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIFollowWaypointPathAsTeamExactState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        self.movement.crc(xfer)?;
-        let mut id: WaypointId = self
-            .pending_last_waypoint
-            .or_else(|| self.last_waypoint.as_ref().map(|w| w.id))
-            .unwrap_or(INVALID_ID);
-        xfer.xfer_unsigned_int(&mut id)
-            .map_err(|e| format!("Failed to crc team waypoint id: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        self.movement.xfer(xfer)?;
-        let mut id: WaypointId = self
-            .pending_last_waypoint
-            .or_else(|| self.last_waypoint.as_ref().map(|w| w.id))
-            .unwrap_or(INVALID_ID);
-        xfer.xfer_unsigned_int(&mut id)
-            .map_err(|e| format!("Failed to xfer team waypoint id: {:?}", e))?;
-        if xfer.is_loading() {
-            self.last_waypoint = None;
-            self.pending_last_waypoint = (id != INVALID_ID).then_some(id);
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIFollowWaypointPathAsIndividualsExactState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        self.movement.crc(xfer)?;
-        let mut id: WaypointId = self
-            .pending_last_waypoint
-            .or_else(|| self.last_waypoint.as_ref().map(|w| w.id))
-            .unwrap_or(INVALID_ID);
-        xfer.xfer_unsigned_int(&mut id)
-            .map_err(|e| format!("Failed to crc individual waypoint id: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        self.movement.xfer(xfer)?;
-        let mut id: WaypointId = self
-            .pending_last_waypoint
-            .or_else(|| self.last_waypoint.as_ref().map(|w| w.id))
-            .unwrap_or(INVALID_ID);
-        xfer.xfer_unsigned_int(&mut id)
-            .map_err(|e| format!("Failed to xfer individual waypoint id: {:?}", e))?;
-        if xfer.is_loading() {
-            self.last_waypoint = None;
-            self.pending_last_waypoint = (id != INVALID_ID).then_some(id);
-        }
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod exact_snapshot_tests {
     use super::*;
-    use game_engine::common::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
-    fn save(value: &mut impl Snapshotable) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        value
-            .xfer(&mut XferSave::new(Cursor::new(&mut bytes), 1))
-            .unwrap();
-        bytes
-    }
 
-    #[test]
-    fn exact_individual_snapshot_preserves_movement_and_unresolved_waypoint() {
-        let machine = StateMachine::new(None, "exact save control");
-        let mut source = AIFollowWaypointPathAsIndividualsExactState::new(&machine);
-        source.pending_last_waypoint = Some(0x7e0101);
-        source.movement.goal_position = Coord3D::new(11.0, 22.0, 33.0);
-        source.movement.goal_layer = 1;
-        source.movement.waiting_for_path = true;
-        source.movement.path_timestamp = 917;
-        source.movement.blocked_repath_timestamp = 811;
-        source.movement.adjust_destinations = false;
-        let bytes = save(&mut source);
-        let mut restored = AIFollowWaypointPathAsIndividualsExactState::new(&machine);
-        restored
-            .xfer(&mut XferLoad::new(&mut Cursor::new(bytes.clone()), 1))
-            .unwrap();
-        assert_eq!(restored.pending_last_waypoint, Some(0x7e0101));
-        assert!(restored.last_waypoint.is_none());
-        assert_eq!(
-            restored.movement.goal_position,
-            source.movement.goal_position
-        );
-        assert_eq!(restored.movement.path_timestamp, 917);
-        assert_eq!(restored.movement.blocked_repath_timestamp, 811);
-        assert!(restored.movement.waiting_for_path);
-        assert!(!restored.movement.adjust_destinations);
-        assert_eq!(save(&mut restored), bytes);
-    }
 
-    #[test]
-    fn exact_team_snapshot_retains_id_without_terrain_publication() {
-        let machine = StateMachine::new(None, "exact team save control");
-        let mut source = AIFollowWaypointPathAsTeamExactState::new(&machine);
-        source.pending_last_waypoint = Some(0x7e0102);
-        source.movement.goal_position = Coord3D::new(41.0, 52.0, 63.0);
-        let bytes = save(&mut source);
-        let mut restored = AIFollowWaypointPathAsTeamExactState::new(&machine);
-        restored
-            .xfer(&mut XferLoad::new(&mut Cursor::new(bytes.clone()), 1))
-            .unwrap();
-        assert_eq!(restored.pending_last_waypoint, Some(0x7e0102));
-        assert!(restored.last_waypoint.is_none());
-        assert_eq!(
-            restored.movement.goal_position,
-            source.movement.goal_position
-        );
-        assert_eq!(save(&mut restored), bytes);
-    }
 }

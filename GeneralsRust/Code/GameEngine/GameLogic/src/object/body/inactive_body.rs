@@ -11,7 +11,6 @@ use super::body_module::{
     VeterancyLevel,
 };
 use crate::common::INVALID_ID;
-use game_engine::common::system::{Snapshotable, Xfer};
 
 /// Inactive body implementation - indestructible objects with no health
 pub struct InactiveBody {
@@ -52,23 +51,6 @@ impl InactiveBody {
     }
 }
 
-impl Snapshotable for InactiveBody {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // InactiveBody.cpp:155-176 owns a version before the base body chain.
-        let mut version = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
 
 impl BodyModuleInterface for InactiveBody {
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
@@ -295,9 +277,6 @@ impl BodyModuleInterface for InactiveBody {
         Ok(())
     }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 #[cfg(test)]

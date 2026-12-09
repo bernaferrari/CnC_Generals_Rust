@@ -6,7 +6,6 @@ use crate::object::draw::draw_module::RGBColor;
 use crate::object::update::ai_update_interface::AIUpdateModuleData;
 use game_engine::common::global_data;
 use game_engine::common::ini::{FieldParse, INI, INIError, INILoadType};
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{ModuleData, NameKeyType};
 use std::any::Any;
 
@@ -104,47 +103,6 @@ impl ModuleData for ChinookAIUpdateModuleData {
     }
 }
 
-impl Snapshotable for ChinookAIUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let xfer_io = |r: std::io::Result<()>| r.map_err(|e| e.to_string());
-        self.base.xfer(xfer)?;
-        xfer_io(xfer.xfer_int(&mut self.max_boxes_data))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.center_delay))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.warehouse_delay))?;
-        xfer_io(xfer.xfer_real(&mut self.warehouse_scan_distance))?;
-        xfer_io(xfer.xfer_ascii_string(self.supplies_depleted_voice.as_mut_string_buffer()))?;
-        xfer_io(xfer.xfer_ascii_string(self.rope_name.as_mut_string_buffer()))?;
-        xfer_io(xfer.xfer_ascii_string(self.rotor_wash_particle_system.as_mut_string_buffer()))?;
-        xfer_io(xfer.xfer_real(&mut self.rappel_speed))?;
-        xfer_io(xfer.xfer_real(&mut self.rope_drop_speed))?;
-        xfer_io(xfer.xfer_real(&mut self.rope_width))?;
-        xfer_io(xfer.xfer_real(&mut self.rope_final_height))?;
-        xfer_io(xfer.xfer_real(&mut self.rope_wobble_len))?;
-        xfer_io(xfer.xfer_real(&mut self.rope_wobble_amp))?;
-        xfer_io(xfer.xfer_real(&mut self.rope_wobble_rate))?;
-        xfer_io(xfer.xfer_unsigned_byte(&mut self.rope_color.r))?;
-        xfer_io(xfer.xfer_unsigned_byte(&mut self.rope_color.g))?;
-        xfer_io(xfer.xfer_unsigned_byte(&mut self.rope_color.b))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.num_ropes))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.per_rope_delay_min))?;
-        xfer_io(xfer.xfer_unsigned_int(&mut self.per_rope_delay_max))?;
-        xfer_io(xfer.xfer_real(&mut self.min_drop_height))?;
-        xfer_io(xfer.xfer_bool(&mut self.wait_for_ropes_to_drop))?;
-        xfer_io(xfer.xfer_int(&mut self.upgraded_supply_boost))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn parse_auto_acquire_field(
     _ini: &mut INI,

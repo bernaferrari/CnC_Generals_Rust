@@ -48,12 +48,10 @@ use crate::object::Object;
 use bitflags::bitflags;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView};
 use std::any::Any;
 use std::sync::{Arc, RwLock};
 
-use crate::object::behavior::behavior_module::xfer_behavior_module_base_versions;
 
 /// Wave 323: host-only path has no dual-world factory objects.
 #[inline]
@@ -207,47 +205,6 @@ impl Default for DieModuleData {
     }
 }
 
-impl Snapshotable for DieModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("DieModuleData xfer version: {e:?}"))?;
-
-        let mut death_types = self.die_mux_data.death_types;
-        xfer.xfer_unsigned_int(&mut death_types)
-            .map_err(|e| format!("DieModuleData death_types: {e:?}"))?;
-        self.die_mux_data.death_types = death_types;
-
-        let mut veterancy_levels = self.die_mux_data.veterancy_levels;
-        xfer.xfer_unsigned_int(&mut veterancy_levels)
-            .map_err(|e| format!("DieModuleData veterancy_levels: {e:?}"))?;
-        self.die_mux_data.veterancy_levels = veterancy_levels;
-
-        let mut exempt_status = self.die_mux_data.exempt_status.bits();
-        xfer.xfer_u64(&mut exempt_status)
-            .map_err(|e| format!("DieModuleData exempt_status: {e:?}"))?;
-        self.die_mux_data.exempt_status = ObjectStatusMask::from_bits_truncate(exempt_status);
-
-        let mut required_status = self.die_mux_data.required_status.bits();
-        xfer.xfer_u64(&mut required_status)
-            .map_err(|e| format!("DieModuleData required_status: {e:?}"))?;
-        self.die_mux_data.required_status = ObjectStatusMask::from_bits_truncate(required_status);
-
-        xfer.xfer_unsigned_int(&mut self.module_tag_name_key)
-            .map_err(|e| format!("DieModuleData module_tag_name_key: {e:?}"))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 crate::impl_legacy_module_data_with_key_field!(DieModuleData, module_tag_name_key);
 
@@ -354,21 +311,6 @@ pub trait DieModuleInterface: Send + Sync + std::fmt::Debug + AsAny + Any {
         die_mux_data.is_die_applicable(object, damage_info)
     }
 
-    /// Snapshot hook for die-module-specific state.
-    fn snapshot_crc(&self, _xfer: &mut dyn Xfer) -> Result<(), String> {
-        Ok(())
-    }
-
-    /// Snapshot hook for die-module-specific state.
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        xfer_die_module_with_derived_version(xfer)
-    }
-
-    /// Snapshot hook for die-module-specific state.
-    fn snapshot_load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-
     /// Optional creator metadata hook used by SpecialPowerCompletionDie.
     fn set_creator(&mut self, _creator_id: ObjectID) {}
 
@@ -379,19 +321,7 @@ pub trait DieModuleInterface: Send + Sync + std::fmt::Debug + AsAny + Any {
     }
 }
 
-pub fn xfer_die_module_base_versions(xfer: &mut dyn Xfer) -> Result<(), String> {
-    let mut version: XferVersion = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|err| format!("DieModule::xfer version failed: {err}"))?;
-    xfer_behavior_module_base_versions(xfer)
-}
 
-pub fn xfer_die_module_with_derived_version(xfer: &mut dyn Xfer) -> Result<(), String> {
-    let mut version: XferVersion = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|err| format!("DieModule derived xfer version failed: {err}"))?;
-    xfer_die_module_base_versions(xfer)
-}
 
 /// Base struct for die modules with common functionality
 #[derive(Debug)]
@@ -596,19 +526,6 @@ impl DieModuleWrapper {
     }
 }
 
-impl Snapshotable for DieModuleWrapper {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.die_module.snapshot_crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.die_module.snapshot_xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.die_module.snapshot_load_post_process()
-    }
-}
 
 impl Module for DieModuleWrapper {
     fn get_module_name_key(&self) -> NameKeyType {

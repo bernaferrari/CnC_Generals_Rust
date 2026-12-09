@@ -15,7 +15,7 @@ fn add_loaded_wall_piece(logic: &GameLogic, object_id: ObjectID) {
     }
 }
 
-fn rebuild_restored_object_pathfinder(logic: &GameLogic) -> Result<(), XferStatus> {
+fn rebuild_restored_object_pathfinder(logic: &GameLogic) -> Result<(), String> {
     // Rebuild transient pathfinder registrations for the received Object fixture.
     let Some(owner) = logic.pathfinding_owner.as_ref() else {
         // The standalone compatibility object registration is still paired
@@ -33,15 +33,17 @@ fn rebuild_restored_object_pathfinder(logic: &GameLogic) -> Result<(), XferStatu
     let pathfinder = owner
         .ai()
         .read()
-        .map_err(|_| XferStatus::InvalidData)?
+        .map_err(|_| "ai lock poisoned".to_string())?
         .pathfinder()
-        .ok_or(XferStatus::InvalidData)?;
-    let mut pathfinder = pathfinder.write().map_err(|_| XferStatus::InvalidData)?;
+        .ok_or_else(|| "pathfinder unavailable".to_string())?;
+    let mut pathfinder = pathfinder
+        .write()
+        .map_err(|_| "pathfinder lock poisoned".to_string())?;
     let terrain = owner
         .services()
         .terrain()
         .read()
-        .map_err(|_| XferStatus::InvalidData)?;
+        .map_err(|_| "terrain lock poisoned".to_string())?;
     pathfinder
         .rebuild_from_terrain_after_load(
             &terrain,
@@ -63,6 +65,6 @@ fn rebuild_restored_object_pathfinder(logic: &GameLogic) -> Result<(), XferStatu
         )
         .map_err(|error| {
             log::error!("cannot rebuild the loaded pathfinding map: {error}");
-            XferStatus::InvalidData
+            error
         })
 }

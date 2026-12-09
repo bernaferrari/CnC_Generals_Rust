@@ -14,7 +14,6 @@ use crate::damage::DamageType as CommonDamageType;
 use crate::helpers::TheGameLogic;
 use crate::object::Object;
 use game_engine::common::ini::{FieldParse, INI, INIError};
-use game_engine::common::system::{Snapshotable, Xfer, XferVersion};
 use game_engine::common::thing::module::{Module, ModuleData, ModuleDataHandle, ModuleDataView};
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
@@ -131,37 +130,7 @@ impl HiveStructureBodyModuleData {
 
 crate::impl_legacy_module_data_via_base!(HiveStructureBodyModuleData, base);
 
-impl Snapshotable for HiveStructureBodyModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer)
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.load_post_process()
-    }
-}
-
-impl Snapshotable for HiveStructureBody {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.structure_body.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let current_version: XferVersion = 1;
-        let mut version = current_version;
-        xfer.xfer_version(&mut version, current_version)
-            .map_err(|e| e.to_string())?;
-        self.structure_body.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.structure_body.load_post_process()
-    }
-}
 
 enum HiveRedirect {
     Propagated,
@@ -598,9 +567,6 @@ impl BodyModuleInterface for HiveStructureBody {
         self.structure_body.update_body_particle_systems()
     }
 
-    fn snapshot_xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 #[cfg(test)]

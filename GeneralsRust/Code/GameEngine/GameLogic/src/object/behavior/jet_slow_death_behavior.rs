@@ -4,11 +4,7 @@
 //! falling/rolling, ground impact, and final blow-up.
 
 use crate::common::audio::AudioEventRts;
-use crate::common::{
-    AsciiString, Bool, INVALID_ID, KindOf, ObjectID, ObjectStatusMaskType,
-    ObjectStatusTypes, PathfindLayerEnum, Real, TheGameLogic, UnsignedInt, XferVersion,
-    xfer::XferExt,
-};
+use crate::common::{AsciiString, Bool, INVALID_ID, KindOf, ObjectID, ObjectStatusMaskType, ObjectStatusTypes, PathfindLayerEnum, Real, TheGameLogic, UnsignedInt};
 use crate::damage::DamageInfo;
 use crate::effects::{FXList, ObjectCreationList};
 use crate::helpers::{TheAudio, TheFXListStore, TheObjectCreationListStore, TheTerrainLogic};
@@ -17,11 +13,9 @@ use crate::modules::{
     UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::object::behavior::slow_death_behavior::{self, SlowDeathBehaviorModuleData};
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module as EngineModule, ModuleData as EngineModuleData, ModuleDataHandle, ModuleDataView, NameKeyType,
 };
@@ -80,19 +74,6 @@ crate::impl_legacy_module_data_via_base!(JetSlowDeathBehaviorModuleData, base);
 // Retain the existing Rust module-data snapshot contract while correcting the
 // parser inheritance. Runtime Jet/SlowDeath snapshots are a separate contract;
 // this does not serialize immutable authored configuration as runtime state.
-impl Snapshotable for JetSlowDeathBehaviorModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.base.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.base.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base.base.load_post_process()
-    }
-}
 
 impl JetSlowDeathBehaviorModuleData {
     pub fn parse_from_ini(&mut self, ini: &mut INI) -> Result<(), INIError> {
@@ -660,48 +641,6 @@ impl BehaviorModuleInterface for JetSlowDeathBehavior {
     }
 }
 
-impl Snapshotable for JetSlowDeathBehavior {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        let mut next_call_frame_and_phase = self.next_call_frame_and_phase;
-        xfer_update_module_base_state(xfer, &mut next_call_frame_and_phase)?;
-        let mut slow_death_activated = self.slow_death_activated;
-        xfer.xfer_bool(&mut slow_death_activated)
-            .map_err(|err| err.to_string())?;
-        let mut timer_death_frame = self.timer_death_frame;
-        xfer.xfer_unsigned_int(&mut timer_death_frame)
-            .map_err(|err| err.to_string())?;
-        let mut timer_on_ground_frame = self.timer_on_ground_frame;
-        xfer.xfer_unsigned_int(&mut timer_on_ground_frame)
-            .map_err(|err| err.to_string())?;
-        let mut roll_rate = self.roll_rate;
-        xfer.xfer_real(&mut roll_rate)
-            .map_err(|err| err.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|err| err.to_string())?;
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-        xfer.xfer_bool(&mut self.slow_death_activated)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.timer_death_frame)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.timer_on_ground_frame)
-            .map_err(|err| err.to_string())?;
-        xfer.xfer_real(&mut self.roll_rate)
-            .map_err(|err| err.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 pub struct JetSlowDeathBehaviorModule {
     behavior: JetSlowDeathBehavior,
@@ -738,19 +677,6 @@ impl EngineModule for JetSlowDeathBehaviorModule {
     }
 }
 
-impl Snapshotable for JetSlowDeathBehaviorModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl BehaviorModuleInterface for JetSlowDeathBehaviorModule {
     fn get_module_name(&self) -> &'static str {
@@ -774,7 +700,6 @@ impl BehaviorModuleInterface for JetSlowDeathBehaviorModule {
 mod tests {
     use super::*;
     use crate::object::behavior::behavior_module::BehaviorModuleData;
-    use game_engine::system::{xfer_load::XferLoad, xfer_save::XferSave};
     use std::io::Cursor;
 
     #[test]
@@ -893,34 +818,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn jet_slow_death_parser_inheritance_preserves_existing_module_data_snapshot_payload() {
-        let mut data = JetSlowDeathBehaviorModuleData::default();
-        EngineModuleData::set_module_tag_name_key(&mut data, 173);
-        data.base.sink_rate = 2.0;
-        data.base.destruction_delay = 60;
-        let mut actual = Vec::new();
-        data.xfer(&mut XferSave::new(Cursor::new(&mut actual), 1))
-            .unwrap();
-        let mut metadata = BehaviorModuleData::new();
-        EngineModuleData::set_module_tag_name_key(&mut metadata, 173);
-        let mut expected = Vec::new();
-        metadata
-            .xfer(&mut XferSave::new(Cursor::new(&mut expected), 1))
-            .unwrap();
-        assert_eq!(
-            actual, expected,
-            "parser inheritance adds no runtime/config payload"
-        );
-        let mut loaded = JetSlowDeathBehaviorModuleData::default();
-        loaded
-            .xfer(&mut XferLoad::new(Cursor::new(actual), 1))
-            .unwrap();
-        assert_eq!(EngineModuleData::get_module_tag_name_key(&loaded), 0);
-        assert_eq!(EngineModuleData::get_module_tag_name_key(&loaded.base), 0);
-        assert_eq!(
-            loaded.base.sink_rate, 0.0,
-            "immutable content is not restored by this API"
-        );
-    }
 }

@@ -347,25 +347,6 @@ macro_rules! make_shared_base_module {
 }
 pub(crate) use make_shared_base_module;
 
-/// C++ subclass `xfer`: version then `SpecialPowerModule::xfer`.
-pub(crate) fn xfer_special_power_subclass(
-    base_module: &mut SpecialPowerModule,
-    xfer: &mut dyn game_engine::common::system::Xfer,
-    name: &str,
-) -> Result<(), String> {
-    let mut version: crate::common::XferVersion = 1;
-    xfer.xfer_version(&mut version, 1)
-        .map_err(|e| format!("{name} xfer version failed: {:?}", e))?;
-    game_engine::common::system::Snapshotable::xfer(base_module, xfer)
-}
-
-/// C++ subclass `loadPostProcess` extends `SpecialPowerModule::loadPostProcess`.
-pub(crate) fn load_post_process_special_power_subclass(
-    base_module: &mut SpecialPowerModule,
-) -> Result<(), String> {
-    game_engine::common::system::Snapshotable::load_post_process(base_module)
-}
-
 pub(crate) fn _unused_trait_tokens(
     _m: &SpecialPowerModule,
     _t: Option<Arc<SpecialPowerTemplate>>,

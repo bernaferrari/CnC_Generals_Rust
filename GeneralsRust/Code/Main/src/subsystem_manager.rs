@@ -7,7 +7,7 @@ use game_engine::common::message_stream::{
     GameMessageType as MessageStreamGameMessageType, get_message_stream,
 };
 use game_engine::common::system::{
-    Xfer, big_file_system::BigArchiveBackend, file_system::FileSystem,
+    big_file_system::BigArchiveBackend, file_system::FileSystem,
     local_file_system::LocalFileSystem,
     subsystem_interface::SubsystemInterface as CommonSubsystemInterface,
 };

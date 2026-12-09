@@ -5,7 +5,6 @@
 //!
 //! Original C++ reference: Player.cpp, Upgrade.cpp
 
-use game_engine::common::system::{Snapshotable, Xfer};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
@@ -344,69 +343,6 @@ impl PlayerUpgradeManager {
 }
 
 /// Serialization support
-impl Snapshotable for PlayerUpgradeManager {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        // C++ xferUpgradeMask writes a version, then the raw mask bytes on CRC.
-        let mut mask_bits = self.active_upgrades.to_bits();
-        xfer.xfer_upgrade_mask(&mut mask_bits)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version = 1u8;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-
-        // Serialize player ID
-        xfer.xfer_u32(&mut self.player_id)
-            .map_err(|e| e.to_string())?;
-
-        // C++ xferUpgradeMask: version, count, upgrade names. Not a raw bit dump.
-        let mut mask_bits = self.active_upgrades.to_bits();
-        xfer.xfer_upgrade_mask(&mut mask_bits)
-            .map_err(|e| e.to_string())?;
-        if xfer.is_reading() {
-            self.active_upgrades = UpgradeMask::from_bits_value(mask_bits);
-        }
-
-        // Serialize total cost
-        xfer.xfer_i32(&mut self.total_upgrade_cost)
-            .map_err(|e| e.to_string())?;
-
-        // Serialize completed upgrades set
-        // Matches C++ Player upgrade serialization
-        if xfer.is_writing() {
-            let mut count = self.completed_upgrades.len() as u32;
-            xfer.xfer_u32(&mut count).map_err(|e| e.to_string())?;
-
-            for upgrade_key in &self.completed_upgrades {
-                let mut key = *upgrade_key;
-                xfer.xfer_u32(&mut key).map_err(|e| e.to_string())?;
-            }
-        } else {
-            // Reading
-            let mut count = 0u32;
-            xfer.xfer_u32(&mut count).map_err(|e| e.to_string())?;
-
-            self.completed_upgrades.clear();
-            for _ in 0..count {
-                let mut key = 0u32;
-                xfer.xfer_u32(&mut key).map_err(|e| e.to_string())?;
-                self.completed_upgrades.insert(key);
-            }
-        }
-
-        // Note: in_progress_upgrades are not serialized as they are transient
-        // and will be reconstructed from production queue state
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

@@ -10,11 +10,9 @@ use crate::modules::{
     BehaviorModuleInterface, PowerPlantUpdateInterface, UpdateModuleInterface, UpdateSleepTime,
 };
 use crate::object::Object as GameObject;
-use crate::object::behavior::behavior_module::xfer_update_module_base_state;
 use crate::system::game_logic::get_game_logic;
 use game_engine::common::ini::{FieldParse, INI, INIError};
 use game_engine::common::name_key_generator::NameKeyGenerator;
-use game_engine::common::system::{Snapshotable, Xfer};
 use game_engine::common::thing::module::{
     Module, ModuleData as EngineModuleData, NameKeyType, Thing as ModuleThing,
 };
@@ -65,27 +63,6 @@ const POWER_PLANT_UPDATE_FIELDS: &[FieldParse<PowerPlantUpdateModuleData>] = &[F
 
 crate::impl_legacy_module_data_with_key_field!(PowerPlantUpdateModuleData, module_tag_name_key);
 
-impl Snapshotable for PowerPlantUpdateModuleData {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 0;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: u8 = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| e.to_string())?;
-        xfer.xfer_unsigned_int(&mut self.rods_extend_time)
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// PowerPlantUpdate behavior module
 pub struct PowerPlantUpdate {
@@ -233,28 +210,6 @@ impl PowerPlantUpdateInterface for PowerPlantUpdate {
     }
 }
 
-impl Snapshotable for PowerPlantUpdate {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let _ = xfer;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer_update_module_base_state(xfer, &mut self.next_call_frame_and_phase)?;
-
-        xfer.xfer_bool(&mut self.extended)
-            .map_err(|e| format!("Failed to xfer extended: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 /// Glue that exposes PowerPlantUpdate through the common Module trait.
 pub struct PowerPlantUpdateModule {
@@ -282,19 +237,6 @@ impl PowerPlantUpdateModule {
     }
 }
 
-impl Snapshotable for PowerPlantUpdateModule {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.crc(xfer)
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.behavior.xfer(xfer)
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.behavior.load_post_process()
-    }
-}
 
 impl Module for PowerPlantUpdateModule {
     fn get_module_name_key(&self) -> NameKeyType {
@@ -346,8 +288,6 @@ impl PowerPlantUpdateFactory {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_engine::common::system::xfer_load::XferLoad;
-    use game_engine::common::system::xfer_save::XferSave;
     use std::io::Cursor;
 
     // A real canonical object, rather than an INVALID_ID module literal or
@@ -455,44 +395,6 @@ mod tests {
         assert!(update.extended);
     }
 
-    #[test]
-    fn power_plant_update_xfer_preserves_cpp_runtime_fields_only() {
-        let module_data = game_engine::common::thing::module::ModuleDataView::new(game_engine::common::thing::module::ModuleDataHandle::new(PowerPlantUpdateModuleData::default()), |data| data.as_any().downcast_ref::<PowerPlantUpdateModuleData>().unwrap());
-        let mut saved = PowerPlantUpdate {
-            object_id: crate::common::INVALID_ID,
-            module_data: module_data.clone(),
-            next_call_frame_and_phase: 0x1234,
-            extended: true,
-            extend_done_frame: 1234,
-        };
-
-        let mut bytes = Vec::new();
-        {
-            let cursor = Cursor::new(&mut bytes);
-            let mut save = XferSave::new(cursor, 1);
-            save.open("power_plant_update").unwrap();
-            saved.xfer(&mut save).unwrap();
-            save.close().unwrap();
-        }
-
-        let mut loaded = PowerPlantUpdate {
-            object_id: crate::common::INVALID_ID,
-            module_data,
-            next_call_frame_and_phase: 0,
-            extended: false,
-            extend_done_frame: 77,
-        };
-        {
-            let mut load = XferLoad::new(Cursor::new(bytes), 1);
-            load.open("power_plant_update").unwrap();
-            loaded.xfer(&mut load).unwrap();
-            load.close().unwrap();
-        }
-
-        assert!(loaded.extended);
-        assert_eq!(loaded.next_call_frame_and_phase, 0x1234);
-        assert_eq!(loaded.extend_done_frame, 77);
-    }
     /// C++ `UpdateModule::setWakeFrame` wakes `this` only. Two differently
     /// tagged PowerPlantUpdate instances on one Object must schedule
     /// independently through `reschedule_installed_update`, and a same-tag

@@ -33,7 +33,6 @@ use crate::object::special_power_module::Waypoint;
 use crate::object::update::ai_update::deliver_payload_data::DeliverPayloadData;
 use crate::object::SpecialPowerTemplate;
 use crate::player::PlayerIndex;
-use game_engine::common::system::Xfer;
 use std::any::Any;
 /// Destroy reasons used by die/destroy modules (mirrors C++ DestroyReason).
 #[derive(Debug, Clone, Copy)]

@@ -38,7 +38,6 @@ use crate::ai::{
 use crate::attack::{AbleToAttackType, CanAttackResult};
 use crate::command_button::CommandButton;
 use crate::common::coord::*;
-use crate::common::xfer::XferExt;
 use crate::common::*;
 use crate::damage::DamageInfo;
 use crate::helpers::{TheAudio, TheGameLogic, ThePartitionManager, get_game_logic_random_value};
@@ -65,7 +64,7 @@ use crate::waypoint::{Waypoint, WaypointId};
 use crate::weapon::{
     NO_MAX_SHOTS_LIMIT, Weapon, WeaponChoiceCriteria, WeaponLockType, WeaponSlotType, WeaponStatus,
 };
-use game_engine::common::system::{GeometryType, Snapshotable, Xfer};
+use game_engine::common::system::GeometryType;
 
 use crate::common::INVALID_ID;
 
@@ -757,13 +756,7 @@ impl AttackStateMachine {
         self.base.halt()
     }
 
-    pub fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.xfer(xfer).map_err(|err| err.to_string())
-    }
 
-    pub fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        self.base.crc(xfer).map_err(|err| err.to_string())
-    }
 
     pub fn load_post_process(&mut self) -> Result<(), String> {
         self.base.load_post_process().map_err(|err| err.to_string())
@@ -812,9 +805,6 @@ impl StateImplementation for AIAttackAimAtTargetState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl AIAttackAimAtTargetState {
@@ -989,9 +979,6 @@ impl CppState for AIAttackAimAtTargetState {
         &mut self.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -1913,9 +1900,6 @@ impl StateImplementation for AIAttackPursueTargetState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl AIAttackPursueTargetState {
@@ -2020,9 +2004,6 @@ impl CppState for AIAttackPursueTargetState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -2444,9 +2425,6 @@ impl StateImplementation for AIAttackApproachTargetState {
         let _ = self.cpp_on_exit(_status);
     }
 
-    fn xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 }
 
 impl AIAttackApproachTargetState {
@@ -2581,9 +2559,6 @@ impl CppState for AIAttackApproachTargetState {
         &mut self.base.base
     }
 
-    fn cpp_xfer_snapshot(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        Snapshotable::xfer(self, xfer)
-    }
 
     fn cpp_on_enter_with_ai(
         &mut self,
@@ -2791,172 +2766,6 @@ impl AIAttackMoveStateMachine {
     }
 }
 
-impl Snapshotable for AIAttackPursueTargetState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
 
-        Snapshotable::crc(&self.base, xfer)?;
-        let mut prev_victim_pos = self.prev_victim_pos.clone();
-        xfer.xfer_coord3d(&mut prev_victim_pos);
-        let mut approach_timestamp = self.approach_timestamp;
-        xfer.xfer_unsigned_int(&mut approach_timestamp)
-            .map_err(|e| format!("Failed to crc pursue approach_timestamp: {:?}", e))?;
-        let mut follow = self.follow;
-        xfer.xfer_bool(&mut follow)
-            .map_err(|e| format!("Failed to crc pursue follow: {:?}", e))?;
-        let mut attacking_object = self.attacking_object;
-        xfer.xfer_bool(&mut attacking_object)
-            .map_err(|e| format!("Failed to crc pursue attacking_object: {:?}", e))?;
-        let mut stop_if_in_range = self.stop_if_in_range;
-        xfer.xfer_bool(&mut stop_if_in_range)
-            .map_err(|e| format!("Failed to crc pursue stop_if_in_range: {:?}", e))?;
-        let mut is_initial_approach = self.is_initial_approach;
-        xfer.xfer_bool(&mut is_initial_approach)
-            .map_err(|e| format!("Failed to crc pursue is_initial_approach: {:?}", e))?;
 
-        Ok(())
-    }
 
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_coord3d(&mut self.prev_victim_pos);
-        xfer.xfer_unsigned_int(&mut self.approach_timestamp)
-            .map_err(|e| format!("Failed to xfer pursue approach_timestamp: {:?}", e))?;
-        xfer.xfer_bool(&mut self.follow)
-            .map_err(|e| format!("Failed to xfer pursue follow: {:?}", e))?;
-        xfer.xfer_bool(&mut self.attacking_object)
-            .map_err(|e| format!("Failed to xfer pursue attacking_object: {:?}", e))?;
-        xfer.xfer_bool(&mut self.stop_if_in_range)
-            .map_err(|e| format!("Failed to xfer pursue stop_if_in_range: {:?}", e))?;
-        xfer.xfer_bool(&mut self.is_initial_approach)
-            .map_err(|e| format!("Failed to xfer pursue is_initial_approach: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
-
-impl Snapshotable for AIAttackApproachTargetState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        Snapshotable::crc(&self.base, xfer)?;
-        let mut prev_victim_pos = self.prev_victim_pos.clone();
-        xfer.xfer_coord3d(&mut prev_victim_pos);
-        let mut approach_timestamp = self.approach_timestamp;
-        xfer.xfer_unsigned_int(&mut approach_timestamp)
-            .map_err(|e| format!("Failed to crc approach approach_timestamp: {:?}", e))?;
-        let mut follow = self.follow;
-        xfer.xfer_bool(&mut follow)
-            .map_err(|e| format!("Failed to crc approach follow: {:?}", e))?;
-        let mut attacking_object = self.attacking_object;
-        xfer.xfer_bool(&mut attacking_object)
-            .map_err(|e| format!("Failed to crc approach attacking_object: {:?}", e))?;
-        let mut stop_if_in_range = self.stop_if_in_range;
-        xfer.xfer_bool(&mut stop_if_in_range)
-            .map_err(|e| format!("Failed to crc approach stop_if_in_range: {:?}", e))?;
-        let mut is_initial_approach = self.is_initial_approach;
-        xfer.xfer_bool(&mut is_initial_approach)
-            .map_err(|e| format!("Failed to crc approach is_initial_approach: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        Snapshotable::xfer(&mut self.base, xfer)?;
-        xfer.xfer_coord3d(&mut self.prev_victim_pos);
-        xfer.xfer_unsigned_int(&mut self.approach_timestamp)
-            .map_err(|e| format!("Failed to xfer approach approach_timestamp: {:?}", e))?;
-        xfer.xfer_bool(&mut self.follow)
-            .map_err(|e| format!("Failed to xfer approach follow: {:?}", e))?;
-        xfer.xfer_bool(&mut self.attacking_object)
-            .map_err(|e| format!("Failed to xfer approach attacking_object: {:?}", e))?;
-        xfer.xfer_bool(&mut self.stop_if_in_range)
-            .map_err(|e| format!("Failed to xfer approach stop_if_in_range: {:?}", e))?;
-        xfer.xfer_bool(&mut self.is_initial_approach)
-            .map_err(|e| format!("Failed to xfer approach is_initial_approach: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Snapshotable::load_post_process(&mut self.base)
-    }
-}
-
-impl Snapshotable for AIAttackAimAtTargetState {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-
-        let mut can_turn_in_place = self.can_turn_in_place;
-        xfer.xfer_bool(&mut can_turn_in_place)
-            .map_err(|e| format!("Failed to crc can_turn_in_place: {:?}", e))?;
-        let mut set_locomotor = self.set_locomotor;
-        xfer.xfer_bool(&mut set_locomotor)
-            .map_err(|e| format!("Failed to crc set_locomotor: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-
-        xfer.xfer_bool(&mut self.can_turn_in_place)
-            .map_err(|e| format!("Failed to xfer can_turn_in_place: {:?}", e))?;
-        xfer.xfer_bool(&mut self.set_locomotor)
-            .map_err(|e| format!("Failed to xfer set_locomotor: {:?}", e))?;
-
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        Ok(())
-    }
-}
-
-impl Snapshotable for AIAttackMoveStateMachine {
-    fn crc(&self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to crc version: {:?}", e))?;
-        self.base
-            .crc(xfer)
-            .map_err(|e| format!("Failed to crc attack move machine: {:?}", e))?;
-        Ok(())
-    }
-
-    fn xfer(&mut self, xfer: &mut dyn Xfer) -> Result<(), String> {
-        let mut version: game_engine::common::system::xfer::XferVersion = 1;
-        xfer.xfer_version(&mut version, 1)
-            .map_err(|e| format!("Failed to xfer version: {:?}", e))?;
-        self.base
-            .xfer(xfer)
-            .map_err(|e| format!("Failed to xfer attack move machine: {:?}", e))?;
-        Ok(())
-    }
-
-    fn load_post_process(&mut self) -> Result<(), String> {
-        self.base
-            .load_post_process()
-            .map_err(|e| format!("Failed to load post process attack move machine: {:?}", e))
-    }
-}
