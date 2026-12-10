@@ -53,6 +53,35 @@ impl InactiveBody {
 
 
 impl BodyModuleInterface for InactiveBody {
+    fn pending_inactive_unresistable_die(&self) -> bool {
+        !self.is_die_called()
+    }
+
+    fn attempt_damage_with_context(
+        &mut self,
+        damage_info: &mut DamageInfo,
+        _context: &crate::object::body::BodyDamageContext,
+    ) -> BodyResult<()> {
+        if damage_info.input.damage_type == DamageType::Healing {
+            return self.attempt_healing(damage_info);
+        }
+
+        damage_info.output.actual_damage_dealt = 0.0;
+        damage_info.output.actual_damage_clipped = 0.0;
+        damage_info.output.no_effect = true;
+
+        // C++ InactiveBody.cpp:70-83: unresistable damage triggers onDie once.
+        // The caller (Object::attempt_damage_inner) holds &mut Object and runs
+        // handle_death_with_destroy right after releasing the body lock.
+        if damage_info.input.damage_type == DamageType::Unresistable {
+            damage_info.output.no_effect = false;
+            if !self.is_die_called() {
+                self.set_die_called()?;
+            }
+        }
+        Ok(())
+    }
+
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()> {
         // Handle healing damage type redirect
         if damage_info.input.damage_type == DamageType::Healing {
@@ -459,5 +488,30 @@ mod tests {
         // Damage scalar operations should work but don't affect anything
         assert!(body.apply_damage_scalar(2.0).is_ok());
         assert_eq!(body.get_damage_scalar(), 1.0); // Always returns 1.0 since it doesn't matter
+    }
+
+    #[test]
+    fn test_inactive_body_object_kill_runs_die_once() {
+        use std::sync::{Arc, Mutex};
+        let mut obj = crate::object::Object::new_test(4242, 0.0);
+        let body = Arc::new(Mutex::new(create_test_inactive_body()));
+        obj.set_body_module(Some(body.clone()));
+        obj.set_effectively_dead(true);
+
+        assert!(obj.is_effectively_dead());
+        assert!(body.lock().unwrap().pending_inactive_unresistable_die());
+
+        // First kill with Unresistable must reach InactiveBody and trigger die once.
+        assert!(obj
+            .kill_with_type(Some(DamageType::Unresistable), None)
+            .is_ok());
+        assert!(body.lock().unwrap().is_die_called());
+        assert!(!body.lock().unwrap().pending_inactive_unresistable_die());
+
+        // Second kill returns AlreadyDead cleanly.
+        assert!(matches!(
+            obj.kill_with_type(Some(DamageType::Unresistable), None),
+            Err(crate::object::ObjectError::AlreadyDead)
+        ));
     }
 }

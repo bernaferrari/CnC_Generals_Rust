@@ -149,7 +149,13 @@ impl SubdualDamageHelper {
         _current_frame: u32,
         owner_body: Option<&Arc<Mutex<dyn BodyModuleInterface>>>,
     ) -> UpdateSleepTime {
+        // C++ SubdualDamageHelper.cpp:16-20, 32-50: stays asleep until woken
+        // by a positive subdual hit; a 0 countdown never fires negative heal.
+        if self.wake_frame == u32::MAX || self.healing_step_countdown == 0 {
+            return UpdateSleepTime::Forever;
+        }
         let Some(body) = owner_body else {
+            self.wake_frame = u32::MAX;
             return UpdateSleepTime::Forever; // No body module, sleep
         };
 
@@ -157,7 +163,7 @@ impl SubdualDamageHelper {
             return UpdateSleepTime::None;
         };
 
-        self.healing_step_countdown = self.healing_step_countdown.saturating_sub(1);
+        self.healing_step_countdown = self.healing_step_countdown.wrapping_sub(1);
         if self.healing_step_countdown > 0 {
             return UpdateSleepTime::None;
         }
@@ -174,6 +180,8 @@ impl SubdualDamageHelper {
         if body_guard.has_any_subdual_damage() {
             UpdateSleepTime::None
         } else {
+            self.healing_step_countdown = 0;
+            self.wake_frame = u32::MAX;
             UpdateSleepTime::Forever
         }
     }
@@ -369,6 +377,43 @@ mod tests {
 
         // Missing body module: same early return as the trait impl (Forever).
         assert_eq!(helper.update_in_owner(2, None), UpdateSleepTime::Forever);
+
+        // Once healed back to 0 and asleep, subsequent updates never push subdual negative.
+        assert_eq!(
+            helper.update_in_owner(3, Some(&body)),
+            UpdateSleepTime::Forever
+        );
+        assert_eq!(
+            body.lock().unwrap().get_current_subdual_damage_amount(),
+            0.0
+        );
+    }
+
+    #[test]
+    fn test_healthy_unit_helper_stays_asleep_without_negative_subdual() {
+        use crate::object::body::active_body::{ActiveBody, ActiveBodyModuleData};
+
+        let mut module_data = ActiveBodyModuleData::default();
+        module_data.max_health = 100.0;
+        module_data.initial_health = 100.0;
+        module_data.subdual_damage_cap = 100.0;
+        module_data.subdual_damage_heal_rate = 1;
+        module_data.subdual_damage_heal_amount = 10.0;
+        let body: Arc<Mutex<dyn BodyModuleInterface>> =
+            Arc::new(Mutex::new(ActiveBody::new(module_data)));
+
+        let mut helper = SubdualDamageHelper::new(INVALID_ID, SubdualDamageHelperModuleData::new());
+        for frame in 0..5 {
+            assert_eq!(
+                helper.update_in_owner(frame, Some(&body)),
+                UpdateSleepTime::Forever
+            );
+            assert_eq!(
+                body.lock().unwrap().get_current_subdual_damage_amount(),
+                0.0,
+                "healthy unit must never accumulate negative subdual damage"
+            );
+        }
     }
 
     #[test]

@@ -2177,33 +2177,21 @@ impl Weapon {
             }
         }
 
-        let flight_position = target_position;
         let target_layer = victim_id
             .and_then(|id| TheGameLogic::find_object_by_id(id))
             .and_then(|arc| arc.try_read().ok().map(|guard| guard.get_layer()))
             .unwrap_or(crate::common::PathfindLayerEnum::Ground);
-        let mut used_scatter_table = false;
         if let Some(scattered) = self.take_scatter_target_pos(&target_position, target_layer) {
             victim_id = None;
             target_position = scattered;
-            used_scatter_table = true;
         }
-        // C++ Weapon.cpp:849-886 runs inside fireWeaponTemplate, after the
-        // scatter-table offset. A 0 return still spends the shot (2617-2618).
-        let leech = self.template.leech_range_weapon || self.has_leech_range();
-        let out_of_range = (!ignore_ranges
-            && !leech
-            && !self.is_within_attack_range(source_obj_id, victim_id, Some(&target_position)))
-            || (!ignore_ranges
-                && !is_projectile_detonation
-                && self.is_too_close(source_obj_id, victim_id, Some(&target_position)));
-        if out_of_range {
-            return Ok(false);
-        }
+        // C++ Weapon.cpp:1002-1006, 1035: projectileless flight delay and
+        // damage location use the scatter-table-adjusted target position.
+        let flight_position = target_position;
 
-        // CPP Weapon.cpp:889–950: muzzle FX/recoil then FireOCL before
-        // aim scatter, projectile creation, or damage. Barrel selection is
-        // normalized by the caller before entering that template FX path.
+        // C++ Weapon.cpp:2577-2620: normalize and wrap barrel state BEFORE
+        // the range check inside fireWeaponTemplate so a range-rejected shot
+        // still wraps/consumes the current barrel counter cleanly.
         if !is_projectile_detonation {
             if let Some(count) = self.caller_barrel_count {
                 self.barrel_count = count as i32;
@@ -2242,6 +2230,25 @@ impl Weapon {
             self.current_barrel = validation.barrel_to_use;
             self.num_shots_for_current_barrel = validation.shots_for_current_barrel;
         }
+
+        // C++ Weapon.cpp:819-863: when firing at an object, pass target_pos=None
+        // so isWithinAttackRange removes both bounding radii and selects the
+        // nearer bridge abutment. A 0 return still spends the shot (2617-2618).
+        let leech = self.template.leech_range_weapon || self.has_leech_range();
+        let range_pos = if victim_id.is_some() {
+            None
+        } else {
+            Some(&target_position)
+        };
+        let out_of_range = (!ignore_ranges
+            && !leech
+            && !self.is_within_attack_range(source_obj_id, victim_id, range_pos))
+            || (!ignore_ranges
+                && !is_projectile_detonation
+                && self.is_too_close(source_obj_id, victim_id, range_pos));
+        if out_of_range {
+            return Ok(false);
+        }
         let target_geometry = victim_id.and_then(|id| {
             if let Some(target) = borrowed_source
                 .as_deref()
@@ -2276,21 +2283,28 @@ impl Weapon {
             bonus,
             borrowed_source.as_deref(),
         )?;
-        if let Some((center, true)) = target_geometry {
-            target_position = center;
-        }
 
         let target_type = victim_id
             .map(|id| self.get_object_type(id))
             .unwrap_or(ObjectType::Unknown);
-        let rolled_scatter = if used_scatter_table {
-            0.0
+        // C++ Weapon.cpp:952-995: apply ScatterRadius even after a scatter-table
+        // slot, raise structure aim to getCenterPosition ONLY inside the scatter
+        // block, and clear victim_id when scatter > 0 so homing weapons do not track.
+        let scatter_base = if self.authored_scatter_radius(target_type) > 0.0 {
+            if let Some((center, true)) = target_geometry {
+                center
+            } else {
+                target_position
+            }
         } else {
-            let (scattered_pos, rolled_scatter) =
-                self.scatter_aim_point(target_position, target_type, target_layer);
-            target_position = scattered_pos;
-            rolled_scatter
+            target_position
         };
+        let (scattered_pos, rolled_scatter) =
+            self.scatter_aim_point(scatter_base, target_type, target_layer);
+        target_position = scattered_pos;
+        if rolled_scatter > 0.0 {
+            victim_id = None;
+        }
 
         let primary_damage_radius = self.template.get_primary_damage_radius(bonus);
         let secondary_damage_radius = self.template.get_secondary_damage_radius(bonus);

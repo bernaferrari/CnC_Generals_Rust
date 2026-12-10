@@ -141,6 +141,12 @@ pub trait BodyModuleInterface: Send + Sync {
         Err(BodyError::OperationNotSupported)
     }
 
+    /// True for `InactiveBody` before its one-time unresistable `onDie` has run
+    /// (C++ `InactiveBody.cpp:22-26, 70-83`).
+    fn pending_inactive_unresistable_die(&self) -> bool {
+        false
+    }
+
     /// Try to damage this object
     fn attempt_damage(&mut self, damage_info: &mut DamageInfo) -> BodyResult<()>;
 

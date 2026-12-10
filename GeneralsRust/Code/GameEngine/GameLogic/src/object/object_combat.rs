@@ -2142,8 +2142,18 @@ impl Object {
             }
         });
 
-        // Prevent damage to dead objects
-        if self.is_effectively_dead() {
+        // C++ InactiveBody.cpp:22-26, 70-83 & Object.cpp:1800-1834:
+        // 1) InactiveBody starts effectively dead, yet UNRESISTABLE damage (including kill)
+        //    must still reach InactiveBody and invoke onDie once.
+        // 2) Ordinary already-dead objects still receive explosion shockwave impulse/spin/flail.
+        let inactive_unresistable_die = damage_info.input.damage_type == DamageType::Unresistable
+            && self
+                .body
+                .as_ref()
+                .and_then(|body| body.lock().ok().map(|b| b.pending_inactive_unresistable_die()))
+                .unwrap_or(false);
+        if self.is_effectively_dead() && !inactive_unresistable_die {
+            self.apply_shockwave_from_damage(damage_info);
             return Err(ObjectError::AlreadyDead);
         }
         let health_before_damage = self.get_health();
@@ -2210,44 +2220,7 @@ impl Object {
         }
 
         // Process shockwave forces (C++ Object.cpp:1800-1835).
-        // The impulse depends only on DamageInfo input. Copy it out while no
-        // body guard is live, then lock physics. Physics update holds this
-        // mutex and can lock the body; holding body across this lock deadlocks.
-        if damage_info.input.shock_wave_amount > 0.0 && damage_info.input.shock_wave_radius > 0.0 {
-            // Check if object is eligible for shockwave (not airborne, not projectile)
-            if self.shockwave_applies() {
-                let shock_wave_length = damage_info.input.shock_wave_vector.length();
-                let distance_from_center =
-                    (shock_wave_length / damage_info.input.shock_wave_radius).min(1.0);
-                let distance_taper =
-                    distance_from_center * (1.0 - damage_info.input.shock_wave_taper_off);
-                let shock_taper_mult = 1.0 - distance_taper;
-
-                let mut shock_wave_force = damage_info.input.shock_wave_vector;
-                let _ = shock_wave_force.normalize();
-                shock_wave_force *= damage_info.input.shock_wave_amount * shock_taper_mult;
-                shock_wave_force.z = shock_wave_force.length();
-
-                // Clone the Arc so the physics lock ends before the model-condition
-                // write. Do not borrow self.physics across set_shockwave_stunned_flailing.
-                let physics = self.physics.clone();
-                let shocked = if let Some(physics) = physics {
-                    if let Ok(mut physics_guard) = physics.access() {
-                        physics_guard.apply_shock(&shock_wave_force);
-                        physics_guard.apply_random_rotation();
-                        physics_guard.set_stunned(true);
-                        true
-                    } else {
-                        false
-                    }
-                } else {
-                    false
-                };
-                if shocked {
-                    self.set_shockwave_stunned_flailing();
-                }
-            }
-        }
+        self.apply_shockwave_from_damage(damage_info);
 
         // Get actual damage dealt for return value
         let actual_damage = damage_info.output.actual_damage_dealt;
@@ -2308,6 +2281,45 @@ impl Object {
         Ok(actual_damage)
     }
 
+    /// Apply blast shockwave impulse, random spin, stun, and flailing
+    /// (C++ `Object.cpp:1800-1835`), including on already-dead objects with physics.
+    fn apply_shockwave_from_damage(&mut self, damage_info: &DamageInfo) {
+        if damage_info.input.shock_wave_amount <= 0.0 || damage_info.input.shock_wave_radius <= 0.0
+        {
+            return;
+        }
+        if !self.shockwave_applies() {
+            return;
+        }
+        let shock_wave_length = damage_info.input.shock_wave_vector.length();
+        let distance_from_center =
+            (shock_wave_length / damage_info.input.shock_wave_radius).min(1.0);
+        let distance_taper = distance_from_center * (1.0 - damage_info.input.shock_wave_taper_off);
+        let shock_taper_mult = 1.0 - distance_taper;
+
+        let mut shock_wave_force = damage_info.input.shock_wave_vector;
+        let _ = shock_wave_force.normalize();
+        shock_wave_force *= damage_info.input.shock_wave_amount * shock_taper_mult;
+        shock_wave_force.z = shock_wave_force.length();
+
+        let physics = self.physics.clone();
+        let shocked = if let Some(physics) = physics {
+            if let Ok(mut physics_guard) = physics.access() {
+                physics_guard.apply_shock(&shock_wave_force);
+                physics_guard.apply_random_rotation();
+                physics_guard.set_stunned(true);
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if shocked {
+            self.set_shockwave_stunned_flailing();
+        }
+    }
+
     /// Kill the object instantly
     /// C++ Reference: Object.cpp lines 1954-1968 (kill)
     ///
@@ -2329,8 +2341,16 @@ impl Object {
         damage_type: Option<DamageType>,
         death_type: Option<DeathType>,
     ) -> Result<(), ObjectError> {
-        // Prevent killing already dead objects
-        if self.is_effectively_dead() {
+        // Prevent killing already dead objects, except InactiveBody whose
+        // one-time unresistable onDie has not run yet (InactiveBody.cpp:70-83).
+        let kill_damage_type = damage_type.unwrap_or(DamageType::Unresistable);
+        let inactive_unresistable_die = kill_damage_type == DamageType::Unresistable
+            && self
+                .body
+                .as_ref()
+                .and_then(|body| body.lock().ok().map(|b| b.pending_inactive_unresistable_die()))
+                .unwrap_or(false);
+        if self.is_effectively_dead() && !inactive_unresistable_die {
             return Err(ObjectError::AlreadyDead);
         }
 
