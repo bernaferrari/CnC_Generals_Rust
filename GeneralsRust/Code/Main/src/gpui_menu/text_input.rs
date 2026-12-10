@@ -3,10 +3,9 @@ use super::{MenuText, MenuTextEdit};
 use gpui_kit::base::Theme;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    self as gpui,
-    Bounds, ClipboardItem, Context, ElementInputHandler, EntityInputHandler, FocusHandle,
-    KeyDownEvent, MouseButton, Pixels, Point, ShapedLine, SharedString, TextAlign, TextRun, UTF16Selection,
-    UnderlineStyle, Window, canvas, div, fill, point, px, size,
+    self as gpui, Bounds, ClipboardItem, Context, ElementInputHandler, EntityInputHandler,
+    FocusHandle, KeyDownEvent, MouseButton, Pixels, Point, ShapedLine, SharedString, TextAlign,
+    TextRun, UTF16Selection, UnderlineStyle, Window, canvas, div, fill, point, px, rgba, size,
 };
 use std::ops::Range;
 
@@ -16,6 +15,7 @@ pub(super) struct TextInput {
     anchor: usize,
     cursor: usize,
     marked: Option<Range<usize>>,
+    dragging: bool,
     focus: FocusHandle,
     display: Option<(Point<Pixels>, ShapedLine)>,
 }
@@ -29,6 +29,7 @@ impl TextInput {
             anchor: cursor,
             cursor,
             marked: None,
+            dragging: false,
             focus,
             display: None,
         }
@@ -43,6 +44,7 @@ impl TextInput {
             self.cursor = self.value.len();
             self.anchor = self.cursor;
             self.marked = None;
+            self.dragging = false;
         }
         self.field = field.clone();
         cx.notify();
@@ -134,13 +136,41 @@ impl TextInput {
             .map_or(self.cursor, |ch| self.cursor + ch.len_utf8())
     }
 
+    fn index_for_x(&self, x: Pixels) -> usize {
+        self.display.as_ref().map_or(self.value.len(), |(origin, line)| {
+            line.closest_index_for_x(x - origin.x).min(self.value.len())
+        })
+    }
+
+    fn word_previous(&self) -> usize {
+        let before = &self.value[..self.cursor];
+        let trimmed = before.trim_end_matches(|c: char| !c.is_alphanumeric());
+        trimmed
+            .rfind(|c: char| !c.is_alphanumeric())
+            .map_or(0, |idx| idx + trimmed[idx..].chars().next().map_or(1, char::len_utf8))
+    }
+
+    fn word_next(&self) -> usize {
+        let after = &self.value[self.cursor..];
+        let skip_alnum = after
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(after.len());
+        let rest = &after[skip_alnum..];
+        let skip_sep = rest
+            .find(|c: char| c.is_alphanumeric())
+            .unwrap_or(rest.len());
+        self.cursor + skip_alnum + skip_sep
+    }
+
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.marked.is_some() || !self.field.enabled {
             return;
         }
         let key = &event.keystroke;
         let range = self.selection();
-        match (key.modifiers.platform, key.key.as_str()) {
+        let primary_shortcut = key.modifiers.platform || key.modifiers.control;
+        let word_modifier = key.modifiers.alt || (key.modifiers.control && !key.modifiers.platform);
+        match (primary_shortcut, key.key.as_str()) {
             (true, "a") => {
                 self.anchor = 0;
                 self.cursor = self.value.len();
@@ -160,7 +190,12 @@ impl TextInput {
             }
             (_, "backspace") => {
                 let range = if range.is_empty() {
-                    self.previous()..self.cursor
+                    let start = if word_modifier {
+                        self.word_previous()
+                    } else {
+                        self.previous()
+                    };
+                    start..self.cursor
                 } else {
                     range
                 };
@@ -168,7 +203,12 @@ impl TextInput {
             }
             (_, "delete") => {
                 let range = if range.is_empty() {
-                    self.cursor..self.next()
+                    let end = if word_modifier {
+                        self.word_next()
+                    } else {
+                        self.next()
+                    };
+                    self.cursor..end
                 } else {
                     range
                 };
@@ -180,6 +220,10 @@ impl TextInput {
                     "end" => self.value.len(),
                     "left" if !key.modifiers.shift && !range.is_empty() => range.start,
                     "right" if !key.modifiers.shift && !range.is_empty() => range.end,
+                    "left" if key.modifiers.platform => 0,
+                    "right" if key.modifiers.platform => self.value.len(),
+                    "left" if word_modifier => self.word_previous(),
+                    "right" if word_modifier => self.word_next(),
                     "left" => self.previous(),
                     _ => self.next(),
                 };
@@ -296,11 +340,13 @@ impl Render for TextInput {
         let entity = cx.entity();
         let focus = self.focus.clone();
         let enabled = self.field.enabled;
-        let style = window.text_style();
+        let is_focused = enabled && focus.is_focused(window);
+        let is_roster_name = self.field.name == "SkirmishGameOptionsMenu.wnd:TextEntryPlayerName";
         let body = canvas(
             {
                 let entity = entity.clone();
                 move |bounds, window, cx| {
+                    let style = window.text_style();
                     let input = entity.read(cx);
                     let empty = input.value.is_empty();
                     let text = if empty {
@@ -351,7 +397,7 @@ impl Render for TextInput {
                         None,
                     );
                     let caret = line.x_for_index(input.cursor);
-                    let scroll = (caret - (bounds.size.width - px(2.)).max(px(0.))).max(px(0.));
+                    let scroll = (caret - (bounds.size.width - px(4.)).max(px(0.))).max(px(0.));
                     let origin = point(bounds.left() - scroll, bounds.top());
                     (origin, line, input.selection(), caret)
                 }
@@ -364,22 +410,29 @@ impl Render for TextInput {
                         ElementInputHandler::new(bounds, entity.clone()),
                         cx,
                     );
-                    let (start, width) = if selection.is_empty() {
-                        (caret, px(1.))
+                    if selection.is_empty() {
+                        // Crisp, high-contrast 2px tactical cyan caret.
+                        window.paint_quad(fill(
+                            Bounds::new(
+                                point(origin.x + caret, bounds.top() + px(1.)),
+                                size(px(2.), (bounds.size.height - px(2.)).max(px(1.))),
+                            ),
+                            colors.primary,
+                        ));
                     } else {
                         let left = line.x_for_index(selection.start);
-                        (left, line.x_for_index(selection.end) - left)
-                    };
-                    window.paint_quad(fill(
-                        Bounds::new(
-                            point(origin.x + start, origin.y),
-                            size(width, bounds.size.height),
-                        ),
-                        colors.selection,
-                    ));
+                        let width = (line.x_for_index(selection.end) - left).max(px(2.));
+                        window.paint_quad(fill(
+                            Bounds::new(
+                                point(origin.x + left, bounds.top()),
+                                size(width, bounds.size.height),
+                            ),
+                            rgba(0x58a5fa66),
+                        ));
+                    }
                 }
                 if let Err(error) =
-                    line.paint(origin, window.line_height(), TextAlign::Left, None, window, cx)
+                    line.paint(origin, bounds.size.height, TextAlign::Left, None, window, cx)
                 {
                     log::debug!("Could not draw menu input: {error}");
                 }
@@ -387,43 +440,74 @@ impl Render for TextInput {
             },
         )
         .w_full()
-        .h(window.line_height());
+        .h(if is_roster_name { px(18.) } else { window.line_height() });
+
         let container = div()
             .id(SharedString::from(self.field.name.clone()))
-            .bg(colors.input)
-            .rounded_md()
-            .px_3()
-            .py_2()
-            .when(self.field.name == "SkirmishGameOptionsMenu.wnd:TextEntryPlayerName", |cell| {
-                cell.rounded_none().px_2().py_1().bg(gpui::rgba(0x00000000))
+            .border_1()
+            .border_color(if is_focused {
+                colors.primary
+            } else if is_roster_name {
+                rgba(0x5268d866).into()
+            } else {
+                colors.border
             })
+            .bg(if is_focused {
+                rgba(0x13243be8)
+            } else if is_roster_name {
+                rgba(0x0b172999)
+            } else {
+                rgba(0x0c1728dd)
+            })
+            .rounded_sm()
+            .when(is_roster_name, |cell| cell.px_2().py_1().text_sm())
+            .when(!is_roster_name, |cell| cell.px_3().py_2())
             .overflow_hidden()
             .child(body);
+
         if enabled {
             container
+                .cursor_text()
                 .track_focus(&focus)
                 .tab_index(0)
-                .focus(|style| style.bg(colors.secondary))
+                .hover(|style| style.border_color(colors.ring))
                 .on_key_down(cx.listener(Self::key))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|input, event: &gpui::MouseDownEvent, window, cx| {
                         input.focus.focus(window, cx);
                         if input.marked.is_none() {
-                            if let Some((origin, line)) = &input.display {
-                                input.cursor = line
-                                    .closest_index_for_x(event.position.x - origin.x)
-                                    .min(input.value.len());
+                            if event.click_count >= 2 {
+                                input.anchor = 0;
+                                input.cursor = input.value.len();
+                                input.dragging = false;
+                            } else {
+                                input.cursor = input.index_for_x(event.position.x);
                                 if !event.modifiers.shift {
                                     input.anchor = input.cursor;
                                 }
+                                input.dragging = true;
                             }
                         }
                         cx.notify();
                     }),
                 )
+                .on_mouse_move(cx.listener(|input, event: &gpui::MouseMoveEvent, _, cx| {
+                    if input.dragging && event.pressed_button == Some(MouseButton::Left) {
+                        input.cursor = input.index_for_x(event.position.x);
+                        cx.notify();
+                    } else if input.dragging {
+                        input.dragging = false;
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|input, _: &gpui::MouseUpEvent, _, _| {
+                        input.dragging = false;
+                    }),
+                )
         } else {
-            container
+            container.opacity(0.6)
         }
     }
 }

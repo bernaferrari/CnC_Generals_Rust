@@ -1,8 +1,9 @@
 //! Responsive layout for the authored Options groups.
 
 use gpui_kit::base::ColorTokens;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
-    AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, relative, rgba,
+    AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgba,
 };
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -58,51 +59,69 @@ pub(super) fn render(
     colors: &ColorTokens,
     mut control: impl FnMut(usize) -> Option<AnyElement>,
 ) -> impl IntoElement {
+    let border = rgba(0x5268d8b8);
     let mut primary = div().flex().flex_wrap().gap_3();
     let mut secondary = div().flex().flex_col().gap_3();
     for section in &layout.sections {
+        let mut full_rows = Vec::new();
+        let mut compact_rows = Vec::new();
+        for row in &section.rows {
+            let Some(element) = control(row.index) else {
+                continue;
+            };
+            let cell = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .children(row.caption.as_ref().map(|caption| {
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(colors.muted_foreground)
+                        .child(SharedString::from(caption.clone()))
+                }))
+                .child(element);
+            if row.compact {
+                compact_rows.push(cell);
+            } else {
+                full_rows.push(cell);
+            }
+        }
+
         let panel = div()
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
+            .gap_3()
+            .p_4()
+            .rounded_sm()
             .border_1()
-            .border_color(colors.border)
-            .bg(rgba(0x101923de))
+            .border_color(rgba(0x5268d866))
+            .bg(rgba(0x0b1526e4))
             .child(
                 div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(colors.primary)
-                    .child(SharedString::from(section.heading.clone())),
+                    .pb_1()
+                    .border_b_1()
+                    .border_color(rgba(0x5268d844))
+                    .text_xs()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgba(0xe0b86cff))
+                    .child(SharedString::from(section.heading.to_uppercase())),
             )
-            .child(
+            .children((!full_rows.is_empty()).then(|| {
+                div().flex().flex_col().gap_3().children(full_rows)
+            }))
+            .children((!compact_rows.is_empty()).then(|| {
+                // True 2-column grid prevents awkward 48%-width wrap gaps.
                 div()
-                    .flex()
-                    .flex_wrap()
+                    .grid()
+                    .grid_cols(2)
                     .gap_2()
-                    .children(section.rows.iter().filter_map(|row| {
-                        let element = control(row.index)?;
-                        Some(
-                            div()
-                                .w(if row.compact {
-                                    relative(0.48)
-                                } else {
-                                    relative(1.0)
-                                })
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .children(row.caption.as_ref().map(|caption| {
-                                    div().text_sm().child(SharedString::from(caption.clone()))
-                                }))
-                                .child(element),
-                        )
-                    })),
-            );
+                    .children(compact_rows)
+            }));
+
         match section.area {
             OptionsArea::Display | OptionsArea::Audio => {
-                primary = primary.child(panel.flex_1().min_w(px(240.)));
+                primary = primary.child(panel.flex_1().min_w(px(280.)));
             }
             _ => secondary = secondary.child(panel),
         }
@@ -114,37 +133,55 @@ pub(super) fn render(
             .size_full()
             .flex()
             .justify_center()
-            .p_6()
+            .items_center()
+            .px(px(42.))
+            .py(px(30.))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .w(px(820.))
+                    .w(px(880.))
                     .max_w_full()
                     .max_h_full()
-                    .bg(rgba(0x101923f2))
+                    .bg(rgba(0x07101ef2))
                     .border_1()
-                    .border_color(colors.border)
+                    .border_t_2()
+                    .border_color(border)
+                    .shadow_lg()
                     .child(
                         div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
                             .px_5()
                             .py_3()
-                            .text_xl()
-                            .font_weight(FontWeight::BOLD)
+                            .bg(rgba(0x0d1b31e8))
                             .border_b_1()
-                            .border_color(colors.border)
-                            .child(SharedString::from(layout.title.clone())),
+                            .border_color(border)
+                            .child(
+                                div()
+                                    .text_xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(colors.foreground)
+                                    .child(SharedString::from(layout.title.clone())),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(colors.muted_foreground)
+                                    .child("ESC to go back"),
+                            ),
                     )
                     .child(
                         div()
-                            .id("options-sections")
                             .flex_1()
                             .min_h(px(0.))
-                            .overflow_y_scroll()
                             .flex()
                             .flex_col()
                             .gap_3()
                             .p_4()
+                            .overflow_y_scrollbar()
+                            .id("options-sections")
                             .child(primary)
                             .child(secondary),
                     )
@@ -152,20 +189,29 @@ pub(super) fn render(
                         div()
                             .flex()
                             .items_center()
-                            .justify_end()
+                            .justify_between()
                             .gap_3()
                             .flex_wrap()
-                            .px_4()
-                            .py_2()
+                            .px_5()
+                            .py_3()
+                            .bg(rgba(0x0b1628ea))
                             .border_t_1()
-                            .border_color(colors.border)
-                            .children(layout.version.as_ref().map(|version| {
+                            .border_color(border)
+                            .child(
                                 div()
                                     .text_xs()
                                     .text_color(colors.muted_foreground)
-                                    .child(SharedString::from(version.clone()))
-                            }))
-                            .children(layout.footer.iter().filter_map(|index| control(*index))),
+                                    .children(layout.version.as_ref().map(|version| {
+                                        SharedString::from(version.clone())
+                                    })),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .children(layout.footer.iter().filter_map(|index| control(*index))),
+                            ),
                     ),
             ),
     )

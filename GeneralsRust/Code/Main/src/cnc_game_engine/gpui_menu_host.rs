@@ -140,7 +140,10 @@ impl GpuiMenuHost {
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
         let scene = screen.uses_shell_scene() || screen.uses_skirmish_layout();
-        if self.unavailable || !(scene || screen.options.is_some()) {
+        if self.unavailable
+            || screen.layout == "creditsmenu.wnd"
+            || screen.layout == "scorescreen.wnd"
+        {
             return;
         }
         if scene && self.shell_backdrop.is_none()
@@ -328,7 +331,8 @@ impl GpuiMenuHost {
             let layout = layout.borrow();
             project_screen(&layout, None, GameState::Loading, manager)
         });
-        if let Some(screen) = screen {
+        if let Some(mut screen) = screen {
+            screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
             self.poll(window, &screen);
         }
     }

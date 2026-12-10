@@ -1,5 +1,6 @@
 //! Read-only projection of the authored score table and Tactical Analysis.
 use game_client::gui::{GameWindow, WindowWidget, window_manager::WindowManager};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, FontWeight, IntoElement, ObjectFit, SharedString, base::ColorTokens, div, img,
     prelude::*, px, rgb, rgba,
@@ -166,19 +167,35 @@ impl ScoreSummary {
     pub(super) fn render(&self, colors: &ColorTokens) -> AnyElement {
         let yellow = rgb(0xbaff0c);
         let outline = rgba(0x5268d8b8);
-        let row = |cells: &[String; 8], header: bool, icon: Option<&Path>| {
-            div().flex().min_w(px(820.)).gap_2().px_3().py_2().children(
-                cells.iter().enumerate().map(|(column, text)| {
+        let row = |cells: &[String; 8], header: bool, icon: Option<&Path>, striped: bool| {
+            div()
+                .flex()
+                .items_center()
+                .min_w(px(820.))
+                .gap_2()
+                .px_3()
+                .py_2()
+                .when(header, |r| r.bg(rgba(0x13223ae8)))
+                .when(!header && striped, |r| r.bg(rgba(0x0d182b66)))
+                .when(!header, |r| {
+                    r.border_t_1().border_color(rgba(0x5268d828))
+                })
+                .children(cells.iter().enumerate().map(|(column, text)| {
                     let cameo = column
                         .checked_sub(1)
                         .filter(|_| header)
                         .and_then(|index| self.artwork.cameos[index].as_deref());
                     div()
                         .when(column == 0, |cell| {
-                            cell.flex_1().min_w(px(140.)).flex().items_center().gap_2()
+                            cell.flex_1()
+                                .min_w(px(140.))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .font_weight(FontWeight::SEMIBOLD)
                         })
                         .when(column != 0, |cell| {
-                            cell.w(px(88.)).flex_shrink_0().text_center()
+                            cell.w(px(90.)).flex_shrink_0().text_center()
                         })
                         .text_sm()
                         .when(header, |cell| {
@@ -187,6 +204,7 @@ impl ScoreSummary {
                                 .items_center()
                                 .justify_between()
                                 .gap_2()
+                                .font_weight(FontWeight::BOLD)
                                 .text_size(px(12.))
                         })
                         .children(icon.filter(|_| column == 0).map(|path| {
@@ -202,8 +220,7 @@ impl ScoreSummary {
                                 .h(px(48.))
                                 .object_fit(ObjectFit::Contain)
                         }))
-                }),
-            )
+                }))
         };
         div()
             .flex()
@@ -212,31 +229,36 @@ impl ScoreSummary {
             .justify_between()
             .gap_4()
             .border_1()
+            .border_t_2()
             .border_color(outline)
-            .bg(rgba(0x020202be))
+            .bg(rgba(0x040a14d8))
+            .shadow_lg()
             .child(
                 div()
+                    .overflow_x_scrollbar()
                     .id("score-table")
-                    .overflow_x_scroll()
                     .child(
-                        row(&self.headings, true, None)
+                        row(&self.headings, true, None, false)
                             .text_color(yellow)
                             .border_b_1()
                             .border_color(outline),
                     )
-                    .children(self.rows.iter().map(|entry| {
+                    .children(self.rows.iter().enumerate().map(|(idx, entry)| {
                         // WND WinColor stores ARGB. GPUI rgba expects RGBA.
-                        row(&entry.cells, false, entry.icon.as_deref())
+                        row(&entry.cells, false, entry.icon.as_deref(), idx % 2 == 1)
                             .text_color(rgba(entry.color.rotate_left(8)))
                     })),
             )
             .children(self.advice.as_ref().map(|(title, tips)| {
                 div()
                     .relative()
-                    .mx(px(32.))
+                    .mx(px(28.))
                     .mb_4()
                     .min_h(px(110.))
-                    .bg(rgba(0x030b278f))
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgba(0x5268d888))
+                    .bg(rgba(0x061026cc))
                     .children(self.artwork.analysis.as_deref().map(|path| {
                         img(path)
                             .absolute()
@@ -250,11 +272,11 @@ impl ScoreSummary {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .p_3()
+                            .p_4()
                             .child(
                                 div()
                                     .text_color(yellow)
-                                    .font_weight(FontWeight::MEDIUM)
+                                    .font_weight(FontWeight::BOLD)
                                     .text_center()
                                     .child(SharedString::from(title.clone())),
                             )

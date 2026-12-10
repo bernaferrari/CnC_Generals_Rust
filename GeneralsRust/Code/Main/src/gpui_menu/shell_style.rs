@@ -17,34 +17,56 @@ pub(super) fn render(
             .justify_end()
             .items_start()
             .size_full()
-            .p_10()
+            .px(px(44.))
+            .py(px(38.))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .w(px(320.))
-                    .max_w(relative(0.90))
+                    .w(px(336.))
+                    .max_w(relative(0.92))
                     .max_h_full()
                     .gap_3()
                     .children(logo.map(|path| {
                         img(path)
                             .w_full()
-                            .h(px(105.))
+                            .h(px(110.))
                             .object_fit(ObjectFit::Contain)
                     }))
                     .children(logo.is_none().then(|| {
                         div()
-                            .text_2xl()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(colors.foreground)
-                            .child("Generals Zero Hour")
+                            .px_3()
+                            .py_2()
+                            .border_l_2()
+                            .border_color(rgba(0xe0b86cff))
+                            .bg(rgba(0x071120cc))
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgba(0xe0b86cff))
+                                    .child("COMMAND & CONQUER"),
+                            )
+                            .child(
+                                div()
+                                    .text_2xl()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(colors.foreground)
+                                    .child("GENERALS: ZERO HOUR"),
+                            )
                     }))
                     .child(
                         div()
+                            .flex()
+                            .flex_col()
                             .border_1()
                             .border_t_2()
-                            .border_color(colors.primary)
-                            .bg(rgba(0x0a1425de))
+                            .border_color(rgba(0x5268d8cc))
+                            .bg(rgba(0x081324e6))
+                            .shadow_lg()
+                            .p_3()
                             .child(controls),
                     ),
             ),
@@ -64,11 +86,21 @@ pub(super) fn stage(backdrop: Option<&Path>, colors: &ColorTokens) -> gpui_kit::
                 .size_full()
                 .object_fit(ObjectFit::Cover)
         }))
+        // Subtle atmospheric vignette so foreground command panels always read crisply.
+        .child(div().absolute().inset_0().bg(rgba(0x050b1644)))
+        // Iconic Generals gold ruler frame inset.
         .child(
             div()
                 .absolute()
-                .inset(px(24.))
+                .inset(px(20.))
                 .border_1()
-                .border_color(rgba(0xc2924599)),
+                .border_color(rgba(0xc29245aa)),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset(px(23.))
+                .border_1()
+                .border_color(rgba(0x5268d840)),
         )
 }

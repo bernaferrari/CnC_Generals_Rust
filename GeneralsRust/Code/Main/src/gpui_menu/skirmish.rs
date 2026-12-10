@@ -1,6 +1,7 @@
 //! GPUI layout for the skirmish lobby and map browser.
 
 use super::{MenuAction, MenuControl, MenuRow, MenuScreen};
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{
     AnyElement, FontWeight, ObjectFit, SharedString, base::ColorTokens, div, img, prelude::*, px,
     rgba,
@@ -17,7 +18,7 @@ pub(crate) struct BattleHonor {
     pub earned: bool,
 }
 
-struct HonorTooltip(SharedString);
+struct HonorTooltip(SharedString, bool);
 
 impl gpui_kit::Render for HonorTooltip {
     fn render(
@@ -28,43 +29,116 @@ impl gpui_kit::Render for HonorTooltip {
         div()
             .max_w(px(280.))
             .rounded_sm()
-            .px_2()
-            .py_1()
-            .bg(rgba(0x0b1422f5))
-            .text_color(gpui_kit::rgb(0xffffff))
-            .text_sm()
-            .child(self.0.clone())
+            .border_1()
+            .border_color(if self.1 {
+                rgba(0xe0b86ccc)
+            } else {
+                rgba(0x5268d899)
+            })
+            .px_3()
+            .py_2()
+            .bg(rgba(0x07101ef7))
+            .shadow_md()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(
+                div()
+                    .text_xs()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(if self.1 {
+                        rgba(0xe0b86cff)
+                    } else {
+                        rgba(0x93a4baff)
+                    })
+                    .child(if self.1 { "EARNED HONOR" } else { "LOCKED HONOR" }),
+            )
+            .child(
+                div()
+                    .text_color(gpui_kit::rgb(0xffffff))
+                    .text_sm()
+                    .child(self.0.clone()),
+            )
     }
 }
 
 pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
+    let earned_count = honors.iter().filter(|honor| honor.earned).count();
     div()
-        .grid()
-        .grid_cols(6)
-        .gap_2()
+        .flex()
+        .flex_col()
+        .gap_1()
         .w_full()
-        .children(honors.iter().enumerate().map(|(index, honor)| {
-            let label = SharedString::from(honor.label.clone());
-            let cell = div()
-                .id(("battle-honor", index))
+        .child(
+            div()
                 .flex()
-                .justify_center()
                 .items_center()
-                .min_h(px(32.))
-                .tooltip(move |_, cx| cx.new(|_| HonorTooltip(label.clone())).into());
-            if let Some(path) = honor.image.as_deref() {
-                cell.child(
-                    img(path)
-                        .size(px(30.))
-                        .object_fit(ObjectFit::Contain)
-                        .opacity(if honor.earned { 1. } else { 0.48 }),
+                .justify_between()
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0x93a4baff))
+                        .child("BATTLE HONORS"),
                 )
-            } else {
-                cell.text_xs()
-                    .truncate()
-                    .child(SharedString::from(honor.label.clone()))
-            }
-        }))
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xe0b86cff))
+                        .child(SharedString::from(format!("{earned_count}/{}", honors.len()))),
+                ),
+        )
+        .child(
+            div()
+                .grid()
+                .grid_cols(6)
+                .gap_1()
+                .w_full()
+                .p_2()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgba(0x5268d855))
+                .bg(rgba(0x091323cc))
+                .children(honors.iter().enumerate().map(|(index, honor)| {
+                    let label = SharedString::from(honor.label.clone());
+                    let earned = honor.earned;
+                    let cell = div()
+                        .id(("battle-honor", index))
+                        .flex()
+                        .justify_center()
+                        .items_center()
+                        .size(px(34.))
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(if earned {
+                            rgba(0xe0b86c88)
+                        } else {
+                            rgba(0x5268d828)
+                        })
+                        .bg(if earned {
+                            rgba(0x1a273bcc)
+                        } else {
+                            rgba(0x09111f88)
+                        })
+                        .hover(|style| style.border_color(rgba(0x7acef5cc)))
+                        .tooltip(move |_, cx| {
+                            cx.new(|_| HonorTooltip(label.clone(), earned)).into()
+                        });
+                    if let Some(path) = honor.image.as_deref() {
+                        cell.child(
+                            img(path)
+                                .size(px(28.))
+                                .object_fit(ObjectFit::Contain)
+                                .opacity(if earned { 1. } else { 0.35 }),
+                        )
+                    } else {
+                        cell.text_xs()
+                            .truncate()
+                            .child(SharedString::from(honor.label.clone()))
+                    }
+                })),
+        )
         .into_any_element()
 }
 
@@ -74,6 +148,11 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
         .grid_cols(2)
         .gap_2()
         .w_full()
+        .p_2()
+        .rounded_sm()
+        .border_1()
+        .border_color(rgba(0x5268d844))
+        .bg(rgba(0x091323b8))
         .children(stats.iter().map(|(label, value)| {
             div()
                 .flex()
@@ -83,14 +162,19 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
                 .px_2()
                 .py_1()
                 .border_b_1()
-                .border_color(rgba(0x5268d834))
+                .border_color(rgba(0x5268d828))
                 .text_sm()
                 .child(
                     div()
                         .text_color(colors.muted_foreground)
                         .child(SharedString::from(label.clone())),
                 )
-                .child(SharedString::from(value.clone()))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.foreground)
+                        .child(SharedString::from(value.clone())),
+                )
         }))
         .into_any_element()
 }
@@ -156,18 +240,20 @@ pub(super) fn render(
     let border = rgba(0x5268d8b8);
     let actions = div()
         .flex()
+        .items_center()
         .gap_3()
+        .bg(rgba(0x0a1527eb))
         .when(map_browser, |row| {
             row.justify_end()
-                .px_4()
+                .px_5()
                 .py_3()
                 .border_t_1()
                 .border_color(border)
         })
         .when(!map_browser, |row| {
             row.justify_between()
-                .px_4()
-                .py_2()
+                .px_5()
+                .py_3()
                 .border_t_1()
                 .border_color(border)
         })
@@ -179,6 +265,7 @@ pub(super) fn render(
     div()
         .relative()
         .size_full()
+        .bg(colors.background)
         .children(backdrop.map(|path| {
             img(path)
                 .absolute()
@@ -186,6 +273,7 @@ pub(super) fn render(
                 .size_full()
                 .object_fit(ObjectFit::Cover)
         }))
+        .child(div().absolute().inset_0().bg(rgba(0x04091344)))
         .children(screen.frame_art.as_deref().map(|path| {
             img(path)
                 .absolute()
@@ -201,29 +289,44 @@ pub(super) fn render(
                 .flex_col()
                 .items_center()
                 .gap_3()
-                .px(px(46.))
-                .py(px(30.))
+                .px(px(42.))
+                .py(px(28.))
                 .child(
                     div()
                         .flex()
                         .flex_1()
                         .w_full()
                         .min_h(px(0.))
-                        .when(map_browser, |pane| pane.max_w(px(800.)).my_4())
+                        .when(map_browser, |pane| pane.max_w(px(860.)).my_4())
                         .flex_col()
                         .border_1()
+                        .border_t_2()
                         .border_color(border)
-                        .bg(rgba(0x060d18ed))
+                        .bg(rgba(0x060d18f0))
+                        .shadow_lg()
                         .children(title.map(|title| {
                             div()
-                                .px_4()
-                                .py_2()
+                                .flex()
+                                .items_center()
+                                .justify_between()
+                                .px_5()
+                                .py_3()
+                                .bg(rgba(0x0d1b31ea))
                                 .border_b_1()
                                 .border_color(border)
-                                .text_xl()
-                                .text_color(colors.foreground)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child(title)
+                                .child(
+                                    div()
+                                        .text_xl()
+                                        .text_color(colors.foreground)
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(title),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(colors.muted_foreground)
+                                        .child("ESC to go back"),
+                                )
                         }))
                         .child(
                             div()
@@ -238,7 +341,7 @@ pub(super) fn render(
                                         .flex_1()
                                         .min_w(px(0.))
                                         .flex_col()
-                                        .gap_2()
+                                        .gap_3()
                                         .children((!filters.is_empty()).then(|| {
                                             div()
                                                 .flex()
@@ -249,13 +352,19 @@ pub(super) fn render(
                                         }))
                                         .child(
                                             div()
-                                                .id("skirmish-settings")
                                                 .flex()
                                                 .flex_1()
                                                 .min_h(px(0.))
                                                 .flex_col()
                                                 .when(!map_browser, |list| list.gap_2())
-                                                .overflow_y_scroll()
+                                                .when(map_browser, |list| {
+                                                    list.border_1()
+                                                        .border_color(rgba(0x5268d844))
+                                                        .bg(rgba(0x081120cc))
+                                                        .rounded_sm()
+                                                })
+                                                .overflow_y_scrollbar()
+                                                .id("skirmish-settings")
                                                 .children(main),
                                         )
                                         .children((!settings.is_empty()).then(|| {
@@ -265,11 +374,13 @@ pub(super) fn render(
                                                 .flex_wrap()
                                                 .items_end()
                                                 .gap_3()
-                                                .pt_2()
-                                                .border_t_1()
-                                                .border_color(rgba(0x5268d850))
+                                                .p_3()
+                                                .rounded_sm()
+                                                .border_1()
+                                                .border_color(rgba(0x5268d844))
+                                                .bg(rgba(0x091323cc))
                                                 .children(settings.into_iter().map(|control| {
-                                                    div().min_w(px(145.)).flex_1().child(control)
+                                                    div().min_w(px(155.)).flex_1().child(control)
                                                 }))
                                         })),
                                 )
@@ -277,12 +388,20 @@ pub(super) fn render(
                                     (!map.is_empty() || !captions.is_empty() || !honors.is_empty())
                                         .then(|| {
                                             div()
-                                                .w(px(250.))
+                                                .w(px(292.))
+                                                .min_h(px(0.))
                                                 .flex_shrink_0()
                                                 .flex()
                                                 .flex_col()
                                                 .items_center()
                                                 .gap_2()
+                                                .p_3()
+                                                .rounded_sm()
+                                                .border_1()
+                                                .border_color(rgba(0x5268d844))
+                                                .bg(rgba(0x081222cc))
+                                                .overflow_y_scrollbar()
+                                                .id("skirmish-sidebar")
                                                 .children(captions)
                                                 .children(map)
                                                 .children(honors)
