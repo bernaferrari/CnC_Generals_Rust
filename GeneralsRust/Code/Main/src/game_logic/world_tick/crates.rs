@@ -488,25 +488,13 @@ impl GameLogic {
             if hunt_stealthed_undetected(t.status.stealthed, t.status.detected) {
                 continue;
             }
-            let rel = self.hunt_relationship(hunter_id, *tid);
-            if is_capture {
-                let same_player = hunter_owner.is_some() && hunter_owner == t.owner_player_id;
-                if hunt_special_capture_skips(same_player, rel == Relationship::Allies) {
-                    continue;
-                }
-            } else if rel != Relationship::Enemies {
-                // C++ scanClosestTarget default ALLOW_ENEMIES. Car-bomb (ALLOW_NEUTRAL)
-                // is the enter scan, not this special-power path.
-                continue;
-            }
+            // Cheap KindOf filter BEFORE TeamFactory RwLock in hunt_relationship.
             let is_veh = t.is_kind_of(KindOf::Vehicle);
             let is_str = t.is_kind_of(KindOf::Structure);
             let is_air = t.is_kind_of(KindOf::Aircraft) || t.status.airborne_target;
-            let ok = match kind {
+            let kind_ok = match kind {
                 CommandButtonHuntSpecial::Capture => is_str,
-                CommandButtonHuntSpecial::Snipe => {
-                    is_veh && !is_air && !t.is_unmanned() && rel == Relationship::Enemies
-                }
+                CommandButtonHuntSpecial::Snipe => is_veh && !is_air && !t.is_unmanned(),
                 CommandButtonHuntSpecial::Tnt | CommandButtonHuntSpecial::DemoCharge => {
                     is_str || (is_veh && !is_air)
                 }
@@ -517,7 +505,18 @@ impl GameLogic {
                 CommandButtonHuntSpecial::Booby => is_str,
                 CommandButtonHuntSpecial::Unknown => is_str || is_veh,
             };
-            if !ok {
+            if !kind_ok {
+                continue;
+            }
+            let rel = self.hunt_relationship(hunter_id, *tid);
+            if is_capture {
+                let same_player = hunter_owner.is_some() && hunter_owner == t.owner_player_id;
+                if hunt_special_capture_skips(same_player, rel == Relationship::Allies) {
+                    continue;
+                }
+            } else if rel != Relationship::Enemies {
+                // C++ scanClosestTarget default ALLOW_ENEMIES. Car-bomb (ALLOW_NEUTRAL)
+                // is the enter scan, not this special-power path.
                 continue;
             }
             if is_place_explosive

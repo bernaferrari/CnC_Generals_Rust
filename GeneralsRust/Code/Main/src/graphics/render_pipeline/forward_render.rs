@@ -21,6 +21,24 @@ struct LaserCallbackPack {
     vertex_count: u32,
 }
 
+#[inline]
+fn push_usize_ascii(dst: &mut String, mut value: usize) {
+    let mut digits = [0u8; 20];
+    let mut len = 0usize;
+    loop {
+        digits[len] = b'0' + (value % 10) as u8;
+        value /= 10;
+        len += 1;
+        if value == 0 {
+            break;
+        }
+    }
+    while len > 0 {
+        len -= 1;
+        dst.push(digits[len] as char);
+    }
+}
+
 #[cfg(feature = "game_client")]
 use super::particle_camera::ParticleCamera;
 #[cfg(feature = "game_client")]
@@ -1284,12 +1302,11 @@ impl ForwardPass {
         item: &RenderItem,
     ) -> Result<Option<Arc<MeshModelClass>>> {
         self.mesh_cache_key.clear();
-        write!(
-            self.mesh_cache_key,
-            "{}::{}::{}",
-            item.model_name, item.mesh_index, item.material_key
-        )
-        .expect("formatting a String cannot fail");
+        self.mesh_cache_key.push_str(&item.model_name);
+        self.mesh_cache_key.push_str("::");
+        push_usize_ascii(&mut self.mesh_cache_key, item.mesh_index);
+        self.mesh_cache_key.push_str("::");
+        self.mesh_cache_key.push_str(&item.material_key);
         if let Some(model) = self.mesh_cache.get(self.mesh_cache_key.as_str()) {
             return Ok(Some(Arc::clone(model)));
         }

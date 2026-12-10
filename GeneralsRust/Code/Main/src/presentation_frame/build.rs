@@ -381,18 +381,25 @@ impl PresentationFrame {
         let local_team_base_position = logic.team_base_position(local_team);
         // These shells own an Object for Body and Die callbacks. Their flight
         // pose and mesh already come from the projectile presentation pass.
-        let projectile_draw_ids: game_engine::common::fast_hash::FxHashSet<_> = logic
-            .combat_system()
-            .get_projectiles()
-            .values()
-            .filter(|projectile| {
-                projectile.missile_motion.is_none()
-                    && projectile.projectile_actor_birth.is_some_and(|(generation, epoch)| {
-                        logic.spawn_identity_matches(projectile.id, generation, epoch)
+        // Skip HashSet allocation entirely on frames with no active projectiles.
+        let projectiles = logic.combat_system().get_projectiles();
+        let projectile_draw_ids: game_engine::common::fast_hash::FxHashSet<_> =
+            if projectiles.is_empty() {
+                Default::default()
+            } else {
+                projectiles
+                    .values()
+                    .filter(|projectile| {
+                        projectile.missile_motion.is_none()
+                            && projectile
+                                .projectile_actor_birth
+                                .is_some_and(|(generation, epoch)| {
+                                    logic.spawn_identity_matches(projectile.id, generation, epoch)
+                                })
                     })
-            })
-            .map(|projectile| projectile.id)
-            .collect();
+                    .map(|projectile| projectile.id)
+                    .collect()
+            };
         // Freeze terrain FOW grid once for this presentation frame (local player only).
         // One borrow freezes all shroud facts, then releases the manager before
         // gameplay queries. The vectors use the same unchanged object traversal;

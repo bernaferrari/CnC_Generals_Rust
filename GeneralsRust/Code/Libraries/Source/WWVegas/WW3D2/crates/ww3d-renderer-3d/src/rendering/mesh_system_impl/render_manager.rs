@@ -398,6 +398,9 @@ pub struct MeshRenderManager {
     /// "texture not found" debug spam guard; prevents per-frame log floods.
     fallback_bind_warnings: HashMap<(String, &'static str), ()>,
 
+    /// Reusable lowercase scratch buffer for texture-name lookups (zero heap alloc per draw).
+    texture_lookup_key: String,
+
     /// Bind groups and static vertex-color buffers reused across draws (R5).
     bind_cache: super::bind_cache::MeshBindCache,
 
@@ -447,6 +450,7 @@ impl MeshRenderManager {
             gpu_texture_views: HashMap::new(),
             owned_texture_views: HashMap::new(),
             fallback_bind_warnings: HashMap::new(),
+            texture_lookup_key: String::new(),
             bind_cache: super::bind_cache::MeshBindCache::default(),
             sorting: ww3d_gpu::SortingRenderer::new(),
             stats: MeshRenderStats::default(),
@@ -1612,13 +1616,18 @@ impl MeshRenderManager {
                     view_cube: self.fallback_textures.view_cube.clone(),
                     sampler,
                 }
-            } else if let Some(view) = if texture.raw_pixels().is_empty() && texture.dds_data().is_none() {
-                self.gpu_texture_views
-                    .get(&texture.get_name().to_ascii_lowercase())
-                    .cloned()
-            } else {
-                self.ensure_owned_gpu_texture_view(texture)
-            } {
+            } else if let Some(view) =
+                if texture.raw_pixels().is_empty() && texture.dds_data().is_none() {
+                    self.texture_lookup_key.clear();
+                    self.texture_lookup_key.push_str(texture.get_name());
+                    self.texture_lookup_key.make_ascii_lowercase();
+                    self.gpu_texture_views
+                        .get(self.texture_lookup_key.as_str())
+                        .cloned()
+                } else {
+                    self.ensure_owned_gpu_texture_view(texture)
+                }
+            {
                 let sampler = self.stage_sampler(&texture.stage_settings);
                 StageResources {
                     view_2d: view,

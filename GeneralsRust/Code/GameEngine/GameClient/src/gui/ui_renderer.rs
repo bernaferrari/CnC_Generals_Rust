@@ -257,9 +257,23 @@ pub struct TextLayout {
 /// belong to the upcoming frame, not the previous one.  Keeping the frame
 /// state separate makes that distinction explicit without borrowing the
 /// renderer through a global/raw-pointer re-entry path.
+#[derive(Debug, Clone)]
+struct QueuedUiDraw {
+    index_start: u32,
+    index_count: u32,
+    texture: Option<Arc<TextureView>>,
+    blend_mode: UIBlendMode,
+    scissor_rect: Option<UIRect>,
+    z_order: f32,
+}
+
 #[derive(Default)]
 struct UIFrameBuffers {
     draw_commands: Vec<UIDrawCommand>,
+    queued_draws: Vec<QueuedUiDraw>,
+    queued_vertices: Vec<UIVertex>,
+    queued_indices: Vec<u32>,
+    sorted_indices: Vec<u32>,
     vertex_data: Vec<UIVertex>,
     index_data: Vec<u32>,
     instance_data: Vec<UIInstance>,
@@ -276,15 +290,123 @@ impl UIFrameBuffers {
         true
     }
 
+    /// Append a quad (`4` vertices, `6` pre-offset indices) directly into the
+    /// persistent frame buffers with zero heap allocations.
+    #[inline]
+    fn push_quad(
+        &mut self,
+        vertices: [UIVertex; 4],
+        texture: Option<Arc<TextureView>>,
+        blend_mode: UIBlendMode,
+        z_order: f32,
+    ) {
+        if self.queued_draws.len() >= UIRenderer::MAX_DRAW_COMMANDS_PER_FRAME {
+            return;
+        }
+        if !UIRenderer::vertex_budget_allows(self.queued_vertices.len(), 4) {
+            return;
+        }
+        let base_vertex = self.queued_vertices.len() as u32;
+        let index_start = self.queued_indices.len() as u32;
+        self.queued_vertices.extend_from_slice(&vertices);
+        self.queued_indices.extend_from_slice(&[
+            base_vertex,
+            base_vertex + 1,
+            base_vertex + 2,
+            base_vertex,
+            base_vertex + 2,
+            base_vertex + 3,
+        ]);
+        self.queued_draws.push(QueuedUiDraw {
+            index_start,
+            index_count: 6,
+            texture,
+            blend_mode,
+            scissor_rect: None,
+            z_order,
+        });
+    }
+
+    /// Append a triangle (`3` vertices, `3` pre-offset indices) with zero heap allocations.
+    #[inline]
+    fn push_triangle(
+        &mut self,
+        vertices: [UIVertex; 3],
+        texture: Option<Arc<TextureView>>,
+        blend_mode: UIBlendMode,
+        z_order: f32,
+    ) {
+        if self.queued_draws.len() >= UIRenderer::MAX_DRAW_COMMANDS_PER_FRAME {
+            return;
+        }
+        if !UIRenderer::vertex_budget_allows(self.queued_vertices.len(), 3) {
+            return;
+        }
+        let base_vertex = self.queued_vertices.len() as u32;
+        let index_start = self.queued_indices.len() as u32;
+        self.queued_vertices.extend_from_slice(&vertices);
+        self.queued_indices
+            .extend_from_slice(&[base_vertex, base_vertex + 1, base_vertex + 2]);
+        self.queued_draws.push(QueuedUiDraw {
+            index_start,
+            index_count: 3,
+            texture,
+            blend_mode,
+            scissor_rect: None,
+            z_order,
+        });
+    }
+
+    /// Append an arbitrary mesh directly into the persistent frame buffers with zero heap allocations.
+    fn push_mesh(
+        &mut self,
+        positions: &[[f32; 2]],
+        uvs: &[[f32; 2]],
+        indices: &[u32],
+        color: [f32; 4],
+        texture: Option<Arc<TextureView>>,
+        blend_mode: UIBlendMode,
+        z_order: f32,
+    ) {
+        if self.queued_draws.len() >= UIRenderer::MAX_DRAW_COMMANDS_PER_FRAME {
+            return;
+        }
+        if !UIRenderer::vertex_budget_allows(self.queued_vertices.len(), positions.len()) {
+            return;
+        }
+        let base_vertex = self.queued_vertices.len() as u32;
+        let index_start = self.queued_indices.len() as u32;
+        self.queued_vertices
+            .extend(positions.iter().zip(uvs.iter()).map(|(pos, uv)| UIVertex {
+                position: [pos[0], pos[1], z_order],
+                tex_coord: *uv,
+                color,
+            }));
+        self.queued_indices
+            .extend(indices.iter().map(|&idx| base_vertex + idx));
+        self.queued_draws.push(QueuedUiDraw {
+            index_start,
+            index_count: indices.len() as u32,
+            texture,
+            blend_mode,
+            scissor_rect: None,
+            z_order,
+        });
+    }
+
     fn clear_scratch(&mut self) {
         self.vertex_data.clear();
         self.index_data.clear();
+        self.sorted_indices.clear();
         self.instance_data.clear();
         self.command_ranges.clear();
     }
 
     fn clear_all(&mut self) {
         self.draw_commands.clear();
+        self.queued_draws.clear();
+        self.queued_vertices.clear();
+        self.queued_indices.clear();
         self.clear_scratch();
     }
 
@@ -1140,12 +1262,15 @@ impl UIRenderer {
         })
     }
 
-    fn ensure_geometry_buffer_capacity(&mut self) {
+    fn ensure_geometry_buffer_capacity_for(
+        &mut self,
+        required_vertices: usize,
+        required_indices: usize,
+    ) -> bool {
         // Fail-closed caps: runaway draw command storms (bad sizes / reentry)
         // previously requested multi-GB UI buffers and aborted the process
         // (wgpu Validation Error: Buffer size > max buffer size).
         const MAX_UI_INDICES: usize = 1 << 21;
-        let required_vertices = self.frame_buffers.vertex_data.len();
         if required_vertices > Self::MAX_UI_VERTICES {
             log::error!(
                 "UI vertex flood ({} > {}); clearing draw geometry to fail closed",
@@ -1153,7 +1278,7 @@ impl UIRenderer {
                 Self::MAX_UI_VERTICES
             );
             self.frame_buffers.clear_all();
-            return;
+            return false;
         }
         if required_vertices > self.vertex_capacity {
             let new_capacity = required_vertices
@@ -1169,7 +1294,6 @@ impl UIRenderer {
             self.vertex_capacity = new_capacity;
         }
 
-        let required_indices = self.frame_buffers.index_data.len();
         if required_indices > MAX_UI_INDICES {
             log::error!(
                 "UI index flood ({} > {}); clearing draw geometry to fail closed",
@@ -1177,7 +1301,7 @@ impl UIRenderer {
                 MAX_UI_INDICES
             );
             self.frame_buffers.clear_all();
-            return;
+            return false;
         }
         if required_indices > self.index_capacity {
             let new_capacity = required_indices
@@ -1192,6 +1316,7 @@ impl UIRenderer {
             });
             self.index_capacity = new_capacity;
         }
+        true
     }
 
     /// Set the screen size and update projection matrix
@@ -1269,11 +1394,8 @@ impl UIRenderer {
         blend_mode: UIBlendMode,
         z_order: f32,
     ) {
-        if self.frame_buffers.draw_commands.len() >= Self::MAX_DRAW_COMMANDS_PER_FRAME {
-            return;
-        }
         let tex_rect = tex_rect.unwrap_or(UIRect::new(0.0, 0.0, 1.0, 1.0));
-        let vertices = vec![
+        let vertices = [
             UIVertex {
                 position: [rect.x, rect.y, z_order],
                 tex_coord: [tex_rect.x, tex_rect.y],
@@ -1295,14 +1417,8 @@ impl UIRenderer {
                 color,
             },
         ];
-        self.push_draw_command(UIDrawCommand {
-            vertices,
-            indices: vec![0, 1, 2, 0, 2, 3],
-            texture: Some(texture),
-            blend_mode,
-            scissor_rect: None,
-            z_order,
-        });
+        self.frame_buffers
+            .push_quad(vertices, Some(texture), blend_mode, z_order);
     }
 
     /// Arbitrary textured mesh (C++ `Add_Tri` rotate-90 path).
@@ -1319,24 +1435,17 @@ impl UIRenderer {
         if positions.len() != uvs.len() || positions.is_empty() {
             return;
         }
-        let vertices = positions
-            .iter()
-            .zip(uvs.iter())
-            .map(|(pos, uv)| UIVertex {
-                position: [pos[0], pos[1], z_order],
-                tex_coord: *uv,
-                color,
-            })
-            .collect();
-        self.push_draw_command(UIDrawCommand {
-            vertices,
-            indices: indices.to_vec(),
-            texture: Some(texture),
+        self.frame_buffers.push_mesh(
+            positions,
+            uvs,
+            indices,
+            color,
+            Some(texture),
             blend_mode,
-            scissor_rect: None,
             z_order,
-        });
+        );
     }
+    #[allow(dead_code)]
     fn push_draw_command(&mut self, command: UIDrawCommand) {
         let _ = self.frame_buffers.try_push_draw_command(command);
     }
@@ -1349,30 +1458,30 @@ impl UIRenderer {
 
     /// Add a rectangle draw command
     pub fn draw_rect(&mut self, rect: UIRect, color: [f32; 4], z_order: f32) {
-        if self.frame_buffers.draw_commands.len() >= Self::MAX_DRAW_COMMANDS_PER_FRAME {
-            return;
-        }
-        let (positions, uvs, colors, indices) =
-            Self::gadget_gpu_fill_rect_mesh(rect, color, z_order);
-        let vertices = positions
-            .into_iter()
-            .zip(uvs)
-            .zip(colors)
-            .map(|((position, tex_coord), color)| UIVertex {
-                position,
-                tex_coord,
+        let vertices = [
+            UIVertex {
+                position: [rect.x, rect.y, z_order],
+                tex_coord: [0.0, 0.0],
                 color,
-            })
-            .collect();
-
-        self.push_draw_command(UIDrawCommand {
-            vertices,
-            indices,
-            texture: None,
-            blend_mode: UIBlendMode::Alpha,
-            scissor_rect: None,
-            z_order,
-        });
+            },
+            UIVertex {
+                position: [rect.x + rect.width, rect.y, z_order],
+                tex_coord: [1.0, 0.0],
+                color,
+            },
+            UIVertex {
+                position: [rect.x + rect.width, rect.y + rect.height, z_order],
+                tex_coord: [1.0, 1.0],
+                color,
+            },
+            UIVertex {
+                position: [rect.x, rect.y + rect.height, z_order],
+                tex_coord: [0.0, 1.0],
+                color,
+            },
+        ];
+        self.frame_buffers
+            .push_quad(vertices, None, UIBlendMode::Alpha, z_order);
     }
 
     /// Add a textured rectangle draw command
@@ -1384,44 +1493,7 @@ impl UIRenderer {
         tex_rect: Option<UIRect>,
         z_order: f32,
     ) {
-        if self.frame_buffers.draw_commands.len() >= Self::MAX_DRAW_COMMANDS_PER_FRAME {
-            return;
-        }
-        let tex_rect = tex_rect.unwrap_or(UIRect::new(0.0, 0.0, 1.0, 1.0));
-
-        let vertices = vec![
-            UIVertex {
-                position: [rect.x, rect.y, z_order],
-                tex_coord: [tex_rect.x, tex_rect.y],
-                color,
-            },
-            UIVertex {
-                position: [rect.x + rect.width, rect.y, z_order],
-                tex_coord: [tex_rect.x + tex_rect.width, tex_rect.y],
-                color,
-            },
-            UIVertex {
-                position: [rect.x + rect.width, rect.y + rect.height, z_order],
-                tex_coord: [tex_rect.x + tex_rect.width, tex_rect.y + tex_rect.height],
-                color,
-            },
-            UIVertex {
-                position: [rect.x, rect.y + rect.height, z_order],
-                tex_coord: [tex_rect.x, tex_rect.y + tex_rect.height],
-                color,
-            },
-        ];
-
-        let indices = vec![0, 1, 2, 0, 2, 3];
-
-        self.push_draw_command(UIDrawCommand {
-            vertices,
-            indices,
-            texture: Some(texture),
-            blend_mode: UIBlendMode::Alpha,
-            scissor_rect: None,
-            z_order,
-        });
+        self.draw_textured_rect_ex(rect, texture, color, tex_rect, UIBlendMode::Alpha, z_order);
     }
 
     /// Create a transient RGBA texture for immediate use.
@@ -1543,7 +1615,7 @@ impl UIRenderer {
         let p2 = end - normal;
         let p3 = end + normal;
 
-        let vertices = vec![
+        let vertices = [
             UIVertex {
                 position: [p0.x, p0.y, z_order],
                 tex_coord: [0.0, 0.0],
@@ -1566,21 +1638,17 @@ impl UIRenderer {
             },
         ];
 
-        let indices = vec![0, 1, 2, 0, 2, 3];
-
-        self.push_draw_command(UIDrawCommand {
+        self.frame_buffers.push_quad(
             vertices,
-            indices,
-            texture: Some(self.default_texture.clone()),
-            blend_mode: UIBlendMode::Alpha,
-            scissor_rect: None,
+            Some(self.default_texture.clone()),
+            UIBlendMode::Alpha,
             z_order,
-        });
+        );
     }
 
     /// Draw a solid triangle.
     pub fn draw_triangle(&mut self, p0: Vec2, p1: Vec2, p2: Vec2, color: [f32; 4], z_order: f32) {
-        let vertices = vec![
+        let vertices = [
             UIVertex {
                 position: [p0.x, p0.y, z_order],
                 tex_coord: [0.0, 0.0],
@@ -1597,16 +1665,9 @@ impl UIRenderer {
                 color,
             },
         ];
-        let indices = vec![0u32, 1, 2];
 
-        self.push_draw_command(UIDrawCommand {
-            vertices,
-            indices,
-            texture: None,
-            blend_mode: UIBlendMode::Alpha,
-            scissor_rect: None,
-            z_order,
-        });
+        self.frame_buffers
+            .push_triangle(vertices, None, UIBlendMode::Alpha, z_order);
     }
 
     fn text_layout_cache_key(layout: &TextLayout, font_name: &str, bold: bool) -> u64 {
@@ -1773,7 +1834,11 @@ impl UIRenderer {
         render_pass: &mut RenderPass,
         target_size: (u32, u32),
     ) -> Result<()> {
-        if target_size.0 == 0 || target_size.1 == 0 || self.frame_buffers.draw_commands.is_empty() {
+        if target_size.0 == 0
+            || target_size.1 == 0
+            || (self.frame_buffers.queued_draws.is_empty()
+                && self.frame_buffers.draw_commands.is_empty())
+        {
             self.last_frame_stats = RenderStats::default();
             return Ok(());
         }
@@ -1788,12 +1853,34 @@ impl UIRenderer {
         self.queue
             .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[uniforms]));
 
-        // Sort draw commands by z-order
-        self.frame_buffers.draw_commands.sort_by(|a, b| {
-            a.z_order
-                .partial_cmp(&b.z_order)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        // Absorb any legacy UIDrawCommands pushed directly in tests.
+        if !self.frame_buffers.draw_commands.is_empty() {
+            let legacy = std::mem::take(&mut self.frame_buffers.draw_commands);
+            for command in legacy {
+                if !Self::vertex_budget_allows(
+                    self.frame_buffers.queued_vertices.len(),
+                    command.vertices.len(),
+                ) {
+                    break;
+                }
+                let base_vertex = self.frame_buffers.queued_vertices.len() as u32;
+                let index_start = self.frame_buffers.queued_indices.len() as u32;
+                self.frame_buffers
+                    .queued_vertices
+                    .extend_from_slice(&command.vertices);
+                self.frame_buffers
+                    .queued_indices
+                    .extend(command.indices.iter().map(|&idx| base_vertex + idx));
+                self.frame_buffers.queued_draws.push(QueuedUiDraw {
+                    index_start,
+                    index_count: command.indices.len() as u32,
+                    texture: command.texture,
+                    blend_mode: command.blend_mode,
+                    scissor_rect: command.scissor_rect,
+                    z_order: command.z_order,
+                });
+            }
+        }
 
         // Batch and render commands
         let mut stats = RenderStats::default();
@@ -1802,55 +1889,64 @@ impl UIRenderer {
         #[cfg(target_arch = "wasm32")]
         let start_time = web_time::Instant::now();
 
-        // Combine all vertex and index data and track per-command index spans.
-        let mut vertex_offset = 0u32;
-        self.frame_buffers.command_ranges.clear();
-        for command in &self.frame_buffers.draw_commands {
-            if !Self::vertex_budget_allows(
-                self.frame_buffers.vertex_data.len(),
-                command.vertices.len(),
-            ) {
-                log::error!(
-                    "UI vertex flood ({} + {} > {}); dropping remaining commands",
-                    self.frame_buffers.vertex_data.len(),
-                    command.vertices.len(),
-                    Self::MAX_UI_VERTICES
-                );
-                break;
+        let needs_sort = self
+            .frame_buffers
+            .queued_draws
+            .windows(2)
+            .any(|pair| pair[0].z_order > pair[1].z_order);
+
+        let use_sorted_indices = if needs_sort {
+            self.frame_buffers.queued_draws.sort_by(|a, b| {
+                a.z_order
+                    .partial_cmp(&b.z_order)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            });
+            self.frame_buffers.sorted_indices.clear();
+            self.frame_buffers.command_ranges.clear();
+            for cmd in &self.frame_buffers.queued_draws {
+                let start = self.frame_buffers.sorted_indices.len() as u32;
+                let src_start = cmd.index_start as usize;
+                let src_end = src_start + cmd.index_count as usize;
+                self.frame_buffers
+                    .sorted_indices
+                    .extend_from_slice(&self.frame_buffers.queued_indices[src_start..src_end]);
+                self.frame_buffers
+                    .command_ranges
+                    .push((start, cmd.index_count));
             }
-            let base_vertex = vertex_offset;
-            let start = self.frame_buffers.index_data.len() as u32;
+            true
+        } else {
+            false
+        };
 
-            self.frame_buffers
-                .vertex_data
-                .extend_from_slice(&command.vertices);
-            vertex_offset += command.vertices.len() as u32;
-            for &index in &command.indices {
-                self.frame_buffers.index_data.push(base_vertex + index);
-            }
+        let required_vertices = self.frame_buffers.queued_vertices.len();
+        let required_indices = if use_sorted_indices {
+            self.frame_buffers.sorted_indices.len()
+        } else {
+            self.frame_buffers.queued_indices.len()
+        };
+        stats.vertices_rendered = required_vertices as u32;
+        stats.triangles_rendered = (required_indices / 3) as u32;
 
-            let count = command.indices.len() as u32;
-            self.frame_buffers.command_ranges.push((start, count));
-            stats.vertices_rendered += command.vertices.len() as u32;
-            stats.triangles_rendered += count / 3;
-        }
-
-        if !self.frame_buffers.vertex_data.is_empty() {
-            self.ensure_geometry_buffer_capacity();
-
-            // Upload vertex data
+        if required_vertices > 0
+            && required_indices > 0
+            && self.ensure_geometry_buffer_capacity_for(required_vertices, required_indices)
+        {
+            // Upload vertex data directly without intermediate copy.
             self.queue.write_buffer(
                 &self.vertex_buffer,
                 0,
-                bytemuck::cast_slice(&self.frame_buffers.vertex_data),
+                bytemuck::cast_slice(&self.frame_buffers.queued_vertices),
             );
 
-            // Upload index data
-            self.queue.write_buffer(
-                &self.index_buffer,
-                0,
-                bytemuck::cast_slice(&self.frame_buffers.index_data),
-            );
+            // Upload index data directly (sorted fast-path = zero copy!).
+            let indices_slice: &[u32] = if use_sorted_indices {
+                &self.frame_buffers.sorted_indices
+            } else {
+                &self.frame_buffers.queued_indices
+            };
+            self.queue
+                .write_buffer(&self.index_buffer, 0, bytemuck::cast_slice(indices_slice));
 
             // Render batched geometry
             render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
@@ -1886,12 +1982,12 @@ impl UIRenderer {
                 }
             };
 
-            for (command, &(start, count)) in self
-                .frame_buffers
-                .draw_commands
-                .iter()
-                .zip(self.frame_buffers.command_ranges.iter())
-            {
+            for (cmd_idx, command) in self.frame_buffers.queued_draws.iter().enumerate() {
+                let (start, count) = if use_sorted_indices {
+                    self.frame_buffers.command_ranges[cmd_idx]
+                } else {
+                    (command.index_start, command.index_count)
+                };
                 let (pipeline, pipeline_kind) =
                     match (command.texture.is_some(), command.blend_mode) {
                         (true, UIBlendMode::Additive) => (
@@ -2058,7 +2154,7 @@ impl UIRenderer {
 
     /// Number of queued draw commands for the current frame before render().
     pub fn queued_draw_command_count(&self) -> usize {
-        self.frame_buffers.draw_commands.len()
+        self.frame_buffers.queued_draws.len() + self.frame_buffers.draw_commands.len()
     }
 
     // Convenience methods for backward compatibility
@@ -2072,7 +2168,7 @@ impl UIRenderer {
     ) -> Result<()> {
         // Modify the last draw command if we just added one
         self.draw_rect(rect, color, 0.0);
-        if let Some(ref mut cmd) = self.frame_buffers.draw_commands.last_mut() {
+        if let Some(ref mut cmd) = self.frame_buffers.queued_draws.last_mut() {
             cmd.scissor_rect = scissor;
         }
         Ok(())
@@ -2129,9 +2225,9 @@ impl UIRenderer {
         color: [f32; 4],
         scissor: UIRect,
     ) -> Result<()> {
-        let first = self.frame_buffers.draw_commands.len();
+        let first = self.frame_buffers.queued_draws.len();
         self.draw_text_simple(text, position, font_size, color)?;
-        for cmd in &mut self.frame_buffers.draw_commands[first..] {
+        for cmd in &mut self.frame_buffers.queued_draws[first..] {
             cmd.scissor_rect = Some(scissor);
         }
         Ok(())
@@ -2148,9 +2244,9 @@ impl UIRenderer {
         bold: bool,
         scissor: UIRect,
     ) -> Result<()> {
-        let first = self.frame_buffers.draw_commands.len();
+        let first = self.frame_buffers.queued_draws.len();
         self.draw_text_simple_named(text, position, point_size, color, font_name, bold)?;
-        for cmd in &mut self.frame_buffers.draw_commands[first..] {
+        for cmd in &mut self.frame_buffers.queued_draws[first..] {
             cmd.scissor_rect = Some(scissor);
         }
         Ok(())
@@ -2166,9 +2262,9 @@ impl UIRenderer {
     ) -> Result<()> {
         self.draw_rect_outline(rect, thickness, color, 0.0);
         // Apply scissor to the last 4 commands (the 4 edges)
-        let len = self.frame_buffers.draw_commands.len();
+        let len = self.frame_buffers.queued_draws.len();
         if len >= 4 {
-            for cmd in &mut self.frame_buffers.draw_commands[len - 4..] {
+            for cmd in &mut self.frame_buffers.queued_draws[len - 4..] {
                 cmd.scissor_rect = scissor;
             }
         }
