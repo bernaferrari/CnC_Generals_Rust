@@ -166,9 +166,19 @@ impl GameLogic {
         }
         // C++ doPhaseStuff skips all draws unless some phase has a loaded
         // effect. Each selected category still rolls over its null entries.
+        // Keep headless (no-game_client) RNG draws identical to C++ by still
+        // counting authored non-empty FX entries when game_client is absent.
         let has_effect = phases.iter().any(|phase| {
             #[cfg(feature = "game_client")]
             if phase.fx.iter().any(|name| self.has_receiving_fx_list(name)) {
+                return true;
+            }
+            #[cfg(not(feature = "game_client"))]
+            if phase
+                .fx
+                .iter()
+                .any(|name| !name.trim().is_empty() && !name.eq_ignore_ascii_case("none"))
+            {
                 return true;
             }
             phase

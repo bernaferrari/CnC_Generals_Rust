@@ -1111,6 +1111,37 @@ impl HeightMap {
                 }
             }
         }
+        // C++ WorldHeightMap.cpp:2166-2183 also ORs primary blend-tile diagonal
+        // flips (getAlphaUVData `needFlip`) into `m_cellFlipState` before
+        // BaseHeightMap::updateShorelineTiles reads `getQuickFlipState`.
+        for y in 0..limit_y {
+            for x in 0..limit_x {
+                let ndx = (y * width + x) as usize;
+                let blend_ndx = self.blend_tile_ndxes.get(ndx).copied().unwrap_or(0);
+                if blend_ndx <= 0 {
+                    continue;
+                }
+                let Some(blend) = self.blended_tiles.get(blend_ndx as usize) else {
+                    continue;
+                };
+                if blend.custom_blend_edge_class >= 0 {
+                    continue;
+                }
+                let mut need_flip = false;
+                if blend.horiz != 0 || blend.vert != 0 {
+                    need_flip = (blend.inverted & FLIPPED_MASK) != 0;
+                }
+                if blend.right_diagonal != 0 && (blend.inverted & INVERTED_MASK) == 0 {
+                    need_flip = true;
+                }
+                if blend.left_diagonal != 0 && (blend.inverted & INVERTED_MASK) != 0 {
+                    need_flip = true;
+                }
+                if need_flip {
+                    states[ndx] = true;
+                }
+            }
+        }
         states
     }
 

@@ -637,10 +637,15 @@ impl ScienceStore {
     }
 
     /// Recompute root-science caches after bulk updates.
+    /// C++ Science.cpp:163-208: overrides copy the prior `m_rootSciences` and
+    /// `addRootSciences` appends without clearing, unioning old and new roots.
     pub fn rebuild_root_sciences(&mut self) {
         let keys = self.science_order.clone();
         for science in keys {
-            let mut roots = Vec::new();
+            let mut roots = self
+                .find_science_info(science)
+                .map(|info| info.get_final_override().root_sciences.clone())
+                .unwrap_or_default();
 
             if let Some(info) = self.find_science_info(science) {
                 info.add_root_sciences(&mut roots, self);

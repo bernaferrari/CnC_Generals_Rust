@@ -16,8 +16,8 @@ impl Locomotor {
         let desired_speed = desired_speed.min(max_speed);
         let max_acceleration = self.get_max_acceleration(condition);
 
-        // Calculate relative angle to goal (with turn pivot offset)
-        // C++ uses rotateTowardsPosition which also sets physics->setTurning
+        // C++ Locomotor.cpp:1164-1192: rotate around the turn pivot FIRST, then
+        // compute relAngle and near-goal dx/dy from the post-rotation center.
         let desired_angle = self.desired_angle_with_pivot(
             current_pos,
             current_angle,
@@ -25,7 +25,24 @@ impl Locomotor {
             self.is_braking(),
             pivot_radius,
         );
-        let rel_angle = Self::std_angle_diff(desired_angle, current_angle);
+        let raw_diff = Self::std_angle_diff(desired_angle, current_angle);
+        let max_turn = self.get_max_turn_rate(condition).max(0.0);
+        let applied_turn = if max_turn > 0.0 {
+            raw_diff.clamp(-max_turn, max_turn)
+        } else {
+            0.0
+        };
+        let post_rot_angle = current_angle + applied_turn;
+        let post_rot_pos = if pivot_radius.abs() > 1e-6 && applied_turn.abs() > 1e-6 {
+            Coord3D::new(
+                current_pos.x + (current_angle.cos() - post_rot_angle.cos()) * pivot_radius,
+                current_pos.y + (current_angle.sin() - post_rot_angle.sin()) * pivot_radius,
+                current_pos.z,
+            )
+        } else {
+            current_pos
+        };
+        let rel_angle = Self::std_angle_diff(desired_angle, post_rot_angle);
 
         // Modulate speed according to turning
         // C++ Locomotor.cpp:1170-1173
@@ -38,9 +55,9 @@ impl Locomotor {
         let mut goal_speed = (1.0 - angle_coeff) * desired_speed;
 
         // Check if close to target and turning - slow down for precision
-        // C++ Locomotor.cpp:1190-1192
-        let dx = current_pos.x - goal_pos.x;
-        let dy = current_pos.y - goal_pos.y;
+        // C++ Locomotor.cpp:1190-1192 uses post-rotation center position.
+        let dx = post_rot_pos.x - goal_pos.x;
+        let dy = post_rot_pos.y - goal_pos.y;
         if (dx * dx + dy * dy) < (2.0 * PATHFIND_CELL_SIZE_F) * (2.0 * PATHFIND_CELL_SIZE_F)
             && angle_coeff > 0.05
         {
@@ -117,7 +134,7 @@ impl Locomotor {
             acceleration
         };
 
-        (current_pos, desired_angle, acceleration)
+        (post_rot_pos, desired_angle, acceleration)
     }
 
     /// Move towards position - Wheels locomotor (trucks, vehicles) with full physics

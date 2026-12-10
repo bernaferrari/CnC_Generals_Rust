@@ -120,7 +120,8 @@ pub struct Recorder {
 const GAME_SINGLE_PLAYER: i32 = 0;
 const GAME_SHELL: i32 = 4;
 const GAME_NONE: i32 = 6;
-const REPLAY_TIME_T_BYTES: u64 = std::mem::size_of::<libc::time_t>() as u64;
+/// Retail 32-bit C++ Generals Zero Hour header writes 4-byte little-endian `time_t`.
+const REPLAY_TIME_T_BYTES: u64 = 4;
 const REPLAY_SYSTEM_TIME_BYTES: usize = 16;
 const REPLAY_STATS_OFFSET: u64 = 6;
 const REPLAY_END_TIME_OFFSET: u64 = REPLAY_STATS_OFFSET + REPLAY_TIME_T_BYTES;
@@ -766,14 +767,13 @@ impl Default for ReplayHeader {
 }
 
 fn write_fixed_width_time_t(file: &mut File, value: u64) -> Result<(), std::io::Error> {
-    let native = value as libc::time_t;
-    file.write_all(&native.to_ne_bytes())
+    file.write_all(&(value as u32).to_le_bytes())
 }
 
 fn read_fixed_width_time_t<R: Read>(file: &mut R) -> Result<u64, std::io::Error> {
-    let mut raw = [0u8; std::mem::size_of::<libc::time_t>()];
+    let mut raw = [0u8; 4];
     file.read_exact(&mut raw)?;
-    Ok(libc::time_t::from_ne_bytes(raw) as u64)
+    Ok(u32::from_le_bytes(raw) as u64)
 }
 
 fn encode_system_time_from_local(now: chrono::DateTime<Local>) -> [u8; REPLAY_SYSTEM_TIME_BYTES] {
