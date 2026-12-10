@@ -72,10 +72,10 @@ fn occlusion_delay_uses_cpp_duration_frame_conversion() {
         .expect("known C++ field should parse");
     assert_eq!(template.get_occlusion_delay(), 15);
 
-    let properties = HashMap::from([("OcclusionDelay".to_string(), "1s".to_string())]);
+    let properties = HashMap::from([("OcclusionDelay".to_string(), "1000".to_string())]);
     template
         .parse_object_fields_from_ini(&properties)
-        .expect("duration suffix should parse");
+        .expect("millisecond duration should parse");
     assert_eq!(template.get_occlusion_delay(), 30);
 }
 

@@ -1873,13 +1873,15 @@ impl AIMoveToState {
             self.blocked_repath_timestamp = now;
         }
         let mut set_condition_flag = ModelConditionFlags::MOVING;
-        let owner_position = *owner
-            .read()
-            .map_err(|_| "movement owner poisoned")?
-            .get_position();
+        let (owner_position, owner_layer) = {
+            let guard = owner
+                .read()
+                .map_err(|_| "movement owner poisoned")?;
+            (*guard.get_position(), guard.get_layer())
+        };
         let cliff = match ai.world() {
-            Some(world) => world.cliff_at(&owner_position)?,
-            None => is_cliff_at(&owner_position),
+            Some(world) => world.cliff_at(&owner_position, owner_layer)?,
+            None => is_cliff_at(&owner_position, owner_layer),
         };
         if cliff {
             let moving_backwards = {
@@ -2340,13 +2342,15 @@ impl AIMoveToState {
                 .get_machine_owner()
                 .ok_or_else(|| "AIMoveToState missing owner".to_string())?
         };
-        let owner_position = *owner
-            .read()
-            .map_err(|_| "movement entry owner poisoned")?
-            .get_position();
+        let (owner_position, owner_layer) = {
+            let guard = owner
+                .read()
+                .map_err(|_| "movement entry owner poisoned")?;
+            (*guard.get_position(), guard.get_layer())
+        };
         let cliff = match borrowed.as_deref().and_then(|ai| ai.world()) {
-            Some(world) => world.cliff_at(&owner_position)?,
-            None => is_cliff_at(&owner_position),
+            Some(world) => world.cliff_at(&owner_position, owner_layer)?,
+            None => is_cliff_at(&owner_position, owner_layer),
         };
         let mut owner_guard = owner
             .lock()

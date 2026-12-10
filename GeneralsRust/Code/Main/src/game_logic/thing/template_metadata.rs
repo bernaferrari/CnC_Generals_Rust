@@ -912,44 +912,107 @@ pub enum EjectPilotCreationList {
     ViaParachute = 1,
 }
 
-/// Exact subset of C++ `DieMuxData::m_deathTypes` represented by active
-/// retail `EjectPilotDie` behaviors.  Unsupported masks never authorize a
-/// host death spawn.
-#[repr(u8)]
+/// C++ `DieMuxData::m_deathTypes` representation for `EjectPilotDie`.
+/// Preserves canonical variants for active retail masks and `Mask(u32)` for
+/// any other valid C++ 21-name `DeathTypes` bitmask (`DieModule.h:47-58`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EjectPilotDeathTypes {
-    All = 0,
-    AllExceptCrushedAndSplatted = 1,
-    Unsupported = 255,
+    All,
+    AllExceptCrushedAndSplatted,
+    Mask(u32),
+    Unsupported,
 }
 
-/// Exact subset of C++ `DieMuxData::m_veterancyLevels` represented by active
-/// retail `EjectPilotDie` behaviors.  `Regular` is Rust's `Rookie` rank.
-#[repr(u8)]
+impl EjectPilotDeathTypes {
+    /// Convert to the full C++ `DeathTypeFlags` bitmask (`None` only for `Unsupported`).
+    #[inline]
+    pub fn to_mask(self) -> Option<u32> {
+        match self {
+            Self::All => Some(generals_sim::damage::DEATH_TYPE_FLAGS_ALL),
+            Self::AllExceptCrushedAndSplatted => Some(
+                generals_sim::damage::DEATH_TYPE_FLAGS_ALL
+                    & !(generals_sim::damage::set_death_type_flag(
+                        0,
+                        generals_sim::damage::DeathType::Crushed,
+                    ) | generals_sim::damage::set_death_type_flag(
+                        0,
+                        generals_sim::damage::DeathType::Splatted,
+                    )),
+            ),
+            Self::Mask(bits) => Some(bits),
+            Self::Unsupported => None,
+        }
+    }
+}
+
+/// C++ `DieMuxData::m_veterancyLevels` representation for `EjectPilotDie`.
+/// `Regular` is Rust's `Rookie` rank.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EjectPilotVeterancyLevels {
-    All = 0,
-    AllExceptRegular = 1,
-    Unsupported = 255,
+    All,
+    AllExceptRegular,
+    Mask(u32),
+    Unsupported,
 }
 
-/// Exact `DieMuxData::m_exemptStatus` cases retained for EjectPilotDie.
-#[repr(u8)]
+impl EjectPilotVeterancyLevels {
+    /// Convert to the full C++ `VeterancyLevelFlags` bitmask (`None` only for `Unsupported`).
+    #[inline]
+    pub const fn to_mask(self) -> Option<u32> {
+        match self {
+            Self::All => Some(generals_sim::object_death::OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL),
+            Self::AllExceptRegular => Some(
+                generals_sim::object_death::OBJECT_DEATH_VETERANCY_LEVEL_FLAGS_ALL & !1u32,
+            ),
+            Self::Mask(bits) => Some(bits),
+            Self::Unsupported => None,
+        }
+    }
+}
+
+/// C++ `DieMuxData::m_exemptStatus` representation for `EjectPilotDie`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EjectPilotExemptStatus {
-    None = 0,
-    Hijacked = 1,
-    Unsupported = 255,
+    None,
+    Hijacked,
+    Mask(u64),
+    Unsupported,
 }
 
-/// Exact `DieMuxData::m_requiredStatus` cases retained for EjectPilotDie.
-/// No retail EjectPilotDie block authors a required status; an unfamiliar
-/// requirement must not be guessed by the compact death path.
-#[repr(u8)]
+impl EjectPilotExemptStatus {
+    /// Convert to the full C++ `ObjectStatusMaskType` bitmask (`None` only for `Unsupported`).
+    #[inline]
+    pub const fn to_mask(self) -> Option<u64> {
+        match self {
+            Self::None => Some(0),
+            Self::Hijacked => Some(
+                game_engine::common::system::object_status_types::ObjectStatusMaskType::HIJACKED
+                    .bits(),
+            ),
+            Self::Mask(bits) => Some(bits),
+            Self::Unsupported => None,
+        }
+    }
+}
+
+/// C++ `DieMuxData::m_requiredStatus` representation for `EjectPilotDie`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EjectPilotRequiredStatus {
-    None = 0,
-    Unsupported = 255,
+    None,
+    Mask(u64),
+    Unsupported,
+}
+
+impl EjectPilotRequiredStatus {
+    /// Convert to the full C++ `ObjectStatusMaskType` bitmask (`None` only for `Unsupported`).
+    #[inline]
+    pub const fn to_mask(self) -> Option<u64> {
+        match self {
+            Self::None => Some(0),
+            Self::Mask(bits) => Some(bits),
+            Self::Unsupported => None,
+        }
+    }
 }
 
 /// Typed C++ `EjectPilotDieModuleData` retained from one Object INI Behavior.
@@ -1014,9 +1077,36 @@ impl EjectPilotDieMetadata {
         }
     }
 
-    /// Evaluate the supported portion of C++ `DieMuxData::isDieApplicable`.
-    /// Unknown filters and malformed duration input stay fail-closed for the
-    /// physical spawn, while the separate interface predicate remains valid.
+    /// Evaluate C++ `DieMuxData::isDieApplicable` across the full 21-name
+    /// `DeathTypes` mask, full `VeterancyLevels` mask, `ExemptStatus`, and
+    /// `RequiredStatus`.
+    #[inline]
+    pub fn allows_die_mux(
+        &self,
+        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+        veterancy: crate::game_logic::VeterancyLevel,
+        status_bits: u64,
+    ) -> bool {
+        let (Some(death_types), Some(veterancy_levels), Some(exempt_status), Some(required_status)) = (
+            self.death_types.to_mask(),
+            self.veterancy_levels.to_mask(),
+            self.exempt_status.to_mask(),
+            self.required_status.to_mask(),
+        ) else {
+            return false;
+        };
+        self.invulnerable_time_ms.is_some()
+            && generals_sim::object_death::ObjectDeathDieMux {
+                death_types,
+                veterancy_levels,
+                exempt_status,
+                required_status,
+            }
+            .allows(death_type.ordinal(), veterancy.into(), status_bits)
+    }
+
+    /// Evaluate the supported portion of C++ `DieMuxData::isDieApplicable`
+    /// using the compact legacy 3-boolean signature.
     #[inline]
     pub fn allows_supported_death(
         &self,
@@ -1024,23 +1114,22 @@ impl EjectPilotDieMetadata {
         veterancy_is_regular: bool,
         is_hijacked: bool,
     ) -> bool {
-        self.invulnerable_time_ms.is_some()
-            && matches!(self.required_status, EjectPilotRequiredStatus::None)
-            && match self.death_types {
-                EjectPilotDeathTypes::All => true,
-                EjectPilotDeathTypes::AllExceptCrushedAndSplatted => !death_is_crushed_or_splatted,
-                EjectPilotDeathTypes::Unsupported => false,
-            }
-            && match self.veterancy_levels {
-                EjectPilotVeterancyLevels::All => true,
-                EjectPilotVeterancyLevels::AllExceptRegular => !veterancy_is_regular,
-                EjectPilotVeterancyLevels::Unsupported => false,
-            }
-            && match self.exempt_status {
-                EjectPilotExemptStatus::None => true,
-                EjectPilotExemptStatus::Hijacked => !is_hijacked,
-                EjectPilotExemptStatus::Unsupported => false,
-            }
+        let death_type = if death_is_crushed_or_splatted {
+            crate::game_logic::host_usa_pilot::HostDeathType::Crushed
+        } else {
+            crate::game_logic::host_usa_pilot::HostDeathType::Normal
+        };
+        let veterancy = if veterancy_is_regular {
+            crate::game_logic::VeterancyLevel::Rookie
+        } else {
+            crate::game_logic::VeterancyLevel::Veteran
+        };
+        let status_bits = if is_hijacked {
+            game_engine::common::system::object_status_types::ObjectStatusMaskType::HIJACKED.bits()
+        } else {
+            0
+        };
+        self.allows_die_mux(death_type, veterancy, status_bits)
     }
 }
 

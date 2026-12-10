@@ -87,22 +87,26 @@ pub fn scan_level_for_experience(experience: f32, thresholds: [f32; 3]) -> Veter
 /// C++ `amountToGain = experienceGain; if (canScaleForBonus) amountToGain *= m_experienceScalar`.
 ///
 /// The scalar multiplication is unconditional when scaling is enabled; there
-/// is no positivity or finiteness re-test inside the tracker. `amountToGain`
-/// is an `Int` in C++, so the product truncates toward zero before accumulation.
+/// is no positivity or finiteness re-test inside the tracker. Both the
+/// incoming `experienceGain` parameter and `amountToGain` are `Int` in C++
+/// (`ExperienceTracker.cpp:124-148`), so fractional inputs truncate toward
+/// zero at the call boundary as well as after scaling.
 pub fn scaled_experience_amount(experience_gain: f32, experience_scalar: f32, can_scale: bool) -> f32 {
+    let base = experience_gain.trunc();
     if can_scale {
-        (experience_gain * experience_scalar).trunc()
+        (base * experience_scalar).trunc()
     } else {
-        experience_gain
+        base
     }
 }
 
 /// C++ sink forwarding in `addExperiencePoints` / `setExperienceAndLevel`:
 /// the source multiplies by *its own* scalar before the sink re-applies its
 /// scaling decision. Forwarding happens before the trainable safety check.
-/// The multiplied value is passed as C++ `Int`, truncating toward zero.
+/// Both the incoming parameter and the multiplied value are C++ `Int`,
+/// truncating toward zero.
 pub fn forwarded_sink_amount(experience_gain: f32, source_scalar: f32) -> f32 {
-    (experience_gain * source_scalar).trunc()
+    (experience_gain.trunc() * source_scalar).trunc()
 }
 
 /// Sink-vs-self destination decision. C++ forwards only while the sink object
@@ -325,7 +329,12 @@ mod tests {
     fn scalar_products_truncate_like_cpp_int() {
         assert_eq!(scaled_experience_amount(10.0, 1.75, true), 17.0);
         assert_eq!(scaled_experience_amount(-10.0, 1.75, true), -17.0);
+        // Unscaled and fractional inputs also truncate at the C++ Int call boundary.
+        assert_eq!(scaled_experience_amount(10.9, 1.75, false), 10.0);
+        assert_eq!(scaled_experience_amount(-10.9, 1.75, false), -10.0);
+        assert_eq!(scaled_experience_amount(10.9, 1.5, true), 15.0);
         assert_eq!(forwarded_sink_amount(10.0, 1.75), 17.0);
+        assert_eq!(forwarded_sink_amount(10.9, 1.5), 15.0);
         assert_eq!(forwarded_sink_amount(-10.0, 1.75), -17.0);
     }
 

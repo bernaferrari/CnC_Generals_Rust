@@ -2995,10 +2995,11 @@ mod tests {
                 assert_eq!(&bytes[..6], b"GENREP");
 
                 let time_width = REPLAY_TIME_T_BYTES as usize;
+                assert_eq!(time_width, 4);
                 let read_time = |offset: usize| {
-                    let mut raw = [0u8; std::mem::size_of::<libc::time_t>()];
+                    let mut raw = [0u8; 4];
                     raw.copy_from_slice(&bytes[offset..offset + time_width]);
-                    libc::time_t::from_ne_bytes(raw) as u64
+                    u32::from_le_bytes(raw) as u64
                 };
                 let start_time = read_time(REPLAY_STATS_OFFSET as usize);
                 let end_time = read_time(REPLAY_END_TIME_OFFSET as usize);

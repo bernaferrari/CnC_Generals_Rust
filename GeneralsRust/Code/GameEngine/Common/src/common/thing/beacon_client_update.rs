@@ -115,7 +115,7 @@ mod tests {
     fn parse_radar_pulse_fields_accept_duration_suffixes() {
         let mut ini = INI::new();
         let mut data = BeaconClientUpdateModuleData::default();
-        parse_radar_pulse_frequency(&mut ini, &mut data, &["1.5s"]).expect("frequency");
+        parse_radar_pulse_frequency(&mut ini, &mut data, &["1500"]).expect("frequency");
         parse_radar_pulse_duration(&mut ini, &mut data, &["500ms"]).expect("duration");
         assert_eq!(data.frames_between_radar_pulses, 45);
         assert_eq!(data.radar_pulse_duration, 15);

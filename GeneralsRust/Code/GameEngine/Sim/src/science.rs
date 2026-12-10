@@ -183,6 +183,13 @@ const FALLBACK_SCIENCES: &[FallbackScience] = &[
         prerequisites: ["SCIENCE_AMERICA", "SCIENCE_Rank3"],
         grantable: true,
     },
+    // America MOAB upgrade-granted science (Science.ini: IsGrantable = Yes, cost 0).
+    FallbackScience {
+        name: "SCIENCE_MOAB",
+        point_cost: 0,
+        prerequisites: ["", ""],
+        grantable: true,
+    },
     // China Rank1 / Rank3 purchasables.
     FallbackScience {
         name: "SCIENCE_RedGuardTraining",

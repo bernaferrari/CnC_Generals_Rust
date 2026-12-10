@@ -1701,18 +1701,6 @@ impl GameLogic {
             value.split(';').next().unwrap_or_default().trim()
         }
 
-        fn normalized_tokens(value: &str) -> Vec<String> {
-            let mut tokens: Vec<_> = stripped_value(value)
-                .split(|character: char| {
-                    character.is_ascii_whitespace() || matches!(character, ',' | '|')
-                })
-                .filter(|token| !token.is_empty())
-                .map(|token| token.to_ascii_uppercase())
-                .collect();
-            tokens.sort_unstable();
-            tokens
-        }
-
         fn parse_creation_list(value: &str) -> Option<EjectPilotCreationList> {
             match stripped_value(value) {
                 value if value.eq_ignore_ascii_case("OCL_EjectPilotOnGround") => {
@@ -1733,43 +1721,84 @@ impl GameLogic {
         }
 
         fn parse_death_types(value: &str) -> EjectPilotDeathTypes {
-            match normalized_tokens(value).as_slice() {
-                [all] if all == "ALL" => EjectPilotDeathTypes::All,
-                [crushed, splatted, all]
-                    if crushed == "-CRUSHED" && splatted == "-SPLATTED" && all == "ALL" =>
-                {
-                    EjectPilotDeathTypes::AllExceptCrushedAndSplatted
-                }
-                _ => EjectPilotDeathTypes::Unsupported,
+            let raw_tokens: Vec<&str> = stripped_value(value)
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            let Ok(mask) =
+                generals_sim::damage::flag_parsing::parse_death_type_flags_tokens(&raw_tokens)
+            else {
+                return EjectPilotDeathTypes::Unsupported;
+            };
+            if Some(mask) == EjectPilotDeathTypes::All.to_mask() {
+                EjectPilotDeathTypes::All
+            } else if Some(mask) == EjectPilotDeathTypes::AllExceptCrushedAndSplatted.to_mask() {
+                EjectPilotDeathTypes::AllExceptCrushedAndSplatted
+            } else {
+                EjectPilotDeathTypes::Mask(mask)
             }
         }
 
         fn parse_veterancy_levels(value: &str) -> EjectPilotVeterancyLevels {
-            match normalized_tokens(value).as_slice() {
-                [all] if all == "ALL" => EjectPilotVeterancyLevels::All,
-                [regular, all] if regular == "-REGULAR" && all == "ALL" => {
-                    EjectPilotVeterancyLevels::AllExceptRegular
-                }
-                _ => EjectPilotVeterancyLevels::Unsupported,
+            let raw_tokens: Vec<&str> = stripped_value(value)
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            let Ok(mask) =
+                generals_sim::damage::flag_parsing::parse_veterancy_level_flags_tokens(&raw_tokens)
+            else {
+                return EjectPilotVeterancyLevels::Unsupported;
+            };
+            if Some(mask) == EjectPilotVeterancyLevels::All.to_mask() {
+                EjectPilotVeterancyLevels::All
+            } else if Some(mask) == EjectPilotVeterancyLevels::AllExceptRegular.to_mask() {
+                EjectPilotVeterancyLevels::AllExceptRegular
+            } else {
+                EjectPilotVeterancyLevels::Mask(mask)
             }
         }
 
         fn parse_exempt_status(value: &str) -> EjectPilotExemptStatus {
-            let tokens = normalized_tokens(value);
-            match tokens.as_slice() {
-                [] => EjectPilotExemptStatus::None,
-                [none] if none == "NONE" => EjectPilotExemptStatus::None,
-                [hijacked] if hijacked == "HIJACKED" => EjectPilotExemptStatus::Hijacked,
-                _ => EjectPilotExemptStatus::Unsupported,
+            let raw_tokens: Vec<&str> = stripped_value(value)
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if raw_tokens.is_empty() {
+                return EjectPilotExemptStatus::None;
+            }
+            let Ok(mask) = generals_sim::damage::flag_parsing::parse_die_status_bits(&raw_tokens)
+            else {
+                return EjectPilotExemptStatus::Unsupported;
+            };
+            if mask == 0 {
+                EjectPilotExemptStatus::None
+            } else if Some(mask) == EjectPilotExemptStatus::Hijacked.to_mask() {
+                EjectPilotExemptStatus::Hijacked
+            } else {
+                EjectPilotExemptStatus::Mask(mask)
             }
         }
 
         fn parse_required_status(value: &str) -> EjectPilotRequiredStatus {
-            let tokens = normalized_tokens(value);
-            match tokens.as_slice() {
-                [] => EjectPilotRequiredStatus::None,
-                [none] if none == "NONE" => EjectPilotRequiredStatus::None,
-                _ => EjectPilotRequiredStatus::Unsupported,
+            let raw_tokens: Vec<&str> = stripped_value(value)
+                .split(|c: char| c == ',' || c.is_whitespace())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect();
+            if raw_tokens.is_empty() {
+                return EjectPilotRequiredStatus::None;
+            }
+            let Ok(mask) = generals_sim::damage::flag_parsing::parse_die_status_bits(&raw_tokens)
+            else {
+                return EjectPilotRequiredStatus::Unsupported;
+            };
+            if mask == 0 {
+                EjectPilotRequiredStatus::None
+            } else {
+                EjectPilotRequiredStatus::Mask(mask)
             }
         }
 

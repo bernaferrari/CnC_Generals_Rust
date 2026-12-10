@@ -210,7 +210,7 @@ pub trait AiWorld {
         panic!("owned physics scheduling service not admitted")
     }
 
-    fn cliff_at(&self, _position: &Coord3D) -> Result<bool, String> {
+    fn cliff_at(&self, _position: &Coord3D, _layer: PathfindLayerEnum) -> Result<bool, String> {
         Err("supplied AI world has no terrain observation".into())
     }
     /// Resolve only this operation's terrain; absence never selects another world.

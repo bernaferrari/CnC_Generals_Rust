@@ -270,8 +270,9 @@ impl GameLogic {
                 capture.target_id = target;
                 Some(capture)
             });
-        self.deliver_owned_weapon_shot_with_rule_and_effects(
-            slot, shot, capture, Some(rule), effects,
+        // C++ Weapon::forceFireWeapon (`Weapon.cpp:2730`) passes ignoreRange = true.
+        self.deliver_owned_weapon_shot_with_rule_effects_and_range_policy(
+            slot, shot, capture, Some(rule), true, effects,
         )?;
         Ok(Some(0))
     }

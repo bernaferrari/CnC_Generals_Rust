@@ -1310,7 +1310,9 @@ impl GameLogic {
                 generals_sim::object::veterancy::forwarded_sink_amount(amount, source_scalar),
             )
         } else {
-            (recipient_id, amount)
+            // C++ ExperienceTracker::addExperiencePoints(Int experienceGain, ...)
+            // truncates at the call boundary even for unscaled awards.
+            (recipient_id, amount.trunc())
         };
         let transition = self
             .objects

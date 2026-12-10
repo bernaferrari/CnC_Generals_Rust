@@ -252,6 +252,10 @@ pub(crate) struct PendingWeaponFireCommit {
     pub shot_rof: f32,
     pub fire_weapon_name: Option<String>,
     pub owned_rof: Option<[f32; 3]>,
+    /// C++ Weapon.cpp:2509-2554: DAMAGE_DISARM returns before barrel advance,
+    /// scatter-table consumption, and between-shots deadline (only spending
+    /// ammo and optional clip auto-reload).
+    pub disarm_early_return: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

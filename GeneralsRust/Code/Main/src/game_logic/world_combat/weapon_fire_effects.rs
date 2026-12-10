@@ -41,9 +41,28 @@ impl GameLogic {
     pub(in crate::game_logic) fn deliver_owned_weapon_shot_with_rule_and_effects(
         &mut self,
         slot: u8,
+        shot: crate::game_logic::combat::PendingProjectile,
+        capture: Option<super::weapon_visual_capture::PendingWeaponVisualDispatchCapture>,
+        explicit_rule: Option<std::sync::Arc<generals_sim::weapon::WeaponDefinition>>,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        self.deliver_owned_weapon_shot_with_rule_effects_and_range_policy(
+            slot,
+            shot,
+            capture,
+            explicit_rule,
+            false,
+            presentation_effects,
+        )
+    }
+
+    pub(in crate::game_logic) fn deliver_owned_weapon_shot_with_rule_effects_and_range_policy(
+        &mut self,
+        slot: u8,
         mut shot: crate::game_logic::combat::PendingProjectile,
         capture: Option<super::weapon_visual_capture::PendingWeaponVisualDispatchCapture>,
         explicit_rule: Option<std::sync::Arc<generals_sim::weapon::WeaponDefinition>>,
+        ignore_ranges: bool,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
         // Retain the selected immutable template before FireFX/FireOCL callbacks
@@ -52,6 +71,14 @@ impl GameLogic {
             self.objects.get(&shot.shooter_id)
                 .and_then(|object| object.selected_native_weapon_rule(slot))
         });
+        // C++ Weapon.cpp:849-887: fireWeaponTemplate revalidates max and min
+        // attack range before FireFX/FireOCL/projectile launch (unless
+        // ignoreRanges is set as in Weapon::forceFireWeapon, Weapon.cpp:2730);
+        // a rejected shot suppresses all of those while the caller still spends
+        // ammo/barrel/delay.
+        if !ignore_ranges && !self.fire_time_range_allows(slot, &shot, stream_rule.as_deref()) {
+            return Ok(false);
+        }
         if shot.stream_binding.is_none() {
             shot.stream_binding = stream_rule.as_ref().map(|rule| {
                 crate::game_logic::combat::ProjectileStreamBinding {
@@ -63,18 +90,27 @@ impl GameLogic {
         // The selected barrel belongs to this accepted shot even if a callback
         // changes the weapon's cursor before projectileLaunchAtObjectOrPosition.
         let fired_barrel = capture.as_ref().map_or(0, |capture| capture.fired_barrel);
+        let is_disarm_shot = matches!(shot.damage_type, crate::game_logic::combat::DamageType::Disarm);
         let source_pose = self.prepare_accepted_self_damage_pose(shot.shooter_id);
         let epoch = source_pose.epoch;
-        let accepted = self.begin_owned_weapon_effects_with_rule_and_effects(
-            shot.shooter_id,
-            slot,
-            shot.target_id,
-            shot.target_pos,
-            shot.shooter_pos,
-            capture,
-            explicit_rule,
-            presentation_effects,
-        )?;
+        let accepted = self
+            .begin_owned_weapon_effects_with_rule_and_effects(
+                shot.shooter_id,
+                slot,
+                shot.target_id,
+                shot.target_pos,
+                shot.shooter_pos,
+                capture,
+                explicit_rule,
+                presentation_effects,
+            )?
+            .map(|mut accepted| {
+                if is_disarm_shot {
+                    // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM skips barrel advance.
+                    accepted.advance_barrel = false;
+                }
+                accepted
+            });
         // Accepted effects belong to this callback, never to later flight.
         shot.fire_fx_name.clear();
         shot.fire_ocl_name.clear();
@@ -108,6 +144,97 @@ impl GameLogic {
         } else {
             false
         })
+    }
+
+    /// C++ `WeaponTemplate::fireWeaponTemplate` (`Weapon.cpp:819-887`) fire-time
+    /// range and min-range revalidation. Rejecting here suppresses FireFX,
+    /// FireOCL, projectile launch, and damage while callers still commit
+    /// ammo/barrel/delay (`Weapon.cpp:2617-2619`).
+    fn fire_time_range_allows(
+        &self,
+        slot: u8,
+        shot: &crate::game_logic::combat::PendingProjectile,
+        stream_rule: Option<&generals_sim::weapon::WeaponDefinition>,
+    ) -> bool {
+        // C++ DAMAGE_DISARM executes before fireWeaponTemplate (Weapon.cpp:2509-2554).
+        if matches!(shot.damage_type, crate::game_logic::combat::DamageType::Disarm) {
+            return true;
+        }
+        let Some(source) = self.objects.get(&shot.shooter_id) else {
+            return true;
+        };
+        let slot_weapon = source.weapon_slot(slot);
+        let raw_attack_range = stream_rule
+            .map(|rule| rule.attack_range)
+            .filter(|&r| r > 0.0)
+            .or_else(|| (shot.attack_range > 0.0).then_some(shot.attack_range))
+            .or_else(|| slot_weapon.map(|w| w.range).filter(|&r| r > 0.0));
+        let Some(raw_attack_range) = raw_attack_range else {
+            return true;
+        };
+        let raw_min_range = stream_rule
+            .map(|rule| rule.minimum_attack_range)
+            .unwrap_or(shot.min_attack_range)
+            .max(slot_weapon.map_or(0.0, |w| w.min_range));
+
+        let range_multiplier = source
+            .weapon_bonus_fields_for_slot_with_solo_set(slot, &self.solo_weapon_bonus_set)
+            .1;
+        let attack_range =
+            generals_sim::weapon::attack_range_with_multiplier(raw_attack_range, range_multiplier);
+        let min_attack_range = generals_sim::weapon::minimum_attack_range(raw_min_range);
+        let leech_range = stream_rule.is_some_and(|rule| rule.leech_range_weapon)
+            || source.leech_range_active_for_slot(slot);
+
+        let origin = shot.shooter_pos;
+        let source_radius = (*source.geometry_info()).bounding_circle_radius();
+        let dist = if let Some(target_id) = shot.target_id
+            && let Some(victim) = self.objects.get(&target_id)
+        {
+            if victim.is_kind_of(KindOf::Bridge) {
+                let pos = victim.get_position();
+                let half = victim.selection_radius.max(20.0);
+                let a = (pos.x - half, pos.z);
+                let b = (pos.x + half, pos.z);
+                let max_r = if leech_range { f32::MAX } else { attack_range };
+                generals_sim::weapon::bridge_abutment_distance_2d(
+                    (origin.x, origin.z),
+                    source_radius,
+                    a,
+                    b,
+                    max_r,
+                )
+            } else {
+                let b = victim.get_position();
+                let rb = (*victim.geometry_info()).bounding_circle_radius();
+                generals_sim::weapon::boundary_distance_2d(
+                    (origin.x, origin.z),
+                    source_radius,
+                    (b.x, b.z),
+                    rb,
+                )
+            }
+        } else if let Some(target_pos) = shot.target_pos {
+            generals_sim::weapon::boundary_distance_2d(
+                (origin.x, origin.z),
+                source_radius,
+                (target_pos.x, target_pos.z),
+                0.0,
+            )
+        } else {
+            return true;
+        };
+        let dist_sqr = dist * dist;
+
+        // C++ Weapon.cpp:849-864: max range check (skipped for leech range).
+        if !leech_range && dist_sqr > attack_range * attack_range {
+            return false;
+        }
+        // C++ Weapon.cpp:867-887: min range check (distSqr < minAttackRangeSqr - 0.5f).
+        if min_attack_range > 0.0 && dist_sqr < (min_attack_range * min_attack_range - 0.5) {
+            return false;
+        }
+        true
     }
 
     /// Retain source identity across callbacks without retaining a borrow.

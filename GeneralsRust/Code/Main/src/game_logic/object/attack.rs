@@ -273,7 +273,18 @@ impl Object {
         // logical cursor behavior, but keep it deliberately presentation
         // eventless. Live GameLogic fire paths use the deferred entry point
         // and record_accepted_weapon_discharge instead.
-        self.advance_weapon_barrel_after_shot(slot);
+        // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM skips barrel advance.
+        let is_disarm = self
+            .selected_native_weapon_rule(slot)
+            .is_some_and(|rule| {
+                matches!(
+                    crate::game_logic::armor::map_store_damage_type(rule.damage_type),
+                    super::combat::DamageType::Disarm
+                )
+            });
+        if !is_disarm {
+            self.advance_weapon_barrel_after_shot(slot);
+        }
         true
     }
 
@@ -961,6 +972,7 @@ impl Object {
             generals_sim::weapon::WeaponCollideMask::STRUCTURES,
             |rule| rule.collide_mask.bits(),
         );
+        let is_disarm_shot = matches!(weapon_dtype, super::combat::DamageType::Disarm);
         // Resolve the concrete weapon before consuming its first scatter entry.
         {
             let _ = self.capture_pending_weapon_visual_dispatch(
@@ -970,7 +982,13 @@ impl Object {
                 victim.position(),
             );
         }
-        let scatter_table_offset = self.take_scatter_table_offset(slot, random);
+        // C++ Weapon.cpp:2509-2554: DAMAGE_DISARM returns before scatter-table
+        // consumption, barrel advance, and between-shots deadline.
+        let scatter_table_offset = if is_disarm_shot {
+            None
+        } else {
+            self.take_scatter_table_offset(slot, random)
+        };
         // C++ Weapon.cpp:2584-2609 & :954-995: ScatterTarget clears victimObj
         // and applies table offset, then fireWeaponTemplate STILL rolls ScatterRadius
         // (without the infantry inaccuracy bonus when victimObj was cleared).
@@ -1016,6 +1034,7 @@ impl Object {
                 shot_rof,
                 owned_rof.map_or(shot_rof, |rates| rates[slot as usize]),
                 random,
+                is_disarm_shot,
             )?;
         }
         let shooter_id = self.id;
@@ -1125,6 +1144,7 @@ impl Object {
                 shot_rof,
                 fire_weapon_name: fire_weapon_name.clone(),
                 owned_rof: owned_rof.copied(),
+                disarm_early_return: is_disarm_shot,
             });
             return Some((slot, pending));
         }
@@ -1180,6 +1200,7 @@ impl Object {
             commit.shot_rof,
             reload_rates.map_or(commit.shot_rof, |rates| rates[slot as usize]),
             random,
+            commit.disarm_early_return,
         )?;
         self.apply_weapon_fire_post_effects_commit(
             slot,
@@ -1209,6 +1230,7 @@ impl Object {
         rof: f32,
         reload_rof: f32,
         random: Option<&game_engine::common::random_value::SessionRandom>,
+        disarm_early_return: bool,
     ) -> Option<bool> {
         let weapon = self.weapon_slot_mut(slot)?;
         Self::consume_ammo_on_fire_selected(weapon, current_time, name, rule);
@@ -1216,6 +1238,12 @@ impl Object {
         let empty = weapon.ammo == Some(0) && (rule.is_none() || weapon.clip_size > 0);
         let auto_reload = Self::auto_reloaded_clip_after_firing_selected(weapon, name, rule);
         weapon.reloading_clip = empty;
+        if disarm_early_return && !empty && !auto_reload {
+            // C++ Weapon.cpp:2542-2553: DAMAGE_DISARM decrements shot count and
+            // ammo, and only starts a reload if clip reached 0 with auto-reload;
+            // it returns before stamping any between-shots deadline.
+            return Some(false);
+        }
         if let Some(rule) = rule {
             let deadline = if empty && !auto_reload {
                 0x7fff_ffff

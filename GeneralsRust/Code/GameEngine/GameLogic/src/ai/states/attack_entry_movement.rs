@@ -318,7 +318,7 @@ fn start_move(
             let cliff = ai
                 .world()
                 .ok_or("attack movement world missing")?
-                .cliff_at(source.get_position())?;
+                .cliff_at(source.get_position(), source.get_layer())?;
             Some(if cliff {
                 ModelConditionFlags::CLIMBING
             } else {

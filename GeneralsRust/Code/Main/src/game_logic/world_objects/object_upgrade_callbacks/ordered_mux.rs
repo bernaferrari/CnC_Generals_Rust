@@ -717,8 +717,8 @@ impl GameLogic {
                     Ok(())
                 }
                 AuthoredOrderedUpgrade::GrantScience(module) => {
-                    // GrantScienceUpgrade.cpp:66-80: grant whatever GrantScience names
-                    // to the controlling player.
+                    // GrantScienceUpgrade.cpp:66-80 -> Player::grantScience -> Player::addScience:
+                    // honor IsGrantable, wake matching special powers, mark UI dirty, and notify scripts.
                     let science = module
                         .data
                         .read()
@@ -732,10 +732,24 @@ impl GameLogic {
                             .get(&object_id)
                             .and_then(|object| self.player_owner_for_host_object(object));
                         if let Some(owner) = owner {
-                            if let Some(player) = self.players.get_mut(&owner) {
-                                if player.unlock_science(&science) {
-                                    self.replace_grant_command_upgrades.record_science(&science);
-                                }
+                            let ui = &mut presentation_effects.ui;
+                            let gained = self.apply_receiving_science_action(
+                                owner,
+                                &science,
+                                true,
+                                interpreter.map(crate::game_logic::ScriptExecution::interpreter),
+                                &mut |event| {
+                                    if event
+                                        == game_engine::common::message_stream::ReceivingRankScienceUi::ScienceAdded
+                                    {
+                                        if let Some(ui) = ui.as_deref_mut() {
+                                            ui.mark_control_bar_dirty();
+                                        }
+                                    }
+                                },
+                            );
+                            if gained {
+                                self.replace_grant_command_upgrades.record_science(&science);
                             }
                         }
                     }

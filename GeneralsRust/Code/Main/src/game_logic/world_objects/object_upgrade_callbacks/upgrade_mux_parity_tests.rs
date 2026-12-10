@@ -8,7 +8,21 @@ fn grant_science_upgrade_runs_for_any_authored_science_and_not_unauthored_moab()
     let mut world = GameLogic::new();
     world.add_player(Player::new(1, Team::USA, "Owner", true));
     register_test_upgrade(&mut world, "Upgrade_CustomScienceTrigger", "OBJECT", 0, 1);
+    register_test_upgrade(&mut world, "Upgrade_NonGrantableTrigger", "OBJECT", 0, 1);
     register_test_upgrade(&mut world, "Upgrade_AmericaMOAB", "PLAYER", 0, 1);
+    world.with_own_services(|| {
+        world
+            .world_services
+            .common()
+            .ini
+            .rts_science
+            .write()
+            .apply_override_text(
+                "Science SCIENCE_CustomRankPower\n  SciencePurchasePointCost = 0\n  IsGrantable = Yes\nEnd\n\
+                 Science SCIENCE_BlockedRankPower\n  SciencePurchasePointCost = 0\n  IsGrantable = No\nEnd\n",
+            )
+            .unwrap();
+    });
     world
         .admit_object_ini_sources([(
             "grant-science-parity.ini".into(),
@@ -21,6 +35,10 @@ fn grant_science_upgrade_runs_for_any_authored_science_and_not_unauthored_moab()
                Behavior = GrantScienceUpgrade GrantCustom\n\
                  TriggeredBy = Upgrade_CustomScienceTrigger\n\
                  GrantScience = SCIENCE_CustomRankPower\n\
+               End\n\
+               Behavior = GrantScienceUpgrade GrantBlocked\n\
+                 TriggeredBy = Upgrade_NonGrantableTrigger\n\
+                 GrantScience = SCIENCE_BlockedRankPower\n\
                End\n\
              End\n\
              Object PlainStructureFixture\n\
@@ -47,13 +65,22 @@ fn grant_science_upgrade_runs_for_any_authored_science_and_not_unauthored_moab()
         "admitted template without GrantScienceUpgrade must not unlock SCIENCE_MOAB"
     );
 
+    world.apply_upgrade_to_object(custom_id, "Upgrade_NonGrantableTrigger");
+    assert!(
+        !world
+            .get_player(1)
+            .unwrap()
+            .has_unlocked_science("SCIENCE_BlockedRankPower"),
+        "GrantScienceUpgrade must honor IsGrantable = No"
+    );
+
     world.apply_upgrade_to_object(custom_id, "Upgrade_CustomScienceTrigger");
     assert!(
         world
             .get_player(1)
             .unwrap()
             .has_unlocked_science("SCIENCE_CustomRankPower"),
-        "authored GrantScienceUpgrade must grant whatever science it names"
+        "authored GrantScienceUpgrade must grant whatever grantable science it names"
     );
 }
 

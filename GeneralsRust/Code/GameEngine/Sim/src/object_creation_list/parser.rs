@@ -1054,11 +1054,12 @@ mod tests {
     #[test]
     fn test_duration_parser_matches_ini_duration_semantics() {
         assert_eq!(parse_duration_to_frames("1000"), Some(30));
-        assert_eq!(parse_duration_to_frames("1s"), Some(30));
+        // C++ INI::parseDurationUnsignedInt scans leading digits as milliseconds and ceils:
+        // "1s" -> 1 ms -> 1 frame; "500ms" -> 500 ms -> 15 frames.
+        assert_eq!(parse_duration_to_frames("1s"), Some(1));
         assert_eq!(parse_duration_to_frames("500ms"), Some(15));
         assert_eq!(parse_duration_to_frames("170"), Some(6));
         assert_eq!(parse_duration_to_frames("40"), Some(2));
-        // C++ INI::parseDurationUnsignedInt scans leading digits as milliseconds and ceils.
         assert_eq!(parse_duration_to_frames("10frames"), Some(1));
         assert_eq!(parse_duration_to_frames("10f"), Some(1));
     }

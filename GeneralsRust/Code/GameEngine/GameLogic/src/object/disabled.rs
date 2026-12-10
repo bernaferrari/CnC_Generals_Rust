@@ -146,8 +146,34 @@ impl Object {
         }
     }
 
+    fn has_car_bomb_weapon_template_set(&self) -> bool {
+        // C++ Object.cpp:2152-2155:
+        // WeaponSetFlags flags;
+        // flags.set(WEAPONSET_CARBOMB);
+        // const WeaponTemplateSet* set = getTemplate()->findWeaponTemplateSet(flags);
+        // if (set && set->testWeaponSetFlag(WEAPONSET_CARBOMB)) { ... }
+        let template_sets = self.thing_template.weapon_template_sets();
+        if !template_sets.is_empty() {
+            let mut engine_flags = game_engine::common::bit_flags::create_weapon_set_flags();
+            engine_flags.set(game_engine::common::bit_flags::WeaponSetFlags::CARBOMB, true);
+            let finder =
+                game_engine::common::thing::sparse_match_finder::SparseMatchFinder::new();
+            return finder
+                .find_best(template_sets, &engine_flags)
+                .is_some_and(|set| {
+                    set.types()
+                        .test(game_engine::common::bit_flags::WeaponSetFlags::CARBOMB)
+                });
+        }
+        let mut flags = crate::weapon::WeaponSetFlags::new();
+        flags.set(crate::weapon::WeaponSetType::CarBomb);
+        self.weapon_set
+            .find_weapon_template_set(&flags)
+            .is_some_and(|set| set.conditions.test(crate::weapon::WeaponSetType::CarBomb))
+    }
+
     fn handle_unmanned_disable_side_effects(&mut self) {
-        if self.test_status(ObjectStatusTypes::IsCarBomb) {
+        if self.has_car_bomb_weapon_template_set() {
             let sniper_id = self
                 .body
                 .as_ref()

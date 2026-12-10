@@ -1190,6 +1190,45 @@ mod tests {
         assert!(default_data.has_eject_pilot_die_interface());
         assert_eq!(default_data.invulnerable_time_ms, Some(0));
         assert_eq!(default_data.creation_list_for_air_path(false), None);
+
+        // Full DieMuxData masks (DeathTypes = NORMAL, RequiredStatus = AIRBORNE_TARGET)
+        // must evaluate accurately rather than failing closed as Unsupported.
+        let airborne_bit =
+            game_engine::common::system::object_status_types::ObjectStatusMaskType::AIRBORNE_TARGET
+                .bits();
+        let normal_only = generals_sim::damage::set_death_type_flag(
+            0,
+            generals_sim::damage::DeathType::Normal,
+        );
+        let custom_mux = EjectPilotDieMetadata {
+            ground_creation_list: Some(EjectPilotCreationList::OnGround),
+            air_creation_list: Some(EjectPilotCreationList::ViaParachute),
+            invulnerable_time_ms: Some(0),
+            death_types: EjectPilotDeathTypes::Mask(normal_only),
+            veterancy_levels: EjectPilotVeterancyLevels::Mask(1u32 << 2), // Elite only
+            exempt_status: EjectPilotExemptStatus::None,
+            required_status: EjectPilotRequiredStatus::Mask(airborne_bit),
+        };
+        assert!(custom_mux.allows_die_mux(
+            HostDeathType::Normal,
+            crate::game_logic::VeterancyLevel::Elite,
+            airborne_bit,
+        ));
+        assert!(!custom_mux.allows_die_mux(
+            HostDeathType::Burned,
+            crate::game_logic::VeterancyLevel::Elite,
+            airborne_bit,
+        ));
+        assert!(!custom_mux.allows_die_mux(
+            HostDeathType::Normal,
+            crate::game_logic::VeterancyLevel::Veteran,
+            airborne_bit,
+        ));
+        assert!(!custom_mux.allows_die_mux(
+            HostDeathType::Normal,
+            crate::game_logic::VeterancyLevel::Elite,
+            0,
+        ));
     }
 
     #[test]

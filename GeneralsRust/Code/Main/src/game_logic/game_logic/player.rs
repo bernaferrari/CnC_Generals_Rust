@@ -724,12 +724,20 @@ impl GameLogic {
         let Some(old_points) = self.players.get(&id).map(|p| p.science_purchase_points) else {
             return false;
         };
-        let science = self.receiving_module_content.as_ref().and_then(|content| {
-            let facts = content.science_facts_ref();
-            facts
-                .science(name.trim())
-                .or_else(|| facts.science(&normalize_science_name(name)))
-        });
+        let science = self
+            .receiving_module_content
+            .as_ref()
+            .and_then(|content| {
+                let facts = content.science_facts_ref();
+                facts
+                    .science(name.trim())
+                    .or_else(|| facts.science(&normalize_science_name(name)))
+            })
+            .or_else(|| {
+                let canonical = normalize_science_name(name);
+                self.fallback_science_id(name.trim())
+                    .or_else(|| self.fallback_science_id(&canonical))
+            });
         let gained = if grant {
             self.grant_player_science(id, name)
         } else {
@@ -754,7 +762,11 @@ impl GameLogic {
 
     /// Grant only a science marked grantable by this session's definitions.
     pub(crate) fn grant_player_science(&mut self, id: u32, name: &str) -> bool {
-        let Some(content) = self.receiving_module_content.as_ref() else {
+        let Some(content) = self
+            .receiving_module_content
+            .as_ref()
+            .filter(|content| !content.science_facts_ref().definitions().is_empty())
+        else {
             let canonical = normalize_science_name(name);
             return self.fallback_science_grantable(&canonical)
                 && self.players.get_mut(&id).is_some_and(|player| player.unlock_science(&canonical));

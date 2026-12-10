@@ -15,7 +15,7 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::host_usa_pilot::HostDeathType;
 
-        let (metadata, veterancy, death_type, is_hijacked) = {
+        let (metadata, veterancy, death_type, status_bits) = {
             let Some(obj) = self.objects.get(&id) else {
                 return Ok(());
             };
@@ -28,12 +28,13 @@ impl GameLogic {
                 // intentionally inert here.
                 return Ok(());
             };
-            (
-                metadata,
-                obj.experience.level,
-                obj.status.death_type,
-                obj.status.hijacked,
-            )
+            let mut status_bits = obj.object_status_mask_for_queries();
+            if obj.status.hijacked {
+                status_bits |=
+                    game_engine::common::system::object_status_types::ObjectStatusMaskType::HIJACKED
+                        .bits();
+            }
+            (metadata, obj.experience.level, obj.status.death_type, status_bits)
         };
 
         // C++ invokes a DieModule once per death.  The host may visit this
@@ -43,32 +44,35 @@ impl GameLogic {
             obj.eject_pilot_die_applied = true;
         }
 
-        let death_is_crushed_or_splatted =
-            matches!(death_type, HostDeathType::Crushed | HostDeathType::Splatted);
-        let veterancy_is_regular = matches!(veterancy, VeterancyLevel::Rookie);
-        let death_types_gate = match metadata.death_types {
-            EjectPilotDeathTypes::All => true,
-            EjectPilotDeathTypes::AllExceptCrushedAndSplatted => !death_is_crushed_or_splatted,
-            EjectPilotDeathTypes::Unsupported => false,
-        };
-        let veterancy_gate = match metadata.veterancy_levels {
-            EjectPilotVeterancyLevels::All => true,
-            EjectPilotVeterancyLevels::AllExceptRegular => !veterancy_is_regular,
-            EjectPilotVeterancyLevels::Unsupported => false,
-        };
-        let exempt_status_gate = match metadata.exempt_status {
-            EjectPilotExemptStatus::None => true,
-            EjectPilotExemptStatus::Hijacked => !is_hijacked,
-            EjectPilotExemptStatus::Unsupported => false,
-        };
+        let death_types_gate = metadata.death_types.to_mask().is_some_and(|mask| {
+            generals_sim::object_death::object_death_type_flag(mask, death_type.ordinal())
+        });
+        let veterancy_gate = metadata.veterancy_levels.to_mask().is_some_and(|mask| {
+            let bit = match veterancy {
+                VeterancyLevel::Rookie => 1u32 << 0,
+                VeterancyLevel::Veteran => 1u32 << 1,
+                VeterancyLevel::Elite => 1u32 << 2,
+                VeterancyLevel::Heroic => 1u32 << 3,
+            };
+            (mask & bit) != 0
+        });
+        let exempt_status_gate = metadata
+            .exempt_status
+            .to_mask()
+            .is_some_and(|mask| (status_bits & mask) == 0);
+        let required_status_gate = metadata
+            .required_status
+            .to_mask()
+            .is_some_and(|mask| (status_bits & mask) == mask);
 
-        // Preserve the existing observability counters, but now only when the
+        // Preserve the existing observability counters, only when the
         // corresponding parsed DieMux clause actually owns the block.
         if matches!(
             metadata.veterancy_levels,
             EjectPilotVeterancyLevels::AllExceptRegular
         ) && death_types_gate
             && exempt_status_gate
+            && required_status_gate
             && !veterancy_gate
         {
             self.usa_pilot.record_eject_veterancy_block();
@@ -78,6 +82,7 @@ impl GameLogic {
             EjectPilotDeathTypes::AllExceptCrushedAndSplatted
         ) && veterancy_gate
             && exempt_status_gate
+            && required_status_gate
             && !death_types_gate
         {
             self.usa_pilot.record_eject_death_type_block();
@@ -85,16 +90,13 @@ impl GameLogic {
         if matches!(metadata.exempt_status, EjectPilotExemptStatus::Hijacked)
             && veterancy_gate
             && death_types_gate
+            && required_status_gate
             && !exempt_status_gate
         {
             self.usa_pilot.record_eject_hijacked_block();
         }
 
-        if !metadata.allows_supported_death(
-            death_is_crushed_or_splatted,
-            veterancy_is_regular,
-            is_hijacked,
-        ) {
+        if !metadata.allows_die_mux(death_type, veterancy, status_bits) {
             return Ok(());
         }
 

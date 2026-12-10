@@ -24,6 +24,19 @@ impl GameLogic {
         self.with_fallback_science_catalog(|catalog| catalog.is_grantable(name))
     }
 
+    pub(super) fn fallback_science_id(&self, name: &str) -> Option<ScienceType> {
+        self.with_fallback_science_catalog(|catalog| catalog.science_id(name))
+            .or_else(|| {
+                self.world_services
+                    .common()
+                    .name_key_namespace
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .key_for_name(name)
+                    .map(|key| key as ScienceType)
+            })
+    }
+
     pub(crate) fn fallback_player_science_purchase_cost(
         &self,
         player: &Player,

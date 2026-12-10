@@ -12,6 +12,7 @@ use generals_sim::weapon::WeaponSlotType;
 /// barrel and source generation survive without retaining a mutable object loan.
 pub(in crate::game_logic) struct AcceptedWeaponDischarge {
     pub(in crate::game_logic) has_authored_fire_fx: bool,
+    pub(in crate::game_logic) advance_barrel: bool,
     event: crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent,
     pub(in crate::game_logic) source_generation: u64,
     weapon_revision: Option<u64>,
@@ -175,6 +176,7 @@ impl GameLogic {
             has_authored_fire_fx: pending
                 .as_ref()
                 .is_some_and(|capture| capture.selected_fx_is_present),
+            advance_barrel: true,
             event,
             source_generation: source_object_generation,
             weapon_revision,
@@ -234,7 +236,8 @@ impl GameLogic {
                 fired_barrel: event.fired_barrel,
                 logic_frame: event.logic_frame,
             });
-            if accepted.weapon_revision.is_some()
+            if accepted.advance_barrel
+                && accepted.weapon_revision.is_some()
                 && accepted.weapon_revision == object.weapon_instance_revision(event.weapon_slot)
             {
                 object.advance_weapon_barrel_after_shot(event.weapon_slot);

@@ -883,6 +883,43 @@ impl PathfindingSystem {
         self.get_cell_type_at_cell(layer, c.x, c.y)
     }
 
+    /// C++ `AIStates.cpp:1810-1814`:
+    /// `cell = getCell(layer, REAL_TO_INT(pos.x/SIZE), REAL_TO_INT(pos.y/SIZE))`
+    /// `cell && cell->getType() == CELL_CLIFF && !cell->getPinched()`.
+    pub fn is_unpinched_cliff_at_layer(&self, pos: &Coord3D, layer: PathfindLayerEnum) -> bool {
+        let coord = Self::world_to_cell_trunc(pos);
+        if !self.is_valid_coord(coord) {
+            return false;
+        }
+        if !matches!(
+            layer,
+            PathfindLayerEnum::Ground | PathfindLayerEnum::Invalid
+        ) {
+            if let Some(bridge) = self.bridge_by_layer_id(layer as u32) {
+                if let Some(ty) = bridge.cell_type_at(coord) {
+                    if ty != PathfindCellType::Impassable {
+                        let pinched = self
+                            .pathfinder
+                            .is_pinched_on_layer(coord, layer)
+                            .unwrap_or(false);
+                        return ty == PathfindCellType::Cliff && !pinched;
+                    }
+                }
+            }
+            if let Some(ty) = self.pathfinder.get_cell_type_on_layer(coord, layer) {
+                if ty != PathfindCellType::Impassable {
+                    let pinched = self
+                        .pathfinder
+                        .is_pinched_on_layer(coord, layer)
+                        .unwrap_or(false);
+                    return ty == PathfindCellType::Cliff && !pinched;
+                }
+            }
+        }
+        self.pathfinder.get_cell_type(coord) == Some(PathfindCellType::Cliff)
+            && !self.pathfinder.is_pinched(coord).unwrap_or(false)
+    }
+
     /// Read an allocated pathfinding layer cell without C++ `getCell`'s
     /// fallback to the ground map. Useful when verifying wall reclassification.
     pub fn get_stored_cell_type_at_layer(

@@ -2826,6 +2826,15 @@ impl Pathfinder {
         self.inner.get_cell_type_at_layer(pos, layer)
     }
 
+    /// C++ `AIStates.cpp:1810-1814`: `getCell(layer, cellX, cellY)->getType() == CELL_CLIFF && !getPinched()`.
+    pub fn is_unpinched_cliff_at_layer(
+        &self,
+        pos: &Coord3D,
+        layer: generals_sim::pathfinding::PathfindLayerEnum,
+    ) -> bool {
+        self.inner.is_unpinched_cliff_at_layer(pos, layer)
+    }
+
     /// `getCell(layer, REAL_TO_INT(x/SIZE), REAL_TO_INT(y/SIZE))->getType() == CELL_CLEAR`
     /// (the check used by FPF_CLEAR_CELLS_ONLY and BuildAssistant clear-path).
     pub fn is_cell_clear_at(&self, pos: &Coord3D, layer: crate::common::PathfindLayerEnum) -> bool {

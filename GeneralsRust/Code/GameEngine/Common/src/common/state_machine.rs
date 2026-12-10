@@ -275,7 +275,9 @@ impl StateMachine {
     }
 
     pub fn reset_to_default_state(&mut self) -> StateReturnType {
-        // C++ StateMachine.cpp:352-389: reset fails before init or while locked.
+        // C++ StateMachine.cpp:352-389: reset fails before init or while locked,
+        // then calls internalClear() (zeroing goal_object_id and goal_position)
+        // before re-entering the default state.
         if !self.default_state_inited || self.locked {
             return StateReturnType::Failure;
         }
@@ -287,6 +289,8 @@ impl StateMachine {
         self.current_state = None;
         self.current_state_id = 0;
         self.sleep_till = 0;
+        self.goal_object_id = 0;
+        self.goal_position = Coord3D::default();
         self.internal_set_state(self.default_state_id, StateExitType::Reset)
     }
 
@@ -330,13 +334,17 @@ impl StateMachine {
         self.current_state = Some(id);
         self.current_state_id = id;
 
-
         let enter_status = if let Some(new_state) = self.states.get_mut(&id) {
             new_state.state.on_enter()
         } else {
             StateReturnType::Failure
         };
-        self.friend_check_for_transitions(enter_status)
+        if let StateReturnType::Sleep(frames) = enter_status {
+            self.sleep_till = self.current_frame.saturating_add(frames);
+            self.friend_check_for_sleep_transitions(enter_status)
+        } else {
+            self.friend_check_for_transitions(enter_status)
+        }
     }
 
     /// C++ `StateMachine::updateStateMachine`.
@@ -444,6 +452,22 @@ impl StateMachine {
     }
 
     fn friend_check_for_sleep_transitions(&mut self, status: StateReturnType) -> StateReturnType {
+        // C++ StateMachine.cpp:185-194: guard sleep-transition recursion with
+        // the shared transition depth counter so sleep-transition cycles return
+        // Failure at MAX_STATE_TRANSITIONS instead of recursing forever.
+        if self.transition_depth >= MAX_STATE_TRANSITIONS {
+            return StateReturnType::Failure;
+        }
+        self.transition_depth += 1;
+        let result = self.friend_check_for_sleep_transitions_inner(status);
+        self.transition_depth -= 1;
+        result
+    }
+
+    fn friend_check_for_sleep_transitions_inner(
+        &mut self,
+        status: StateReturnType,
+    ) -> StateReturnType {
         let Some(current_id) = self.current_state else {
             return status;
         };
@@ -521,6 +545,91 @@ impl StateMachine {
 
     pub fn is_sleeping(&self, current_frame: u32) -> bool {
         self.sleep_till > current_frame
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct SleepOnEnterState;
+    impl StateMachineState for SleepOnEnterState {
+        fn enter(&mut self) {}
+        fn exit(&mut self) {}
+        fn update(&mut self, _dt: f32) {}
+        fn handle_event(&mut self, _event: &dyn StateMachineEvent) -> Option<StateId> {
+            None
+        }
+        fn on_enter(&mut self) -> StateReturnType {
+            StateReturnType::Sleep(5)
+        }
+        fn update_state(&mut self) -> StateReturnType {
+            StateReturnType::Sleep(5)
+        }
+    }
+
+    struct ContinueState;
+    impl StateMachineState for ContinueState {
+        fn enter(&mut self) {}
+        fn exit(&mut self) {}
+        fn update(&mut self, _dt: f32) {}
+        fn handle_event(&mut self, _event: &dyn StateMachineEvent) -> Option<StateId> {
+            None
+        }
+        fn on_enter(&mut self) -> StateReturnType {
+            StateReturnType::Continue
+        }
+        fn update_state(&mut self) -> StateReturnType {
+            StateReturnType::Continue
+        }
+    }
+
+    fn always_true(_state: &dyn StateMachineState, _user_data: *mut ()) -> bool {
+        true
+    }
+
+    #[test]
+    fn reset_to_default_state_clears_goal_object_and_position() {
+        let mut sm = StateMachine::new();
+        sm.define_state(
+            1,
+            Box::new(ContinueState),
+            EXIT_MACHINE_WITH_SUCCESS,
+            EXIT_MACHINE_WITH_FAILURE,
+        );
+        sm.set_default_state(1);
+        assert_eq!(sm.reset_to_default_state(), StateReturnType::Failure);
+        assert_eq!(sm.init_default_state(), StateReturnType::Continue);
+        assert_eq!(sm.init_default_state(), StateReturnType::Failure);
+
+        sm.set_goal_object_id(42);
+        sm.set_goal_position(Coord3D::new(10.0, 20.0, 30.0));
+        assert_eq!(sm.reset_to_default_state(), StateReturnType::Continue);
+        assert_eq!(sm.get_goal_object_id(), 0);
+        assert_eq!(sm.get_goal_position(), Coord3D::default());
+    }
+
+    #[test]
+    fn sleep_transition_cycle_aborts_at_max_depth() {
+        let mut sm = StateMachine::new();
+        sm.define_state(
+            1,
+            Box::new(SleepOnEnterState),
+            EXIT_MACHINE_WITH_SUCCESS,
+            EXIT_MACHINE_WITH_FAILURE,
+        );
+        sm.define_state(
+            2,
+            Box::new(SleepOnEnterState),
+            EXIT_MACHINE_WITH_SUCCESS,
+            EXIT_MACHINE_WITH_FAILURE,
+        );
+        sm.friend_on_condition(1, always_true, 2, std::ptr::null_mut());
+        sm.friend_on_condition(2, always_true, 1, std::ptr::null_mut());
+        sm.set_default_state(1);
+
+        assert_eq!(sm.init_default_state(), StateReturnType::Failure);
+        assert_eq!(sm.transition_depth, 0);
     }
 }
 

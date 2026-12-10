@@ -2340,7 +2340,38 @@ impl INI {
     }
 
     pub fn parse_int(token: &str) -> INIResult<i32> {
-        token.parse().map_err(|_| INIError::InvalidData)
+        // C++ INI::scanInt uses sscanf("%d"): leading whitespace, optional sign,
+        // decimal prefix, stopping at trailing non-digit characters.
+        let bytes = token.as_bytes();
+        let mut at = bytes
+            .iter()
+            .position(|byte| !byte.is_ascii_whitespace())
+            .unwrap_or(bytes.len());
+        let negative = match bytes.get(at) {
+            Some(b'+') => {
+                at += 1;
+                false
+            }
+            Some(b'-') => {
+                at += 1;
+                true
+            }
+            _ => false,
+        };
+        let digits_start = at;
+        let mut value = 0i64;
+        while let Some(byte @ b'0'..=b'9') = bytes.get(at).copied() {
+            value = value
+                .checked_mul(10)
+                .and_then(|v| v.checked_add(i64::from(byte - b'0')))
+                .ok_or(INIError::InvalidData)?;
+            at += 1;
+        }
+        if at == digits_start {
+            return Err(INIError::InvalidData);
+        }
+        let signed = if negative { -value } else { value };
+        i32::try_from(signed).map_err(|_| INIError::InvalidData)
     }
 
     pub fn parse_unsigned_int(token: &str) -> INIResult<u32> {
@@ -2383,15 +2414,79 @@ impl INI {
     }
 
     pub fn parse_real(token: &str) -> INIResult<f32> {
-        let trimmed = token.trim_end_matches(|c| c == 'f' || c == 'F');
-        trimmed.parse().map_err(|_| INIError::InvalidData)
+        // C++ INI::scanReal uses sscanf("%f"): leading whitespace, optional sign,
+        // decimal significand with optional exponent (or IEEE inf/nan prefix),
+        // stopping at trailing junk.
+        let bytes = token.as_bytes();
+        let start = bytes
+            .iter()
+            .position(|byte| !byte.is_ascii_whitespace())
+            .unwrap_or(bytes.len());
+        let mut at = start;
+        let negative = match bytes.get(at) {
+            Some(b'+') => {
+                at += 1;
+                false
+            }
+            Some(b'-') => {
+                at += 1;
+                true
+            }
+            _ => false,
+        };
+        let rest = &token[at..];
+        if rest.len() >= 3 && rest[..3].eq_ignore_ascii_case("nan") {
+            return Ok(if negative { -f32::NAN } else { f32::NAN });
+        }
+        if rest.len() >= 3 && rest[..3].eq_ignore_ascii_case("inf") {
+            return Ok(if negative {
+                f32::NEG_INFINITY
+            } else {
+                f32::INFINITY
+            });
+        }
+        let int_start = at;
+        while matches!(bytes.get(at), Some(b'0'..=b'9')) {
+            at += 1;
+        }
+        let has_int_digits = at > int_start;
+        let mut has_frac_digits = false;
+        if bytes.get(at) == Some(&b'.') {
+            at += 1;
+            let frac_start = at;
+            while matches!(bytes.get(at), Some(b'0'..=b'9')) {
+                at += 1;
+            }
+            has_frac_digits = at > frac_start;
+        }
+        if !has_int_digits && !has_frac_digits {
+            return Err(INIError::InvalidData);
+        }
+        let mut end = at;
+        if matches!(bytes.get(at), Some(b'e' | b'E')) {
+            let mut exp_at = at + 1;
+            if matches!(bytes.get(exp_at), Some(b'+' | b'-')) {
+                exp_at += 1;
+            }
+            let exp_digits_start = exp_at;
+            while matches!(bytes.get(exp_at), Some(b'0'..=b'9')) {
+                exp_at += 1;
+            }
+            if exp_at > exp_digits_start {
+                end = exp_at;
+            }
+        }
+        token[start..end].parse().map_err(|_| INIError::InvalidData)
     }
 
     pub fn parse_bool(token: &str) -> INIResult<bool> {
-        match token.to_ascii_lowercase().as_str() {
-            "yes" | "true" | "1" => Ok(true),
-            "no" | "false" | "0" => Ok(false),
-            _ => Err(INIError::InvalidData),
+        // C++ INI::scanBool (INI.cpp:610-624): only Yes/No (case-insensitive).
+        if token.eq_ignore_ascii_case("yes") {
+            Ok(true)
+        } else if token.eq_ignore_ascii_case("no") {
+            Ok(false)
+        } else {
+            Err(INIError::InvalidData)
         }
     }
 
@@ -2823,28 +2918,10 @@ impl INI {
     }
 
     /// Parse unsigned milliseconds into rounded-up logic frames.
-    /// Positive values may also use the "ms" or "s" suffix.
+    /// Matches C++ `INI::parseDurationUnsignedInt` (`INI.cpp:1693-1697`):
+    /// `scanUnsignedInt(token)` followed by `ceilf(ConvertDurationFromMsecsToFrames((Real)val))`.
     pub fn parse_duration_unsigned_int(token: &str) -> INIResult<u32> {
-        let trimmed = token.trim();
-        if trimmed.is_empty() {
-            return Err(INIError::InvalidData);
-        }
-
-        let msecs = if trimmed.starts_with('-') {
-            // INI.cpp:1693 scans with %u before converting to REAL. Retail
-            // campaign overrides use -1 milliseconds for DeletionUpdate.
-            Self::parse_unsigned_int(trimmed)? as f32
-        } else {
-            let lower = trimmed.to_ascii_lowercase();
-            let (value, multiplier) = if let Some(stripped) = lower.strip_suffix("ms") {
-                (stripped, 1.0)
-            } else if let Some(stripped) = lower.strip_suffix('s') {
-                (stripped, 1000.0)
-            } else {
-                (lower.as_str(), 1.0)
-            };
-            Self::parse_real(value)? * multiplier
-        };
+        let msecs = Self::parse_unsigned_int(token)? as f32;
         let frames = Self::convert_duration_msecs_to_frames(msecs);
         Ok(frames.ceil().max(0.0) as u32)
     }
@@ -2975,8 +3052,37 @@ mod tests {
         assert_eq!(INI::parse_duration_unsigned_int("-1").unwrap(), 128_849_016);
         assert_eq!(INI::parse_duration_unsigned_int("-0").unwrap(), 0);
         assert_eq!(INI::parse_duration_unsigned_int("1000").unwrap(), 30);
-        assert_eq!(INI::parse_duration_unsigned_int("1s").unwrap(), 30);
+        // C++ INI::parseDurationUnsignedInt uses scanUnsignedInt ("%u"):
+        // "1s" scans 1 ms -> ceil(1 * 30 / 1000) == 1 frame.
+        assert_eq!(INI::parse_duration_unsigned_int("1s").unwrap(), 1);
+        assert_eq!(INI::parse_duration_unsigned_int("2s").unwrap(), 1);
         assert!(INI::parse_duration_unsigned_int("-").is_err());
+    }
+
+    #[test]
+    fn scalar_token_parsers_match_cpp_sscanf_and_scan_bool() {
+        // scanBool: only Yes/No (case-insensitive)
+        assert_eq!(INI::parse_bool("Yes"), Ok(true));
+        assert_eq!(INI::parse_bool("YES"), Ok(true));
+        assert_eq!(INI::parse_bool("no"), Ok(false));
+        assert_eq!(INI::parse_bool("true"), Err(INIError::InvalidData));
+        assert_eq!(INI::parse_bool("false"), Err(INIError::InvalidData));
+        assert_eq!(INI::parse_bool("1"), Err(INIError::InvalidData));
+        assert_eq!(INI::parse_bool("0"), Err(INIError::InvalidData));
+
+        // scanInt: sscanf("%d") prefix parsing
+        assert_eq!(INI::parse_int("12abc"), Ok(12));
+        assert_eq!(INI::parse_int("0x10"), Ok(0));
+        assert_eq!(INI::parse_int(" -42tail"), Ok(-42));
+        assert_eq!(INI::parse_int("1.5"), Ok(1));
+        assert_eq!(INI::parse_int("abc"), Err(INIError::InvalidData));
+
+        // scanReal: sscanf("%f") prefix parsing
+        assert_eq!(INI::parse_real("12.5f"), Ok(12.5));
+        assert_eq!(INI::parse_real("3.25abc"), Ok(3.25));
+        assert_eq!(INI::parse_real(" -0.5e2rest"), Ok(-50.0));
+        assert_eq!(INI::parse_real("1e+"), Ok(1.0));
+        assert_eq!(INI::parse_real("."), Err(INIError::InvalidData));
     }
 
     #[test]

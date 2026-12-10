@@ -75,7 +75,21 @@ pub(crate) fn dual_world_registry_unavailable() -> bool {
     OBJECT_REGISTRY.is_empty()
 }
 
-pub(crate) fn is_cliff_at(pos: &Coord3D) -> bool {
+pub(crate) fn is_cliff_at(pos: &Coord3D, layer: crate::common::PathfindLayerEnum) -> bool {
+    // C++ AIStates.cpp:1810-1814: query live pathfind cell type & pinched state on owner's layer.
+    if let Some(pf) = the_ai().read().ok().and_then(|ai| ai.pathfinder()) {
+        if let Ok(pf_guard) = pf.read() {
+            return pf_guard.is_unpinched_cliff_at_layer(
+                pos,
+                generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
+            );
+        }
+    }
+    if layer != crate::common::PathfindLayerEnum::Ground
+        && layer != crate::common::PathfindLayerEnum::Invalid
+    {
+        return false;
+    }
     get_terrain_logic()
         .read()
         .map(|terrain| terrain.is_cliff_cell(pos.x, pos.y))

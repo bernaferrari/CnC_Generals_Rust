@@ -210,6 +210,7 @@ impl GameLogic {
         let capture = attacker.take_pending_weapon_visual_capture();
         let commit = attacker.pending_weapon_fire_commit.take();
         let rule = commit.as_ref().and_then(|commit| commit.rule.clone());
+        let is_disarm = matches!(shot.damage_type, crate::game_logic::combat::DamageType::Disarm);
         let delivered = self.deliver_owned_weapon_shot_with_rule_and_effects(
             slot, shot, capture, rule, effects,
         )?;
@@ -222,7 +223,7 @@ impl GameLogic {
         // reloadAmmo recomputes bonuses after fireWeaponTemplate callbacks.
         let rates = self.receiving_weapon_rates_of_fire(attacker);
         let Some(attacker) = self.objects.get_mut(&attacker_id) else { return Ok(()); };
-        if !delivered && blow_defector_cover {
+        if !delivered && blow_defector_cover && !is_disarm {
             attacker.advance_weapon_barrel_after_shot(slot);
         }
         let committed = attacker.commit_prepared_weapon_fire_after_effects(

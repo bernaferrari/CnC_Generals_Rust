@@ -1387,8 +1387,13 @@ impl AiWorld for BorrowedAiWorld<'_> {
             self.services.terrain.get_layer_for_destination(position) as u32,
         ))
     }
-    fn cliff_at(&self, position: &Coord3D) -> Result<bool, String> {
-        Ok(self.services.terrain.is_cliff_cell(position.x, position.y))
+    fn cliff_at(&self, position: &Coord3D, layer: PathfindLayerEnum) -> Result<bool, String> {
+        // C++ AIStates.cpp:1810-1814: query the live pathfind cell on the owner's
+        // layer (`CELL_CLIFF && !getPinched()`), not the ground authored cliff bitmap.
+        Ok(self.services.pathfinder.is_unpinched_cliff_at_layer(
+            position,
+            generals_sim::pathfinding::PathfindLayerEnum::from_u32(layer as u32),
+        ))
     }
     fn update_inactive_locomotor_tail(
         &mut self,

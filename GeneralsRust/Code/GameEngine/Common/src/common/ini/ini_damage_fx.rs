@@ -973,9 +973,10 @@ mod tests {
         );
         let mut one_second = DamageFX::new();
         parse_time(&mut ini, &mut one_second, &["Default", "1s"]).unwrap();
+        // C++ INI::parseDurationUnsignedInt scans "%u" (1 ms -> 1 frame), not seconds.
         assert_eq!(
             one_second.get_damage_fx_throttle_time(DamageType::Explosion, None),
-            30
+            1
         );
     }
 
