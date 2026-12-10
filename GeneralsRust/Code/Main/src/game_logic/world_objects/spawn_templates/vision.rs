@@ -38,6 +38,8 @@ impl VisionPlayerMasks {
 
 struct ObjectShroudObservation {
     controller: Option<u32>,
+    team_id: Option<u32>,
+    team_instance: String,
     contained: bool,
     immobile: bool,
     mine: bool,
@@ -89,9 +91,11 @@ impl GameLogic {
                 self.observe_object_vision(object),
                 ObjectShroudObservation {
                     controller: object.owner_player_id,
+                    team_id: object.team_instance_id,
+                    team_instance: object.team_instance_name.clone(),
                     contained: object.contained_by.is_some(),
-                    immobile: object.is_kind_of(KindOf::Immobile)
-                        || object.is_kind_of(KindOf::Structure),
+                    // C++ PartitionManager.cpp:1634-1643 tests KINDOF_IMMOBILE only.
+                    immobile: object.is_kind_of(KindOf::Immobile),
                     mine: object.is_kind_of(KindOf::Mine),
                     always_visible: object.get_template().always_visible,
                     footprint: crate::game_logic::game_logic::host_object_footprint(object),
@@ -198,7 +202,22 @@ impl GameLogic {
                     |counts| counts.get(pid as usize).copied().unwrap_or_default(),
                 );
                 let ever = seen & bit != 0;
-                let relationship_neutral = neutral_by_viewer.is_none_or(|relations| relations[viewer]);
+                // C++ PartitionManager.cpp:1634-1643: use viewer's relationship
+                // to the object's team (honoring team-level overrides).
+                let relationship_neutral = if object.team_id.is_some()
+                    || !object.team_instance.is_empty()
+                {
+                    Self::object_relationship_from_owner_to_team_identity(
+                        self.world_services.team_factory(),
+                        &self.players,
+                        Some(pid),
+                        object.controller,
+                        object.team_id,
+                        &object.team_instance,
+                    ) == Relationship::Neutral
+                } else {
+                    neutral_by_viewer.is_none_or(|relations| relations[viewer])
+                };
                 let (status, ever_now) = mix_object_shroud_from_cells(
                     counts.total,
                     counts.shrouded,

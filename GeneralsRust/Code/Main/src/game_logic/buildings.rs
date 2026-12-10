@@ -486,10 +486,10 @@ impl BuildingData {
         }
         let _ = dt;
         if let Some(item) = self.production_queue.first_mut() {
-            // Only advance build timer until the batch is fully produced residual.
-            if item.quantity_produced == 0 {
-                item.advance_one_construction_frame(power_factor);
-            }
+            // C++ ProductionUpdate.cpp:686-702, 821-853: keep advancing the
+            // frame counter even after the first unit of a quantity batch exits
+            // so a mid-batch power dip cannot permanently stall remaining units.
+            item.advance_one_construction_frame(power_factor);
         }
     }
 

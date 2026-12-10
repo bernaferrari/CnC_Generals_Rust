@@ -268,7 +268,8 @@ impl ParticleSystem {
                         if len > 0.0 {
                             Vec3::new(speed_val * dx / len, speed_val * dy / len, other_speed_val)
                         } else {
-                            Vec3::new(speed_val, 0.0, other_speed_val)
+                            // C++ ParticleSys.cpp:1413-1472: zero disk offset stays (0, 0, otherSpeed).
+                            Vec3::new(0.0, 0.0, other_speed_val)
                         }
                     }
                     EmissionVolumeType::Box | EmissionVolumeType::Sphere => {
@@ -277,20 +278,30 @@ impl ParticleSystem {
                         if len > 0.0 {
                             dir * (speed_val / len)
                         } else {
-                            speed_val
-                                * generals_particles::point_on_unit_sphere(|lo, hi| {
-                                    random.real(lo, hi)
-                                })
+                            // C++ leaves zero vector unchanged without consuming extra RNG draws.
+                            Vec3::ZERO
                         }
                     }
                     EmissionVolumeType::Line => {
                         let vol = self.effective_emission_volume();
                         if let EmissionVolume::Line { start, end } = vol {
-                            let along = (end - start).normalize();
-                            let up = Vec3::new(0.0, 0.0, 1.0);
-                            let perp = up.cross(along).normalize();
-                            let new_up = along.cross(perp);
-                            speed_val * perp + other_speed_val * new_up
+                            let delta = end - start;
+                            let delta_len = delta.length();
+                            if delta_len <= 0.0 {
+                                Vec3::ZERO
+                            } else {
+                                let along = delta / delta_len;
+                                let up = Vec3::new(0.0, 0.0, 1.0);
+                                let raw_perp = up.cross(along);
+                                let perp_len = raw_perp.length();
+                                if perp_len <= 0.0 {
+                                    Vec3::ZERO
+                                } else {
+                                    let perp = raw_perp / perp_len;
+                                    let new_up = along.cross(perp);
+                                    speed_val * perp + other_speed_val * new_up
+                                }
+                            }
                         } else {
                             Vec3::new(0.0, 0.0, other_speed_val)
                         }

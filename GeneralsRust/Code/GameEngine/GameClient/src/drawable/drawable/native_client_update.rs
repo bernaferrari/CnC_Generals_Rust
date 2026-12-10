@@ -118,8 +118,21 @@ impl BasicDrawable {
         }
         let pose = ReceivingBonePose { world, assets };
         for index in 0..self.draw_modules.len() {
+            let is_visible = self.is_visible();
+            let mut sway_xfrm = self.get_instance_transform().to_glam();
             let installed = &mut self.draw_modules[index];
             if installed.drawable_module_type_index() != 1 {
+                continue;
+            }
+            if let Some(sway) = installed.logic_module_mut().and_then(|module| {
+                module
+                    .as_any_mut()
+                    .downcast_mut::<crate::drawable::update::SwayClientUpdateModule>()
+            }) {
+                let updated = sway.client_update_for_drawable(is_visible, false, &mut sway_xfrm);
+                if updated {
+                    self.set_instance_transform(crate::drawable::Matrix4::from_glam(sway_xfrm));
+                }
                 continue;
             }
             let Some(animated) = installed.logic_module_mut().and_then(|module| {

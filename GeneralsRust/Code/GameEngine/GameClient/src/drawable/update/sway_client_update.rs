@@ -54,6 +54,48 @@ impl SwayClientUpdateModule {
         self.swaying = false;
     }
 
+    /// Owner-explicit client update for a receiving `Drawable` (`Drawable.cpp:1152-1156`,
+    /// `SwayClientUpdate.cpp:77-109`). Pre-rotates `instance_matrix` by the breeze delta.
+    pub fn client_update_for_drawable(
+        &mut self,
+        is_visible: bool,
+        is_burned: bool,
+        instance_matrix: &mut Mat4,
+    ) -> bool {
+        if !self.swaying {
+            return false;
+        }
+        let Some(info) = current_breeze_info() else {
+            return false;
+        };
+        if info.breeze_version != self.cur_version {
+            self.update_sway(&info);
+        } else if !is_visible {
+            return false;
+        }
+
+        self.cur_value += self.cur_delta;
+        if self.cur_value > 2.0 * PI {
+            self.cur_value -= 2.0 * PI;
+        }
+
+        let cosine = self.cur_value.cos();
+        let target_angle = cosine * self.cur_angle_limit + self.lean_angle;
+        let delta_angle = target_angle - self.cur_angle;
+
+        *instance_matrix =
+            Mat4::from_rotation_x(-delta_angle * info.direction_vec[0]) * *instance_matrix;
+        *instance_matrix =
+            Mat4::from_rotation_y(delta_angle * info.direction_vec[1]) * *instance_matrix;
+
+        self.cur_angle = target_angle;
+
+        if is_burned {
+            self.stop_sway();
+        }
+        true
+    }
+
     pub fn client_update(&mut self) {
         if !self.swaying {
             return;
