@@ -46,6 +46,35 @@ impl UnitAiStateRuntime<'_, '_> {
                 .is_some_and(|(weapon, _)| (weapon.get_anti_mask() & WeaponAntiMask::MINE) != 0)
     }
 
+    /// C++ `Object::isMobile()` (`Object.cpp:2878-2886`): false for
+    /// `KINDOF_IMMOBILE` or any disable flag.
+    fn owner_is_mobile(owner: &Arc<RwLock<crate::object::Object>>) -> bool {
+        owner
+            .read()
+            .ok()
+            .map(|obj| obj.is_mobile())
+            .unwrap_or(false)
+    }
+
+    /// C++ `AIUpdateInterface::privateGuardPosition` (`AIUpdate.cpp:4027-4034`):
+    /// leave in-bounds clicks unchanged; only snap outside the playable extent.
+    fn clip_guard_position(pos: Coord3D, cmd_source: CommandSourceType) -> Coord3D {
+        if cmd_source != CommandSourceType::FromPlayer {
+            return pos;
+        }
+        let mut clamped = pos;
+        if let Ok(terrain_guard) = crate::terrain::get_terrain_logic().read() {
+            let extent = terrain_guard.get_maximum_pathfind_extent();
+            if clamped.x < extent.lo.x || clamped.x > extent.hi.x {
+                clamped.x = clamped.x.clamp(extent.lo.x, extent.hi.x);
+            }
+            if clamped.y < extent.lo.y || clamped.y > extent.hi.y {
+                clamped.y = clamped.y.clamp(extent.lo.y, extent.hi.y);
+            }
+        }
+        clamped
+    }
+
     fn clip_goal_position(
         &self,
         owner: &Arc<RwLock<crate::object::Object>>,
@@ -398,16 +427,16 @@ impl UnitAiStateRuntime<'_, '_> {
             | crate::ai::AiCommandType::MoveToPositionEvenIfSleeping
             | crate::ai::AiCommandType::MoveToPositionAndEvacuate
             | crate::ai::AiCommandType::MoveToPositionAndEvacuateAndExit => {
+                let is_mobile = Self::owner_is_mobile(&guard.base_arc());
+                if !is_mobile {
+                    return Ok(());
+                }
                 let clipped =
                     self.clip_goal_position(&guard.base_arc(), command.pos, command.cmd_source);
                 {
                     let mut machine = &mut *native_driver;
 
                     drop(guard);
-                    let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                    if !is_mobile {
-                        return Ok(());
-                    }
                     if command.cmd_source == CommandSourceType::FromAi
                         && !self.is_idle_with_driver(machine)
                     {
@@ -592,15 +621,14 @@ impl UnitAiStateRuntime<'_, '_> {
                 }
             }
             crate::ai::AiCommandType::AttackMoveToPosition => {
+                if !Self::owner_is_mobile(&guard.base_arc()) {
+                    return Ok(());
+                }
                 let clipped =
                     self.clip_goal_position(&guard.base_arc(), command.pos, command.cmd_source);
                 {
                     let mut machine = &mut *native_driver;
 
-                    let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                    if !is_mobile {
-                        return Ok(());
-                    }
                     let mut params = command.clone();
                     params.pos = clipped;
                     machine.clear_with_ai(self)?;
@@ -788,8 +816,7 @@ impl UnitAiStateRuntime<'_, '_> {
             crate::ai::AiCommandType::GuardPosition => {
                 let mut machine = &mut *native_driver;
 
-                let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                if !is_mobile {
+                if !Self::owner_is_mobile(&guard.base_arc()) {
                     return Ok(());
                 }
                 let is_projectile = guard
@@ -802,15 +829,17 @@ impl UnitAiStateRuntime<'_, '_> {
                     return Ok(());
                 }
                 drop(guard);
+                let mut params = command.clone();
+                params.pos = Self::clip_guard_position(command.pos, command.cmd_source);
+                self.runtime.guard_location = Some(params.pos);
                 machine.clear_with_ai(self)?;
-                machine.ai_do_command_with_ai(command, self)?;
+                machine.ai_do_command_with_ai(&params, self)?;
                 return Ok(());
             }
             crate::ai::AiCommandType::GuardObject => {
                 let mut machine = &mut *native_driver;
 
-                let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                if !is_mobile {
+                if !Self::owner_is_mobile(&guard.base_arc()) {
                     return Ok(());
                 }
                 let is_projectile = guard
@@ -830,8 +859,7 @@ impl UnitAiStateRuntime<'_, '_> {
             crate::ai::AiCommandType::GuardArea => {
                 let mut machine = &mut *native_driver;
 
-                let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                if !is_mobile {
+                if !Self::owner_is_mobile(&guard.base_arc()) {
                     return Ok(());
                 }
                 let is_projectile = guard
@@ -844,6 +872,7 @@ impl UnitAiStateRuntime<'_, '_> {
                     return Ok(());
                 }
                 drop(guard);
+                self.runtime.guard_location = Some(command.pos);
                 machine.clear_with_ai(self)?;
                 machine.ai_do_command_with_ai(command, self)?;
                 return Ok(());
@@ -851,8 +880,7 @@ impl UnitAiStateRuntime<'_, '_> {
             crate::ai::AiCommandType::GuardTunnelNetwork => {
                 let mut machine = &mut *native_driver;
 
-                let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                if !is_mobile {
+                if !Self::owner_is_mobile(&guard.base_arc()) {
                     return Ok(());
                 }
                 let is_projectile = guard
@@ -864,8 +892,17 @@ impl UnitAiStateRuntime<'_, '_> {
                 if is_projectile {
                     return Ok(());
                 }
+                drop(guard);
+                // C++ AIUpdate.cpp:4048-4060 & AITunnelNetworkGuardState::onEnter:
+                // store only guard mode and walk to getGuardLocation() (origin
+                // until a real GuardPosition/GuardArea sets it).
+                let mut params = command.clone();
+                params.pos = self
+                    .runtime
+                    .guard_location
+                    .unwrap_or_else(|| Coord3D::new(0.0, 0.0, 0.0));
                 machine.clear_with_ai(self)?;
-                machine.ai_do_command_with_ai(command, self)?;
+                machine.ai_do_command_with_ai(&params, self)?;
                 return Ok(());
             }
             crate::ai::AiCommandType::GuardRetaliate => {
@@ -1320,10 +1357,46 @@ impl UnitAiStateRuntime<'_, '_> {
                 return Ok(());
             }
             crate::ai::AiCommandType::Idle => {
+                // C++ AIUpdate.cpp:3067-3090: privateIdle returns immediately
+                // for projectiles, clears & idles self, then idles every passenger.
+                let (is_projectile, passengers) = guard
+                    .base_arc()
+                    .read()
+                    .ok()
+                    .map(|obj| {
+                        let is_proj = obj.is_kind_of(KindOf::Projectile);
+                        let passengers = if is_proj {
+                            Vec::new()
+                        } else {
+                            obj.get_contain()
+                                .and_then(|contain| {
+                                    contain
+                                        .lock()
+                                        .ok()
+                                        .map(|c| c.get_contained_objects().into_owned())
+                                })
+                                .unwrap_or_default()
+                        };
+                        (is_proj, passengers)
+                    })
+                    .unwrap_or((false, Vec::new()));
+                if is_projectile {
+                    return Ok(());
+                }
+                drop(guard);
                 let mut machine = &mut *native_driver;
-
                 machine.clear_with_ai(self)?;
                 machine.ai_do_command_with_ai(command, self)?;
+                for passenger_id in passengers {
+                    let passenger_ai = crate::object::registry::OBJECT_REGISTRY
+                        .with_object(passenger_id, |obj| obj.get_ai_update_interface())
+                        .flatten();
+                    if let Some(ai) = passenger_ai {
+                        if let Ok(mut ai_guard) = ai.try_lock() {
+                            let _ = ai_guard.ai_idle();
+                        }
+                    }
+                }
                 return Ok(());
             }
             crate::ai::AiCommandType::Busy => {
@@ -1350,8 +1423,7 @@ impl UnitAiStateRuntime<'_, '_> {
             crate::ai::AiCommandType::Hunt => {
                 let mut machine = &mut *native_driver;
 
-                let is_mobile = self.runtime.data.locomotor_set.get_active().is_some();
-                if !is_mobile {
+                if !Self::owner_is_mobile(&guard.base_arc()) {
                     return Ok(());
                 }
                 let is_projectile = guard

@@ -48,6 +48,9 @@ pub(super) struct UnitAiRuntime {
     pub(super) ambient_lifecycle_admitted: bool,
     pub(super) current_victim_id: ObjectID,
     pub(super) crate_created: ObjectID,
+    /// C++ `AIUpdateInterface::m_guardLocation`: stays at `(0,0,0)` until
+    /// `GuardPosition` or `GuardArea` sets it (`AIUpdate.cpp:4048-4060`).
+    pub(super) guard_location: Option<Coord3D>,
     pub(super) components: UnitAiComponents,
     pub(super) dock_machine: Option<AIDockMachine>,
     pub(super) data: UnitAiData,
@@ -156,6 +159,7 @@ impl UnitAIUpdate {
                 ambient_lifecycle_admitted,
                 current_victim_id: INVALID_ID,
                 crate_created: crate::common::INVALID_ID,
+                guard_location: None,
                 components,
                 dock_machine: None,
                 data: UnitAiData::default(),

@@ -293,7 +293,20 @@ impl AIStateMachineDriver<'_> {
             self.base.set_goal_object_by_id(None);
         }
 
-        if params.pos != Coord3D::new(0.0, 0.0, 0.0) {
+        let carries_explicit_pos = matches!(
+            params.cmd,
+            AiCommandType::MoveToPosition
+                | AiCommandType::MoveToPositionAndEvacuate
+                | AiCommandType::MoveToPositionAndEvacuateAndExit
+                | AiCommandType::AttackMoveToPosition
+                | AiCommandType::AttackPosition
+                | AiCommandType::GuardPosition
+                | AiCommandType::GuardTunnelNetwork
+                | AiCommandType::FacePosition
+                | AiCommandType::TightenToPosition
+                | AiCommandType::DoSpecialPowerAtLocation
+        );
+        if carries_explicit_pos || params.pos != Coord3D::new(0.0, 0.0, 0.0) {
             self.base.set_goal_position(params.pos);
         }
 

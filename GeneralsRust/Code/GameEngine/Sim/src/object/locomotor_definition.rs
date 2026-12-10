@@ -300,7 +300,12 @@ pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorDefi
             braking * FPS * FPS
         },
         min_speed: t.min_speed,
-        min_turn_speed: t.min_turn_speed,
+        // C++ LocomotorTemplate ctor leaves m_minTurnSpeed = BIGNUM (Locomotor.cpp:272).
+        min_turn_speed: if t.min_turn_speed == 0.0 {
+            LOCO_BIGNUM
+        } else {
+            t.min_turn_speed
+        },
         behavior_z: t.behavior_z.into(),
         appearance: t.appearance.into(),
         extra_2d_friction: t.extra_2d_friction,

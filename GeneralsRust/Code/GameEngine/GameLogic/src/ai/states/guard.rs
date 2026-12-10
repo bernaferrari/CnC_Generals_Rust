@@ -640,7 +640,18 @@ impl CppState for AITunnelNetworkGuardState {
             guard_machine.set_target_position_to_guard(owner_guard.get_position());
         }
 
-        guard_machine.set_guard_mode(GuardMode::Normal);
+        let guard_mode = self
+            .base
+            .get_machine()
+            .ok()
+            .and_then(|machine| {
+                machine
+                    .try_lock()
+                    .ok()
+                    .map(|guard| guard.get_guard_mode_raw())
+            })
+            .unwrap_or(0);
+        guard_machine.set_guard_mode(GuardMode::from_i32(guard_mode));
 
         if guard_machine.init_default_state().is_failure() {
             return Ok(StateReturnType::Failure);

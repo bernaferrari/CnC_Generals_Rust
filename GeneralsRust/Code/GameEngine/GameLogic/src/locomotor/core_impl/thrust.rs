@@ -21,8 +21,9 @@ pub(crate) fn try_to_rotate_vector3d(max_angle: Real, start: Coord3D, end: Coord
     let end_n = end / end_len;
     let dot = start_n.dot(end_n).clamp(-1.0, 1.0);
     let angle = dot.acos();
-    if max_angle <= 0.0 {
-        return (start_n, angle);
+    // C++ Locomotor.cpp:98-102: |maxAngle| < 0.001 means no rotation (return 0).
+    if max_angle.abs() < 0.001 {
+        return (start_n, 0.0);
     }
     if angle <= max_angle {
         return (end_n, angle);

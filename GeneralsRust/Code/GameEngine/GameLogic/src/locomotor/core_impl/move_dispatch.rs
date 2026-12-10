@@ -200,7 +200,12 @@ impl Locomotor {
                     blocked = false;
                 }
             }
-            if (self.template.surfaces & SURFACE_AIR) != 0 {
+            // C++ Locomotor.cpp:1004-1026: air-surface locomotor clears blocked
+            // only when the unit is also treated as airborne.
+            let is_airborne = object
+                .as_deref()
+                .is_some_and(|obj| obj.is_airborne_target() || obj.is_significantly_above_terrain());
+            if (self.template.surfaces & SURFACE_AIR) != 0 && is_airborne {
                 blocked = false;
             }
         }
@@ -470,7 +475,13 @@ impl Locomotor {
                     .transpose()?
                     .unwrap_or(Coord3D::new(0.0, 0.0, 0.0));
                 if vel.length_squared() > 1.0e-8 {
-                    let mut turn = self.template.max_turn_rate;
+                    let mut turn = self.get_max_turn_rate_with_penalty(
+                        condition,
+                        observations
+                            .as_ref()
+                            .map(|o| o.penalty)
+                            .unwrap_or_else(movement_penalty_damage_state),
+                    );
                     let mut desired = vel;
                     if obj.test_status(crate::common::ObjectStatusTypes::Braking) {
                         desired = target - *obj.get_position();

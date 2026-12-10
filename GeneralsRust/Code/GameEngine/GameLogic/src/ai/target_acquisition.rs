@@ -121,9 +121,17 @@ impl AI {
         let object_by_id = |id| source_world.object_registry().get_object(id);
         let source_id = source.get_id();
         let source_pos = *source.get_position();
+        // C++ AI::findClosestEnemy (PartitionManager.cpp:768-819): query uses
+        // 2D boundary-to-boundary distance with strict `< range`. Pad the
+        // center-indexed broad-phase lookup so large structures whose center is
+        // outside `range` but whose hull is inside are still discovered.
+        const MAX_TARGET_BOUNDING_RADIUS: Real = 200.0;
+        let query_radius =
+            range + source.get_geometry_info().get_bounding_circle_radius() + MAX_TARGET_BOUNDING_RADIUS;
+        let range_sqr = range * range;
         let candidates = partition.get_objects_in_range_with_borrowed_positions(
             &source_pos,
-            range,
+            query_radius,
             &[(source_id, source_pos)],
         );
         select_enemy_candidates(
@@ -142,7 +150,8 @@ impl AI {
                             target,
                             FROM_BOUNDING_SPHERE_2D,
                         );
-                        (target_passes_builtin_filters(source, target, qualifiers)
+                        (distance < range_sqr
+                            && target_passes_builtin_filters(source, target, qualifiers)
                             && !crate::object::collide::partition_filters::partition_target_is_hidden(
                                 source, target, &player_by_id, &object_by_id,
                             ).unwrap_or(false))
