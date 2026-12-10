@@ -348,11 +348,12 @@ impl ScoreKeeper {
             }
         }
 
-        // C++ lines 186-193: Update detailed count map
+        // C++ ScoreKeeper.cpp:186-193: decrement entry (inserting -1 if not yet present).
         if remove_from_count {
-            if let Some(count) = self.objects_built.get_mut(template_name) {
-                *count -= 1;
-            }
+            *self
+                .objects_built
+                .entry(template_name.to_string())
+                .or_insert(0) -= 1;
         }
     }
 

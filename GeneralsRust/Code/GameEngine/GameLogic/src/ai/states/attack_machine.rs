@@ -2304,11 +2304,7 @@ impl AIAttackApproachTargetState {
             if !self.compute_path()? {
                 return Ok(StateReturnType::Success);
             }
-            let code = self.base.cpp_on_update()?;
-            if code != StateReturnType::Continue {
-                return Ok(StateReturnType::Success);
-            }
-            return Ok(code);
+            return Ok(StateReturnType::Continue);
         }
 
         {

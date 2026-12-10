@@ -261,15 +261,20 @@ impl GameLogic {
                             && o.is_alive()
                             && (o.is_tunnel_network_style_container())
                     })?;
-                    let rel = match (tunnel.owner_player_id, att_owner) {
-                        (Some(a), Some(b)) => self.player_relationship(a, b),
-                        _ => Relationship::Neutral,
+                    // C++ TunnelContain.cpp:472-473: only ENEMIES become tunnel nemesis
+                    // (explicit Neutral player relationships must not be treated as hostile).
+                    let enemies = match (tunnel.owner_player_id, att_owner) {
+                        (Some(a), Some(b))
+                            if self.players.contains_key(&a) && self.players.contains_key(&b) =>
+                        {
+                            self.player_relationship(a, b) == Relationship::Enemies
+                        }
+                        _ => {
+                            tunnel.team != att_team
+                                && tunnel.team != Team::Neutral
+                                && att_team != Team::Neutral
+                        }
                     };
-                    let enemies = rel == Relationship::Enemies
-                        || (rel == Relationship::Neutral
-                            && tunnel.team != att_team
-                            && tunnel.team != Team::Neutral
-                            && att_team != Team::Neutral);
                     Some((v, s, inf, air, att_team, att_alive, att_owner, enemies))
                 })
             else {

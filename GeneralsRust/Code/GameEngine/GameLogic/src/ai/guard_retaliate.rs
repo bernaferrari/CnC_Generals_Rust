@@ -1191,14 +1191,8 @@ impl AIGuardRetaliateOuterState {
             return StateReturnType::Failure;
         };
 
-        let mut nemesis_id = machine.friend_nemesis_to_attack();
-        if nemesis_id == crate::common::INVALID_ID {
-            nemesis_id = self
-                .base
-                .state()
-                .get_machine_goal_object_id()
-                .unwrap_or(crate::common::INVALID_ID);
-        }
+        // C++ AIGuardRetaliate.cpp:467-474: uses getNemesisID only (no goal-object fallback).
+        let nemesis_id = machine.friend_nemesis_to_attack();
         let Some(nemesis) = (if nemesis_id != crate::common::INVALID_ID {
             get_legacy_object(nemesis_id)
         } else {
@@ -1866,9 +1860,18 @@ impl AIGuardRetaliateAttackAggressorState {
         };
 
         // C++ AIGuardRetaliateAttackAggressorState::onEnter (745-760):
-        // prefer machine nemesis, then last-damage source only if not DAMAGE_HEALING.
+        // prefer machine nemesis; if it does not resolve (INVALID_ID or deleted/dead),
+        // fall back to last non-healing damage source.
         let mut nemesis_id = machine.friend_nemesis_to_attack();
-        if nemesis_id == crate::common::INVALID_ID {
+        let mut target = ai
+            .as_deref()
+            .and_then(|ai| ai.command_target_matching(nemesis_id));
+        let mut nemesis = if target.is_none() && nemesis_id != crate::common::INVALID_ID {
+            get_legacy_object(nemesis_id)
+        } else {
+            None
+        };
+        if target.is_none() && nemesis.is_none() {
             if let Ok(owner_guard) = owner.try_read() {
                 if let Some(body) = owner_guard.get_body_module() {
                     if let Ok(body_guard) = body.lock() {
@@ -1876,9 +1879,9 @@ impl AIGuardRetaliateAttackAggressorState {
                             if info.source_id != crate::common::INVALID_ID
                                 && info.input.damage_type != crate::damage::DamageType::Healing
                             {
-                                if let Some(target) = get_legacy_object(info.source_id) {
-                                    if let Ok(target_guard) = target.read() {
-                                        if owner_guard.relationship_to(&target_guard)
+                                if let Some(cand) = get_legacy_object(info.source_id) {
+                                    if let Ok(cand_guard) = cand.read() {
+                                        if owner_guard.relationship_to(&cand_guard)
                                             == Relationship::Enemies
                                         {
                                             machine.friend_set_nemesis_to_attack(info.source_id);
@@ -1886,18 +1889,20 @@ impl AIGuardRetaliateAttackAggressorState {
                                     }
                                 }
                                 nemesis_id = info.source_id;
+                                target = ai
+                                    .as_deref()
+                                    .and_then(|ai| ai.command_target_matching(nemesis_id));
+                                nemesis = if target.is_none() {
+                                    get_legacy_object(nemesis_id)
+                                } else {
+                                    None
+                                };
                             }
                         }
                     }
                 }
             }
         }
-        let target = ai.as_deref().and_then(|ai| ai.command_target_matching(nemesis_id));
-        let nemesis = if target.is_none() && nemesis_id != crate::common::INVALID_ID {
-            get_legacy_object(nemesis_id)
-        } else {
-            None
-        };
 
         if target.is_none() && nemesis.is_none() {
             self.is_attacking = false;

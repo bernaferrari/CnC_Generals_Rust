@@ -717,8 +717,13 @@ impl Projectile {
             && matches!(
                 &self.flight,
                 Some(ProjectileFlight::Missile(rule))
+                    // C++ MissileAIUpdate.cpp:516-521 & :777-809: jammed missiles clear
+                    // m_isTrackingTarget, halving lock_distance.
                     if missile_inside_lock_distance(
-                        self.position, lock_goal, rule.lock_distance, self.is_homing,
+                        self.position,
+                        lock_goal,
+                        rule.lock_distance,
+                        self.is_homing && !self.missile_is_jammed(),
                     )
             );
 
@@ -853,8 +858,16 @@ impl Projectile {
                 pose
             });
             motion.set_machine_goal(self.flight_runtime.path_end);
-            let ground_contact =
-                world.advance_missile(motion, goal, true, !expired, steering, physics_frame);
+            // C++ MissileAIUpdate.cpp:628-636: no-turn distance decrements only
+            // when m_state >= IGNITION at update entry (not on the LAUNCH->IGNITION frame).
+            let ground_contact = world.advance_missile(
+                motion,
+                goal,
+                missile_was_armed,
+                !expired,
+                steering,
+                physics_frame,
+            );
             (self.position, self.velocity) = world
                 .missile_kinematics()
                 .expect("missile motion requires its world Object");

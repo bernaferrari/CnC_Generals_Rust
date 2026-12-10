@@ -1963,8 +1963,9 @@ impl AIMoveToState {
         }
         let mut close_enough = None;
         ai.with_cur_locomotor(&mut |loco| close_enough = Some(loco.get_close_enough_dist()));
+        // C++ AIStates.cpp:1887-1921: with no active locomotor, skip arrival check and Continue.
         let Some(close_enough) = close_enough else {
-            return Ok(StateReturnType::Failure);
+            return Ok(StateReturnType::Continue);
         };
         if ai.get_locomotor_distance_to_goal(self.base.get_machine_goal_position()) < close_enough {
             if ai.is_doing_ground_movement() {

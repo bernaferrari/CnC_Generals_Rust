@@ -1699,8 +1699,12 @@ fn tn_guard_nemesis_uses_tunnel_attack_goal() {
     // ENEMIES become the shared nemesis even when the tunnel took no damage.
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
     let mut logic = guard_test_world();
-    logic.add_player(Player::new(0, Team::USA, "USA", true));
-    logic.add_player(Player::new(1, Team::GLA, "GLA AI", false));
+    let mut usa = Player::new(0, Team::USA, "USA", true);
+    usa.alliance_team = 0;
+    let mut gla = Player::new(1, Team::GLA, "GLA AI", false);
+    gla.alliance_team = 1;
+    logic.add_player(usa);
+    logic.add_player(gla);
 
     let tnl = create_test_tunnel_network(&mut logic, glam::Vec3::ZERO);
     if let Some(o) = logic.host_object_mut(tnl) {

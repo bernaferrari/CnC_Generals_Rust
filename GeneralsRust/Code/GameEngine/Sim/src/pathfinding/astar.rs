@@ -1024,16 +1024,21 @@ impl AStarPathfinder {
                 if neighbor_cell.map(|c| c.is_pinched()).unwrap_or(false) {
                     movement_cost = movement_cost.saturating_add(COST_ORTHOGONAL);
                 }
-                // C++ CELL_OBSTACLE: +100*COST_ORTHOGONAL when expanding through obstacle.
+                // C++ AIPathfind.cpp:6316-6318: CELL_OBSTACLE adds +100*COST_ORTHOGONAL
+                // unconditionally (even when validMovementPosition admits an ignored obstacle).
                 // Crusher fences and AIR already paid 100*ORTHO in movement_cost_with_ignore.
                 if let Some(cell) = neighbor_cell {
-                    if cell.get_type() == PathfindCellType::Obstacle
-                        && !self.is_ignored_obstacle(neighbor_coord, expansion_layer, ignore)
-                    {
+                    if cell.get_type() == PathfindCellType::Obstacle {
+                        let is_ignored =
+                            self.is_ignored_obstacle(neighbor_coord, expansion_layer, ignore);
                         let paid_in_cost = (naturally_passable && is_crusher)
                             || (naturally_passable && (surfaces & SURFACE_AIR) != 0);
                         if !paid_in_cost
-                            && (!naturally_passable || is_tunneling || force_ok || dozer_hack)
+                            && (is_ignored
+                                || !naturally_passable
+                                || is_tunneling
+                                || force_ok
+                                || dozer_hack)
                         {
                             movement_cost = movement_cost.saturating_add(100 * COST_ORTHOGONAL);
                         }
