@@ -37,7 +37,9 @@ pub(crate) fn host_guardee_moved_beyond_return_threshold(
 }
 
 fn host_guard_area_stamp_expired(frame: u32, changed: u32, scan_rate: u32) -> bool {
-    changed != 0 && frame > changed.saturating_add(scan_rate)
+    // C++ AIGuard.cpp:248-257: frame > frameObjectsChangedTriggerAreas + scanRate
+    // (no zero special case; matches GameLogic ai/guard.rs:126-136).
+    frame > changed.saturating_add(scan_rate)
 }
 
 impl GameLogic {

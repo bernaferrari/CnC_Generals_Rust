@@ -1415,8 +1415,13 @@ impl UnitAIUpdate {
         let airborne_height = loco.template.airborne_targeting_height;
         let mut object_write = object_arc.write().ok();
         let mut physics_write = physics.as_ref().and_then(|physics| physics.access().ok());
-        let (new_pos, new_angle, _new_speed) = if goal_type == 2 {
-            loco.loco_update_move_towards_position(
+        let pivot_radius = object_write
+            .as_deref()
+            .map(|o| o.get_geometry_info().get_bounding_circle_radius())
+            .unwrap_or(0.0);
+        let min_speed = loco.template.min_speed;
+        let (new_pos, new_angle, _new_speed, z_accel) = if goal_type == 2 {
+            let (p, a, s) = loco.loco_update_move_towards_position(
                 current,
                 angle,
                 forward_speed,
@@ -1428,9 +1433,18 @@ impl UnitAIUpdate {
                 self.runtime.data.blocked_frames > 0,
                 physics_write.as_deref_mut(),
                 object_write.as_deref_mut(),
-            )
+            );
+            (p, a, s, 0.0)
         } else {
-            loco.loco_update_move_towards_angle(current, angle, goal.x, forward_speed, body, delta)
+            loco.loco_update_move_towards_angle_with_pivot(
+                current,
+                angle,
+                goal.x,
+                forward_speed,
+                body,
+                delta,
+                pivot_radius,
+            )
         };
         drop(object_write);
         drop(physics_write);
@@ -1445,8 +1459,14 @@ impl UnitAIUpdate {
                     if let Some(physics) = object.get_physics() {
                         if let Ok(mut physics) = physics.access() {
                             if goal_type != 2 {
-                                let velocity = (new_pos - current) / delta;
-                                physics.set_velocity(&velocity);
+                                if min_speed > 0.0 {
+                                    let velocity = (new_pos - current) / delta;
+                                    physics.set_velocity(&velocity);
+                                } else if z_accel.abs() > 1.0e-6 {
+                                    let mass = physics.get_mass();
+                                    physics
+                                        .apply_motive_force(&Coord3D::new(0.0, 0.0, z_accel * mass));
+                                }
                             }
                             let mut yaw_delta = new_angle - angle;
                             let two_pi = std::f32::consts::PI * 2.0;

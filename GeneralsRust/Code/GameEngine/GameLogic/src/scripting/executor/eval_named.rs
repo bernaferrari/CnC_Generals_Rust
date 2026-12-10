@@ -1107,7 +1107,8 @@ impl ScriptConditionEvaluator<'_> {
             if templates.is_empty() {
                 return Ok(ScriptConditionResult::False);
             }
-            player.count_objects_by_thing_template(&templates, false, true, &mut counts);
+            // C++ ScriptConditions.cpp:885: ignoreUnderConstruction defaults to FALSE.
+            player.count_objects_by_thing_template(&templates, false, false, &mut counts);
             counts.iter().copied().sum()
         };
 

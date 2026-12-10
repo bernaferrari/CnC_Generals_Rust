@@ -682,13 +682,12 @@ impl DumbProjectileBehavior {
         Ok(())
     }
 
-    /// C++ DumbProjectileBehavior::projectileHandleCollision.
+    /// C++ DumbProjectileBehavior::projectileHandleCollision (DumbProjectileBehavior.cpp:445-532).
     /// Driven by PhysicsBehavior::onCollide, not per-step partition overlap.
+    /// `detonate()` guards `has_detonated` internally; subsequent collisions still
+    /// run garrison-hit-kill and NO_COLLISIONS checks.
     pub fn projectile_handle_collision(&mut self, other: Option<ObjectID>) -> bool {
         if dual_world_registry_unavailable() {
-            return true;
-        }
-        if self.has_detonated {
             return true;
         }
 

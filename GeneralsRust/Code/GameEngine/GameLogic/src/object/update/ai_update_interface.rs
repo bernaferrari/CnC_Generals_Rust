@@ -1037,17 +1037,60 @@ impl AIUpdateInterface {
         let Some(locomotor) = self.cur_locomotor.as_mut() else {
             return;
         };
-        // C++ Locomotor.cpp:866-878: rates are per logic frame.
+        let pivot_radius = OBJECT_REGISTRY
+            .with_object(self.owner_object_id, |owner| {
+                owner.get_geometry_info().get_bounding_circle_radius()
+            })
+            .unwrap_or(0.0);
+        let min_speed = locomotor.template.min_speed;
+        // C++ Locomotor.cpp:866-896: rates are per logic frame.
         let delta_time = 1.0;
-        let (new_pos, new_angle, new_speed) = locomotor.loco_update_move_towards_angle(
-            current_pos,
-            current_angle,
-            angle,
-            current_speed,
-            body_condition,
-            delta_time,
-        );
-        self.apply_locomotor_result(current_pos, current_angle, new_pos, new_angle, new_speed);
+        let (new_pos, new_angle, new_speed, z_accel) = locomotor
+            .loco_update_move_towards_angle_with_pivot(
+                current_pos,
+                current_angle,
+                angle,
+                current_speed,
+                body_condition,
+                delta_time,
+                pivot_radius,
+            );
+        if min_speed > 0.0 {
+            self.apply_locomotor_result(current_pos, current_angle, new_pos, new_angle, new_speed);
+        } else {
+            // C++ Locomotor.cpp:887-896: rotate-in-place (minSpeed == 0) applies
+            // pivot rotation and Z-axis lift force without clobbering forward speed
+            // or zeroing horizontal velocity.
+            let _ = OBJECT_REGISTRY.with_object_mut(self.owner_object_id, |owner| {
+                let _ = owner.set_position(&new_pos);
+                let _ = owner.set_orientation(new_angle);
+                if let Some(physics) = owner.get_physics() {
+                    if let Ok(mut physics) = physics.access() {
+                        if z_accel.abs() > 1.0e-6 {
+                            let mass = physics.get_mass();
+                            physics.apply_motive_force(&Coord3D::new(0.0, 0.0, z_accel * mass));
+                        }
+                        let mut yaw_delta = new_angle - current_angle;
+                        let two_pi = std::f32::consts::PI * 2.0;
+                        while yaw_delta > std::f32::consts::PI {
+                            yaw_delta -= two_pi;
+                        }
+                        while yaw_delta < -std::f32::consts::PI {
+                            yaw_delta += two_pi;
+                        }
+                        let dt = 1.0 / LOGICFRAMES_PER_SECOND as Real;
+                        physics.set_yaw_rate(yaw_delta / dt);
+                        physics.set_turning(if yaw_delta > 0.0 {
+                            1
+                        } else if yaw_delta < 0.0 {
+                            -1
+                        } else {
+                            0
+                        });
+                    }
+                }
+            });
+        }
         self.do_final_position = false;
     }
 

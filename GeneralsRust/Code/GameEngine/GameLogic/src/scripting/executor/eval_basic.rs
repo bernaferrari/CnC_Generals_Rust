@@ -1031,8 +1031,8 @@ impl ScriptConditionEvaluator<'_> {
         if templates.is_empty() {
             return Ok(ScriptConditionResult::False);
         }
-        // C++ countObjectsByThingTemplate(..., ignoreDead=TRUE)
-        player.count_objects_by_thing_template(&templates, true, true, &mut counts);
+        // C++ ScriptConditions.cpp:2686: countObjectsByThingTemplate(..., ignoreDead=TRUE, ignoreUnderConstruction=FALSE)
+        player.count_objects_by_thing_template(&templates, true, false, &mut counts);
         let sum_of_objs: i32 = counts.iter().copied().sum();
         Ok(self.finish_player_lost_object_type(player_index, &object_type, sum_of_objs))
     }
@@ -1143,9 +1143,9 @@ impl ScriptConditionEvaluator<'_> {
 
             let types = self.resolve_object_types_param(&object_type);
             let (templates, mut counts) = types.prep_for_player_counting();
-            // C++ countObjectsByThingTemplate(..., ignoreDead=FALSE)
+            // C++ ScriptConditions.cpp:1792: countObjectsByThingTemplate(..., ignoreDead=FALSE, ignoreUnderConstruction=FALSE)
             if !templates.is_empty() {
-                player.count_objects_by_thing_template(&templates, false, true, &mut counts);
+                player.count_objects_by_thing_template(&templates, false, false, &mut counts);
             }
             counts.iter().copied().sum()
         };

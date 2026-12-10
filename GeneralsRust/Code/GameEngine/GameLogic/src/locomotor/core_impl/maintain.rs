@@ -82,6 +82,32 @@ impl Locomotor {
         condition: BodyDamageType,
         delta_time: Real,
     ) -> (Coord3D, Real, Real) {
+        let (pos, angle, speed, _z_accel) = self.loco_update_move_towards_angle_with_pivot(
+            current_pos,
+            current_angle,
+            goal_angle,
+            current_speed,
+            condition,
+            delta_time,
+            0.0,
+        );
+        (pos, angle, speed)
+    }
+
+    /// C++ `Locomotor::locoUpdate_moveTowardsAngle` (`Locomotor.cpp:866-896`):
+    /// returns `(new_pos, new_angle, forward_speed, z_accel)` so the `minSpeed == 0`
+    /// rotate-in-place branch applies pivot displacement (`rotateObjAroundLocoPivot`)
+    /// and reports Z-lift separately from horizontal forward speed.
+    pub fn loco_update_move_towards_angle_with_pivot(
+        &mut self,
+        current_pos: Coord3D,
+        current_angle: Real,
+        goal_angle: Real,
+        current_speed: Real,
+        condition: BodyDamageType,
+        delta_time: Real,
+        pivot_radius: Real,
+    ) -> (Coord3D, Real, Real, Real) {
         self.set_flag(FLAG_MAINTAIN_POS_VALID, false);
         // C++ rotateTowardsPosition uses full maxTurnRate when minSpeed==0 (Locomotor.cpp:887-895).
         self.wheeled_turn_factor = 1.0;
@@ -97,7 +123,7 @@ impl Locomotor {
             );
             // C++ Locomotor.cpp:866-878: pass onPathDistToGoal = 99999.0 so the
             // near-destination slow-down / IS_BRAKING branch does not trigger.
-            return self.loco_update_move_towards_position(
+            let (new_pos, new_angle, new_speed) = self.loco_update_move_towards_position(
                 current_pos,
                 current_angle,
                 current_speed,
@@ -110,13 +136,29 @@ impl Locomotor {
                 None,
                 None,
             );
+            return (new_pos, new_angle, new_speed, 0.0);
         }
 
-        // Just rotate towards angle
-        let desired_angle = goal_angle;
-        let new_angle = self.step_angle(current_angle, desired_angle, condition, delta_time);
-        let z_accel = self.compute_z_force(current_pos, current_pos, condition);
-        (current_pos, new_angle, z_accel)
+        // C++ Locomotor.cpp:887-896: rotate around loco pivot + handleBehaviorZ.
+        // Forward speed is untouched; Z lift is returned separately.
+        let new_angle = self.step_angle(current_angle, goal_angle, condition, delta_time);
+        let new_pos = if self.template.turn_pivot_offset.abs() > 0.0001
+            && !self.is_braking()
+            && pivot_radius > 0.0
+        {
+            let arm = self.template.turn_pivot_offset * pivot_radius;
+            let pivot_x = current_pos.x + current_angle.cos() * arm;
+            let pivot_y = current_pos.y + current_angle.sin() * arm;
+            Coord3D::new(
+                pivot_x - new_angle.cos() * arm,
+                pivot_y - new_angle.sin() * arm,
+                current_pos.z,
+            )
+        } else {
+            current_pos
+        };
+        let z_accel = self.compute_z_force(new_pos, new_pos, condition);
+        (new_pos, new_angle, current_speed, z_accel)
     }
 
     /// Infantry wander variant of moveTowardsPosition.

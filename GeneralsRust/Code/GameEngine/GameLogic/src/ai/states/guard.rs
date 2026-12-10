@@ -67,6 +67,39 @@ use game_engine::common::system::GeometryType;
 use crate::common::INVALID_ID;
 
 use std::collections::HashMap;
+
+/// C++ `AIStates.cpp:6495-6520, 6855-6875`: dry-jet guard failure check shared
+/// by `AIGuardState`, `AIGuardRetaliateState`, and `AITunnelNetworkGuardState`.
+fn is_dry_jet_guard_failure_for_base(
+    base: &State,
+    ai: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
+) -> bool {
+    let Some(owner) = base.get_machine_owner() else {
+        return false;
+    };
+    let has_jet_ai = if let Some(ai) = ai {
+        ai.has_jet_ai_update()
+    } else {
+        owner
+            .read()
+            .ok()
+            .and_then(|guard| guard.get_ai_update_interface())
+            .and_then(|ai_arc| ai_arc.lock().ok().map(|ai| ai.has_jet_ai_update()))
+            .unwrap_or(false)
+    };
+    if !has_jet_ai {
+        return false;
+    }
+    let now = ai
+        .and_then(|ai| ai.world().map(|world| world.frame()))
+        .unwrap_or_else(TheGameLogic::get_frame);
+    let Ok(mut owner_guard) = owner.write() else {
+        return false;
+    };
+    owner_guard.observe_out_of_ammo_at(now)
+        && !owner_guard.is_kind_of(KindOf::Projectile)
+        && !owner_guard.get_template().is_enter_guard()
+}
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
 /// Guard state
@@ -131,31 +164,7 @@ impl AIGuardState {
         &self,
         ai: Option<&dyn crate::modules::ai_state_runtime::AiStateRuntime>,
     ) -> bool {
-        let Some(owner) = self.base.get_machine_owner() else {
-            return false;
-        };
-        let has_jet_ai = if let Some(ai) = ai {
-            ai.has_jet_ai_update()
-        } else {
-            owner
-                .read()
-                .ok()
-                .and_then(|guard| guard.get_ai_update_interface())
-                .and_then(|ai_arc| ai_arc.lock().ok().map(|ai| ai.has_jet_ai_update()))
-                .unwrap_or(false)
-        };
-        if !has_jet_ai {
-            return false;
-        }
-        let now = ai
-            .and_then(|ai| ai.world().map(|world| world.frame()))
-            .unwrap_or_else(TheGameLogic::get_frame);
-        let Ok(mut owner_guard) = owner.write() else {
-            return false;
-        };
-        owner_guard.observe_out_of_ammo_at(now)
-            && !owner_guard.is_kind_of(KindOf::Projectile)
-            && !owner_guard.get_template().is_enter_guard()
+        is_dry_jet_guard_failure_for_base(&self.base, ai)
     }
 
     fn update_with_ai(
@@ -478,6 +487,12 @@ impl CppState for AIGuardRetaliateState {
         &mut self,
         ai: &mut dyn crate::modules::ai_state_runtime::AiStateRuntime,
     ) -> Result<StateReturnType, String> {
+        // C++ AIStates.cpp:6855-6875: AIGuardRetaliateState::update fails a
+        // dry JetAIUpdate (out of ammo, non-projectile, non-enter-guard) so
+        // the parent machine can fall back to reload.
+        if is_dry_jet_guard_failure_for_base(&self.base, Some(ai)) {
+            return Ok(StateReturnType::Failure);
+        }
         Ok(self
             .guard_machine
             .as_mut()
@@ -498,6 +513,9 @@ impl CppState for AIGuardRetaliateState {
     }
 
     fn cpp_on_update(&mut self) -> Result<StateReturnType, String> {
+        if is_dry_jet_guard_failure_for_base(&self.base, None) {
+            return Ok(StateReturnType::Failure);
+        }
         let Some(guard_machine) = self.guard_machine.as_mut() else {
             return Ok(StateReturnType::Failure);
         };

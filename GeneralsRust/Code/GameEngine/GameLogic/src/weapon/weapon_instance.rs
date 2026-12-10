@@ -2299,8 +2299,17 @@ impl Weapon {
         } else {
             target_position
         };
-        let (scattered_pos, rolled_scatter) =
-            self.scatter_aim_point(scatter_base, target_type, target_layer);
+        let (scattered_pos, rolled_scatter) = {
+            // C++ Weapon.cpp:961, 974, 995: targetLayer starts at LAYER_GROUND
+            // and is only overwritten from victimObj; if the scatter-target table
+            // cleared victim_id, scatter height uses LAYER_GROUND rather than the
+            // cleared victim's bridge layer.
+            let scatter_layer = victim_id
+                .and_then(|id| TheGameLogic::find_object_by_id(id))
+                .and_then(|arc| arc.try_read().ok().map(|guard| guard.get_layer()))
+                .unwrap_or(crate::common::PathfindLayerEnum::Ground);
+            self.scatter_aim_point(scatter_base, target_type, scatter_layer)
+        };
         target_position = scattered_pos;
         if rolled_scatter > 0.0 {
             victim_id = None;
