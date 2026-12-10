@@ -903,7 +903,8 @@ impl GameDiscovery {
         let removed = self.announcements.lock().local.remove(&game_id).is_some();
         if removed {
             if self.config.enable_broadcast {
-                if let Some(socket) = self.io.lock().socket_v4.clone() {
+                let socket = self.io.lock().socket_v4.clone();
+                if let Some(socket) = socket {
                     let target =
                         SocketAddr::from((self.config.broadcast_addr, self.config.base_port));
                     let _ = self
@@ -1004,5 +1005,16 @@ mod tests {
         } else {
             panic!("no snapshot received");
         }
+    }
+
+    #[test]
+    fn retract_local_future_is_send() {
+        fn assert_send<F: std::future::Future + Send>(_: F) {}
+        fn check(discovery: Arc<GameDiscovery>, game_id: Uuid) {
+            assert_send(async move {
+                let _ = discovery.retract_local(game_id).await;
+            });
+        }
+        let _ = check;
     }
 }
