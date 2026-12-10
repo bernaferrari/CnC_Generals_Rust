@@ -215,6 +215,27 @@ impl ScriptDecoder<'_> {
 
         let mut condition = Condition::new(kind);
         condition.num_parms = read_parameters(&mut reader, &mut condition.parameters)?;
+        // C++ Scripts.cpp:121-133, 1695-1702: pre-version-2 TEAM_*_AREA conditions
+        // receive a synthesized SURFACES_ALLOWED parameter (value 3 = ground+air).
+        if version < 2
+            && matches!(
+                kind,
+                ConditionType::TeamInsideAreaPartially
+                    | ConditionType::TeamInsideAreaEntirely
+                    | ConditionType::TeamOutsideAreaEntirely
+                    | ConditionType::TeamEnteredAreaPartially
+                    | ConditionType::TeamEnteredAreaEntirely
+                    | ConditionType::TeamExitedAreaEntirely
+                    | ConditionType::TeamExitedAreaPartially
+            )
+        {
+            let mut surfaces = Parameter::new(ParameterType::SurfacesAllowed);
+            surfaces.int_value = 3;
+            if condition.num_parms < condition.parameters.len() {
+                condition.parameters[condition.num_parms] = Some(surfaces);
+            }
+            condition.num_parms = 3;
+        }
         if kind == ConditionType::SkirmishSpecialPowerReady && condition.num_parms == 1 {
             condition.num_parms = 2;
             condition.parameters[1] = condition.parameters[0].take();
@@ -222,6 +243,14 @@ impl ScriptDecoder<'_> {
                 ParameterType::Side,
                 THIS_PLAYER.to_string(),
             ));
+        }
+        // C++ Scripts.cpp:1721-1726: malformed conditions whose parameter count
+        // disagrees with their template are rewritten to CONDITION_FALSE (0 params).
+        if let Some(expected) = self.templates.expected_condition_params(kind) {
+            if expected != condition.num_parms {
+                condition.condition_type = ConditionType::ConditionFalse;
+                condition.num_parms = 0;
+            }
         }
         Ok(condition)
     }

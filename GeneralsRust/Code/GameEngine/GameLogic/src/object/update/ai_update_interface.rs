@@ -978,7 +978,9 @@ impl AIUpdateInterface {
         if path_changed {
             locomotor.active_path = Some(ActivePath::new(path, current_frame));
         }
-        let delta_time = 1.0 / LOGICFRAMES_PER_SECOND as Real;
+        // C++ Locomotor.cpp:929-945, AIUpdate.cpp:2149,2220: locomotor rates are
+        // per logic frame (delta_time = 1.0), matching ai_loco.rs.
+        let delta_time = 1.0;
         if let Some((new_pos, new_angle, new_speed)) = locomotor.update_path_following(
             current_pos,
             current_angle,
@@ -1011,7 +1013,8 @@ impl AIUpdateInterface {
         let Some(locomotor) = self.cur_locomotor.as_mut() else {
             return;
         };
-        let delta_time = 1.0 / LOGICFRAMES_PER_SECOND as Real;
+        // C++ Locomotor.cpp:929-945, AIUpdate.cpp:2149,2220: per logic frame.
+        let delta_time = 1.0;
         let (new_pos, new_angle, new_speed) = locomotor.move_towards(
             current_pos,
             current_angle,
@@ -1034,7 +1037,8 @@ impl AIUpdateInterface {
         let Some(locomotor) = self.cur_locomotor.as_mut() else {
             return;
         };
-        let delta_time = 1.0 / LOGICFRAMES_PER_SECOND as Real;
+        // C++ Locomotor.cpp:866-878: rates are per logic frame.
+        let delta_time = 1.0;
         let (new_pos, new_angle, new_speed) = locomotor.loco_update_move_towards_angle(
             current_pos,
             current_angle,

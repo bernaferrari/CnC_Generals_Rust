@@ -394,7 +394,7 @@ pub fn kindof_from_name(name: &str) -> Option<KindOf> {
         "NO_GARRISON" => Some(KindOf::NoGarrison),
         "BOAT" => Some(KindOf::Boat),
         "GARRISONABLE_UNTIL_DESTROYED" => Some(KindOf::GarrisonableUntilDestroyed),
-        "OBSTACLE" => Some(KindOf::Obstacle),
+        "OBSTACLE" | "CRUSHER" | "CRUSHABLE" | "OVERLAPPABLE" => Some(KindOf::Obstacle),
         "CAN_ATTACK" => Some(KindOf::CanAttack),
         "STICK_TO_TERRAIN_SLOPE" => Some(KindOf::StickToTerrainSlope),
         "CAN_CAST_REFLECTIONS" => Some(KindOf::CanCastReflections),
@@ -409,7 +409,7 @@ pub fn kindof_from_name(name: &str) -> Option<KindOf> {
         "SCORE_DESTROY" => Some(KindOf::ScoreDestroy),
         "NO_HEAL_ICON" => Some(KindOf::NoHealIcon),
         "PARACHUTABLE" => Some(KindOf::Parachutable),
-        "SMALL_MISSILE" => Some(KindOf::SmallMissile),
+        "SMALL_MISSILE" | "MISSILE" => Some(KindOf::SmallMissile),
         "ALWAYS_VISIBLE" => Some(KindOf::AlwaysVisible),
         "UNATTACKABLE" => Some(KindOf::Unattackable),
         "ATTACK_NEEDS_LINE_OF_SIGHT" => Some(KindOf::AttackNeedsLineOfSight),
@@ -668,6 +668,9 @@ pub fn parse_kind_of(token: &str) -> Option<KindOf> {
         "NO_GARRISON" | "NOGARRISON" => Some(KindOf::NoGarrison),
         "INERT" => Some(KindOf::Inert),
         "IMMOBILE" => Some(KindOf::Immobile),
+        // C++ ScriptEngine/Scripts.cpp:2167-2240 retired KindOf aliases
+        "OBSTACLE" | "CRUSHER" | "CRUSHABLE" | "OVERLAPPABLE" => Some(KindOf::Obstacle),
+        "SMALL_MISSILE" | "SMALLMISSILE" | "MISSILE" => Some(KindOf::SmallMissile),
         _ => None,
     }
 }

@@ -1956,10 +1956,12 @@ impl CnCGameEngine {
             let mut incoming_chat = Vec::new();
             let mut executed_frame = None;
             let mut out_of_sync_now = false;
+            let mut local_slot = 0u8;
             if let Some(session) = self.live_multiplayer.as_mut() {
                 if let Err(err) = session.poll() {
                     warn!("Live multiplayer poll error: {err}");
                 }
+                local_slot = session.local_player_id();
                 incoming_chat = session.drain_incoming_chat();
                 executed_frame = session.pop_executed_frame();
                 out_of_sync_now = session.is_out_of_sync();
@@ -1970,6 +1972,42 @@ impl CnCGameEngine {
                     .get_player(u32::from(line.sender_id))
                     .map(|p| p.name.clone())
                     .unwrap_or_else(|| format!("Player {}", line.sender_id));
+                // C++ ConnectionManager.cpp:599-612: DisconnectChat routes to
+                // TheDisconnectMenu->showChat, never to the in-game chat panel.
+                if line.is_disconnect {
+                    let formatted = format!("[{sender_name}] {}", line.message);
+                    #[cfg(feature = "game_client")]
+                    self.game_client.show_disconnect_chat(&formatted);
+                    #[cfg(not(feature = "game_client"))]
+                    let _ = formatted;
+                    continue;
+                }
+                // C++ ConnectionManager.cpp:639-652: enforce target_mask,
+                // observer visibility, and mute flags before displaying chat.
+                #[cfg(feature = "game_client")]
+                let (local_is_observer, sender_is_observer, sender_is_muted) = {
+                    let lan = self.game_client.lan_setup();
+                    let guard = lan.lock().unwrap_or_else(|e| e.into_inner());
+                    let info = guard.game_info();
+                    let local_obs = info
+                        .get_slot(usize::from(local_slot))
+                        .is_some_and(|s| s.is_observer());
+                    let sender_slot = info.get_slot(usize::from(line.sender_id));
+                    let sender_obs = sender_slot.is_some_and(|s| s.is_observer());
+                    let sender_muted = sender_slot.is_some_and(|s| s.is_muted());
+                    (local_obs, sender_obs, sender_muted)
+                };
+                #[cfg(not(feature = "game_client"))]
+                let (local_is_observer, sender_is_observer, sender_is_muted) = (false, false, false);
+                if !crate::live_multiplayer::should_display_incoming_chat(
+                    local_slot,
+                    local_is_observer,
+                    sender_is_observer,
+                    sender_is_muted,
+                    line.target_mask,
+                ) {
+                    continue;
+                }
                 let target = if line.target_mask == 0xFF {
                     crate::ui::ChatTarget::All
                 } else {

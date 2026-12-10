@@ -168,6 +168,16 @@ fn global_language_handle() -> Arc<RwLock<GlobalLanguageData>> {
     }
     #[cfg(not(test))]
     {
+        // C++ GlobalLanguage.cpp:39, 112-149: keep one initialized
+        // GlobalLanguageData per application instance via CommonServices so
+        // Language.ini is parsed once and init_global_language_data() persists.
+        if let Some(services) = game_engine::common::common_services::try_common_services() {
+            return services.application.extension(|| {
+                let mut data = GlobalLanguageData::default();
+                data.init();
+                RwLock::new(data)
+            });
+        }
         let mut data = GlobalLanguageData::default();
         data.init();
         Arc::new(RwLock::new(data))

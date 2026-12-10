@@ -1660,25 +1660,28 @@ impl CnCGameEngine {
             .into_iter()
             .filter(|id| !already.contains(id))
             .collect();
+        let first_selected_is_structure = kept
+            .first()
+            .and_then(|id| self.game_logic.get_object(*id))
+            .is_some_and(|obj| obj.is_kind_of(KindOf::Structure));
         let (added, msg) = if !on_screen_new.is_empty() {
-            (on_screen_new, "GUI:SelectedAcrossScreen")
+            (on_screen_new, Some("GUI:SelectedAcrossScreen"))
         } else {
             let map_new: Vec<_> = candidates
                 .into_iter()
                 .filter(|id| !already.contains(id))
                 .collect();
             if !map_new.is_empty() {
-                (map_new, "GUI:SelectedAcrossMap")
-            } else if kept.is_empty() {
-                (Vec::new(), "GUI:NothingSelected")
+                (map_new, Some("GUI:SelectedAcrossMap"))
+            } else if first_selected_is_structure {
+                // C++ InGameUI.cpp:4821-4843: when nothing new is selected,
+                // suppress GUI:SelectedAcrossMap only if the first selected
+                // object is a structure; otherwise still show SelectedAcrossMap.
+                (Vec::new(), None)
             } else {
-                (Vec::new(), "GUI:SelectedAcrossMap")
+                (Vec::new(), Some("GUI:SelectedAcrossMap"))
             }
         };
-        if added.is_empty() && msg == "GUI:NothingSelected" {
-            self.host_push_localized_info_message(msg);
-            return;
-        }
         for id in added {
             if !kept.contains(&id) {
                 kept.push(id);
@@ -1688,7 +1691,9 @@ impl CnCGameEngine {
         if !self.selected_objects.is_empty() {
             self.play_sound_effect(SoundType::Select);
         }
-        self.host_push_localized_info_message(msg);
+        if let Some(msg) = msg {
+            self.host_push_localized_info_message(msg);
+        }
     }
 
     /// Retail SELECT_ALL_AIRCRAFT (KEY_W) residual.

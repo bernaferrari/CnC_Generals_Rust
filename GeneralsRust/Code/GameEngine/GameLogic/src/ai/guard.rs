@@ -150,8 +150,10 @@ fn scan_guard_inner_target(
         if owner_guard.is_off_map() != candidate.is_off_map() {
             return false;
         }
-        if flying_only && !candidate.is_airborne_target() && !candidate.is_kind_of(KindOf::Aircraft)
-        {
+        // C++ PartitionManager.cpp:5129-5132 (PartitionFilterIsFlying::allow):
+        // GUARDMODE_GUARD_FLYING_UNITS_ONLY admits objects whose active locomotor
+        // is airborne (independently of altitude/rappel state).
+        if flying_only && !candidate.is_using_airborne_locomotor() {
             return false;
         }
         if let Some(area) = area {

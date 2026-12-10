@@ -45,6 +45,8 @@ pub struct LobbySlot {
     ip: u32,
     #[serde(skip)]
     map_missing: bool,
+    #[serde(skip)]
+    muted: bool,
 }
 
 impl Default for LobbySlot {
@@ -53,11 +55,23 @@ impl Default for LobbySlot {
             fields: ChallengeSlotXfer::closed(),
             ip: 0,
             map_missing: false,
+            muted: false,
         }
     }
 }
 
 impl LobbySlot {
+    pub fn is_observer(&self) -> bool {
+        self.fields.player_template == PLAYERTEMPLATE_OBSERVER
+    }
+
+    pub fn is_muted(&self) -> bool {
+        self.muted
+    }
+
+    pub fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+    }
     pub fn set_state(&mut self, state: SlotState, name: String, ip: u32) {
         // C++ GameSlot::setState keeps assignments when only AI difficulty changes.
         let label = match state {

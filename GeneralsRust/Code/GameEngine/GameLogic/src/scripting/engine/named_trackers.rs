@@ -888,7 +888,7 @@ impl ScriptEngine {
     }
 
     pub fn restore_xfer_tail(&self, tail: &ScriptEngineXferTail) {
-        self.runtime.restore_continuation(tail);
+        self.runtime.restore_archive_continuation(tail);
         let tracker = &self.named_objects;
         let _ = tracker.clear();
         for (name, object_id) in &tail.named_objects {

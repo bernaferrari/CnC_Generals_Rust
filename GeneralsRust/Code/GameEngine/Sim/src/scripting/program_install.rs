@@ -166,23 +166,23 @@ mod tests {
 
         let mut replacement = ScriptList::new();
         replacement.append_script(program(2, &[]));
-        assert!(
-            interpreter
-                .admit_map_scripts(
-                    &[replacement, ScriptList::new()],
-                    Some(AIDifficulty::Easy),
-                    Arc::new(Handler),
-                    |_, _| panic!("reject the extra side before initializing any list"),
-                    |_| None,
-                )
-                .is_err()
-        );
-        assert_eq!(interpreter.frame().difficulty, AIDifficulty::Hard);
+        // C++ SidesList.cpp:269-282: extra script lists beyond side_count are
+        // dropped rather than aborting map script admission.
+        interpreter
+            .admit_map_scripts(
+                &[replacement, ScriptList::new()],
+                Some(AIDifficulty::Easy),
+                Arc::new(Handler),
+                |_, _| 0,
+                |_| None,
+            )
+            .expect("extra script lists beyond side_count are dropped");
+        assert_eq!(interpreter.frame().difficulty, AIDifficulty::Easy);
         assert!(
             interpreter
                 .sides()
                 .find_script("Retained", false, Script::clone)
-                .is_some()
+                .is_none()
         );
     }
 }

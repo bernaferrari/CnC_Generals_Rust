@@ -111,7 +111,6 @@ impl GameLogic {
         if !returning && !scan_due {
             return Ok(());
         }
-        const GUARD_MIN_RADIUS: f32 = 80.0;
         match ai_state {
             AIState::GuardingArea => {
                 let anchor = guard_position.unwrap_or(position);
@@ -121,7 +120,8 @@ impl GameLogic {
                     .get(&object_id)
                     .map(|o| o.ai_attitude)
                     .unwrap_or(0);
-                // C++ Sleep mood → getStdGuardRange 0. Do not fall back to 80.
+                // C++ AIGuard.cpp:185-284, AI.cpp:786-815, 888: use getStdGuardRange
+                // directly without fabricating an 80-unit floor when configured 0.
                 let inner = if mood <= -2 {
                     0.0
                 } else if std_inner > 0.0 {
@@ -129,7 +129,7 @@ impl GameLogic {
                 } else if guard_radius > 0.0 {
                     guard_radius
                 } else {
-                    GUARD_MIN_RADIUS
+                    0.0
                 };
                 let _outer = if std_outer > 0.0 {
                     std_outer
@@ -238,7 +238,7 @@ impl GameLogic {
                 } else if guard_radius > 0.0 {
                     guard_radius
                 } else {
-                    GUARD_MIN_RADIUS
+                    0.0
                 };
                 let flying_only =
                     matches!(guard_mode, crate::game_logic::GuardMode::FlyingUnitsOnly);

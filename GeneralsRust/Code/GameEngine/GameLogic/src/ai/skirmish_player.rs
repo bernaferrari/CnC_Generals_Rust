@@ -128,15 +128,9 @@ impl AISkirmishPlayer {
     /// Load side build list, adjustBuildList to start CC, compute base center,
     /// buildStructureNow for initiallyBuilt else incrementNumRebuilds.
     pub fn new_map(&mut self) {
-        // C++ AISkirmishPlayer.cpp:1051-1091: newMap does not reset base-defense
-        // fan counters or angles (initialized only in the constructor / xfer).
-        self.frame_to_check_enemy = 0;
-        self.current_enemy = None;
-
-        // Clear base queues/timers without factory-scan (skirmish owns build list).
-        self.base.clear_teams_in_queue();
-        self.base.set_base_center_set(false);
-
+        // C++ AISkirmishPlayer.cpp:1051-1086: newMap only loads the side build
+        // list, adjusts it, computes base center, and spawns initially-built
+        // structures; it never resets enemy cache or queued teams.
         let player_side = {
             let Some(player_arc) = self.base.get_player() else {
                 return;

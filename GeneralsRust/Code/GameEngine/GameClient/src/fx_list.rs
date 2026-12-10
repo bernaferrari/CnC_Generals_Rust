@@ -2091,15 +2091,24 @@ impl ParticleSystemWrapper {
                 return;
             }
         }
-        // C++ FXList.cpp:582-627, :782-790: draw particle placement random values
-        // inline at this nugget's position in the FXList before subsequent nuggets
-        // (Tracer, TerrainScorch, ViewShake) draw from the same client RNG stream.
+        // C++ FXList.cpp:575-578, :582-627, :782-790: do not consume inline
+        // placement RNG draws when no bridge world is bound or the template
+        // name is empty / count <= 0 (so no particle system can be created).
+        let target_world = world
+            .cloned()
+            .or_else(gamelogic::system::engine_stores::try_active_services);
+        let Some(target_world) = target_world else {
+            return;
+        };
+        if self.nugget.template_name.trim().is_empty() || self.nugget.count <= 0 {
+            return;
+        }
         let inline_draws = client_random.map(|rng| {
             self.nugget
                 .sample_inline_draws(&mut |low, high| rng.next_real(low, high))
         });
         let _ = enqueue_bridge_particle_spawn(
-            world,
+            Some(&target_world),
             BridgeFxParticleSpawn {
                 nugget: self.nugget.clone(),
                 primary: primary_point,

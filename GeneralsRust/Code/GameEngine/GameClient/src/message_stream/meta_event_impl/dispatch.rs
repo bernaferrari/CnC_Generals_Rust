@@ -1078,6 +1078,7 @@ fn dispatch_map_entry(
         return Some(GameMessageDisposition::DestroyMessage);
     }
 
+    #[cfg(any(debug_assertions, feature = "internal"))]
     if record
         .name
         .eq_ignore_ascii_case("DEMO_TOGGLE_SPECIAL_POWER_DELAYS")

@@ -455,11 +455,7 @@ impl GameClient {
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::global_language::GlobalLanguageData>> {
         self.global_language_data
-            .get_or_insert_with(|| {
-                let mut data = crate::global_language::GlobalLanguageData::default();
-                data.init();
-                std::sync::Arc::new(std::sync::RwLock::new(data))
-            })
+            .get_or_insert_with(crate::global_language::get_global_language_data)
             .clone()
     }
 
@@ -467,11 +463,7 @@ impl GameClient {
         &mut self,
     ) -> std::sync::Arc<std::sync::RwLock<crate::language_filter::LanguageFilter>> {
         self.language_filter
-            .get_or_insert_with(|| {
-                let mut filter = crate::language_filter::LanguageFilter::new();
-                filter.init();
-                std::sync::Arc::new(std::sync::RwLock::new(filter))
-            })
+            .get_or_insert_with(crate::language_filter::get_language_filter)
             .clone()
     }
 

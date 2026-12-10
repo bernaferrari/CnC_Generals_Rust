@@ -97,6 +97,15 @@ fn collect_select_all_unit_ids(
                 "GUI:SelectedAcrossMap"
             };
             ui.message(&GameText::fetch(key));
+        } else {
+            // C++ InGameUI.cpp:4821-4843: when nothing new is selected, still
+            // show GUI:SelectedAcrossMap unless a structure is already selected.
+            let has_selected_structure = port
+                .selected_objects_kind_of(player_id, KindOf::Structure, false)
+                .unwrap_or(false);
+            if !has_selected_structure {
+                ui.message(&GameText::fetch("GUI:SelectedAcrossMap"));
+            }
         }
         if max_select > 0 && chosen.len() > max_select as usize {
             chosen.truncate(max_select as usize);

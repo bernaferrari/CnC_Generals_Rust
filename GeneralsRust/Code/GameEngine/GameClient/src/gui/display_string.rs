@@ -384,27 +384,51 @@ impl DisplayString {
         {
             let x_line = x + x_offset;
             let y_line = y + (line_idx as i32 * line_height);
-            if drop_color != 0 {
-                draw_text_with_scissor(
-                    renderer,
-                    line,
-                    x_line + x_drop,
-                    y_line + y_drop,
-                    point_size,
-                    &font_name,
-                    bold,
-                    drop_color,
-                    scissor,
-                );
-            }
-
-            draw_text_with_scissor(
-                renderer, line, x_line, y_line, point_size, &font_name, bold, color, scissor,
-            );
-
             if let Some(place) = hotkey_placement.filter(|place| place.line == line_idx) {
+                // C++ WW3D2/render2dsentence.cpp:991-1005, 1101-1106 (dontBlit=true) &
+                // W3DDisplayString.cpp:190-197: skip the hotkey glyph in the normal
+                // line pass so it is painted once by the dedicated bold hotkey pass
+                // instead of being alpha-blended twice.
+                let prefix: String = line.chars().take(place.local_char).collect();
                 let ch = line.chars().nth(place.local_char).unwrap_or(' ');
                 let hotkey_text = ch.to_string();
+                let suffix: String = line.chars().skip(place.local_char + 1).collect();
+                let prefix_and_hotkey = format!("{prefix}{hotkey_text}");
+                let suffix_x = x_line + font.measure_text(&prefix_and_hotkey);
+
+                if !prefix.is_empty() {
+                    if drop_color != 0 {
+                        draw_text_with_scissor(
+                            renderer,
+                            &prefix,
+                            x_line + x_drop,
+                            y_line + y_drop,
+                            point_size,
+                            &font_name,
+                            bold,
+                            drop_color,
+                            scissor,
+                        );
+                    }
+                    draw_text_with_scissor(
+                        renderer, &prefix, x_line, y_line, point_size, &font_name, bold, color,
+                        scissor,
+                    );
+                }
+
+                if drop_color != 0 {
+                    draw_text_with_scissor(
+                        renderer,
+                        &hotkey_text,
+                        x_line + place.prefix_width + x_drop,
+                        y_line + y_drop,
+                        font.desc.size,
+                        &font.desc.name,
+                        true,
+                        drop_color,
+                        scissor,
+                    );
+                }
                 // C++ renders the hotkey letter with a dedicated BOLD font
                 // (`m_textRendererHotKey.Set_Font(getFont(name, size, TRUE))`,
                 // W3DDisplayString.cpp:276) instead of the string's weight.
@@ -418,6 +442,44 @@ impl DisplayString {
                     true,
                     self.hotkey_color,
                     scissor,
+                );
+
+                if !suffix.is_empty() {
+                    if drop_color != 0 {
+                        draw_text_with_scissor(
+                            renderer,
+                            &suffix,
+                            suffix_x + x_drop,
+                            y_line + y_drop,
+                            point_size,
+                            &font_name,
+                            bold,
+                            drop_color,
+                            scissor,
+                        );
+                    }
+                    draw_text_with_scissor(
+                        renderer, &suffix, suffix_x, y_line, point_size, &font_name, bold, color,
+                        scissor,
+                    );
+                }
+            } else {
+                if drop_color != 0 {
+                    draw_text_with_scissor(
+                        renderer,
+                        line,
+                        x_line + x_drop,
+                        y_line + y_drop,
+                        point_size,
+                        &font_name,
+                        bold,
+                        drop_color,
+                        scissor,
+                    );
+                }
+
+                draw_text_with_scissor(
+                    renderer, line, x_line, y_line, point_size, &font_name, bold, color, scissor,
                 );
             }
         }
@@ -465,13 +527,10 @@ impl DisplayString {
         while let Some(ch) = chars.next() {
             if ch == '&' {
                 match chars.peek().copied() {
-                    Some('&') => {
-                        out.push('&');
-                        chars.next();
-                    }
-                    // C++ WW3D2/render2dsentence.cpp:991-1001: `&` is a hotkey
-                    // marker only when the next char exists, is > ' ', and is not '\n';
-                    // otherwise render `&` literally.
+                    // C++ WW3D2/render2dsentence.cpp:846, 991-1003 (and WW3D Rust
+                    // render2dsentence.rs:449-456): any `&` followed by a char
+                    // > ' ' and != '\n' (including `&&`) marks that next char as
+                    // the hotkey glyph; otherwise render `&` literally.
                     Some(next) if next > ' ' && next != '\n' => {
                         if hotkey_index.is_none() {
                             hotkey_index = Some(out.chars().count());

@@ -36,10 +36,7 @@ impl LanguageFilter {
 
     pub fn init(&mut self) {
         self.word_list.clear();
-        let Some(path) = locate_bad_word_file() else {
-            return;
-        };
-        let Ok(bytes) = fs::read(path) else {
+        let Some(bytes) = load_bad_word_bytes() else {
             return;
         };
 
@@ -142,9 +139,16 @@ fn language_filter_handle() -> Arc<RwLock<LanguageFilter>> {
     }
     #[cfg(not(test))]
     {
-        // C++ LanguageFilter.cpp:27-53: initialize from langdata.dat (matching
-        // GlobalLanguageData's zero-global pattern) so production callers filter
-        // against the real bad-word list rather than an empty set.
+        // C++ LanguageFilter.cpp:14, 27-53 (GameClient.cpp:395-398): store one
+        // initialized LanguageFilter per application instance via CommonServices
+        // so langdata.dat is loaded once rather than re-read on every call.
+        if let Some(services) = game_engine::common::common_services::try_common_services() {
+            return services.application.extension(|| {
+                let mut filter = LanguageFilter::new();
+                filter.init();
+                RwLock::new(filter)
+            });
+        }
         let mut filter = LanguageFilter::new();
         filter.init();
         Arc::new(RwLock::new(filter))
@@ -153,6 +157,47 @@ fn language_filter_handle() -> Arc<RwLock<LanguageFilter>> {
 
 pub fn get_language_filter() -> Arc<RwLock<LanguageFilter>> {
     language_filter_handle()
+}
+
+/// C++ LanguageFilter.cpp:27-53: read `langdata.dat` through the engine
+/// FileSystem (searching local directories AND BIG archives) before falling
+/// back to loose disk paths.
+fn load_bad_word_bytes() -> Option<Vec<u8>> {
+    if let Some(services) = game_engine::common::common_services::try_common_services() {
+        if let Ok(mut fs_guard) = services.application.file_system.lock() {
+            for candidate in [
+                BAD_WORD_FILE_NAME,
+                "Data\\English\\langdata.dat",
+                "Data/English/langdata.dat",
+                "Data\\langdata.dat",
+                "Data/langdata.dat",
+            ] {
+                if let Some(mut file) = fs_guard.open_file(
+                    candidate,
+                    game_engine::common::system::file::FileAccess::READ
+                        .combine(game_engine::common::system::file::FileAccess::BINARY),
+                ) {
+                    let mut bytes = Vec::new();
+                    let mut buf = [0u8; 4096];
+                    loop {
+                        match file.read(&mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+                            Err(_) => {
+                                bytes.clear();
+                                break;
+                            }
+                        }
+                    }
+                    if !bytes.is_empty() {
+                        return Some(bytes);
+                    }
+                }
+            }
+        }
+    }
+    let path = locate_bad_word_file()?;
+    fs::read(path).ok()
 }
 
 fn locate_bad_word_file() -> Option<PathBuf> {

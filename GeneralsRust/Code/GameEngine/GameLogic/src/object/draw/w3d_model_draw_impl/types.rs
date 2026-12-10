@@ -684,6 +684,16 @@ pub fn register_sub_object_name_hook_in(
     }
 }
 
+pub fn has_sub_object_name_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    services
+        .sub_object_name_hook()
+        .read()
+        .ok()
+        .is_some_and(|guard| guard.is_some())
+}
+
 pub fn register_sub_object_name_hook(hook: Option<SubObjectNameHook>) {
     let services = crate::system::engine_stores::active_services();
     register_sub_object_name_hook_in(&services, hook);
@@ -712,6 +722,16 @@ pub fn register_model_bounds_hook_in(
     if let Ok(mut guard) = services.model_obj_bounds_hook().write() {
         *guard = hook;
     }
+}
+
+pub fn has_model_bounds_hook_in(
+    services: &crate::system::engine_stores::WorldServices,
+) -> bool {
+    services
+        .model_obj_bounds_hook()
+        .read()
+        .ok()
+        .is_some_and(|guard| guard.is_some())
 }
 
 pub fn register_model_bounds_hook(hook: Option<ModelBoundsHook>) {

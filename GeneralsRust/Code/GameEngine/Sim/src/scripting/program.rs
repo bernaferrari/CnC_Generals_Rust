@@ -976,13 +976,31 @@ mod tests {
 pub struct ScriptTemplateLookup {
     condition_keys: Vec<u32>,
     action_keys: Vec<u32>,
+    condition_param_counts: Vec<usize>,
 }
 impl ScriptTemplateLookup {
     pub fn from_keys(condition_keys: Vec<u32>, action_keys: Vec<u32>) -> Self {
         Self {
             condition_keys,
             action_keys,
+            condition_param_counts: Vec::new(),
         }
+    }
+
+    pub fn from_keys_and_param_counts(
+        condition_keys: Vec<u32>,
+        action_keys: Vec<u32>,
+        condition_param_counts: Vec<usize>,
+    ) -> Self {
+        Self {
+            condition_keys,
+            action_keys,
+            condition_param_counts,
+        }
+    }
+
+    pub fn expected_condition_params(&self, kind: ConditionType) -> Option<usize> {
+        self.condition_param_counts.get(kind as usize).copied()
     }
     pub fn condition_key(&self, kind: ConditionType) -> Option<u32> {
         self.condition_keys.get(kind as usize).copied()

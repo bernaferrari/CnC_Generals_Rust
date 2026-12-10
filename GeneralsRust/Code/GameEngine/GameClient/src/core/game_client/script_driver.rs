@@ -167,6 +167,12 @@ impl GameClient {
         self.menu_manager.quit_menu_visible()
     }
 
+    /// Route incoming `DisconnectChat` lines to the disconnect screen
+    /// (`C++ ConnectionManager.cpp:599-612` -> `TheDisconnectMenu->showChat`).
+    pub fn show_disconnect_chat(&mut self, text: &str) {
+        self.menu_manager.disconnect_menu_mut().show_chat(text);
+    }
+
     /// Retire this client's popup before resetting a standalone Core session.
     /// C++ InGameUI::clearPopupMessageData destroys its layout before resuming
     /// logic. The paired borrow identifies which world is allowed to resume;

@@ -1679,13 +1679,17 @@ fn leftover_players_are_allies(a: &Player, b: &Player) -> bool {
     if a.get_player_index() == b.get_player_index() {
         return true;
     }
-    let Some(team) = a.get_default_team() else {
+    // C++ VictoryConditions.cpp:44-49: alliance requires mutual ALLIES in both directions.
+    let (Some(team_a), Some(team_b)) = (a.get_default_team(), b.get_default_team()) else {
         return false;
     };
-    let Ok(team) = team.read() else {
+    let (Ok(team_a), Ok(team_b)) = (team_a.read(), team_b.read()) else {
         return false;
     };
-    b.get_relationship_with_team(&team) == game_engine::common::game_common::Relationship::Allies
+    b.get_relationship_with_team(&team_a)
+        == game_engine::common::game_common::Relationship::Allies
+        && a.get_relationship_with_team(&team_b)
+            == game_engine::common::game_common::Relationship::Allies
 }
 
 fn leftover_has_achieved_victory(local: &Player) -> bool {

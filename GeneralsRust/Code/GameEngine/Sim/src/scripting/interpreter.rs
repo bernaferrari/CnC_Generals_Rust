@@ -10,7 +10,7 @@ use super::program_execution::{self, ScriptProgramDriver};
 use super::program_install::initialize_script_list;
 use super::sequential_scripts::{SequentialProgramDriver, SequentialScript, SequentialScripts};
 use super::side_scripts::SideScripts;
-use crate::{GameLogicError, GameLogicResult};
+use crate::GameLogicResult;
 use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::script_templates::ScriptTemplateCatalog;
 use generals_game_domain::AIDifficulty;
@@ -92,7 +92,7 @@ impl ScriptInterpreter {
 
     /// Freeze the ordered keys for a map operation within this session's namespace.
     pub fn template_lookup(&self) -> ScriptTemplateLookup {
-        ScriptTemplateLookup::from_keys(
+        ScriptTemplateLookup::from_keys_and_param_counts(
             self.templates
                 .conditions()
                 .iter()
@@ -102,6 +102,11 @@ impl ScriptInterpreter {
                 .actions()
                 .iter()
                 .map(|template| template.base.internal_name_key)
+                .collect(),
+            self.templates
+                .conditions()
+                .iter()
+                .map(|template| template.base.num_parameters)
                 .collect(),
         )
     }
@@ -257,19 +262,15 @@ impl ScriptInterpreter {
         mut random_int: impl FnMut(i32, i32) -> i32,
         mut team_is_singleton: impl FnMut(&str) -> Option<bool>,
     ) -> GameLogicResult<()> {
-        if lists.len() > self.sides.side_count() {
-            return Err(GameLogicError::Configuration(format!(
-                "map has {} script lists for {} player slots",
-                lists.len(),
-                self.sides.side_count()
-            )));
-        }
+        // C++ SidesList.cpp:269-282: assign script lists while side < side_count
+        // and drop extra lists instead of aborting map script admission.
+        let side_limit = self.sides.side_count();
         self.clear_script_lists();
         if let Some(difficulty) = difficulty {
             self.frame.get_mut().difficulty = difficulty;
         }
         self.set_action_handler(Some(handler));
-        for (side, list) in lists.iter().enumerate() {
+        for (side, list) in lists.iter().take(side_limit).enumerate() {
             self.install_script_list(
                 side,
                 Some(Box::new(list.clone())),

@@ -365,8 +365,11 @@ impl Team {
         false
     }
 
-    /// Check if all team units are idle
+    /// Check if all team units are idle (C++ Team.cpp:1730-1748: empty team is idle).
     pub fn is_idle(&self) -> Bool {
+        if self.members.is_empty() {
+            return true;
+        }
         crate::system::engine_stores::try_active_services()
             .is_some_and(|world| self.is_idle_in_registry(world.object_registry()))
     }
@@ -375,9 +378,6 @@ impl Team {
         &self,
         registry: &crate::object::registry::ObjectRegistry,
     ) -> Bool {
-        if registry.is_empty() {
-            return false;
-        }
         for &object_id in &self.members {
             let Some(idle) = registry.with_object(object_id, |object_guard| {
                 if object_guard.is_effectively_dead() {

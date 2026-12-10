@@ -271,9 +271,10 @@ impl ScriptVariables {
         }
     }
 
-    /// C++ ScriptEngine::update counts down through zero and stops at -1.
+    /// C++ ScriptEngine::update (ScriptEngine.cpp:5545-5552) counts down live
+    /// slots 1..count through zero and stops at -1, skipping overflow slot 0.
     pub fn tick(&mut self) {
-        for counter in self.counters.iter_mut().flatten() {
+        for counter in self.counters.iter_mut().skip(1).flatten() {
             if counter.is_countdown_timer && counter.value >= 0 {
                 counter.value -= 1;
             }

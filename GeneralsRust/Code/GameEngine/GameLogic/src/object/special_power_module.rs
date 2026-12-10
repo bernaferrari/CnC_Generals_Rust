@@ -379,9 +379,12 @@ impl SpecialPowerModule {
         if self.paused_count > 0 && self.paused_percent == 1.0 {
             return 0.99999;
         }
+        #[cfg(any(debug_assertions, feature = "internal"))]
         if !uses_delay {
             return 1.0;
         }
+        #[cfg(not(any(debug_assertions, feature = "internal")))]
+        let _ = uses_delay;
         let ready = shared.map_or(
             self.paused_count == 0 && frame >= self.available_on_frame,
             |ready| frame >= ready,
@@ -1105,8 +1108,9 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
         // Start the cooldown timer after power use
         // Matches C++ SpecialPowerModule::startPowerRecharge() lines 368-396
 
-        // If cheat flag is enabled, skip recharge entirely
+        // If cheat flag is enabled (debug/internal builds only), skip recharge entirely
         // Matches C++ SpecialPowerModule::startPowerRecharge() lines 369-372
+        #[cfg(any(debug_assertions, feature = "internal"))]
         if let Some(global_data) = TheGlobalData::get() {
             if !global_data.get_special_power_uses_delay() {
                 return;
@@ -1262,8 +1266,9 @@ impl EngineSpecialPowerModuleInterface for SpecialPowerModule {
             return false;
         }
 
-        // Cheat for debug builds - if global data disables delays, all powers are ready
+        // Cheat for debug/internal builds only - if global data disables delays, all powers are ready
         // Matches C++ SpecialPowerModule::isReady() lines 269-273
+        #[cfg(any(debug_assertions, feature = "internal"))]
         if let Some(global_data) = TheGlobalData::get() {
             if !global_data.get_special_power_uses_delay() {
                 return true;

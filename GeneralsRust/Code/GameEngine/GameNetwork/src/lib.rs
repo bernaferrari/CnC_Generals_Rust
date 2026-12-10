@@ -2052,12 +2052,9 @@ impl NetworkInterface {
             return Err(NetError::invalid_command("chat message cannot be empty"));
         }
 
-        let mask = if player_mask == 0 {
-            -1i32 // Broadcast to all players
-        } else {
-            player_mask as i32
-        };
-        let command = NetCommand::chat(self.local_player_id, text, mask);
+        // C++ ConnectionManager.cpp:646 / InGameChat.cpp:207-209:
+        // pass player_mask verbatim; 0 matches no slot rather than broadcasting.
+        let command = NetCommand::chat(self.local_player_id, text, player_mask as i32);
         self.send_command(command).await
     }
 
@@ -2074,12 +2071,8 @@ impl NetworkInterface {
             ));
         }
 
-        let mask = if player_mask == 0 {
-            -1i32 // Broadcast to all players
-        } else {
-            player_mask as i32
-        };
-        let command = NetCommand::disconnect_chat(self.local_player_id, text, mask);
+        // C++ ConnectionManager.cpp:646: pass player_mask verbatim (0 = no slot).
+        let command = NetCommand::disconnect_chat(self.local_player_id, text, player_mask as i32);
         self.send_command(command).await
     }
 

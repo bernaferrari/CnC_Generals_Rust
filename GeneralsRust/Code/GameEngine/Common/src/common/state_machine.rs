@@ -141,7 +141,7 @@ impl StateMachine {
     pub fn new() -> Self {
         Self {
             sleep_till: 0,
-            default_state_id: 0,
+            default_state_id: INVALID_STATE_ID,
             default_state_inited: false,
             transition_depth: 0,
             current_state_id: 0,
@@ -160,6 +160,11 @@ impl StateMachine {
     }
 
     pub fn add_state(&mut self, id: StateId, state: Box<dyn StateMachineState>) {
+        // C++ StateMachine.cpp:482: first defined state becomes the default
+        // unless set_default_state() was already called explicitly.
+        if self.default_state_id == INVALID_STATE_ID {
+            self.default_state_id = id;
+        }
         self.states.insert(
             id,
             RegisteredState {
@@ -341,10 +346,17 @@ impl StateMachine {
         };
         if let StateReturnType::Sleep(frames) = enter_status {
             self.sleep_till = self.current_frame.saturating_add(frames);
-            self.friend_check_for_sleep_transitions(enter_status)
+            let remaining = self.sleep_till.saturating_sub(self.current_frame);
+            self.friend_check_for_sleep_transitions(StateReturnType::Sleep(remaining))
         } else {
             self.friend_check_for_transitions(enter_status)
         }
+    }
+
+    /// C++ `StateMachine::updateStateMachine` driven with an explicit live logic frame.
+    pub fn update_state_machine_at(&mut self, current_frame: u32) -> StateReturnType {
+        self.current_frame = current_frame;
+        self.update_state_machine()
     }
 
     /// C++ `StateMachine::updateStateMachine`.
@@ -354,6 +366,9 @@ impl StateMachine {
                 self.sleep_till - self.current_frame,
             ));
         }
+        // C++ StateMachine.cpp:404-408: clear m_sleepTill once sleep expires so
+        // frame rewinds / resets cannot resume sleeping against a stale deadline.
+        self.sleep_till = 0;
 
         let status = if let Some(current_id) = self.current_state {
             if let Some(current) = self.states.get_mut(&current_id) {
@@ -367,7 +382,8 @@ impl StateMachine {
 
         if let StateReturnType::Sleep(frames) = status {
             self.sleep_till = self.current_frame.saturating_add(frames);
-            return self.friend_check_for_sleep_transitions(status);
+            let remaining = self.sleep_till.saturating_sub(self.current_frame);
+            return self.friend_check_for_sleep_transitions(StateReturnType::Sleep(remaining));
         }
 
         self.friend_check_for_transitions(status)

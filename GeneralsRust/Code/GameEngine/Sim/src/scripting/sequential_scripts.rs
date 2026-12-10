@@ -637,11 +637,13 @@ pub fn is_sequential_only_action(action: ScriptActionType) -> bool {
 }
 
 pub fn pending_wait_frames(pending_frames: f32, repeat: bool) -> i32 {
-    let wait = pending_frames.max(0.0).ceil() as i32;
     if repeat {
-        wait.saturating_sub(1)
+        // C++ ScriptEngine.cpp:7918, 7951, 8023-8031: wait-for-condition
+        // instructions keep frames_to_wait = -1 so re-evaluation stays gated on
+        // actor idle instead of polling every frame via frames_to_wait == 0.
+        -1
     } else {
-        wait.max(0)
+        pending_frames.max(0.0).ceil() as i32
     }
 }
 

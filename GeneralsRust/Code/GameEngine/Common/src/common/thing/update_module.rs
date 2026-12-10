@@ -315,7 +315,8 @@ impl DisabledMaskType {
             DisabledType::DisabledScriptUnderpowered => {
                 *self &= !Self::DISABLED_SCRIPT_UNDERPOWERED
             }
-            DisabledType::DisabledAny => *self = Self::empty(),
+            // C++ Object.cpp:2217-2221: DISABLED_ANY is a query wildcard, not a clearable bit.
+            DisabledType::DisabledAny => {}
         }
     }
 }

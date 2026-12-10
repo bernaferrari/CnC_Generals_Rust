@@ -13,6 +13,10 @@ use crate::object::update::ai_update::dozer_ai_update::DozerTask;
 impl Object {
     /// C++ `Object::setDisabledUntil` (Object.cpp:2050-2187).
     pub fn set_disabled_until(&mut self, disabled_type: DisabledType, frame: UnsignedInt) {
+        // C++ Object.cpp:2052-2058: DISABLED_ANY is not a concrete disable bit.
+        if disabled_type == DisabledType::DisabledAny {
+            return;
+        }
         let edge_case = !self.is_disabled();
 
         if disabled_type == DisabledType::DisabledUnmanned && !self.is_kind_of(KindOf::Drone) {

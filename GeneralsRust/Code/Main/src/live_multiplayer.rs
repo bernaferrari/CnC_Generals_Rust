@@ -15,6 +15,20 @@ pub struct LiveIncomingChat {
     pub is_disconnect: bool,
 }
 
+/// C++ `ConnectionManager.cpp:639-652`: gate incoming in-game chat display on
+/// observer/mute rules and `(1 << local_slot) & target_mask != 0`.
+pub fn should_display_incoming_chat(
+    local_slot: u8,
+    local_is_observer: bool,
+    sender_is_observer: bool,
+    sender_is_muted: bool,
+    target_mask: i32,
+) -> bool {
+    let can_see_chat = local_is_observer || (!sender_is_observer && !sender_is_muted);
+    let slot_bit = 1i32.checked_shl(u32::from(local_slot)).unwrap_or(0);
+    can_see_chat && (target_mask & slot_bit) != 0
+}
+
 /// One synchronized lockstep frame ready to step `GameLogic`.
 #[derive(Debug, Clone)]
 pub struct ExecutedLockstepFrame {
@@ -581,7 +595,7 @@ mod enabled {
                             sender_id: ev.player_id,
                             message: ev.message,
                             target_mask: ev.player_mask as i32,
-                            is_disconnect: false,
+                            is_disconnect: ev.is_disconnect_chat,
                         });
                     }
                     Err(TryRecvError::Lagged(_)) => continue,
@@ -683,6 +697,9 @@ mod disabled {
     pub struct LiveMultiplayerSession;
 
     impl LiveMultiplayerSession {
+        pub fn local_player_id(&self) -> u8 {
+            0
+        }
         pub fn is_out_of_sync(&self) -> bool {
             false
         }

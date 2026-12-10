@@ -52,6 +52,7 @@ pub use w3d_dependency_model_draw::{W3DDependencyModelDraw, W3DDependencyModelDr
 pub use w3d_laser_draw::{W3DLaserDraw, W3DLaserDrawModuleData};
 pub use w3d_model_draw::{
     W3DModelDraw, W3DModelDrawModuleData,
+    has_model_bounds_hook_in, has_sub_object_name_hook_in,
     register_pristine_bone_lookup_hook, register_pristine_bone_lookup_hook_in,
     register_sub_object_name_hook, register_sub_object_name_hook_in, register_model_bounds_hook,
     register_model_bounds_hook_in,

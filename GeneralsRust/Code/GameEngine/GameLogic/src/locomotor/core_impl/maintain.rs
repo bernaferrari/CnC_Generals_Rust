@@ -95,16 +95,20 @@ impl Locomotor {
                 current_pos.y + goal_angle.sin() * dist,
                 current_pos.z,
             );
-            // Delegate to movement toward the projected point
-            let _on_path_dist = 99999.0;
-            return self.move_towards(
+            // C++ Locomotor.cpp:866-878: pass onPathDistToGoal = 99999.0 so the
+            // near-destination slow-down / IS_BRAKING branch does not trigger.
+            return self.loco_update_move_towards_position(
                 current_pos,
                 current_angle,
                 current_speed,
                 desired_pos,
+                99999.0,
                 min_speed,
                 condition,
                 delta_time,
+                false,
+                None,
+                None,
             );
         }
 

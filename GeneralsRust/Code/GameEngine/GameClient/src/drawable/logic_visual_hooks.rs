@@ -11,6 +11,7 @@ use glam::Vec3 as Coord3D;
 use glam::Mat4 as Matrix3D;
 use generals_presentation::draw::{TerrainDecalClient, TerrainDecalDesc, TerrainTrackClient};
 use gamelogic::object::draw::{
+    has_model_bounds_hook_in, has_sub_object_name_hook_in,
     register_model_bounds_hook_in, register_preload_asset_hook_in,
     register_pristine_bone_lookup_hook_in, register_sub_object_name_hook_in,
     register_terrain_decal_client_in, register_terrain_track_client_in,
@@ -470,11 +471,34 @@ fn lookup_model_obj_bounds(model: &str) -> Option<([f32; 3], [f32; 3])> {
     with_receiving_assets(|assets| lookup_model_obj_bounds_in_assets(assets, model)).flatten()
 }
 
+type ReceivingAssetsSlot =
+    std::sync::RwLock<Option<Arc<std::sync::RwLock<ww3d_assets::AssetManager>>>>;
+
+/// Bind a receiving `ww3d_assets::AssetManager` into this application's
+/// `CommonServices` so `lookup_sub_object_names` (including HLOD aggregates)
+/// and `lookup_model_obj_bounds` resolve live models without process globals.
+pub fn register_receiving_assets(assets: Arc<std::sync::RwLock<ww3d_assets::AssetManager>>) {
+    if let Some(services) = game_engine::common::common_services::try_common_services() {
+        let slot = services
+            .application
+            .extension::<ReceivingAssetsSlot>(|| std::sync::RwLock::new(None));
+        if let Ok(mut guard) = slot.write() {
+            *guard = Some(assets);
+        }
+    }
+}
+
 /// The receiving GameClient's render-bridge assets (the C++ asset manager the
-/// W3D render objects were created from). Ownerless hook path: no receiving
-/// client is reachable, so this fails closed.
-fn with_receiving_assets<R>(_f: impl FnOnce(&ww3d_assets::AssetManager) -> R) -> Option<R> {
-    None
+/// W3D render objects were created from). Resolves from the per-application
+/// `CommonServices` extension slot when registered.
+fn with_receiving_assets<R>(f: impl FnOnce(&ww3d_assets::AssetManager) -> R) -> Option<R> {
+    let services = game_engine::common::common_services::try_common_services()?;
+    let slot = services
+        .application
+        .extension::<ReceivingAssetsSlot>(|| std::sync::RwLock::new(None));
+    let assets_arc = slot.read().ok()?.as_ref().cloned()?;
+    let assets_guard = assets_arc.read().ok()?;
+    Some(f(&assets_guard))
 }
 
 fn lookup_model_obj_bounds_in_assets(
@@ -542,8 +566,12 @@ pub fn ensure_logic_draw_hooks_in(
     register_texture_aspect_hook_in(services, texture_aspect);
     register_preload_asset_hook_in(services, preload_asset);
     register_pristine_bone_lookup_hook_in(services, Some(Arc::new(lookup_pristine_bone)));
-    register_sub_object_name_hook_in(services, Some(Arc::new(lookup_sub_object_names)));
-    register_model_bounds_hook_in(services, Some(Arc::new(lookup_model_obj_bounds)));
+    if !has_sub_object_name_hook_in(services) {
+        register_sub_object_name_hook_in(services, Some(Arc::new(lookup_sub_object_names)));
+    }
+    if !has_model_bounds_hook_in(services) {
+        register_model_bounds_hook_in(services, Some(Arc::new(lookup_model_obj_bounds)));
+    }
 }
 
 /// Legacy incidental installer used by ownerless compatibility construction.

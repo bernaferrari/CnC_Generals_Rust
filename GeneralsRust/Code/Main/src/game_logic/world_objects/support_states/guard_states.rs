@@ -167,8 +167,25 @@ impl GameLogic {
             if d_sq > radius_sq {
                 continue;
             }
-            if flying_only && !(cand.is_above_terrain() || cand.status.airborne_target) {
-                continue;
+            // C++ PartitionManager.cpp:5129-5132 (PartitionFilterIsFlying::allow):
+            // check whether the candidate's active locomotor is airborne rather
+            // than raw altitude/rappel status.
+            if flying_only {
+                let uses_air_loco = if cand.selected_locomotor_definition.is_some() {
+                    cand.selected_locomotor_is_airborne()
+                } else {
+                    let surfaces = if cand.locomotor_surfaces != 0 {
+                        cand.locomotor_surfaces
+                    } else {
+                        crate::game_logic::Object::default_locomotor_surfaces_for_template(
+                            &cand.thing().template,
+                        )
+                    };
+                    (surfaces & crate::game_logic::object::LOCO_SURFACE_AIR) != 0
+                };
+                if !uses_air_loco {
+                    continue;
+                }
             }
             use game_engine::common::game_common::Relationship;
             let rel = self.host_guard_relationship(owner, cand);

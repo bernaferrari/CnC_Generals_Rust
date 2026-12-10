@@ -535,13 +535,9 @@ pub fn calc_dumb_projectile_bezier_points(
     if segs == 0 {
         // C++ DumbProjectileBehavior.cpp:428 —
         // m_flightPathSegments = ceil(flightDistance / m_flightPathSpeed).
-        // `speed` is distance-per-frame; no floor, or one path point per
-        // frame advances at least a whole unit and slow projectiles teleport
-        // to the target before their authored MaxLifespan expiry.
+        // Allow 0 segments (empty flight path -> immediate detonation at launch
+        // position) instead of flooring to 1 which teleports to (0,0,0).
         segs = (bezier.get_approximate_length() / speed).ceil() as usize;
-        if segs == 0 {
-            segs = 1;
-        }
     }
     (bezier.get_segment_points(segs), segs)
 }

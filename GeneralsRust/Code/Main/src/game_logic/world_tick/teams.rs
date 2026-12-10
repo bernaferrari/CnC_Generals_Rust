@@ -159,16 +159,16 @@ impl GameLogic {
         }
     }
 
-    /// C++ TAiData::m_guardEnemyScanRate — leftover AIData, else 0.5s.
+    /// C++ TAiData::m_guardEnemyScanRate — leftover AIData, else 0.5s (15 frames, AI.cpp:893).
     pub fn host_guard_enemy_scan_rate(&self) -> u32 {
         let value = self.ai_definitions.data().guard_enemy_scan_rate;
-        if value > 0 { value } else { 30 }
+        if value > 0 { value } else { 15 }
     }
 
-    /// C++ TAiData::m_guardEnemyReturnScanRate — leftover AIData, else 1s.
+    /// C++ TAiData::m_guardEnemyReturnScanRate — leftover AIData, else 1s (30 frames, AI.cpp:894).
     pub fn host_guard_enemy_return_scan_rate(&self) -> u32 {
         let value = self.ai_definitions.data().guard_enemy_return_scan_rate;
-        if value > 0 { value } else { 60 }
+        if value > 0 { value } else { 30 }
     }
 
     /// C++ PartitionFilterRejectBuildings — keep non-buildings; computer

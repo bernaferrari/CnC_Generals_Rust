@@ -868,6 +868,12 @@ impl MenuManager {
         self.quit.is_visible()
     }
 
+    pub fn disconnect_menu_mut(
+        &mut self,
+    ) -> &mut crate::gui::menus::disconnect_menu::DisconnectMenu {
+        &mut self.disconnect
+    }
+
     pub fn main_menu_mut(&mut self) -> &mut MainMenu {
         &mut self.main_menu
     }

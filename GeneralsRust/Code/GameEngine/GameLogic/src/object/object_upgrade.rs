@@ -219,6 +219,10 @@ impl Object {
     }
 
     pub fn clear_disabled(&mut self, disabled_type: DisabledType) -> bool {
+        // C++ Object.cpp:2217-2221: reject DISABLED_ANY rather than clearing all bits.
+        if disabled_type == DisabledType::DisabledAny {
+            return false;
+        }
         if !self.is_disabled_by_type(disabled_type) {
             return false;
         }

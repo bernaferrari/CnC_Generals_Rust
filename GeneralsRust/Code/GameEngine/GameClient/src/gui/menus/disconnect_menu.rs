@@ -702,7 +702,7 @@ impl DisconnectMenu {
         };
         let message = text.to_string();
         let operation = async move {
-            if let Err(err) = network.send_disconnect_chat_message(message, 0).await {
+            if let Err(err) = network.send_disconnect_chat_message(message, 0xFF).await {
                 log::warn!("Failed to send disconnect chat message: {}", err);
             }
         };
