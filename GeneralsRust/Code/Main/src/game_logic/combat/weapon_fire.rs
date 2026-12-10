@@ -426,6 +426,39 @@ pub fn nearer_live_bridge_attack_point(from: glam::Vec3, victim: &Object) -> gla
     }
 }
 
+/// C++ `Weapon.cpp:819-831`: queries `TerrainLogic::get_bridge_attack_points` for real
+/// bridge abutment endpoints (respecting orientation and span) when terrain is available.
+pub fn nearer_live_bridge_attack_point_with_terrain(
+    from: glam::Vec3,
+    victim: &Object,
+    terrain: Option<&std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>>,
+) -> glam::Vec3 {
+    if let Some(terrain_arc) = terrain {
+        let guard = terrain_arc
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        let mut matched: Option<(glam::Vec3, glam::Vec3)> = None;
+        guard.for_each_bridge(|bridge| {
+            if matched.is_none() && bridge.get_bridge_info().bridge_object_id == victim.id.0 {
+                let mut info = gamelogic::terrain::BridgeAttackInfo::new();
+                bridge.get_bridge_info().attack_points(&mut info);
+                matched = Some((
+                    glam::Vec3::new(info.attack_point1.x, info.attack_point1.z, info.attack_point1.y),
+                    glam::Vec3::new(info.attack_point2.x, info.attack_point2.z, info.attack_point2.y),
+                ));
+            }
+        });
+        if let Some((p1, p2)) = matched {
+            return if from.distance_squared(p1) <= from.distance_squared(p2) {
+                p1
+            } else {
+                p2
+            };
+        }
+    }
+    nearer_live_bridge_attack_point(from, victim)
+}
+
 /// Drain all pending projectiles and spawn them into the combat system.
 /// Resolves target object positions from the objects map.
 /// Target expiry and projectileless travel time use the driving game's frame.
@@ -614,8 +647,8 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         .map(|obj| {
             if let Some(off) = obj.get_sneaky_targeting_offset(frame) {
                 obj.get_position() + off
-            } else if obj.template_name.to_ascii_lowercase().contains("bridge") {
-                nearer_live_bridge_attack_point(p.shooter_pos, obj)
+            } else if obj.is_kind_of(crate::game_logic::KindOf::Bridge) {
+                nearer_live_bridge_attack_point_with_terrain(p.shooter_pos, obj, terrain)
             } else {
                 obj.get_position()
             }
@@ -688,10 +721,11 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
         victim_pos = target_pos;
         fire_target_id = None;
         countermeasure_target_id = None;
-    } else if p.scatter_radius > 0.0 {
-        // C++ fireWeaponTemplate: STRUCTURE aims at geometry center, then
-        // each shot rolls GameLogicRandomValueReal radius + angle.
-        if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
+    }
+    if p.scatter_radius > 0.0 {
+        // C++ fireWeaponTemplate: STRUCTURE aims at geometry center when victimObj
+        // is still present, then each shot rolls GameLogicRandomValueReal radius + angle.
+        if let Some(target) = fire_target_id.and_then(|tid| objects.lookup(&tid)) {
             if target.is_kind_of(crate::game_logic::KindOf::Structure) {
                 target_pos = crate::game_logic::weapon_bootstrap::structure_scatter_aim_origin(
                     target_pos,

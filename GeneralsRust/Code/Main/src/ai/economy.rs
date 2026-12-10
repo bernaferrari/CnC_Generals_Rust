@@ -911,9 +911,8 @@ impl AIPlayer {
                 is_structure: source.is_kind_of(KindOf::Structure),
                 is_supply_source: source.is_kind_of(KindOf::SupplySource),
                 has_warehouse_dock: source.thing().template.dock_kind == DockKind::SupplyWarehouse,
-                is_enemy: source.team != Team::Neutral
-                    && source.team != self.team
-                    && self.team != Team::Neutral,
+                // C++ AIPlayer.cpp:2180 checks m_player->getRelationship(obj->getTeam()) == ENEMIES.
+                is_enemy: self.host_object_is_enemy(game_logic, source),
             });
         }
         ai_placement::find_supply_center(
@@ -941,6 +940,22 @@ impl AIPlayer {
         obj: &crate::game_logic::Object,
     ) -> bool {
         game_logic.object_owned_by_player(obj, self.player_id)
+    }
+
+    /// C++ `m_player->getRelationship(obj->getTeam()) == ENEMIES` (AIPlayer.cpp:983, :2180).
+    /// Handles mirror matches (USA vs USA) and mixed-faction alliances via player relationships.
+    pub(super) fn host_object_is_enemy(
+        &self,
+        game_logic: &AiWorldView<'_>,
+        obj: &crate::game_logic::Object,
+    ) -> bool {
+        match obj.owner_player_id {
+            Some(owner) => {
+                game_logic.player_relationship(self.player_id, owner)
+                    == game_engine::common::game_common::Relationship::Enemies
+            }
+            None => obj.team != Team::Neutral && obj.team != self.team && self.team != Team::Neutral,
+        }
     }
 
     pub(super) fn is_host_cash_generator(obj: &crate::game_logic::Object) -> bool {
@@ -1041,7 +1056,8 @@ impl AIPlayer {
                     stealthed: other.status.stealthed,
                     detected: other.status.detected,
                     disguised: other.status.disguised,
-                    is_enemy: other.team != self.team && other.team != Team::Neutral,
+                    // C++ AIPlayer.cpp:983 PartitionFilterPlayerAffiliation allows ENEMIES only.
+                    is_enemy: self.host_object_is_enemy(game_logic, other),
                     insignificant_building_rejected: other.is_non_faction_structure()
                         && match other.thing().template.contain_module.kind {
                             crate::game_logic::ContainModuleKind::Garrison => {

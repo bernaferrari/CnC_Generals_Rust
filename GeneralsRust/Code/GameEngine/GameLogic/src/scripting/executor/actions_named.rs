@@ -1253,7 +1253,17 @@ impl ScriptActionDispatcher<'_> {
         if let Ok(Some(object_id)) = tracker.get_object_id(&unit_name) {
             if let Some(obj_arc) = TheGameLogic::find_object_by_id(object_id) {
                 if let Ok(mut obj_guard) = obj_arc.write() {
-                    let _ = obj_guard.set_disabled_held(held);
+                    // C++ ScriptActions.cpp:3875-3882: doNamedSetHeld only sets/clears
+                    // DISABLED_HELD; it never modifies OBJECT_STATUS_UNSELECTABLE.
+                    if held {
+                        obj_guard.set_disabled(
+                            game_engine::common::thing::update_module::DisabledType::Held,
+                        );
+                    } else {
+                        obj_guard.clear_disabled(
+                            game_engine::common::thing::update_module::DisabledType::Held,
+                        );
+                    }
                 }
             }
         }

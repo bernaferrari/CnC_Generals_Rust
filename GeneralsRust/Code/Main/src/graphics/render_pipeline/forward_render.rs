@@ -861,8 +861,9 @@ impl ForwardPass {
                     self.renderer.enqueue_frame_work(
                         FramePhase::OccludedStencil,
                         move |frame| {
-                            let rect = viewport.attachment_rect(frame.size());
-                            prepared.record(frame.scene_pass(), rect);
+                            let size = frame.size();
+                            let rect = viewport.attachment_rect(size);
+                            prepared.record(frame.scene_pass(), rect, size);
                             Ok(())
                         },
                     );

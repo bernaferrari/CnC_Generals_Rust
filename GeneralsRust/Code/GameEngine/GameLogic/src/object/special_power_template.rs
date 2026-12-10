@@ -257,11 +257,11 @@ pub struct SpecialPowerStore {
     /// Template IDs in C++ m_specialPowerTemplates insertion order
     template_order: Vec<u32>,
 
-    /// Templates stored by name
-    templates_by_name: HashMap<String, SpecialPowerTemplate>,
+    /// Templates stored by name (shared Arc matches C++ SpecialPowerStore pointer identity).
+    templates_by_name: HashMap<String, Arc<SpecialPowerTemplate>>,
 
     /// Templates stored by ID
-    templates_by_id: HashMap<u32, SpecialPowerTemplate>,
+    templates_by_id: HashMap<u32, Arc<SpecialPowerTemplate>>,
 
     /// Next available ID
     next_id: u32,
@@ -296,8 +296,8 @@ impl SpecialPowerStore {
         self.next_id = 1;
     }
 
-    /// Add a special power template
-    pub fn add_template(&mut self, template: SpecialPowerTemplate) {
+    /// Add a special power template and return its shared canonical `Arc`.
+    pub fn add_template_shared(&mut self, template: SpecialPowerTemplate) -> Arc<SpecialPowerTemplate> {
         let name = template.get_name().to_string();
         let id = template.get_id();
 
@@ -307,18 +307,30 @@ impl SpecialPowerStore {
         if id >= self.next_id {
             self.next_id = id + 1;
         }
-        self.templates_by_name.insert(name, template.clone());
-        self.templates_by_id.insert(id, template);
+        let shared = Arc::new(template);
+        self.templates_by_name.insert(name, Arc::clone(&shared));
+        self.templates_by_id.insert(id, Arc::clone(&shared));
+        shared
+    }
+
+    /// Add a special power template
+    pub fn add_template(&mut self, template: SpecialPowerTemplate) {
+        let _ = self.add_template_shared(template);
     }
 
     /// Find a special power template by name
     pub fn find_special_power_template(&self, name: &str) -> Option<&SpecialPowerTemplate> {
-        self.templates_by_name.get(name)
+        self.templates_by_name.get(name).map(|arc| arc.as_ref())
+    }
+
+    /// Find a canonical shared `Arc<SpecialPowerTemplate>` by name.
+    pub fn find_special_power_template_arc(&self, name: &str) -> Option<Arc<SpecialPowerTemplate>> {
+        self.templates_by_name.get(name).map(Arc::clone)
     }
 
     /// Find a special power template by ID
     pub fn find_special_power_template_by_id(&self, id: u32) -> Option<&SpecialPowerTemplate> {
-        self.templates_by_id.get(&id)
+        self.templates_by_id.get(&id).map(|arc| arc.as_ref())
     }
 
     /// Get a special power template by index (for tools/WorldBuilder)
@@ -327,7 +339,7 @@ impl SpecialPowerStore {
         index: usize,
     ) -> Option<&SpecialPowerTemplate> {
         let id = self.template_order.get(index)?;
-        self.templates_by_id.get(id)
+        self.templates_by_id.get(id).map(|arc| arc.as_ref())
     }
 
     /// Get the number of special powers
@@ -418,9 +430,21 @@ pub(crate) fn special_power_template_from_ini(
     name: &AsciiString,
 ) -> Option<Arc<SpecialPowerTemplate>> {
     if let Some(definitions) = ini.receiving_special_power_definitions() {
-        return definitions
-            .find_template(name.as_str())
-            .map(|definition| Arc::new(convert_from_rts_special_power(definition)));
+        let definition = definitions.find_template(name.as_str())?;
+        let store_arc = get_special_power_store_arc();
+        if let Ok(store) = store_arc.read() {
+            if let Some(existing) = store.find_special_power_template_arc(definition.name.as_str()) {
+                return Some(existing);
+            }
+        }
+        let template = convert_from_rts_special_power(definition);
+        if let Ok(mut store) = store_arc.write() {
+            if let Some(existing) = store.find_special_power_template_arc(template.get_name()) {
+                return Some(existing);
+            }
+            return Some(store.add_template_shared(template));
+        }
+        return Some(Arc::new(template));
     }
     Some(find_or_create_special_power_template(name))
 }
@@ -428,8 +452,8 @@ pub(crate) fn special_power_template_from_ini(
 pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialPowerTemplate> {
     let store_arc = get_special_power_store_arc();
     if let Ok(store) = store_arc.read() {
-        if let Some(template) = store.find_special_power_template(name.as_str()) {
-            return Arc::new(template.clone());
+        if let Some(template) = store.find_special_power_template_arc(name.as_str()) {
+            return template;
         }
     }
 
@@ -440,7 +464,10 @@ pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialP
         let template = convert_from_rts_special_power(rts_template);
         drop(rts_store);
         if let Ok(mut store) = store_arc.write() {
-            store.add_template(template.clone());
+            if let Some(existing) = store.find_special_power_template_arc(template.get_name()) {
+                return existing;
+            }
+            return store.add_template_shared(template);
         }
         return Arc::new(template);
     }
@@ -449,6 +476,9 @@ pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialP
     let mut store = store_arc
         .write()
         .expect("SpecialPowerStore missing during template creation");
+    if let Some(existing) = store.find_special_power_template_arc(name.as_str()) {
+        return existing;
+    }
     let id = store.get_next_id();
     let template = match get_ini_special_power_store()
         .and_then(|ini_store| ini_store.find_template(name).cloned())
@@ -456,8 +486,7 @@ pub fn find_or_create_special_power_template(name: &AsciiString) -> Arc<SpecialP
         Some(ini_template) => build_from_ini_special_power(name, id, &ini_template),
         None => SpecialPowerTemplate::new(name.to_string(), id),
     };
-    store.add_template(template.clone());
-    Arc::new(template)
+    store.add_template_shared(template)
 }
 
 fn parse_bool_property(value: &str) -> bool {

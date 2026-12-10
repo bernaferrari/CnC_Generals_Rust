@@ -243,13 +243,18 @@ impl SpriteStackRenderer {
             }
         }
 
-        let is_ghost = item.ghost_render_state.is_some();
+        let is_ghost = item.ghost_render_state.is_some()
+            || item.render_pass == crate::graphics::render_pipeline::RenderPass::Ghost;
         let fow_alpha = if is_ghost {
             0.55
         } else {
             item.fow_visibility.visibility_alpha.clamp(0.0, 1.0)
         };
         let opacity = item.presentation_opacity.clamp(0.05, 1.0);
+        let translucent = is_ghost
+            || opacity < 0.99
+            || item.render_pass
+                == crate::graphics::render_pipeline::RenderPass::ForwardTransparent;
 
         let instance = SpriteStackInstance::new(
             world_transform,
@@ -261,7 +266,7 @@ impl SpriteStackRenderer {
             tint,
             opacity,
         );
-        self.gpu.push_instance(&key, instance);
+        self.gpu.push_instance(&key, instance, translucent);
         self.stats.queued_objects += 1;
     }
 
@@ -286,25 +291,36 @@ impl SpriteStackRenderer {
             ambient_color,
         );
 
-        self.stats.draw_batches = prepared.as_ref().map_or(0, |p| p.batches.len());
+        self.stats.draw_batches = prepared.as_ref().map_or(0, PreparedSpriteFrame::total_batches);
         self.stats.gpu_strips_cached = self.gpu.cached_strip_count();
         self.stats.disk_cache_hits = self.cache.disk_hits;
         self.stats.freshly_sliced = self.cache.disk_misses;
 
-        // Flush manifest + optional Chrome web bundle on first frame and periodically when new models appear.
+        // Flush manifest + optional Chrome web bundle only when dirty or index.html is absent.
         if self.frame_counter == 1 || self.frame_counter.is_multiple_of(30) {
-            match self.cache.flush_manifest() {
-                Ok(manifest) => {
-                    if let Some(out_dir) = self.config.web_export_dir.as_deref() {
-                        if let Err(err) =
-                            web_export::export_chrome_bundle(self.cache.root(), out_dir, &manifest)
-                        {
-                            warn!("SpriteStack web export failed: {err}");
+            let needs_web_init = self
+                .config
+                .web_export_dir
+                .as_deref()
+                .is_some_and(|dir| !dir.join("index.html").exists());
+            if self.cache.is_manifest_dirty() || needs_web_init || self.frame_counter == 1 {
+                match self.cache.flush_manifest() {
+                    Ok((manifest, did_write)) => {
+                        if let Some(out_dir) = self.config.web_export_dir.as_deref() {
+                            if did_write || needs_web_init {
+                                if let Err(err) = web_export::export_chrome_bundle(
+                                    self.cache.root(),
+                                    out_dir,
+                                    &manifest,
+                                ) {
+                                    warn!("SpriteStack web export failed: {err}");
+                                }
+                            }
                         }
                     }
-                }
-                Err(err) => {
-                    warn!("SpriteStack manifest flush failed: {err}");
+                    Err(err) => {
+                        warn!("SpriteStack manifest flush failed: {err}");
+                    }
                 }
             }
             // Free CPU source texture memo after initial burst so RAM stays lean.
@@ -454,7 +470,8 @@ mod tests {
             let mut cache = DiskSliceCache::new(cache_dir.clone(), 32, 20);
             assert!(cache.load(&key).is_none());
             assert!(cache.store(&key, &strip));
-            let manifest = cache.flush_manifest().expect("manifest flush");
+            let (manifest, did_write) = cache.flush_manifest().expect("manifest flush");
+            assert!(did_write);
             assert_eq!(manifest.entries.len(), 1);
             assert!(manifest.total_png_bytes > 0);
 
@@ -472,6 +489,7 @@ mod tests {
             .expect("second run must hit disk PNG cache");
         assert_eq!(reloaded_cache.disk_hits, 1);
         assert_eq!(reloaded_cache.disk_misses, 0);
+        assert!(!reloaded_cache.is_manifest_dirty());
         assert_eq!(loaded.meta, strip.meta);
         assert_eq!(loaded.rgba, strip.rgba);
     }
@@ -482,6 +500,23 @@ mod tests {
         assert!(!key.contains('/'));
         assert!(!key.contains('\\'));
         assert!(!key.contains(".."));
-        assert!(key.contains("__m3_"));
+        assert!(key.contains("__m03_"));
+    }
+
+    #[test]
+    fn filters_non_structural_fx_and_helper_submeshes() {
+        for helper in [
+            "AVAMPHIB.MIST04",
+            "AVBattleSh.LIGHT01",
+            "AVTank.MUZZLEFX01",
+            "AVTank.TREADFX02",
+            "NBConYard.SHADOW",
+        ] {
+            let mesh = make_unit_cube_mesh(helper);
+            assert!(
+                slice_w3d_mesh("AVAMPHIB", 0, &mesh, None, None, 32, 20).is_none(),
+                "helper submesh '{helper}' must not be sliced into solid voxels"
+            );
+        }
     }
 }

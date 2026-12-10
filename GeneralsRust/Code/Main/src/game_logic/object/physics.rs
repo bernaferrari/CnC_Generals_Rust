@@ -1920,6 +1920,7 @@ impl Object {
     /// C++ `Locomotor::maintainCurrentPositionHover` (Locomotor.cpp:2527-2576).
     /// Apply motive force along heading to close speedDelta; do not teleport vel.
     fn apply_hover_maintain_brake(&mut self, frame: u32) {
+        const FPS: f32 = 30.0;
         let min_speed = self.min_speed.max(1.0e-10);
         let actual = self.forward_speed_2d();
         let speed_delta = min_speed - actual;
@@ -1927,12 +1928,15 @@ impl Object {
             return;
         }
         let mass = self.physics_get_mass();
+        // C++ Locomotor.cpp:2534-2546: damage-conditioned maxAcceleration when speeding up,
+        // -getBraking() when slowing down. Velocity is in units/sec and accel/braking are
+        // in units/sec², so one 30Hz logic frame changes velocity by accel / FPS.
         let acceleration = if speed_delta > 0.0 {
-            self.movement.acceleration
+            self.effective_acceleration()
         } else {
             -self.braking.max(0.0)
         };
-        let mut accel_force = mass * acceleration;
+        let mut accel_force = mass * (acceleration / FPS);
         let max_force_needed = mass * speed_delta;
         if accel_force.abs() > max_force_needed.abs() {
             accel_force = max_force_needed;
@@ -1960,14 +1964,16 @@ impl Object {
             return;
         }
         let mass = self.physics_get_mass();
-        // Host Movement accel is units/sec²; convert impulse for one logic frame.
-        let frame_dt = (dt * 30.0).clamp(0.5, 2.0) / 30.0; // ~one frame
+        // C++ Locomotor.cpp:1660-1673 & :2380-2393: damage-conditioned maxAcceleration
+        // when speed_delta > 0, -getBraking() otherwise (no artificial acceleration floor).
+        // Multiply units/sec² by frame_dt (seconds per logic frame) to get delta velocity.
+        let frame_dt = (dt * 30.0).clamp(0.5, 2.0) / 30.0;
         let acceleration = if speed_delta > 0.0 {
-            self.movement.acceleration
+            self.effective_acceleration()
         } else {
-            -self.braking.max(self.movement.acceleration)
+            -self.braking.max(0.0)
         };
-        let mut accel_force = mass * acceleration * frame_dt * 30.0; // N-ish
+        let mut accel_force = mass * acceleration * frame_dt;
         let max_force_needed = mass * speed_delta;
         if accel_force.abs() > max_force_needed.abs() {
             accel_force = max_force_needed;
@@ -1988,7 +1994,7 @@ impl Object {
             self.movement.velocity.y,
             dir.y * goal_speed * sign,
         );
-        let max_accel = self.movement.acceleration * dt;
+        let max_accel = acceleration.abs() * dt;
         let diff = target - self.movement.velocity;
         if diff.length() <= max_accel {
             self.movement.velocity = target;

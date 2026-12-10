@@ -27,7 +27,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 /// Current disk cache schema version. Increment whenever slicing layout changes.
-pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 1;
+pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 2;
 
 /// Alpha sentinel for opaque pixels that accept live team/house-color tinting.
 pub const HOUSE_COLOR_ALPHA_TAG: u8 = 254;
@@ -81,6 +81,9 @@ pub struct SpriteStripMeta {
     pub max_slices_setting: u32,
     pub has_house_color: bool,
     pub solid_voxels: u32,
+    /// World units per horizontal slice pixel (for proportional multi-model scaling).
+    #[serde(default)]
+    pub voxel_world_size: f32,
 }
 
 impl SpriteStripMeta {
@@ -174,6 +177,53 @@ fn is_zhc_house_pixel(tex_rgb: [u8; 3]) -> bool {
     max_c >= 180 && (max_c - min_c) <= 18
 }
 
+/// Returns `true` if a W3D sub-mesh is a non-structural FX, light, shadow, or
+/// collision/bone helper that should not be sliced into opaque voxel geometry.
+pub fn is_non_structural_helper_mesh(mesh_name: &str) -> bool {
+    let leaf = mesh_name
+        .rsplit('.')
+        .next()
+        .unwrap_or(mesh_name)
+        .trim()
+        .to_ascii_uppercase();
+    if leaf.is_empty() {
+        return false;
+    }
+    const HELPER_PREFIXES: &[&str] = &[
+        "MIST",
+        "TREADFX",
+        "MUZZLEFX",
+        "MUZZLEFLASH",
+        "BLINKINGLIGHT",
+        "LIGHT",
+        "SHADOW",
+        "FLASH",
+        "GLOW",
+        "SMOKE",
+        "FIRE",
+        "FX_",
+        "FXBONE",
+        "MODELPANEL",
+        "BONE_",
+        "DUMMY",
+        "BOUNDINGBOX",
+        "OBBOX",
+        "OCCLUDE",
+        "EMITTER",
+        "DAZZLE",
+        "CONTRAIL",
+        "WAKE",
+        "FOAM",
+        "SPARK",
+        "BEAM",
+        "LASER",
+        "FLAME",
+    ];
+    HELPER_PREFIXES
+        .iter()
+        .any(|prefix| leaf.starts_with(prefix))
+}
+
 /// Resolve the best diffuse texture name for a `W3DMesh`.
 pub fn primary_diffuse_texture_name(mesh: &W3DMesh) -> Option<String> {
     if let Some(name) = mesh
@@ -220,6 +270,14 @@ pub fn slice_w3d_mesh(
     max_slices: u32,
 ) -> Option<SlicedSpriteStrip> {
     if mesh.vertices.is_empty() || mesh.indices.len() < 3 {
+        return None;
+    }
+    if is_non_structural_helper_mesh(&mesh.name) {
+        return None;
+    }
+    if matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Additive)
+        || mesh.material.opacity < 0.25
+    {
         return None;
     }
 
@@ -525,8 +583,22 @@ pub fn slice_w3d_mesh(
             }
 
             if hit_count >= 2 {
-                let a = hits[0];
-                let b = hits[1];
+                // When a triangle vertex touches slice_y, two edges report that same vertex.
+                // Pick the farthest-apart pair so the wall segment never collapses to a point.
+                let (a, b) = if hit_count == 3 {
+                    let d01 = hits[0].pos.distance_squared(hits[1].pos);
+                    let d12 = hits[1].pos.distance_squared(hits[2].pos);
+                    let d02 = hits[0].pos.distance_squared(hits[2].pos);
+                    if d01 >= d12 && d01 >= d02 {
+                        (hits[0], hits[1])
+                    } else if d12 >= d02 {
+                        (hits[1], hits[2])
+                    } else {
+                        (hits[0], hits[2])
+                    }
+                } else {
+                    (hits[0], hits[1])
+                };
                 let ax = (a.pos.x - bounds_min.x) * inv_ex * sw_f;
                 let az = (a.pos.z - bounds_min.z) * inv_ez * sh_f;
                 let bx = (b.pos.x - bounds_min.x) * inv_ex * sw_f;
@@ -559,6 +631,8 @@ pub fn slice_w3d_mesh(
         return None;
     }
 
+    let voxel_world_size = extent.x.max(extent.z) / (slice_w.max(slice_h) as f32);
+
     Some(SlicedSpriteStrip {
         meta: SpriteStripMeta {
             version: SLICE_CACHE_SCHEMA_VERSION,
@@ -574,6 +648,7 @@ pub fn slice_w3d_mesh(
             max_slices_setting: max_slices,
             has_house_color: tagged_house_color,
             solid_voxels,
+            voxel_world_size,
         },
         rgba,
     })

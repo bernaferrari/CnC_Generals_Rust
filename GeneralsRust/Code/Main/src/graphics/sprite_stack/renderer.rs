@@ -4,6 +4,10 @@
 //! slices using **1 instance per object** and **1 draw call per unique model
 //! strip** (`draw(0..6 * slice_count, start..end)`).
 //!
+//! Uses two pipelines sharing the exact same shader and instance buffer:
+//! - `opaque_pipeline` (`depth_write_enabled = true`) for solid units/buildings
+//! - `translucent_pipeline` (`depth_write_enabled = false`) for ghosts/stealth/translucent objects
+//!
 //! Works identically on Desktop (Metal/Vulkan/DX12) and Chrome WebGPU, with
 //! zero per-frame texture or bind-group allocations once strips are cached.
 
@@ -207,37 +211,162 @@ pub struct SpriteDrawBatch {
     pub instances: Range<u32>,
 }
 
-/// Immutable per-frame command bundle passed into `FramePhase::Opaque`.
+/// Immutable per-frame command bundle passed into the scene pass.
 pub struct PreparedSpriteFrame {
-    pub pipeline: Arc<wgpu::RenderPipeline>,
+    pub opaque_pipeline: Arc<wgpu::RenderPipeline>,
+    pub translucent_pipeline: Arc<wgpu::RenderPipeline>,
     pub scene_bg: Arc<wgpu::BindGroup>,
     pub instance_buffer: Arc<wgpu::Buffer>,
-    pub batches: Vec<SpriteDrawBatch>,
+    pub opaque_batches: Vec<SpriteDrawBatch>,
+    pub translucent_batches: Vec<SpriteDrawBatch>,
 }
 
 impl PreparedSpriteFrame {
-    /// Record all sprite-stacked objects into the active scene pass.
-    pub fn record(&self, render_pass: &mut wgpu::RenderPass<'_>, viewport: (f32, f32, f32, f32)) {
-        if self.batches.is_empty() {
+    pub fn total_batches(&self) -> usize {
+        self.opaque_batches.len() + self.translucent_batches.len()
+    }
+
+    /// Record all sprite-stacked objects (opaque first, translucent/ghost second) into the scene pass.
+    pub fn record(
+        &self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        viewport: (f32, f32, f32, f32),
+        frame_size: (u32, u32),
+    ) {
+        if self.opaque_batches.is_empty() && self.translucent_batches.is_empty() {
             return;
         }
-        let (vp_x, vp_y, vp_w, vp_h) = viewport;
+        let (fb_w, fb_h) = frame_size;
+        if fb_w == 0 || fb_h == 0 {
+            return;
+        }
+        let vp_x = viewport.0.clamp(0.0, fb_w as f32);
+        let vp_y = viewport.1.clamp(0.0, fb_h as f32);
+        let vp_w = viewport.2.clamp(1.0, (fb_w as f32 - vp_x).max(1.0));
+        let vp_h = viewport.3.clamp(1.0, (fb_h as f32 - vp_y).max(1.0));
+        let sc_x = (vp_x.floor() as u32).min(fb_w.saturating_sub(1));
+        let sc_y = (vp_y.floor() as u32).min(fb_h.saturating_sub(1));
+        let sc_w = (vp_w.ceil() as u32).min(fb_w - sc_x).max(1);
+        let sc_h = (vp_h.ceil() as u32).min(fb_h - sc_y).max(1);
+
         render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
-        render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
-        render_pass.set_pipeline(self.pipeline.as_ref());
+        render_pass.set_scissor_rect(sc_x, sc_y, sc_w, sc_h);
         render_pass.set_bind_group(0, Some(self.scene_bg.as_ref()), &[]);
         render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
 
-        for batch in &self.batches {
-            render_pass.set_bind_group(1, Some(batch.bind_group.as_ref()), &[]);
-            render_pass.draw(0..(batch.slice_count * 6), batch.instances.clone());
+        if !self.opaque_batches.is_empty() {
+            render_pass.set_pipeline(self.opaque_pipeline.as_ref());
+            for batch in &self.opaque_batches {
+                render_pass.set_bind_group(1, Some(batch.bind_group.as_ref()), &[]);
+                render_pass.draw(0..(batch.slice_count * 6), batch.instances.clone());
+            }
+        }
+
+        if !self.translucent_batches.is_empty() {
+            render_pass.set_pipeline(self.translucent_pipeline.as_ref());
+            for batch in &self.translucent_batches {
+                render_pass.set_bind_group(1, Some(batch.bind_group.as_ref()), &[]);
+                render_pass.draw(0..(batch.slice_count * 6), batch.instances.clone());
+            }
         }
     }
 }
 
+fn create_sprite_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    pipeline_layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    color_format: wgpu::TextureFormat,
+    depth_write: bool,
+) -> Arc<wgpu::RenderPipeline> {
+    let stride = std::mem::size_of::<SpriteStackInstance>() as u64;
+    Arc::new(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: stride,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &[
+                    wgpu::VertexAttribute {
+                        offset: 0,
+                        shader_location: 0,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 16,
+                        shader_location: 1,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 32,
+                        shader_location: 2,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 48,
+                        shader_location: 3,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 64,
+                        shader_location: 4,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 80,
+                        shader_location: 5,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 96,
+                        shader_location: 6,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                    wgpu::VertexAttribute {
+                        offset: 112,
+                        shader_location: 7,
+                        format: wgpu::VertexFormat::Float32x4,
+                    },
+                ],
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: color_format,
+                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: wgpu::PrimitiveState {
+            topology: wgpu::PrimitiveTopology::TriangleList,
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+            depth_write_enabled: Some(depth_write),
+            depth_compare: Some(wgpu::CompareFunction::LessEqual),
+            stencil: wgpu::StencilState::default(),
+            bias: wgpu::DepthBiasState::default(),
+        }),
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    }))
+}
+
 /// Owned GPU state for the sprite-stack renderer (zero globals).
 pub struct SpriteStackGpu {
-    pipeline: Arc<wgpu::RenderPipeline>,
+    opaque_pipeline: Arc<wgpu::RenderPipeline>,
+    translucent_pipeline: Arc<wgpu::RenderPipeline>,
     scene_buffer: Arc<wgpu::Buffer>,
     scene_bg: Arc<wgpu::BindGroup>,
     strip_bgl: wgpu::BindGroupLayout,
@@ -245,7 +374,8 @@ pub struct SpriteStackGpu {
     strips: HashMap<String, GpuSpriteStrip>,
     instance_buffer: Option<Arc<wgpu::Buffer>>,
     instance_capacity: usize,
-    staging_by_key: HashMap<String, Vec<SpriteStackInstance>>,
+    opaque_staging: HashMap<String, Vec<SpriteStackInstance>>,
+    translucent_staging: HashMap<String, Vec<SpriteStackInstance>>,
     flat_instances: Vec<SpriteStackInstance>,
 }
 
@@ -326,90 +456,26 @@ impl SpriteStackGpu {
             immediate_size: 0,
         });
 
-        let stride = std::mem::size_of::<SpriteStackInstance>() as u64;
-        let pipeline = Arc::new(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sprite_stack_pipeline"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: stride,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &[
-                        wgpu::VertexAttribute {
-                            offset: 0,
-                            shader_location: 0,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 16,
-                            shader_location: 1,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 32,
-                            shader_location: 2,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 48,
-                            shader_location: 3,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 64,
-                            shader_location: 4,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 80,
-                            shader_location: 5,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 96,
-                            shader_location: 6,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                        wgpu::VertexAttribute {
-                            offset: 112,
-                            shader_location: 7,
-                            format: wgpu::VertexFormat::Float32x4,
-                        },
-                    ],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_main"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: ww3d_gpu::SCENE_DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        }));
+        let opaque_pipeline = create_sprite_pipeline(
+            device,
+            "sprite_stack_opaque_pipeline",
+            &pipeline_layout,
+            &shader,
+            color_format,
+            true,
+        );
+        let translucent_pipeline = create_sprite_pipeline(
+            device,
+            "sprite_stack_translucent_pipeline",
+            &pipeline_layout,
+            &shader,
+            color_format,
+            false,
+        );
 
         Self {
-            pipeline,
+            opaque_pipeline,
+            translucent_pipeline,
             scene_buffer,
             scene_bg,
             strip_bgl,
@@ -417,7 +483,8 @@ impl SpriteStackGpu {
             strips: HashMap::new(),
             instance_buffer: None,
             instance_capacity: 0,
-            staging_by_key: HashMap::new(),
+            opaque_staging: HashMap::new(),
+            translucent_staging: HashMap::new(),
             flat_instances: Vec::new(),
         }
     }
@@ -507,21 +574,29 @@ impl SpriteStackGpu {
     }
 
     pub fn clear_frame_queue(&mut self) {
-        for list in self.staging_by_key.values_mut() {
+        for list in self.opaque_staging.values_mut() {
+            list.clear();
+        }
+        for list in self.translucent_staging.values_mut() {
             list.clear();
         }
         self.flat_instances.clear();
     }
 
-    pub fn push_instance(&mut self, key: &str, instance: SpriteStackInstance) {
-        if let Some(list) = self.staging_by_key.get_mut(key) {
+    pub fn push_instance(&mut self, key: &str, instance: SpriteStackInstance, translucent: bool) {
+        let map = if translucent {
+            &mut self.translucent_staging
+        } else {
+            &mut self.opaque_staging
+        };
+        if let Some(list) = map.get_mut(key) {
             list.push(instance);
         } else {
-            self.staging_by_key.insert(key.to_owned(), vec![instance]);
+            map.insert(key.to_owned(), vec![instance]);
         }
     }
 
-    /// Upload all queued instances in one contiguous write and produce batched draw commands.
+    /// Upload all queued instances in one contiguous write and produce opaque + translucent batches.
     pub fn prepare_frame(
         &mut self,
         device: &wgpu::Device,
@@ -532,9 +607,10 @@ impl SpriteStackGpu {
         ambient_color: Vec3,
     ) -> Option<PreparedSpriteFrame> {
         self.flat_instances.clear();
-        let mut batches = Vec::new();
+        let mut opaque_batches = Vec::new();
+        let mut translucent_batches = Vec::new();
 
-        for (key, list) in &self.staging_by_key {
+        for (key, list) in &self.opaque_staging {
             if list.is_empty() {
                 continue;
             }
@@ -544,7 +620,24 @@ impl SpriteStackGpu {
             let start = self.flat_instances.len() as u32;
             self.flat_instances.extend_from_slice(list);
             let end = self.flat_instances.len() as u32;
-            batches.push(SpriteDrawBatch {
+            opaque_batches.push(SpriteDrawBatch {
+                bind_group: Arc::clone(&strip.bind_group),
+                slice_count: strip.slice_count,
+                instances: start..end,
+            });
+        }
+
+        for (key, list) in &self.translucent_staging {
+            if list.is_empty() {
+                continue;
+            }
+            let Some(strip) = self.strips.get(key) else {
+                continue;
+            };
+            let start = self.flat_instances.len() as u32;
+            self.flat_instances.extend_from_slice(list);
+            let end = self.flat_instances.len() as u32;
+            translucent_batches.push(SpriteDrawBatch {
                 bind_group: Arc::clone(&strip.bind_group),
                 slice_count: strip.slice_count,
                 instances: start..end,
@@ -584,10 +677,12 @@ impl SpriteStackGpu {
         );
 
         Some(PreparedSpriteFrame {
-            pipeline: Arc::clone(&self.pipeline),
+            opaque_pipeline: Arc::clone(&self.opaque_pipeline),
+            translucent_pipeline: Arc::clone(&self.translucent_pipeline),
             scene_bg: Arc::clone(&self.scene_bg),
             instance_buffer: buffer,
-            batches,
+            opaque_batches,
+            translucent_batches,
         })
     }
 }

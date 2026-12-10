@@ -284,10 +284,15 @@ impl Object {
     }
 
     /// C++ `Weapon::setClipPercentFull` (Weapon.cpp:1845) — floor, no reduce
-    /// unless `allow_reduction`.
-    pub fn set_weapon_clip_percent_full(weapon: &mut Weapon, percent: f32, allow_reduction: bool, frame: u32) {
+    /// unless `allow_reduction`. Returns `true` when ammo changed.
+    pub fn set_weapon_clip_percent_full(
+        weapon: &mut Weapon,
+        percent: f32,
+        allow_reduction: bool,
+        frame: u32,
+    ) -> bool {
         if weapon.clip_size == 0 {
-            return;
+            return false;
         }
         let ammo = (weapon.clip_size as f32 * percent.clamp(0.0, 1.0)).floor() as u32;
         let current = weapon.ammo.unwrap_or(0);
@@ -297,7 +302,14 @@ impl Object {
             weapon.next_fire_frame = frame;
             weapon.reload_started_frame = frame;
             weapon.reloading_clip = false;
-            weapon.frame_clock_status = if ammo > 0 { WeaponFireStatus::ReadyToFire } else { WeaponFireStatus::OutOfAmmo };
+            weapon.frame_clock_status = if ammo > 0 {
+                WeaponFireStatus::ReadyToFire
+            } else {
+                WeaponFireStatus::OutOfAmmo
+            };
+            true
+        } else {
+            false
         }
     }
 
@@ -334,14 +346,24 @@ impl Object {
             return false;
         };
         let progress = rearm.clip_fraction(now);
-        if let Some(w) = self.weapon.as_mut() {
-            Self::set_weapon_clip_percent_full(w, progress, false, now);
-        }
-        if let Some(w) = self.secondary_weapon.as_mut() {
-            Self::set_weapon_clip_percent_full(w, progress, false, now);
-        }
-        if let Some(w) = self.tertiary_weapon.as_mut() {
-            Self::set_weapon_clip_percent_full(w, progress, false, now);
+        let changed = [
+            self.weapon
+                .as_mut()
+                .is_some_and(|w| Self::set_weapon_clip_percent_full(w, progress, false, now)),
+            self.secondary_weapon
+                .as_mut()
+                .is_some_and(|w| Self::set_weapon_clip_percent_full(w, progress, false, now)),
+            self.tertiary_weapon
+                .as_mut()
+                .is_some_and(|w| Self::set_weapon_clip_percent_full(w, progress, false, now)),
+        ];
+        // C++ Weapon.cpp:1859: setClipPercentFull rebuilds scatter targets whenever ammo changes.
+        for (slot, did_change) in changed.into_iter().enumerate() {
+            if did_change {
+                if let Some(rule) = self.borrow_selected_native_weapon_rule(slot as u8).cloned() {
+                    self.weapon_instances[slot].rebuild_scatter_targets(&rule);
+                }
+            }
         }
         if self.weapons_need_clip_fill() {
             return false;

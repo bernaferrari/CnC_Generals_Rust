@@ -971,13 +971,17 @@ impl Object {
             );
         }
         let scatter_table_offset = self.take_scatter_table_offset(slot, random);
-        let scatter_radius = if scatter_table_offset.is_some() {
-            0.0
-        } else {
-            native_rule.as_ref().map_or(0.0, |rule| {
-                rule.scatter_radius + if target_is_infantry { rule.infantry_inaccuracy_dist } else { 0.0 }
-            })
-        };
+        // C++ Weapon.cpp:2584-2609 & :954-995: ScatterTarget clears victimObj
+        // and applies table offset, then fireWeaponTemplate STILL rolls ScatterRadius
+        // (without the infantry inaccuracy bonus when victimObj was cleared).
+        let scatter_radius = native_rule.as_ref().map_or(0.0, |rule| {
+            rule.scatter_radius
+                + if scatter_table_offset.is_none() && target_is_infantry {
+                    rule.infantry_inaccuracy_dist
+                } else {
+                    0.0
+                }
+        });
 
         let launch_transform = if projectile_object_name.is_empty() {
             None

@@ -449,7 +449,13 @@ impl CnCGameEngine {
                     ammo_pip_full: o.ammo_pip_full.min(255) as u8,
                     occupant_count: (o.occupant_count as u32).min(255) as u8,
                     max_garrison: (o.max_garrison as u32).min(255) as u8,
-                    disabled: o.disabled,
+                    // C++ Drawable.cpp:3614-3629 drawDisabled checks only these five types
+                    // (not under_construction or DISABLED_HELD).
+                    disabled: o.disabled_hacked
+                        || o.disabled_paralyzed
+                        || o.disabled_emp
+                        || o.disabled_subdued
+                        || o.disabled_underpowered,
                     // C++ ICON_CARBOMB only when WEAPONSET_CARBOMB && local owner.
                     is_carbomb: o.weapon_set_carbomb
                         && o.owner_player_id == Some(pres.local_player_id),
