@@ -169,7 +169,7 @@ fn decal_batch_vertices(
         .last()
         .is_none_or(|(texture, kind, _)| texture != &key.0 || *kind != key.1)
     {
-        groups.push((key.0, key.1, Vec::with_capacity(DECAL_DRAPE_VERTEX_COUNT)));
+        groups.push((key.0, key.1, Vec::with_capacity(DECAL_DRAPE_DEFAULT_VERTEX_RESERVE)));
     }
     &mut groups.last_mut().expect("active decal batch").2
 }
@@ -177,10 +177,16 @@ fn decal_batch_vertices(
 const SHADOW_DECAL_TYPE: u32 = 0x0000_0001;
 const SHADOW_ADDITIVE_DECAL_TYPE: u32 = 0x0000_0040;
 const SHADOW_PROJECTION_TYPE: u32 = 0x0000_0004;
-const DECAL_DRAPE_GRID: usize = 4;
-const DECAL_DRAPE_POINTS: usize = DECAL_DRAPE_GRID + 1;
-const DECAL_DRAPE_VERTEX_COUNT: usize = DECAL_DRAPE_GRID * DECAL_DRAPE_GRID * 6;
-type DecalLattice = [[DecalVertex; DECAL_DRAPE_POINTS]; DECAL_DRAPE_POINTS];
+/// C++ `MAP_XY_FACTOR` (10.0 world units per heightmap cell, `W3DProjectedShadow.cpp:1006-1055`).
+const DECAL_HEIGHTMAP_CELL_SIZE: f32 = 10.0;
+const DECAL_DRAPE_MIN_GRID: usize = 1;
+const DECAL_DRAPE_MAX_GRID: usize = 64;
+const DECAL_DRAPE_DEFAULT_VERTEX_RESERVE: usize = 16 * 6;
+struct DecalLattice {
+    cells_x: usize,
+    cells_y: usize,
+    vertices: Vec<DecalVertex>,
+}
 const DECAL_HEIGHT_LIFT: f32 = 0.15;
 
 fn decal_half_extents(decal: &DecalRenderItem) -> (f32, f32) {
@@ -227,16 +233,27 @@ fn build_decal_lattice(
     if half_x <= 0.0 || half_y <= 0.0 {
         return None;
     }
+    // C++ W3DProjectedShadow.cpp:1006-1055 tessellates the footprint per
+    // heightmap cell (MAP_XY_FACTOR = 10.0) so large decals drape across slopes.
+    let cells_x = ((half_x * 2.0) / DECAL_HEIGHTMAP_CELL_SIZE)
+        .ceil()
+        .clamp(DECAL_DRAPE_MIN_GRID as f32, DECAL_DRAPE_MAX_GRID as f32) as usize;
+    let cells_y = ((half_y * 2.0) / DECAL_HEIGHTMAP_CELL_SIZE)
+        .ceil()
+        .clamp(DECAL_DRAPE_MIN_GRID as f32, DECAL_DRAPE_MAX_GRID as f32) as usize;
+    let points_x = cells_x + 1;
+    let points_y = cells_y + 1;
     let sin_r = decal.rotation.sin();
     let cos_r = decal.rotation.cos();
     let base = decal.position;
     let color = decal.color;
+    let mut vertices = Vec::with_capacity(points_x * points_y);
     // Adjacent cells share the same world position, height and UV at each corner.
-    Some(std::array::from_fn(|iy| {
-        let v = iy as f32 / DECAL_DRAPE_GRID as f32;
+    for iy in 0..points_y {
+        let v = iy as f32 / cells_y as f32;
         let ly = -half_y + v * half_y * 2.0;
-        std::array::from_fn(|ix| {
-            let u = ix as f32 / DECAL_DRAPE_GRID as f32;
+        for ix in 0..points_x {
+            let u = ix as f32 / cells_x as f32;
             let lx = -half_x + u * half_x * 2.0;
             let rot_x = lx * cos_r - ly * sin_r;
             let rot_y = lx * sin_r + ly * cos_r;
@@ -252,23 +269,29 @@ fn build_decal_lattice(
                 }
                 _ => ground_z + DECAL_HEIGHT_LIFT,
             };
-            DecalVertex {
+            vertices.push(DecalVertex {
                 position: [wx, wy, wz],
                 color,
                 uv: [u + decal.uv_offset[0], v + decal.uv_offset[1]],
-            }
-        })
-    }))
+            });
+        }
+    }
+    Some(DecalLattice {
+        cells_x,
+        cells_y,
+        vertices,
+    })
 }
 
 fn append_draped_decal(vertices: &mut Vec<DecalVertex>, lattice: &DecalLattice) {
-    vertices.reserve(DECAL_DRAPE_VERTEX_COUNT);
-    for iy in 0..DECAL_DRAPE_GRID {
-        for ix in 0..DECAL_DRAPE_GRID {
-            let top_left = lattice[iy][ix];
-            let top_right = lattice[iy][ix + 1];
-            let bottom_left = lattice[iy + 1][ix];
-            let bottom_right = lattice[iy + 1][ix + 1];
+    let stride = lattice.cells_x + 1;
+    vertices.reserve(lattice.cells_x * lattice.cells_y * 6);
+    for iy in 0..lattice.cells_y {
+        for ix in 0..lattice.cells_x {
+            let top_left = lattice.vertices[iy * stride + ix];
+            let top_right = lattice.vertices[iy * stride + ix + 1];
+            let bottom_left = lattice.vertices[(iy + 1) * stride + ix];
+            let bottom_right = lattice.vertices[(iy + 1) * stride + ix + 1];
             vertices.extend_from_slice(&[
                 top_left,
                 top_right,
@@ -2230,9 +2253,9 @@ mod tests {
         };
         let lattice = build_decal_lattice(&decal, Some(&ground_height))
             .expect("valid decal lattice");
-        assert_eq!(calls.get(), DECAL_DRAPE_POINTS * DECAL_DRAPE_POINTS);
+        assert_eq!(calls.get(), (lattice.cells_x + 1) * (lattice.cells_y + 1));
         assert!(
-            lattice.iter().flatten().all(|vertex| {
+            lattice.vertices.iter().all(|vertex| {
                 (vertex.position[2] - (7.0 + DECAL_HEIGHT_LIFT)).abs() < f32::EPSILON
             }),
             "every draped decal point must use the explicit receiving terrain height"
@@ -2257,7 +2280,7 @@ mod tests {
         let ground_height = |x: f32, _: f32| Some(if x < 10.0 { 5.0 } else { 30.0 });
         let lattice = build_decal_lattice(&decal, Some(&ground_height))
             .expect("valid bridge decal lattice");
-        for vertex in lattice.iter().flatten() {
+        for vertex in &lattice.vertices {
             let expected = if vertex.position[0] < 10.0 { 26.5 } else { 30.0 };
             assert!(
                 (vertex.position[2] - expected).abs() < f32::EPSILON,

@@ -28,6 +28,7 @@ pub(super) struct BridgeFxParticleSpawn {
     pub matrix: Option<Mat3>,
     pub object_id: Option<u32>,
     pub override_radius: f32,
+    pub inline_draws: Option<Vec<crate::effects::fxlist_integration::ParticleFxInlineDraw>>,
 }
 
 #[derive(Default)]
@@ -95,7 +96,7 @@ pub fn flush_bridge_fx_effects_for_world(
             let mut client_random = world.snapshot_client_random();
             let terrain = world.terrain();
             for spawn in particle_spawns {
-                let created = spawn.nugget.do_fx_with_services(
+                let created = spawn.nugget.do_fx_with_services_and_inline_draws(
                     spawn.primary,
                     spawn.matrix.as_ref(),
                     spawn.object_id,
@@ -108,6 +109,7 @@ pub fn flush_bridge_fx_effects_for_world(
                         let layer = terrain.get_layer_for_destination(&point);
                         Some(terrain.get_layer_height(point.x, point.y, layer, None, true))
                     },
+                    spawn.inline_draws.as_deref(),
                 );
                 particle_count += created.len();
             }

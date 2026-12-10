@@ -2091,7 +2091,13 @@ impl ParticleSystemWrapper {
                 return;
             }
         }
-        let _ = client_random;
+        // C++ FXList.cpp:582-627, :782-790: draw particle placement random values
+        // inline at this nugget's position in the FXList before subsequent nuggets
+        // (Tracer, TerrainScorch, ViewShake) draw from the same client RNG stream.
+        let inline_draws = client_random.map(|rng| {
+            self.nugget
+                .sample_inline_draws(&mut |low, high| rng.next_real(low, high))
+        });
         let _ = enqueue_bridge_particle_spawn(
             world,
             BridgeFxParticleSpawn {
@@ -2100,6 +2106,7 @@ impl ParticleSystemWrapper {
                 matrix: mtx,
                 object_id,
                 override_radius,
+                inline_draws,
             },
         );
     }

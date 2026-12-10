@@ -1299,6 +1299,58 @@ impl GameLogic {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .bind_engine_audio(gamelogic::helpers::TheAudio::of(&self.world_services));
+        // C++ W3DProjectedShadow.cpp:1638-1649, :1828-1841 & W3DModelDraw.cpp:2825-2839:
+        // wire live receiving AssetManager into W3DModelDraw's model-bounds and
+        // sub-object name hooks so zero-sized decals/shadows and headlight hiding
+        // query real W3D HLOD/mesh prototypes on this world without process globals.
+        {
+            let bounds_assets = std::sync::Arc::clone(&assets);
+            gamelogic::object::draw::register_model_bounds_hook_in(
+                &self.world_services,
+                Some(std::sync::Arc::new(move |model_name: &str| {
+                    let mut manager = bounds_assets.lock().ok()?;
+                    let model = manager.load_w3d_model(model_name).ok()?;
+                    if let Some(size) = model.constructor_projected_decal_size_xy(model_name, 1.0) {
+                        return Some(([0.0, 0.0, 0.0], [size.x * 0.5, size.y * 0.5, 0.0]));
+                    }
+                    let min = model.bounding_box_min;
+                    let max = model.bounding_box_max;
+                    if min.is_finite() && max.is_finite() && max.cmpge(min).all() {
+                        let center = (min + max) * 0.5;
+                        let extent = (max - min) * 0.5;
+                        Some((center.to_array(), extent.to_array()))
+                    } else {
+                        None
+                    }
+                })),
+            );
+            let subobj_assets = std::sync::Arc::clone(&assets);
+            gamelogic::object::draw::register_sub_object_name_hook_in(
+                &self.world_services,
+                Some(std::sync::Arc::new(move |model_name: &str| {
+                    let Ok(mut manager) = subobj_assets.lock() else {
+                        return Vec::new();
+                    };
+                    let Ok(model) = manager.load_w3d_model(model_name) else {
+                        return Vec::new();
+                    };
+                    let mut names = Vec::new();
+                    for hlod in &model.hlods {
+                        for lod in &hlod.lods {
+                            for child in &lod.subobjects {
+                                names.push(child.name.clone());
+                            }
+                        }
+                        if let Some(agg) = &hlod.aggregates {
+                            for child in &agg.subobjects {
+                                names.push(child.name.clone());
+                            }
+                        }
+                    }
+                    names
+                })),
+            );
+        }
         // Existing standalone and Win32 callbacks still use this world's
         // published adapter. Both paths share the same manager.
         *self.main_services.asset_manager.lock().unwrap_or_else(|e| e.into_inner()) =

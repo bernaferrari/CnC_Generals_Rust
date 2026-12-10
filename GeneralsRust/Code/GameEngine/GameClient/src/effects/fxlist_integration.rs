@@ -765,7 +765,45 @@ impl ParticleSystemFXNugget {
             },
         )
     }
+}
 
+/// Inline client-RNG placement draws captured at the exact `FXList` nugget
+/// position (`FXList.cpp:582-627`) so queued bridge spawns preserve shared
+/// `GameClient` RNG ordering relative to subsequent Tracer/Scorch/ViewShake nuggets.
+#[derive(Debug, Clone, Copy)]
+pub struct ParticleFxInlineDraw {
+    pub radius: f32,
+    pub angle: f32,
+    pub height: Option<f32>,
+    pub delay_msec: f32,
+}
+
+impl ParticleSystemFXNugget {
+    /// Sample this nugget's placement draws inline from the caller's client RNG stream.
+    pub fn sample_inline_draws(
+        &self,
+        random: &mut dyn FnMut(f32, f32) -> f32,
+    ) -> Vec<ParticleFxInlineDraw> {
+        let count = self.count.max(0) as usize;
+        let mut draws = Vec::with_capacity(count);
+        for _ in 0..count {
+            let radius = self.radius.sample_with(&mut *random);
+            let angle = random(0.0, 2.0 * std::f32::consts::PI);
+            let height = (!self.create_at_ground_height)
+                .then(|| self.height.sample_with(&mut *random));
+            let delay_msec = self.delay.sample_with(&mut *random);
+            draws.push(ParticleFxInlineDraw {
+                radius,
+                angle,
+                height,
+                delay_msec,
+            });
+        }
+        draws
+    }
+}
+
+impl ParticleSystemFXNugget {
     /// The canonical FXList.cpp:570–641 loop with receiving particle storage,
     /// terrain observation and client random stream. Source pose is immutable;
     /// no object or manager publication is required during creation.
@@ -778,6 +816,29 @@ impl ParticleSystemFXNugget {
         manager: &mut ParticleSystemManager,
         random: &mut dyn FnMut(f32, f32) -> f32,
         ground_height: &mut dyn FnMut(Vec3) -> Option<f32>,
+    ) -> Vec<ParticleSystemId> {
+        self.do_fx_with_services_and_inline_draws(
+            primary,
+            mtx,
+            object_id,
+            override_radius,
+            manager,
+            random,
+            ground_height,
+            None,
+        )
+    }
+
+    pub fn do_fx_with_services_and_inline_draws(
+        &self,
+        primary: Vec3,
+        mtx: Option<&Mat3>,
+        object_id: Option<ObjectId>,
+        override_radius: f32,
+        manager: &mut ParticleSystemManager,
+        random: &mut dyn FnMut(f32, f32) -> f32,
+        ground_height: &mut dyn FnMut(Vec3) -> Option<f32>,
+        inline_draws: Option<&[ParticleFxInlineDraw]>,
     ) -> Vec<ParticleSystemId> {
         let mut created_systems = Vec::new();
 
@@ -793,7 +854,8 @@ impl ParticleSystemFXNugget {
         }
 
         // Create multiple systems based on count
-        for _ in 0..self.count {
+        for idx in 0..self.count.max(0) as usize {
+            let pre = inline_draws.and_then(|draws| draws.get(idx)).copied();
             // FXList.cpp:585 creates the system before placement observations.
             // Failed creation does not consume radius/height/delay observations.
             let result = manager.create_particle_system_with_random(&template, true, random);
@@ -803,8 +865,13 @@ impl ParticleSystemFXNugget {
             // C++ FXList.cpp:588-603 — radius draw, then angle draw; the
             // height draw happens only when the ground snap does NOT consume
             // the Z.
-            let radius = self.radius.sample_with(&mut *random);
-            let angle = random(0.0, 2.0 * std::f32::consts::PI);
+            let (radius, angle) = match pre {
+                Some(draw) => (draw.radius, draw.angle),
+                None => (
+                    self.radius.sample_with(&mut *random),
+                    random(0.0, 2.0 * std::f32::consts::PI),
+                ),
+            };
 
             let mut spawn_pos = Vec3::new(
                 primary.x + offset.x + radius * angle.cos(),
@@ -820,7 +887,11 @@ impl ParticleSystemFXNugget {
             match ground_z {
                 Some(z) => spawn_pos.z = z,
                 // C++ FXList.cpp:603 — non-ground branch samples Height.
-                None => spawn_pos.z += self.height.sample_with(&mut *random),
+                None => {
+                    spawn_pos.z += pre
+                        .and_then(|draw| draw.height)
+                        .unwrap_or_else(|| self.height.sample_with(&mut *random));
+                }
             }
 
             if let Ok(system_id) = result {
@@ -852,7 +923,9 @@ impl ParticleSystemFXNugget {
 
                     // C++: delayInMsec >= 0 → setInitialDelay(ceil(msec→frames)).
                     // -1 leave-sentinel keeps the template default.
-                    let delay_msec = self.delay.sample_with(&mut *random);
+                    let delay_msec = pre
+                        .map(|draw| draw.delay_msec)
+                        .unwrap_or_else(|| self.delay.sample_with(&mut *random));
                     if delay_msec >= 0.0 {
                         let delay_frames = (delay_msec * 30.0 / 1000.0).ceil() as u32;
                         system.set_initial_delay(delay_frames);
