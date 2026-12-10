@@ -36,6 +36,7 @@ const MAX_MESSAGE: usize = 128 * 1024;
 pub(crate) enum MenuAction {
     Press(String),
     RightPress(String),
+    EditText,
     SubmitText(String),
     DismissCredits,
     Select { name: String, index: usize },
@@ -46,6 +47,7 @@ impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
             Self::DismissCredits => SharedString::from("credits-back"),
+            Self::EditText => SharedString::from("text-edit"),
             Self::Press(name) | Self::RightPress(name) | Self::SubmitText(name) => {
                 SharedString::from(name.clone())
             }
@@ -262,16 +264,12 @@ impl MenuScreen {
         matches!(self.layout.as_str(), "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd")
     }
 
-    fn is_modal_dialog(&self) -> bool {
-        matches!(
-            self.layout.as_str(),
-            "quitmenu.wnd"
-                | "quitmessagebox.wnd"
-                | "quitnosave.wnd"
-                | "messagebox.wnd"
-                | "popupsaveload.wnd"
-                | "popupreplay.wnd"
-        )
+    fn is_alert_dialog(&self) -> bool {
+        matches!(self.layout.as_str(), "quitmessagebox.wnd" | "messagebox.wnd")
+    }
+
+    fn is_pause_menu(&self) -> bool {
+        matches!(self.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd")
     }
 
     fn is_loading_screen(&self) -> bool {
@@ -318,28 +316,59 @@ impl MenuScreen {
 
     fn escape_action(&self) -> Option<MenuAction> {
         // The original screens handle Escape by selecting these authored buttons.
-        let action = match self.layout.as_str() {
-            "creditsmenu.wnd" => MenuAction::DismissCredits,
-            "optionsmenu.wnd" => {
-                let advanced_back = MenuAction::Press("OptionsMenu.wnd:ButtonAdvanceBack".into());
-                if self.controls.iter().any(|control| control.permits(&advanced_back)) {
-                    advanced_back
-                } else {
-                    MenuAction::Press("OptionsMenu.wnd:ButtonBack".into())
-                }
+        let candidates: &[&str] = match self.layout.as_str() {
+            "creditsmenu.wnd" => {
+                let action = MenuAction::DismissCredits;
+                return self
+                    .controls
+                    .iter()
+                    .any(|control| control.permits(&action))
+                    .then_some(action);
             }
-            "challengemenu.wnd" => MenuAction::Press("ChallengeMenu.wnd:ButtonBack".into()),
-            "replaymenu.wnd" => MenuAction::Press("ReplayMenu.wnd:ButtonBack".into()),
-            "skirmishgameoptionsmenu.wnd" => MenuAction::Press("SkirmishGameOptionsMenu.wnd:ButtonBack".into()),
-            "skirmishmapselectmenu.wnd" => MenuAction::Press("SkirmishMapSelectMenu.wnd:ButtonBack".into()),
-            "mapselectmenu.wnd" => MenuAction::Press("MapSelectMenu.wnd:ButtonBack".into()),
-            "scorescreen.wnd" => MenuAction::Press("ScoreScreen.wnd:ButtonOk".into()),
+            "optionsmenu.wnd" => &[
+                "OptionsMenu.wnd:ButtonAdvanceBack",
+                "OptionsMenu.wnd:ButtonBack",
+            ],
+            "singleplayermenu.wnd" => &["SinglePlayerMenu.wnd:ButtonBack"],
+            "difficultyselect.wnd" => &[
+                "DifficultySelect.wnd:ButtonCancel",
+                "DifficultySelect.wnd:ButtonBack",
+            ],
+            "challengemenu.wnd" => &["ChallengeMenu.wnd:ButtonBack"],
+            "replaymenu.wnd" => &["ReplayMenu.wnd:ButtonBack"],
+            "saveload.wnd" => &[
+                "SaveLoad.wnd:ButtonCancel",
+                "SaveLoad.wnd:ButtonBack",
+            ],
+            "popupsaveload.wnd" => &[
+                "PopupSaveLoad.wnd:ButtonCancel",
+                "PopupSaveLoad.wnd:ButtonBack",
+            ],
+            "popupreplay.wnd" => &["PopupReplay.wnd:ButtonBack"],
+            "quitmenu.wnd" => &["QuitMenu.wnd:ButtonReturn"],
+            "quitnosave.wnd" => &["QuitNoSave.wnd:ButtonReturn"],
+            "messagebox.wnd" => &[
+                "MessageBox.wnd:ButtonCancel",
+                "MessageBox.wnd:ButtonNo",
+                "MessageBox.wnd:ButtonOk",
+            ],
+            "quitmessagebox.wnd" => &[
+                "QuitMessageBox.wnd:ButtonCancel",
+                "QuitMessageBox.wnd:ButtonNo",
+            ],
+            "skirmishgameoptionsmenu.wnd" => &["SkirmishGameOptionsMenu.wnd:ButtonBack"],
+            "skirmishmapselectmenu.wnd" => &["SkirmishMapSelectMenu.wnd:ButtonBack"],
+            "mapselectmenu.wnd" => &["MapSelectMenu.wnd:ButtonBack"],
+            "scorescreen.wnd" => &["ScoreScreen.wnd:ButtonOk"],
             _ => return None,
         };
-        self.controls
-            .iter()
-            .any(|control| control.permits(&action))
-            .then_some(action)
+        candidates.iter().find_map(|name| {
+            let action = MenuAction::Press((*name).to_owned());
+            self.controls
+                .iter()
+                .any(|control| control.permits(&action))
+                .then_some(action)
+        })
     }
 }
 
@@ -369,6 +398,10 @@ fn activate(revision: u64, action: MenuAction, edits: Vec<MenuTextEdit>) {
             edits,
         },
     );
+}
+
+fn notify_text_edit(revision: u64, edit: MenuTextEdit) {
+    activate(revision, MenuAction::EditText, vec![edit]);
 }
 
 fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result<()> {
@@ -522,22 +555,43 @@ impl MenuWindow {
                     revision,
                     action,
                     edits,
-                } if (revision == self.revision
-                    || (matches!(action, MenuAction::SetSlider { .. })
-                        && (self.layout_start..=self.revision).contains(&revision)))
-                    && self.screen.as_ref() == Some(current)
-                    && current
-                        .controls
-                        .iter()
-                        .any(|control| control.permits(&action))
+                } if (self.layout_start..=self.revision).contains(&revision)
+                    && self.screen.as_ref().is_some_and(|s| s.layout == current.layout)
+                    && (matches!(action, MenuAction::EditText)
+                        || current
+                            .controls
+                            .iter()
+                            .any(|control| control.permits(&action)))
                     && edits.iter().enumerate().all(|(index, edit)| {
                         !edits[..index].iter().any(|prior| prior.name == edit.name)
-                                && current.controls.iter().any(|control| {
-                                    matches!(control, MenuControl::Text(text) if text.permits(edit))
-                                })
+                            && current.controls.iter().any(|control| {
+                                matches!(control, MenuControl::Text(text) if text.permits(edit))
+                            })
                     }) =>
                 {
-                    return Ok(Some((action, edits)));
+                    // Coalesce consecutive SetSlider events for the same slider so rapid drags never rubber-band.
+                    let mut final_action = action;
+                    let mut final_edits = edits;
+                    if let MenuAction::SetSlider { ref name, .. } = final_action {
+                        let target_name = name.clone();
+                        while let Ok(MenuEvent::Activate {
+                            revision: next_rev,
+                            action: next_action,
+                            edits: next_edits,
+                        }) = self.incoming.try_recv()
+                        {
+                            if (self.layout_start..=self.revision).contains(&next_rev)
+                                && matches!(&next_action, MenuAction::SetSlider { name: n, .. } if n == &target_name)
+                                && current.controls.iter().any(|c| c.permits(&next_action))
+                            {
+                                final_action = next_action;
+                                final_edits = next_edits;
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                    return Ok(Some((final_action, final_edits)));
                 }
                 _ => {}
             }
@@ -561,7 +615,8 @@ struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
     open_picker: Option<String>,
-    dragging_slider: Option<String>,
+    /// Active slider drag: `(control_name, last_sent_optimistic_value)`.
+    dragging_slider: Option<(String, i32)>,
     shell_backdrop_ready: bool,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
@@ -569,6 +624,7 @@ struct MenuView {
 
 impl MenuView {
     fn sync_text_fields(&mut self, cx: &mut Context<Self>) {
+        let revision = self.frame.revision;
         self.text_fields.retain(|name, _| {
             self.frame
                 .screen
@@ -582,9 +638,9 @@ impl MenuView {
                     .text_fields
                     .entry(text.name.clone())
                     .or_insert_with(|| {
-                        cx.new(|cx| text_input::TextInput::new(text, cx.focus_handle()))
+                        cx.new(|cx| text_input::TextInput::new(text, revision, cx.focus_handle()))
                     });
-                input.update(cx, |input, cx| input.sync(text, cx));
+                input.update(cx, |input, cx| input.sync(text, revision, cx));
             }
         }
     }
@@ -601,9 +657,11 @@ impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
         let shell_screen = self.frame.screen.uses_shell_scene();
-        let modal_dialog = self.frame.screen.is_modal_dialog();
+        let alert_dialog = self.frame.screen.is_alert_dialog();
+        let pause_menu = self.frame.screen.is_pause_menu();
         let loading_screen = self.frame.screen.is_loading_screen();
         let credits_screen = self.frame.screen.layout == "creditsmenu.wnd";
+        let has_escape = self.frame.screen.escape_action().is_some();
         let score = self.frame.screen.controls.iter().find_map(|control| match control {
             MenuControl::ScoreSummary(score) => Some(score),
             _ => None,
@@ -614,7 +672,8 @@ impl Render for MenuView {
             || options.is_some()
             || score.is_some()
             || skirmish_screen
-            || modal_dialog
+            || alert_dialog
+            || pause_menu
             || loading_screen
             || credits_screen;
         let colors = Theme::global(cx).tokens.colors;
@@ -680,8 +739,7 @@ impl Render for MenuView {
                 } else {
                     cx.propagate();
                 }
-            }))
-            .when(!structured_screen, |body| body.overflow_y_scroll());
+            }));
 
         let mut render_row = |index: usize, row: MenuRow<'_>| {
             let control = match row {
@@ -757,7 +815,14 @@ impl Render for MenuView {
                         .into_any_element();
                 }
                 MenuControl::Slider(slider) => {
-                    return render_slider(slider, index, revision, &colors, cx);
+                    return render_slider(
+                        slider,
+                        index,
+                        revision,
+                        self.dragging_slider.as_ref(),
+                        &colors,
+                        cx,
+                    );
                 }
                 MenuControl::Choices(choices) => {
                     return render_choices(
@@ -1112,13 +1177,17 @@ impl Render for MenuView {
                 ),
             )
             .into_any_element()
-        } else if modal_dialog {
+        } else if alert_dialog {
             let mut body_items = Vec::new();
             let mut action_items = Vec::new();
             for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
                 let is_action = matches!(
                     &row,
-                    MenuRow::Control(MenuControl::Action { checkbox: false, .. })
+                    MenuRow::Control(MenuControl::Action {
+                        action: MenuAction::Press(_),
+                        checkbox: false,
+                        ..
+                    })
                 );
                 let el = render_row(index, row);
                 if is_action {
@@ -1128,48 +1197,132 @@ impl Render for MenuView {
                 }
             }
             pane.child(
-                div()
-                    .relative()
-                    .size_full()
-                    .bg(rgba(0x040912d8))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .child(
-                        div()
-                            .w(px(480.))
-                            .max_w_full()
-                            .border_1()
-                            .border_t_2()
-                            .border_color(rgba(0x5268d8cc))
-                            .bg(rgba(0x081324f7))
-                            .shadow_lg()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .p_5()
-                                    .flex()
-                                    .flex_col()
-                                    .gap_3()
-                                    .children(body_items),
-                            )
-                            .child(
-                                div()
-                                    .px_5()
-                                    .py_3()
-                                    .bg(rgba(0x0b172bea))
-                                    .border_t_1()
-                                    .border_color(rgba(0x5268d866))
-                                    .flex()
-                                    .flex_wrap()
-                                    .items_center()
-                                    .justify_end()
-                                    .gap_2()
-                                    .children(action_items),
-                            ),
-                    ),
+                shell_style::stage(backdrop, &colors).child(
+                    div()
+                        .relative()
+                        .size_full()
+                        .bg(rgba(0x040912c8))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .p_6()
+                        .child(
+                            div()
+                                .w(px(480.))
+                                .max_w_full()
+                                .max_h_full()
+                                .overflow_hidden()
+                                .border_1()
+                                .border_t_2()
+                                .border_color(rgba(0x5268d8cc))
+                                .bg(rgba(0x081324f7))
+                                .shadow_lg()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .p_5()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_3()
+                                        .overflow_y_scrollbar()
+                                        .id(SharedString::from(format!(
+                                            "alert-body/{}",
+                                            self.frame.screen.layout
+                                        )))
+                                        .children(body_items),
+                                )
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .px_5()
+                                        .py_3()
+                                        .bg(rgba(0x0b172bea))
+                                        .border_t_1()
+                                        .border_color(rgba(0x5268d866))
+                                        .flex()
+                                        .flex_wrap()
+                                        .items_center()
+                                        .justify_end()
+                                        .gap_2()
+                                        .children(action_items),
+                                ),
+                        ),
+                ),
+            )
+            .into_any_element()
+        } else if pause_menu {
+            let mut items = Vec::new();
+            for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
+                items.push(render_row(index, row));
+            }
+            pane.child(
+                shell_style::stage(backdrop, &colors).child(
+                    div()
+                        .relative()
+                        .size_full()
+                        .bg(rgba(0x040912c8))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .p_6()
+                        .child(
+                            div()
+                                .w(px(360.))
+                                .max_w_full()
+                                .max_h_full()
+                                .overflow_hidden()
+                                .border_1()
+                                .border_t_2()
+                                .border_color(rgba(0x5268d8cc))
+                                .bg(rgba(0x081324f7))
+                                .shadow_lg()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_between()
+                                        .px_5()
+                                        .py_3()
+                                        .bg(rgba(0x0d1b31ea))
+                                        .border_b_1()
+                                        .border_color(rgba(0x5268d888))
+                                        .child(
+                                            div()
+                                                .text_base()
+                                                .font_weight(FontWeight::BOLD)
+                                                .text_color(rgba(0xe0b86cff))
+                                                .child("GAME PAUSED"),
+                                        )
+                                        .children(has_escape.then(|| {
+                                            div()
+                                                .text_xs()
+                                                .text_color(colors.muted_foreground)
+                                                .child("ESC to resume")
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_h(px(0.))
+                                        .p_4()
+                                        .flex()
+                                        .flex_col()
+                                        .gap_2()
+                                        .overflow_y_scrollbar()
+                                        .id(SharedString::from(format!(
+                                            "pause-menu/{}",
+                                            self.frame.screen.layout
+                                        )))
+                                        .children(items),
+                                ),
+                        ),
+                ),
             )
             .into_any_element()
         } else if credits_screen {
@@ -1255,6 +1408,7 @@ impl Render for MenuView {
                                 .children(header_title.map(|title| {
                                     div()
                                         .flex()
+                                        .flex_shrink_0()
                                         .items_center()
                                         .justify_between()
                                         .px_5()
@@ -1269,12 +1423,12 @@ impl Render for MenuView {
                                                 .text_color(colors.foreground)
                                                 .child(title),
                                         )
-                                        .child(
+                                        .children(has_escape.then(|| {
                                             div()
                                                 .text_xs()
                                                 .text_color(colors.muted_foreground)
-                                                .child("ESC to go back"),
-                                        )
+                                                .child("ESC to go back")
+                                        }))
                                 }))
                                 .child(
                                     div()
@@ -1285,11 +1439,15 @@ impl Render for MenuView {
                                         .gap_2()
                                         .p_4()
                                         .overflow_y_scrollbar()
-                                        .id("menu-screen-body")
+                                        .id(SharedString::from(format!(
+                                            "menu-screen-body/{}",
+                                            self.frame.screen.layout
+                                        )))
                                         .children(content_items),
                                 )
                                 .children((!footer_actions.is_empty()).then(|| {
                                     div()
+                                        .flex_shrink_0()
                                         .px_5()
                                         .py_3()
                                         .bg(rgba(0x0a1527eb))
@@ -1460,7 +1618,6 @@ fn render_map_preview(
         .h(px(height * scale))
         .max_w_full()
         .rounded_sm()
-        .overflow_hidden()
         .border_1()
         .border_color(rgba(0x5268d8aa))
         .bg(rgba(0x091426ff))
@@ -1468,13 +1625,21 @@ fn render_map_preview(
         .tab_group()
         .tab_index(section as isize)
         .tab_stop(false)
-        .children(preview.image.as_deref().map(|path| {
-            img(path)
+        // Clip only the map image so start-position pins near map edges are never cut in half.
+        .child(
+            div()
                 .absolute()
                 .inset_0()
-                .size_full()
-                .object_fit(ObjectFit::Fill)
-        }))
+                .overflow_hidden()
+                .rounded_sm()
+                .children(preview.image.as_deref().map(|path| {
+                    img(path)
+                        .absolute()
+                        .inset_0()
+                        .size_full()
+                        .object_fit(ObjectFit::Fill)
+                })),
+        )
         .children(preview.positions.iter().enumerate().map(|(index, position)| {
             let name = position.name.clone();
             let (bg_color, border_color, text_color) = if position.occupied {
@@ -1670,11 +1835,15 @@ fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -
         .items_center()
         .flex_1()
         .min_w(px(0.))
+        .overflow_hidden()
         .gap_2()
         .when(reserve_marker, |label| label.child(marker))
         .child(
             div()
+                .flex_1()
                 .min_w(px(0.))
+                .overflow_hidden()
+                .whitespace_nowrap()
                 .text_ellipsis()
                 .child(SharedString::from(text.to_owned())),
         )
@@ -1746,10 +1915,10 @@ fn render_choices(
             gpui::Anchor::TopLeft
         };
         Popover::new(SharedString::from(format!("{name}/picker")))
+            .appearance(false)
             .trigger_style(gpui::StyleRefinement::default().w_full())
             .anchor(anchor)
             .offset(px(4.))
-            .p_1()
             .open(is_open)
             .on_open_change(move |open, _, cx| {
                 let _ = open_owner.update(cx, |view, cx| {
@@ -1763,58 +1932,64 @@ fn render_choices(
             })
             .trigger(trigger)
             .content(move |_, _, cx| {
+                let list_id = SharedString::from(format!("choices/{name}"));
+                // Outer non-scrolling wrapper holds border/bg/shadow so borders never scroll off.
                 div()
                     .w(px(width))
-                    .max_h(px(264.))
+                    .max_h(px(268.))
                     .flex()
                     .flex_col()
-                    .gap(px(2.))
-                    .p_1()
+                    .overflow_hidden()
                     .rounded_sm()
                     .border_1()
                     .border_color(rgba(0x5268d8cc))
                     .bg(rgba(0x0b1628fa))
                     .shadow_lg()
-                    .overflow_y_scrollbar()
-                    .id("choices")
-                    .children(items.iter().enumerate().map(|(row, item)| {
-                        let event = MenuAction::Select {
-                            name: name.clone(),
-                            index: row,
-                        };
-                        let owner = owner.clone();
-                        let is_selected = selected == Some(row);
-                        Button::new(event.element_id())
-                            .ghost()
-                            .with_size(Size::Small)
-                            .selected(is_selected)
-                            .disabled(!item.enabled)
-                            .w_full()
-                            .flex_shrink_0()
-                            .when(is_selected, |button| {
-                                button
-                                    .border_l_2()
-                                    .border_color(rgba(0x7acef5ff))
-                                    .bg(rgba(0x1b3a60cc))
-                            })
-                            .child(choice_label(&item.text, Some(item), reserve_marker))
-                            .on_click(cx.listener(move |state, _, window, cx| {
-                                let edits = owner
-                                    .upgrade()
-                                    .map(|view| view.read(cx).text_edits(cx))
-                                    .unwrap_or_default();
-                                activate(revision, event.clone(), edits);
-                                state.dismiss(window, cx);
-                            }))
-                    }))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_h(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .p_1()
+                            .overflow_y_scrollbar()
+                            .id(list_id)
+                            .children(items.iter().enumerate().map(|(row, item)| {
+                                let event = MenuAction::Select {
+                                    name: name.clone(),
+                                    index: row,
+                                };
+                                let owner = owner.clone();
+                                let is_selected = selected == Some(row);
+                                Button::new(event.element_id())
+                                    .ghost()
+                                    .with_size(Size::Small)
+                                    .selected(is_selected)
+                                    .disabled(!item.enabled)
+                                    .w_full()
+                                    .flex_shrink_0()
+                                    .when(is_selected, |button| {
+                                        button
+                                            .border_l_2()
+                                            .border_color(rgba(0x7acef5ff))
+                                            .bg(rgba(0x1b3a60cc))
+                                    })
+                                    .child(choice_label(&item.text, Some(item), reserve_marker))
+                                    .on_click(cx.listener(move |state, _, window, cx| {
+                                        let edits = owner
+                                            .upgrade()
+                                            .map(|view| view.read(cx).text_edits(cx))
+                                            .unwrap_or_default();
+                                        activate(revision, event.clone(), edits);
+                                        state.dismiss(window, cx);
+                                    }))
+                            })),
+                    )
             })
             .into_any_element()
     } else {
-        div()
-            .id(SharedString::from(choices.name.clone()))
-            .opacity(0.6)
-            .child(trigger)
-            .into_any_element()
+        trigger.into_any_element()
     };
     div()
         .flex()
@@ -1835,6 +2010,7 @@ fn render_slider(
     slider: &MenuSlider,
     index: usize,
     revision: u64,
+    dragging_slider: Option<&(String, i32)>,
     colors: &ColorTokens,
     cx: &Context<MenuView>,
 ) -> gpui::AnyElement {
@@ -1842,168 +2018,246 @@ fn render_slider(
     let min = slider.min;
     let max = slider.max;
     let span = f64::from(max) - f64::from(min);
+    // Use optimistic local value while dragging to prevent rubber-banding and IPC spam.
+    let display_value = dragging_slider
+        .filter(|(drag_name, _)| drag_name == &name)
+        .map(|(_, val)| (*val).clamp(min, max))
+        .unwrap_or(slider.value.clamp(min, max));
     let fraction = if span > 0.0 {
-        ((f64::from(slider.value) - f64::from(min)) / span).clamp(0.0, 1.0) as f32
+        ((f64::from(display_value) - f64::from(min)) / span).clamp(0.0, 1.0) as f32
     } else {
         0.0
     };
     let enabled = slider.enabled && min < max;
+    let step_size = if max.saturating_sub(min) >= 1000 {
+        100
+    } else if max.saturating_sub(min) >= 100 {
+        5
+    } else {
+        1
+    };
     let owner = cx.entity().downgrade();
     let move_owner = owner.clone();
     let up_owner = owner.clone();
     let down_name = name.clone();
     let move_name = name.clone();
-    let current_value = slider.value;
+    let key_track_name = name.clone();
+    // Inset inner rail by 7px horizontally so the 14px thumb stays inside bounds and never overlaps steppers.
     let track = div()
+        .id(SharedString::from(format!("{name}/track")))
         .relative()
         .flex_1()
-        .h(px(24.))
+        .h(px(26.))
+        .px(px(7.))
         .flex()
         .items_center()
-        .when(enabled, |d| d.cursor_pointer())
+        .rounded_sm()
+        .border_1()
+        .border_color(rgba(0x00000000))
+        .when(enabled, |d| {
+            d.cursor_pointer()
+                .tab_index(1)
+                .focus(|style| style.border_color(colors.primary))
+                .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
+                    let delta = match key.keystroke.key.as_str() {
+                        "left" => -step_size,
+                        "right" => step_size,
+                        "pageup" => step_size * 5,
+                        "pagedown" => -(step_size * 5),
+                        "home" => min.saturating_sub(display_value),
+                        "end" => max.saturating_sub(display_value),
+                        _ => return,
+                    };
+                    let next = display_value.saturating_add(delta).clamp(min, max);
+                    if next != display_value {
+                        activate(
+                            view.frame.revision,
+                            MenuAction::SetSlider {
+                                name: key_track_name.clone(),
+                                value: next,
+                            },
+                            view.text_edits(cx),
+                        );
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
+        })
         .child(
             div()
                 .relative()
                 .w_full()
-                .h(px(6.))
-                .rounded_full()
-                .border_1()
-                .border_color(rgba(0x5268d888))
-                .bg(rgba(0x0c1728ff))
+                .h(px(24.))
+                .flex()
+                .items_center()
                 .child(
                     div()
-                        .h_full()
-                        .w(gpui::relative(fraction))
+                        .relative()
+                        .w_full()
+                        .h(px(6.))
                         .rounded_full()
-                        .bg(if enabled {
+                        .border_1()
+                        .border_color(rgba(0x5268d888))
+                        .bg(rgba(0x0c1728ff))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(gpui::relative(fraction))
+                                .rounded_full()
+                                .bg(if enabled {
+                                    colors.primary
+                                } else {
+                                    colors.muted_foreground
+                                }),
+                        ),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(gpui::relative(fraction))
+                        .ml(px(-7.))
+                        .size(px(14.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(if enabled {
                             colors.primary
                         } else {
-                            colors.muted_foreground
-                        }),
-                ),
-        )
-        .child(
-            div()
-                .absolute()
-                .left(gpui::relative(fraction))
-                .ml(px(-7.))
-                .size(px(14.))
-                .rounded_full()
-                .border_2()
-                .border_color(if enabled {
-                    colors.primary
-                } else {
-                    colors.border
-                })
-                .bg(rgb(0xe8edf4))
-                .shadow_sm(),
-        )
-        .child(
-            gpui::canvas(
-                |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
-                move |bounds, hitbox, window, _| {
-                    let down_name = down_name.clone();
-                    let down_owner = owner.clone();
-                    window.on_mouse_event(
-                        move |event: &gpui::MouseDownEvent, phase, window, cx| {
-                            let width = f64::from(f32::from(bounds.size.width));
-                            if enabled
-                                && phase.bubble()
-                                && event.button == gpui::MouseButton::Left
-                                && width > 0.0
-                                && hitbox.is_hovered(window)
-                            {
-                                let offset =
-                                    f64::from(f32::from(event.position.x - bounds.origin.x));
-                                let value = (f64::from(min)
-                                    + span * (offset / width).clamp(0.0, 1.0))
-                                .round() as i32;
-                                let (live_revision, edits) = down_owner
-                                    .upgrade()
-                                    .map(|entity| {
-                                        let mut rev = revision;
+                            colors.border
+                        })
+                        .bg(rgb(0xe8edf4))
+                        .shadow_sm(),
+                )
+                .child(
+                    gpui::canvas(
+                        |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+                        move |bounds, hitbox, window, _| {
+                            let down_name = down_name.clone();
+                            let down_owner = owner.clone();
+                            window.on_mouse_event(
+                                move |event: &gpui::MouseDownEvent, phase, window, cx| {
+                                    let width = f64::from(f32::from(bounds.size.width));
+                                    if enabled
+                                        && phase.bubble()
+                                        && event.button == gpui::MouseButton::Left
+                                        && width > 0.0
+                                        && hitbox.is_hovered(window)
+                                    {
+                                        let offset = f64::from(f32::from(
+                                            event.position.x - bounds.origin.x,
+                                        ));
+                                        let value = (f64::from(min)
+                                            + span * (offset / width).clamp(0.0, 1.0))
+                                        .round()
+                                            as i32;
+                                        let (live_revision, edits) = down_owner
+                                            .upgrade()
+                                            .map(|entity| {
+                                                let mut rev = revision;
+                                                let mut edits = Vec::new();
+                                                entity.update(cx, |view, cx| {
+                                                    view.dragging_slider =
+                                                        Some((down_name.clone(), value));
+                                                    rev = view.frame.revision;
+                                                    edits = view.text_edits(cx);
+                                                    cx.notify();
+                                                });
+                                                (rev, edits)
+                                            })
+                                            .unwrap_or((revision, Vec::new()));
+                                        activate(
+                                            live_revision,
+                                            MenuAction::SetSlider {
+                                                name: down_name.clone(),
+                                                value,
+                                            },
+                                            edits,
+                                        );
+                                        cx.stop_propagation();
+                                    }
+                                },
+                            );
+                            let move_name = move_name.clone();
+                            let move_owner = move_owner.clone();
+                            window.on_mouse_event(
+                                move |event: &gpui::MouseMoveEvent, phase, _, cx| {
+                                    let width = f64::from(f32::from(bounds.size.width));
+                                    if !enabled || !phase.bubble() || width <= 0.0 {
+                                        return;
+                                    }
+                                    let Some(entity) = move_owner.upgrade() else {
+                                        return;
+                                    };
+                                    // Clear drag if left button was released outside the window.
+                                    if event.pressed_button != Some(gpui::MouseButton::Left) {
+                                        if entity
+                                            .read(cx)
+                                            .dragging_slider
+                                            .as_ref()
+                                            .is_some_and(|(n, _)| n == &move_name)
+                                        {
+                                            entity.update(cx, |view, cx| {
+                                                view.dragging_slider = None;
+                                                cx.notify();
+                                            });
+                                        }
+                                        return;
+                                    }
+                                    let last_sent = {
+                                        let view = entity.read(cx);
+                                        match &view.dragging_slider {
+                                            Some((n, val)) if n == &move_name => *val,
+                                            _ => return,
+                                        }
+                                    };
+                                    let offset = f64::from(f32::from(
+                                        event.position.x - bounds.origin.x,
+                                    ));
+                                    let value = (f64::from(min)
+                                        + span * (offset / width).clamp(0.0, 1.0))
+                                    .round()
+                                        as i32;
+                                    if value != last_sent {
+                                        let mut live_revision = revision;
                                         let mut edits = Vec::new();
                                         entity.update(cx, |view, cx| {
-                                            view.dragging_slider = Some(down_name.clone());
-                                            rev = view.frame.revision;
+                                            view.dragging_slider =
+                                                Some((move_name.clone(), value));
+                                            live_revision = view.frame.revision;
                                             edits = view.text_edits(cx);
+                                            cx.notify();
                                         });
-                                        (rev, edits)
-                                    })
-                                    .unwrap_or((revision, Vec::new()));
-                                activate(
-                                    live_revision,
-                                    MenuAction::SetSlider {
-                                        name: down_name.clone(),
-                                        value,
-                                    },
-                                    edits,
-                                );
-                                cx.stop_propagation();
-                            }
+                                        activate(
+                                            live_revision,
+                                            MenuAction::SetSlider {
+                                                name: move_name.clone(),
+                                                value,
+                                            },
+                                            edits,
+                                        );
+                                    }
+                                },
+                            );
+                            let up_owner = up_owner.clone();
+                            window.on_mouse_event(
+                                move |event: &gpui::MouseUpEvent, phase, _, cx| {
+                                    if phase.bubble() && event.button == gpui::MouseButton::Left {
+                                        let _ = up_owner.update(cx, |view, cx| {
+                                            if view.dragging_slider.take().is_some() {
+                                                cx.notify();
+                                            }
+                                        });
+                                    }
+                                },
+                            );
                         },
-                    );
-                    let move_name = move_name.clone();
-                    let move_owner = move_owner.clone();
-                    window.on_mouse_event(
-                        move |event: &gpui::MouseMoveEvent, phase, _, cx| {
-                            let width = f64::from(f32::from(bounds.size.width));
-                            if !enabled
-                                || !phase.bubble()
-                                || event.pressed_button != Some(gpui::MouseButton::Left)
-                                || width <= 0.0
-                            {
-                                return;
-                            }
-                            let Some(entity) = move_owner.upgrade() else {
-                                return;
-                            };
-                            let (is_dragging, live_revision, edits) = {
-                                let view = entity.read(cx);
-                                (
-                                    view.dragging_slider.as_deref() == Some(move_name.as_str()),
-                                    view.frame.revision,
-                                    view.text_edits(cx),
-                                )
-                            };
-                            if !is_dragging {
-                                return;
-                            }
-                            let offset =
-                                f64::from(f32::from(event.position.x - bounds.origin.x));
-                            let value = (f64::from(min)
-                                + span * (offset / width).clamp(0.0, 1.0))
-                            .round() as i32;
-                            if value != current_value {
-                                activate(
-                                    live_revision,
-                                    MenuAction::SetSlider {
-                                        name: move_name.clone(),
-                                        value,
-                                    },
-                                    edits,
-                                );
-                            }
-                        },
-                    );
-                    let up_owner = up_owner.clone();
-                    window.on_mouse_event(
-                        move |event: &gpui::MouseUpEvent, phase, _, cx| {
-                            if phase.bubble() && event.button == gpui::MouseButton::Left {
-                                let _ = up_owner.update(cx, |view, _| {
-                                    view.dragging_slider = None;
-                                });
-                            }
-                        },
-                    );
-                },
-            )
-            .absolute()
-            .inset_0(),
+                    )
+                    .absolute()
+                    .inset_0(),
+                ),
         );
     let stepper = |suffix, label, offset: i32, tab| {
         let name = slider.name.clone();
-        let value = slider.value.saturating_add(offset).clamp(min, max);
+        let value = display_value.saturating_add(offset).clamp(min, max);
         let step = div()
             .id(SharedString::from(format!("{name}/{suffix}")))
             .size(px(26.))
@@ -2017,7 +2271,7 @@ fn render_slider(
             .text_sm()
             .font_weight(FontWeight::BOLD)
             .child(label);
-        if enabled && slider.value != value {
+        if enabled && display_value != value {
             let key_name = name.clone();
             step.tab_index(tab)
                 .cursor_pointer()
@@ -2026,7 +2280,7 @@ fn render_slider(
                 .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
                     if matches!(key.keystroke.key.as_str(), "enter" | "space") {
                         activate(
-                            revision,
+                            view.frame.revision,
                             MenuAction::SetSlider {
                                 name: key_name.clone(),
                                 value,
@@ -2039,7 +2293,7 @@ fn render_slider(
                 }))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     activate(
-                        revision,
+                        view.frame.revision,
                         MenuAction::SetSlider {
                             name: name.clone(),
                             value,
@@ -2073,17 +2327,17 @@ fn render_slider(
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(stepper("decrement", "−", -1, 0))
+                .child(stepper("decrement", "−", -step_size, 0))
                 .child(track)
-                .child(stepper("increment", "+", 1, 1))
+                .child(stepper("increment", "+", step_size, 2))
                 .child(
                     div()
-                        .w(px(42.))
+                        .w(px(46.))
                         .text_right()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.foreground)
-                        .child(SharedString::from(slider.value.to_string())),
+                        .child(SharedString::from(display_value.to_string())),
                 ),
         )
         .into_any_element()
@@ -2166,9 +2420,13 @@ pub fn run_child_if_requested() -> bool {
         app.activate(true);
         let timer = app.background_executor().clone();
         app.spawn(async move |app| {
+            let mut waiting_for_backdrop = false;
             loop {
                 match frames.try_recv() {
                     Ok(frame) => {
+                        let backdrop_pending = frame.screen.shell_backdrop.is_some()
+                            && !frame.screen.shell_backdrop_is_ready();
+                        waiting_for_backdrop = backdrop_pending;
                         if handle
                             .update(app, |_, window, app| menu.update(app, |model, cx| {
                                 if model.frame.screen.layout != frame.screen.layout {
@@ -2176,6 +2434,20 @@ pub fn run_child_if_requested() -> bool {
                                     model.dragging_slider = None;
                                     model.text_fields.clear();
                                     model.focus.focus(window, cx);
+                                } else if let Some(open) = model.open_picker.as_deref() {
+                                    // Prune stale open_picker if the combo was removed or disabled.
+                                    let still_openable = frame.screen.controls.iter().any(|c| {
+                                        matches!(
+                                            c,
+                                            MenuControl::Choices(ch)
+                                                if ch.name == open
+                                                    && ch.enabled
+                                                    && ch.items.iter().any(|i| i.enabled)
+                                        )
+                                    });
+                                    if !still_openable {
+                                        model.open_picker = None;
+                                    }
                                 }
                                 if model.frame.screen.shell_backdrop != frame.screen.shell_backdrop {
                                     model.shell_backdrop_ready = frame.screen.shell_backdrop_is_ready();
@@ -2193,13 +2465,16 @@ pub fn run_child_if_requested() -> bool {
                     Err(mpsc::TryRecvError::Empty) => {}
                     Err(mpsc::TryRecvError::Disconnected) => break,
                 }
-                let _ = handle.update(app, |_, window, app| menu.update(app, |model, cx| {
-                    if !model.shell_backdrop_ready && model.frame.screen.shell_backdrop_is_ready() {
-                        model.shell_backdrop_ready = true;
-                        window.refresh();
-                        cx.notify();
-                    }
-                }));
+                if waiting_for_backdrop {
+                    let _ = handle.update(app, |_, window, app| menu.update(app, |model, cx| {
+                        if !model.shell_backdrop_ready && model.frame.screen.shell_backdrop_is_ready() {
+                            model.shell_backdrop_ready = true;
+                            waiting_for_backdrop = false;
+                            window.refresh();
+                            cx.notify();
+                        }
+                    }));
+                }
                 timer.timer(Duration::from_millis(8)).await;
             }
             let _ = app.update(|app| app.quit());
@@ -2228,18 +2503,23 @@ mod tests {
 
     #[test]
     fn classifies_modal_loading_shell_and_skirmish_screens() {
-        for modal in [
-            "quitmenu.wnd",
-            "quitmessagebox.wnd",
-            "quitnosave.wnd",
-            "messagebox.wnd",
-            "popupsaveload.wnd",
-            "popupreplay.wnd",
-        ] {
-            let screen = empty_screen(modal);
-            assert!(screen.is_modal_dialog(), "{modal} should be modal");
+        for alert in ["quitmessagebox.wnd", "messagebox.wnd"] {
+            let screen = empty_screen(alert);
+            assert!(screen.is_alert_dialog(), "{alert} should be alert dialog");
+            assert!(!screen.is_pause_menu());
             assert!(!screen.is_loading_screen());
-            assert!(!screen.uses_shell_scene());
+        }
+
+        for pause in ["quitmenu.wnd", "quitnosave.wnd"] {
+            let screen = empty_screen(pause);
+            assert!(screen.is_pause_menu(), "{pause} should be pause menu");
+            assert!(!screen.is_alert_dialog());
+        }
+
+        for popup_browser in ["popupsaveload.wnd", "popupreplay.wnd"] {
+            let screen = empty_screen(popup_browser);
+            assert!(!screen.is_alert_dialog());
+            assert!(!screen.is_pause_menu());
         }
 
         for loading in [
@@ -2250,7 +2530,7 @@ mod tests {
         ] {
             let screen = empty_screen(loading);
             assert!(screen.is_loading_screen(), "{loading} should be loading");
-            assert!(!screen.is_modal_dialog());
+            assert!(!screen.is_alert_dialog());
         }
 
         assert!(empty_screen("mainmenu.wnd").uses_shell_scene());

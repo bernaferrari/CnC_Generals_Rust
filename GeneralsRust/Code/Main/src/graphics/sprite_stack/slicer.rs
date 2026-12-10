@@ -5,21 +5,19 @@
 //! `danielwh2/sprite-stacking` (`scripts/viewer.html`) and our instanced WGPU
 //! sprite-stack pass.
 //!
-//! Coordinate convention:
-//! - Source meshes are normalized into Generals render space (**X/Z ground
-//!   plane, +Y up**) using the exact same axis matrix as `ForwardPass`.
-//! - Each slice `s` corresponds to a horizontal slab along `+Y` from
-//!   `bounds_min.y` (ground) to `bounds_max.y` (roof).
-//! - Within each `slice_width × slice_height` tile, `px` maps `bounds_min.x..bounds_max.x`
-//!   and `py` maps `bounds_min.z..bounds_max.z`.
-//! - Alpha channel convention:
-//!   - `0`   = empty voxel (discarded)
-//!   - `255` = normal opaque voxel
-//!   - `254` = opaque voxel tagged for runtime faction house-color recoloring
-//!     (visually identical to `255` in Chrome / `viewer.html`, and recognized
-//!     by our WGSL fragment shader so one cached PNG works for every player!).
+//! Key craft & parity invariants:
+//! - Supports **multi-texture per-face W3D meshes** (e.g., `ABBtCmdHQ_S` with 23
+//!   distinct per-polygon textures in `per_pass_stage_texture_ids` + `texture_library`).
+//! - Uses exact `[0, slice_w] × [0, slice_h]` pixel-center mapping across both
+//!   horizontal planar rasterization (Pass 1) and horizontal slice-plane clipping
+//!   (Pass 2), with farthest-pair dedup on `hit_count == 3` vertex grazes.
+//! - Applies 2D inward cross-section fill on closed horizontal contours so vertical
+//!   walls & Quonset hangars never turn into hollow see-through shells.
+//! - Tags house-color pixels (`HOUSECOLOR*` meshes & `ZHC*` textures) with alpha
+//!   sentinel `254` while storing neutral luminance so runtime faction recoloring
+//!   preserves shading detail without color distortion.
 
-use crate::assets::models::W3DMesh;
+use crate::assets::models::{BlendMode, W3DMesh};
 use crate::graphics::render_item::{
     mesh_uses_house_color_vertex_material, texture_uses_house_color_remap,
 };
@@ -27,7 +25,7 @@ use glam::{Mat4, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
 /// Current disk cache schema version. Increment whenever slicing layout changes.
-pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 2;
+pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 3;
 
 /// Alpha sentinel for opaque pixels that accept live team/house-color tinting.
 pub const HOUSE_COLOR_ALPHA_TAG: u8 = 254;
@@ -46,8 +44,19 @@ impl DecodedRgbaTexture {
         if self.width == 0 || self.height == 0 || self.rgba.len() < 4 {
             return [255, 255, 255, 255];
         }
-        let u = uv.x.rem_euclid(1.0);
-        let v = uv.y.rem_euclid(1.0);
+        // Keep exact u == 1.0 / v == 1.0 on the far texel instead of wrapping to 0.
+        let wrap_coord = |c: f32| -> f32 {
+            if !c.is_finite() {
+                return 0.0;
+            }
+            if (0.0..=1.0).contains(&c) {
+                c
+            } else {
+                c.rem_euclid(1.0)
+            }
+        };
+        let u = wrap_coord(uv.x);
+        let v = wrap_coord(uv.y);
         let x = ((u * self.width as f32).floor() as u32).min(self.width - 1);
         let y = ((v * self.height as f32).floor() as u32).min(self.height - 1);
         let offset = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
@@ -62,6 +71,13 @@ impl DecodedRgbaTexture {
             [255, 255, 255, 255]
         }
     }
+}
+
+/// Resolved texture entry for a single W3D texture slot.
+pub struct ResolvedFaceTexture<'a> {
+    pub name: &'a str,
+    pub pixels: &'a DecodedRgbaTexture,
+    pub uses_house_color: bool,
 }
 
 /// Metadata stored alongside each cached 2D slice-strip PNG.
@@ -127,12 +143,10 @@ pub fn compute_slice_grid(
     let max_slices = max_slices.clamp(4, 64);
 
     let max_xz = extent.x.max(extent.z).max(1e-3);
-    // Keep uniform world units per voxel across X, Y, Z so proportions stay exact.
     let voxel_size = max_xz / (max_res as f32);
 
     let mut slice_w = ((extent.x / voxel_size).ceil() as u32).clamp(8, max_res);
     let mut slice_h = ((extent.z / voxel_size).ceil() as u32).clamp(8, max_res);
-    // Prefer even dimensions so symmetric rotation pivots align cleanly.
     if slice_w > 8 && slice_w % 2 != 0 && slice_w < max_res {
         slice_w += 1;
     }
@@ -140,12 +154,11 @@ pub fn compute_slice_grid(
         slice_h += 1;
     }
 
-    // Map height proportionally, with a sensible floor for flat props/roads.
     let raw_slices = (extent.y / voxel_size).ceil() as u32;
     let slice_count = if extent.y < max_xz * 0.04 {
         raw_slices.clamp(2, 6)
     } else {
-        raw_slices.clamp(6, max_slices)
+        raw_slices.clamp(8, max_slices)
     };
 
     (slice_w, slice_h, slice_count)
@@ -161,20 +174,67 @@ fn gameplay_to_render_axis() -> Mat4 {
     )
 }
 
-/// Detect whether a pixel in a `ZHC*` texture belongs to the house-color livery mask.
+/// Check if a pixel in a `ZHC*` texture matches the Generals house-color livery mask.
 ///
-/// Generals `ZHC` textures paint house-color panels as bright near-grayscale or
-/// saturated cyan/blue-key regions depending on faction sheet; when the whole
-/// mesh is named `HOUSECOLOR*`, every opaque pixel is tinted.
+/// - `ZHCA*`: alpha channel marks house-color pixels (`alpha < 250 && alpha > 16`).
+/// - `ZHCD*` / `ZHC*`: top-row 16-entry palette or bright neutral white/grey key.
 #[inline]
-fn is_zhc_house_pixel(tex_rgb: [u8; 3]) -> bool {
-    let r = tex_rgb[0] as i32;
-    let g = tex_rgb[1] as i32;
-    let b = tex_rgb[2] as i32;
-    // Standard Generals ZHC bright neutral/white mask panels (high luminance, low chroma).
+fn is_zhc_house_pixel(tex_name: &str, texel: [u8; 4], palette: &[[u8; 3]]) -> bool {
+    let leaf = tex_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(tex_name)
+        .trim();
+    if leaf.len() >= 4 && leaf[..4].eq_ignore_ascii_case("ZHCA") {
+        return texel[3] > 16 && texel[3] < 245;
+    }
+    if !palette.is_empty() {
+        let r = texel[0] as i32;
+        let g = texel[1] as i32;
+        let b = texel[2] as i32;
+        for p in palette {
+            if (r - p[0] as i32).abs() <= 6
+                && (g - p[1] as i32).abs() <= 6
+                && (b - p[2] as i32).abs() <= 6
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    let r = texel[0] as i32;
+    let g = texel[1] as i32;
+    let b = texel[2] as i32;
     let max_c = r.max(g).max(b);
     let min_c = r.min(g).min(b);
-    max_c >= 180 && (max_c - min_c) <= 18
+    max_c >= 190 && (max_c - min_c) <= 16
+}
+
+/// Extract the top-row 16-color ZHC palette if present (C++ `W3DAssetManager::Remap_Palette`).
+fn extract_zhc_top_row_palette(tex: &DecodedRgbaTexture) -> Vec<[u8; 3]> {
+    if tex.width < 16 || tex.height < 2 || tex.rgba.len() < 16 * 4 {
+        return Vec::new();
+    }
+    // Generals ZHC palette strips store a descending luminance ramp in row 0, columns 0..16.
+    let mut ramp = Vec::with_capacity(16);
+    let mut prev_luma = 256i32;
+    let mut monotonic = true;
+    for x in 0..16usize {
+        let off = x * 4;
+        let rgb = [tex.rgba[off], tex.rgba[off + 1], tex.rgba[off + 2]];
+        let luma = (rgb[0] as i32 * 77 + rgb[1] as i32 * 150 + rgb[2] as i32 * 29) >> 8;
+        if x > 0 && luma > prev_luma + 12 {
+            monotonic = false;
+            break;
+        }
+        prev_luma = luma;
+        ramp.push(rgb);
+    }
+    if monotonic && prev_luma < 140 {
+        ramp
+    } else {
+        Vec::new()
+    }
 }
 
 /// Returns `true` if a W3D sub-mesh is a non-structural FX, light, shadow, or
@@ -224,7 +284,42 @@ pub fn is_non_structural_helper_mesh(mesh_name: &str) -> bool {
         .any(|prefix| leaf.starts_with(prefix))
 }
 
-/// Resolve the best diffuse texture name for a `W3DMesh`.
+/// Returns `true` if a mesh should stay on the standard 3D renderer (skinned infantry,
+/// additive FX, camera-aligned billboards, or hidden helper meshes).
+pub fn should_bypass_sprite_stack(mesh: &W3DMesh) -> bool {
+    if mesh.vertices.is_empty() || mesh.indices.len() < 3 {
+        return true;
+    }
+    // Skinned meshes (infantry) live in bone-local space and animate via HTree bones.
+    if mesh.vertex_influences.is_some() {
+        return true;
+    }
+    if is_non_structural_helper_mesh(&mesh.name) {
+        return true;
+    }
+    if matches!(mesh.material.blend_mode, BlendMode::Additive) || mesh.material.opacity < 0.25 {
+        return true;
+    }
+    if let Some(header) = mesh.header.as_ref() {
+        // W3D_MESH_FLAG_HIDDEN (0x1000) or camera-aligned/oriented billboards (0x20000 / 0x60000).
+        const W3D_FLAG_HIDDEN: u32 = 0x0000_1000;
+        const W3D_GEOM_MASK: u32 = 0x000F_0000;
+        const W3D_GEOM_CAMERA_ALIGNED: u32 = 0x0002_0000;
+        const W3D_GEOM_SKIN: u32 = 0x0004_0000;
+        const W3D_GEOM_CAMERA_ORIENTED: u32 = 0x0006_0000;
+        let geom = header.attrs & W3D_GEOM_MASK;
+        if (header.attrs & W3D_FLAG_HIDDEN) != 0
+            || geom == W3D_GEOM_SKIN
+            || geom == W3D_GEOM_CAMERA_ALIGNED
+            || geom == W3D_GEOM_CAMERA_ORIENTED
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Resolve the best fallback diffuse texture name for a `W3DMesh`.
 pub fn primary_diffuse_texture_name(mesh: &W3DMesh) -> Option<String> {
     if let Some(name) = mesh
         .material
@@ -257,27 +352,178 @@ pub fn primary_diffuse_texture_name(mesh: &W3DMesh) -> Option<String> {
     None
 }
 
-/// Slice a single `W3DMesh` into a watertight 2D horizontal slice-strip image.
+/// Collect all unique pass-0 stage-0 texture names referenced by a `W3DMesh`.
+pub fn referenced_stage0_texture_names(
+    mesh: &W3DMesh,
+    item_override: Option<&str>,
+) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut push_unique = |name: &str| {
+        let trimmed = name.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+            return;
+        }
+        if !names.iter().any(|n: &String| n.eq_ignore_ascii_case(trimmed)) {
+            names.push(trimmed.to_owned());
+        }
+    };
+
+    if let Some(ov) = item_override {
+        push_unique(ov);
+    }
+    if let Some(ids) = mesh
+        .per_pass_stage_texture_ids
+        .first()
+        .and_then(|stages| stages.first())
+    {
+        for &id in ids {
+            if let Some(name) = mesh.texture_name_from_library(id) {
+                push_unique(name);
+            }
+        }
+    }
+    if let Some(stage_names) = mesh
+        .per_pass_stage_texture_names
+        .first()
+        .and_then(|stages| stages.first())
+    {
+        for name in stage_names {
+            push_unique(name);
+        }
+    }
+    if let Some(primary) = primary_diffuse_texture_name(mesh) {
+        push_unique(&primary);
+    }
+    names
+}
+
+#[inline]
+fn resolve_face_texture_name<'a>(
+    mesh: &'a W3DMesh,
+    face_idx: usize,
+    face_count: usize,
+    fallback_name: Option<&'a str>,
+) -> Option<&'a str> {
+    if let Some(ids) = mesh
+        .per_pass_stage_texture_ids
+        .first()
+        .and_then(|stages| stages.first())
+    {
+        let tex_id = if ids.len() == 1 {
+            Some(ids[0])
+        } else if ids.len() == face_count {
+            ids.get(face_idx).copied()
+        } else {
+            ids.first().copied()
+        };
+        if let Some(id) = tex_id {
+            if let Some(name) = mesh.texture_name_from_library(id) {
+                return Some(name);
+            }
+        }
+    }
+    if let Some(names) = mesh
+        .per_pass_stage_texture_names
+        .first()
+        .and_then(|stages| stages.first())
+    {
+        let name = if names.len() == 1 {
+            names.first()
+        } else if names.len() == face_count {
+            names.get(face_idx)
+        } else {
+            names.first()
+        };
+        if let Some(n) = name.map(String::as_str) {
+            if !n.trim().is_empty() && !n.eq_ignore_ascii_case("none") {
+                return Some(n);
+            }
+        }
+    }
+    fallback_name
+}
+
+/// Fill interior holes of closed 2D cross-section slices via horizontal scanline
+/// parity / inward thickening so vertical walls & buildings stay solid from ~38° RTS pitch.
+fn solidify_slice_interiors(rgba: &mut [u8], slice_w: usize, slice_h: usize, slice_count: usize) {
+    let strip_w = slice_w * slice_count;
+    for s in 0..slice_count {
+        let x_base = s * slice_w;
+        for py in 0..slice_h {
+            // Find leftmost and rightmost solid pixel in this row of slice `s`.
+            let mut left: Option<usize> = None;
+            let mut right: Option<usize> = None;
+            for px in 0..slice_w {
+                let off = (py * strip_w + x_base + px) * 4;
+                if rgba[off + 3] > 0 {
+                    if left.is_none() {
+                        left = Some(px);
+                    }
+                    right = Some(px);
+                }
+            }
+            // Only fill short interior gaps (e.g., inside building hulls/turrets) when
+            // both walls exist on the same row and the row isn't a thin 1-pixel prong.
+            if let (Some(l), Some(r)) = (left, right) {
+                if r >= l + 2 {
+                    let loff = (py * strip_w + x_base + l) * 4;
+                    let roff = (py * strip_w + x_base + r) * 4;
+                    // Blend dark interior fill from boundary wall colors so roof openings
+                    // and shadowed undersides look solid rather than glowing bright.
+                    let fill_r = (((rgba[loff] as u16 + rgba[roff] as u16) / 2) * 3 / 4) as u8;
+                    let fill_g = (((rgba[loff + 1] as u16 + rgba[roff + 1] as u16) / 2) * 3 / 4) as u8;
+                    let fill_b = (((rgba[loff + 2] as u16 + rgba[roff + 2] as u16) / 2) * 3 / 4) as u8;
+                    for px in (l + 1)..r {
+                        let off = (py * strip_w + x_base + px) * 4;
+                        if rgba[off + 3] == 0 {
+                            // Verify vertical enclosure too (above & below have solid pixels)
+                            // so concave shapes (U-shaped hulls, arches, dozer scoops) stay open!
+                            let mut has_above = false;
+                            for ay in 0..py {
+                                if rgba[(ay * strip_w + x_base + px) * 4 + 3] > 0 {
+                                    has_above = true;
+                                    break;
+                                }
+                            }
+                            if !has_above {
+                                continue;
+                            }
+                            let mut has_below = false;
+                            for by in (py + 1)..slice_h {
+                                if rgba[(by * strip_w + x_base + px) * 4 + 3] > 0 {
+                                    has_below = true;
+                                    break;
+                                }
+                            }
+                            if has_below {
+                                rgba[off] = fill_r;
+                                rgba[off + 1] = fill_g;
+                                rgba[off + 2] = fill_b;
+                                rgba[off + 3] = 255;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Slice a single `W3DMesh` into a watertight, multi-textured 2D horizontal slice strip.
 ///
-/// Returns `None` if the mesh has no valid finite triangles.
-pub fn slice_w3d_mesh(
+/// `lookup_texture` resolves any texture name referenced by the mesh (supporting
+/// per-face multi-texture W3D buildings like `ABBtCmdHQ_S`).
+/// Returns `None` if the mesh has no valid structural triangles.
+pub fn slice_w3d_mesh_with_textures<'a>(
     model_name: &str,
     mesh_index: usize,
     mesh: &W3DMesh,
-    texture: Option<&DecodedRgbaTexture>,
-    texture_name: Option<&str>,
+    fallback_texture_name: Option<&str>,
+    lookup_texture: &dyn Fn(&str) -> Option<&'a DecodedRgbaTexture>,
     max_res: u32,
     max_slices: u32,
 ) -> Option<SlicedSpriteStrip> {
-    if mesh.vertices.is_empty() || mesh.indices.len() < 3 {
-        return None;
-    }
-    if is_non_structural_helper_mesh(&mesh.name) {
-        return None;
-    }
-    if matches!(mesh.material.blend_mode, crate::assets::models::BlendMode::Additive)
-        || mesh.material.opacity < 0.25
-    {
+    if should_bypass_sprite_stack(mesh) {
         return None;
     }
 
@@ -286,14 +532,32 @@ pub fn slice_w3d_mesh(
     } else {
         gameplay_to_render_axis()
     };
+    let flip_winding = axis.determinant() < 0.0;
 
     let stage0_uvs = mesh.stage_texcoords.first();
     let stage0_face_uv_ids = mesh.per_stage_face_texcoord_ids.first();
 
-    // Transform vertices into Y-up render space and measure exact local AABB.
-    let mut bounds_min = Vec3::splat(f32::INFINITY);
-    let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
-    let mut verts = Vec::with_capacity(mesh.vertices.len());
+    // Guard near-black explicit vertex colors (matches forward_materials.rs:210-230,
+    // prevents pure-black strips on meshes like OBJECT17/OBJECT22).
+    let use_vertex_colors = if mesh.has_explicit_vertex_colors && !mesh.vertices.is_empty() {
+        let mut sum = Vec3::ZERO;
+        for v in &mesh.vertices {
+            sum += Vec3::new(v.color[0], v.color[1], v.color[2]);
+        }
+        let avg = sum / mesh.vertices.len() as f32;
+        avg.x.max(avg.y).max(avg.z) > 0.05
+    } else {
+        false
+    };
+
+    let is_house_mesh = mesh_uses_house_color_vertex_material(&mesh.name);
+    let has_any_texture = fallback_texture_name
+        .and_then(|n| lookup_texture(n))
+        .is_some()
+        || mesh
+            .texture_library
+            .iter()
+            .any(|n| lookup_texture(n).is_some());
 
     let mat_diffuse = Vec4::new(
         mesh.material.diffuse_color.x.clamp(0.0, 1.0),
@@ -301,22 +565,27 @@ pub fn slice_w3d_mesh(
         mesh.material.diffuse_color.z.clamp(0.0, 1.0),
         mesh.material.opacity.clamp(0.0, 1.0),
     );
-    // Avoid pitch-black fallback when an untextured material defaults to near-zero diffuse.
-    let effective_mat_rgb = if texture.is_none()
-        && mat_diffuse.x.max(mat_diffuse.y).max(mat_diffuse.z) <= 0.05
-    {
+    // For HOUSECOLOR* meshes, store neutral grayscale albedo so faction tinting in WGSL
+    // doesn't get tinted by red/blue placeholder diffuse colors from W3D files.
+    let effective_mat_rgb = if is_house_mesh {
+        Vec3::ONE
+    } else if !has_any_texture && mat_diffuse.x.max(mat_diffuse.y).max(mat_diffuse.z) <= 0.05 {
         Vec3::new(0.65, 0.68, 0.72)
-    } else if texture.is_some()
-        && mat_diffuse.x.max(mat_diffuse.y).max(mat_diffuse.z) <= 0.05
-    {
+    } else if has_any_texture && mat_diffuse.x.max(mat_diffuse.y).max(mat_diffuse.z) <= 0.05 {
         Vec3::ONE
     } else {
         mat_diffuse.truncate()
     };
 
+    let mut bounds_min = Vec3::splat(f32::INFINITY);
+    let mut bounds_max = Vec3::splat(f32::NEG_INFINITY);
+    let mut verts = Vec::with_capacity(mesh.vertices.len());
+    let mut vert_valid = Vec::with_capacity(mesh.vertices.len());
+
     for (i, v) in mesh.vertices.iter().enumerate() {
         let pos = axis.transform_point3(Vec3::from_array(v.position));
         if !pos.is_finite() {
+            vert_valid.push(false);
             verts.push(SliceVertex {
                 pos: Vec3::ZERO,
                 normal: Vec3::Y,
@@ -325,6 +594,7 @@ pub fn slice_w3d_mesh(
             });
             continue;
         }
+        vert_valid.push(true);
         bounds_min = bounds_min.min(pos);
         bounds_max = bounds_max.max(pos);
         let normal = axis
@@ -334,7 +604,7 @@ pub fn slice_w3d_mesh(
             .and_then(|layer| layer.get(i).copied())
             .map(Vec2::from_array)
             .unwrap_or_else(|| Vec2::from_array(v.uv));
-        let vcol = if mesh.has_explicit_vertex_colors {
+        let vcol = if use_vertex_colors {
             Vec4::from_array(v.color).clamp(Vec4::ZERO, Vec4::ONE)
         } else {
             Vec4::ONE
@@ -360,7 +630,6 @@ pub fn slice_w3d_mesh(
         return None;
     }
 
-    // Pad degenerate flat axes slightly so division by extent is always safe.
     let mut extent = bounds_max - bounds_min;
     if extent.x < 1e-4 {
         bounds_min.x -= 0.05;
@@ -368,8 +637,8 @@ pub fn slice_w3d_mesh(
         extent.x = 0.1;
     }
     if extent.y < 1e-4 {
-        bounds_min.y -= 0.05;
-        bounds_max.y += 0.05;
+        // Keep flat horizontal props grounded on slice 0 instead of pushing them up.
+        bounds_max.y = bounds_min.y + 0.1;
         extent.y = 0.1;
     }
     if extent.z < 1e-4 {
@@ -384,129 +653,166 @@ pub fn slice_w3d_mesh(
     let strip_h = slice_h as usize;
 
     let mut rgba = vec![0u8; strip_w * strip_h * 4];
-    // Per-voxel priority weight: prefer upward-facing / higher-alpha surface pixels
-    // when multiple triangles touch the same voxel cell.
     let mut score_buf = vec![-2.0f32; strip_w * strip_h];
 
-    let is_house_mesh = mesh_uses_house_color_vertex_material(&mesh.name);
-    let is_zhc_texture = texture_name.is_some_and(texture_uses_house_color_remap);
     let mut tagged_house_color = false;
+    let alpha_cutout_enabled =
+        mesh.material.alpha_test_enabled || matches!(mesh.material.blend_mode, BlendMode::Alpha);
+    let alpha_cutout_threshold = if alpha_cutout_enabled {
+        mesh.material.alpha_reference.clamp(0.15, 0.75)
+    } else {
+        0.05
+    };
+
+    // Pre-cache ZHC palettes per texture name used in this mesh.
+    let mut zhc_palettes: std::collections::HashMap<String, Vec<[u8; 3]>> =
+        std::collections::HashMap::new();
 
     let inv_ex = 1.0 / extent.x;
     let inv_ey = 1.0 / extent.y;
     let inv_ez = 1.0 / extent.z;
-    let sw_f = (slice_w - 1) as f32;
-    let sh_f = (slice_h - 1) as f32;
+    // Exact [0, slice_w] x [0, slice_h] pixel space (eliminates half-voxel shift!).
+    let sw_f = slice_w as f32;
+    let sh_f = slice_h as f32;
     let sc_f = slice_count as f32;
-
-    let mut write_voxel = |px: i32,
-                           py: i32,
-                           slice_idx: i32,
-                           uv: Vec2,
-                           normal: Vec3,
-                           color: Vec4| {
-        if px < 0
-            || py < 0
-            || slice_idx < 0
-            || px >= slice_w as i32
-            || py >= slice_h as i32
-            || slice_idx >= slice_count as i32
-        {
-            return;
-        }
-        let texel = texture
-            .map(|tex| tex.sample_nearest(uv))
-            .unwrap_or([255, 255, 255, 255]);
-        let tex_alpha = (texel[3] as f32 / 255.0) * color.w;
-        if tex_alpha < 0.35 {
-            return;
-        }
-
-        let height_frac = if slice_count > 1 {
-            slice_idx as f32 / (slice_count - 1) as f32
-        } else {
-            1.0
-        };
-        // Crisp sprite-stack lighting relief: subtle vertical AO + normal top-light.
-        let ao = 0.80 + 0.20 * height_frac;
-        let top_light = 0.84 + 0.16 * normal.y.clamp(-0.6, 1.0);
-        let shade = ao * top_light;
-
-        let house_pixel = is_house_mesh || (is_zhc_texture && is_zhc_house_pixel([texel[0], texel[1], texel[2]]));
-        let out_alpha = if house_pixel {
-            tagged_house_color = true;
-            HOUSE_COLOR_ALPHA_TAG
-        } else {
-            255u8
-        };
-
-        let r = ((texel[0] as f32 * color.x * shade).round()).clamp(0.0, 255.0) as u8;
-        let g = ((texel[1] as f32 * color.y * shade).round()).clamp(0.0, 255.0) as u8;
-        let b = ((texel[2] as f32 * color.z * shade).round()).clamp(0.0, 255.0) as u8;
-
-        let gx = (slice_idx as usize) * (slice_w as usize) + (px as usize);
-        let gy = py as usize;
-        let cell = gy * strip_w + gx;
-        let priority = normal.y + tex_alpha * 0.5;
-        if priority >= score_buf[cell] {
-            score_buf[cell] = priority;
-            let off = cell * 4;
-            rgba[off] = r;
-            rgba[off + 1] = g;
-            rgba[off + 2] = b;
-            rgba[off + 3] = out_alpha;
-        }
-    };
 
     let tri_count = mesh.indices.len() / 3;
     for face_idx in 0..tri_count {
         let i0 = mesh.indices[face_idx * 3] as usize;
         let i1 = mesh.indices[face_idx * 3 + 1] as usize;
         let i2 = mesh.indices[face_idx * 3 + 2] as usize;
-        if i0 >= verts.len() || i1 >= verts.len() || i2 >= verts.len() {
+        if i0 >= verts.len()
+            || i1 >= verts.len()
+            || i2 >= verts.len()
+            || !vert_valid[i0]
+            || !vert_valid[i1]
+            || !vert_valid[i2]
+        {
             continue;
         }
 
         let mut v0 = verts[i0];
-        let mut v1 = verts[i1];
-        let mut v2 = verts[i2];
+        let mut v1 = if flip_winding { verts[i2] } else { verts[i1] };
+        let mut v2 = if flip_winding { verts[i1] } else { verts[i2] };
 
-        // Respect per-face UV indices when present.
         if let (Some(uv_layer), Some(face_ids)) = (stage0_uvs, stage0_face_uv_ids) {
             if let Some(fids) = face_ids.get(face_idx) {
-                if let Some(&u0) = uv_layer.get(fids[0] as usize) {
+                let (f0, f1, f2) = if flip_winding {
+                    (fids[0], fids[2], fids[1])
+                } else {
+                    (fids[0], fids[1], fids[2])
+                };
+                if let Some(&u0) = uv_layer.get(f0 as usize) {
                     v0.uv = Vec2::from_array(u0);
                 }
-                if let Some(&u1) = uv_layer.get(fids[1] as usize) {
+                if let Some(&u1) = uv_layer.get(f1 as usize) {
                     v1.uv = Vec2::from_array(u1);
                 }
-                if let Some(&u2) = uv_layer.get(fids[2] as usize) {
+                if let Some(&u2) = uv_layer.get(f2 as usize) {
                     v2.uv = Vec2::from_array(u2);
                 }
             }
         }
 
-        let face_normal = (v1.pos - v0.pos).cross(v2.pos - v0.pos).normalize_or_zero();
-        let n0 = if face_normal.length_squared() > 1e-6 {
-            (v0.normal + face_normal * 0.5).normalize_or_zero()
+        let face_tex_name =
+            resolve_face_texture_name(mesh, face_idx, tri_count, fallback_texture_name);
+        let face_tex = face_tex_name.and_then(|n| lookup_texture(n));
+        let face_is_zhc = face_tex_name.is_some_and(texture_uses_house_color_remap);
+        if face_is_zhc {
+            if let (Some(name), Some(tex)) = (face_tex_name, face_tex) {
+                let key = name.to_ascii_lowercase();
+                zhc_palettes
+                    .entry(key)
+                    .or_insert_with(|| extract_zhc_top_row_palette(tex));
+            }
+        }
+        let zhc_pal: &[[u8; 3]] = if face_is_zhc {
+            face_tex_name
+                .and_then(|n| zhc_palettes.get(&n.to_ascii_lowercase()))
+                .map(Vec::as_slice)
+                .unwrap_or(&[])
         } else {
-            v0.normal
+            &[]
         };
-        let n1 = if face_normal.length_squared() > 1e-6 {
-            (v1.normal + face_normal * 0.5).normalize_or_zero()
-        } else {
-            v1.normal
-        };
-        let n2 = if face_normal.length_squared() > 1e-6 {
-            (v2.normal + face_normal * 0.5).normalize_or_zero()
-        } else {
-            v2.normal
-        };
-        v0.normal = n0;
-        v1.normal = n1;
-        v2.normal = n2;
 
-        // Pass 1: Horizontal XZ planar rasterization (fills roofs, hoods, slopes, hulls).
+        let face_normal = (v1.pos - v0.pos).cross(v2.pos - v0.pos).normalize_or_zero();
+        let blend_normal = |vn: Vec3| {
+            if face_normal.length_squared() > 1e-6 {
+                (vn + face_normal * 0.5).normalize_or_zero()
+            } else {
+                vn
+            }
+        };
+        v0.normal = blend_normal(v0.normal);
+        v1.normal = blend_normal(v1.normal);
+        v2.normal = blend_normal(v2.normal);
+
+        let mut write_voxel = |px: i32,
+                               py: i32,
+                               slice_idx: i32,
+                               uv: Vec2,
+                               normal: Vec3,
+                               color: Vec4| {
+            if px < 0
+                || py < 0
+                || slice_idx < 0
+                || px >= slice_w as i32
+                || py >= slice_h as i32
+                || slice_idx >= slice_count as i32
+            {
+                return;
+            }
+            let texel = face_tex
+                .map(|tex| tex.sample_nearest(uv))
+                .unwrap_or([255, 255, 255, 255]);
+            let tex_alpha = (texel[3] as f32 / 255.0) * color.w;
+            if tex_alpha < alpha_cutout_threshold {
+                return;
+            }
+
+            // Crisp directional top/side shading relief (vertical AO is applied once in WGSL).
+            let top_light = 0.86 + 0.16 * normal.y.clamp(-0.6, 1.0);
+            let house_pixel = is_house_mesh
+                || (face_is_zhc
+                    && face_tex_name.is_some_and(|n| is_zhc_house_pixel(n, texel, zhc_pal)));
+            let out_alpha = if house_pixel {
+                tagged_house_color = true;
+                HOUSE_COLOR_ALPHA_TAG
+            } else {
+                255u8
+            };
+
+            let (r, g, b) = if is_house_mesh {
+                // Store neutral luminance for HOUSECOLOR meshes so faction tint stays pure.
+                let lum = ((texel[0] as f32 * 0.299
+                    + texel[1] as f32 * 0.587
+                    + texel[2] as f32 * 0.114)
+                    * top_light)
+                    .clamp(80.0, 245.0) as u8;
+                (lum, lum, lum)
+            } else {
+                (
+                    ((texel[0] as f32 * color.x * top_light).round()).clamp(0.0, 255.0) as u8,
+                    ((texel[1] as f32 * color.y * top_light).round()).clamp(0.0, 255.0) as u8,
+                    ((texel[2] as f32 * color.z * top_light).round()).clamp(0.0, 255.0) as u8,
+                )
+            };
+
+            let gx = (slice_idx as usize) * (slice_w as usize) + (px as usize);
+            let gy = py as usize;
+            let cell = gy * strip_w + gx;
+            let priority = normal.y + tex_alpha * 0.5;
+            if priority >= score_buf[cell] {
+                score_buf[cell] = priority;
+                let off = cell * 4;
+                rgba[off] = r;
+                rgba[off + 1] = g;
+                rgba[off + 2] = b;
+                rgba[off + 3] = out_alpha;
+            }
+        };
+
+        // Pass 1: Horizontal XZ planar rasterization in exact [0, slice_w] x [0, slice_h].
         let x0 = (v0.pos.x - bounds_min.x) * inv_ex * sw_f;
         let z0 = (v0.pos.z - bounds_min.z) * inv_ez * sh_f;
         let x1 = (v1.pos.x - bounds_min.x) * inv_ex * sw_f;
@@ -518,9 +824,11 @@ pub fn slice_w3d_mesh(
         if area.abs() > 1e-4 {
             let inv_area = 1.0 / area;
             let min_px = (x0.min(x1).min(x2).floor() as i32).clamp(0, slice_w as i32 - 1);
-            let max_px = (x0.max(x1).max(x2).ceil() as i32).clamp(0, slice_w as i32 - 1);
+            let max_px = (x0.max(x1).max(x2).floor() as i32).clamp(0, slice_w as i32 - 1);
             let min_py = (z0.min(z1).min(z2).floor() as i32).clamp(0, slice_h as i32 - 1);
-            let max_py = (z0.max(z1).max(z2).ceil() as i32).clamp(0, slice_h as i32 - 1);
+            let max_py = (z0.max(z1).max(z2).floor() as i32).clamp(0, slice_h as i32 - 1);
+            // Tiny pixel-space tolerance (~0.08 px) avoids bloated triangle skirts.
+            let edge_eps = -0.08 / area.abs().sqrt().max(1.0);
 
             for py in min_py..=max_py {
                 let pz = py as f32 + 0.5;
@@ -529,15 +837,23 @@ pub fn slice_w3d_mesh(
                     let w0 = ((x1 - rx) * (z2 - pz) - (x2 - rx) * (z1 - pz)) * inv_area;
                     let w1 = ((x2 - rx) * (z0 - pz) - (x0 - rx) * (z2 - pz)) * inv_area;
                     let w2 = 1.0 - w0 - w1;
-                    // Small negative tolerance catches triangle edges without gaps.
-                    if w0 >= -0.02 && w1 >= -0.02 && w2 >= -0.02 {
-                        let y = v0.pos.y * w0 + v1.pos.y * w1 + v2.pos.y * w2;
+                    if w0 >= edge_eps && w1 >= edge_eps && w2 >= edge_eps {
+                        // Clamp weights to [0, 1] and renormalize so UVs never extrapolate outside face.
+                        let cw0 = w0.clamp(0.0, 1.0);
+                        let cw1 = w1.clamp(0.0, 1.0);
+                        let cw2 = w2.clamp(0.0, 1.0);
+                        let wsum = (cw0 + cw1 + cw2).max(1e-6);
+                        let bw0 = cw0 / wsum;
+                        let bw1 = cw1 / wsum;
+                        let bw2 = cw2 / wsum;
+
+                        let y = v0.pos.y * bw0 + v1.pos.y * bw1 + v2.pos.y * bw2;
                         let slice_f = ((y - bounds_min.y) * inv_ey * sc_f).clamp(0.0, sc_f - 0.001);
                         let s_idx = slice_f as i32;
-                        let uv = v0.uv * w0 + v1.uv * w1 + v2.uv * w2;
-                        let normal = (v0.normal * w0 + v1.normal * w1 + v2.normal * w2)
+                        let uv = v0.uv * bw0 + v1.uv * bw1 + v2.uv * bw2;
+                        let normal = (v0.normal * bw0 + v1.normal * bw1 + v2.normal * bw2)
                             .normalize_or_zero();
-                        let col = v0.color * w0 + v1.color * w1 + v2.color * w2;
+                        let col = v0.color * bw0 + v1.color * bw1 + v2.color * bw2;
                         write_voxel(px, py, s_idx, uv, normal, col);
                     }
                 }
@@ -545,8 +861,7 @@ pub fn slice_w3d_mesh(
         }
 
         // Pass 2: Horizontal slice-plane intersection for EVERY slice intersecting
-        // the triangle's Y span. Guarantees vertical walls, turrets, tank sides,
-        // and thin barrels are 100% solid and watertight with zero gaps!
+        // the triangle's Y span. Guarantees watertight vertical walls & barrels.
         let tri_y_min = v0.pos.y.min(v1.pos.y).min(v2.pos.y);
         let tri_y_max = v0.pos.y.max(v1.pos.y).max(v2.pos.y);
         let s_min = (((tri_y_min - bounds_min.y) * inv_ey * sc_f).floor() as i32)
@@ -583,8 +898,6 @@ pub fn slice_w3d_mesh(
             }
 
             if hit_count >= 2 {
-                // When a triangle vertex touches slice_y, two edges report that same vertex.
-                // Pick the farthest-apart pair so the wall segment never collapses to a point.
                 let (a, b) = if hit_count == 3 {
                     let d01 = hits[0].pos.distance_squared(hits[1].pos);
                     let d12 = hits[1].pos.distance_squared(hits[2].pos);
@@ -607,8 +920,8 @@ pub fn slice_w3d_mesh(
                 let steps = ((bx - ax).abs().max((bz - az).abs()).ceil() as u32).max(1);
                 for step in 0..=steps {
                     let t = step as f32 / steps as f32;
-                    let px = (ax + (bx - ax) * t).round() as i32;
-                    let py = (az + (bz - az) * t).round() as i32;
+                    let px = ((ax + (bx - ax) * t).floor() as i32).clamp(0, slice_w as i32 - 1);
+                    let py = ((az + (bz - az) * t).floor() as i32).clamp(0, slice_h as i32 - 1);
                     let uv = a.uv.lerp(b.uv, t);
                     let normal = a.normal.lerp(b.normal, t).normalize_or_zero();
                     let col = a.color.lerp(b.color, t);
@@ -616,17 +929,19 @@ pub fn slice_w3d_mesh(
                 }
             } else if hit_count == 1 {
                 let a = hits[0];
-                let px = ((a.pos.x - bounds_min.x) * inv_ex * sw_f).round() as i32;
-                let py = ((a.pos.z - bounds_min.z) * inv_ez * sh_f).round() as i32;
+                let px = (((a.pos.x - bounds_min.x) * inv_ex * sw_f).floor() as i32)
+                    .clamp(0, slice_w as i32 - 1);
+                let py = (((a.pos.z - bounds_min.z) * inv_ez * sh_f).floor() as i32)
+                    .clamp(0, slice_h as i32 - 1);
                 write_voxel(px, py, s_idx, a.uv, a.normal, a.color);
             }
         }
     }
 
-    let solid_voxels = rgba
-        .chunks_exact(4)
-        .filter(|px| px[3] > 0)
-        .count() as u32;
+    // Solidify enclosed building/hull interiors so vertical walls never look see-through!
+    solidify_slice_interiors(&mut rgba, slice_w as usize, slice_h as usize, slice_count as usize);
+
+    let solid_voxels = rgba.chunks_exact(4).filter(|px| px[3] > 0).count() as u32;
     if solid_voxels == 0 {
         return None;
     }
@@ -652,4 +967,26 @@ pub fn slice_w3d_mesh(
         },
         rgba,
     })
+}
+
+/// Convenience single-texture wrapper used by unit tests and simple meshes.
+pub fn slice_w3d_mesh(
+    model_name: &str,
+    mesh_index: usize,
+    mesh: &W3DMesh,
+    texture: Option<&DecodedRgbaTexture>,
+    texture_name: Option<&str>,
+    max_res: u32,
+    max_slices: u32,
+) -> Option<SlicedSpriteStrip> {
+    let lookup = |_name: &str| texture;
+    slice_w3d_mesh_with_textures(
+        model_name,
+        mesh_index,
+        mesh,
+        texture_name,
+        &lookup,
+        max_res,
+        max_slices,
+    )
 }

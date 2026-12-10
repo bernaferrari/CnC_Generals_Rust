@@ -10,7 +10,7 @@
 use super::slicer::{
     SLICE_CACHE_SCHEMA_VERSION, SlicedSpriteStrip, SpriteStripMeta, is_non_structural_helper_mesh,
 };
-use image::{ImageBuffer, ImageFormat, Rgba};
+use image::ImageFormat;
 use log::{debug, warn};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -247,18 +247,17 @@ impl DiskSliceCache {
         })
     }
 
-    /// Persist a newly sliced 2D strip PNG + JSON sidecar atomically.
+    /// Persist a newly sliced 2D strip PNG + JSON sidecar atomically without cloning RGBA pixels.
     pub fn store(&mut self, key: &str, strip: &SlicedSpriteStrip) -> bool {
-        let Some(img) = ImageBuffer::<Rgba<u8>, _>::from_raw(
+        let mut png_bytes = Vec::new();
+        if let Err(err) = image::write_buffer_with_format(
+            &mut Cursor::new(&mut png_bytes),
+            &strip.rgba,
             strip.meta.strip_width(),
             strip.meta.strip_height(),
-            strip.rgba.clone(),
-        ) else {
-            return false;
-        };
-
-        let mut png_bytes = Vec::new();
-        if let Err(err) = img.write_to(&mut Cursor::new(&mut png_bytes), ImageFormat::Png) {
+            image::ExtendedColorType::Rgba8,
+            ImageFormat::Png,
+        ) {
             warn!("SpriteStackCache: PNG encode failed for '{key}': {err}");
             return false;
         }
@@ -348,5 +347,13 @@ impl DiskSliceCache {
             self.manifest_dirty = false;
         }
         Ok((manifest, needs_write))
+    }
+}
+
+impl Drop for DiskSliceCache {
+    fn drop(&mut self) {
+        if self.manifest_dirty {
+            let _ = self.flush_manifest();
+        }
     }
 }

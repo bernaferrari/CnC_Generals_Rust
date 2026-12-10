@@ -14,7 +14,7 @@
 use super::slicer::SlicedSpriteStrip;
 use bytemuck::{Pod, Zeroable};
 use glam::{Mat4, Vec3};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -47,11 +47,12 @@ struct InstanceIn {
 
 struct VsOut {
     @builtin(position) clip_position: vec4<f32>,
-    @location(0) strip_uv: vec2<f32>,
-    @location(1) height_frac: f32,
-    @location(2) fow_alpha: f32,
-    @location(3) house_color: vec4<f32>,
-    @location(4) tint_opacity: vec4<f32>,
+    @location(0) corner_uv: vec2<f32>,
+    @location(1) @interpolate(flat) slice_meta: vec2<u32>,
+    @location(2) height_frac: f32,
+    @location(3) fow_alpha: f32,
+    @location(4) house_color: vec4<f32>,
+    @location(5) tint_opacity: vec4<f32>,
 };
 
 @vertex
@@ -73,7 +74,8 @@ fn vs_main(
         default: { corner = vec2<f32>(0.0, 1.0); }
     }
 
-    let slice_count = max(inst.bounds_min_slices.w, 1.0);
+    let slice_count_u = max(u32(inst.bounds_min_slices.w + 0.5), 1u);
+    let slice_count = f32(slice_count_u);
     let bmin = inst.bounds_min_slices.xyz;
     let bmax = inst.bounds_max_fow.xyz;
     let y_frac = (f32(slice_idx) + 0.5) / slice_count;
@@ -93,14 +95,10 @@ fn vs_main(
     );
     let world_pos = model * vec4<f32>(local_pos, 1.0);
 
-    // Clamp interior UV slightly inside the slice tile so nearest sampling never bleeds across tiles.
-    let tile_u = clamp(corner.x, 0.0005, 0.9995);
-    let strip_u = (f32(slice_idx) + tile_u) / slice_count;
-    let strip_v = clamp(corner.y, 0.0005, 0.9995);
-
     var out: VsOut;
     out.clip_position = scene.view_proj * world_pos;
-    out.strip_uv = vec2<f32>(strip_u, strip_v);
+    out.corner_uv = corner;
+    out.slice_meta = vec2<u32>(slice_idx, slice_count_u);
     out.height_frac = y_frac;
     out.fow_alpha = inst.bounds_max_fow.w;
     out.house_color = inst.house_color;
@@ -110,7 +108,15 @@ fn vs_main(
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let texel = textureSample(slice_strip, slice_sampler, in.strip_uv);
+    // Exact fragment-stage integer texel load inside the slice tile prevents cross-tile bleed.
+    let dims = textureDimensions(slice_strip);
+    let slice_count = max(in.slice_meta.y, 1u);
+    let slice_w = max(dims.x / slice_count, 1u);
+    let slice_h = max(dims.y, 1u);
+    let px = min(u32(clamp(in.corner_uv.x, 0.0, 0.9999) * f32(slice_w)), slice_w - 1u);
+    let py = min(u32(clamp(in.corner_uv.y, 0.0, 0.9999) * f32(slice_h)), slice_h - 1u);
+    let tx = min(in.slice_meta.x * slice_w + px, dims.x - 1u);
+    let texel = textureLoad(slice_strip, vec2<i32>(i32(tx), i32(py)), 0);
     if texel.a < 0.5 {
         discard;
     }
@@ -120,15 +126,15 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Alpha == 254/255 (~0.99608) marks house-color livery pixels so one cached PNG
     // works dynamically for every player faction color!
     if in.house_color.a > 0.5 && texel.a > 0.990 && texel.a < 0.9985 {
-        let lum = clamp(dot(albedo, vec3<f32>(0.299, 0.587, 0.114)) * 1.25, 0.35, 1.25);
+        let lum = clamp(dot(albedo, vec3<f32>(0.299, 0.587, 0.114)) * 1.15, 0.28, 1.15);
         albedo = in.house_color.rgb * lum;
     }
 
-    // Crisp sprite-stack vertical depth shading combined with live map lighting.
-    let height_shade = 0.88 + 0.18 * in.height_frac;
-    let sun_boost = clamp(scene.sun_dir_intensity.w, 0.5, 1.5);
-    let light_rgb = scene.ambient_color.rgb * 0.85 + scene.sun_color.rgb * (0.75 * sun_boost);
-    let lit = albedo * clamp(light_rgb, vec3<f32>(0.78), vec3<f32>(1.35)) * height_shade;
+    // Single vertical AO pass + live map lighting (respects dark/night maps without 0.78 floor).
+    let height_shade = 0.84 + 0.18 * in.height_frac;
+    let sun_boost = clamp(scene.sun_dir_intensity.w, 0.25, 1.5);
+    let light_rgb = scene.ambient_color.rgb + scene.sun_color.rgb * (0.72 * sun_boost);
+    let lit = albedo * clamp(light_rgb, vec3<f32>(0.18), vec3<f32>(1.40)) * height_shade;
 
     // Apply status/selection tint and Fog of War visibility dimming.
     let fow = clamp(in.fow_alpha, 0.0, 1.0);
@@ -278,9 +284,11 @@ fn create_sprite_pipeline(
     pipeline_layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
     color_format: wgpu::TextureFormat,
+    depth_format: wgpu::TextureFormat,
     depth_write: bool,
 ) -> Arc<wgpu::RenderPipeline> {
     let stride = std::mem::size_of::<SpriteStackInstance>() as u64;
+    let blend = (!depth_write).then_some(wgpu::BlendState::ALPHA_BLENDING);
     Arc::new(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(pipeline_layout),
@@ -341,7 +349,7 @@ fn create_sprite_pipeline(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: color_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -351,7 +359,7 @@ fn create_sprite_pipeline(
             ..Default::default()
         },
         depth_stencil: Some(wgpu::DepthStencilState {
-            format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+            format: depth_format,
             depth_write_enabled: Some(depth_write),
             depth_compare: Some(wgpu::CompareFunction::LessEqual),
             stencil: wgpu::StencilState::default(),
@@ -374,13 +382,17 @@ pub struct SpriteStackGpu {
     strips: HashMap<String, GpuSpriteStrip>,
     instance_buffer: Option<Arc<wgpu::Buffer>>,
     instance_capacity: usize,
-    opaque_staging: HashMap<String, Vec<SpriteStackInstance>>,
-    translucent_staging: HashMap<String, Vec<SpriteStackInstance>>,
+    opaque_staging: BTreeMap<String, Vec<SpriteStackInstance>>,
+    translucent_staging: BTreeMap<String, Vec<SpriteStackInstance>>,
     flat_instances: Vec<SpriteStackInstance>,
 }
 
 impl SpriteStackGpu {
-    pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
+    pub fn new(
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+    ) -> Self {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sprite_stack_wgsl"),
             source: wgpu::ShaderSource::Wgsl(SPRITE_STACK_WGSL.into()),
@@ -462,6 +474,7 @@ impl SpriteStackGpu {
             &pipeline_layout,
             &shader,
             color_format,
+            depth_format,
             true,
         );
         let translucent_pipeline = create_sprite_pipeline(
@@ -470,6 +483,7 @@ impl SpriteStackGpu {
             &pipeline_layout,
             &shader,
             color_format,
+            depth_format,
             false,
         );
 
@@ -483,8 +497,8 @@ impl SpriteStackGpu {
             strips: HashMap::new(),
             instance_buffer: None,
             instance_capacity: 0,
-            opaque_staging: HashMap::new(),
-            translucent_staging: HashMap::new(),
+            opaque_staging: BTreeMap::new(),
+            translucent_staging: BTreeMap::new(),
             flat_instances: Vec::new(),
         }
     }
@@ -502,15 +516,31 @@ impl SpriteStackGpu {
     }
 
     /// Upload a newly sliced or disk-loaded 2D horizontal slice strip to GPU once.
+    /// Returns `None` if dimensions exceed device limits or buffer size does not match.
     pub fn upload_strip(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         key: String,
         strip: &SlicedSpriteStrip,
-    ) -> &GpuSpriteStrip {
-        let width = strip.meta.strip_width().max(1);
-        let height = strip.meta.strip_height().max(1);
+    ) -> Option<&GpuSpriteStrip> {
+        let width = strip.meta.strip_width();
+        let height = strip.meta.strip_height();
+        let max_dim = device.limits().max_texture_dimension_2d;
+        let expected_len = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        if width == 0 || height == 0 || width > max_dim || height > max_dim || strip.rgba.len() != expected_len {
+            log::warn!(
+                "SpriteStackGpu: refusing invalid strip '{}' ({}x{}, bytes={}, limit={})",
+                key,
+                width,
+                height,
+                strip.rgba.len(),
+                max_dim
+            );
+            return None;
+        }
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("sprite_stack_strip_tex"),
             size: wgpu::Extent3d {
@@ -570,7 +600,7 @@ impl SpriteStackGpu {
             bounds_min: strip.meta.bounds_min,
             bounds_max: strip.meta.bounds_max,
         };
-        self.strips.entry(key).or_insert(gpu_strip)
+        Some(self.strips.entry(key).or_insert(gpu_strip))
     }
 
     pub fn clear_frame_queue(&mut self) {

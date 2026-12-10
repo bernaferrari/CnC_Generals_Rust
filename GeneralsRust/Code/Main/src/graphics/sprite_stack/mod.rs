@@ -27,7 +27,10 @@ use cache::{DiskSliceCache, sanitize_cache_key};
 use glam::{Mat4, Vec3};
 use log::{debug, info, warn};
 use renderer::{PreparedSpriteFrame, SpriteStackGpu, SpriteStackInstance};
-use slicer::{DecodedRgbaTexture, primary_diffuse_texture_name, slice_w3d_mesh};
+use slicer::{
+    DecodedRgbaTexture, primary_diffuse_texture_name, referenced_stage0_texture_names,
+    should_bypass_sprite_stack, slice_w3d_mesh_with_textures,
+};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -109,6 +112,7 @@ impl SpriteStackRenderer {
     pub fn new(
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
         config: SpriteStackConfig,
     ) -> Self {
         info!(
@@ -123,7 +127,7 @@ impl SpriteStackRenderer {
             config.max_res,
             config.max_slices,
         );
-        let gpu = SpriteStackGpu::new(device, color_format);
+        let gpu = SpriteStackGpu::new(device, color_format, depth_format);
         Self {
             config,
             cache,
@@ -147,10 +151,9 @@ impl SpriteStackRenderer {
 
     /// Queue one visible `RenderItem` as a 2D sprite stack.
     ///
-    /// Lazily resolves its 2D slice strip in order:
-    /// 1. GPU cache (O(1) hash lookup, zero allocations)
-    /// 2. Persistent disk PNG cache (`<cache_dir>/<key>.png`)
-    /// 3. One-time 3D `W3DMesh` → 2D slice-strip conversion + atomic disk save.
+    /// Returns `true` if the item was handled by the sprite-stack renderer, or
+    /// `false` if it should fall back to standard 3D rendering (skinned infantry,
+    /// camera-aligned billboards, additive FX, etc.).
     pub fn queue_item(
         &mut self,
         device: &wgpu::Device,
@@ -158,50 +161,71 @@ impl SpriteStackRenderer {
         graphics_system: &GraphicsSystem,
         item: &RenderItem,
         decode_texture: &mut dyn FnMut(&str) -> Option<DecodedRgbaTexture>,
-    ) {
+    ) -> bool {
+        if item.presentation_opacity <= 0.01 {
+            return true;
+        }
         let key = sanitize_cache_key(&item.model_name, item.mesh_index);
         if self.failed_keys.contains(&key) {
             self.stats.skipped_empty += 1;
-            return;
+            return false;
         }
 
         if !self.gpu.has_strip(&key) {
-            // Fast path: try disk cache before touching W3D geometry/textures.
+            let model = graphics_system.get_model(&item.model_name);
+            let mesh = model.as_deref().and_then(|m| m.meshes.get(item.mesh_index));
+            // Bypass skinned infantry, additive FX, camera billboards, and hidden proxies.
+            if let Some(m) = mesh {
+                if should_bypass_sprite_stack(m) {
+                    self.failed_keys.insert(key);
+                    self.stats.skipped_empty += 1;
+                    return false;
+                }
+            }
+
+            // Fast path: try disk cache before slicing W3D geometry/textures.
             let strip = if let Some(cached) = self.cache.load(&key) {
                 Some(cached)
             } else {
-                let model = graphics_system.get_model(&item.model_name);
-                let mesh = model.and_then(|m| m.meshes.get(item.mesh_index));
                 let Some(mesh) = mesh else {
                     self.stats.skipped_empty += 1;
-                    return;
+                    return false;
                 };
 
-                let tex_name = item
+                let item_tex_override = item
                     .material
                     .stage0_mapping
                     .texture_name
                     .as_deref()
                     .or(item.material.texture_name.as_deref())
                     .map(str::trim)
-                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
-                    .map(str::to_owned)
-                    .or_else(|| primary_diffuse_texture_name(mesh));
+                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"));
 
-                let decoded = tex_name.as_deref().and_then(|name| {
+                // Decode every unique pass-0 stage-0 texture referenced by this mesh
+                // so multi-texture W3D buildings (e.g. ABBtCmdHQ_S with 23 textures) slice accurately!
+                let needed_names = referenced_stage0_texture_names(mesh, item_tex_override);
+                for name in &needed_names {
                     let norm = name.to_ascii_lowercase();
                     self.source_texture_memo
                         .entry(norm)
-                        .or_insert_with(|| decode_texture(name))
-                        .as_ref()
-                });
+                        .or_insert_with(|| decode_texture(name));
+                }
 
-                let sliced = slice_w3d_mesh(
+                let fallback_name = item_tex_override
+                    .map(str::to_owned)
+                    .or_else(|| primary_diffuse_texture_name(mesh));
+                let lookup = |name: &str| -> Option<&DecodedRgbaTexture> {
+                    self.source_texture_memo
+                        .get(&name.to_ascii_lowercase())
+                        .and_then(|opt| opt.as_ref())
+                };
+
+                let sliced = slice_w3d_mesh_with_textures(
                     &item.model_name,
                     item.mesh_index,
                     mesh,
-                    decoded,
-                    tex_name.as_deref(),
+                    fallback_name.as_deref(),
+                    &lookup,
                     self.config.max_res,
                     self.config.max_slices,
                 );
@@ -214,19 +238,30 @@ impl SpriteStackRenderer {
             let Some(strip) = strip else {
                 self.failed_keys.insert(key);
                 self.stats.skipped_empty += 1;
-                return;
+                return false;
             };
-            self.gpu.upload_strip(device, queue, key.clone(), &strip);
+            if self.gpu.upload_strip(device, queue, key.clone(), &strip).is_none() {
+                self.failed_keys.insert(key);
+                self.stats.skipped_empty += 1;
+                return false;
+            }
         }
 
         let Some(gpu_strip) = self.gpu.get_strip(&key) else {
-            return;
+            return false;
         };
 
         let world_transform = item.world_matrix * item.mesh_local_transform;
         let house_rgb = house_color_rgb(item.house_color).map(|v| [v.x, v.y, v.z]);
 
-        let mut tint = [1.0f32, 1.0, 1.0];
+        let is_ghost = item.ghost_render_state.is_some()
+            || item.render_pass == crate::graphics::render_pipeline::RenderPass::Ghost;
+        let mut tint = if is_ghost {
+            // Ghosts stay opaque with fog-dimmed lighting rather than bleeding alpha.
+            [0.45f32, 0.48, 0.54]
+        } else {
+            [1.0f32, 1.0, 1.0]
+        };
         if item.poison_tinted {
             tint = [0.65, 1.15, 0.55];
         }
@@ -236,25 +271,22 @@ impl SpriteStackRenderer {
             tint[1] = (tint[1] + f).min(1.45);
             tint[2] = (tint[2] + f).min(1.45);
         }
-        // Subtle status tint (EMP / Subdual / Frenzy).
         for i in 0..3 {
             if item.status_tint[i].abs() > 1e-4 {
                 tint[i] = (tint[i] + item.status_tint[i] * 0.5).clamp(0.25, 1.5);
             }
         }
 
-        let is_ghost = item.ghost_render_state.is_some()
-            || item.render_pass == crate::graphics::render_pipeline::RenderPass::Ghost;
         let fow_alpha = if is_ghost {
-            0.55
+            1.0
         } else {
             item.fow_visibility.visibility_alpha.clamp(0.0, 1.0)
         };
-        let opacity = item.presentation_opacity.clamp(0.05, 1.0);
-        let translucent = is_ghost
-            || opacity < 0.99
-            || item.render_pass
-                == crate::graphics::render_pipeline::RenderPass::ForwardTransparent;
+        let opacity = item.presentation_opacity.clamp(0.0, 1.0);
+        let translucent = !is_ghost
+            && (opacity < 0.99
+                || item.render_pass
+                    == crate::graphics::render_pipeline::RenderPass::ForwardTransparent);
 
         let instance = SpriteStackInstance::new(
             world_transform,
@@ -268,6 +300,7 @@ impl SpriteStackRenderer {
         );
         self.gpu.push_instance(&key, instance, translucent);
         self.stats.queued_objects += 1;
+        true
     }
 
     /// Finalize GPU uploads, flush disk manifest periodically, and return the frame draw batch.
@@ -323,8 +356,8 @@ impl SpriteStackRenderer {
                     }
                 }
             }
-            // Free CPU source texture memo after initial burst so RAM stays lean.
-            if self.frame_counter > 60 && !self.source_texture_memo.is_empty() {
+            // Release CPU source texture memo immediately after slicing burst so RAM stays lean.
+            if !self.source_texture_memo.is_empty() {
                 self.source_texture_memo.clear();
             }
         }
@@ -362,6 +395,7 @@ pub fn decode_archive_texture_for_slicer(
 
 #[cfg(test)]
 mod tests {
+    use super::slicer::slice_w3d_mesh;
     use super::*;
     use crate::assets::models::{W3DMesh, W3DVertex};
     use glam::Vec3;

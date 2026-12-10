@@ -191,6 +191,9 @@ impl ForwardPass {
             crate::graphics::sprite_stack::SpriteStackRenderer::new(
                 device.as_ref(),
                 graphics_system.color_format(),
+                graphics_system
+                    .depth_format()
+                    .unwrap_or(ww3d_gpu::SCENE_DEPTH_FORMAT),
                 sprite_stack_config,
             )
         });
@@ -242,6 +245,7 @@ impl ForwardPass {
             self.sprite_stack = Some(crate::graphics::sprite_stack::SpriteStackRenderer::new(
                 self.device.as_ref(),
                 color_format,
+                ww3d_gpu::SCENE_DEPTH_FORMAT,
                 config,
             ));
         } else if !enabled {
@@ -655,6 +659,48 @@ impl ForwardPass {
         let mut queued_count_total = 0usize;
         let mut queue_error_total = 0usize;
 
+        // When sprite-stacking is enabled, run slicing & disk cache lookups OUTSIDE the
+        // `renderer_handle` mutex lock so CPU/IO work never holds the 3D renderer lock.
+        // Skinned infantry, additive FX, billboards, and locked filter items fall back to 3D.
+        let renderable_passes = [
+            RenderPass::ForwardOpaque,
+            RenderPass::ForwardTransparent,
+            RenderPass::Ghost,
+        ];
+        let mut sprite_stack_handled: Vec<bool> = Vec::new();
+        if !skip_scene {
+            if let Some(sprite_stack) = self.sprite_stack.as_mut() {
+                sprite_stack.begin_frame();
+                sprite_stack_handled.resize(render_items.len(), false);
+                let device = Arc::clone(&self.device);
+                let queue = Arc::clone(&self.queue);
+                let assets = self.application_assets.clone();
+                let mut decode_tex = |name: &str| {
+                    crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
+                };
+                for (idx, item) in render_items.iter().enumerate() {
+                    if !renderable_passes.contains(&item.render_pass) {
+                        continue;
+                    }
+                    let is_ghost =
+                        item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
+                    if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
+                        continue;
+                    }
+                    if filter_scene::is_locked_filter_item(item, locked_binding) {
+                        continue;
+                    }
+                    sprite_stack_handled[idx] = sprite_stack.queue_item(
+                        device.as_ref(),
+                        queue.as_ref(),
+                        graphics_system,
+                        item,
+                        &mut decode_tex,
+                    );
+                }
+            }
+        }
+
         // Scope to ensure mutex lock is released before end_frame
 
         // Scope to ensure mutex lock is released before end_frame
@@ -727,97 +773,62 @@ impl ForwardPass {
                 trace!("ForwardPass::render - presenting empty scene frame");
             }
 
-            // Queue opaque + transparent geometry for rendering
+            // Queue opaque + transparent geometry for rendering (skipping items handled by sprite_stack)
             let mut queued_count = 0;
             let mut error_count = 0;
             let mut hidden_count = 0usize;
-            let renderable_passes = [
-                RenderPass::ForwardOpaque,
-                RenderPass::ForwardTransparent,
-                RenderPass::Ghost,
-            ];
-
-            if let Some(sprite_stack) = self.sprite_stack.as_mut() {
-                sprite_stack.begin_frame();
-                let device = Arc::clone(&self.device);
-                let queue = Arc::clone(&self.queue);
-                let assets = self.application_assets.clone();
-                let mut decode_tex = |name: &str| {
-                    crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
-                };
-                for item in render_items {
-                    if !renderable_passes.contains(&item.render_pass) {
-                        continue;
-                    }
-                    let is_ghost =
-                        item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
-                    if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
-                        hidden_count += 1;
-                        continue;
-                    }
-                    sprite_stack.queue_item(
-                        device.as_ref(),
-                        queue.as_ref(),
-                        graphics_system,
-                        item,
-                        &mut decode_tex,
-                    );
+            for (idx, item) in render_items.iter().enumerate() {
+                if !renderable_passes.contains(&item.render_pass) {
+                    continue;
                 }
-                queued_count = sprite_stack.stats.queued_objects;
-            } else {
-                for item in render_items {
-                    if !renderable_passes.contains(&item.render_pass) {
-                        continue;
-                    }
-                    let is_ghost =
-                        item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
-                    if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
-                        hidden_count += 1;
-                        continue;
-                    }
+                let is_ghost =
+                    item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
+                if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
+                    hidden_count += 1;
+                    continue;
+                }
+                if sprite_stack_handled.get(idx).copied().unwrap_or(false) {
+                    queued_count += 1;
+                    continue;
+                }
 
-                    // Prepare mesh instance - handles missing models gracefully
-                    match self.prepare_mesh_instance(graphics_system, item, lighting) {
-                        Ok(Some(mesh)) => {
-                            // C++ hides the locked Drawable during the refreshed
-                            // filtered scene. Prepare its meshes once, then draw
-                            // them after postRender using the new camera.
-                            if !skip_scene
-                                && filter_scene::is_locked_filter_item(item, locked_binding)
-                            {
-                                locked_meshes.push(mesh);
-                                continue;
-                            }
-                            let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
-                                frame.accepts(item, &mesh).then(|| Arc::clone(&mesh))
-                            });
-                            // Queue mesh for rendering
-                            if let Err(e) =
-                                renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
-                            {
-                                error!(
-                                    "Failed to queue mesh for item {}: {e:?}",
-                                    item.object_id
-                                );
-                                error_count += 1;
-                                // Continue processing other items instead of failing entire frame
-                                continue;
-                            }
-                            if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
-                                frame.push(item.object_id, mesh);
-                            }
-                            queued_count += 1;
-                        }
-                        Ok(None) => {
-                            // Model not available - already logged in prepare_mesh_instance
+                // Prepare mesh instance - handles missing models gracefully
+                match self.prepare_mesh_instance(graphics_system, item, lighting) {
+                    Ok(Some(mesh)) => {
+                        // C++ hides the locked Drawable during the refreshed
+                        // filtered scene. Prepare its meshes once, then draw
+                        // them after postRender using the new camera.
+                        if !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding)
+                        {
+                            locked_meshes.push(mesh);
                             continue;
                         }
-                        Err(e) => {
-                            error!("Failed to prepare mesh for item {}: {e}", item.object_id);
+                        let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
+                            frame.accepts(item, &mesh).then(|| Arc::clone(&mesh))
+                        });
+                        // Queue mesh for rendering
+                        if let Err(e) =
+                            renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
+                        {
+                            error!("Failed to queue mesh for item {}: {e:?}", item.object_id);
                             error_count += 1;
-                            // Continue processing other items
+                            // Continue processing other items instead of failing entire frame
                             continue;
                         }
+                        if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
+                            frame.push(item.object_id, mesh);
+                        }
+                        queued_count += 1;
+                    }
+                    Ok(None) => {
+                        // Model not available - already logged in prepare_mesh_instance
+                        continue;
+                    }
+                    Err(e) => {
+                        error!("Failed to prepare mesh for item {}: {e}", item.object_id);
+                        error_count += 1;
+                        // Continue processing other items
+                        continue;
                     }
                 }
             }

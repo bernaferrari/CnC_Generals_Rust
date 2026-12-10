@@ -399,6 +399,7 @@ impl CnCGameEngine {
                         MenuAction::RightPress(name) => {
                             game_client::gui::dispatch_os_right_click_named_window(&name, effects)
                         }
+                        MenuAction::EditText => true,
                         MenuAction::SubmitText(name) => {
                             game_client::gui::game_window::submit_named_menu_text(&name, effects)
                         }
@@ -540,7 +541,42 @@ fn project_screen(
         controls: score.into_iter().map(MenuControl::ScoreSummary).collect(),
         options: (name == "optionsmenu.wnd").then(Vec::new),
     };
-    if let Some(modal) = modal {
+    // When OptionsMenu opens WinAdvancedDisplayOptions (or SaveLoad/PopupSaveLoad opens a
+    // confirmation overlay), WND only disables the background controls without hiding them.
+    // Project only the active overlay sub-tree so background controls don't duplicate or bleed in.
+    let active_overlay = if name == "optionsmenu.wnd" {
+        manager
+            .find_window_by_name("OptionsMenu.wnd:WinAdvancedDisplayOptions")
+            .filter(|win| !win.borrow().is_hidden())
+    } else if matches!(name.as_str(), "saveload.wnd" | "popupsaveload.wnd") {
+        let prefix = if name == "popupsaveload.wnd" {
+            "PopupSaveLoad.wnd"
+        } else {
+            "SaveLoad.wnd"
+        };
+        [
+            "SaveDescParent",
+            "OverwriteConfirmParent",
+            "LoadConfirmParent",
+            "DeleteConfirmParent",
+        ]
+        .into_iter()
+        .find_map(|sub| {
+            manager
+                .find_window_by_name(&format!("{prefix}:{sub}"))
+                .filter(|win| !win.borrow().is_hidden())
+        })
+    } else {
+        None
+    };
+    if let Some(overlay) = active_overlay {
+        let area = if name == "optionsmenu.wnd" {
+            OptionsArea::Advanced
+        } else {
+            OptionsArea::Controls
+        };
+        collect_controls(&overlay.borrow(), true, manager, &mut projection, area)?;
+    } else if let Some(modal) = modal {
         collect_controls(modal, true, manager, &mut projection, OptionsArea::Controls)?;
     } else {
         for root in layout.windows() {
@@ -734,6 +770,9 @@ fn label_target(label: &str) -> Option<&'static str> {
         "StaticTextFirewallPortOverride" => Some("TextEntryFirewallPortOverride"),
         "StaticTextLANIpAddresses" => Some("ComboBoxIP"),
         "StaticTextOnlineIpAddresses" => Some("ComboBoxOnlineIP"),
+        "TextureResolutionLabel" | "StaticTextTextureResolution" => Some("LowResSlider"),
+        "ParticleCapLabel" | "StaticTextParticleCap" => Some("ParticleCapSlider"),
+        "AntiAliasingLabel" | "StaticTextAntiAliasing" => Some("ComboBoxAntiAliasing"),
         _ => None,
     }
 }

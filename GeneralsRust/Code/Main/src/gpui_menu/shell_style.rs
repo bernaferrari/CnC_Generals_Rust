@@ -1,6 +1,7 @@
 //! Shared composition for the main menu and its shell navigation screens.
 
 use gpui_kit::base::ColorTokens;
+use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{FontWeight, IntoElement, ObjectFit, div, img, prelude::*, px, relative, rgba};
 use std::path::Path;
 
@@ -60,14 +61,24 @@ pub(super) fn render(
                     .child(
                         div()
                             .flex()
+                            .flex_1()
+                            .min_h(px(0.))
                             .flex_col()
+                            .overflow_hidden()
                             .border_1()
                             .border_t_2()
                             .border_color(rgba(0x5268d8cc))
                             .bg(rgba(0x081324e6))
                             .shadow_lg()
-                            .p_3()
-                            .child(controls),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h(px(0.))
+                                    .p_3()
+                                    .overflow_y_scrollbar()
+                                    .id("shell-command-panel")
+                                    .child(controls),
+                            ),
                     ),
             ),
     )

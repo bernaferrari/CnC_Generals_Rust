@@ -225,6 +225,7 @@ pub(super) fn render(
                 ..
             }) => match name.rsplit(':').next() {
                 Some("ButtonSelectMap") => &mut map,
+                Some("ButtonReset") => &mut honors,
                 Some("CheckboxLimitSuperweapons") => &mut settings,
                 Some("RadioButtonSystemMaps") => &mut official,
                 Some("RadioButtonUserMaps") => &mut unofficial,
@@ -240,6 +241,7 @@ pub(super) fn render(
     let border = rgba(0x5268d8b8);
     let actions = div()
         .flex()
+        .flex_shrink_0()
         .items_center()
         .gap_3()
         .bg(rgba(0x0a1527eb))
@@ -307,6 +309,7 @@ pub(super) fn render(
                         .children(title.map(|title| {
                             div()
                                 .flex()
+                                .flex_shrink_0()
                                 .items_center()
                                 .justify_between()
                                 .px_5()
@@ -351,28 +354,37 @@ pub(super) fn render(
                                                 .children(filters)
                                         }))
                                         .child(
+                                            // Outer non-scrolling wrapper holds border/bg/rounded so borders never scroll off.
                                             div()
                                                 .flex()
                                                 .flex_1()
                                                 .min_h(px(0.))
                                                 .flex_col()
-                                                .when(!map_browser, |list| list.gap_2())
+                                                .overflow_hidden()
                                                 .when(map_browser, |list| {
                                                     list.border_1()
                                                         .border_color(rgba(0x5268d844))
                                                         .bg(rgba(0x081120cc))
                                                         .rounded_sm()
                                                 })
-                                                .overflow_y_scrollbar()
-                                                .id("skirmish-settings")
-                                                .children(main),
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_1()
+                                                        .min_h(px(0.))
+                                                        .flex_col()
+                                                        .when(!map_browser, |list| list.gap_2())
+                                                        .overflow_y_scrollbar()
+                                                        .id(("skirmish-settings", usize::from(map_browser)))
+                                                        .children(main),
+                                                ),
                                         )
                                         .children((!settings.is_empty()).then(|| {
                                             div()
                                                 .flex()
                                                 .flex_shrink_0()
                                                 .flex_wrap()
-                                                .items_end()
+                                                .items_center()
                                                 .gap_3()
                                                 .p_3()
                                                 .rounded_sm()
@@ -380,31 +392,40 @@ pub(super) fn render(
                                                 .border_color(rgba(0x5268d844))
                                                 .bg(rgba(0x091323cc))
                                                 .children(settings.into_iter().map(|control| {
-                                                    div().min_w(px(155.)).flex_1().child(control)
+                                                    div().min_w(px(210.)).flex_1().child(control)
                                                 }))
                                         })),
                                 )
                                 .children(
                                     (!map.is_empty() || !captions.is_empty() || !honors.is_empty())
                                         .then(|| {
+                                            // Outer non-scrolling card holds border/bg/rounded; inner child scrolls.
                                             div()
-                                                .w(px(292.))
+                                                .w(px(278.))
                                                 .min_h(px(0.))
                                                 .flex_shrink_0()
                                                 .flex()
                                                 .flex_col()
-                                                .items_center()
-                                                .gap_2()
-                                                .p_3()
+                                                .overflow_hidden()
                                                 .rounded_sm()
                                                 .border_1()
                                                 .border_color(rgba(0x5268d844))
                                                 .bg(rgba(0x081222cc))
-                                                .overflow_y_scrollbar()
-                                                .id("skirmish-sidebar")
-                                                .children(captions)
-                                                .children(map)
-                                                .children(honors)
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_1()
+                                                        .min_h(px(0.))
+                                                        .flex_col()
+                                                        .items_center()
+                                                        .gap_2()
+                                                        .p_3()
+                                                        .overflow_y_scrollbar()
+                                                        .id(("skirmish-sidebar", usize::from(map_browser)))
+                                                        .children(captions)
+                                                        .children(map)
+                                                        .children(honors),
+                                                )
                                         }),
                                 ),
                         )

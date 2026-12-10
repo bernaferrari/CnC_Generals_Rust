@@ -151,6 +151,7 @@ pub(super) fn render(
                     .child(
                         div()
                             .flex()
+                            .flex_shrink_0()
                             .items_center()
                             .justify_between()
                             .px_5()
@@ -181,13 +182,22 @@ pub(super) fn render(
                             .gap_3()
                             .p_4()
                             .overflow_y_scrollbar()
-                            .id("options-sections")
+                            .id((
+                                "options-sections",
+                                usize::from(
+                                    layout
+                                        .sections
+                                        .iter()
+                                        .any(|s| s.area == OptionsArea::Advanced),
+                                ),
+                            ))
                             .child(primary)
                             .child(secondary),
                     )
                     .child(
                         div()
                             .flex()
+                            .flex_shrink_0()
                             .items_center()
                             .justify_between()
                             .gap_3()

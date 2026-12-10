@@ -171,7 +171,7 @@ impl ScoreSummary {
             div()
                 .flex()
                 .items_center()
-                .min_w(px(820.))
+                .min_w(px(860.))
                 .gap_2()
                 .px_3()
                 .py_2()
@@ -189,6 +189,7 @@ impl ScoreSummary {
                         .when(column == 0, |cell| {
                             cell.flex_1()
                                 .min_w(px(140.))
+                                .overflow_hidden()
                                 .flex()
                                 .items_center()
                                 .gap_2()
@@ -198,7 +199,12 @@ impl ScoreSummary {
                             cell.w(px(90.)).flex_shrink_0().text_center()
                         })
                         .text_sm()
-                        .when(header, |cell| {
+                        .when(header && column == 0, |cell| {
+                            cell.justify_start()
+                                .font_weight(FontWeight::BOLD)
+                                .text_size(px(12.))
+                        })
+                        .when(header && column != 0, |cell| {
                             cell.flex()
                                 .flex_col()
                                 .items_center()
@@ -211,9 +217,15 @@ impl ScoreSummary {
                             img(path)
                                 .w(px(24.))
                                 .h(px(22.))
+                                .flex_shrink_0()
                                 .object_fit(ObjectFit::Contain)
                         }))
-                        .child(SharedString::from(text.clone()))
+                        .child(
+                            div()
+                                .min_w(px(0.))
+                                .when(column == 0, |d| d.flex_1().overflow_hidden().truncate())
+                                .child(SharedString::from(text.clone())),
+                        )
                         .children(cameo.map(|path| {
                             img(path)
                                 .w(px(60.))
@@ -225,9 +237,10 @@ impl ScoreSummary {
         div()
             .flex()
             .flex_1()
+            .min_h(px(0.))
             .flex_col()
-            .justify_between()
-            .gap_4()
+            .overflow_hidden()
+            .gap_3()
             .border_1()
             .border_t_2()
             .border_color(outline)
@@ -235,7 +248,9 @@ impl ScoreSummary {
             .shadow_lg()
             .child(
                 div()
-                    .overflow_x_scrollbar()
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_scrollbar()
                     .id("score-table")
                     .child(
                         row(&self.headings, true, None, false)
@@ -252,9 +267,12 @@ impl ScoreSummary {
             .children(self.advice.as_ref().map(|(title, tips)| {
                 div()
                     .relative()
+                    .flex_shrink_0()
                     .mx(px(28.))
                     .mb_4()
-                    .min_h(px(110.))
+                    .min_h(px(96.))
+                    .max_h(px(180.))
+                    .overflow_hidden()
                     .rounded_sm()
                     .border_1()
                     .border_color(rgba(0x5268d888))
@@ -273,6 +291,8 @@ impl ScoreSummary {
                             .flex_col()
                             .gap_2()
                             .p_4()
+                            .overflow_y_scrollbar()
+                            .id("score-advice")
                             .child(
                                 div()
                                     .text_color(yellow)

@@ -16,12 +16,14 @@ pub(super) struct TextInput {
     cursor: usize,
     marked: Option<Range<usize>>,
     dragging: bool,
+    scroll_x: Pixels,
+    revision: u64,
     focus: FocusHandle,
     display: Option<(Point<Pixels>, ShapedLine)>,
 }
 
 impl TextInput {
-    pub fn new(field: &MenuText, focus: FocusHandle) -> Self {
+    pub fn new(field: &MenuText, revision: u64, focus: FocusHandle) -> Self {
         let cursor = field.value.len();
         Self {
             field: field.clone(),
@@ -30,12 +32,15 @@ impl TextInput {
             cursor,
             marked: None,
             dragging: false,
+            scroll_x: px(0.),
+            revision,
             focus,
             display: None,
         }
     }
 
-    pub fn sync(&mut self, field: &MenuText, cx: &mut Context<Self>) {
+    pub fn sync(&mut self, field: &MenuText, revision: u64, cx: &mut Context<Self>) {
+        self.revision = revision;
         if &self.field == field {
             return;
         }
@@ -45,6 +50,7 @@ impl TextInput {
             self.anchor = self.cursor;
             self.marked = None;
             self.dragging = false;
+            self.scroll_x = px(0.);
         }
         self.field = field.clone();
         cx.notify();
@@ -119,6 +125,10 @@ impl TextInput {
         self.anchor = self.cursor;
         self.value.replace_range(range, &accepted);
         self.marked = None;
+        // Notify engine live so reactive WND dialogs (e.g. PopupReplay ButtonSave) enable immediately.
+        if let Some(edit) = self.edit() {
+            super::notify_text_edit(self.revision, edit);
+        }
         cx.notify();
     }
 
@@ -190,7 +200,9 @@ impl TextInput {
             }
             (_, "backspace") => {
                 let range = if range.is_empty() {
-                    let start = if word_modifier {
+                    let start = if key.modifiers.platform {
+                        0
+                    } else if word_modifier {
                         self.word_previous()
                     } else {
                         self.previous()
@@ -272,6 +284,9 @@ impl EntityInputHandler for TextInput {
     }
 
     fn unmark_text(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.field.enabled {
+            return;
+        }
         if let Some(range) = self.marked.clone() {
             let text = self.value[range.clone()].to_owned();
             self.commit(range, &text, cx);
@@ -285,6 +300,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.field.enabled {
+            return;
+        }
         self.commit(self.replacement_range(range), text, cx);
     }
 
@@ -296,6 +314,9 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !self.field.enabled {
+            return;
+        }
         let range = self.replacement_range(range);
         self.value.replace_range(range.clone(), text);
         self.marked = (!text.is_empty()).then_some(range.start..range.start + text.len());
@@ -397,46 +418,97 @@ impl Render for TextInput {
                         None,
                     );
                     let caret = line.x_for_index(input.cursor);
-                    let scroll = (caret - (bounds.size.width - px(4.)).max(px(0.))).max(px(0.));
+                    let visible_width = (bounds.size.width - px(4.)).max(px(0.));
+                    let max_scroll = (line.width - visible_width).max(px(0.));
+                    // Stateful horizontal scroll: only shift minimally when cursor exits view;
+                    // unfocused inputs rest cleanly at scroll = 0 showing the start of the text.
+                    let mut scroll = if is_focused {
+                        input.scroll_x.clamp(px(0.), max_scroll)
+                    } else {
+                        px(0.)
+                    };
+                    if is_focused {
+                        if caret < scroll {
+                            scroll = caret;
+                        } else if caret > scroll + visible_width {
+                            scroll = (caret - visible_width).clamp(px(0.), max_scroll);
+                        }
+                    }
                     let origin = point(bounds.left() - scroll, bounds.top());
-                    (origin, line, input.selection(), caret)
+                    (origin, scroll, line, input.selection(), caret)
                 }
             },
-            move |bounds, (origin, line, selection, caret), window, cx| {
+            move |bounds, (origin, scroll, line, selection, caret), window, cx| {
                 let focus = entity.read(cx).focus.clone();
-                if enabled && focus.is_focused(window) {
-                    window.handle_input(
-                        &focus,
-                        ElementInputHandler::new(bounds, entity.clone()),
-                        cx,
-                    );
-                    if selection.is_empty() {
-                        // Crisp, high-contrast 2px tactical cyan caret.
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(origin.x + caret, bounds.top() + px(1.)),
-                                size(px(2.), (bounds.size.height - px(2.)).max(px(1.))),
-                            ),
-                            colors.primary,
-                        ));
-                    } else {
-                        let left = line.x_for_index(selection.start);
-                        let width = (line.x_for_index(selection.end) - left).max(px(2.));
-                        window.paint_quad(fill(
-                            Bounds::new(
-                                point(origin.x + left, bounds.top()),
-                                size(width, bounds.size.height),
-                            ),
-                            rgba(0x58a5fa66),
-                        ));
+                // Clip caret, selection, and text strictly to the inner content bounds (never bleed into padding).
+                window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                    if enabled && focus.is_focused(window) {
+                        window.handle_input(
+                            &focus,
+                            ElementInputHandler::new(bounds, entity.clone()),
+                            cx,
+                        );
+                        if selection.is_empty() {
+                            window.paint_quad(fill(
+                                Bounds::new(
+                                    point(origin.x + caret, bounds.top() + px(1.)),
+                                    size(px(2.), (bounds.size.height - px(2.)).max(px(1.))),
+                                ),
+                                colors.primary,
+                            ));
+                        } else {
+                            let left = line.x_for_index(selection.start);
+                            let width = (line.x_for_index(selection.end) - left).max(px(2.));
+                            window.paint_quad(fill(
+                                Bounds::new(
+                                    point(origin.x + left, bounds.top()),
+                                    size(width, bounds.size.height),
+                                ),
+                                rgba(0x58a5fa66),
+                            ));
+                        }
                     }
-                }
-                if let Err(error) =
-                    line.paint(origin, bounds.size.height, TextAlign::Left, None, window, cx)
-                {
-                    log::debug!("Could not draw menu input: {error}");
-                }
-                entity.update(cx, |input, _| input.display = Some((origin, line)));
+                    if let Err(error) =
+                        line.paint(origin, bounds.size.height, TextAlign::Left, None, window, cx)
+                    {
+                        log::debug!("Could not draw menu input: {error}");
+                    }
+                });
+                entity.update(cx, |input, _| {
+                    input.scroll_x = scroll;
+                    input.display = Some((origin, line));
+                });
+                // Global mouse-move/up capture while drag-selecting so dragging outside the 28px box stays smooth.
+                let move_entity = entity.downgrade();
+                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, _, cx| {
+                    if !phase.bubble() {
+                        return;
+                    }
+                    let Some(ent) = move_entity.upgrade() else {
+                        return;
+                    };
+                    if !ent.read(cx).dragging {
+                        return;
+                    }
+                    ent.update(cx, |input, cx| {
+                        if event.pressed_button == Some(MouseButton::Left) {
+                            input.cursor = input.index_for_x(event.position.x);
+                        } else {
+                            input.dragging = false;
+                        }
+                        cx.notify();
+                    });
+                });
+                let up_entity = entity.downgrade();
+                window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
+                    if phase.bubble() && event.button == MouseButton::Left {
+                        if let Some(ent) = up_entity.upgrade() {
+                            if ent.read(cx).dragging {
+                                ent.update(cx, |input, _| input.dragging = false);
+                            }
+                        }
+                    }
+                });
             },
         )
         .w_full()
@@ -446,7 +518,7 @@ impl Render for TextInput {
             .id(SharedString::from(self.field.name.clone()))
             .border_1()
             .border_color(if is_focused {
-                colors.primary
+                rgba(0xbaff0ccc).into()
             } else if is_roster_name {
                 rgba(0x5268d866).into()
             } else {
@@ -460,7 +532,9 @@ impl Render for TextInput {
                 rgba(0x0c1728dd)
             })
             .rounded_sm()
-            .when(is_roster_name, |cell| cell.px_2().py_1().text_sm())
+            .when(is_roster_name, |cell| {
+                cell.h_6().flex().items_center().px_2().text_sm()
+            })
             .when(!is_roster_name, |cell| cell.px_3().py_2())
             .overflow_hidden()
             .child(body);
@@ -470,40 +544,39 @@ impl Render for TextInput {
                 .cursor_text()
                 .track_focus(&focus)
                 .tab_index(0)
-                .hover(|style| style.border_color(colors.ring))
+                .hover(|style| {
+                    if is_focused {
+                        style.border_color(rgba(0xbaff0cff))
+                    } else {
+                        style.border_color(colors.ring)
+                    }
+                })
                 .on_key_down(cx.listener(Self::key))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|input, event: &gpui::MouseDownEvent, window, cx| {
                         input.focus.focus(window, cx);
-                        if input.marked.is_none() {
-                            if event.click_count >= 2 {
-                                input.anchor = 0;
-                                input.cursor = input.value.len();
-                                input.dragging = false;
-                            } else {
-                                input.cursor = input.index_for_x(event.position.x);
-                                if !event.modifiers.shift {
-                                    input.anchor = input.cursor;
-                                }
-                                input.dragging = true;
+                        if let Some(range) = input.marked.clone() {
+                            let text = input.value[range.clone()].to_owned();
+                            input.commit(range, &text, cx);
+                        }
+                        if event.click_count >= 3 {
+                            input.anchor = 0;
+                            input.cursor = input.value.len();
+                            input.dragging = false;
+                        } else if event.click_count == 2 {
+                            input.cursor = input.index_for_x(event.position.x);
+                            input.anchor = input.word_previous();
+                            input.cursor = input.word_next();
+                            input.dragging = false;
+                        } else {
+                            input.cursor = input.index_for_x(event.position.x);
+                            if !event.modifiers.shift {
+                                input.anchor = input.cursor;
                             }
+                            input.dragging = true;
                         }
                         cx.notify();
-                    }),
-                )
-                .on_mouse_move(cx.listener(|input, event: &gpui::MouseMoveEvent, _, cx| {
-                    if input.dragging && event.pressed_button == Some(MouseButton::Left) {
-                        input.cursor = input.index_for_x(event.position.x);
-                        cx.notify();
-                    } else if input.dragging {
-                        input.dragging = false;
-                    }
-                }))
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|input, _: &gpui::MouseUpEvent, _, _| {
-                        input.dragging = false;
                     }),
                 )
         } else {
