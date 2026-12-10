@@ -223,6 +223,22 @@ impl WrapperCommand {
 
     /// Validate this wrapper command
     pub fn validate(&self) -> NetworkResult<()> {
+        // Enforce hard protocol bounds against OOM / reassembly bombs.
+        const MAX_WRAPPED_MESSAGE_SIZE: u32 = 16 * 1024 * 1024;
+        const MAX_WRAPPER_CHUNKS: u32 = 65_536;
+        if self.num_chunks == 0 || self.num_chunks > MAX_WRAPPER_CHUNKS {
+            return Err(NetworkError::invalid_command(format!(
+                "invalid num_chunks {} (allowed 1..={})",
+                self.num_chunks, MAX_WRAPPER_CHUNKS
+            )));
+        }
+        if self.total_data_length > MAX_WRAPPED_MESSAGE_SIZE {
+            return Err(NetworkError::invalid_command(format!(
+                "total_data_length {} exceeds maximum {}",
+                self.total_data_length, MAX_WRAPPED_MESSAGE_SIZE
+            )));
+        }
+
         // Check chunk number is within range
         if self.chunk_number >= self.num_chunks {
             return Err(NetworkError::invalid_command(format!(
@@ -231,8 +247,11 @@ impl WrapperCommand {
             )));
         }
 
-        // Check data offset is valid
-        if self.data_offset as usize + self.data.len() > self.total_data_length as usize {
+        // Check data offset is valid (overflow-safe)
+        let end_offset = (self.data_offset as usize)
+            .checked_add(self.data.len())
+            .ok_or_else(|| NetworkError::invalid_command("data offset overflow"))?;
+        if end_offset > self.total_data_length as usize {
             return Err(NetworkError::invalid_command(format!(
                 "data offset {} + length {} exceeds total length {}",
                 self.data_offset,
@@ -262,6 +281,9 @@ impl WrapperCommand {
         Ok(())
     }
 }
+
+/// Maximum concurrent partial messages retained by a `WrapperReassembler`.
+const MAX_PENDING_REASSEMBLIES: usize = 64;
 
 /// Reassembler for wrapper commands
 ///
@@ -300,6 +322,15 @@ impl WrapperReassembler {
 
         let command_id = wrapper.wrapped_command_id;
         let chunk_num = wrapper.chunk_number;
+
+        // Reject unbounded new reassemblies to prevent memory exhaustion.
+        if !self.pending.contains_key(&command_id) && self.pending.len() >= MAX_PENDING_REASSEMBLIES
+        {
+            return Err(NetworkError::resource_exhausted(format!(
+                "wrapper reassembler pending limit ({}) reached",
+                MAX_PENDING_REASSEMBLIES
+            )));
+        }
 
         // Get or create partial message entry
         let partial = self.pending.entry(command_id).or_insert_with(|| {
@@ -357,8 +388,19 @@ impl WrapperReassembler {
                 command_id
             );
 
+            // Verify total length against actual received bytes before allocating.
+            let expected_total = partial.total_length;
+            let actual_total: usize = partial.chunks.values().map(|c| c.len()).sum();
+            if actual_total != expected_total as usize {
+                self.pending.remove(&command_id);
+                return Err(NetworkError::invalid_command(format!(
+                    "reassembled size mismatch: {} != {}",
+                    actual_total, expected_total
+                )));
+            }
+
             // Reassemble in order
-            let mut reassembled = Vec::with_capacity(partial.total_length as usize);
+            let mut reassembled = Vec::with_capacity(actual_total);
 
             for chunk_idx in 0..partial.num_chunks {
                 let chunk_data = partial.chunks.get(&chunk_idx).ok_or_else(|| {
@@ -368,15 +410,6 @@ impl WrapperReassembler {
                     ))
                 })?;
                 reassembled.extend_from_slice(chunk_data);
-            }
-
-            // Verify total length
-            if reassembled.len() != partial.total_length as usize {
-                return Err(NetworkError::invalid_command(format!(
-                    "reassembled size mismatch: {} != {}",
-                    reassembled.len(),
-                    partial.total_length
-                )));
             }
 
             // Remove from pending

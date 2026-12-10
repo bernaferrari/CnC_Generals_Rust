@@ -42,6 +42,56 @@ use uuid::Uuid;
 
 /// Maximum size for a single message payload
 const MAX_PAYLOAD_SIZE: usize = 1024;
+/// Maximum file payload accepted in a single File command (16 MiB).
+const MAX_FILE_TRANSFER_PAYLOAD: usize = 16 * 1024 * 1024;
+/// Maximum length for null-terminated filenames on the wire.
+const MAX_WIRE_FILENAME_LEN: usize = 260;
+
+/// Reject path traversal (`..`), absolute paths, drive prefixes, and control
+/// characters in untrusted wire filenames.
+pub(crate) fn validate_safe_wire_filename(filename: &str) -> NetworkResult<()> {
+    if filename.is_empty() || filename.len() > MAX_WIRE_FILENAME_LEN {
+        return Err(NetworkError::invalid_packet(
+            "invalid wire filename length",
+        ));
+    }
+    if filename.starts_with('/')
+        || filename.starts_with('\\')
+        || filename.contains(':')
+        || filename.bytes().any(|b| b < 0x20 || b == 0x7f)
+    {
+        return Err(NetworkError::invalid_packet(
+            "wire filename contains forbidden path prefix or control characters",
+        ));
+    }
+    for segment in filename.split(['/', '\\']) {
+        if segment == ".." {
+            return Err(NetworkError::invalid_packet(
+                "wire filename contains path traversal segment",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn read_bounded_cstring(cursor: &mut Cursor<&[u8]>, max_len: usize) -> NetworkResult<String> {
+    let mut bytes = Vec::new();
+    loop {
+        let byte = cursor.read_u8()?;
+        if byte == 0 {
+            break;
+        }
+        if bytes.len() >= max_len {
+            return Err(NetworkError::invalid_packet(format!(
+                "null-terminated string exceeds maximum length of {} bytes",
+                max_len
+            )));
+        }
+        bytes.push(byte);
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| NetworkError::invalid_packet(format!("invalid filename: {}", e)))
+}
 
 /// Binary message parser/serializer with C++ compatibility
 pub struct BinaryMessageCodec {
@@ -390,19 +440,8 @@ impl BinaryMessageCodec {
                 let command_id = cursor.read_u16::<LittleEndian>()?;
                 let player_mask = cursor.read_u8()?;
 
-                // Read null-terminated string
-                let mut filename_bytes = Vec::new();
-                loop {
-                    let byte = cursor.read_u8()?;
-                    if byte == 0 {
-                        break;
-                    }
-                    filename_bytes.push(byte);
-                }
-
-                let filename = String::from_utf8(filename_bytes).map_err(|e| {
-                    NetworkError::invalid_packet(format!("invalid filename: {}", e))
-                })?;
+                let filename = read_bounded_cstring(cursor, MAX_WIRE_FILENAME_LEN)?;
+                validate_safe_wire_filename(&filename)?;
 
                 Ok(CommandPayload::FileAnnouncement(FileAnnouncementData {
                     command_id,
@@ -417,20 +456,20 @@ impl BinaryMessageCodec {
             }
 
             NetCommandType::File => {
-                let mut filename_bytes = Vec::new();
-                loop {
-                    let byte = cursor.read_u8()?;
-                    if byte == 0 {
-                        break;
-                    }
-                    filename_bytes.push(byte);
-                }
-
-                let filename = String::from_utf8(filename_bytes).map_err(|e| {
-                    NetworkError::invalid_packet(format!("invalid filename: {}", e))
-                })?;
+                let filename = read_bounded_cstring(cursor, MAX_WIRE_FILENAME_LEN)?;
+                validate_safe_wire_filename(&filename)?;
 
                 let length = cursor.read_u32::<LittleEndian>()? as usize;
+                let remaining = cursor
+                    .get_ref()
+                    .len()
+                    .saturating_sub(cursor.position() as usize);
+                if length > MAX_FILE_TRANSFER_PAYLOAD || length > remaining {
+                    return Err(NetworkError::invalid_packet(format!(
+                        "file payload length {} exceeds bounds (remaining={}, max={})",
+                        length, remaining, MAX_FILE_TRANSFER_PAYLOAD
+                    )));
+                }
                 let mut data = vec![0u8; length];
                 cursor.read_exact(&mut data)?;
 
@@ -1085,5 +1124,65 @@ mod tests {
         assert_eq!(deserialized.command_type, NetCommandType::Chat);
 
         println!("All major fixes verified in integration test");
+    }
+
+    #[test]
+    fn rejects_file_oom_bombs_path_traversal_and_wrapper_floods() {
+        let codec = BinaryMessageCodec::new();
+
+        // 1. File command claiming 4 GiB payload in a tiny buffer must return Err without OOM.
+        let mut bomb = Vec::new();
+        bomb.push(NetCommandType::File as u8);
+        bomb.push(1); // player_id
+        bomb.extend_from_slice(&1u16.to_le_bytes()); // seq
+        bomb.extend_from_slice(&10u32.to_le_bytes()); // frame
+        bomb.extend_from_slice(b"map.map\0");
+        bomb.extend_from_slice(&u32::MAX.to_le_bytes()); // 4 GiB length bomb
+        assert!(
+            codec.deserialize(&bomb).is_err(),
+            "4 GiB File length bomb must be rejected before allocation"
+        );
+
+        // 2. Path traversal and forbidden prefixes must be rejected.
+        for bad in [
+            "../../etc/passwd",
+            "/etc/shadow",
+            "\\windows\\system32\\cmd.exe",
+            "C:\\evil.map",
+            "bad\x01name.map",
+            "",
+        ] {
+            assert!(
+                validate_safe_wire_filename(bad).is_err(),
+                "forbidden filename {:?} must be rejected",
+                bad
+            );
+        }
+        assert!(validate_safe_wire_filename("Maps/LoneEagle/LoneEagle.map").is_ok());
+
+        // 3. Wrapper OOM bomb (u32::MAX total_data_length) must be rejected.
+        let mut reassembler = crate::commands::wrapper::WrapperReassembler::new();
+        let bad_wrapper = crate::commands::wrapper::WrapperCommand {
+            wrapped_command_id: 7,
+            chunk_number: 0,
+            num_chunks: 1,
+            data_offset: 0,
+            total_data_length: u32::MAX,
+            data_length: 4,
+            data: vec![1, 2, 3, 4],
+        };
+        assert!(reassembler.add_chunk(bad_wrapper).is_err());
+
+        // 4. NetPacket giant command_count on a 2-byte payload must return Err.
+        let tiny_bomb = u16::MAX.to_ne_bytes();
+        assert!(crate::net_packet::CommandPacketPayload::from_bytes(&tiny_bomb).is_err());
+
+        // 5. Handshake giant game_version_len must return Err.
+        let mut hs_bomb = Vec::new();
+        hs_bomb.extend_from_slice(&1u32.to_ne_bytes()); // protocol_version
+        hs_bomb.push(0); // player_id
+        hs_bomb.extend_from_slice(&u32::MAX.to_ne_bytes()); // game_version_len
+        hs_bomb.extend_from_slice(&0u64.to_ne_bytes()); // session_id
+        assert!(crate::net_packet::HandshakePayload::from_bytes(&hs_bomb).is_err());
     }
 }

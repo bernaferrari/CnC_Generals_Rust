@@ -1032,6 +1032,7 @@ fn parse_file_progress_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<FilePro
 /// Parse FileAnnouncement data
 fn parse_file_announcement_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<FileAnnouncementData> {
     let filename = read_cstring(cursor)?;
+    crate::commands::binary_format::validate_safe_wire_filename(&filename)?;
 
     let mut cmd_id_buf = [0u8; 2];
     let mut player_mask_buf = [0u8; 1];
@@ -1055,15 +1056,31 @@ fn parse_file_announcement_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<Fil
     })
 }
 
+/// Maximum file payload accepted in a single C++ File command (16 MiB).
+const MAX_CPP_FILE_PAYLOAD_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum null-terminated string length on the wire.
+const MAX_CPP_CSTRING_LEN: usize = 260;
+
 /// Parse FileTransfer data
 fn parse_file_transfer_data(cursor: &mut Cursor<&[u8]>) -> NetworkResult<FileTransferData> {
     let filename = read_cstring(cursor)?;
+    crate::commands::binary_format::validate_safe_wire_filename(&filename)?;
 
     let mut len_buf = [0u8; 4];
     cursor
         .read_exact(&mut len_buf)
         .map_err(|_| NetworkError::deserialization("truncated file length"))?;
     let len = u32::from_le_bytes(len_buf) as usize;
+    let remaining = cursor
+        .get_ref()
+        .len()
+        .saturating_sub(cursor.position() as usize);
+    if len > MAX_CPP_FILE_PAYLOAD_BYTES || len > remaining {
+        return Err(NetworkError::deserialization(format!(
+            "file payload length {} exceeds bounds (remaining={}, max={})",
+            len, remaining, MAX_CPP_FILE_PAYLOAD_BYTES
+        )));
+    }
 
     let mut data = vec![0u8; len];
     cursor
@@ -1089,6 +1106,11 @@ fn read_cstring(cursor: &mut Cursor<&[u8]>) -> NetworkResult<String> {
             .map_err(|_| NetworkError::deserialization("truncated cstring"))?;
         if buf[0] == 0 {
             break;
+        }
+        if bytes.len() >= MAX_CPP_CSTRING_LEN {
+            return Err(NetworkError::deserialization(
+                "cstring exceeds maximum wire length",
+            ));
         }
         bytes.push(buf[0]);
     }

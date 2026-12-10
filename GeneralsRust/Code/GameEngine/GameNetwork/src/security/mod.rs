@@ -553,6 +553,22 @@ impl SecurityManager {
             .ok_or_else(|| NetworkError::security("secure session not established"))
     }
 
+    #[cfg(test)]
+    pub(crate) async fn install_test_session_key_for_peer(
+        &self,
+        player_id: u8,
+        shared_key: [u8; 32],
+    ) {
+        let mut state = self.lock_state();
+        if let Some(auth) = state.player_auth.get_mut(&player_id) {
+            auth.secure_session = Some(SecureSession {
+                session_id: Uuid::new_v4(),
+                shared_key: Some(shared_key),
+                established_at: Some(Utc::now()),
+            });
+        }
+    }
+
     /// Statistics about ongoing key exchanges.
     pub async fn key_exchange_stats(&self) -> KeyExchangeStats {
         self.key_exchange.get_stats().await

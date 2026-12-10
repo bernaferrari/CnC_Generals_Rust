@@ -132,9 +132,22 @@ mod enabled {
         if magic_i32 as u32 != MAIN_GAME_COMMAND_TYPE {
             return None;
         }
+        const MAX_MAIN_COMMAND_CHUNKS: usize = 15;
+        const MAX_MAIN_COMMAND_BYTES: usize = MAX_MAIN_COMMAND_CHUNKS * 16;
+        const MAX_SELECTED_UNITS_PER_COMMAND: usize = 1024;
         let byte_len = usize::try_from(byte_len_i32).ok()?;
         let chunk_count = usize::try_from(chunk_count_i32).ok()?;
-        if chunk_count != byte_len.div_ceil(16) {
+        if byte_len == 0
+            || byte_len > MAX_MAIN_COMMAND_BYTES
+            || chunk_count > MAX_MAIN_COMMAND_CHUNKS
+            || chunk_count != byte_len.div_ceil(16)
+        {
+            log::warn!(
+                "Dropping malformed MAIN GameCommand from player {} (len={}, chunks={})",
+                sender_player_id,
+                byte_len,
+                chunk_count
+            );
             return None;
         }
         let expected_checksum = expected_checksum_i32 as u32;
@@ -150,7 +163,7 @@ mod enabled {
             bytes.extend_from_slice(&w3.to_le_bytes());
         }
         bytes.truncate(byte_len);
-        if expected_checksum != 0 && expected_checksum != fnv1a_32(&bytes) {
+        if expected_checksum != fnv1a_32(&bytes) {
             log::warn!(
                 "Dropping corrupted MAIN GameCommand from player {} (checksum mismatch)",
                 sender_player_id
@@ -158,6 +171,14 @@ mod enabled {
             return None;
         }
         let wire: WireMainGameCommand = serde_json::from_slice(&bytes).ok()?;
+        if wire.selected_units.len() > MAX_SELECTED_UNITS_PER_COMMAND {
+            log::warn!(
+                "Dropping oversized MAIN GameCommand from player {} ({} selected units)",
+                sender_player_id,
+                wire.selected_units.len()
+            );
+            return None;
+        }
         // Enforce authoritative sender identity so a remote peer cannot spoof
         // commands on behalf of another player slot.
         Some(GameCommand {
@@ -961,5 +982,54 @@ mod tests {
 
         net0.quit_and_shutdown(None);
         net1.quit_and_shutdown(None);
+    }
+
+    #[test]
+    fn decode_main_game_command_rejects_oom_bomb_and_zero_checksum_forgery() {
+        use game_network::commands::{CommandParameter, GameCommandData};
+        use std::collections::HashMap;
+
+        // 1. OOM allocation bomb: giant byte_len & chunk_count.
+        let mut bomb_params = HashMap::new();
+        bomb_params.insert(
+            "arg000".to_string(),
+            CommandParameter::PixelRegion(
+                i32::MAX,
+                0,
+                i32::MAX / 16 + 1,
+                MAIN_GAME_COMMAND_TYPE as i32,
+            ),
+        );
+        let bomb = GameCommandData {
+            command_type: MAIN_GAME_COMMAND_TYPE,
+            target_id: None,
+            position: None,
+            parameters: bomb_params,
+            checksum: 0,
+        };
+        assert!(
+            decode_main_game_command(&bomb, 1).is_none(),
+            "oversized MAIN GameCommand chunk bomb must be rejected"
+        );
+
+        // 2. Forged zero checksum on a valid encoded command must be rejected.
+        let valid_cmd = GameCommand {
+            command_id: 1,
+            command_type: crate::command_system::CommandType::Stop,
+            player_id: 0,
+            selected_units: vec![crate::game_logic::ObjectId(1)],
+            modifier_keys: Default::default(),
+            timestamp: std::time::SystemTime::UNIX_EPOCH,
+        };
+        let mut forged = encode_main_game_command(&valid_cmd).unwrap();
+        if let Some(CommandParameter::PixelRegion(_, checksum, _, _)) =
+            forged.parameters.get_mut("arg000")
+        {
+            *checksum = 0;
+        }
+        assert!(
+            decode_main_game_command(&forged, 1).is_none(),
+            "zero-checksum forged MAIN GameCommand must be rejected"
+        );
     }
 }

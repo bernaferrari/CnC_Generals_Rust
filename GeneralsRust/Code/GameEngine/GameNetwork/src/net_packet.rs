@@ -236,7 +236,7 @@ impl NetPacket {
         let payload = PacketPayload::Ping(PingPayload {
             timestamp: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_millis() as u64,
         });
         Self::new(sequence, 0, payload)
@@ -248,7 +248,7 @@ impl NetPacket {
             original_timestamp: ping_timestamp,
             response_timestamp: std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
+                .unwrap_or_default()
                 .as_millis() as u64,
         });
         Self::new(sequence, ack, payload)
@@ -513,7 +513,13 @@ impl HandshakePayload {
             NativeEndian::read_u32(&buf) as usize
         };
 
-        if cursor.position() as usize + game_version_len + 8 > data.len() {
+        const MAX_GAME_VERSION_LEN: usize = 256;
+        let required_end = (cursor.position() as usize)
+            .checked_add(game_version_len)
+            .and_then(|n| n.checked_add(8));
+        if game_version_len > MAX_GAME_VERSION_LEN
+            || required_end.is_none_or(|end| end > data.len())
+        {
             return Err(NetworkError::packet("handshake payload malformed"));
         }
 
@@ -588,10 +594,20 @@ impl CommandPacketPayload {
             NativeEndian::read_u16(&buf) as usize
         };
 
-        let mut commands = Vec::with_capacity(command_count);
+        const MAX_COMMANDS_PER_PACKET: usize = 256;
+        if command_count > MAX_COMMANDS_PER_PACKET {
+            return Err(NetworkError::packet(format!(
+                "command count {} exceeds packet limit {}",
+                command_count, MAX_COMMANDS_PER_PACKET
+            )));
+        }
+
+        let remaining_bytes = data.len().saturating_sub(cursor.position() as usize);
+        let mut commands = Vec::with_capacity(command_count.min(remaining_bytes / 2));
 
         for _ in 0..command_count {
-            if cursor.position() as usize + 2 > data.len() {
+            let pos = cursor.position() as usize;
+            if pos.checked_add(2).is_none_or(|end| end > data.len()) {
                 return Err(NetworkError::packet("command packet payload malformed"));
             }
 
@@ -601,7 +617,8 @@ impl CommandPacketPayload {
                 NativeEndian::read_u16(&buf) as usize
             };
 
-            if cursor.position() as usize + command_size > data.len() {
+            let pos = cursor.position() as usize;
+            if pos.checked_add(command_size).is_none_or(|end| end > data.len()) {
                 return Err(NetworkError::packet("command data size mismatch"));
             }
 

@@ -6,13 +6,58 @@
 
 use crate::error::{NetworkError, NetworkResult};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey as Ed25519PublicKey};
-use ring::{digest, rand::SystemRandom};
+use ring::{constant_time, digest, hkdf, rand::SystemRandom};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 use tracing::{info, warn};
 use uuid::Uuid;
 use x25519_dalek::{EphemeralSecret, PublicKey as X25519PublicKey};
+
+/// Constant-time check for an all-zero X25519 DH output (RFC 7748 low-order point).
+fn is_all_zero_secret(bytes: &[u8; 32]) -> bool {
+    let mut acc = 0u8;
+    for &b in bytes {
+        acc |= b;
+    }
+    acc == 0
+}
+
+/// Derive a 32-byte AES-256-GCM session key from an X25519 shared secret via
+/// HKDF-SHA256 bound to the handshake transcript (`session_id`, both nonces,
+/// and both ephemeral public keys).
+fn derive_hkdf_session_key(
+    raw_shared: &[u8; 32],
+    session_id: &Uuid,
+    client_nonce: &[u8; 16],
+    server_nonce: &[u8; 16],
+    client_ephemeral_public: &[u8; 32],
+    server_ephemeral_public: &[u8; 32],
+) -> NetworkResult<[u8; 32]> {
+    if is_all_zero_secret(raw_shared) {
+        return Err(NetworkError::security(
+            "rejected low-order X25519 public key (all-zero shared secret)",
+        ));
+    }
+    let mut salt_bytes = [0u8; 48];
+    salt_bytes[0..16].copy_from_slice(session_id.as_bytes());
+    salt_bytes[16..32].copy_from_slice(client_nonce);
+    salt_bytes[32..48].copy_from_slice(server_nonce);
+    let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, &salt_bytes);
+    let prk = salt.extract(raw_shared);
+    let info: [&[u8]; 3] = [
+        b"cnc-generals-zh-2026-session-key-v1",
+        client_ephemeral_public,
+        server_ephemeral_public,
+    ];
+    let okm = prk
+        .expand(&info, hkdf::HKDF_SHA256)
+        .map_err(|_| NetworkError::security("HKDF expand failed"))?;
+    let mut derived = [0u8; 32];
+    okm.fill(&mut derived)
+        .map_err(|_| NetworkError::security("HKDF fill failed"))?;
+    Ok(derived)
+}
 
 /// Key exchange algorithm
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,12 +132,26 @@ pub struct KeyExchangeSession {
     pub last_activity: std::time::SystemTime,
     /// Our ephemeral secret (X25519)
     ephemeral_secret: Option<EphemeralSecret>,
+    /// Our ephemeral public key bytes (for HKDF transcript binding)
+    local_ephemeral_public: Option<[u8; 32]>,
     /// Remote ephemeral public key
     remote_ephemeral_public: Option<X25519PublicKey>,
-    /// Derived shared secret
+    /// Derived shared secret (HKDF-SHA256 output)
     shared_secret: Option<[u8; 32]>,
     /// Session nonce for uniqueness
     session_nonce: [u8; 16],
+}
+
+impl Drop for KeyExchangeSession {
+    fn drop(&mut self) {
+        if let Some(ref mut secret) = self.shared_secret {
+            secret.fill(0);
+            std::hint::black_box(secret);
+        }
+        self.session_nonce.fill(0);
+        std::hint::black_box(&mut self.session_nonce);
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 impl std::fmt::Debug for KeyExchangeSession {
@@ -130,6 +189,7 @@ impl KeyExchangeSession {
             created_at: std::time::SystemTime::now(),
             last_activity: std::time::SystemTime::now(),
             ephemeral_secret: None,
+            local_ephemeral_public: None,
             remote_ephemeral_public: None,
             shared_secret: None,
             session_nonce,
@@ -300,6 +360,7 @@ impl KeyExchangeProvider {
         let ephemeral_public = X25519PublicKey::from(&ephemeral_secret);
 
         session.ephemeral_secret = Some(ephemeral_secret);
+        session.local_ephemeral_public = Some(*ephemeral_public.as_bytes());
         session.state = KeyExchangeState::HandshakeInitiated;
         session.update_activity();
 
@@ -392,26 +453,51 @@ impl KeyExchangeProvider {
                     NetworkError::security(format!("signature verification failed: {}", e))
                 })?;
 
+            // Enforce concurrent session cap and reject duplicate session IDs
+            {
+                let mut store = self.lock_sessions();
+                store
+                    .sessions
+                    .retain(|_, s| !s.is_expired(self.config.session_timeout_seconds));
+                if store.sessions.contains_key(&session_id) {
+                    return Err(NetworkError::security("duplicate key exchange session id"));
+                }
+                if store.sessions.len() >= self.config.max_concurrent_sessions {
+                    return Err(NetworkError::resource_exhausted(
+                        "too many concurrent key exchange sessions",
+                    ));
+                }
+            }
+
             // Create response session
             let mut session = KeyExchangeSession::new(session_id, peer_id)?;
             session.state = KeyExchangeState::HandshakeResponse;
             session.update_activity();
 
             // Store client's ephemeral public key
-            let client_ephemeral_public = X25519PublicKey::from(
-                <[u8; 32]>::try_from(client_public_key.as_slice())
-                    .map_err(|_| NetworkError::security("invalid client public key length"))?,
-            );
+            let client_ephemeral_bytes = <[u8; 32]>::try_from(client_public_key.as_slice())
+                .map_err(|_| NetworkError::security("invalid client public key length"))?;
+            let client_ephemeral_public = X25519PublicKey::from(client_ephemeral_bytes);
             session.remote_ephemeral_public = Some(client_ephemeral_public);
 
             // Generate our ephemeral keypair
             let ephemeral_secret =
                 EphemeralSecret::random_from_rng(&mut rand::rand_core::UnwrapErr(rand::rngs::SysRng));
             let ephemeral_public = X25519PublicKey::from(&ephemeral_secret);
+            let server_ephemeral_bytes = *ephemeral_public.as_bytes();
+            session.local_ephemeral_public = Some(server_ephemeral_bytes);
 
-            // Derive shared secret
-            let shared_secret = ephemeral_secret.diffie_hellman(&client_ephemeral_public);
-            session.shared_secret = Some(*shared_secret.as_bytes());
+            // Derive HKDF-SHA256 session key bound to the full handshake transcript
+            let raw_shared = ephemeral_secret.diffie_hellman(&client_ephemeral_public);
+            let derived_key = derive_hkdf_session_key(
+                raw_shared.as_bytes(),
+                &session_id,
+                &session_nonce,
+                &session.session_nonce,
+                &client_ephemeral_bytes,
+                &server_ephemeral_bytes,
+            )?;
+            session.shared_secret = Some(derived_key);
             // Note: ephemeral secret is consumed and not stored for security
 
             // Create response message
@@ -522,11 +608,10 @@ impl KeyExchangeProvider {
                     NetworkError::security(format!("signature verification failed: {}", e))
                 })?;
 
-            // Derive shared secret
-            let server_ephemeral_public = X25519PublicKey::from(
-                <[u8; 32]>::try_from(server_public_key.as_slice())
-                    .map_err(|_| NetworkError::security("invalid server public key length"))?,
-            );
+            // Derive HKDF-SHA256 session key bound to the full handshake transcript
+            let server_ephemeral_bytes = <[u8; 32]>::try_from(server_public_key.as_slice())
+                .map_err(|_| NetworkError::security("invalid server public key length"))?;
+            let server_ephemeral_public = X25519PublicKey::from(server_ephemeral_bytes);
 
             let session = store
                 .sessions
@@ -537,16 +622,27 @@ impl KeyExchangeProvider {
                 .ephemeral_secret
                 .take()
                 .ok_or_else(|| NetworkError::security("no ephemeral secret"))?;
+            let client_ephemeral_bytes = session
+                .local_ephemeral_public
+                .ok_or_else(|| NetworkError::security("missing local ephemeral public key"))?;
 
-            let shared_secret = ephemeral_secret.diffie_hellman(&server_ephemeral_public);
-            session.shared_secret = Some(*shared_secret.as_bytes());
+            let raw_shared = ephemeral_secret.diffie_hellman(&server_ephemeral_public);
+            let derived_key = derive_hkdf_session_key(
+                raw_shared.as_bytes(),
+                &session_id,
+                &session.session_nonce,
+                &session_nonce,
+                &client_ephemeral_bytes,
+                &server_ephemeral_bytes,
+            )?;
+            session.shared_secret = Some(derived_key);
             session.remote_ephemeral_public = Some(server_ephemeral_public);
             session.state = KeyExchangeState::Completed;
             session.update_activity();
 
             // Create confirmation message
             let confirmation_hash =
-                self.create_confirmation_hash(&session_id, shared_secret.as_bytes())?;
+                self.create_confirmation_hash(&session_id, &derived_key)?;
             let confirm_signature_data =
                 self.create_confirm_signature_data(&session_id, &confirmation_hash)?;
             let confirm_signature = self
@@ -619,7 +715,7 @@ impl KeyExchangeProvider {
                 .ok_or_else(|| NetworkError::security("no shared secret"))?;
             let expected_hash = self.create_confirmation_hash(&session_id, &shared_secret)?;
 
-            if confirmation_hash != expected_hash {
+            if constant_time::verify_slices_are_equal(&confirmation_hash, &expected_hash).is_err() {
                 return Err(NetworkError::security("confirmation hash mismatch"));
             }
 
@@ -876,5 +972,48 @@ mod tests {
 
         let final_stats = provider.get_stats().await;
         assert_eq!(final_stats.total_sessions, 0);
+    }
+
+    #[tokio::test]
+    async fn rejects_low_order_x25519_key_and_duplicate_session_id() {
+        // Low-order all-zero DH shared secret must be rejected per RFC 7748.
+        let err = derive_hkdf_session_key(
+            &[0u8; 32],
+            &Uuid::new_v4(),
+            &[1u8; 16],
+            &[2u8; 16],
+            &[3u8; 32],
+            &[4u8; 32],
+        );
+        assert!(err.is_err(), "all-zero X25519 shared secret must be rejected");
+
+        // Duplicate session_id initiation must be rejected by the responder.
+        let client = KeyExchangeProvider::new().unwrap();
+        let server = KeyExchangeProvider::new().unwrap();
+        server
+            .add_trusted_identity(1, client.get_identity_public_key())
+            .await;
+        client
+            .add_trusted_identity(2, server.get_identity_public_key())
+            .await;
+
+        let initiate = client.initiate_key_exchange(2).await.unwrap();
+        let response = server.handle_initiate(initiate.clone(), 1).await.unwrap();
+        assert!(
+            server.handle_initiate(initiate, 1).await.is_err(),
+            "duplicate key exchange session id must be rejected"
+        );
+
+        let confirm = client.handle_response(response).await.unwrap();
+        server.handle_confirm(confirm).await.unwrap();
+
+        let cid = client.get_session_for_peer(2).await.unwrap();
+        let sid = server.get_session_for_peer(1).await.unwrap();
+        assert_eq!(cid, sid);
+        assert_eq!(
+            client.get_session_key(cid).await.unwrap(),
+            server.get_session_key(sid).await.unwrap(),
+            "HKDF-SHA256 derived keys must match on both peers"
+        );
     }
 }

@@ -577,7 +577,15 @@ impl Transport {
                 NetworkError::transport(format!("Failed to send QUIC datagram: {}", err))
             })?;
 
-        self.outbound_messages.lock().push(message);
+        {
+            const MAX_QUIC_OUTBOUND_LOG: usize = 256;
+            let mut msgs = self.outbound_messages.lock();
+            if msgs.len() >= MAX_QUIC_OUTBOUND_LOG {
+                let overflow = msgs.len() + 1 - MAX_QUIC_OUTBOUND_LOG;
+                msgs.drain(..overflow);
+            }
+            msgs.push(message);
+        }
 
         self.counters.packets_sent.fetch_add(1, Ordering::Relaxed);
         self.counters.bytes_sent.fetch_add(payload_len, Ordering::Relaxed);

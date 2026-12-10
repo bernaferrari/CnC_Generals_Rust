@@ -676,3 +676,21 @@ path = "Code/GameEngine/GameClient/src/gui/ui_renderer/text_atlas.rs"
 cpp = "GeneralsMD/Code/Libraries/Source/WWVegas/WW3D2/render2dsentence.cpp"
 evidence = "GeneralsRust/docs/RENDERER_PLAN.md"
 note = "Bounded multi-page shelf-packed UI text atlas with LRU page recycling (R11); zero globals, zero unsafe, verified by text_atlas unit tests and GPU readback."
+
+[[module]]
+path = "Code/GameEngine/GameNetwork/src/security/encryption.rs"
+cpp = "GeneralsMD/Code/GameEngine/Source/GameNetwork/Transport.cpp"
+evidence = "GeneralsRust/Code/GameEngine/GameNetwork/src/security/encryption.rs"
+note = "AES-256-GCM packet encryption with authenticated envelope header AAD, bounded post-AEAD nonce replay window, and zeroize-on-drop KeyMaterial; zero globals, zero unsafe."
+
+[[module]]
+path = "Code/GameEngine/GameNetwork/src/security/key_exchange.rs"
+cpp = "GeneralsMD/Code/GameEngine/Source/GameNetwork"
+evidence = "GeneralsRust/Code/GameEngine/GameNetwork/src/security/key_exchange.rs"
+note = "X25519+Ed25519 key exchange with RFC 7748 all-zero DH rejection, transcript-bound HKDF-SHA256 session keys, constant-time confirmation check, session cap/dedupe, and zeroize-on-drop; zero globals, zero unsafe."
+
+[[module]]
+path = "Code/GameEngine/GameNetwork/src/security/auth.rs"
+cpp = "GeneralsMD/Code/GameEngine/Source/GameNetwork"
+evidence = "GeneralsRust/Code/GameEngine/GameNetwork/src/security/integration_tests.rs"
+note = "Fail-closed AuthToken expiration without clock-skew panics and expired-by-default token construction; zero globals, zero unsafe."

@@ -1096,7 +1096,21 @@ impl Connection {
         }
 
         let payload = match encryption::decode_envelope(&message.data)? {
-            encryption::Envelope::Plain(data) => data.to_vec(),
+            encryption::Envelope::Plain(data) => {
+                // Block plaintext downgrade attacks once an encrypted session
+                // has been negotiated for this peer.
+                if self.config.enable_encryption {
+                    if let Some(sec) = self.security.as_ref() {
+                        if sec.secure_session_key(self.player_id).await.is_ok() {
+                            return Err(NetworkError::security(format!(
+                                "plaintext downgrade rejected for encrypted peer {}",
+                                self.player_id
+                            )));
+                        }
+                    }
+                }
+                data.to_vec()
+            }
             encryption::Envelope::Encrypted {
                 key_id,
                 nonce,
@@ -1126,6 +1140,21 @@ impl Connection {
             .map_err(|e| NetworkError::generic(format!("failed to deserialize command: {}", e)))?;
 
         for command in commands {
+            // Prevent authenticated-peer impersonation: a direct peer may only
+            // emit commands for its own authoritative slot unless legitimately
+            // relayed for another valid slot.
+            if command.player_id != self.player_id {
+                if command.relay == 0 || command.player_id >= crate::config::MAX_PLAYERS {
+                    warn!(
+                        "Dropping spoofed command from peer {} claiming player_id {} (relay={})",
+                        self.player_id, command.player_id, command.relay
+                    );
+                    return Err(NetworkError::security(format!(
+                        "peer {} attempted to impersonate player {}",
+                        self.player_id, command.player_id
+                    )));
+                }
+            }
             let is_ack = matches!(
                 command.command_type,
                 NetCommandType::AckBoth | NetCommandType::AckStage1 | NetCommandType::AckStage2
@@ -2546,5 +2575,83 @@ impl ConnectionManager {
     /// Register a peer address for tests without performing a full QUIC handshake.
     pub async fn register_test_peer(&self, player_id: u8, addr: SocketAddr) {
         self.address_map.write().await.insert(addr, player_id);
+    }
+}
+
+#[cfg(test)]
+mod connection_security_hardening_tests {
+    use super::*;
+    use crate::security::{SecurityConfig, SecurityManager};
+
+    #[tokio::test]
+    async fn rejects_peer_impersonation_and_plaintext_downgrade() {
+        let transport = Arc::new(Transport::Udp(
+            crate::transport_udp::Transport::new_for_testing("127.0.0.1:0".parse().unwrap()),
+        ));
+        let security = Arc::new(SecurityManager::with_config(SecurityConfig::default()).unwrap());
+        let mut conn_config = ConnectionConfig::default();
+        conn_config.local_player_id = 0;
+        conn_config.enable_encryption = true;
+        conn_config.enable_reliability = false;
+
+        let conn = Connection::with_config(
+            1, // authoritative slot for this connection is player 1
+            "127.0.0.1:9001".parse().unwrap(),
+            TransportProtocol::Udp,
+            transport,
+            conn_config,
+            Some(security.clone()),
+        )
+        .await
+        .unwrap();
+
+        // 1. Peer 1 sends a command claiming player_id = 0 (impersonation) -> rejected!
+        let spoofed = NetCommand::chat(0, "impersonating host".to_string(), -1);
+        let packed = pack_net_command(&spoofed).unwrap();
+        let plain_envelope = encryption::encode_plain_envelope(&packed);
+        let msg = TransportMessage::new(plain_envelope, TransportProtocol::Udp)
+            .with_source("127.0.0.1:9001".parse().unwrap());
+        assert!(
+            conn.process_incoming_message(msg).await.is_err(),
+            "peer 1 impersonating player 0 must be rejected"
+        );
+
+        // 2. Establish a negotiated session key for peer 1, then send plaintext -> rejected!
+        let token = security.generate_auth_token("peer1");
+        security
+            .authenticate_player(1, "peer1", token, vec![1u8; 32])
+            .await
+            .unwrap();
+        security
+            .install_test_session_key_for_peer(1, [0x77u8; 32])
+            .await;
+
+        let legit_cmd = NetCommand::chat(1, "downgraded plaintext".to_string(), -1);
+        let packed_legit = pack_net_command(&legit_cmd).unwrap();
+        let downgrade_msg = TransportMessage::new(
+            encryption::encode_plain_envelope(&packed_legit),
+            TransportProtocol::Udp,
+        )
+        .with_source("127.0.0.1:9001".parse().unwrap());
+        assert!(
+            conn.process_incoming_message(downgrade_msg).await.is_err(),
+            "plaintext downgrade on an encrypted session must be rejected"
+        );
+
+        // 3. Same command properly AES-256-GCM encrypted under peer 1's session key succeeds!
+        let encrypted = security
+            .encryption_provider()
+            .encrypt(&packed_legit, Some([0x77u8; 32]))
+            .await
+            .unwrap();
+        let encrypted_msg = TransportMessage::new(
+            encryption::encode_encrypted_envelope(&encrypted),
+            TransportProtocol::Udp,
+        )
+        .with_source("127.0.0.1:9001".parse().unwrap());
+        assert!(
+            conn.process_incoming_message(encrypted_msg).await.is_ok(),
+            "properly encrypted message from peer 1 must be accepted"
+        );
     }
 }

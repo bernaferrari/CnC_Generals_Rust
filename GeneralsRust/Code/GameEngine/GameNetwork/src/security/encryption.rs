@@ -1,17 +1,52 @@
 //! Authenticated encryption services used across the modernised networking stack.
 
 use crate::error::{NetworkError, NetworkResult};
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use ring::aead::{self, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::rand::{SecureRandom, SystemRandom};
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 const MAX_STORED_KEYS: usize = 4;
+const MAX_REPLAY_WINDOW: usize = 4096;
 const NONCE_LEN: usize = 12;
 const HEADER_LEN: usize = 4 + 1 + 1 + 8 + NONCE_LEN;
 const MAGIC: &[u8; 4] = b"GNET";
 const VERSION: u8 = 1;
 const FLAG_ENCRYPTED: u8 = 0x01;
+
+fn build_envelope_aad(key_id: u64) -> [u8; 14] {
+    let mut aad = [0u8; 14];
+    aad[0..4].copy_from_slice(MAGIC);
+    aad[4] = VERSION;
+    aad[5] = FLAG_ENCRYPTED;
+    aad[6..14].copy_from_slice(&key_id.to_le_bytes());
+    aad
+}
+
+/// Bounded FIFO replay window tracking authenticated `(key_id, nonce)` pairs.
+/// Entries are only inserted AFTER AEAD verification succeeds so unauthenticated
+/// flood packets cannot evict valid entries.
+#[derive(Default)]
+struct NonceReplayWindow {
+    seen: HashSet<(u64, [u8; NONCE_LEN])>,
+    order: VecDeque<(u64, [u8; NONCE_LEN])>,
+}
+
+impl NonceReplayWindow {
+    fn check_and_record(&mut self, key_id: u64, nonce: [u8; NONCE_LEN]) -> NetworkResult<()> {
+        let entry = (key_id, nonce);
+        if !self.seen.insert(entry) {
+            return Err(NetworkError::security("replayed encrypted packet detected"));
+        }
+        self.order.push_back(entry);
+        while self.order.len() > MAX_REPLAY_WINDOW {
+            if let Some(evicted) = self.order.pop_front() {
+                self.seen.remove(&evicted);
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Ciphertext returned from the encryption provider.
 #[derive(Debug, Clone)]
@@ -34,10 +69,27 @@ impl EncryptedPacket {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 struct KeyMaterial {
     id: u64,
     key_bytes: [u8; 32],
+}
+
+impl std::fmt::Debug for KeyMaterial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KeyMaterial")
+            .field("id", &self.id)
+            .field("key_bytes", &"<redacted>")
+            .finish()
+    }
+}
+
+impl Drop for KeyMaterial {
+    fn drop(&mut self) {
+        self.key_bytes.fill(0);
+        std::hint::black_box(&mut self.key_bytes);
+        std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -105,6 +157,8 @@ pub struct EncryptionProvider {
     /// encrypt/decrypt/rotate run on arbitrary tasks. Critical sections are short
     /// and synchronous; no guard is held across an `.await`.
     keys: RwLock<KeyStore>,
+    /// Bounded replay window of authenticated `(key_id, nonce)` tuples.
+    replay_window: Mutex<NonceReplayWindow>,
     rng: SystemRandom,
 }
 
@@ -119,6 +173,7 @@ impl EncryptionProvider {
 
         Ok(Self {
             keys: RwLock::new(KeyStore::new(initial_material)),
+            replay_window: Mutex::new(NonceReplayWindow::default()),
             rng,
         })
     }
@@ -148,7 +203,8 @@ impl EncryptionProvider {
         let key = build_less_safe_key(&key_bytes)?;
         let nonce = Nonce::assume_unique_for_key(nonce_bytes);
         let stored_nonce = *nonce.as_ref();
-        key.seal_in_place_append_tag(nonce, Aad::empty(), &mut buffer)
+        let aad = build_envelope_aad(key_id);
+        key.seal_in_place_append_tag(nonce, Aad::from(aad), &mut buffer)
             .map_err(|_| NetworkError::security("failed to encrypt payload"))?;
 
         Ok(EncryptedPacket {
@@ -178,7 +234,11 @@ impl EncryptionProvider {
                 .ok_or_else(|| NetworkError::security("unknown encryption key id"))?
         };
 
-        decrypt_with_key(&packet.payload, packet.nonce, &key_bytes)
+        let plaintext = decrypt_with_key(&packet.payload, packet.key_id, packet.nonce, &key_bytes)?;
+        self.replay_window
+            .lock()
+            .check_and_record(packet.key_id, packet.nonce)?;
+        Ok(plaintext)
     }
 
     /// Decrypt a packet that was sealed with an explicit session key.
@@ -187,7 +247,12 @@ impl EncryptionProvider {
         packet: &EncryptedPacket,
         session_key: &[u8; 32],
     ) -> NetworkResult<Vec<u8>> {
-        decrypt_with_key(&packet.payload, packet.nonce, session_key)
+        let plaintext =
+            decrypt_with_key(&packet.payload, packet.key_id, packet.nonce, session_key)?;
+        self.replay_window
+            .lock()
+            .check_and_record(packet.key_id, packet.nonce)?;
+        Ok(plaintext)
     }
 
     /// Force a rotation of the active key, retaining a small cache for in-flight packets.
@@ -284,14 +349,19 @@ pub fn decode_envelope(bytes: &[u8]) -> NetworkResult<Envelope<'_>> {
 
 fn decrypt_with_key(
     payload: &[u8],
+    key_id: u64,
     nonce_bytes: [u8; NONCE_LEN],
     key_bytes: &[u8; 32],
 ) -> NetworkResult<Vec<u8>> {
+    if payload.len() < aead::AES_256_GCM.tag_len() {
+        return Err(NetworkError::security("ciphertext too short"));
+    }
     let key = build_less_safe_key(key_bytes)?;
     let nonce = Nonce::assume_unique_for_key(nonce_bytes);
+    let aad = build_envelope_aad(key_id);
     let mut data = payload.to_vec();
     let plaintext = key
-        .open_in_place(nonce, Aad::empty(), &mut data)
+        .open_in_place(nonce, Aad::from(aad), &mut data)
         .map_err(|_| NetworkError::security("failed to decrypt payload"))?;
     let plain_len = payload.len().saturating_sub(aead::AES_256_GCM.tag_len());
     Ok(plaintext[..plain_len].to_vec())
@@ -308,4 +378,61 @@ fn build_less_safe_key(bytes: &[u8; 32]) -> NetworkResult<LessSafeKey> {
     let unbound = UnboundKey::new(&aead::AES_256_GCM, bytes)
         .map_err(|_| NetworkError::security("invalid encryption key material"))?;
     Ok(LessSafeKey::new(unbound))
+}
+
+#[cfg(test)]
+mod security_hardening_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn aead_rejects_tampered_key_id_and_replayed_packets() {
+        let provider = EncryptionProvider::new().unwrap();
+        let plaintext = b"lockstep-command-payload";
+        let encrypted = provider.encrypt(plaintext, None).await.unwrap();
+
+        // Tampering with key_id in the envelope AAD must fail AEAD authentication.
+        let mut tampered_key_id = encrypted.clone();
+        tampered_key_id.key_id = encrypted.key_id + 1;
+        assert!(provider.decrypt(&tampered_key_id).await.is_err());
+
+        // Forged ciphertext with the same nonce must fail AND must NOT poison
+        // the replay window for the authentic packet.
+        let mut forged = encrypted.clone();
+        forged.payload[0] ^= 0xFF;
+        assert!(provider.decrypt(&forged).await.is_err());
+
+        // First authentic decryption succeeds.
+        let decrypted = provider.decrypt(&encrypted).await.unwrap();
+        assert_eq!(decrypted, plaintext);
+
+        // Replaying the exact same authenticated packet is rejected.
+        assert!(
+            provider.decrypt(&encrypted).await.is_err(),
+            "replayed AES-256-GCM packet must be rejected"
+        );
+    }
+
+    #[tokio::test]
+    async fn session_key_replay_is_also_rejected() {
+        let provider = EncryptionProvider::new().unwrap();
+        let session_key = [0x42u8; 32];
+        let encrypted = provider
+            .encrypt(b"session-protected", Some(session_key))
+            .await
+            .unwrap();
+        assert_eq!(
+            provider
+                .decrypt_with_session(&encrypted, &session_key)
+                .await
+                .unwrap(),
+            b"session-protected"
+        );
+        assert!(
+            provider
+                .decrypt_with_session(&encrypted, &session_key)
+                .await
+                .is_err(),
+            "replayed session-encrypted packet must be rejected"
+        );
+    }
 }

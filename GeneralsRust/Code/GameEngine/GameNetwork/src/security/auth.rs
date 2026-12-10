@@ -23,22 +23,22 @@ impl AuthToken {
         }
     }
 
-    /// Check if token is expired
+    /// Check if token is expired (fail-closed on clock anomalies).
     pub fn is_expired(&self) -> bool {
-        let now = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_secs();
-        now >= self.expires_at
+        let Ok(duration) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+        else {
+            return true;
+        };
+        duration.as_secs() >= self.expires_at
     }
 }
 
 impl Default for AuthToken {
     fn default() -> Self {
         Self {
-            token: "default_token".to_string(),
-            user_id: "guest".to_string(),
-            expires_at: u64::MAX, // Never expires for default
+            token: String::new(),
+            user_id: String::new(),
+            expires_at: 0, // Expired until explicitly minted
         }
     }
 }

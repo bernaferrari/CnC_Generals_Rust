@@ -37,6 +37,38 @@ pub const XOR_MASK_INCREMENT: u32 = 0x00000321;
 pub const KEEP_ALIVE_INTERVAL_MS: u64 = 15000; // 15 seconds
 pub const IDLE_TIMEOUT_SECS: u64 = 60; // Match C++ NetworkDefs.h NETWORK_PLAYER_TIMEOUT_TIME
 const PACKET_HEADER_SIZE_BYTES: usize = 6;
+/// Maximum queued inbound datagrams before dropping excess traffic (DoS bound).
+const MAX_INBOUND_QUEUE: usize = 4096;
+/// Maximum tracked remote UDP endpoints (DoS bound against spoofed-IP floods).
+const MAX_ACTIVE_CONNECTIONS: usize = 1024;
+/// Maximum retained entries in the outbound diagnostic log (prevents unbounded growth).
+const MAX_OUTBOUND_LOG: usize = 256;
+/// Per-source-IP token bucket steady-state packets/sec and burst allowance.
+const INGRESS_RATE_PER_IP_PER_SEC: f64 = 512.0;
+const INGRESS_BURST_PER_IP: f64 = 1024.0;
+const MAX_RATE_BUCKETS: usize = 1024;
+
+struct SourceRateBucket {
+    tokens: f64,
+    last_refill: NetworkInstant,
+}
+
+impl SourceRateBucket {
+    fn allow(&mut self, now: NetworkInstant) -> bool {
+        let elapsed = now.duration_since(self.last_refill).as_secs_f64();
+        if elapsed > 0.0 {
+            self.tokens = (self.tokens + elapsed * INGRESS_RATE_PER_IP_PER_SEC)
+                .min(INGRESS_BURST_PER_IP);
+            self.last_refill = now;
+        }
+        if self.tokens >= 1.0 {
+            self.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
 
 /// Transport configuration
 #[derive(Debug, Clone)]
@@ -86,8 +118,8 @@ impl PacketHeader {
 
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(6);
-        bytes.extend_from_slice(&self.crc.to_ne_bytes());
-        bytes.extend_from_slice(&self.magic.to_ne_bytes());
+        bytes.extend_from_slice(&self.crc.to_le_bytes());
+        bytes.extend_from_slice(&self.magic.to_le_bytes());
         bytes
     }
 
@@ -95,8 +127,8 @@ impl PacketHeader {
         if bytes.len() < 6 {
             return Err(NetworkError::transport("Packet header too small"));
         }
-        let crc = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        let magic = u16::from_ne_bytes([bytes[4], bytes[5]]);
+        let crc = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let magic = u16::from_le_bytes([bytes[4], bytes[5]]);
         Ok(Self { crc, magic })
     }
 }
@@ -130,7 +162,7 @@ pub fn calculate_crc32(data: &[u8]) -> u32 {
 /// This matches the C++ implementation where CRC is computed on [Magic (2 bytes) + Payload]
 pub fn calculate_packet_crc(magic: u16, payload: &[u8]) -> u32 {
     let mut data = Vec::with_capacity(2 + payload.len());
-    data.extend_from_slice(&magic.to_ne_bytes());
+    data.extend_from_slice(&magic.to_le_bytes());
     data.extend_from_slice(payload);
     calculate_crc32(&data)
 }
@@ -383,6 +415,7 @@ impl Transport {
 
         let receive_handle = tokio::spawn(async move {
             let mut buffer = vec![0u8; MAX_PACKET_SIZE];
+            let mut rate_buckets: HashMap<std::net::IpAddr, SourceRateBucket> = HashMap::new();
 
             loop {
                 tokio::select! {
@@ -392,9 +425,26 @@ impl Transport {
                             counters.packets_received.fetch_add(1, Ordering::Relaxed);
                             counters.bytes_received.fetch_add(len as u64, Ordering::Relaxed);
 
+                            let now = NetworkInstant::now();
+                            // Per-IP token-bucket DoS guard (bounded map size).
+                            if !rate_buckets.contains_key(&src.ip())
+                                && rate_buckets.len() >= MAX_RATE_BUCKETS
                             {
-                                let mut state = shared.lock();
-                                state.active_connections.insert(src, NetworkInstant::now());
+                                rate_buckets.retain(|_, b| {
+                                    now.duration_since(b.last_refill) < Duration::from_secs(10)
+                                });
+                                if rate_buckets.len() >= MAX_RATE_BUCKETS {
+                                    continue;
+                                }
+                            }
+                            let bucket = rate_buckets.entry(src.ip()).or_insert_with(|| {
+                                SourceRateBucket {
+                                    tokens: INGRESS_BURST_PER_IP,
+                                    last_refill: now,
+                                }
+                            });
+                            if !bucket.allow(now) {
+                                continue;
                             }
 
                             if let Some(telem) = telemetry() {
@@ -417,11 +467,20 @@ impl Transport {
                                 continue;
                             }
 
+                            // Only track active connections and enqueue after magic + CRC succeed,
+                            // and enforce hard memory caps on both collections.
                             let mut state = shared.lock();
-                            state.inbound.push(
-                                TransportMessage::new(payload.to_vec(), TransportProtocol::Udp)
-                                    .with_source(src),
-                            );
+                            if state.active_connections.contains_key(&src)
+                                || state.active_connections.len() < MAX_ACTIVE_CONNECTIONS
+                            {
+                                state.active_connections.insert(src, now);
+                            }
+                            if state.inbound.len() < MAX_INBOUND_QUEUE {
+                                state.inbound.push(
+                                    TransportMessage::new(payload.to_vec(), TransportProtocol::Udp)
+                                        .with_source(src),
+                                );
+                            }
                         }
                     }
                 }
@@ -483,6 +542,10 @@ impl Transport {
 
         {
             let mut msgs = self.outbound_messages.lock();
+            if msgs.len() >= MAX_OUTBOUND_LOG {
+                let overflow = msgs.len() + 1 - MAX_OUTBOUND_LOG;
+                msgs.drain(..overflow);
+            }
             msgs.push(message);
         }
 
