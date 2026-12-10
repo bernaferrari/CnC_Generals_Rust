@@ -607,6 +607,13 @@ impl GameLogic {
                 .map(|object| {
                     Self::observe_host_fx_object(object, player, self.world_services.shroud())
                 });
+            let player_upgrades: Vec<String> = self
+                .objects
+                .get(&id)
+                .and_then(|o| o.owner_player_id)
+                .and_then(|pid| self.players.get(&pid))
+                .map(|p| p.completed_upgrades.iter().cloned().collect())
+                .unwrap_or_default();
             Self::with_object_fx_services(
                 &mut self.session_view,
                 &mut self.queued_audio_events,
@@ -618,8 +625,9 @@ impl GameLogic {
                 &self.logic_random,
                 |view| {
                     if let Some(object) = self.objects.get_mut(&id) {
-                        object.fire_fx_list_die_config_with_fx(
+                        object.fire_fx_list_die_config_with_player_upgrades(
                             config,
+                            &player_upgrades,
                             &mut |name, object, at_object| {
                                 if at_object {
                                     let primary = Self::observe_host_fx_object(
@@ -655,8 +663,18 @@ impl GameLogic {
         #[cfg(not(feature = "game_client"))]
         {
             let viewer = self.local_player_id();
+            let player_upgrades: Vec<String> = self
+                .objects
+                .get(&id)
+                .and_then(|o| o.owner_player_id)
+                .and_then(|pid| self.players.get(&pid))
+                .map(|p| p.completed_upgrades.iter().cloned().collect())
+                .unwrap_or_default();
             if let Some(object) = self.objects.get_mut(&id) {
-                object.fire_fx_list_die_config_with_fx(config, &mut |name, object, at_object| {
+                object.fire_fx_list_die_config_with_player_upgrades(
+                    config,
+                    &player_upgrades,
+                    &mut |name, object, at_object| {
                     crate::game_logic::host_fx_list_dispatch::queue_detached_phase_fx(
                         name,
                         object,

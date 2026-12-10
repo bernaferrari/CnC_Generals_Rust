@@ -194,6 +194,7 @@ mod typed_record_tests {
             ProjectileStreamState {
                 stream_name: "DragonTankFlameStream".into(),
                 points: vec![Vec3::new(1.5, -2.25, 4.0), Vec3::new(0.0, -0.0, 8.5)],
+                point_projectile_ids: Vec::new(),
                 target_id: Some(ObjectId(9)),
                 target_pos: None,
                 last_frame: 77,

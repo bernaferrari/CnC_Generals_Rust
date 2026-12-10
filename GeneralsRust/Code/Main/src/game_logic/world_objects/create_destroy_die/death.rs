@@ -783,8 +783,9 @@ impl GameLogic {
             let Some(obj) = self.objects.get_mut(&id) else {
                 return Ok(false);
             };
-            if !obj.fire_instant_death_for(
+            if !obj.fire_instant_death_for_with_random(
                 death_type,
+                Some(&self.logic_random),
                 &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
             ) {
                 false

@@ -909,19 +909,11 @@ impl CombatParticleRegistryMainExt for CombatParticleHost {
             else {
                 continue;
             };
-            entry.position = if crash_smoke {
-                // ParticleSystem::update transforms the local mount by the
-                // complete pose, including the wreck's roll and pitch.
-                object
-                    .get_transform_matrix()
-                    .transform_point3(entry.attach_offset)
-            } else {
-                rotate_yaw_host(
-                    object.get_position(),
-                    object.get_orientation(),
-                    entry.attach_offset,
-                )
-            };
+            // C++ ParticleSys.cpp:1851-1927: transform attached local offset by the
+            // full parent matrix (yaw + pitch + roll) for all attached body particles.
+            entry.position = object
+                .get_transform_matrix()
+                .transform_point3(entry.attach_offset);
         }
     }
 }

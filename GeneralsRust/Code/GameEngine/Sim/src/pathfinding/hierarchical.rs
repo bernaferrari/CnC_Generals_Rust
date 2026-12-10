@@ -421,6 +421,36 @@ impl AStarPathfinder {
         is_crusher: bool,
         bridge_jumps: &[(GridCoord, GridCoord)],
     ) -> bool {
+        self.apply_hierarchical_zone_prune_ex(
+            start,
+            goal,
+            surfaces,
+            is_crusher,
+            bridge_jumps,
+            false,
+            true,
+            None,
+        )
+    }
+
+    /// Extended C++ `findHierarchicalPath` / `findClosestHierarchicalPath` zone prune:
+    /// - `closest_ok`: tracks `closestCell`/`closestDistSqr` on every pop and prunes to
+    ///   the closest-reachable corridor when the goal block is unreachable (`AIPathfind.cpp:7716-7873`).
+    /// - `goal_is_ground`: when false, skips XY block equality (`goalBlockNdx = (-1,-1)`, `:7565-7574`)
+    ///   and relies on bridge-layer zone matching (`:7615-7624`).
+    /// - `human_extent`: when `Some((lo, hi))`, skips scan cells outside `m_logicalExtent` (`:7753-7851`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn apply_hierarchical_zone_prune_ex(
+        &mut self,
+        start: GridCoord,
+        goal: GridCoord,
+        surfaces: u32,
+        is_crusher: bool,
+        bridge_jumps: &[(GridCoord, GridCoord)],
+        closest_ok: bool,
+        goal_is_ground: bool,
+        human_extent: Option<(GridCoord, GridCoord)>,
+    ) -> bool {
         if (surfaces & SURFACE_AIR) != 0 {
             self.clear_zone_passable_flags();
             return true;
@@ -430,9 +460,16 @@ impl AStarPathfinder {
             return false;
         }
         self.mark_all_zone_blocks_impassable();
-        if let Some(chain) =
-            self.find_hierarchical_cell_path(start, goal, surfaces, is_crusher, bridge_jumps)
-        {
+        if let Some(chain) = self.find_hierarchical_cell_path(
+            start,
+            goal,
+            surfaces,
+            is_crusher,
+            bridge_jumps,
+            closest_ok,
+            goal_is_ground,
+            human_extent,
+        ) {
             // C++ prependCells (:6779-6808): every chain cell marks its block.
             for c in &chain {
                 self.set_zone_passable(*c, true);
@@ -485,6 +522,7 @@ impl AStarPathfinder {
     /// when zone connectivity allows, and costs moves euclidean with the
     /// 2*COST_ORTHOGONAL pinched penalty. Returns the chain of cells from
     /// goal back to start on success.
+    #[allow(clippy::too_many_arguments)]
     fn find_hierarchical_cell_path(
         &mut self,
         start: GridCoord,
@@ -492,6 +530,9 @@ impl AStarPathfinder {
         surfaces: u32,
         is_crusher: bool,
         bridge_jumps: &[(GridCoord, GridCoord)],
+        closest_ok: bool,
+        goal_is_ground: bool,
+        human_extent: Option<(GridCoord, GridCoord)>,
     ) -> Option<Vec<GridCoord>> {
         // C++ rebuilds zone tables only when the grid is marked dirty
         // (calculateZones on demand, AIPathfind.cpp:2274), not per query.
@@ -512,9 +553,11 @@ impl AStarPathfinder {
         jumps.extend_from_slice(bridge_jumps);
         let bridge_jumps = jumps.as_slice();
         // C++ zone1/zone2 gate uses crusher=false (AIPathfind.cpp:7526-7535).
+        // When closest_ok is true, allow searching even if goal is in another zone
+        // so we can prune to the closest reachable corridor (AIPathfind.cpp:7863-7873).
         let zone1 = zones.effective_zone(surfaces, false, zones.zone_at(start.x, start.y));
         let zone2 = zones.effective_zone(surfaces, false, zones.zone_at(goal.x, goal.y));
-        if zone1 != zone2 {
+        if !closest_ok && zone1 != zone2 {
             return None;
         }
 
@@ -585,6 +628,9 @@ impl AStarPathfinder {
         );
 
 
+        let mut closest_node: Option<u32> = None;
+        let mut closest_dist_sqr: i64 = i64::MAX;
+
         while let Some(Reverse((_total, _seq, parent_id))) = open.pop() {
             if nodes[parent_id as usize].closed {
                 continue;
@@ -595,11 +641,24 @@ impl AStarPathfinder {
             nodes[parent_id as usize].open = false;
             nodes[parent_id as usize].closed = true;
 
+            // C++ AIPathfind.cpp:7716-7722: track closest reachable popped cell.
+            if closest_ok {
+                let dx = i64::from(px - goal.x);
+                let dy = i64::from(py - goal.y);
+                let d2 = dx * dx + dy * dy;
+                if d2 < closest_dist_sqr {
+                    closest_dist_sqr = d2;
+                    closest_node = Some(parent_id);
+                }
+            }
+
             let parent_zone = block_zone(&zones, surfaces, px, py);
             let (block_x, block_y) = block_of(px, py);
 
-            // C++ goal test (:7565-7574): matching block zone and goal block.
-            if parent_zone == goal_block_zone
+            // C++ goal test (:7565-7574): non-ground goals set goalBlockNdx = (-1,-1)
+            // and skip the XY ground-block test.
+            if goal_is_ground
+                && parent_zone == goal_block_zone
                 && goal_block_zone != 0
                 && (block_x, block_y) == goal_block
             {
@@ -624,6 +683,20 @@ impl AStarPathfinder {
                     }
                     if block_zone(&zones, surfaces, a.x, a.y) != parent_zone {
                         continue;
+                    }
+                    // C++ AIPathfind.cpp:7615-7624: bridge-layer goal shortcut when
+                    // the bridge's zone already equals goal_block_zone.
+                    if goal_block_zone != 0
+                        && block_zone(&zones, surfaces, b.x, b.y) == goal_block_zone
+                        && (!goal_is_ground || block_of(b.x, b.y) == goal_block)
+                    {
+                        let mut chain = vec![goal, b];
+                        let mut cur = Some(parent_id);
+                        while let Some(id) = cur {
+                            chain.push(GridCoord::new(nodes[id as usize].x, nodes[id as usize].y));
+                            cur = nodes[id as usize].parent;
+                        }
+                        return Some(chain);
                     }
                     if hier_lookup(&index_of, &nodes, b.x, b.y).is_some() {
                         continue;
@@ -690,6 +763,13 @@ impl AStarPathfinder {
                         || scan_y >= self.height as i32
                     {
                         continue;
+                    }
+                    // C++ AIPathfind.cpp:7753-7851: human units skip edge scan cells
+                    // outside m_logicalExtent.
+                    if let Some((lo, hi)) = human_extent {
+                        if scan_x < lo.x || scan_y < lo.y || scan_x > hi.x || scan_y > hi.y {
+                            continue;
+                        }
                     }
                     // C++ break-out: a scan cell already examined within the
                     // parent zone ends this edge scan (:7757-7765).
@@ -774,6 +854,19 @@ impl AStarPathfinder {
                         &mut seq,
                     );
                 }
+            }
+        }
+        // C++ AIPathfind.cpp:7863-7873: when closestOK and the exact goal block was
+        // unreachable, still prune to the corridor leading to the closest reachable cell.
+        if closest_ok {
+            if let Some(best_id) = closest_node {
+                let mut chain = Vec::new();
+                let mut cur = Some(best_id);
+                while let Some(id) = cur {
+                    chain.push(GridCoord::new(nodes[id as usize].x, nodes[id as usize].y));
+                    cur = nodes[id as usize].parent;
+                }
+                return Some(chain);
             }
         }
         None

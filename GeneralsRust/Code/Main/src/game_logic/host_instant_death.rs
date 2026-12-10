@@ -139,6 +139,26 @@ impl HostInstantDeathIni {
         )
     }
 
+    /// C++ `InstantDeathBehavior.cpp:115-148`: draw one `GameLogicRandomValue(0, len-1)`
+    /// per non-empty list in exact `FX -> OCL -> Weapon` order.
+    pub fn pick_with_random(
+        &self,
+        random: &game_engine::common::random_value::SessionRandom,
+    ) -> HostInstantDeathBurst {
+        let pick_rng = |items: &[String]| -> Option<String> {
+            if items.is_empty() {
+                return None;
+            }
+            let idx = random.next_int(0, items.len() as i32 - 1).max(0) as usize;
+            items.get(idx).cloned()
+        };
+        HostInstantDeathBurst {
+            fx: pick_rng(&self.fx),
+            ocl: pick_rng(&self.ocls),
+            weapon: pick_rng(&self.weapons),
+        }
+    }
+
     /// C++ `GameLogicRandomValue(0, listSize-1)` residual — seed from object id.
     pub fn pick(&self, seed: u32) -> HostInstantDeathBurst {
         HostInstantDeathBurst {

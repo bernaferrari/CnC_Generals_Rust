@@ -678,10 +678,23 @@ impl PathfindingSystem {
         // C++ findPath: clearPassableFlags + findHierarchicalPath corridor
         // (AIPathfind.cpp:6375-6381). Fine A* then consults isPassable.
         let jumps = self.hierarchical_bridge_jumps();
+        let human_extent = self.seeker_is_human.then(|| {
+            (
+                self.host_to_crate_coord(self.grid.logical_extent_lo),
+                self.host_to_crate_coord(self.grid.logical_extent_hi),
+            )
+        });
         if let Some(crate_pf) = self.crate_astar.as_mut() {
-            crate_pf
-                .finder
-                .apply_hierarchical_zone_prune(start_c, goal_c, surfaces, is_crusher, &jumps);
+            crate_pf.finder.apply_hierarchical_zone_prune_ex(
+                start_c,
+                goal_c,
+                surfaces,
+                is_crusher,
+                &jumps,
+                false,
+                true,
+                human_extent,
+            );
         }
 
         let (exact_path, examined) = {

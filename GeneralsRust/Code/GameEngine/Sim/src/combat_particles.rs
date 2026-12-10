@@ -1200,6 +1200,33 @@ impl CombatParticleRegistry {
         }
     }
 
+    /// C++ `ParticleSys.cpp:1851-1927`: compose attached body particle local offsets
+    /// through the object's full parent matrix (`yaw + pitch + roll`).
+    pub fn follow_attached_body_particles_with_transform(
+        &mut self,
+        owner: ObjectId,
+        transform: glam::Mat4,
+    ) {
+        let ids: Vec<_> = self
+            .active_systems
+            .values()
+            .filter(|entry| {
+                matches!(
+                    entry.kind,
+                    CombatParticleKind::BodyFire
+                        | CombatParticleKind::BodySmoke
+                        | CombatParticleKind::DisableFx
+                ) && entry.source_object == Some(owner)
+            })
+            .map(|entry| entry.id)
+            .collect();
+        for id in ids {
+            if let Some(entry) = self.active_systems.get_mut(&id) {
+                entry.position = transform.transform_point3(entry.attach_offset);
+            }
+        }
+    }
+
     /// HeightDie destroys systems attached to this receiving object only.
     pub fn destroy_attached_to_object_core(
         &mut self,

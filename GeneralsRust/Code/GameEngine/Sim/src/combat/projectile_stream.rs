@@ -19,6 +19,10 @@ pub const STREAM_HOLE: Vec3 = Vec3::ZERO;
 pub struct ProjectileStreamState {
     pub stream_name: String,
     pub points: Vec<Vec3>,
+    /// Optional per-point projectile object IDs (C++ `ProjectileStreamUpdate.cpp:61-183`)
+    /// so dead middle projectiles turn into `(0, 0, 0)` holes and front dead entries cull.
+    #[serde(default)]
+    pub point_projectile_ids: Vec<Option<ObjectId>>,
     pub target_id: Option<ObjectId>,
     pub target_pos: Option<Vec3>,
     pub last_frame: u32,
@@ -29,6 +33,7 @@ impl ProjectileStreamState {
         Self {
             stream_name,
             points: Vec::new(),
+            point_projectile_ids: Vec::new(),
             target_id: None,
             target_pos: None,
             last_frame: 0,
@@ -37,9 +42,7 @@ impl ProjectileStreamState {
 
     /// C++ ProjectileStreamUpdate::addProjectile residual — ring of recent
     /// positions. A retarget (object or position) inserts a (0,0,0) hole so
-    /// presentation can break the ribbon.  The hole separates target runs:
-    /// the first run of a fresh stream starts clean (C++ writes the
-    /// INVALID_ID marker only between differing-target entries).
+    /// presentation can break the ribbon.
     pub fn add_point(
         &mut self,
         pos: Vec3,
@@ -47,28 +50,74 @@ impl ProjectileStreamState {
         target_pos: Option<Vec3>,
         frame: u32,
     ) {
+        self.add_projectile_point(pos, None, target_id, target_pos, frame);
+    }
+
+    /// Track an individual projectile ID alongside its stream sample so
+    /// `cull_dead_projectiles` can turn detonated middle entries into holes
+    /// (C++ `ProjectileStreamUpdate.cpp:61-183`).
+    pub fn add_projectile_point(
+        &mut self,
+        pos: Vec3,
+        projectile_id: Option<ObjectId>,
+        target_id: Option<ObjectId>,
+        target_pos: Option<Vec3>,
+        frame: u32,
+    ) {
         if let Some(vid) = target_id {
             if self.target_id.is_some() && self.target_id != Some(vid) {
-                self.push_ring(STREAM_HOLE);
+                self.push_ring(STREAM_HOLE, None);
             }
             self.target_id = Some(vid);
             self.target_pos = None;
         } else if let Some(pos_tgt) = target_pos {
             if self.target_pos.is_some() && self.target_pos != Some(pos_tgt) {
-                self.push_ring(STREAM_HOLE);
+                self.push_ring(STREAM_HOLE, None);
             }
             self.target_pos = Some(pos_tgt);
             self.target_id = None;
         }
-        self.push_ring(pos);
+        self.push_ring(pos, projectile_id);
         self.last_frame = frame;
     }
 
-    fn push_ring(&mut self, pos: Vec3) {
+    /// C++ `ProjectileStreamUpdate::cullFrontOfList` + `getAllPoints`:
+    /// dead middle projectiles become `(0, 0, 0)` holes and dead/hole front entries cull.
+    pub fn cull_dead_projectiles(&mut self, mut is_alive: impl FnMut(ObjectId) -> bool) {
+        if self.point_projectile_ids.len() < self.points.len() {
+            self.point_projectile_ids.resize(self.points.len(), None);
+        }
+        for i in 0..self.points.len() {
+            if let Some(pid) = self.point_projectile_ids[i] {
+                if !is_alive(pid) {
+                    self.points[i] = STREAM_HOLE;
+                    self.point_projectile_ids[i] = None;
+                }
+            }
+        }
+        // Cull leading holes once the front projectile has died.
+        while self
+            .points
+            .first()
+            .is_some_and(|p| *p == STREAM_HOLE && self.point_projectile_ids.first().copied().flatten().is_none())
+        {
+            self.points.remove(0);
+            if !self.point_projectile_ids.is_empty() {
+                self.point_projectile_ids.remove(0);
+            }
+        }
+    }
+
+    fn push_ring(&mut self, pos: Vec3, projectile_id: Option<ObjectId>) {
+        if self.point_projectile_ids.len() < self.points.len() {
+            self.point_projectile_ids.resize(self.points.len(), None);
+        }
         self.points.push(pos);
+        self.point_projectile_ids.push(projectile_id);
         if self.points.len() > MAX_PROJECTILE_STREAM {
             let overflow = self.points.len() - MAX_PROJECTILE_STREAM;
             self.points.drain(0..overflow);
+            self.point_projectile_ids.drain(0..overflow);
         }
     }
 

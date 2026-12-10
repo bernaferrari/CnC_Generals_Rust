@@ -1333,15 +1333,24 @@ impl PathfindingSystem {
         let closest_start = self.host_to_crate_coord(start);
         let closest_goal = self.host_to_crate_coord(goal_grid);
         // C++ gotHierarchicalPath (AIPathfind.cpp:8741-8751).
+        let human_extent = is_human.then(|| {
+            (
+                self.host_to_crate_coord(self.grid.logical_extent_lo),
+                self.host_to_crate_coord(self.grid.logical_extent_hi),
+            )
+        });
         let mut got_hierarchical_path = false;
         if !tunnel {
             if let Some(crate_pf) = self.crate_astar.as_mut() {
-                got_hierarchical_path = crate_pf.finder.apply_hierarchical_zone_prune(
+                got_hierarchical_path = crate_pf.finder.apply_hierarchical_zone_prune_ex(
                     closest_start,
                     closest_goal,
                     surfaces,
                     is_crusher,
                     &closest_jumps,
+                    true,
+                    goal_layer == PathfindLayerEnum::Ground,
+                    human_extent,
                 );
             }
         } else if let Some(crate_pf) = self.crate_astar.as_mut() {

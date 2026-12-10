@@ -905,7 +905,23 @@ impl Object {
         fx: &mut crate::game_logic::host_fx_list_die::HostFxListDieData,
         dispatch: &mut dyn FnMut(&str, &Object, bool) -> bool,
     ) {
-        let upgrades: Vec<String> = self.applied_upgrades.iter().cloned().collect();
+        self.fire_fx_list_die_config_with_player_upgrades(fx, &[], dispatch);
+    }
+
+    /// C++ `FXListDie.cpp:49-59`: checks BOTH object upgrades and the controlling
+    /// player's completed upgrade mask against `ConflictsWith` / `TriggeredBy`.
+    pub(in crate::game_logic) fn fire_fx_list_die_config_with_player_upgrades(
+        &mut self,
+        fx: &mut crate::game_logic::host_fx_list_die::HostFxListDieData,
+        player_upgrades: &[String],
+        dispatch: &mut dyn FnMut(&str, &Object, bool) -> bool,
+    ) {
+        let mut upgrades: Vec<String> = self.applied_upgrades.iter().cloned().collect();
+        for upg in player_upgrades {
+            if !upgrades.iter().any(|existing| existing.eq_ignore_ascii_case(upg)) {
+                upgrades.push(upg.clone());
+            }
+        }
         let hits = fx.collect_applicable_mux_hits(
             &upgrades,
             self.status.death_type,
@@ -1012,6 +1028,15 @@ impl Object {
     pub(crate) fn fire_instant_death_for(
         &mut self,
         death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+        audio: &mut crate::game_logic::ObjectAudio<'_>,
+    ) -> bool {
+        self.fire_instant_death_for_with_random(death_type, None, audio)
+    }
+
+    pub(crate) fn fire_instant_death_for_with_random(
+        &mut self,
+        death_type: crate::game_logic::host_usa_pilot::HostDeathType,
+        random: Option<&game_engine::common::random_value::SessionRandom>,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
         let status_bits = self.object_status_mask_for_queries();
@@ -1041,7 +1066,11 @@ impl Object {
             return false;
         }
         self.mark_ai_dead();
-        let burst = ini.pick(self.id.0);
+        // C++ InstantDeathBehavior.cpp:115-148: draw from GameLogicRandomValue in FX -> OCL -> Weapon order.
+        let burst = match random {
+            Some(rng) => ini.pick_with_random(rng),
+            None => ini.pick(self.id.0),
+        };
         if let Some(fx) = burst.fx {
             if self.pending_death_fx.is_none() {
                 self.pending_death_fx = Some(fx);
