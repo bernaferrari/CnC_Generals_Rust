@@ -123,7 +123,7 @@ impl SecurityPolicyManager {
                 learning_mode: false,
             },
             key_exchange: KeyExchangeConfig {
-                algorithm: KeyExchangeAlgorithm::X25519Ed25519,
+                algorithm: KeyExchangeAlgorithm::HybridX25519MlKem768MlDsa65,
                 session_timeout_seconds: 60, // 1 minute
                 enable_pfs: true,
                 max_concurrent_sessions: 50,
@@ -215,7 +215,7 @@ impl SecurityPolicyManager {
                 learning_mode: false,
             },
             key_exchange: KeyExchangeConfig {
-                algorithm: KeyExchangeAlgorithm::X25519Ed25519,
+                algorithm: KeyExchangeAlgorithm::HybridX25519MlKem768MlDsa65,
                 session_timeout_seconds: 300, // 5 minutes
                 enable_pfs: true,
                 max_concurrent_sessions: 100,
@@ -364,7 +364,7 @@ impl SecurityPolicyManager {
                 learning_mode: true, // Always learning in dev
             },
             key_exchange: KeyExchangeConfig {
-                algorithm: KeyExchangeAlgorithm::X25519Ed25519,
+                algorithm: KeyExchangeAlgorithm::HybridX25519MlKem768MlDsa65,
                 session_timeout_seconds: 600,
                 enable_pfs: true,
                 max_concurrent_sessions: 1000,

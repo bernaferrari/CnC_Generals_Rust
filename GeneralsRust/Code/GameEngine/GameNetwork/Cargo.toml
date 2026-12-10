@@ -52,6 +52,8 @@ lz4_flex = {workspace = true, optional = true}
 
 # Cryptography and security
 ring = {workspace = true}
+fips203 = {workspace = true}
+fips204 = {workspace = true}
 x25519-dalek = {workspace = true}
 ed25519-dalek = {workspace = true}
 rand = {workspace = true}
