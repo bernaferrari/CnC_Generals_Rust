@@ -58,6 +58,55 @@ pub(crate) struct LanLobbyState {
     initial_gadget_delay: i32,
     next_screen: Option<String>,
     socket_error: bool,
+    /// Tracks whether an active LAN map transfer failed or hit the 120s timeout
+    /// (`FileTransfer.cpp:24-28, 89-97`) so `LanEvent::GameStart` aborts with
+    /// `GUI:CouldNotTransferMap` (`LANAPICallbacks.cpp:210-226`).
+    map_transfer_failed: bool,
+}
+
+/// Outcome of C++ `DoAnyMapTransfers` on LAN game start (`LANAPICallbacks.cpp:210-226`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LanMapTransferOutcome {
+    Ready,
+    MissingMapAbort,
+    TransferFailedAbort,
+}
+
+/// Consume a live `FileProgressEvent` from `GameNetwork` so failed or 120s-timed-out
+/// transfers (`expire_stalled_file_transfers`) abort LAN game start.
+pub(crate) fn record_lan_file_transfer_progress(
+    state: &mut LanLobbyState,
+    event: &crate::game_network_crate::connection::FileProgressEvent,
+) {
+    match &event.status {
+        crate::game_network_crate::connection::FileProgressStatus::Failed { .. } => {
+            state.map_transfer_failed = true;
+            add_chat_line(state, &GameText::fetch("GUI:CouldNotTransferMap"));
+        }
+        crate::game_network_crate::connection::FileProgressStatus::Completed => {
+            state.map_transfer_failed = false;
+        }
+        _ => {}
+    }
+}
+
+/// C++ `DoAnyMapTransfers` check (`LANAPICallbacks.cpp:210-226`):
+/// verify the local client has the map (via `MapCache`, filesystem, or verified
+/// slot flag) and no transfer failed/timed out before allowing game entry.
+pub(crate) fn evaluate_lan_map_transfer_for_start(
+    _map_name: &str,
+    local_slot_has_map: bool,
+    map_in_cache_or_fs: bool,
+    transfer_failed: bool,
+) -> LanMapTransferOutcome {
+    if transfer_failed {
+        return LanMapTransferOutcome::TransferFailedAbort;
+    }
+    if local_slot_has_map || map_in_cache_or_fs {
+        LanMapTransferOutcome::Ready
+    } else {
+        LanMapTransferOutcome::MissingMapAbort
+    }
 }
 
 #[cfg(test)]
@@ -329,25 +378,84 @@ fn handle_lan_event(
             );
         }
         LanEvent::GameStart => {
-            // C++ LANAPICallbacks.cpp:166-246: clients transition into the
-            // launched LAN match using the synchronized LanSetup map/options.
+            // C++ LANAPICallbacks.cpp:166-246: verify map availability / perform
+            // DoAnyMapTransfers, aborting with GUI:CouldNotTransferMap on missing
+            // map or failed/timed-out transfer instead of starting with a missing map.
             let owner = effects
                 .window_manager_owner
                 .expect("menu shell flags require WindowManagerOwner");
             set_lan_button_pushed(owner, true);
-            let map_name = {
+            let local_ip_u32 = u32::from(local_ipv4());
+            let (map_name, local_has_map, missing_player_mask, is_host, map_contents_mask) = {
                 let setup_handle = owner.lan_setup();
-                let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                let info = setup.game_info_mut();
+                let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                let info = setup.game_info();
                 let map = info.get_map().to_string();
+                let contents_mask = info.get_map_contents_mask();
+                let mut has_map = false;
+                let mut missing_mask: u8 = 0;
+                let mut host = false;
+                for idx in 0..8 {
+                    if let Some(slot) = info.get_slot(idx) {
+                        if slot.is_player_by_ip(local_ip_u32) {
+                            has_map = slot.has_map();
+                            host = idx == 0;
+                        }
+                        if idx > 0 && slot.is_human() && !slot.has_map() {
+                            missing_mask |= 1u8 << idx;
+                        }
+                    }
+                }
                 if !map.is_empty() && map != "NOMAP" {
-                    info.start_game(0);
-                    Some(map)
+                    (Some(map), has_map, missing_mask, host, contents_mask)
                 } else {
-                    None
+                    (None, false, 0, false, 0)
                 }
             };
             if let Some(map_name) = map_name {
+                // C++ LANAPICallbacks.cpp:210-226 & FileTransfer.cpp:220-260:
+                // run DoAnyMapTransfers when any human slot lacks the map and
+                // check live GameNetwork transfer failures/timeouts before start.
+                if let Some(net) = crate::game_network_crate::get_network() {
+                    if missing_player_mask != 0 {
+                        let files_ok = pollster::block_on(net.do_any_map_transfers(
+                            &map_name,
+                            map_contents_mask,
+                            missing_player_mask,
+                            is_host,
+                            crate::game_network_crate::connection::FILE_TRANSFER_TIMEOUT,
+                        ));
+                        if !files_ok {
+                            state.map_transfer_failed = true;
+                        }
+                    }
+                    if pollster::block_on(net.has_failed_file_transfers()) {
+                        state.map_transfer_failed = true;
+                    }
+                }
+                let map_in_cache_or_fs = crate::map_util::get_map_cache_manager()
+                    .lock()
+                    .ok()
+                    .and_then(|cache| cache.find_map(&map_name))
+                    .is_some()
+                    || std::path::Path::new(&map_name).exists();
+                let outcome = evaluate_lan_map_transfer_for_start(
+                    &map_name,
+                    local_has_map,
+                    map_in_cache_or_fs,
+                    state.map_transfer_failed,
+                );
+                if outcome != LanMapTransferOutcome::Ready {
+                    add_chat_line(state, &GameText::fetch("GUI:CouldNotTransferMap"));
+                    set_lan_button_pushed(owner, false);
+                    state.map_transfer_failed = false;
+                    return;
+                }
+                {
+                    let setup_handle = owner.lan_setup();
+                    let mut setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
+                    setup.game_info_mut().start_game(0);
+                }
                 if let Some(data) = game_engine::common::ini::get_global_data() {
                     let mut data = data.write();
                     data.pending_file = map_name;
@@ -785,5 +893,59 @@ pub fn lan_lobby_system(
             WindowMsgHandled::Handled
         }
         _ => WindowMsgHandled::Ignored,
+    }
+}
+
+#[cfg(test)]
+mod lan_map_transfer_tests {
+    use super::*;
+    use crate::game_network_crate::connection::{FileProgressEvent, FileProgressStatus};
+
+    #[test]
+    fn lan_game_start_aborts_on_missing_map_or_failed_transfer() {
+        assert_eq!(
+            evaluate_lan_map_transfer_for_start("Maps/Custom.map", false, false, false),
+            LanMapTransferOutcome::MissingMapAbort
+        );
+        assert_eq!(
+            evaluate_lan_map_transfer_for_start("Maps/Custom.map", true, true, true),
+            LanMapTransferOutcome::TransferFailedAbort
+        );
+        assert_eq!(
+            evaluate_lan_map_transfer_for_start("Maps/Custom.map", false, true, false),
+            LanMapTransferOutcome::Ready
+        );
+        assert_eq!(
+            evaluate_lan_map_transfer_for_start("Maps/Custom.map", true, false, false),
+            LanMapTransferOutcome::Ready
+        );
+
+        let mut state = LanLobbyState::default();
+        assert!(!state.map_transfer_failed);
+        record_lan_file_transfer_progress(
+            &mut state,
+            &FileProgressEvent {
+                command_id: 7,
+                player_id: 1,
+                status: FileProgressStatus::Failed {
+                    reason: "timed out after 120s".to_string(),
+                },
+            },
+        );
+        assert!(state.map_transfer_failed);
+        assert_eq!(
+            evaluate_lan_map_transfer_for_start("Maps/Custom.map", true, true, state.map_transfer_failed),
+            LanMapTransferOutcome::TransferFailedAbort
+        );
+
+        record_lan_file_transfer_progress(
+            &mut state,
+            &FileProgressEvent {
+                command_id: 7,
+                player_id: 1,
+                status: FileProgressStatus::Completed,
+            },
+        );
+        assert!(!state.map_transfer_failed);
     }
 }

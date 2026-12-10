@@ -254,6 +254,8 @@ struct VoteState {
     vote_history: HashMap<u8, Vec<NetworkInstant>>,
     /// Current player list
     active_players: HashSet<u8>,
+    /// Passed disconnect vote targets awaiting application by the network loop.
+    pending_disconnect_targets: Vec<u8>,
 }
 
 /// Disconnect voting coordinator
@@ -469,14 +471,23 @@ impl DisconnectVotingCoordinator {
 
         // Handle vote completion outside of the lock
         if let Some(result) = vote_result {
+            let passed_target = (result.final_status == VoteStatus::Passed)
+                .then_some(result.target_player);
             // Send completion event
             let _ = self
                 .vote_events_tx
                 .send(VoteEvent::VoteCompleted { vote_id, result });
 
-            if vote_completed {
-                // Remove from active votes
-                self.state.write().await.active_votes.remove(&vote_id);
+            if vote_completed || passed_target.is_some() {
+                let mut state = self.state.write().await;
+                if vote_completed {
+                    state.active_votes.remove(&vote_id);
+                }
+                if let Some(target) = passed_target {
+                    if !state.pending_disconnect_targets.contains(&target) {
+                        state.pending_disconnect_targets.push(target);
+                    }
+                }
             }
         }
 
@@ -573,6 +584,12 @@ impl DisconnectVotingCoordinator {
         );
 
         Ok(Some(vote_id))
+    }
+
+    /// Drain targets of passed disconnect votes for the network loop to disconnect.
+    pub async fn take_passed_disconnect_targets(&self) -> Vec<u8> {
+        let mut state = self.state.write().await;
+        std::mem::take(&mut state.pending_disconnect_targets)
     }
 
     /// Subscribe to vote events

@@ -404,20 +404,26 @@ impl CommandProcessorContext {
 
         match command.command_type {
             NetCommandType::PlayerLeave => {
-                // C++ ConnectionManager.cpp:906-940: keep receiving in-flight
-                // commands until `current_frame + FRAMES_TO_KEEP + 1` instead
-                // of immediately stripping the player on packet receipt.
+                // C++ ConnectionManager.cpp:906-940 & NetworkUtil.cpp:8:
+                // keep receiving in-flight commands until
+                // `execution_frame + FRAMES_TO_KEEP + 1` (FRAMES_TO_KEEP = 65).
                 let leaving_id = match &command.payload {
                     CommandPayload::PlayerLeave(data) => data.leaving_player_id,
                     _ => player_id,
                 };
                 if let Some(frame_mgr) = &self.frame_manager {
                     let mgr = frame_mgr.read().await;
-                    let frames_to_keep = crate::frame_data::MAX_FRAMES_AHEAD as u32;
-                    let quit_frame = mgr.schedule_player_quit(leaving_id, frames_to_keep).await;
+                    let frames_to_keep = crate::network_defs::FRAMES_TO_KEEP as u32;
+                    let quit_frame = mgr
+                        .schedule_player_quit_at_frame(
+                            leaving_id,
+                            command.execution_frame,
+                            frames_to_keep,
+                        )
+                        .await;
                     debug!(
-                        "Scheduled synchronized quit frame {} for leaving player {}",
-                        quit_frame, leaving_id
+                        "Scheduled synchronized quit frame {} for leaving player {} (exec_frame={}, keep={})",
+                        quit_frame, leaving_id, command.execution_frame, frames_to_keep
                     );
                 } else {
                     self.remove_player(leaving_id).await;
@@ -520,6 +526,13 @@ impl CommandProcessorContext {
 
         for event in disconnect_events {
             let _ = self.file_progress_tx.send(event);
+        }
+
+        // C++ ConnectionManager.cpp:1672-1712: shrink the lockstep expected-player
+        // set immediately when a peer disconnects so remaining peers do not stall.
+        if let Some(frame_mgr) = &self.frame_manager {
+            let mgr = frame_mgr.read().await;
+            mgr.remove_expected_player(player_id).await;
         }
     }
 }
@@ -770,9 +783,9 @@ struct OutboundState {
     /// Quit handling (C++ parity).
     is_quitting: bool,
     quit_time: Option<NetworkInstant>,
-    /// Written on every inbound datagram; never read back. Mirrors the C++
-    /// `m_lastActivity` field, which is likewise recorded but not consulted.
-    #[allow(dead_code)]
+    /// Written on every inbound datagram and consulted by
+    /// `ConnectionManager::collect_timed_out_players` for C++
+    /// `DisconnectManager.cpp:205-227` 60s peer timeout parity.
     last_activity: NetworkInstant,
 }
 
@@ -879,7 +892,10 @@ impl Connection {
             remote_addr,
             state: Arc::new(AtomicU8::new(ConnectionState::Disconnected as u8)),
             config: config.clone(),
-            stats: Arc::new(SyncMutex::new(ConnectionStats::default())),
+            stats: Arc::new(SyncMutex::new(ConnectionStats {
+                last_activity: Utc::now(),
+                ..ConnectionStats::default()
+            })),
             protocol,
             transport,
             outbound: Arc::new(SyncMutex::new(OutboundState {
@@ -2496,6 +2512,22 @@ impl ConnectionManager {
         }
 
         Ok(())
+    }
+
+    /// Collect remote player IDs whose connection has received no inbound packets
+    /// for `>= timeout` (C++ DisconnectManager.cpp:205-227: 60s player timeout).
+    pub async fn collect_timed_out_players(&self, timeout: Duration) -> Vec<u8> {
+        let snapshot: Vec<(u8, Arc<Connection>)> = {
+            let guard = self.connections.read().await;
+            guard.iter().map(|(&id, conn)| (id, conn.clone())).collect()
+        };
+        let mut timed_out = Vec::new();
+        for (player_id, connection) in snapshot {
+            if connection.outbound.lock().last_activity.elapsed() >= timeout {
+                timed_out.push(player_id);
+            }
+        }
+        timed_out
     }
 
     /// Gracefully shutdown all connections and stop message routing.

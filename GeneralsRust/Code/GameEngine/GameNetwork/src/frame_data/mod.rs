@@ -163,17 +163,44 @@ impl FrameData {
         }
 
         // C++ FrameData.cpp:82-111: every expected player must have advertised
-        // its FrameInfo command count for this frame AND delivered at least
-        // that many commands before the frame can execute. Never execute early
-        // on partial commands before FrameInfo arrives.
+        // its FrameInfo command count for this frame AND delivered the EXACT
+        // count (`m_commandCount == m_frameCommandCount`). Excess commands
+        // indicate corrupted/stale frame data and trigger FRAMEDATA_RESEND.
         expected_players.iter().all(|&player_id| {
             self.expected_player_command_counts
                 .get(&player_id)
                 .is_some_and(|&expected_count| {
                     let actual = self.player_commands.get(&player_id).map_or(0, Vec::len);
-                    actual >= usize::from(expected_count)
+                    actual == usize::from(expected_count)
                 })
         })
+    }
+
+    /// C++ FrameData.cpp:95-111: detect when any expected player delivered more
+    /// commands than advertised in `FrameInfo` (`m_commandCount > m_frameCommandCount`),
+    /// which requires resetting other players' frame data and requesting `FRAMEDATA_RESEND`.
+    pub fn has_excess_commands(&self, expected_players: &[u8]) -> bool {
+        if self.is_executed {
+            return false;
+        }
+        expected_players.iter().any(|&player_id| {
+            self.expected_player_command_counts
+                .get(&player_id)
+                .is_some_and(|&expected_count| {
+                    let actual = self.player_commands.get(&player_id).map_or(0, Vec::len);
+                    actual > usize::from(expected_count)
+                })
+        })
+    }
+
+    /// C++ ConnectionManager.cpp:1545-1560 (`requestFrameDataResend`): clear
+    /// every other player's commands and expected counts on this frame while
+    /// keeping the local player's own commands intact.
+    pub fn reset_other_players(&mut self, local_player_id: u8) {
+        self.player_commands.retain(|&pid, _| pid == local_player_id);
+        self.expected_player_command_counts
+            .retain(|&pid, _| pid == local_player_id);
+        self.is_complete = false;
     }
 
     /// Check if player sent at least a keepalive for this frame
@@ -266,6 +293,9 @@ struct FrameManagerState {
     /// Current game frame
     current_frame: u32,
 
+    /// Local player ID whose frame data is preserved across FRAMEDATA_RESEND resets.
+    local_player_id: u8,
+
     /// Frame data storage (frame_number -> FrameData)
     frames: BTreeMap<u32, FrameData>,
 
@@ -273,12 +303,15 @@ struct FrameManagerState {
     expected_players: Vec<u8>,
 
     /// C++ ConnectionManager.cpp:906-940: synchronized quit frame per leaving
-    /// player (`current_frame + frames_to_keep + 1`); in-flight commands before
+    /// player (`execution_frame + FRAMES_TO_KEEP + 1`); in-flight commands before
     /// `quit_frame` continue to be accepted and awaited.
     player_quit_frames: HashMap<u8, u32>,
 
     /// Frame execution queue
     execution_queue: VecDeque<u32>,
+
+    /// Pending C++ `FRAMEDATA_RESEND` requests queued when `actual > expected`.
+    pending_resend_frames: VecDeque<u32>,
 
     /// Statistics
     stats: FrameManagerStats,
@@ -396,6 +429,8 @@ impl FrameDataManager {
             let mut state = self.lock_state();
             state.frames.clear();
             state.execution_queue.clear();
+            state.pending_resend_frames.clear();
+            state.player_quit_frames.clear();
             state.current_frame = 0;
             state.stats = FrameManagerStats::default();
         }
@@ -465,14 +500,73 @@ impl FrameDataManager {
         }
     }
 
+    /// Set local player ID preserved during `FRAMEDATA_RESEND` resets.
+    pub fn set_local_player_id(&self, local_player_id: u8) {
+        self.lock_state().local_player_id = local_player_id;
+    }
+
+    /// Drain pending `FRAMEDATA_RESEND` frame numbers queued on excess command counts.
+    pub async fn take_pending_resend_requests(&self) -> Vec<u32> {
+        let mut state = self.lock_state();
+        state.pending_resend_frames.drain(..).collect()
+    }
+
+    /// C++ ConnectionManager.cpp:1545-1560 (`requestFrameDataResend`): reset
+    /// every other player's commands on `frame_number` and queue a resend request.
+    pub async fn request_frame_data_resend(&self, frame_number: u32) {
+        let mut state = self.lock_state();
+        let local_id = state.local_player_id;
+        if let Some(frame_data) = state.frames.get_mut(&frame_number) {
+            frame_data.reset_other_players(local_id);
+        }
+        state.execution_queue.retain(|&f| f != frame_number);
+        if !state.pending_resend_frames.contains(&frame_number) {
+            state.pending_resend_frames.push_back(frame_number);
+        }
+    }
+
+    /// Immediately remove a disconnected player from `expected_players`
+    /// (`ConnectionManager.cpp:1672-1712`) and re-evaluate buffered frame readiness
+    /// so remaining peers never stall waiting on a departed player.
+    pub async fn remove_expected_player(&self, player_id: u8) {
+        let mut state = self.lock_state();
+        state.expected_players.retain(|&pid| pid != player_id);
+        state.player_quit_frames.remove(&player_id);
+        let frame_numbers: Vec<u32> = state.frames.keys().copied().collect();
+        for frame_num in frame_numbers {
+            let expected = Self::expected_players_for_frame(&state, frame_num);
+            if !expected.is_empty() {
+                if let Some(frame_data) = state.frames.get_mut(&frame_num) {
+                    if !frame_data.is_executed && frame_data.is_ready_for_execution(&expected) {
+                        frame_data.mark_complete();
+                    }
+                }
+            }
+        }
+        Self::enqueue_ready_current_frame(&mut state);
+    }
+
     /// Schedule a player's synchronized quit frame (`current_frame + frames_to_keep + 1`,
     /// matching C++ ConnectionManager.cpp:906-940). Commands from this player for
     /// frames `< quit_frame` remain expected and accepted; frames `>= quit_frame`
     /// no longer wait on them.
     pub async fn schedule_player_quit(&self, player_id: u8, frames_to_keep: u32) -> u32 {
+        let current = self.lock_state().current_frame;
+        self.schedule_player_quit_at_frame(player_id, current, frames_to_keep)
+            .await
+    }
+
+    /// C++ ConnectionManager.cpp:914-915: schedule `quit_frame` relative to the
+    /// synchronized `PLAYERLEAVE` command's execution frame (`execution_frame + FRAMES_TO_KEEP + 1`).
+    pub async fn schedule_player_quit_at_frame(
+        &self,
+        player_id: u8,
+        execution_frame: u32,
+        frames_to_keep: u32,
+    ) -> u32 {
         let mut state = self.lock_state();
-        let quit_frame = state
-            .current_frame
+        let base_frame = execution_frame.max(state.current_frame);
+        let quit_frame = base_frame
             .saturating_add(frames_to_keep)
             .saturating_add(1);
         state.player_quit_frames.insert(player_id, quit_frame);
@@ -537,8 +631,10 @@ impl FrameDataManager {
             .entry(frame_number)
             .or_insert_with(|| FrameData::new(frame_number));
 
+        let mut needs_resend = false;
         {
             let expected_players = Self::expected_players_for_frame(&state, frame_number);
+            let local_id = state.local_player_id;
             let frame_data = state
                 .frames
                 .get_mut(&frame_number)
@@ -546,10 +642,21 @@ impl FrameDataManager {
 
             frame_data.add_command(command)?;
 
-            // Check if frame is now ready for execution (and refresh checksum
-            // if an additional command arrived before execution).
-            if frame_data.is_ready_for_execution(&expected_players) && !frame_data.is_executed {
+            // C++ FrameData.cpp:82-111 & ConnectionManager.cpp:1545-1560:
+            // if a player delivered more commands than advertised in FrameInfo,
+            // reset every other player's frame data and request FRAMEDATA_RESEND.
+            if frame_data.has_excess_commands(&expected_players) {
+                frame_data.reset_other_players(local_id);
+                needs_resend = true;
+            } else if frame_data.is_ready_for_execution(&expected_players) && !frame_data.is_executed {
                 frame_data.mark_complete();
+            }
+        }
+
+        if needs_resend {
+            state.execution_queue.retain(|&f| f != frame_number);
+            if !state.pending_resend_frames.contains(&frame_number) {
+                state.pending_resend_frames.push_back(frame_number);
             }
         }
 
@@ -590,8 +697,16 @@ impl FrameDataManager {
 
     /// Update frame manager (call regularly)
     pub async fn update(&self) -> NetworkResult<()> {
-        // Execute ready frames
-        self.execute_ready_frames().await?;
+        self.update_paced(true).await
+    }
+
+    /// Update frame manager while honoring C++ `Network::timeForNewFrame()` pacing.
+    /// When `allow_execute` is false (e.g. during cushion-based self-slug),
+    /// ready frames stay queued until the scaled frame interval elapses.
+    pub async fn update_paced(&self, allow_execute: bool) -> NetworkResult<()> {
+        if allow_execute {
+            self.execute_ready_frames().await?;
+        }
 
         // Clean up old frames
         self.cleanup_old_frames().await;

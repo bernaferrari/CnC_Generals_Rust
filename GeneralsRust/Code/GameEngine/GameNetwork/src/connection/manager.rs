@@ -1180,6 +1180,9 @@ impl EnhancedConnectionManager {
     /// Matches C++ ConnectionManager::voteForPlayerDisconnect()
     pub async fn vote_for_player_disconnect(&self, target_player: u8) -> NetworkResult<()> {
         let mut tables = self.tables.write().await;
+        // C++ DisconnectManager.cpp:702-713: unanimous votes from every other
+        // connected player (`votes >= numPlayers - 1`).
+        let required_votes = tables.connection_states.len().max(1);
         let votes = &mut tables.disconnect_votes;
 
         let vote = votes
@@ -1189,10 +1192,13 @@ impl EnhancedConnectionManager {
                 voters: Vec::new(),
                 started_at: NetworkInstant::now(),
                 timeout: Duration::from_secs(30),
-                required_votes: 2, // Need majority
+                required_votes,
             });
 
-        vote.voters.push(self.config.local_slot as u8);
+        let local_id = self.config.local_slot as u8;
+        if !vote.voters.contains(&local_id) {
+            vote.voters.push(local_id);
+        }
 
         // Check if we have enough votes
         if vote.voters.len() >= vote.required_votes {

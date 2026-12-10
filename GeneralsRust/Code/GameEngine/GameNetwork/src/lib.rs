@@ -982,6 +982,7 @@ impl NetworkInterface {
         )));
         {
             let mut guard = frame_manager.write().await;
+            guard.set_local_player_id(config.player_id);
             guard.set_target_fps(config.target_frame_rate);
             guard.set_frame_executor(Arc::new(FrameExecutionTap::new(
                 Arc::clone(&frame_sync),
@@ -1218,8 +1219,13 @@ impl NetworkInterface {
         self.frame_sync.lock().take_min_cushion()
     }
 
-    /// Returns true when the next frame is ready for execution.
+    /// Returns true when the next frame is ready for execution AND C++
+    /// `Network::timeForNewFrame()` pacing (including cushion-based self-slug)
+    /// permits advancing to the next logic frame (`Network.cpp:736-778`).
     pub async fn is_frame_data_ready(&self) -> bool {
+        if !self.time_for_new_frame() {
+            return false;
+        }
         let manager = self.frame_manager.read().await;
         manager.has_ready_frame().await
     }
@@ -1854,6 +1860,127 @@ impl NetworkInterface {
         expired
     }
 
+    /// True if any file transfer has recorded a failure or 120s timeout
+    /// (C++ FileTransfer.cpp:24-28, 89-97; LANAPICallbacks.cpp:210-226).
+    pub async fn has_failed_file_transfers(&self) -> bool {
+        let state = self.command_state.lock().await;
+        state.file_progress.values().any(|p| !p.failures.is_empty())
+    }
+
+    /// C++ `DoAnyMapTransfers` + `doFileTransfer` (`FileTransfer.cpp:17-108, 220-260`):
+    /// transfer companion map files selected by `map_contents_mask` and the map
+    /// itself to all peers in `missing_player_mask`, returning `false` on any
+    /// transfer failure or timeout (`FILE_TRANSFER_TIMEOUT` = 120s in retail).
+    pub async fn do_any_map_transfers(
+        &self,
+        map_path: &str,
+        map_contents_mask: i32,
+        missing_player_mask: u8,
+        is_host: bool,
+        timeout: Duration,
+    ) -> bool {
+        if missing_player_mask == 0 {
+            return true;
+        }
+
+        let companion = |leaf: &str| -> String {
+            let p = Path::new(map_path);
+            match p.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => {
+                    parent.join(leaf).to_string_lossy().into_owned()
+                }
+                _ => leaf.to_string(),
+            }
+        };
+
+        let mut files = Vec::new();
+        if (map_contents_mask & 2) != 0 {
+            if let Some(stem) = Path::new(map_path).file_stem().and_then(|s| s.to_str()) {
+                files.push(companion(&format!("{stem}.tga")));
+            }
+        }
+        if (map_contents_mask & 4) != 0 {
+            files.push(companion("map.ini"));
+        }
+        if (map_contents_mask & 8) != 0 {
+            files.push(companion("map.str"));
+        }
+        if (map_contents_mask & 16) != 0 {
+            files.push(companion("solo.ini"));
+        }
+        if (map_contents_mask & 32) != 0 {
+            files.push(companion("assetusage.txt"));
+        }
+        if (map_contents_mask & 64) != 0 {
+            files.push(companion("readme.txt"));
+        }
+        files.push(map_path.to_string());
+
+        for file in files {
+            let start = NetworkInstant::now();
+            if is_host {
+                match self.send_file_announce(&file, missing_player_mask).await {
+                    Ok(cmd_id) if cmd_id != 0 => {
+                        if let Err(err) = self.send_file(&file, missing_player_mask, cmd_id).await {
+                            warn!("Map transfer send_file failed for '{}': {}", file, err);
+                            return false;
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(err) => {
+                        warn!("Map transfer send_file_announce failed for '{}': {}", file, err);
+                        return false;
+                    }
+                }
+            }
+
+            loop {
+                let _ = self.update().await;
+                if self.has_failed_file_transfers().await {
+                    return false;
+                }
+
+                let mut min_percent = 100i32;
+                for slot in 1..config::MAX_PLAYERS as u8 {
+                    if (missing_player_mask & (1u8 << slot)) != 0 {
+                        let pct = self.get_file_transfer_progress(slot, &file).await;
+                        if pct < 0 {
+                            return false;
+                        }
+                        min_percent = min_percent.min(pct);
+                    }
+                }
+                if min_percent >= 100 {
+                    break;
+                }
+
+                if start.elapsed() >= timeout {
+                    warn!(
+                        "Map transfer '{}' timed out after {}s (C++ FileTransfer.cpp:89-97)",
+                        file,
+                        timeout.as_secs()
+                    );
+                    let _ = self.file_progress_tx.send(connection::FileProgressEvent {
+                        command_id: 0,
+                        player_id: self.local_player_id,
+                        status: connection::FileProgressStatus::Failed {
+                            reason: format!(
+                                "file transfer '{}' timed out after {}s",
+                                file,
+                                timeout.as_secs()
+                            ),
+                        },
+                    });
+                    return false;
+                }
+
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }
+
+        true
+    }
+
     /// Current network frame used for ping accountability.
     pub fn ping_frame(&self) -> u32 {
         self.frame_sync.lock().game_frame
@@ -2110,8 +2237,27 @@ impl NetworkInterface {
         receiver
     }
 
-    /// Gracefully leave the networked game.
+    /// Gracefully leave the networked game, broadcasting a synchronized
+    /// `PLAYERLEAVE` command scheduled at `current_frame + run_ahead` so peers
+    /// apply the `FRAMES_TO_KEEP` (65) grace period at the synchronized frame
+    /// (`ConnectionManager.cpp:906-940`).
     pub async fn quit_game(&self) -> NetResult<()> {
+        let exec_frame = {
+            let manager = self.frame_manager.read().await;
+            manager
+                .get_current_frame()
+                .await
+                .saturating_add(self.run_ahead())
+        };
+        let leave_cmd = NetCommand::new(
+            NetCommandType::PlayerLeave,
+            self.local_player_id,
+            exec_frame,
+            CommandPayload::PlayerLeave(crate::commands::PlayerLeaveData {
+                leaving_player_id: self.local_player_id,
+            }),
+        );
+        let _ = self.send_command(leave_cmd).await;
         self.shutdown().await
     }
 
@@ -2153,10 +2299,11 @@ impl NetworkInterface {
                 }
             }
 
-            // Process frame data concurrently
+            // Process frame data concurrently (paced by C++ timeForNewFrame / self-slug)
             result = async {
+                let allow_execute = self.time_for_new_frame();
                 let frame_manager = self.frame_manager.write().await;
-                frame_manager.update().await
+                frame_manager.update_paced(allow_execute).await
             } => {
                 if let Err(e) = result {
                     error!("Frame manager update error: {}", e);
@@ -2168,6 +2315,46 @@ impl NetworkInterface {
             _ = tokio::time::sleep(tokio::time::Duration::from_millis(10)) => {
                 // Timeout occurred - continue with other operations
                 trace!("Network update timeout reached");
+            }
+        }
+
+        // C++ ConnectionManager.cpp:1545-1560: broadcast any queued FRAMEDATA_RESEND requests.
+        let resend_frames = {
+            let frame_manager = self.frame_manager.read().await;
+            frame_manager.take_pending_resend_requests().await
+        };
+        for frame_number in resend_frames {
+            let resend_cmd = NetCommand::new(
+                NetCommandType::FrameResendRequest,
+                self.local_player_id,
+                frame_number,
+                CommandPayload::FrameResendRequest(crate::commands::FrameResendRequestData {
+                    frame_number,
+                }),
+            );
+            let _ = self.send_command(resend_cmd).await;
+        }
+
+        // C++ DisconnectManager.cpp:205-227, :521-556: apply passed disconnect votes
+        // and 60s player silence timeouts so departed peers shrink expected_players.
+        let mut departed = {
+            let coordinator = self.disconnect_voting.lock().await;
+            coordinator.take_passed_disconnect_targets().await
+        };
+        {
+            let manager = self.connection_manager.read().await;
+            for timed_out in manager
+                .collect_timed_out_players(Duration::from_secs(60))
+                .await
+            {
+                if !departed.contains(&timed_out) {
+                    departed.push(timed_out);
+                }
+            }
+        }
+        for player_id in departed {
+            if player_id != self.local_player_id {
+                let _ = self.disconnect_player(player_id).await;
             }
         }
 
@@ -2287,14 +2474,32 @@ impl NetworkInterface {
     }
 
     /// Disconnect a remote player.
+    /// C++ ConnectionManager.cpp:1672-1712 & DisconnectManager.cpp:521-556:
+    /// delete the peer's connection, shrink `expected_players`, and record the
+    /// disconnect for replay/UI logging.
     pub async fn disconnect_player(&self, player_id: u8) -> NetResult<()> {
         if player_id == self.config.player_id {
             return Err(NetError::connection("cannot disconnect local player"));
         }
 
         let manager = self.connection_manager.read().await;
-        manager.remove_connection(player_id).await?;
+        let _ = manager.remove_connection(player_id).await;
         drop(manager);
+
+        {
+            let fm = self.frame_manager.read().await;
+            fm.remove_expected_player(player_id).await;
+        }
+        {
+            let mut state = self.command_state.lock().await;
+            let name = state
+                .player_names
+                .remove(&player_id)
+                .unwrap_or_else(|| format!("Player{}", player_id));
+            if !state.disconnected_players.iter().any(|(id, _)| *id == player_id) {
+                state.disconnected_players.push((player_id, name));
+            }
+        }
 
         self.sync_expected_players().await?;
         Ok(())
@@ -2612,6 +2817,91 @@ mod tests {
 
         peer0.shutdown().await.unwrap();
         assert!(!peer0.is_player_connected(0).await);
+    }
+
+    #[tokio::test]
+    async fn test_exact_frame_info_resend_quit_keep_65_and_disconnect_shrink() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+
+        let mut cfg = NetworkConfig::default();
+        cfg.player_id = 0;
+        let net = NetworkInterface::new(cfg).await.unwrap();
+
+        let fm = net.frame_manager.read().await;
+        fm.set_expected_players(vec![0, 1]).await;
+
+        // 1. cnc-diq5: FrameInfo requires exact count == actual; excess triggers FRAMEDATA_RESEND.
+        fm.add_command(NetCommand::new(
+            NetCommandType::FrameInfo,
+            0,
+            5,
+            CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                frame: 5,
+                command_count: 0,
+                checksum: 0,
+            }),
+        ))
+        .await
+        .unwrap();
+        fm.add_command(NetCommand::new(
+            NetCommandType::FrameInfo,
+            1,
+            5,
+            CommandPayload::FrameInfo(crate::commands::FrameInfoData {
+                frame: 5,
+                command_count: 1,
+                checksum: 0,
+            }),
+        ))
+        .await
+        .unwrap();
+        // 0 commands delivered vs 1 expected -> not ready
+        assert!(!fm.get_frame(5).await.unwrap().is_complete);
+        // Deliver 2 commands for player 1 (> expected 1) -> excess triggers FRAMEDATA_RESEND & resets peer 1
+        for seq in 1..=2 {
+            let mut cmd =
+                NetCommand::new(NetCommandType::KeepAlive, 1, 5, CommandPayload::KeepAlive);
+            cmd.sequence = seq;
+            fm.add_command(cmd).await.unwrap();
+        }
+        assert!(!fm.get_frame(5).await.unwrap().is_complete);
+        let resends = fm.take_pending_resend_requests().await;
+        assert_eq!(resends, vec![5]);
+        // Local player 0's FrameInfo survived the reset; peer 1 was cleared.
+        assert_eq!(fm.player_command_count(5, 1).await, 0);
+
+        // 2. cnc-bfx1: schedule_player_quit_at_frame uses execution_frame + FRAMES_TO_KEEP + 1.
+        let quit_frame = fm
+            .schedule_player_quit_at_frame(1, 10, crate::network_defs::FRAMES_TO_KEEP as u32)
+            .await;
+        assert_eq!(quit_frame, 10 + 65 + 1);
+
+        // 3. cnc-r7nd: disconnecting peer 1 immediately shrinks expected_players and completes frame 5.
+        drop(fm);
+        net.disconnect_player(1).await.unwrap();
+        {
+            let fm = net.frame_manager.read().await;
+            assert!(fm.get_frame(5).await.unwrap().is_complete);
+        }
+
+        // 4. cnc-7o5j & cnc-ricn: DoAnyMapTransfers succeeds immediately when mask == 0
+        // and aborts with false + FileProgressEvent::Failed on transfer timeout.
+        assert!(
+            net.do_any_map_transfers("Maps/Test.map", 0, 0, false, Duration::from_millis(25))
+                .await
+        );
+        let mut progress_rx = net.subscribe_file_progress();
+        assert!(
+            !net.do_any_map_transfers("Maps/Test.map", 0, 0b10, false, Duration::from_millis(25))
+                .await
+        );
+        let failed_evt = progress_rx.try_recv().expect("timeout emits FileProgressEvent::Failed");
+        assert!(matches!(
+            failed_evt.status,
+            connection::FileProgressStatus::Failed { .. }
+        ));
+
+        net.shutdown().await.unwrap();
     }
 
     #[tokio::test]
