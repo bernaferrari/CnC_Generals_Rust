@@ -123,6 +123,10 @@ impl GameLogic {
             return Ok(());
         }
 
+        let is_named = matches!(
+            *request,
+            Button::Named { .. } | Button::NamedOnNamed { .. } | Button::NamedAtWaypoint { .. }
+        );
         let (members, button) = match *request {
             Button::Named { unit, button }
             | Button::NamedOnNamed { unit, button, .. }
@@ -144,6 +148,12 @@ impl GameLogic {
             }
             _ => return Ok(()),
         };
+        // C++ Object::doCommandButton (`Object.cpp:5395-5398`) returns immediately
+        // when the object is disabled (HELD, UNDER_CONSTRUCTION, STUNNED, etc.).
+        let members: Vec<ObjectId> = members
+            .into_iter()
+            .filter(|id| self.host_object(*id).is_some_and(|obj| !obj.is_disabled()))
+            .collect();
         let Some(source) = members.first().and_then(|id| self.host_object(*id)) else {
             return Ok(());
         };
@@ -164,30 +174,46 @@ impl GameLogic {
         } else {
             None
         };
-        if let Button::NamedAtWaypoint { .. } = request
-            && let Some(definition) = self.admitted_command_button(button)
-            && definition.command.eq_ignore_ascii_case("SPECIAL_POWER")
-        {
-            // ScriptActions::doNamedUseCommandButtonAbilityAtWaypoint searches
-            // the object's effective command set before issuing the power.
-            let set = source
+        // C++ ScriptActions.cpp:4247-4258, :4275-4288, :4305-4318:
+        // Named USE_COMMAND_BUTTON resolves TheControlBar->findCommandSet(getCommandSetString())
+        // and only executes when a slot with that button name exists in the object's command set.
+        if is_named {
+            let set_name = source
                 .command_set_override
                 .as_deref()
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .or_else(|| self.command_set_for_template(&source.template_name));
-            if set
-                .and_then(|name| self.effective_command_slots(&name))
-                .is_some_and(|slots| slots.iter().flatten().any(|name| name == button))
+            if let Some(slots) = set_name
+                .as_deref()
+                .and_then(|name| self.effective_command_slots(name))
             {
-                let _ = CommandExecutor::new_with_target_policy_and_effects(
-                    self,
-                    player,
-                    interpreter,
-                    effects.reborrow(),
-                )
-                .execute_authored_command_button(&members, &definition, position, None);
+                if !slots
+                    .iter()
+                    .flatten()
+                    .any(|name| name.eq_ignore_ascii_case(button))
+                {
+                    return Ok(());
+                }
+            } else if matches!(*request, Button::NamedAtWaypoint { .. })
+                && self
+                    .admitted_command_button(button)
+                    .is_some_and(|def| def.command.eq_ignore_ascii_case("SPECIAL_POWER"))
+            {
+                return Ok(());
             }
+        }
+        if let Button::NamedAtWaypoint { .. } = request
+            && let Some(definition) = self.admitted_command_button(button)
+            && definition.command.eq_ignore_ascii_case("SPECIAL_POWER")
+        {
+            let _ = CommandExecutor::new_with_target_policy_and_effects(
+                self,
+                player,
+                interpreter,
+                effects.reborrow(),
+            )
+            .execute_authored_command_button(&members, &definition, position, None);
             return Ok(());
         }
         let _ = CommandExecutor::new_with_target_policy_and_effects(

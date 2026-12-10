@@ -413,6 +413,25 @@ impl HostSlowDeathData {
         s
     }
 
+    /// C++ `SlowDeathBehavior.cpp:171-181`: draw azimuth, pitch, and magnitude
+    /// from the logic RNG stream and compute the 3D fling force vector (Host Y-up).
+    pub fn apply_fling_force_from_rng(
+        &mut self,
+        ini: &HostSlowDeathIni,
+        mut random_real: impl FnMut(f32, f32) -> f32,
+    ) {
+        use std::f32::consts::PI;
+        let azimuth = random_real(-PI, PI);
+        let base_pitch = ini.fling_pitch_deg.to_radians();
+        let pitch = random_real(base_pitch, base_pitch);
+        let magnitude = random_real(ini.fling_force, ini.fling_force + ini.fling_force_variance);
+        let force = crate::object_creation_list::calc_random_force_xyz(azimuth, pitch, magnitude);
+        // C++ Z-up (x, y, z) -> Host Y-up (x, z, y).
+        self.fling_vx = force.x;
+        self.fling_vy = force.z;
+        self.fling_vz = force.y;
+    }
+
     /// Apply object-id-derived fling direction after `from_ini`.
     pub fn apply_fling_angle(&mut self, angle: f32) {
         if self.fling_vx == 0.0 && self.fling_vz == 0.0 {

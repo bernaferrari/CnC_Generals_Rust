@@ -889,6 +889,8 @@ impl ParachuteContain {
                 self.with_owner_mut(|owner| owner.set_layer(new_layer));
                 if let Some(rider) = self.resolve_rider() {
                     if let Ok(mut rider_guard) = rider.write() {
+                        // C++ ParachuteContain.cpp:406-410: move rider to the landing layer too.
+                        rider_guard.set_layer(new_layer);
                         self.position_rider(&mut rider_guard);
                     }
                 }

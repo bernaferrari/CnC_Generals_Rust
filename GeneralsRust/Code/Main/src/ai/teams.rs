@@ -196,10 +196,8 @@ impl AIPlayer {
         if !units.is_empty() {
             let mut cost: i32 = 0;
             for (name, min_u, max_u) in units {
-                let unit_cost = game_logic
-                    .template(&name)
-                    .map(|t| t.build_cost.supplies)
-                    .unwrap_or(0) as i32;
+                // C++ AIPlayer.cpp:1438: thing->calcCostToBuild(m_player)
+                let unit_cost = game_logic.calc_cost_to_build(self.player_id, &name) as i32;
                 // C++: cost += thingCost * ((maxUnits+minUnits)/2.0f);
                 cost += (unit_cost as f32 * ((max_u as f32 + min_u as f32) / 2.0)) as i32;
             }
@@ -208,10 +206,7 @@ impl AIPlayer {
         let orders = self.create_work_orders_for_team(team_name);
         let mut cost = 0u32;
         for order in orders {
-            let unit_cost = game_logic
-                .template(&order.template_name)
-                .map(|t| t.build_cost.supplies)
-                .unwrap_or(0);
+            let unit_cost = game_logic.calc_cost_to_build(self.player_id, &order.template_name);
             cost = cost.saturating_add(unit_cost.saturating_mul(order.num_required as u32));
         }
         cost

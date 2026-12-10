@@ -778,4 +778,111 @@ mod tests {
         assert_eq!(world.supplies, 9_500);
         assert_eq!(world.observed_supplies.len(), 6);
     }
+
+    #[test]
+    fn one_shot_multi_instance_condition_team_runs_every_matching_instance_in_same_frame() {
+        struct UnusedQueries;
+        impl ScriptMediaQueries for UnusedQueries {
+            fn audio_duration_ms(&self, _: &str) -> f32 { 0.0 }
+            fn music_track_completed(&mut self, _: &str, _: i32) -> Result<bool, ScriptError> { Ok(false) }
+        }
+        impl ScriptPlayerEventQueries for UnusedQueries {}
+        impl super::super::player_census_conditions::ScriptCensusQueries for UnusedQueries {}
+        impl ScriptAreaSupplyQueries for UnusedQueries {}
+        impl ScriptConditionQueries for UnusedQueries {
+            fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
+                unreachable!("ConditionTrue does not query world")
+            }
+        }
+
+        struct MultiTeamWorld<'a> {
+            interpreter: &'a ScriptInterpreter,
+            teams: Vec<u32>,
+            fired_for: Vec<Option<u32>>,
+        }
+        impl ScriptExecutionDriver for MultiTeamWorld<'_> {
+            fn after_action(&mut self) -> GameLogicResult<()> {
+                Ok(())
+            }
+        }
+        impl ScriptProgramDriver for MultiTeamWorld<'_> {
+            fn difficulty(&self) -> ScriptDifficulty {
+                ScriptDifficulty::Normal
+            }
+            fn condition_team_after(&self, _name: &str, after: Option<u32>) -> Option<u32> {
+                match after {
+                    None => self.teams.first().copied(),
+                    Some(prev) => self
+                        .teams
+                        .iter()
+                        .position(|&t| t == prev)
+                        .and_then(|idx| self.teams.get(idx + 1).copied()),
+                }
+            }
+            fn condition_queries(&mut self) -> impl ScriptConditionQueries + '_ {
+                UnusedQueries
+            }
+            fn evaluate_world_condition(
+                &mut self,
+                condition: &mut Condition,
+            ) -> GameLogicResult<bool> {
+                Ok(condition.condition_type == ConditionType::ConditionTrue)
+            }
+            fn execute_world_action(
+                &mut self,
+                _action: &ScriptAction,
+            ) -> GameLogicResult<ScriptActionResult> {
+                self.fired_for.push(self.interpreter.condition_team());
+                Ok(ScriptActionResult::Success)
+            }
+            fn receiving_world(&mut self) -> &mut dyn ScriptExecutionDriver {
+                self
+            }
+            fn execute_standalone_player_action(
+                &mut self,
+                _opcode: ScriptActionType,
+                _action: PlayerAction<'_>,
+            ) -> Result<ScriptActionResult, ScriptError> {
+                unreachable!()
+            }
+            fn execute_standalone_object_action(
+                &mut self,
+                _opcode: ScriptActionType,
+                _action: ObjectAction<'_>,
+            ) -> Result<ScriptActionResult, ScriptError> {
+                unreachable!()
+            }
+            fn timer_random_int(&self, low: i32, _high: i32) -> Result<i32, ScriptError> {
+                Ok(low)
+            }
+            fn timer_random_real(&self, low: f32, _high: f32) -> Result<f32, ScriptError> {
+                Ok(low)
+            }
+            fn after_action(&mut self) -> GameLogicResult<()> {
+                Ok(())
+            }
+        }
+
+        let interpreter = ScriptInterpreter::new(1, &mut NameKeyNamespace::new());
+        let mut cond = OrCondition::new();
+        cond.set_first_and_condition(Some(Box::new(Condition::new(ConditionType::ConditionTrue))));
+        let mut script = Script::new();
+        script.is_active = true;
+        script.is_one_shot = true;
+        script.condition_team_name = "Squad".into();
+        script.condition = Some(Box::new(cond));
+        script.append_action(Box::new(ScriptAction::new(ScriptActionType::Victory)));
+
+        let mut world = MultiTeamWorld {
+            interpreter: &interpreter,
+            teams: vec![101, 102, 103],
+            fired_for: Vec::new(),
+        };
+        execute_script(&interpreter, &mut script, 1, &mut world).unwrap();
+        assert_eq!(world.fired_for, vec![Some(101), Some(102), Some(103)]);
+        assert!(!script.is_active);
+
+        execute_script(&interpreter, &mut script, 2, &mut world).unwrap();
+        assert_eq!(world.fired_for, vec![Some(101), Some(102), Some(103)]);
+    }
 }

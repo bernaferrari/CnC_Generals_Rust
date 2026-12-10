@@ -1381,15 +1381,19 @@ impl GameLogic {
                 })
         });
         if receiving_pending {
-            if let Some(object) = self.objects.get_mut(&dying_id) {
-                let _ = object.take_pending_create_object_die_spawns();
+            let damage_dealer = if let Some(object) = self.objects.get_mut(&dying_id) {
+                let (_, _, _, _, source) = object.take_pending_create_object_die_spawns();
                 if let Some(index) = object.native_die_runtime.pending_create.take() {
                     object.native_die_runtime.completed.insert(index);
                 }
-            }
+                source
+            } else {
+                None
+            };
             if let Some(config) = receiving_declaration {
                 self.execute_receiving_die_ocl_with_effects(
                     dying_id,
+                    damage_dealer,
                     &config,
                     interpreter,
                     presentation_effects,

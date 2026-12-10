@@ -517,10 +517,15 @@ impl LookAtTranslator {
                 return GameMessageDisposition::DestroyMessage;
             }
             GameMessageType::SetReplayCamera(pos, angle, zoom) => {
-                // C++ GameLogicDispatch.cpp:1801-1825 applies only during playback.
+                // C++ GameLogicDispatch.cpp:1801-1825 applies only during playback
+                // and only when TheControlBar->getObserverLookAtPlayer() == thisPlayer.
                 let playback = ui.recorder_playback_active();
                 let use_camera = global_data::read().use_camera_in_replay;
-                if playback && use_camera {
+                let observer_target = ui
+                    .control_bar_observer_look_at
+                    .or_else(crate::helpers::TheControlBar::get_observer_look_at_player_index);
+                let observer_matches = observer_target == Some(msg.get_player_index() as i32);
+                if playback && use_camera && observer_matches {
                     let observed = camera(CameraInputAction::Observe, ui);
                     if observed.movement_finished {
                         let pitch = match msg.get_argument(2) {

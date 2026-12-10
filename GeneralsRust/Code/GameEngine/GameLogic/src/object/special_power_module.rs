@@ -1113,23 +1113,27 @@ impl SpecialPowerModuleInterface for SpecialPowerModule {
             }
         }
 
+        // C++ SpecialPowerModule.cpp:382-401 returns early when getObject()
+        // or getControllingPlayer() is null, leaving m_availableOnFrame untouched.
+        let Some(owner) = crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
+        else {
+            return;
+        };
+        let Ok(owner_guard) = owner.read() else {
+            return;
+        };
+
         if let Some(template) = &self.special_power_template() {
             if template.is_shared_n_sync() {
                 // Reset or start the shared timer in player's special power manager
-                if let Some(owner) =
-                    crate::helpers::TheGameLogic::find_object_by_id(self.owner_object_id)
-                {
-                    if let Ok(owner_guard) = owner.read() {
-                        let reset = owner_guard.with_controlling_player_mut(|player_guard| {
-                            player_guard.reset_or_start_special_power_ready_frame(template);
-                            true
-                        });
-                        if reset.is_some() {
-                            return;
-                        }
-                    }
-                }
-            } else {
+                let _ = owner_guard.with_controlling_player_mut(|player_guard| {
+                    player_guard.reset_or_start_special_power_ready_frame(template);
+                    true
+                });
+            } else if owner_guard
+                .with_controlling_player_mut(|_| true)
+                .is_some()
+            {
                 self.available_on_frame = current_frame + template.get_reload_time();
             }
         } else {

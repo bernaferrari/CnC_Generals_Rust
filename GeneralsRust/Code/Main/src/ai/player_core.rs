@@ -470,7 +470,8 @@ impl AIPlayer {
     /// Defenses use the C++ approach-path fan, not a fixed +80/+80 pad.
     pub(super) fn setup_base_layout(&mut self) {
         let center = self.base_center;
-        self.reset_base_defense_fan();
+        // C++ AISkirmishPlayer.cpp:46-59, 1051-1091: base defense fan angles are
+        // initialized only in the constructor (and restored via xfer), not reset on newMap.
 
         // Core base buildings based on team. C++ `newMap` increments rebuilds
         // so the first construction does not spend the last rebuild, and
@@ -712,7 +713,7 @@ impl AIPlayer {
         let c = angle.cos();
 
         self.building_queue.clear();
-        self.reset_base_defense_fan();
+        // C++ AISkirmishPlayer.cpp:1051-1091: newMap preserves base defense fan angles.
         let mut pads = Vec::with_capacity(entries.len());
         for entry in entries {
             let mut pos = entry.position;

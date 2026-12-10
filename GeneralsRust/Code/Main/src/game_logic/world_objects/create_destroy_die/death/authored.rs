@@ -132,12 +132,13 @@ impl GameLogic {
     pub(super) fn execute_receiving_die_ocl_with_effects(
         &mut self,
         id: ObjectId,
+        damage_dealer: Option<ObjectId>,
         config: &NativeDieCreate,
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        // C++ CreateObjectDie.cpp:76-78 passes the resolved damageDealer as secondary.
-        let damage_dealer = self.objects.get(&id).and_then(|obj| obj.last_damage_source);
+        // C++ CreateObjectDie.cpp:76-78 passes findObjectByID(damageInfo->in.m_sourceID)
+        // directly from the killing DamageInfo (NULL on scripted kill()), not stale last_damage_source.
         let outcome = self.execute_receiving_object_ocl_with_secondary(
             &config.ocl_name,
             id,
@@ -279,6 +280,7 @@ impl GameLogic {
                 if let Some(config) = config {
                     self.execute_receiving_die_ocl_with_effects(
                         id,
+                        input.source,
                         config,
                         interpreter,
                         presentation_effects,
@@ -358,6 +360,7 @@ impl GameLogic {
                     {
                         self.execute_receiving_die_ocl_with_effects(
                             id,
+                            input.source,
                             config,
                             interpreter,
                             presentation_effects,

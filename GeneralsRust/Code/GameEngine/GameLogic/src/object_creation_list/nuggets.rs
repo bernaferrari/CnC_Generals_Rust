@@ -76,18 +76,29 @@ pub trait ObjectCreationNugget: Send + Sync {
         secondary: Option<&Object>,
         lifetime_frames: UnsignedInt,
     ) -> CreationResult {
-        // Default implementation - call position-based version
-        // Matches C++ ObjectCreationNugget::create(Object*, Object*, UnsignedInt)
+        // C++ ObjectCreationList.cpp:85-88 passes `secondary ? secondary->getPosition() : NULL`
+        // without substituting `primary_pos`, so nuggets requiring a secondary bail out when None.
         let primary_pos = primary.get_position();
-        let secondary_pos = secondary.map(|s| s.get_position()).unwrap_or(primary_pos);
-        self.create_with_angle(
-            ctx,
-            Some(primary),
-            &primary_pos,
-            &secondary_pos,
-            INVALID_ANGLE,
-            lifetime_frames,
-        )
+        match secondary {
+            Some(sec) => {
+                let secondary_pos = sec.get_position();
+                self.create_with_angle(
+                    ctx,
+                    Some(primary),
+                    &primary_pos,
+                    &secondary_pos,
+                    INVALID_ANGLE,
+                    lifetime_frames,
+                )
+            }
+            None => self.create_without_secondary(
+                ctx,
+                Some(primary),
+                &primary_pos,
+                INVALID_ANGLE,
+                lifetime_frames,
+            ),
+        }
     }
 
     /// Death callbacks already hold the original primary. The default

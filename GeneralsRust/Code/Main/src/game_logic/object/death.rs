@@ -563,7 +563,7 @@ impl Object {
                 .map(|s| s.is_active())
                 .unwrap_or(false);
         };
-        self.begin_slow_death_from_ini(current_frame, &ini, audio)
+        self.begin_slow_death_with_deadlines_and_rng(current_frame, &ini, false, None, Some(rng))
     }
 
     /// C++ SlowDeathBehavior::beginSlowDeath with authored module data.
@@ -583,7 +583,7 @@ impl Object {
         deletion_queued: bool,
         _audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> bool {
-        self.begin_slow_death_with_deadlines(current_frame, ini, deletion_queued, None)
+        self.begin_slow_death_with_deadlines_and_rng(current_frame, ini, deletion_queued, None, None)
     }
 
     pub(in crate::game_logic) fn begin_slow_death_with_deadlines(
@@ -592,6 +592,23 @@ impl Object {
         ini: &crate::game_logic::host_slow_death::HostSlowDeathIni,
         deletion_queued: bool,
         deadlines: Option<&crate::game_logic::host_slow_death::SlowDeathDeadlines>,
+    ) -> bool {
+        self.begin_slow_death_with_deadlines_and_rng(
+            current_frame,
+            ini,
+            deletion_queued,
+            deadlines,
+            None,
+        )
+    }
+
+    fn begin_slow_death_with_deadlines_and_rng(
+        &mut self,
+        current_frame: u32,
+        ini: &crate::game_logic::host_slow_death::HostSlowDeathIni,
+        deletion_queued: bool,
+        deadlines: Option<&crate::game_logic::host_slow_death::SlowDeathDeadlines>,
+        rng: Option<&game_engine::common::random_value::SessionRandom>,
     ) -> bool {
         if self
             .slow_death
@@ -616,8 +633,14 @@ impl Object {
             self.set_terrain_decal_fade_target(0.0, -0.2);
         }
         if deadlines.is_none() && ini.fling_force > 0.0 {
-            let ang = (self.id.0 as f32) * 0.618_033_988;
-            sd.apply_fling_angle(ang);
+            if let Some(rng) = rng {
+                // C++ SlowDeathBehavior.cpp:171-181, :277: draw angle, pitch, magnitude
+                // from GameLogicRandomValueReal.
+                sd.apply_fling_force_from_rng(ini, |lo, hi| rng.next_real(lo, hi));
+            } else {
+                let ang = (self.id.0 as f32) * 0.618_033_988;
+                sd.apply_fling_angle(ang);
+            }
         }
         if let Some((fx, fy, fz)) = sd.take_fling_impulse() {
             self.movement.velocity.x += fx;

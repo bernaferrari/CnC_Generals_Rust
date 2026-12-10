@@ -367,6 +367,8 @@ impl GameClient {
         self.set_frame_rate(Duration::from_millis(33))?; // ~30 FPS
 
         // Initialize subsystems in dependency order
+        // C++ GameClient.cpp:395-398: initialize LanguageFilter during GameClient::init.
+        let _ = self.ensure_language_filter();
         self.init_core_subsystems()?;
         self.init_asset_systems()?;
         self.init_input_subsystems()?;

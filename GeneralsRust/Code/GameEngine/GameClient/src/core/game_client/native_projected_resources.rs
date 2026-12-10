@@ -22,7 +22,30 @@ impl NativeProjectedDecals {
         color_argb: u32,
         opacity: f32,
     ) -> Option<u64> {
-        let handle = crate::radius_decal::enqueue_delivery_decal_argb_with_owner(
+        self.leftover_add_with_shadow_type(
+            texture,
+            radius,
+            x,
+            y,
+            z,
+            color_argb,
+            opacity,
+            game_engine::common::thing::radius_decal_data::SHADOW_ALPHA_DECAL,
+        )
+    }
+
+    pub(crate) fn leftover_add_with_shadow_type(
+        &mut self,
+        texture: &str,
+        radius: f32,
+        x: f32,
+        y: f32,
+        z: f32,
+        color_argb: u32,
+        opacity: f32,
+        shadow_type: u32,
+    ) -> Option<u64> {
+        let handle = crate::radius_decal::enqueue_delivery_decal_argb_with_owner_and_type(
             &mut self.manager,
             texture,
             radius,
@@ -31,6 +54,7 @@ impl NativeProjectedDecals {
             z,
             color_argb,
             opacity,
+            shadow_type,
         )?;
         if self.leftover_next_id == 0 {
             self.leftover_next_id = 1;

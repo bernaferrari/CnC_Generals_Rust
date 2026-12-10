@@ -464,11 +464,22 @@ impl DisplayString {
         let mut chars = self.text.chars().peekable();
         while let Some(ch) = chars.next() {
             if ch == '&' {
-                if let Some('&') = chars.peek().copied() {
-                    out.push('&');
-                    chars.next();
-                } else if hotkey_index.is_none() {
-                    hotkey_index = Some(out.chars().count());
+                match chars.peek().copied() {
+                    Some('&') => {
+                        out.push('&');
+                        chars.next();
+                    }
+                    // C++ WW3D2/render2dsentence.cpp:991-1001: `&` is a hotkey
+                    // marker only when the next char exists, is > ' ', and is not '\n';
+                    // otherwise render `&` literally.
+                    Some(next) if next > ' ' && next != '\n' => {
+                        if hotkey_index.is_none() {
+                            hotkey_index = Some(out.chars().count());
+                        }
+                    }
+                    _ => {
+                        out.push('&');
+                    }
                 }
             } else {
                 out.push(ch);

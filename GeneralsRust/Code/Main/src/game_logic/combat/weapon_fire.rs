@@ -737,12 +737,10 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             crate::game_logic::weapon_bootstrap::scatter_aim_offset_logic(p.scatter_radius, random);
         rolled_radius = radius;
         target_pos += offset;
-        // C++ Weapon.cpp:985-995 unconditionally snaps Z to the victim
-        // pathfind layer height resampled at the scattered x/z, so a miss
-        // hits dirt there — including on a bridge deck — instead of keeping
-        // the victim/click elevation. Host Y is up.
-        let scatter_layer = p
-            .target_id
+        // C++ Weapon.cpp:961-995: targetLayer starts as LAYER_GROUND and only
+        // becomes victimObj->getLayer() when victimObj != NULL (after a
+        // ScatterTarget pick clears fire_target_id, this uses LAYER_GROUND).
+        let scatter_layer = fire_target_id
             .and_then(|tid| objects.lookup(&tid))
             .map(|target| {
                 generals_sim::pathfinding::PathfindLayerEnum::from_u32(
@@ -754,7 +752,7 @@ pub(in crate::game_logic) fn materialize_accepted_projectile(
             scatter_terrain_height(terrain, target_pos.x, target_pos.z, scatter_layer);
         if let Some(height) = resampled {
             target_pos.y = height;
-        } else if let Some(target) = p.target_id.and_then(|tid| objects.lookup(&tid)) {
+        } else if let Some(target) = fire_target_id.and_then(|tid| objects.lookup(&tid)) {
             // Detached fixture fallback: no admitted height map, so the
             // victim's cached terrain height is the only terrain evidence.
             if target.ground_height_from_terrain {

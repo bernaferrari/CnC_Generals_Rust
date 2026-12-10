@@ -180,6 +180,14 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn template(&self, name: &str) -> Option<&'a ThingTemplate> {
         self.world.templates.get(name)
     }
+    /// C++ `ThingTemplate::calcCostToBuild(player)` including player cost modifiers & handicap.
+    pub(super) fn calc_cost_to_build(&self, player_id: u32, name: &str) -> u32 {
+        let Some(template) = self.world.templates.get(name) else {
+            return 0;
+        };
+        self.world
+            .modified_build_cost_supplies(player_id, name, template.build_cost.supplies)
+    }
     pub(super) fn contains_template(&self, name: &str) -> bool {
         self.world.templates.contains_key(name)
     }

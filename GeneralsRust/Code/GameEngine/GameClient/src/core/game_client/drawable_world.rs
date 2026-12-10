@@ -468,9 +468,9 @@ impl GameClient {
     ) -> std::sync::Arc<std::sync::RwLock<crate::language_filter::LanguageFilter>> {
         self.language_filter
             .get_or_insert_with(|| {
-                std::sync::Arc::new(std::sync::RwLock::new(
-                    crate::language_filter::LanguageFilter::new(),
-                ))
+                let mut filter = crate::language_filter::LanguageFilter::new();
+                filter.init();
+                std::sync::Arc::new(std::sync::RwLock::new(filter))
             })
             .clone()
     }

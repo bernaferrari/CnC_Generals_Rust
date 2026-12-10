@@ -1985,22 +1985,9 @@ impl Object {
             0.0,
             accel_force * dir.y * sign,
         ), frame);
-        // Integrate immediately so this frame's movement sees it (host dt path).
+        // C++ Locomotor.cpp:1660-1673 & :2380-2393 + PhysicsUpdate.cpp:634-636:
+        // integrate m_accel into m_vel once per frame without a second velocity blend.
         self.integrate_locomotor_horizontal_accel();
-        // Also blend velocity toward goal for host-second dt residual.
-        let dir = self.unit_direction_vector_2d();
-        let target = glam::Vec3::new(
-            dir.x * goal_speed * sign,
-            self.movement.velocity.y,
-            dir.y * goal_speed * sign,
-        );
-        let max_accel = acceleration.abs() * dt;
-        let diff = target - self.movement.velocity;
-        if diff.length() <= max_accel {
-            self.movement.velocity = target;
-        } else if diff.length() > 1e-6 {
-            self.movement.velocity += diff.normalize() * max_accel;
-        }
         self.invalidate_velocity_magnitude();
     }
 

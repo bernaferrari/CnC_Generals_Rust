@@ -377,11 +377,11 @@ fn leftover_add_decal(
     z: f32,
     color_argb: u32,
     opacity: f32,
-    _shadow_type: u32,
+    shadow_type: u32,
 ) -> Option<u64> {
     ensure_leftover_projected_hooks();
     crate::core::game_client::with_projected_decals_mut(|decals| {
-        decals.leftover_add(texture, radius, x, y, z, color_argb, opacity)
+        decals.leftover_add_with_shadow_type(texture, radius, x, y, z, color_argb, opacity, shadow_type)
     })
     .flatten()
 }
@@ -476,13 +476,43 @@ pub fn enqueue_delivery_decal_argb_with_owner(
     color: u32,
     opacity: Real,
 ) -> Option<ShadowHandle> {
+    enqueue_delivery_decal_argb_with_owner_and_type(
+        manager,
+        texture,
+        radius,
+        x,
+        y,
+        z,
+        color,
+        opacity,
+        SHADOW_ALPHA_DECAL,
+    )
+}
+
+/// Same original addDecal kernel carrying C++ `RadiusDecal.cpp:57` `m_shadowType`.
+pub fn enqueue_delivery_decal_argb_with_owner_and_type(
+    manager: &mut ProjectedShadowManager,
+    texture: &str,
+    radius: Real,
+    x: Real,
+    y: Real,
+    z: Real,
+    color: u32,
+    opacity: Real,
+    shadow_type: u32,
+) -> Option<ShadowHandle> {
     if texture.is_empty() || radius <= 0.0 {
         return None;
     }
+    let resolved_type = if shadow_type == 0 {
+        SHADOW_ALPHA_DECAL
+    } else {
+        shadow_type
+    };
     let info = ShadowTypeInfo {
         allow_updates: false,
         allow_world_align: true,
-        shadow_type: SHADOW_ALPHA_DECAL,
+        shadow_type: resolved_type,
         shadow_name: AsciiString::from(texture),
         size_x: radius * 2.0,
         size_y: radius * 2.0,

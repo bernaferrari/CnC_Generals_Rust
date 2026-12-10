@@ -492,19 +492,49 @@ fn resolve_random_skirmish_template(
 
 /// C++ `populateRandomStartPosition` (GameLogic.cpp:785-1048).
 /// Unassigned (`-1`) slots get unused map start spots; first pick is random,
-/// later picks prefer farthest empty spots (teammates stay close).
+/// Assign random start spots to unpinned slots.
+///
+/// Matches C++ `populateRandomStartPosition` (`GameLogic.cpp:785-975`):
+/// - Derives `num_players` from map metadata when supplied (`md->m_numPlayers`),
+///   falling back to `starts.len()` or `MAX_SLOTS`.
+/// - Treats any non-negative `start_position` (`posIdx >= 0 || posIdx >= numPlayers`
+///   at `GameLogic.cpp:844`) as setting `has_start_spot_been_picked = true`, so a
+///   stale out-of-range pin enters the farthest-spot branch with no random draw.
 pub fn populate_random_start_position(
     slots: &mut [SkirmishSlotConfig],
     map_name: &str,
     random: &game_engine::common::random_value::SessionRandom,
 ) {
+    let metadata_num_players = crate::game_logic::host_gamedata_lobby_residual::map_select_by_key(
+        map_name,
+    )
+    .map(|(_, _, n, _)| i32::from(n));
+    populate_random_start_position_with_player_count(
+        slots,
+        map_name,
+        metadata_num_players,
+        random,
+    );
+}
+
+/// Same as [`populate_random_start_position`] with an explicit `MapMetaData.num_players`.
+pub fn populate_random_start_position_with_player_count(
+    slots: &mut [SkirmishSlotConfig],
+    map_name: &str,
+    metadata_num_players: Option<i32>,
+    random: &game_engine::common::random_value::SessionRandom,
+) {
     let starts = crate::game_logic::script_loader::parse_player_start_waypoints(map_name)
         .unwrap_or_default();
-    let num_players = if starts.is_empty() {
-        MAX_SLOTS as i32
-    } else {
-        starts.len() as i32
-    };
+    let num_players = metadata_num_players
+        .filter(|&n| n > 0)
+        .unwrap_or_else(|| {
+            if starts.is_empty() {
+                MAX_SLOTS as i32
+            } else {
+                starts.len() as i32
+            }
+        });
     if num_players <= 0 {
         return;
     }
@@ -555,11 +585,12 @@ pub fn populate_random_start_position(
     };
 
     let mut team_pos = [-1i32; MAX_SLOTS];
+    // C++ GameLogic.cpp:844-847: `if (posIdx >= 0 || posIdx >= numPlayers)` sets
+    // `hasStartSpotBeenPicked = TRUE`, even for an out-of-range stale pin.
     let mut has_start_spot_been_picked = slots.iter().any(|s| {
         s.is_active
             && !matches!(s.player_template, SkirmishPlayerTemplateSelection::Observer)
             && s.start_position >= 0
-            && s.start_position < num_players
     });
 
     for i in 0..slots.len() {

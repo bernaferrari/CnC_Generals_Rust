@@ -396,7 +396,9 @@ impl GarrisonContain {
                 .with_object(object_id, |guard| guard.is_effectively_dead())
                 .unwrap_or(false);
             if is_dead {
-                if let Err(err) = self.remove_from_contain(object_id, true) {
+                // C++ GarrisonContain.cpp:909 calls removeFromContain(contained) with
+                // default exposeStealthUnits = FALSE (OpenContain.h:135).
+                if let Err(err) = self.remove_from_contain(object_id, false) {
                     log::warn!(
                         "GarrisonContain::update failed to remove dead {}: {}",
                         object_id,
@@ -608,11 +610,10 @@ impl GarrisonContain {
         }
 
         self.base.do_unload_sound();
-        if let Err(err) = self.on_removing(obj_id) {
-            let _ = self.base.add_to_contain_list_id(obj_id, stealth_garrison);
-            return Err(err);
-        }
 
+        // C++ OpenContain.cpp:639-659: world re-add, setPosition(container pos),
+        // setLayer(container layer), THEN onRemoving/onRemovedFrom so GarrisonContain's
+        // ground-Z correction for non-enclosing garrisons is the final word.
         let enclosing = obj
             .try_read()
             .map(|guard| self.is_enclosing_container_for_internal(Some(&guard)))
@@ -641,6 +642,14 @@ impl GarrisonContain {
                     }
                 }
             }
+        }
+
+        if let Err(err) = self.on_removing(obj_id) {
+            let _ = self.base.add_to_contain_list_id(obj_id, stealth_garrison);
+            if enclosing {
+                let _ = self.base.add_or_remove_obj_from_world(obj_id, false);
+            }
+            return Err(err);
         }
 
         if let Err(err) = self.base.note_removed_from(obj_id) {
@@ -2896,8 +2905,13 @@ impl ContainModuleInterface for GarrisonContain {
     }
 
     fn kill_all_contained(&mut self) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        // C++ OpenContain.cpp:411-438: unlink from contain list, invoke
+        // onRemoving + onRemovedFrom, and kill in place (no world re-add,
+        // no container position snap, no stealth exposure).
         while let Some(object_id) = self.get_contained_objects().first().cloned() {
-            let _ = self.release_object(object_id);
+            let _ = self.base.remove_from_contain_list(object_id);
+            let _ = self.on_removing(object_id);
+            let _ = self.base.note_removed_from(object_id);
             let _ = self.base.objects().with_object_mut(object_id, |guard| {
                 guard.kill(None, None);
             });

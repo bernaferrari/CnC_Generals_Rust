@@ -142,7 +142,12 @@ fn language_filter_handle() -> Arc<RwLock<LanguageFilter>> {
     }
     #[cfg(not(test))]
     {
-        Arc::new(RwLock::new(LanguageFilter::new()))
+        // C++ LanguageFilter.cpp:27-53: initialize from langdata.dat (matching
+        // GlobalLanguageData's zero-global pattern) so production callers filter
+        // against the real bad-word list rather than an empty set.
+        let mut filter = LanguageFilter::new();
+        filter.init();
+        Arc::new(RwLock::new(filter))
     }
 }
 
@@ -154,8 +159,14 @@ fn locate_bad_word_file() -> Option<PathBuf> {
     let candidates = [
         PathBuf::from(BAD_WORD_FILE_NAME),
         PathBuf::from("Data").join(BAD_WORD_FILE_NAME),
+        PathBuf::from("Data").join("English").join(BAD_WORD_FILE_NAME),
         PathBuf::from("windows_game")
             .join("Command & Conquer Generals Zero Hour")
+            .join(BAD_WORD_FILE_NAME),
+        PathBuf::from("windows_game")
+            .join("Command & Conquer Generals Zero Hour")
+            .join("Data")
+            .join("English")
             .join(BAD_WORD_FILE_NAME),
     ];
     for path in candidates {

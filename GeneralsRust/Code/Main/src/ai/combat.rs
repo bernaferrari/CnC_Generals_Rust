@@ -652,6 +652,8 @@ impl AIPlayer {
             fine_best.z /= fine_count as f32;
         }
         if fine_cash > -1 {
+            // C++ AIPlayer.cpp:1254: lift final target onto terrain height.
+            fine_best.y = game_logic.terrain_ground_height(fine_best);
             Some(fine_best)
         } else {
             None

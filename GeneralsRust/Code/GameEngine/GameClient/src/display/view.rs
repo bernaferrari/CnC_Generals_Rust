@@ -984,9 +984,9 @@ impl View {
             return;
         }
         self.scroll_amount = *delta;
-        let width = self.width.max(1) as f32;
-        let height = self.height.max(1) as f32;
-        let aspect = width / height;
+        // C++ W3DView.cpp:1796: `Real aspect = getWidth() / getHeight();` uses
+        // integer division before widening to Real (1.0 at 16:9 / 4:3).
+        let aspect = (self.width.max(1) / self.height.max(1)) as f32;
         let start = IPoint2::new(self.origin_x + self.width, self.origin_y + self.height);
         let end = IPoint2::new(
             start.x + (delta.x * SCROLL_RESOLUTION).round() as i32,
@@ -1101,11 +1101,8 @@ impl View {
         } else {
             self.max_zoom
         };
-        self.zoom = if self.zoom_limited {
-            desired_zoom.clamp(self.min_zoom, self.max_zoom)
-        } else {
-            desired_zoom
-        };
+        // C++ W3DView.cpp:1952-1972 assigns m_zoom = desiredZoom unclamped.
+        self.zoom = desired_zoom;
         self.height_above_ground = self.max_height_above_ground;
         self.cancel_scripted_camera_from_player_set();
         self.camera_constraint_valid = false;
