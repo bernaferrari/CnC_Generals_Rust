@@ -20,6 +20,7 @@ pub mod occlusion_bridge;
 
 pub mod render_item;
 pub mod render_pipeline;
+pub mod sprite_stack;
 
 pub(crate) mod radar_view;
 mod order_lines;

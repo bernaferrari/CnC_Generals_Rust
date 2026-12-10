@@ -186,6 +186,15 @@ impl ForwardPass {
             }
         };
 
+        let sprite_stack_config = crate::graphics::sprite_stack::SpriteStackConfig::from_env();
+        let sprite_stack = sprite_stack_config.enabled.then(|| {
+            crate::graphics::sprite_stack::SpriteStackRenderer::new(
+                device.as_ref(),
+                graphics_system.color_format(),
+                sprite_stack_config,
+            )
+        });
+
         info!("ForwardPass initialized successfully");
 
         Ok(Self {
@@ -220,7 +229,28 @@ impl ForwardPass {
             particle_renderer,
             #[cfg(feature = "game_client")]
             pending_client_effects: Default::default(),
+            sprite_stack,
         })
+    }
+
+    /// Enable or disable the experimental 2D sprite-stacking renderer at runtime.
+    pub fn set_sprite_stack_enabled(&mut self, enabled: bool) {
+        if enabled && self.sprite_stack.is_none() {
+            let mut config = crate::graphics::sprite_stack::SpriteStackConfig::from_env();
+            config.enabled = true;
+            let color_format = self.renderer.engine.lock().color_format();
+            self.sprite_stack = Some(crate::graphics::sprite_stack::SpriteStackRenderer::new(
+                self.device.as_ref(),
+                color_format,
+                config,
+            ));
+        } else if !enabled {
+            self.sprite_stack = None;
+        }
+    }
+
+    pub fn is_sprite_stack_enabled(&self) -> bool {
+        self.sprite_stack.is_some()
     }
 
     /// Upload the packed line vertices and retain their draw count.
@@ -707,54 +737,87 @@ impl ForwardPass {
                 RenderPass::Ghost,
             ];
 
-            for item in render_items {
-                if !renderable_passes.contains(&item.render_pass) {
-                    continue;
+            if let Some(sprite_stack) = self.sprite_stack.as_mut() {
+                sprite_stack.begin_frame();
+                let device = Arc::clone(&self.device);
+                let queue = Arc::clone(&self.queue);
+                let assets = self.application_assets.clone();
+                let mut decode_tex = |name: &str| {
+                    crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
+                };
+                for item in render_items {
+                    if !renderable_passes.contains(&item.render_pass) {
+                        continue;
+                    }
+                    let is_ghost =
+                        item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
+                    if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
+                        hidden_count += 1;
+                        continue;
+                    }
+                    sprite_stack.queue_item(
+                        device.as_ref(),
+                        queue.as_ref(),
+                        graphics_system,
+                        item,
+                        &mut decode_tex,
+                    );
                 }
-                let is_ghost =
-                    item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
-                if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
-                    hidden_count += 1;
-                    continue;
-                }
+                queued_count = sprite_stack.stats.queued_objects;
+            } else {
+                for item in render_items {
+                    if !renderable_passes.contains(&item.render_pass) {
+                        continue;
+                    }
+                    let is_ghost =
+                        item.render_pass == RenderPass::Ghost || item.ghost_render_state.is_some();
+                    if !is_ghost && item.fow_visibility.visibility_alpha <= 0.01 {
+                        hidden_count += 1;
+                        continue;
+                    }
 
-                // Prepare mesh instance - handles missing models gracefully
-                match self.prepare_mesh_instance(graphics_system, item, lighting) {
-                    Ok(Some(mesh)) => {
-                        // C++ hides the locked Drawable during the refreshed
-                        // filtered scene. Prepare its meshes once, then draw
-                        // them after postRender using the new camera.
-                        if !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding)
-                        {
-                            locked_meshes.push(mesh);
+                    // Prepare mesh instance - handles missing models gracefully
+                    match self.prepare_mesh_instance(graphics_system, item, lighting) {
+                        Ok(Some(mesh)) => {
+                            // C++ hides the locked Drawable during the refreshed
+                            // filtered scene. Prepare its meshes once, then draw
+                            // them after postRender using the new camera.
+                            if !skip_scene
+                                && filter_scene::is_locked_filter_item(item, locked_binding)
+                            {
+                                locked_meshes.push(mesh);
+                                continue;
+                            }
+                            let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
+                                frame.accepts(item, &mesh).then(|| Arc::clone(&mesh))
+                            });
+                            // Queue mesh for rendering
+                            if let Err(e) =
+                                renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
+                            {
+                                error!(
+                                    "Failed to queue mesh for item {}: {e:?}",
+                                    item.object_id
+                                );
+                                error_count += 1;
+                                // Continue processing other items instead of failing entire frame
+                                continue;
+                            }
+                            if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
+                                frame.push(item.object_id, mesh);
+                            }
+                            queued_count += 1;
+                        }
+                        Ok(None) => {
+                            // Model not available - already logged in prepare_mesh_instance
                             continue;
                         }
-                        let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
-                            frame.accepts(item, &mesh).then(|| Arc::clone(&mesh))
-                        });
-                        // Queue mesh for rendering
-                        if let Err(e) =
-                            renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
-                        {
-                            error!("Failed to queue mesh for item {}: {e:?}", item.object_id);
+                        Err(e) => {
+                            error!("Failed to prepare mesh for item {}: {e}", item.object_id);
                             error_count += 1;
-                            // Continue processing other items instead of failing entire frame
+                            // Continue processing other items
                             continue;
                         }
-                        if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
-                            frame.push(item.object_id, mesh);
-                        }
-                        queued_count += 1;
-                    }
-                    Ok(None) => {
-                        // Model not available - already logged in prepare_mesh_instance
-                        continue;
-                    }
-                    Err(e) => {
-                        error!("Failed to prepare mesh for item {}: {e}", item.object_id);
-                        error_count += 1;
-                        // Continue processing other items
-                        continue;
                     }
                 }
             }
@@ -769,6 +832,43 @@ impl ForwardPass {
             queued_count_total = queued_count;
             queue_error_total = error_count;
         } // Mutex lock released here
+
+        if !skip_scene {
+            if let Some(sprite_stack) = self.sprite_stack.as_mut() {
+                let view_proj = *projection_matrix * *view_matrix;
+                let sun_dir = lighting
+                    .and_then(|l| l.sun_direction)
+                    .map(Vec3::from_array)
+                    .unwrap_or_else(|| Vec3::new(-0.4, -0.8, -0.4))
+                    .normalize_or_zero();
+                let sun_color = lighting
+                    .and_then(|l| l.sun_color)
+                    .map(Vec3::from_array)
+                    .unwrap_or(Vec3::new(0.95, 0.92, 0.86));
+                let ambient_color = lighting
+                    .and_then(|l| l.ambient_color)
+                    .map(Vec3::from_array)
+                    .unwrap_or(Vec3::new(0.45, 0.48, 0.54));
+                if let Some(prepared) = sprite_stack.finish_frame(
+                    self.device.as_ref(),
+                    self.queue.as_ref(),
+                    view_proj,
+                    sun_dir,
+                    sun_color,
+                    ambient_color,
+                ) {
+                    let viewport = self.tactical_viewport;
+                    self.renderer.enqueue_frame_work(
+                        FramePhase::OccludedStencil,
+                        move |frame| {
+                            let rect = viewport.attachment_rect(frame.size());
+                            prepared.record(frame.scene_pass(), rect);
+                            Ok(())
+                        },
+                    );
+                }
+            }
+        }
 
         if let Some(occlusion) = occlusion {
             occlusion.enqueue(&mut self.renderer, &mut self.occlusion_color_bindings);

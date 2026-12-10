@@ -1,0 +1,593 @@
+//! Instanced nearest-neighbor WGPU sprite-stack renderer.
+//!
+//! Renders every Generals object as a vertical stack of horizontal 2D pixel-art
+//! slices using **1 instance per object** and **1 draw call per unique model
+//! strip** (`draw(0..6 * slice_count, start..end)`).
+//!
+//! Works identically on Desktop (Metal/Vulkan/DX12) and Chrome WebGPU, with
+//! zero per-frame texture or bind-group allocations once strips are cached.
+
+use super::slicer::SlicedSpriteStrip;
+use bytemuck::{Pod, Zeroable};
+use glam::{Mat4, Vec3};
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+pub const SPRITE_STACK_WGSL: &str = r#"
+struct CameraAndLight {
+    view_proj: mat4x4<f32>,
+    sun_dir_intensity: vec4<f32>,
+    sun_color: vec4<f32>,
+    ambient_color: vec4<f32>,
+};
+
+@group(0) @binding(0)
+var<uniform> scene: CameraAndLight;
+
+@group(1) @binding(0)
+var slice_strip: texture_2d<f32>;
+@group(1) @binding(1)
+var slice_sampler: sampler;
+
+struct InstanceIn {
+    @location(0) model_col0: vec4<f32>,
+    @location(1) model_col1: vec4<f32>,
+    @location(2) model_col2: vec4<f32>,
+    @location(3) model_col3: vec4<f32>,
+    @location(4) bounds_min_slices: vec4<f32>,
+    @location(5) bounds_max_fow: vec4<f32>,
+    @location(6) house_color: vec4<f32>,
+    @location(7) tint_opacity: vec4<f32>,
+};
+
+struct VsOut {
+    @builtin(position) clip_position: vec4<f32>,
+    @location(0) strip_uv: vec2<f32>,
+    @location(1) height_frac: f32,
+    @location(2) fow_alpha: f32,
+    @location(3) house_color: vec4<f32>,
+    @location(4) tint_opacity: vec4<f32>,
+};
+
+@vertex
+fn vs_main(
+    @builtin(vertex_index) vertex_index: u32,
+    inst: InstanceIn,
+) -> VsOut {
+    let slice_idx = vertex_index / 6u;
+    let corner_idx = vertex_index % 6u;
+
+    // Two CCW triangles covering [0, 1] x [0, 1].
+    var corner = vec2<f32>(0.0, 0.0);
+    switch corner_idx {
+        case 0u: { corner = vec2<f32>(0.0, 0.0); }
+        case 1u: { corner = vec2<f32>(1.0, 0.0); }
+        case 2u: { corner = vec2<f32>(1.0, 1.0); }
+        case 3u: { corner = vec2<f32>(0.0, 0.0); }
+        case 4u: { corner = vec2<f32>(1.0, 1.0); }
+        default: { corner = vec2<f32>(0.0, 1.0); }
+    }
+
+    let slice_count = max(inst.bounds_min_slices.w, 1.0);
+    let bmin = inst.bounds_min_slices.xyz;
+    let bmax = inst.bounds_max_fow.xyz;
+    let y_frac = (f32(slice_idx) + 0.5) / slice_count;
+
+    // Local Y-up render-space horizontal slice quad at height y_frac.
+    let local_pos = vec3<f32>(
+        mix(bmin.x, bmax.x, corner.x),
+        mix(bmin.y, bmax.y, y_frac),
+        mix(bmin.z, bmax.z, corner.y),
+    );
+
+    let model = mat4x4<f32>(
+        inst.model_col0,
+        inst.model_col1,
+        inst.model_col2,
+        inst.model_col3,
+    );
+    let world_pos = model * vec4<f32>(local_pos, 1.0);
+
+    // Clamp interior UV slightly inside the slice tile so nearest sampling never bleeds across tiles.
+    let tile_u = clamp(corner.x, 0.0005, 0.9995);
+    let strip_u = (f32(slice_idx) + tile_u) / slice_count;
+    let strip_v = clamp(corner.y, 0.0005, 0.9995);
+
+    var out: VsOut;
+    out.clip_position = scene.view_proj * world_pos;
+    out.strip_uv = vec2<f32>(strip_u, strip_v);
+    out.height_frac = y_frac;
+    out.fow_alpha = inst.bounds_max_fow.w;
+    out.house_color = inst.house_color;
+    out.tint_opacity = inst.tint_opacity;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let texel = textureSample(slice_strip, slice_sampler, in.strip_uv);
+    if texel.a < 0.5 {
+        discard;
+    }
+
+    var albedo = texel.rgb;
+
+    // Alpha == 254/255 (~0.99608) marks house-color livery pixels so one cached PNG
+    // works dynamically for every player faction color!
+    if in.house_color.a > 0.5 && texel.a > 0.990 && texel.a < 0.9985 {
+        let lum = clamp(dot(albedo, vec3<f32>(0.299, 0.587, 0.114)) * 1.25, 0.35, 1.25);
+        albedo = in.house_color.rgb * lum;
+    }
+
+    // Crisp sprite-stack vertical depth shading combined with live map lighting.
+    let height_shade = 0.88 + 0.18 * in.height_frac;
+    let sun_boost = clamp(scene.sun_dir_intensity.w, 0.5, 1.5);
+    let light_rgb = scene.ambient_color.rgb * 0.85 + scene.sun_color.rgb * (0.75 * sun_boost);
+    let lit = albedo * clamp(light_rgb, vec3<f32>(0.78), vec3<f32>(1.35)) * height_shade;
+
+    // Apply status/selection tint and Fog of War visibility dimming.
+    let fow = clamp(in.fow_alpha, 0.0, 1.0);
+    let final_rgb = clamp(lit * in.tint_opacity.rgb * (0.35 + 0.65 * fow), vec3<f32>(0.0), vec3<f32>(1.0));
+    let final_a = clamp(in.tint_opacity.a * fow, 0.0, 1.0);
+    return vec4<f32>(final_rgb, final_a);
+}
+"#;
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+pub struct CameraAndLightUniform {
+    pub view_proj: [[f32; 4]; 4],
+    pub sun_dir_intensity: [f32; 4],
+    pub sun_color: [f32; 4],
+    pub ambient_color: [f32; 4],
+}
+
+/// Per-object GPU instance payload (128 bytes — 1 record renders all N slices!).
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Pod, Zeroable)]
+pub struct SpriteStackInstance {
+    pub model_col0: [f32; 4],
+    pub model_col1: [f32; 4],
+    pub model_col2: [f32; 4],
+    pub model_col3: [f32; 4],
+    /// `[bounds_min.x, bounds_min.y, bounds_min.z, slice_count as f32]`
+    pub bounds_min_slices: [f32; 4],
+    /// `[bounds_max.x, bounds_max.y, bounds_max.z, fow_alpha]`
+    pub bounds_max_fow: [f32; 4],
+    /// `[r, g, b, enabled]`
+    pub house_color: [f32; 4],
+    /// `[tint_r, tint_g, tint_b, opacity]`
+    pub tint_opacity: [f32; 4],
+}
+
+impl SpriteStackInstance {
+    pub fn new(
+        world_transform: Mat4,
+        bounds_min: [f32; 3],
+        bounds_max: [f32; 3],
+        slice_count: u32,
+        fow_alpha: f32,
+        house_color: Option<[f32; 3]>,
+        tint_rgb: [f32; 3],
+        opacity: f32,
+    ) -> Self {
+        let cols = world_transform.to_cols_array_2d();
+        let hc = match house_color {
+            Some([r, g, b]) => [r, g, b, 1.0],
+            None => [0.0, 0.0, 0.0, 0.0],
+        };
+        Self {
+            model_col0: cols[0],
+            model_col1: cols[1],
+            model_col2: cols[2],
+            model_col3: cols[3],
+            bounds_min_slices: [bounds_min[0], bounds_min[1], bounds_min[2], slice_count as f32],
+            bounds_max_fow: [bounds_max[0], bounds_max[1], bounds_max[2], fow_alpha],
+            house_color: hc,
+            tint_opacity: [tint_rgb[0], tint_rgb[1], tint_rgb[2], opacity],
+        }
+    }
+}
+
+/// GPU-resident cached 2D slice strip texture + bind group for one model mesh.
+pub struct GpuSpriteStrip {
+    pub _texture: wgpu::Texture,
+    pub bind_group: Arc<wgpu::BindGroup>,
+    pub slice_count: u32,
+    pub bounds_min: [f32; 3],
+    pub bounds_max: [f32; 3],
+}
+
+/// One batched GPU draw call (all live instances sharing the same model strip).
+#[derive(Clone)]
+pub struct SpriteDrawBatch {
+    pub bind_group: Arc<wgpu::BindGroup>,
+    pub slice_count: u32,
+    pub instances: Range<u32>,
+}
+
+/// Immutable per-frame command bundle passed into `FramePhase::Opaque`.
+pub struct PreparedSpriteFrame {
+    pub pipeline: Arc<wgpu::RenderPipeline>,
+    pub scene_bg: Arc<wgpu::BindGroup>,
+    pub instance_buffer: Arc<wgpu::Buffer>,
+    pub batches: Vec<SpriteDrawBatch>,
+}
+
+impl PreparedSpriteFrame {
+    /// Record all sprite-stacked objects into the active scene pass.
+    pub fn record(&self, render_pass: &mut wgpu::RenderPass<'_>, viewport: (f32, f32, f32, f32)) {
+        if self.batches.is_empty() {
+            return;
+        }
+        let (vp_x, vp_y, vp_w, vp_h) = viewport;
+        render_pass.set_viewport(vp_x, vp_y, vp_w, vp_h, 0.0, 1.0);
+        render_pass.set_scissor_rect(vp_x as u32, vp_y as u32, vp_w as u32, vp_h as u32);
+        render_pass.set_pipeline(self.pipeline.as_ref());
+        render_pass.set_bind_group(0, Some(self.scene_bg.as_ref()), &[]);
+        render_pass.set_vertex_buffer(0, self.instance_buffer.slice(..));
+
+        for batch in &self.batches {
+            render_pass.set_bind_group(1, Some(batch.bind_group.as_ref()), &[]);
+            render_pass.draw(0..(batch.slice_count * 6), batch.instances.clone());
+        }
+    }
+}
+
+/// Owned GPU state for the sprite-stack renderer (zero globals).
+pub struct SpriteStackGpu {
+    pipeline: Arc<wgpu::RenderPipeline>,
+    scene_buffer: Arc<wgpu::Buffer>,
+    scene_bg: Arc<wgpu::BindGroup>,
+    strip_bgl: wgpu::BindGroupLayout,
+    nearest_sampler: wgpu::Sampler,
+    strips: HashMap<String, GpuSpriteStrip>,
+    instance_buffer: Option<Arc<wgpu::Buffer>>,
+    instance_capacity: usize,
+    staging_by_key: HashMap<String, Vec<SpriteStackInstance>>,
+    flat_instances: Vec<SpriteStackInstance>,
+}
+
+impl SpriteStackGpu {
+    pub fn new(device: &wgpu::Device, color_format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sprite_stack_wgsl"),
+            source: wgpu::ShaderSource::Wgsl(SPRITE_STACK_WGSL.into()),
+        });
+
+        let scene_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprite_stack_scene_bgl"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+
+        let strip_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprite_stack_strip_bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+
+        let scene_buffer = Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sprite_stack_scene_uniform"),
+            size: std::mem::size_of::<CameraAndLightUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        }));
+
+        let scene_bg = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sprite_stack_scene_bg"),
+            layout: &scene_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: scene_buffer.as_entire_binding(),
+            }],
+        }));
+
+        // Nearest-neighbor filtering preserves crisp voxel pixel-art edges!
+        let nearest_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sprite_stack_nearest_sampler"),
+            address_mode_u: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+
+        let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sprite_stack_pipeline_layout"),
+            bind_group_layouts: &[Some(&scene_bgl), Some(&strip_bgl)],
+            immediate_size: 0,
+        });
+
+        let stride = std::mem::size_of::<SpriteStackInstance>() as u64;
+        let pipeline = Arc::new(device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sprite_stack_pipeline"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: stride,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &[
+                        wgpu::VertexAttribute {
+                            offset: 0,
+                            shader_location: 0,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 16,
+                            shader_location: 1,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 32,
+                            shader_location: 2,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 48,
+                            shader_location: 3,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 64,
+                            shader_location: 4,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 80,
+                            shader_location: 5,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 96,
+                            shader_location: 6,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                        wgpu::VertexAttribute {
+                            offset: 112,
+                            shader_location: 7,
+                            format: wgpu::VertexFormat::Float32x4,
+                        },
+                    ],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_main"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color_format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        }));
+
+        Self {
+            pipeline,
+            scene_buffer,
+            scene_bg,
+            strip_bgl,
+            nearest_sampler,
+            strips: HashMap::new(),
+            instance_buffer: None,
+            instance_capacity: 0,
+            staging_by_key: HashMap::new(),
+            flat_instances: Vec::new(),
+        }
+    }
+
+    pub fn has_strip(&self, key: &str) -> bool {
+        self.strips.contains_key(key)
+    }
+
+    pub fn get_strip(&self, key: &str) -> Option<&GpuSpriteStrip> {
+        self.strips.get(key)
+    }
+
+    pub fn cached_strip_count(&self) -> usize {
+        self.strips.len()
+    }
+
+    /// Upload a newly sliced or disk-loaded 2D horizontal slice strip to GPU once.
+    pub fn upload_strip(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        key: String,
+        strip: &SlicedSpriteStrip,
+    ) -> &GpuSpriteStrip {
+        let width = strip.meta.strip_width().max(1);
+        let height = strip.meta.strip_height().max(1);
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("sprite_stack_strip_tex"),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            // Match Generals' non-sRGB swapchain pass-through (avoids c^2.2 double-darkening).
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &strip.rgba,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+        );
+
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let bind_group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sprite_stack_strip_bg"),
+            layout: &self.strip_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.nearest_sampler),
+                },
+            ],
+        }));
+
+        let gpu_strip = GpuSpriteStrip {
+            _texture: texture,
+            bind_group,
+            slice_count: strip.meta.slice_count,
+            bounds_min: strip.meta.bounds_min,
+            bounds_max: strip.meta.bounds_max,
+        };
+        self.strips.entry(key).or_insert(gpu_strip)
+    }
+
+    pub fn clear_frame_queue(&mut self) {
+        for list in self.staging_by_key.values_mut() {
+            list.clear();
+        }
+        self.flat_instances.clear();
+    }
+
+    pub fn push_instance(&mut self, key: &str, instance: SpriteStackInstance) {
+        if let Some(list) = self.staging_by_key.get_mut(key) {
+            list.push(instance);
+        } else {
+            self.staging_by_key.insert(key.to_owned(), vec![instance]);
+        }
+    }
+
+    /// Upload all queued instances in one contiguous write and produce batched draw commands.
+    pub fn prepare_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view_proj: Mat4,
+        sun_dir: Vec3,
+        sun_color: Vec3,
+        ambient_color: Vec3,
+    ) -> Option<PreparedSpriteFrame> {
+        self.flat_instances.clear();
+        let mut batches = Vec::new();
+
+        for (key, list) in &self.staging_by_key {
+            if list.is_empty() {
+                continue;
+            }
+            let Some(strip) = self.strips.get(key) else {
+                continue;
+            };
+            let start = self.flat_instances.len() as u32;
+            self.flat_instances.extend_from_slice(list);
+            let end = self.flat_instances.len() as u32;
+            batches.push(SpriteDrawBatch {
+                bind_group: Arc::clone(&strip.bind_group),
+                slice_count: strip.slice_count,
+                instances: start..end,
+            });
+        }
+
+        if self.flat_instances.is_empty() {
+            return None;
+        }
+
+        let uniform = CameraAndLightUniform {
+            view_proj: view_proj.to_cols_array_2d(),
+            sun_dir_intensity: [sun_dir.x, sun_dir.y, sun_dir.z, 1.0],
+            sun_color: [sun_color.x, sun_color.y, sun_color.z, 1.0],
+            ambient_color: [ambient_color.x, ambient_color.y, ambient_color.z, 1.0],
+        };
+        queue.write_buffer(self.scene_buffer.as_ref(), 0, bytemuck::bytes_of(&uniform));
+
+        let needed = self.flat_instances.len();
+        if self.instance_buffer.is_none() || needed > self.instance_capacity {
+            let cap = needed.next_power_of_two().max(64);
+            let byte_size = (cap * std::mem::size_of::<SpriteStackInstance>()) as u64;
+            self.instance_buffer = Some(Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("sprite_stack_instance_buffer"),
+                size: byte_size,
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })));
+            self.instance_capacity = cap;
+        }
+
+        let buffer = Arc::clone(self.instance_buffer.as_ref()?);
+        queue.write_buffer(
+            buffer.as_ref(),
+            0,
+            bytemuck::cast_slice(&self.flat_instances),
+        );
+
+        Some(PreparedSpriteFrame {
+            pipeline: Arc::clone(&self.pipeline),
+            scene_bg: Arc::clone(&self.scene_bg),
+            instance_buffer: buffer,
+            batches,
+        })
+    }
+}

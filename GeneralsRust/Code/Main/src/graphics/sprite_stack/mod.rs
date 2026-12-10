@@ -1,0 +1,487 @@
+//! Experimental toggleable 2D Sprite-Stacking renderer (`GENERALS_SPRITE_STACK=1`).
+//!
+//! Inspired by `danielwh2/sprite-stacking`:
+//! - Converts each 3D `W3DMesh` once into a compact 2D horizontal RGBA8 slice
+//!   strip (`z = 0` ground on the left, roof on the right) and persists it to
+//!   disk (`<cache_dir>/<key>.png` + `.meta.json` + `manifest.json`).
+//! - Renders every live game object as a GPU-instanced vertical stack of
+//!   nearest-neighbor 2D pixel slices (`1` draw call per unique model strip,
+//!   `1` instance per object) directly into Generals' `FramePhase::Opaque`
+//!   scene pass so terrain, shadows, selection, lasers, particles, and HUD all
+//!   stay 100% playable.
+//! - Optionally exports a lightweight, zero-dependency Chrome HTML5 Canvas 2D
+//!   RTS sandbox (`GENERALS_SPRITE_STACK_EXPORT_WEB=<dir>`) using the cached
+//!   PNG strips (a few MB instead of 4 GB!).
+//!
+//! When disabled (`GENERALS_SPRITE_STACK` unset/0), `ForwardPass::sprite_stack`
+//! remains `None` with zero allocations, zero disk I/O, and zero runtime cost.
+
+pub mod cache;
+pub mod renderer;
+pub mod slicer;
+pub mod web_export;
+
+use crate::graphics::graphics_system::GraphicsSystem;
+use crate::graphics::render_item::{RenderItem, house_color_rgb};
+use cache::{DiskSliceCache, sanitize_cache_key};
+use glam::{Mat4, Vec3};
+use log::{debug, info, warn};
+use renderer::{PreparedSpriteFrame, SpriteStackGpu, SpriteStackInstance};
+use slicer::{DecodedRgbaTexture, primary_diffuse_texture_name, slice_w3d_mesh};
+use std::collections::HashSet;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+/// Runtime configuration for the sprite-stacking renderer experiment.
+#[derive(Debug, Clone)]
+pub struct SpriteStackConfig {
+    pub enabled: bool,
+    pub cache_dir: PathBuf,
+    pub max_res: u32,
+    pub max_slices: u32,
+    pub web_export_dir: Option<PathBuf>,
+}
+
+impl SpriteStackConfig {
+    pub fn from_env() -> Self {
+        let enabled = std::env::var("GENERALS_SPRITE_STACK")
+            .ok()
+            .is_some_and(|v| {
+                let s = v.trim().to_ascii_lowercase();
+                matches!(s.as_str(), "1" | "true" | "on" | "yes" | "2d")
+            });
+
+        let cache_dir = std::env::var_os("GENERALS_SPRITE_STACK_CACHE_DIR")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("UserData").join("SpriteStackCache"));
+
+        let max_res = std::env::var("GENERALS_SPRITE_STACK_RES")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(64)
+            .clamp(16, 128);
+
+        let max_slices = std::env::var("GENERALS_SPRITE_STACK_SLICES")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(48)
+            .clamp(8, 64);
+
+        let web_export_dir = std::env::var_os("GENERALS_SPRITE_STACK_EXPORT_WEB")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from);
+
+        Self {
+            enabled,
+            cache_dir,
+            max_res,
+            max_slices,
+            web_export_dir,
+        }
+    }
+}
+
+/// Per-frame and lifetime statistics for diagnostics.
+#[derive(Debug, Clone, Default)]
+pub struct SpriteStackStats {
+    pub queued_objects: usize,
+    pub draw_batches: usize,
+    pub gpu_strips_cached: usize,
+    pub disk_cache_hits: u64,
+    pub freshly_sliced: u64,
+    pub skipped_empty: usize,
+}
+
+/// Owned, instance-scoped 2D sprite-stacking renderer (zero globals, zero unsafe).
+pub struct SpriteStackRenderer {
+    config: SpriteStackConfig,
+    cache: DiskSliceCache,
+    gpu: SpriteStackGpu,
+    failed_keys: HashSet<String>,
+    /// Decoded CPU RGBA8 source textures memoized only during initial slicing.
+    source_texture_memo: std::collections::HashMap<String, Option<DecodedRgbaTexture>>,
+    frame_counter: u64,
+    pub stats: SpriteStackStats,
+}
+
+impl SpriteStackRenderer {
+    pub fn new(
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        config: SpriteStackConfig,
+    ) -> Self {
+        info!(
+            "SpriteStackRenderer enabled: cache_dir='{}', max_res={}, max_slices={}, web_export={:?}",
+            config.cache_dir.display(),
+            config.max_res,
+            config.max_slices,
+            config.web_export_dir
+        );
+        let cache = DiskSliceCache::new(
+            config.cache_dir.clone(),
+            config.max_res,
+            config.max_slices,
+        );
+        let gpu = SpriteStackGpu::new(device, color_format);
+        Self {
+            config,
+            cache,
+            gpu,
+            failed_keys: HashSet::new(),
+            source_texture_memo: std::collections::HashMap::new(),
+            frame_counter: 0,
+            stats: SpriteStackStats::default(),
+        }
+    }
+
+    pub fn config(&self) -> &SpriteStackConfig {
+        &self.config
+    }
+
+    pub fn begin_frame(&mut self) {
+        self.gpu.clear_frame_queue();
+        self.stats.queued_objects = 0;
+        self.stats.skipped_empty = 0;
+    }
+
+    /// Queue one visible `RenderItem` as a 2D sprite stack.
+    ///
+    /// Lazily resolves its 2D slice strip in order:
+    /// 1. GPU cache (O(1) hash lookup, zero allocations)
+    /// 2. Persistent disk PNG cache (`<cache_dir>/<key>.png`)
+    /// 3. One-time 3D `W3DMesh` → 2D slice-strip conversion + atomic disk save.
+    pub fn queue_item(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        graphics_system: &GraphicsSystem,
+        item: &RenderItem,
+        decode_texture: &mut dyn FnMut(&str) -> Option<DecodedRgbaTexture>,
+    ) {
+        let key = sanitize_cache_key(&item.model_name, item.mesh_index);
+        if self.failed_keys.contains(&key) {
+            self.stats.skipped_empty += 1;
+            return;
+        }
+
+        if !self.gpu.has_strip(&key) {
+            // Fast path: try disk cache before touching W3D geometry/textures.
+            let strip = if let Some(cached) = self.cache.load(&key) {
+                Some(cached)
+            } else {
+                let model = graphics_system.get_model(&item.model_name);
+                let mesh = model.and_then(|m| m.meshes.get(item.mesh_index));
+                let Some(mesh) = mesh else {
+                    self.stats.skipped_empty += 1;
+                    return;
+                };
+
+                let tex_name = item
+                    .material
+                    .stage0_mapping
+                    .texture_name
+                    .as_deref()
+                    .or(item.material.texture_name.as_deref())
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("none"))
+                    .map(str::to_owned)
+                    .or_else(|| primary_diffuse_texture_name(mesh));
+
+                let decoded = tex_name.as_deref().and_then(|name| {
+                    let norm = name.to_ascii_lowercase();
+                    self.source_texture_memo
+                        .entry(norm)
+                        .or_insert_with(|| decode_texture(name))
+                        .as_ref()
+                });
+
+                let sliced = slice_w3d_mesh(
+                    &item.model_name,
+                    item.mesh_index,
+                    mesh,
+                    decoded,
+                    tex_name.as_deref(),
+                    self.config.max_res,
+                    self.config.max_slices,
+                );
+                if let Some(ref strip) = sliced {
+                    self.cache.store(&key, strip);
+                }
+                sliced
+            };
+
+            let Some(strip) = strip else {
+                self.failed_keys.insert(key);
+                self.stats.skipped_empty += 1;
+                return;
+            };
+            self.gpu.upload_strip(device, queue, key.clone(), &strip);
+        }
+
+        let Some(gpu_strip) = self.gpu.get_strip(&key) else {
+            return;
+        };
+
+        let world_transform = item.world_matrix * item.mesh_local_transform;
+        let house_rgb = house_color_rgb(item.house_color).map(|v| [v.x, v.y, v.z]);
+
+        let mut tint = [1.0f32, 1.0, 1.0];
+        if item.poison_tinted {
+            tint = [0.65, 1.15, 0.55];
+        }
+        if item.selection_flash_intensity > 0.01 {
+            let f = item.selection_flash_intensity.clamp(0.0, 1.0) * 0.45;
+            tint[0] = (tint[0] + f).min(1.45);
+            tint[1] = (tint[1] + f).min(1.45);
+            tint[2] = (tint[2] + f).min(1.45);
+        }
+        // Subtle status tint (EMP / Subdual / Frenzy).
+        for i in 0..3 {
+            if item.status_tint[i].abs() > 1e-4 {
+                tint[i] = (tint[i] + item.status_tint[i] * 0.5).clamp(0.25, 1.5);
+            }
+        }
+
+        let is_ghost = item.ghost_render_state.is_some();
+        let fow_alpha = if is_ghost {
+            0.55
+        } else {
+            item.fow_visibility.visibility_alpha.clamp(0.0, 1.0)
+        };
+        let opacity = item.presentation_opacity.clamp(0.05, 1.0);
+
+        let instance = SpriteStackInstance::new(
+            world_transform,
+            gpu_strip.bounds_min,
+            gpu_strip.bounds_max,
+            gpu_strip.slice_count,
+            fow_alpha,
+            house_rgb,
+            tint,
+            opacity,
+        );
+        self.gpu.push_instance(&key, instance);
+        self.stats.queued_objects += 1;
+    }
+
+    /// Finalize GPU uploads, flush disk manifest periodically, and return the frame draw batch.
+    pub fn finish_frame(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        view_proj: Mat4,
+        sun_dir: Vec3,
+        sun_color: Vec3,
+        ambient_color: Vec3,
+    ) -> Option<PreparedSpriteFrame> {
+        self.frame_counter += 1;
+
+        let prepared = self.gpu.prepare_frame(
+            device,
+            queue,
+            view_proj,
+            sun_dir,
+            sun_color,
+            ambient_color,
+        );
+
+        self.stats.draw_batches = prepared.as_ref().map_or(0, |p| p.batches.len());
+        self.stats.gpu_strips_cached = self.gpu.cached_strip_count();
+        self.stats.disk_cache_hits = self.cache.disk_hits;
+        self.stats.freshly_sliced = self.cache.disk_misses;
+
+        // Flush manifest + optional Chrome web bundle on first frame and periodically when new models appear.
+        if self.frame_counter == 1 || self.frame_counter.is_multiple_of(30) {
+            match self.cache.flush_manifest() {
+                Ok(manifest) => {
+                    if let Some(out_dir) = self.config.web_export_dir.as_deref() {
+                        if let Err(err) =
+                            web_export::export_chrome_bundle(self.cache.root(), out_dir, &manifest)
+                        {
+                            warn!("SpriteStack web export failed: {err}");
+                        }
+                    }
+                }
+                Err(err) => {
+                    warn!("SpriteStack manifest flush failed: {err}");
+                }
+            }
+            // Free CPU source texture memo after initial burst so RAM stays lean.
+            if self.frame_counter > 60 && !self.source_texture_memo.is_empty() {
+                self.source_texture_memo.clear();
+            }
+        }
+
+        if self.frame_counter == 1 || self.frame_counter.is_multiple_of(300) {
+            debug!(
+                "SpriteStack frame {}: objects={} batches={} gpu_strips={} disk_hits={} freshly_sliced={}",
+                self.frame_counter,
+                self.stats.queued_objects,
+                self.stats.draw_batches,
+                self.stats.gpu_strips_cached,
+                self.stats.disk_cache_hits,
+                self.stats.freshly_sliced
+            );
+        }
+
+        prepared
+    }
+}
+
+/// Helper for decoding archive textures into CPU RGBA8 when slicing a new model.
+pub fn decode_archive_texture_for_slicer(
+    asset_manager: &Option<Arc<Mutex<crate::assets::AssetManager>>>,
+    name: &str,
+) -> Option<DecodedRgbaTexture> {
+    let asset_manager = asset_manager.as_ref()?;
+    let (rgba, width, height) =
+        crate::graphics::render_pipeline::decode_archive_texture_rgba8(asset_manager, name)?;
+    Some(DecodedRgbaTexture {
+        width,
+        height,
+        rgba,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assets::models::{W3DMesh, W3DVertex};
+    use glam::Vec3;
+
+    fn make_unit_cube_mesh(name: &str) -> W3DMesh {
+        let mut mesh = W3DMesh::new(name.to_owned());
+        mesh.vertices_in_render_space = true;
+        mesh.material.diffuse_color = Vec3::new(0.8, 0.7, 0.5);
+        mesh.material.opacity = 1.0;
+
+        // 8 corners of a 10x8x16 Y-up box (X/Z ground, Y up)
+        let corners = [
+            [-5.0, 0.0, -8.0],
+            [5.0, 0.0, -8.0],
+            [5.0, 0.0, 8.0],
+            [-5.0, 0.0, 8.0],
+            [-5.0, 8.0, -8.0],
+            [5.0, 8.0, -8.0],
+            [5.0, 8.0, 8.0],
+            [-5.0, 8.0, 8.0],
+        ];
+        mesh.vertices = corners
+            .iter()
+            .enumerate()
+            .map(|(i, &p)| W3DVertex {
+                position: p,
+                normal: [0.0, 1.0, 0.0],
+                uv: [(i % 2) as f32, ((i / 2) % 2) as f32],
+                color: [1.0, 1.0, 1.0, 1.0],
+            })
+            .collect();
+        // Bottom, Top, +Z, -Z, +X, -X (12 triangles)
+        mesh.indices = vec![
+            0, 1, 2, 0, 2, 3, // bottom
+            4, 6, 5, 4, 7, 6, // top
+            3, 2, 6, 3, 6, 7, // front (+Z)
+            0, 5, 1, 0, 4, 5, // back (-Z)
+            1, 5, 6, 1, 6, 2, // right (+X)
+            0, 3, 7, 0, 7, 4, // left (-X)
+        ];
+        mesh
+    }
+
+    #[test]
+    fn slices_3d_cube_watertight_across_roof_and_vertical_walls() {
+        let mesh = make_unit_cube_mesh("AVTank.CHASSIS");
+        let strip = slice_w3d_mesh("AVTank", 0, &mesh, None, None, 32, 24)
+            .expect("cube mesh must slice cleanly");
+
+        assert!(strip.meta.slice_width >= 12);
+        assert!(strip.meta.slice_height >= 16);
+        assert!(strip.meta.slice_count >= 8);
+        assert_eq!(
+            strip.rgba.len(),
+            (strip.meta.strip_width() * strip.meta.strip_height() * 4) as usize
+        );
+
+        // Check that EVERY intermediate slice (vertical walls!) has opaque pixels.
+        let sw = strip.meta.slice_width as usize;
+        let sh = strip.meta.slice_height as usize;
+        let strip_w = strip.meta.strip_width() as usize;
+        for z in 0..strip.meta.slice_count as usize {
+            let mut count = 0usize;
+            for py in 0..sh {
+                for px in 0..sw {
+                    let off = (py * strip_w + z * sw + px) * 4;
+                    if strip.rgba[off + 3] > 0 {
+                        count += 1;
+                    }
+                }
+            }
+            assert!(
+                count > 0,
+                "slice {z}/{} was empty — vertical walls must be watertight",
+                strip.meta.slice_count
+            );
+        }
+    }
+
+    #[test]
+    fn tags_house_color_mesh_pixels_with_alpha_sentinel() {
+        let mesh = make_unit_cube_mesh("AVTank.HOUSECOLOR01");
+        let strip = slice_w3d_mesh("AVTank", 1, &mesh, None, None, 24, 16)
+            .expect("house color mesh should slice");
+        assert!(strip.meta.has_house_color);
+        let tagged = strip
+            .rgba
+            .chunks_exact(4)
+            .filter(|px| px[3] == slicer::HOUSE_COLOR_ALPHA_TAG)
+            .count();
+        assert!(tagged > 0, "expected HOUSECOLOR voxels tagged with alpha=254");
+    }
+
+    #[test]
+    fn disk_cache_persists_once_and_reloads_identically_plus_exports_chrome_bundle() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let cache_dir = tmp.path().join("cache");
+        let web_dir = tmp.path().join("chrome_web");
+
+        let mesh = make_unit_cube_mesh("AVPaladin.TURRET");
+        let strip = slice_w3d_mesh("AVPaladin", 0, &mesh, None, None, 32, 20)
+            .expect("slice succeeded");
+        let key = sanitize_cache_key("AVPaladin", 0);
+
+        {
+            let mut cache = DiskSliceCache::new(cache_dir.clone(), 32, 20);
+            assert!(cache.load(&key).is_none());
+            assert!(cache.store(&key, &strip));
+            let manifest = cache.flush_manifest().expect("manifest flush");
+            assert_eq!(manifest.entries.len(), 1);
+            assert!(manifest.total_png_bytes > 0);
+
+            web_export::export_chrome_bundle(cache.root(), &web_dir, &manifest)
+                .expect("chrome export");
+            assert!(web_dir.join("index.html").exists());
+            assert!(web_dir.join("manifest.json").exists());
+            assert!(web_dir.join(&manifest.entries[0].png_file).exists());
+        }
+
+        // Fresh DiskSliceCache instance reloads directly from PNG + JSON without re-slicing!
+        let mut reloaded_cache = DiskSliceCache::new(cache_dir, 32, 20);
+        let loaded = reloaded_cache
+            .load(&key)
+            .expect("second run must hit disk PNG cache");
+        assert_eq!(reloaded_cache.disk_hits, 1);
+        assert_eq!(reloaded_cache.disk_misses, 0);
+        assert_eq!(loaded.meta, strip.meta);
+        assert_eq!(loaded.rgba, strip.rgba);
+    }
+
+    #[test]
+    fn sanitize_cache_key_prevents_path_traversal() {
+        let key = sanitize_cache_key("../../etc/passwd\\..\\AVTank.W3D", 3);
+        assert!(!key.contains('/'));
+        assert!(!key.contains('\\'));
+        assert!(!key.contains(".."));
+        assert!(key.contains("__m3_"));
+    }
+}

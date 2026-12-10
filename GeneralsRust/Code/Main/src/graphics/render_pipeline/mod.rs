@@ -103,6 +103,13 @@ fn resolve_archive_pass_texture(
 }
 
 /// Resolve a W3D texture name into decoded RGBA8 pixels for CPU consumers.
+pub(crate) fn decode_archive_texture_rgba8(
+    asset_manager: &Mutex<crate::assets::AssetManager>,
+    name: &str,
+) -> Option<(Vec<u8>, u32, u32)> {
+    archive_texture_rgba8(asset_manager, name)
+}
+
 fn archive_texture_rgba8(
     asset_manager: &Mutex<crate::assets::AssetManager>,
     name: &str,
@@ -921,6 +928,9 @@ pub struct ForwardPass {
     particle_renderer: Option<game_client::effects::ParticleRenderer>,
     #[cfg(feature = "game_client")]
     pending_client_effects: std::collections::VecDeque<NativeClientEffectFrame>,
+    /// Experimental toggleable 2D sprite-stacking renderer (`GENERALS_SPRITE_STACK=1`).
+    /// `None` when disabled (zero overhead on the standard 3D renderer).
+    sprite_stack: Option<crate::graphics::sprite_stack::SpriteStackRenderer>,
 }
 
 pub(super) enum RenderModelLoadResult {
