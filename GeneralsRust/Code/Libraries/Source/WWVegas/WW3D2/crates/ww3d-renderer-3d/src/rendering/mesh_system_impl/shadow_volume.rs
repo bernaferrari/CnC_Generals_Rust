@@ -153,6 +153,8 @@ pub(super) struct ShadowVolumeRenderer {
     scratch_vertices: Vec<[f32; 4]>,
     /// Keyed by model address; the Arc keeps the address from being reused.
     edge_meshes: HashMap<usize, (Arc<MeshModelClass>, EdgeMesh)>,
+    /// Map-authored shadow tint (`C++ W3DShadowManager::m_shadowColor`, default `SHADOW_COLOR`).
+    shadow_color: [f32; 4],
 }
 
 fn shadow_volume_model(mesh: &MeshClass) -> Option<&Arc<MeshModelClass>> {
@@ -346,7 +348,17 @@ impl ShadowVolumeRenderer {
             uploaded_vertex_count: 0,
             scratch_vertices: Vec::new(),
             edge_meshes: HashMap::new(),
+            shadow_color: SHADOW_COLOR,
         }
+    }
+
+    /// Update the shadow volume multiply tint from a C++ `0xAARRGGBB` shadow
+    /// color (`WorldHeightMap.cpp:822-827` -> `W3DShadowManager::setShadowColor`).
+    pub(super) fn set_shadow_color_argb(&mut self, argb: u32) {
+        let r = ((argb >> 16) & 0xFF) as f32 / 255.0;
+        let g = ((argb >> 8) & 0xFF) as f32 / 255.0;
+        let b = (argb & 0xFF) as f32 / 255.0;
+        self.shadow_color = [r, g, b, 1.0];
     }
 
     /// Build this frame's volumes for `casters` and record the stencil and
@@ -410,7 +422,7 @@ impl ShadowVolumeRenderer {
         let (buffer, _) = self.vertices.as_ref().expect("volume buffer");
         let mut uniform = [0.0f32; 20];
         uniform[..16].copy_from_slice(&view_proj.to_cols_array());
-        uniform[16..].copy_from_slice(&SHADOW_COLOR);
+        uniform[16..].copy_from_slice(&self.shadow_color);
         queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&uniform));
 
         pass.set_stencil_reference(0);

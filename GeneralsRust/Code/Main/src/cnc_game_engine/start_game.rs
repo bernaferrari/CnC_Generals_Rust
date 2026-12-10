@@ -1259,8 +1259,11 @@ impl CnCGameEngine {
                     }
                 }
             }
-            if let Some(session) = self.live_multiplayer.as_ref() {
-                session.mark_load_complete();
+            if let Some(session) = self.live_multiplayer.as_mut() {
+                // C++ GameLogic.cpp:4268-4322: broadcast LoadComplete and gate
+                // multiplayer match entry on all peers loading (or force-start
+                // via TimeoutStart after the retail load-screen timeout).
+                let _ = session.wait_for_all_players_loaded(std::time::Duration::from_secs(60));
             }
         }
         info!(
@@ -1284,6 +1287,15 @@ impl CnCGameEngine {
         }
         Self::apply_heightmap_hint(&mut self.render_pipeline);
         Self::apply_skybox_hint(&mut self.render_pipeline);
+        // C++ WorldHeightMap.cpp:822-827: apply map-authored shadow tint to the
+        // stencil shadow renderer when present in the GlobalLighting chunk.
+        if let Some(shadow_color) = self
+            .game_logic
+            .last_parsed_map_settings_ref()
+            .and_then(|meta| meta.shadow_color)
+        {
+            self.render_pipeline.set_shadow_color_argb(shadow_color);
+        }
         if let Err(error) = self.ensure_presentation_env_seeded() {
             error!("Match start presentation environment unavailable: {error}");
             return Ok(());

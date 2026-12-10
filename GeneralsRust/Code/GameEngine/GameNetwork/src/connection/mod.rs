@@ -430,11 +430,33 @@ impl CommandProcessorContext {
                 }
             }
             NetCommandType::DisconnectPlayer => {
-                let target_id = match &command.payload {
-                    CommandPayload::DisconnectPlayer(data) => data.disconnect_slot,
-                    _ => player_id,
+                let (target_id, disconnect_frame) = match &command.payload {
+                    CommandPayload::DisconnectPlayer(data) => {
+                        (data.disconnect_slot, data.disconnect_frame)
+                    }
+                    _ => (player_id, command.execution_frame),
                 };
-                self.remove_player(target_id).await;
+                // C++ DisconnectManager.cpp:208-215 & ConnectionManager.cpp:914-915:
+                // when a synchronized disconnect frame is present, keep expecting
+                // in-flight commands through frame + FRAMES_TO_KEEP + 1.
+                if disconnect_frame > 0 {
+                    if let Some(frame_mgr) = &self.frame_manager {
+                        let frames_to_keep = crate::network_defs::FRAMES_TO_KEEP as u32;
+                        let _ = frame_mgr
+                            .read()
+                            .await
+                            .schedule_player_quit_at_frame(
+                                target_id,
+                                disconnect_frame,
+                                frames_to_keep,
+                            )
+                            .await;
+                    } else {
+                        self.remove_player(target_id).await;
+                    }
+                } else {
+                    self.remove_player(target_id).await;
+                }
             }
             NetCommandType::DestroyPlayer => {
                 // C++ Network.cpp:635-655: DestroyPlayer targets the player index
@@ -442,7 +464,24 @@ impl CommandProcessorContext {
                 if let CommandPayload::DestroyPlayer(data) = &command.payload {
                     if let Ok(target_id) = u8::try_from(data.player_index) {
                         if target_id < crate::config::MAX_PLAYERS {
-                            self.remove_player(target_id).await;
+                            if command.execution_frame > 0 {
+                                if let Some(frame_mgr) = &self.frame_manager {
+                                    let frames_to_keep = crate::network_defs::FRAMES_TO_KEEP as u32;
+                                    let _ = frame_mgr
+                                        .read()
+                                        .await
+                                        .schedule_player_quit_at_frame(
+                                            target_id,
+                                            command.execution_frame,
+                                            frames_to_keep,
+                                        )
+                                        .await;
+                                } else {
+                                    self.remove_player(target_id).await;
+                                }
+                            } else {
+                                self.remove_player(target_id).await;
+                            }
                         }
                     }
                 }
@@ -1413,11 +1452,17 @@ impl Connection {
         self.outbound.lock().frame_grouping = Duration::from_millis(frame_grouping_ms);
     }
 
-    /// Gracefully disconnect
+    /// Gracefully disconnect (stamping `disconnect_frame = 0` on shutdown).
     pub async fn disconnect(&self) -> NetworkResult<()> {
+        self.disconnect_at_frame(0).await
+    }
+
+    /// Gracefully disconnect at a synchronized logic frame
+    /// (`C++ DisconnectManager.cpp:208-215, 275`).
+    pub async fn disconnect_at_frame(&self, disconnect_frame: u32) -> NetworkResult<()> {
         info!(
-            "Disconnecting player {} at {}",
-            self.player_id, self.remote_addr
+            "Disconnecting player {} at {} (frame {})",
+            self.player_id, self.remote_addr, disconnect_frame
         );
 
         self.set_state(ConnectionState::Disconnecting).await;
@@ -1427,11 +1472,11 @@ impl Connection {
         let mut disconnect_cmd = NetCommand::new(
             NetCommandType::DisconnectPlayer,
             self.config.local_player_id,
-            0,
+            disconnect_frame,
             crate::commands::CommandPayload::DisconnectPlayer(
                 crate::commands::DisconnectPlayerData {
                     disconnect_slot: self.config.local_player_id,
-                    disconnect_frame: 0,
+                    disconnect_frame,
                 },
             ),
         );

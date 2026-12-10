@@ -532,6 +532,14 @@ pub fn parse_objects_list_for_settings_from_chunky(
             None
         };
 
+        // C++ WorldHeightMap.cpp:1236-1256 (ParseObjectData): drop objects whose
+        // Z sits outside [-100 * MAP_XY_FACTOR, (255 * 10) * MAP_HEIGHT_SCALE].
+        const MIN_MAP_OBJECT_Z: f32 = -100.0 * 10.0;
+        const MAX_MAP_OBJECT_Z: f32 = (255.0 * 10.0) * 0.625;
+        if z < MIN_MAP_OBJECT_Z || z > MAX_MAP_OBJECT_Z {
+            return Ok(());
+        }
+
         objects.push(PlacedObject {
             template,
             flags,
@@ -974,6 +982,13 @@ fn parse_object_creation_chunk(
     } else {
         None
     };
+
+    // C++ WorldHeightMap.cpp:1236-1256: drop placements outside legal Z range.
+    const MIN_MAP_OBJECT_Z: f32 = -100.0 * 10.0;
+    const MAX_MAP_OBJECT_Z: f32 = (255.0 * 10.0) * 0.625;
+    if position.z < MIN_MAP_OBJECT_Z || position.z > MAX_MAP_OBJECT_Z {
+        return Ok(None);
+    }
 
     Ok(Some(PlacedObject {
         template,

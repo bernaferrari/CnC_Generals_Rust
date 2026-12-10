@@ -843,6 +843,11 @@ impl Renderer {
         self.light_environment = environment;
     }
 
+    /// Apply a map-authored ARGB shadow color (`WorldHeightMap.cpp:822-827`).
+    pub fn set_shadow_color_argb(&mut self, argb: u32) {
+        self.mesh_render_manager.set_shadow_color_argb(argb);
+    }
+
     /// Replace the projected-shroud resource for the current frozen
     /// presentation frame. `None` explicitly releases an earlier map's
     /// binding before any mesh draw can observe it.

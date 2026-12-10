@@ -513,18 +513,18 @@ impl FrameSyncState {
         self.run_ahead = self.run_ahead.clamp(min, max);
     }
 
-    /// C++ Network.cpp:620-633, 736-778: lengthen the frame delay (self-slug)
-    /// when the minimum packet-arrival cushion falls below the run-ahead slack
-    /// threshold so peers can catch up smoothly.
+    /// C++ Network.cpp:620-633, 736-778 & GlobalData.cpp:914:
+    /// `runAheadPercentage = m_runAhead * m_networkRunAheadSlack / 100` (10%);
+    /// when minimum packet-arrival cushion falls below it, `frameDelay += frameDelay / 10`.
     fn effective_frame_duration(&self) -> Duration {
-        let slack = (self.run_ahead as f32 * 0.25).max(0.5);
+        const NETWORK_RUN_AHEAD_SLACK_PERCENT: f32 = 10.0;
+        let run_ahead_percentage =
+            (self.run_ahead as f32 * NETWORK_RUN_AHEAD_SLACK_PERCENT) / 100.0;
         let Some(cushion) = self.min_cushion_since_last else {
             return self.target_frame_duration;
         };
-        if !cushion.is_nan() && cushion < slack {
-            let deficit = ((slack - cushion) / slack).clamp(0.0, 1.0);
-            let scale = 1.0 + f64::from(deficit);
-            Duration::from_secs_f64(self.target_frame_duration.as_secs_f64() * scale)
+        if !cushion.is_nan() && cushion < run_ahead_percentage {
+            self.target_frame_duration + self.target_frame_duration / 10
         } else {
             self.target_frame_duration
         }
@@ -2475,13 +2475,32 @@ impl NetworkInterface {
             return Err(NetError::connection("cannot disconnect local player"));
         }
 
+        let current_frame = {
+            let fm = self.frame_manager.read().await;
+            fm.get_current_frame().await
+        };
+
         let manager = self.connection_manager.read().await;
+        if let Some(conn) = manager.get_connection(player_id).await {
+            let _ = conn.disconnect_at_frame(current_frame).await;
+        }
         let _ = manager.remove_connection(player_id).await;
         drop(manager);
 
         {
             let fm = self.frame_manager.read().await;
-            fm.remove_expected_player(player_id).await;
+            // C++ DisconnectManager.cpp:208-215 & ConnectionManager.cpp:914-915:
+            // mid-game departures keep expecting in-flight commands until
+            // current_frame + FRAMES_TO_KEEP + 1 so all peers shrink on the same
+            // synchronized frame; frame-0 disconnects remove immediately.
+            if current_frame > 0 {
+                let frames_to_keep = crate::network_defs::FRAMES_TO_KEEP as u32;
+                let _ = fm
+                    .schedule_player_quit_at_frame(player_id, current_frame, frames_to_keep)
+                    .await;
+            } else {
+                fm.remove_expected_player(player_id).await;
+            }
         }
         {
             let mut state = self.command_state.lock().await;

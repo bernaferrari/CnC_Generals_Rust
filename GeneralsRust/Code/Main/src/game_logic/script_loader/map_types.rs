@@ -164,6 +164,9 @@ pub struct MapMetadata {
     pub objects_extra_lights: Vec<[f32; 9]>,
     /// Extra terrain lights 1..2 for the map TOD (chunk v3+).
     pub terrain_extra_lights: Vec<[f32; 9]>,
+    /// C++ `WorldHeightMap.cpp:822-827`: trailing map-authored shadow tint ARGB
+    /// from the `GlobalLighting` chunk (`TheW3DShadowManager->setShadowColor`).
+    pub shadow_color: Option<u32>,
 }
 
 #[derive(Debug, Clone)]

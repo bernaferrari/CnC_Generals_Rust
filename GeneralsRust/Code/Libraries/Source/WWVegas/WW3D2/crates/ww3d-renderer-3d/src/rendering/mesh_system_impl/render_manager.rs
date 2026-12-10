@@ -381,6 +381,8 @@ pub struct MeshRenderManager {
         crate::rendering::wgpu_renderer::wgpu_material_binds::SingleDynamicGroupCache,
     /// Stencil shadow volumes for SHADOW_VOLUME casters (created on first use).
     shadow_volumes: Option<super::shadow_volume::ShadowVolumeRenderer>,
+    /// Optional map-authored ARGB shadow color (`WorldHeightMap.cpp:822-827`).
+    shadow_color_argb: Option<u32>,
     /// Silhouette quads drawn by the last shadow pass (frame stats).
     last_shadow_volume_quads: u32,
 
@@ -469,10 +471,20 @@ impl MeshRenderManager {
             skinned_groups: Default::default(),
             dynamic_uniform_groups: Default::default(),
             shadow_volumes: None,
+            shadow_color_argb: None,
             last_shadow_volume_quads: 0,
 
             projected_shroud: None,
             projected_shroud_texture_groups: [None, None],
+        }
+    }
+
+    /// Set the map-authored ARGB shadow color (`WorldHeightMap.cpp:822-827` ->
+    /// `TheW3DShadowManager->setShadowColor`).
+    pub fn set_shadow_color_argb(&mut self, argb: u32) {
+        self.shadow_color_argb = Some(argb);
+        if let Some(volumes) = self.shadow_volumes.as_mut() {
+            volumes.set_shadow_color_argb(argb);
         }
     }
 
@@ -784,8 +796,14 @@ impl MeshRenderManager {
         };
         let device = self.gpu_device.wgpu_device();
         let color_format = self.color_format;
+        let shadow_color = self.shadow_color_argb;
         let volumes = self.shadow_volumes.get_or_insert_with(|| {
-            super::shadow_volume::ShadowVolumeRenderer::new(device, color_format, depth_format)
+            let mut renderer =
+                super::shadow_volume::ShadowVolumeRenderer::new(device, color_format, depth_format);
+            if let Some(argb) = shadow_color {
+                renderer.set_shadow_color_argb(argb);
+            }
+            renderer
         });
         self.last_shadow_volume_quads = volumes.record(
             device,

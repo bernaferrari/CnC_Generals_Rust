@@ -331,6 +331,12 @@ pub struct ReliabilityLayer {
 
     /// Packet loss metrics and congestion detection
     packet_loss_metrics: RwLock<PacketLossMetrics>,
+
+    /// C++ ConnectionManager.cpp:801-893 (`m_relayedCommands`): commands we
+    /// received with remaining downstream relay bits (`command_id -> (origin_player_id, remaining_relay_mask)`).
+    /// When every downstream peer acks (`remaining_relay_mask == 0`), we emit
+    /// `AckStage2` back to `origin_player_id`.
+    relayed_commands: RwLock<HashMap<Uuid, (u8, u8)>>,
 }
 
 impl ReliabilityLayer {
@@ -356,6 +362,7 @@ impl ReliabilityLayer {
             sequence_counter: std::sync::atomic::AtomicU64::new(1),
             local_player_id: AtomicU8::new(0),
             packet_loss_metrics: RwLock::new(PacketLossMetrics::new()),
+            relayed_commands: RwLock::new(HashMap::new()),
         }
     }
 
@@ -435,32 +442,89 @@ impl ReliabilityLayer {
     }
 
     /// Process incoming acknowledgment
+    /// C++ ConnectionManager.cpp:801-893:
+    /// - `AckStage1` clears only the acking intermediate hop's bit from `relay`,
+    ///   retaining the pending entry while downstream hops remain.
+    /// - `AckStage2` / `AckBoth` clears relayed downstream masks and emits
+    ///   `AckStage2` back to the originator once `remaining_relay == 0`.
     pub async fn process_acknowledgment(&self, ack_command: &NetCommand) -> NetworkResult<()> {
         if let crate::commands::CommandPayload::Ack(ack_data) = &ack_command.payload {
-            let mut pending_map = self.pending_messages.write().await;
+            let sender_bit = 1u8
+                .checked_shl(u32::from(ack_command.player_id))
+                .unwrap_or(0);
 
-            if let Some(pending) = pending_map.remove(&ack_data.command_id) {
-                let rtt = pending.rtt(NetworkInstant::now());
-
-                // Update RTT statistics
-                {
-                    let mut stats = self.stats.write().await;
-                    stats.messages_acknowledged += 1;
-                    stats.pending_messages = pending_map.len();
-
-                    // Simple moving average for RTT
-                    if stats.average_rtt_ms == 0.0 {
-                        stats.average_rtt_ms = rtt.as_millis() as f64;
+            // Propagate downstream Stage2/Both acks along m_relayedCommands.
+            if matches!(
+                ack_command.command_type,
+                NetCommandType::AckStage2 | NetCommandType::AckBoth
+            ) {
+                let completed_origin = {
+                    let mut relayed = self.relayed_commands.write().await;
+                    if let Some((origin, mask)) = relayed.get_mut(&ack_data.command_id) {
+                        *mask &= !sender_bit;
+                        if *mask == 0 {
+                            let origin_id = *origin;
+                            relayed.remove(&ack_data.command_id);
+                            Some(origin_id)
+                        } else {
+                            None
+                        }
                     } else {
-                        stats.average_rtt_ms =
-                            stats.average_rtt_ms * 0.8 + rtt.as_millis() as f64 * 0.2;
+                        None
                     }
+                };
+                if let Some(origin_id) = completed_origin {
+                    let local_id = self.local_player_id.load(Ordering::Relaxed);
+                    let stage2 = NetCommand::ack(
+                        local_id,
+                        NetCommandType::AckStage2,
+                        ack_data.command_id,
+                        origin_id,
+                    );
+                    {
+                        let mut queue = self.retry_queue.write().await;
+                        queue.push_back(stage2.clone());
+                    }
+                    let _ = self.retry_notify.send(stage2).await;
                 }
+            }
 
-                // Notify acknowledgment received
-                let _ = self.ack_notify.send(ack_data.command_id).await;
+            let mut pending_map = self.pending_messages.write().await;
+            let should_remove = if ack_command.command_type == NetCommandType::AckStage1 {
+                if let Some(pending) = pending_map.get_mut(&ack_data.command_id) {
+                    pending.command.relay &= !sender_bit;
+                    pending.command.relay == 0
+                } else {
+                    false
+                }
+            } else {
+                pending_map.contains_key(&ack_data.command_id)
+            };
 
-                trace!("Processed ACK for {} (RTT: {:?})", ack_data.command_id, rtt);
+            if should_remove {
+                if let Some(pending) = pending_map.remove(&ack_data.command_id) {
+                    let rtt = pending.rtt(NetworkInstant::now());
+
+                    // Update RTT statistics
+                    {
+                        let mut stats = self.stats.write().await;
+                        stats.messages_acknowledged += 1;
+                        stats.pending_messages = pending_map.len();
+
+                        // Simple moving average for RTT
+                        if stats.average_rtt_ms == 0.0 {
+                            stats.average_rtt_ms = rtt.as_millis() as f64;
+                        } else {
+                            stats.average_rtt_ms =
+                                stats.average_rtt_ms * 0.8 + rtt.as_millis() as f64 * 0.2;
+                        }
+                    }
+
+                    // Notify acknowledgment received
+                    let _ = self.ack_notify.send(ack_data.command_id).await;
+
+                    trace!("Processed ACK for {} (RTT: {:?})", ack_data.command_id, rtt);
+                }
             }
         }
 
@@ -503,6 +567,10 @@ impl ReliabilityLayer {
             let local_bit = 1u8.checked_shl(u32::from(local_id)).unwrap_or(0);
             let remaining_relay = command.relay & !local_bit;
             let ack_type = if remaining_relay != 0 {
+                self.relayed_commands
+                    .write()
+                    .await
+                    .insert(command.id, (command.player_id, remaining_relay));
                 NetCommandType::AckStage1
             } else {
                 NetCommandType::AckBoth

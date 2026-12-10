@@ -255,6 +255,9 @@ mod enabled {
         last_sealed_frame: Option<u32>,
         executed_frames: Arc<Mutex<VecDeque<ExecutedLockstepFrame>>>,
         incoming_chat: Arc<Mutex<VecDeque<LiveIncomingChat>>>,
+        expected_players: Vec<u8>,
+        loaded_players: Arc<Mutex<std::collections::HashSet<u8>>>,
+        timeout_game_start: Arc<std::sync::atomic::AtomicBool>,
         out_of_sync: bool,
         validated_crc_frames: u32,
         install_in_app_state: bool,
@@ -305,6 +308,9 @@ mod enabled {
                 last_sealed_frame: None,
                 executed_frames: Arc::new(Mutex::new(VecDeque::new())),
                 incoming_chat: Arc::new(Mutex::new(VecDeque::new())),
+                expected_players: vec![local_player_id],
+                loaded_players: Arc::new(Mutex::new(std::collections::HashSet::new())),
+                timeout_game_start: Arc::new(std::sync::atomic::AtomicBool::new(false)),
                 out_of_sync: false,
                 validated_crc_frames: 0,
                 install_in_app_state,
@@ -316,6 +322,13 @@ mod enabled {
         pub fn start_with_peers(&mut self, peers: &[PlayerEndpoint]) -> Result<(), String> {
             let executed_frames = Arc::clone(&self.executed_frames);
             let incoming_chat = Arc::clone(&self.incoming_chat);
+            let loaded_players = Arc::clone(&self.loaded_players);
+            let timeout_game_start = Arc::clone(&self.timeout_game_start);
+            self.expected_players = std::iter::once(self.local_player_id)
+                .chain(peers.iter().map(|p| p.player_id))
+                .collect();
+            self.expected_players.sort_unstable();
+            self.expected_players.dedup();
 
             if let Some(old_id) = self.listener_id.take() {
                 self.network.unregister_frame_listener(old_id);
@@ -354,6 +367,20 @@ mod enabled {
                                         == NetCommandType::DisconnectChat,
                                 });
                             }
+                        }
+                        NetCommandType::LoadComplete => {
+                            loaded_players.lock().insert(cmd.player_id);
+                        }
+                        NetCommandType::Progress => {
+                            if let CommandPayload::Progress(p) = &cmd.payload {
+                                if p.percentage >= 100 {
+                                    loaded_players.lock().insert(cmd.player_id);
+                                }
+                            }
+                        }
+                        NetCommandType::TimeoutStart => {
+                            timeout_game_start.store(true, std::sync::atomic::Ordering::SeqCst);
+                            loaded_players.lock().insert(cmd.player_id);
                         }
                         _ => {}
                     }
@@ -523,10 +550,53 @@ mod enabled {
 
         /// Notify all peers that local map loading is complete.
         pub fn mark_load_complete(&self) {
+            self.loaded_players.lock().insert(self.local_player_id);
             let network = Arc::clone(&self.network);
             self.runtime.block_on(async {
                 network.load_progress_complete().await;
             });
+        }
+
+        /// True when every expected player has reported `LoadComplete` (or 100%
+        /// `Progress`), or when `TimeoutStart` fired (`GameLogic.cpp:4250-4322`).
+        pub fn is_all_players_loaded(&self) -> bool {
+            if self
+                .timeout_game_start
+                .load(std::sync::atomic::Ordering::SeqCst)
+            {
+                return true;
+            }
+            let loaded = self.loaded_players.lock();
+            self.expected_players.iter().all(|id| loaded.contains(id))
+        }
+
+        /// C++ `GameLogic::isProgressComplete` / `testTimeOut` / `timeOutGameStart`
+        /// (`GameLogic.cpp:4268-4322`): wait until all expected peers report
+        /// `LoadComplete` or `TimeoutStart` arrives; on timeout, broadcast
+        /// `send_timeout_game_start()` to force-start the match.
+        pub fn wait_for_all_players_loaded(&mut self, timeout: std::time::Duration) -> bool {
+            self.mark_load_complete();
+            if self.expected_players.len() <= 1 || self.is_all_players_loaded() {
+                return true;
+            }
+            let started = std::time::Instant::now();
+            while !self.is_all_players_loaded() {
+                let _ = self.poll();
+                if self.is_all_players_loaded() {
+                    return true;
+                }
+                if started.elapsed() >= timeout {
+                    let network = Arc::clone(&self.network);
+                    let _ = self
+                        .runtime
+                        .block_on(async { network.send_timeout_game_start().await });
+                    self.timeout_game_start
+                        .store(true, std::sync::atomic::Ordering::SeqCst);
+                    return false;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            true
         }
 
         /// Broadcast our local command count (`FrameInfo`) for every unsealed
@@ -728,6 +798,12 @@ mod disabled {
             Vec::new()
         }
         pub fn mark_load_complete(&self) {}
+        pub fn is_all_players_loaded(&self) -> bool {
+            true
+        }
+        pub fn wait_for_all_players_loaded(&mut self, _timeout: std::time::Duration) -> bool {
+            true
+        }
         pub fn quit_and_shutdown(
             &mut self,
             _recorder: Option<&mut game_engine::common::recorder::Recorder>,

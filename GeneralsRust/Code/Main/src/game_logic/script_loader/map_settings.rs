@@ -237,6 +237,10 @@ fn parse_lighting_payload_for_settings(
         terrain: terrain_lights,
         objects: objects_lights,
     });
+    // C++ WorldHeightMap.cpp:822-827: optional trailing ARGB shadow tint int.
+    if reader.remaining() >= 4 {
+        meta.shadow_color = Some(reader.read_i32()? as u32);
+    }
     // Never invent fog/sky from this chunk — C++ FogEnabled defaults false
     // and GlobalLighting has no fog fields.
     meta.fog_color = None;

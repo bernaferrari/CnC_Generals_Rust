@@ -489,6 +489,18 @@ impl RenderPipeline {
         self.forward_pass.renderer.ww3d.sync(sync_time_ms);
     }
 
+    /// Apply map-authored ARGB shadow color to the stencil shadow volume renderer
+    /// (`WorldHeightMap.cpp:822-827` -> `TheW3DShadowManager->setShadowColor`).
+    pub fn set_shadow_color_argb(&mut self, argb: u32) {
+        let _ = ww3d_renderer_3d::Renderer::with_global_mut(
+            &self.forward_pass.renderer.ww3d,
+            |renderer| {
+                renderer.set_shadow_color_argb(argb);
+                Ok(())
+            },
+        );
+    }
+
     /// Drain WW3D attachment records from the owned session renderer.
     pub(crate) fn drain_pending_attachments(
         &mut self,
