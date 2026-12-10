@@ -1309,6 +1309,59 @@ impl TerrainVisualImpl {
     }
 
     pub fn record_water_draws(&self, pass: &mut RenderPass<'_>) {
+        let Some(camera_bg) = self.terrain_camera_bind_group.as_ref() else {
+            return;
+        };
+
+        if let Some(water_plane) = self.water_plane.as_ref() {
+            // C++ W3DWater.cpp:1799-1844 (`drawSea`): prefer the 32-frame
+            // animated bump + reflection pipeline when initialized, falling back
+            // to the plain water texture pipeline for minimal test harnesses.
+            let sea_pipeline = if self.water_additive_blend {
+                self.river_gpu
+                    .sea_additive_pipeline
+                    .as_ref()
+                    .or(self.river_gpu.sea_pipeline.as_ref())
+            } else {
+                self.river_gpu.sea_pipeline.as_ref()
+            };
+            if let (Some(sea_pipeline), Some(sea_bg)) =
+                (sea_pipeline, self.river_gpu.sea_bind_group.as_ref())
+            {
+                pass.set_pipeline(sea_pipeline);
+                pass.set_bind_group(0, camera_bg, &[]);
+                pass.set_bind_group(1, sea_bg, &[]);
+                pass.set_vertex_buffer(0, water_plane.vertex_slice());
+                pass.set_index_buffer(
+                    water_plane.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(0..water_plane.index_count, 0, 0..1);
+            } else if let (Some(water_pipeline), Some(water_bg)) = (
+                if self.water_additive_blend {
+                    self.water_additive_pipeline
+                        .as_ref()
+                        .or(self.water_pipeline.as_ref())
+                } else {
+                    self.water_pipeline.as_ref()
+                },
+                self.water_texture_bind_group.as_ref(),
+            ) {
+                pass.set_pipeline(water_pipeline);
+                pass.set_bind_group(0, camera_bg, &[]);
+                pass.set_bind_group(1, water_bg, &[]);
+                pass.set_vertex_buffer(0, water_plane.vertex_slice());
+                pass.set_index_buffer(
+                    water_plane.index_buffer.slice(..),
+                    wgpu::IndexFormat::Uint32,
+                );
+                pass.draw_indexed(0..water_plane.index_count, 0, 0..1);
+            }
+        }
+
+        if self.water_track_meshes.is_empty() {
+            return;
+        }
         let pipeline = if self.water_additive_blend {
             self.water_additive_pipeline
                 .as_ref()
@@ -1316,26 +1369,15 @@ impl TerrainVisualImpl {
         } else {
             self.water_pipeline.as_ref()
         };
-        let (Some(water_pipeline), Some(camera_bg), Some(water_bg)) = (
-            pipeline,
-            self.terrain_camera_bind_group.as_ref(),
-            self.water_texture_bind_group.as_ref(),
-        ) else {
+        let (Some(water_pipeline), Some(water_bg)) =
+            (pipeline, self.water_texture_bind_group.as_ref())
+        else {
             return;
         };
 
         pass.set_pipeline(water_pipeline);
         pass.set_bind_group(0, camera_bg, &[]);
         pass.set_bind_group(1, water_bg, &[]);
-
-        if let Some(water_plane) = self.water_plane.as_ref() {
-            pass.set_vertex_buffer(0, water_plane.vertex_slice());
-            pass.set_index_buffer(
-                water_plane.index_buffer.slice(..),
-                wgpu::IndexFormat::Uint32,
-            );
-            pass.draw_indexed(0..water_plane.index_count, 0, 0..1);
-        }
 
         // C++ WaterTracksRenderSystem::flush switches stage-0 texture per type.
         let mut last_tex = String::new();

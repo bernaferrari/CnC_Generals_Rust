@@ -597,6 +597,7 @@ impl TerrainVisualImpl {
             self.ensure_water_materials(device.as_ref());
         }
         self.sync_river_params();
+        self.sync_sea_params();
         self.sync_shroud_dest_texture();
         let water_elapsed = water_started.elapsed();
 

@@ -509,6 +509,14 @@ struct RiverGpuState {
     trapezoid_pipeline: Option<wgpu::RenderPipeline>,
     /// C++ setupFlatWaterShader additive (PresetAdditiveShader): ONE, ONE.
     trapezoid_additive_pipeline: Option<wgpu::RenderPipeline>,
+    /// C++ drawSea 32-frame animated bump + reflection stage (W3DWater.cpp:1799-1844).
+    sea_pipeline: Option<wgpu::RenderPipeline>,
+    sea_additive_pipeline: Option<wgpu::RenderPipeline>,
+    sea_bind_layout: Option<Arc<BindGroupLayout>>,
+    sea_bind_group: Option<BindGroup>,
+    sea_params: Option<Buffer>,
+    uploaded_bump_frame: Option<i32>,
+    sea_details: Option<SeaDetailViews>,
     bind_layout: Option<Arc<BindGroupLayout>>,
     bind_group: Option<BindGroup>,
     /// Same textures as `bind_group` but `is_trapezoid = 1` (no river alpha-edge).
@@ -518,6 +526,12 @@ struct RiverGpuState {
     uploaded_phase: Option<u32>,
     river_tex: Option<Texture>,
     detail_views: Option<RiverDetailViews>,
+}
+
+struct SeaDetailViews {
+    bump_array: wgpu::TextureView,
+    reflection: wgpu::TextureView,
+    reflection_sampler: wgpu::Sampler,
 }
 
 struct RiverDetailViews {

@@ -7,6 +7,17 @@ fn river_params(phase: f32, is_trapezoid: f32) -> [f32; 4] {
     [phase, RIVER_NOISE_REPEAT, RIVER_REFLECTION, is_trapezoid]
 }
 
+const SEA_BUMP_SCALE: f32 = 0.05;
+const SEA_REFLECTION_STRENGTH: f32 = 0.35;
+
+fn sea_params_bytes(bump_frame: u32) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    out[0..4].copy_from_slice(&bump_frame.to_le_bytes());
+    out[4..8].copy_from_slice(&SEA_BUMP_SCALE.to_le_bytes());
+    out[8..12].copy_from_slice(&SEA_REFLECTION_STRENGTH.to_le_bytes());
+    out
+}
+
 impl TerrainVisualImpl {
     fn create_river_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
@@ -166,6 +177,114 @@ impl TerrainVisualImpl {
         self.river_gpu.params = Some(make_params("JBA river params", 0.0));
         self.river_gpu.trapezoid_params = Some(make_params("JBA trapezoid params", 1.0));
         self.river_gpu.uploaded_phase = Some(phase.to_bits());
+        // C++ W3DWater.cpp:1799-1844: drawSea 32-frame bump + reflection pipeline.
+        let sea_bind_layout = Arc::new(device.create_bind_group_layout(
+            &wgpu::BindGroupLayoutDescriptor {
+                label: Some("Sea water bump+reflection bind layout"),
+                entries: &[
+                    tex_entry(0),
+                    sampler_entry(1),
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 2,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                            view_dimension: wgpu::TextureViewDimension::D2Array,
+                            multisampled: false,
+                        },
+                        count: None,
+                    },
+                    tex_entry(3),
+                    sampler_entry(4),
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 5,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
+            },
+        ));
+        let sea_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Sea water pipeline layout"),
+            bind_group_layouts: &[Some(camera_layout.as_ref()), Some(sea_bind_layout.as_ref())],
+            immediate_size: 0,
+        });
+        let sea_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Sea water bump+reflection shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/water_sea.wgsl").into()),
+        });
+        let make_sea_pipeline = |label: &str, blend: wgpu::BlendState| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&sea_layout),
+                vertex: wgpu::VertexState {
+                    module: &sea_shader,
+                    entry_point: Some("vs_main"),
+                    buffers: &[Some(WaterGpuVertex::desc())],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &sea_shader,
+                    entry_point: Some("fs_main"),
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: wgpu::TextureFormat::Bgra8Unorm,
+                        blend: Some(blend),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: None,
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: TERRAIN_PIPELINES_DEPTH_FORMAT,
+                    depth_write_enabled: Some(false),
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState::default(),
+                    bias: wgpu::DepthBiasState::default(),
+                }),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        self.river_gpu.sea_pipeline = Some(make_sea_pipeline(
+            "Sea water bump+reflection pipeline",
+            wgpu::BlendState::ALPHA_BLENDING,
+        ));
+        self.river_gpu.sea_additive_pipeline = Some(make_sea_pipeline(
+            "Sea water additive pipeline",
+            wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+            },
+        ));
+        self.river_gpu.sea_bind_layout = Some(sea_bind_layout);
+        let initial_bump_frame = self.overlay.bump_frame.rem_euclid(NUM_BUMP_FRAMES);
+        self.river_gpu.sea_params = Some(device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Sea water params"),
+                contents: &sea_params_bytes(initial_bump_frame as u32),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            },
+        ));
+        self.river_gpu.uploaded_bump_frame = Some(initial_bump_frame);
+        self.river_gpu.sea_bind_group = None;
         // Both groups retain the buffers they were made with.
         self.river_gpu.bind_group = None;
         self.river_gpu.trapezoid_bind_group = None;
@@ -253,6 +372,178 @@ impl TerrainVisualImpl {
         self.river_gpu.river_tex = Some(surface.clone());
         self.river_gpu.bind_group = Some(bind);
         self.river_gpu.trapezoid_bind_group = Some(trapezoid_bind);
+
+        // C++ W3DWater.cpp:1799-1844: build 32-frame bump texture array + reflection bind group.
+        if let (Some(sea_layout), Some(sea_params), Some(queue)) = (
+            self.river_gpu.sea_bind_layout.as_ref(),
+            self.river_gpu.sea_params.as_ref(),
+            self.queue.as_ref(),
+        ) {
+            if self.river_gpu.sea_details.is_none() {
+                let bump_tex = Self::create_animated_water_bump_array(device, queue);
+                let bump_array = bump_tex.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("Sea water 32-frame bump array view"),
+                    dimension: Some(wgpu::TextureViewDimension::D2Array),
+                    ..Default::default()
+                });
+                let reflection_tex = self
+                    .load_first_available_named_texture(
+                        device,
+                        &["TSkyBox.tga", "SkyBox.tga", "TWWater01.tga"],
+                        1,
+                    )
+                    .unwrap_or_else(|| {
+                        Self::create_solid_rgba_texture(
+                            device,
+                            queue,
+                            [210, 228, 245, 255],
+                            "sea reflection fallback",
+                        )
+                    });
+                let reflection = reflection_tex.create_view(&wgpu::TextureViewDescriptor::default());
+                let reflection_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+                    label: Some("Sea reflection clamp sampler"),
+                    address_mode_u: wgpu::AddressMode::ClampToEdge,
+                    address_mode_v: wgpu::AddressMode::ClampToEdge,
+                    address_mode_w: wgpu::AddressMode::ClampToEdge,
+                    mag_filter: wgpu::FilterMode::Linear,
+                    min_filter: wgpu::FilterMode::Linear,
+                    mipmap_filter: wgpu::MipmapFilterMode::Linear,
+                    ..Default::default()
+                });
+                self.river_gpu.sea_details = Some(SeaDetailViews {
+                    bump_array,
+                    reflection,
+                    reflection_sampler,
+                });
+            }
+            if let Some(sea_details) = self.river_gpu.sea_details.as_ref() {
+                let sea_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("Sea water bump+reflection bind"),
+                    layout: sea_layout.as_ref(),
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&river_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::TextureView(&sea_details.bump_array),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 3,
+                            resource: wgpu::BindingResource::TextureView(&sea_details.reflection),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 4,
+                            resource: wgpu::BindingResource::Sampler(
+                                &sea_details.reflection_sampler,
+                            ),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 5,
+                            resource: sea_params.as_entire_binding(),
+                        },
+                    ],
+                });
+                self.river_gpu.sea_bind_group = Some(sea_bind);
+            }
+        }
+    }
+
+    /// Upload the live `bump_frame` (0..32) to the sea shader uniform buffer.
+    fn sync_sea_params(&mut self) -> bool {
+        let bump_frame = self.overlay.bump_frame.rem_euclid(NUM_BUMP_FRAMES);
+        if self.river_gpu.uploaded_bump_frame == Some(bump_frame) {
+            return false;
+        }
+        let (Some(queue), Some(sea_params)) =
+            (self.queue.as_ref(), self.river_gpu.sea_params.as_ref())
+        else {
+            return false;
+        };
+        queue.write_buffer(sea_params, 0, &sea_params_bytes(bump_frame as u32));
+        self.river_gpu.uploaded_bump_frame = Some(bump_frame);
+        true
+    }
+
+    /// Generate a seamless 32-frame 64×64 ripple bump texture array
+    /// (`m_pBumpTexture[0..32]`, W3DWater.cpp:1208-1211, :1833).
+    fn create_animated_water_bump_array(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+    ) -> wgpu::Texture {
+        const SIZE: u32 = 64;
+        const LAYERS: u32 = NUM_BUMP_FRAMES as u32;
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Sea water 32-frame bump array"),
+            size: wgpu::Extent3d {
+                width: SIZE,
+                height: SIZE,
+                depth_or_array_layers: LAYERS,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let two_pi = std::f32::consts::TAU;
+        let mut pixels = vec![0u8; (SIZE * SIZE * 4) as usize];
+        for frame in 0..LAYERS {
+            let phase = (frame as f32 / LAYERS as f32) * two_pi;
+            for y in 0..SIZE {
+                let fy = (y as f32 / SIZE as f32) * two_pi;
+                for x in 0..SIZE {
+                    let fx = (x as f32 / SIZE as f32) * two_pi;
+                    let du = 0.5
+                        + 0.25 * (fx * 2.0 + phase).sin()
+                        + 0.15 * (fx * 3.0 - fy * 2.0 + phase).cos()
+                        + 0.10 * (fy * 4.0 - phase).sin();
+                    let dv = 0.5
+                        + 0.25 * (fy * 2.0 - phase).cos()
+                        + 0.15 * (fx * 2.0 + fy * 3.0 + phase).sin()
+                        + 0.10 * (fx * 4.0 + phase).cos();
+                    let luma = 0.5
+                        + 0.30 * (fx * 2.0 + fy * 2.0 + phase).sin()
+                        + 0.20 * (fx * 3.0 - fy * 3.0 - phase).cos();
+                    let idx = ((y * SIZE + x) * 4) as usize;
+                    pixels[idx] = (du.clamp(0.0, 1.0) * 255.0) as u8;
+                    pixels[idx + 1] = (dv.clamp(0.0, 1.0) * 255.0) as u8;
+                    pixels[idx + 2] = (luma.clamp(0.0, 1.0) * 255.0) as u8;
+                    pixels[idx + 3] = 255;
+                }
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: 0,
+                        y: 0,
+                        z: frame,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(SIZE * 4),
+                    rows_per_image: Some(SIZE),
+                },
+                wgpu::Extent3d {
+                    width: SIZE,
+                    height: SIZE,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        texture
     }
 
     /// Upload the new phase to both materials. Returns whether writes were queued.
