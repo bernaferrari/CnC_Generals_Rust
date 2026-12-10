@@ -154,6 +154,8 @@ Frame stats, 800x600 debug build, steady frozen frame (created per frame):
 | Lone Eagle frame 90 | + R5 dynamic offsets, R6 ring, R9 volumes, R11, R13 (`8b5f104ad`) | -87 | 40 | 0 | 19-21 |
 | ShellMapMD step 60 | + skinned whole-page dynamic group 2, in-place UI textures, 800×600 headless fix (`cnc-n425`) | **0** | 7* | **0** | **2.0** |
 | Lone Eagle frame 90 | + skinned whole-page dynamic group 2, in-place radar/video textures, 800×600 headless fix (`cnc-n425`) | **0** | 13* | **0** | **2.2** |
+| ShellMapMD step 60 | + per-pass shared Camera slice + dynamic group-0 dedup + zero-alloc draw/collect (`cnc-yl6k`) | **0** | 7* | **0** | **1.79** |
+| Lone Eagle frame 90 | + per-pass shared Camera slice + dynamic group-0 dedup + zero-alloc draw/collect (`cnc-yl6k`) | **0** | 13* | **0** | **2.04** |
 
 Render passes per frame: shell 8 -> 4, Lone Eagle 10 -> 6 (CSM depth passes
 gone). "bind groups" is a live-count delta, so it goes negative when cached

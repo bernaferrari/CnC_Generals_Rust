@@ -300,7 +300,11 @@ impl GameLogic {
             .find(|p| {
                 p.team == Team::Neutral
                     && !p.is_observer
-                    && !p.name.to_ascii_lowercase().contains("observer")
+                    && !p
+                        .name
+                        .as_bytes()
+                        .windows(8)
+                        .any(|w| w.eq_ignore_ascii_case(b"observer"))
             })
             .map(|p| p.id);
 

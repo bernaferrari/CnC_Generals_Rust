@@ -858,88 +858,21 @@ impl RenderPipeline {
                             let mesh_pose = admitted_mesh_pose.as_ref().unwrap_or(&pre_cull_mesh_pose);
 
                             for (mesh_idx, mesh) in w3d_model.meshes.iter().enumerate() {
-                                let mut material = mesh.material.clone();
-
-                                if material.texture_name.is_none() {
-                                    if let Some(asset_manager_arc) =
-                                        self.forward_pass.application_assets.as_ref()
-                                    {
-                                        if let Ok(asset_manager) = asset_manager_arc.lock() {
-                                            if let Some(obj_def) = asset_manager
-                                                .resolve_object_definition(
-                                                    &template_name_owned,
-                                                    // A W3D basename is not an Object INI identity:
-                                                    // sharing it must never borrow a different
-                                                    // faction/condition-state texture definition.
-                                                    None,
-                                                )
-                                            {
-                                                if let Some(texture_from_ini) =
-                                                    obj_def.get_primary_texture()
-                                                {
-                                                    material.texture_name =
-                                                        Some(texture_from_ini.to_string());
-                                                    trace!(
-                                                        "WW3D material fallback: object {} ('{}') -> texture {}",
-                                                        object_id,
-                                                        template_name_owned,
-                                                        texture_from_ini
-                                                    );
-                                                } else if self.missing_ini_objects.insert(format!(
-                                                    "{}::texture",
-                                                    template_name_owned
-                                                )) {
-                                                    debug!(
-                                                        "WW3D assets: INI definition for '{}' defines no textures",
-                                                        template_name_owned
-                                                    );
-                                                }
-                                            } else if self
-                                                .missing_ini_objects
-                                                .insert(template_name_owned.clone())
-                                            {
-                                                debug!(
-                                                    "WW3D assets: no INI definition for '{}' (model hint: {:?})",
-                                                    template_name_owned, model_hint
-                                                );
-                                            }
-                                        }
-                                    }
-                                }
-
-                                // HLOD rigid children resolve through the source-authored
-                                // `HLOD.Name.MeshName -> BoneIndex` record. One rigid HLOD
-                                // uses the original game's constructor-selected static level;
-                                // separately resolved aggregates are collected after this
-                                // parent pass. Proxies, multiple HLODs, and unresolved selected
-                                // rigid children remain intentionally non-rendering rather than
-                                // drawing every source group.
-                                // C++ `HLodClass::Update_Sub_Object_Transforms` only walks
-                                // created LOD children (`hlod.cpp:3236-3245`). A failed bone
-                                // bind is not an identity-local draw — that was the floating
-                                // shard path. Meshes outside the constructor-selected LOD
-                                // fail `rigid_hlod_subobject_for_mesh` and are skipped here.
-                                let Some((mesh_local_transform, animation_visible)) = mesh_pose(mesh_idx) else {
+                                // Run all cheap visibility, LOD, headlight, and transform
+                                // guards BEFORE cloning materials or touching asset caches.
+                                let Some((mesh_local_transform, animation_visible)) =
+                                    mesh_pose(mesh_idx)
+                                else {
                                     continue;
                                 };
                                 if !animation_visible {
                                     continue;
                                 }
-                                // The frozen active Draw state owns these
-                                // directives. Resolve them only through the
-                                // model's retained single-HLOD child records;
-                                // missing/unsupported records leave this mesh
-                                // unchanged rather than guessing a suffix.
                                 let authored_visible = w3d_model
                                     .mesh_visible_for_authored_subobject_directives(
                                         mesh_idx,
                                         &authored_subobject_visibility,
                                     );
-                                // `handleClientRecoil` runs after C++ static
-                                // ModelCondition Hide/Show. It can therefore
-                                // reveal or hide only the exact first muzzle
-                                // child on its pivot; selected HAnim invisibility
-                                // above remains authoritative.
                                 if !w3d_model
                                     .muzzle_flash_visibility_override_for_mesh(
                                         mesh_idx,
@@ -965,14 +898,88 @@ impl RenderPipeline {
                                     }
                                     continue;
                                 }
+
+                                let fallback_material;
+                                let material: &W3DMaterial = if mesh.material.texture_name.is_some()
+                                {
+                                    &mesh.material
+                                } else {
+                                    let resolved_fallback = if let Some(cached) =
+                                        self.template_fallback_texture_cache.get(&template_name_owned)
+                                    {
+                                        cached.as_deref()
+                                    } else {
+                                        let looked_up = self
+                                            .forward_pass
+                                            .application_assets
+                                            .as_ref()
+                                            .and_then(|asset_manager_arc| {
+                                                let asset_manager = asset_manager_arc.lock().ok()?;
+                                                if let Some(obj_def) = asset_manager
+                                                    .resolve_object_definition(
+                                                        &template_name_owned,
+                                                        None,
+                                                    )
+                                                {
+                                                    if let Some(texture_from_ini) =
+                                                        obj_def.get_primary_texture()
+                                                    {
+                                                        trace!(
+                                                            "WW3D material fallback: object {} ('{}') -> texture {}",
+                                                            object_id,
+                                                            template_name_owned,
+                                                            texture_from_ini
+                                                        );
+                                                        Some(texture_from_ini.to_string())
+                                                    } else {
+                                                        if self.missing_ini_objects.insert(format!(
+                                                            "{}::texture",
+                                                            template_name_owned
+                                                        )) {
+                                                            debug!(
+                                                                "WW3D assets: INI definition for '{}' defines no textures",
+                                                                template_name_owned
+                                                            );
+                                                        }
+                                                        None
+                                                    }
+                                                } else {
+                                                    if self
+                                                        .missing_ini_objects
+                                                        .insert(template_name_owned.clone())
+                                                    {
+                                                        debug!(
+                                                            "WW3D assets: no INI definition for '{}' (model hint: {:?})",
+                                                            template_name_owned, model_hint
+                                                        );
+                                                    }
+                                                    None
+                                                }
+                                            });
+                                        self.template_fallback_texture_cache
+                                            .insert(template_name_owned.clone(), looked_up);
+                                        self.template_fallback_texture_cache
+                                            .get(&template_name_owned)
+                                            .and_then(|v| v.as_deref())
+                                    };
+                                    if let Some(tex) = resolved_fallback {
+                                        let mut cloned = mesh.material.clone();
+                                        cloned.texture_name = Some(tex.to_string());
+                                        fallback_material = cloned;
+                                        &fallback_material
+                                    } else {
+                                        &mesh.material
+                                    }
+                                };
+
                                 let mut render_item = RenderItem::new(
                                     object_id,
                                     model_name.to_string(),
                                     mesh_idx,
                                     world_position,
                                     world_matrix,
-                                    &material,
-                                    Self::render_pass_for_material(&material),
+                                    material,
+                                    Self::render_pass_for_material(material),
                                 );
                                 render_item.set_mesh_local_transform(mesh_local_transform);
                                 stamp_skinned_hierarchy_bind_pose(&mut render_item, mesh);

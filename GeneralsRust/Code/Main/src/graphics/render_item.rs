@@ -662,10 +662,12 @@ impl RenderItem {
         material: &W3DMaterial,
         render_pass: RenderPass,
     ) -> Self {
-        let mesh_key = format!("{}_{}", model_name, mesh_index);
         let distance = world_position.length();
         let texture_tag = material.texture_name.as_deref().unwrap_or("default");
-        let material_key = format!("{}::{}", material.name, texture_tag);
+        let mut material_key = String::with_capacity(material.name.len() + 2 + texture_tag.len());
+        material_key.push_str(&material.name);
+        material_key.push_str("::");
+        material_key.push_str(texture_tag);
         let sorting_key = Self::generate_sorting_key(render_pass, &material_key, distance);
 
         Self {
@@ -675,7 +677,7 @@ impl RenderItem {
             ghost_render_state: None,
             legacy_model_draw_source: None,
             legacy_weapon_bone_bindings: None,
-            debug_name: format!("{}_{}", object_id.0, mesh_key),
+            debug_name: String::new(),
             model_name,
             mesh_index,
             material: material.clone(),
@@ -685,7 +687,7 @@ impl RenderItem {
             distance,
             material_key,
             render_pass,
-            mesh_key,
+            mesh_key: String::new(),
             vertex_buffer_range: None,
             index_buffer_range: None,
             sorting_key,
@@ -733,7 +735,10 @@ impl RenderItem {
             render_pass,
         );
         item.owner = RenderItemOwner::UnboundClientDrawable(drawable_id);
-        item.debug_name = format!("client_drawable_{}_{}", drawable_id, item.mesh_key);
+        item.debug_name = format!(
+            "client_drawable_{}_{}_{}",
+            drawable_id, item.model_name, item.mesh_index
+        );
         item
     }
 
@@ -763,8 +768,8 @@ impl RenderItem {
         );
         item.owner = RenderItemOwner::PresentationProjectile(projectile_id);
         item.debug_name = format!(
-            "presentation_projectile_{}_{}",
-            projectile_id.0, item.mesh_key
+            "presentation_projectile_{}_{}_{}",
+            projectile_id.0, item.model_name, item.mesh_index
         );
         item
     }

@@ -747,6 +747,9 @@ pub struct RenderPipeline {
     // FOW state
     current_player_id: u32, // Which player is viewing (for FOW queries)
     missing_ini_objects: HashSet<String>,
+    /// Cached INI primary-texture fallback per object template name so untextured
+    /// meshes avoid locking `application_assets` and scanning INI every frame.
+    template_fallback_texture_cache: HashMap<String, Option<String>>,
     /// Failed asset resolutions are local to this renderer; no global lock or
     /// cross-pipeline suppression of retries. Fresh instances start empty.
     failed_model_resolutions: pipeline_collect::FailedModelResolutions,

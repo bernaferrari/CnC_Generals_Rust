@@ -1249,13 +1249,16 @@ impl ForwardPass {
             item.uv_offset_override.map(|offset| [offset.x, offset.y])
         };
         mesh.set_uv_offset_override(uv_override);
-        if std::env::var_os("GENERALS_FORCE_TWO_SIDED").is_some() {
-            static LOGGED_FORCE_TWO_SIDED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-            if LOGGED_FORCE_TWO_SIDED.set(()).is_ok() {
+        static FORCE_TWO_SIDED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *FORCE_TWO_SIDED.get_or_init(|| {
+            let enabled = std::env::var_os("GENERALS_FORCE_TWO_SIDED").is_some();
+            if enabled {
                 warn!(
                     "GENERALS_FORCE_TWO_SIDED enabled: forcing two-sided pipelines for mesh diagnostics"
                 );
             }
+            enabled
+        }) {
             mesh.is_decal_instance = true;
         }
 

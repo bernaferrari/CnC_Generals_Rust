@@ -140,13 +140,26 @@ impl GameLogic {
 
         let mut best_dist: Option<(ObjectId, f32)> = None;
         let mut best_prio: Option<(ObjectId, i32, i32)> = None; // id, eff, actual
+        // Lock the shroud manager at most ONCE per enemy scan instead of on every candidate.
+        let shroud_guard = if unfogged {
+            me.owner_player_id
+                .and_then(|pid| self.world_services.shroud().lock().ok().map(|mgr| (pid, mgr)))
+        } else {
+            None
+        };
 
         for (&oid, obj) in self.objects.registered() {
             if oid == unit_id {
                 continue;
             }
             // C++ AI.cpp:492 PartitionFilterLiveMapEnemies: status bit only.
-            if obj.status.effectively_dead {
+            if obj.status.effectively_dead || me_off != obj.status.off_map {
+                continue;
+            }
+            // Cheap 2D bounding distance reject BEFORE acquiring TeamFactory RwLock
+            // inside object_relationship — eliminates the dominant cost in large battles.
+            let dist = me.distance_to_object(obj);
+            if dist > range {
                 continue;
             }
             let is_enemy = if me.is_undetected_defector() || obj.is_undetected_defector() {
@@ -154,14 +167,12 @@ impl GameLogic {
                 // that undetected → Allies. Neither is ENEMIES.
                 false
             } else if self.has_object_ownership_provenance(me, obj) {
-                self.object_relationship(me, obj) == game_engine::common::game_common::Relationship::Enemies
+                self.object_relationship(me, obj)
+                    == game_engine::common::game_common::Relationship::Enemies
             } else {
                 obj.is_targetable_by_enemy_of(me_team)
             };
             if !is_enemy {
-                continue;
-            }
-            if me_off != obj.status.off_map {
                 continue;
             }
             let is_bldg = obj.is_kind_of(crate::game_logic::KindOf::Structure)
@@ -179,12 +190,6 @@ impl GameLogic {
                 continue;
             }
             let opos = obj.get_position();
-            // C++ AI::findClosestEnemy / leftover FROM_BOUNDINGSPHERE_2D:
-            // center XY minus both bounding-circle radii (0 if hulls overlap).
-            let dist = me.distance_to_object(obj);
-            if dist > range {
-                continue;
-            }
             if within_ar
                 && !me.is_within_attack_range_with_solo_set(obj, &self.solo_weapon_bonus_set)
             {
@@ -198,15 +203,9 @@ impl GameLogic {
             if unfogged {
                 // C++ PartitionFilterFreeOfFog: human idle AI only acquires
                 // OBJECTSHROUD_CLEAR targets (AIUpdate.cpp:4608-4619).
-                let viewer = me.owner_player_id;
-                let clear = viewer
-                    .and_then(|pid| {
-                        self.world_services
-                            .shroud()
-                            .lock()
-                            .ok()
-                            .and_then(|mgr| mgr.get_host_object_shroud_status(pid, oid.0))
-                    })
+                let clear = shroud_guard
+                    .as_ref()
+                    .and_then(|(pid, mgr)| mgr.get_host_object_shroud_status(*pid, oid.0))
                     .is_some_and(|status| {
                         matches!(status, generals_sim::object::ObjectShroudStatus::Clear)
                     });

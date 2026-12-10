@@ -2,7 +2,7 @@
 use crate::core::error::Result;
 use crate::material_system::MaterialPassClass;
 use crate::render_object_system::{FogSettings, RenderInfoClass};
-use crate::rendering::frame_uniform_arena::FrameUniformArena;
+use crate::rendering::frame_uniform_arena::{FrameUniformArena, FrameUniformSlice};
 use crate::rendering::lighting_system::{LightClass, LightEnvironmentClass, LightType};
 use crate::rendering::shadow_system::live_cascade_shadow::LiveCascadeShadowMap;
 use bytemuck::{Pod, Zeroable};
@@ -270,17 +270,26 @@ impl WgpuMaterialBinds {
         })
     }
 
-    /// Persistent dynamic-offset Camera bind group cached per `(pipeline, slot, arena_page)`.
-    pub fn camera_dynamic(
+    /// Stage `CameraUniform` once per render pass so every mesh draw shares one
+    /// arena slice and zero redundant 256-byte uploads occur.
+    pub fn allocate_camera_slice(
+        gpu: &GpuDevice,
+        arena: &mut FrameUniformArena,
+        render_info: &RenderInfoClass,
+    ) -> Result<FrameUniformSlice> {
+        let uniform = Self::camera_uniform(render_info);
+        arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)
+    }
+
+    /// Bind an already-staged `CameraUniform` slice using the cached dynamic
+    /// bind group for `(pipeline, slot, arena_page)`.
+    pub fn camera_dynamic_from_slice(
         gpu: &GpuDevice,
         pipeline: &wgpu::RenderPipeline,
         slot: u32,
-        arena: &mut FrameUniformArena,
-        render_info: &RenderInfoClass,
+        slice: &FrameUniformSlice,
         group_cache: &mut SingleDynamicGroupCache,
-    ) -> Result<DynamicUniformBind> {
-        let uniform = Self::camera_uniform(render_info);
-        let slice = arena.allocate(gpu, bytemuck::bytes_of(&uniform), 256)?;
+    ) -> DynamicUniformBind {
         let key = (
             pipeline as *const wgpu::RenderPipeline as usize,
             slot,
@@ -314,12 +323,31 @@ impl WgpuMaterialBinds {
                 (group, true)
             }
         };
-        Ok(DynamicUniformBind {
+        DynamicUniformBind {
             buffer: Arc::clone(&slice.buffer),
             bind_group,
             offset: slice.offset as u32,
             created,
-        })
+        }
+    }
+
+    /// Persistent dynamic-offset Camera bind group cached per `(pipeline, slot, arena_page)`.
+    pub fn camera_dynamic(
+        gpu: &GpuDevice,
+        pipeline: &wgpu::RenderPipeline,
+        slot: u32,
+        arena: &mut FrameUniformArena,
+        render_info: &RenderInfoClass,
+        group_cache: &mut SingleDynamicGroupCache,
+    ) -> Result<DynamicUniformBind> {
+        let slice = Self::allocate_camera_slice(gpu, arena, render_info)?;
+        Ok(Self::camera_dynamic_from_slice(
+            gpu,
+            pipeline,
+            slot,
+            &slice,
+            group_cache,
+        ))
     }
 
     /// UV-transform uniform in the frame arena (no per-draw buffer creation).

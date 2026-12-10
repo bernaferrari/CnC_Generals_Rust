@@ -1621,8 +1621,11 @@ impl GameLogic {
                 return Ok(());
             };
             o.physics_motion.take_pending_ground_collide();
-            let chute =
-                o.is_parachuting() || o.template_name.to_ascii_lowercase().contains("parachute");
+            let chute = o.is_parachuting()
+                || o.template_name
+                    .as_bytes()
+                    .windows(9)
+                    .any(|w| w.eq_ignore_ascii_case(b"parachute"));
             (o.contained_by, chute)
         };
         let chute_id = if is_chute {
@@ -1630,7 +1633,11 @@ impl GameLogic {
         } else {
             container.filter(|cid| {
                 self.objects.get(cid).is_some_and(|c| {
-                    c.is_parachuting() || c.template_name.to_ascii_lowercase().contains("parachute")
+                    c.is_parachuting()
+                        || c.template_name
+                            .as_bytes()
+                            .windows(9)
+                            .any(|w| w.eq_ignore_ascii_case(b"parachute"))
                 })
             })
         };

@@ -215,12 +215,15 @@ pub struct RenderPassResources {
     // address to be reused before the next adjacent draw.
     bound_pipeline: Option<Arc<wgpu::RenderPipeline>>,
     bound_camera_group: Option<Arc<wgpu::BindGroup>>,
+    /// Single CameraUniform slice staged once per render pass and shared across
+    /// every mesh draw in that pass.
+    camera_slice: Option<crate::rendering::frame_uniform_arena::FrameUniformSlice>,
 }
 
 #[derive(Default)]
 struct ConsecutiveCommandState {
     pipeline: Option<usize>,
-    camera_group: Option<usize>,
+    camera_group: Option<(usize, Option<u32>)>,
 }
 
 impl ConsecutiveCommandState {
@@ -235,11 +238,12 @@ impl ConsecutiveCommandState {
         true
     }
 
-    fn camera_group_needs_set(&mut self, group: usize) -> bool {
-        if self.camera_group == Some(group) {
+    fn camera_group_needs_set(&mut self, group: usize, offset: Option<u32>) -> bool {
+        let key = (group, offset);
+        if self.camera_group == Some(key) {
             return false;
         }
-        self.camera_group = Some(group);
+        self.camera_group = Some(key);
         true
     }
 }
@@ -289,13 +293,18 @@ impl RenderPassResources {
         offsets: &[u32],
     ) {
         let group_identity = Arc::as_ptr(&bind_group) as usize;
+        let single_offset = match offsets {
+            [] => Some(None),
+            [only] => Some(Some(*only)),
+            _ => None,
+        };
         let is_redundant_camera_bind = slot == 0
-            && offsets.is_empty()
-            && !self.command_state.camera_group_needs_set(group_identity);
+            && single_offset
+                .is_some_and(|off| !self.command_state.camera_group_needs_set(group_identity, off));
         if !is_redundant_camera_bind {
             render_pass.set_bind_group(slot, bind_group.as_ref(), offsets);
             if slot == 0 {
-                if offsets.is_empty() {
+                if single_offset.is_some() {
                     self.bound_camera_group = Some(Arc::clone(&bind_group));
                 } else {
                     self.command_state.camera_group = None;
@@ -952,14 +961,31 @@ impl MeshRenderManager {
             false,
         );
 
-        let camera_binds = WgpuMaterialBinds::camera_dynamic(
-            self.gpu_device.as_ref(),
-            pipeline.as_ref(),
-            0,
-            arena,
-            render_info,
-            &mut self.dynamic_uniform_groups,
-        )?;
+        let camera_binds = match resources.camera_slice.as_ref() {
+            Some(slice) => WgpuMaterialBinds::camera_dynamic_from_slice(
+                self.gpu_device.as_ref(),
+                pipeline.as_ref(),
+                0,
+                slice,
+                &mut self.dynamic_uniform_groups,
+            ),
+            None => {
+                let slice = WgpuMaterialBinds::allocate_camera_slice(
+                    self.gpu_device.as_ref(),
+                    arena,
+                    render_info,
+                )?;
+                let binds = WgpuMaterialBinds::camera_dynamic_from_slice(
+                    self.gpu_device.as_ref(),
+                    pipeline.as_ref(),
+                    0,
+                    &slice,
+                    &mut self.dynamic_uniform_groups,
+                );
+                resources.camera_slice = Some(slice);
+                binds
+            }
+        };
         self.bind_cache.record_lookup(camera_binds.created);
         let projection = projected.projection();
         let model_binds = WgpuMaterialBinds::model(
@@ -1219,14 +1245,31 @@ impl MeshRenderManager {
             occlusion_mask,
         );
         let pipeline_id = super::bind_cache::addr(&pipeline);
-        let camera_binds = WgpuMaterialBinds::camera_dynamic(
-            self.gpu_device.as_ref(),
-            pipeline.as_ref(),
-            0,
-            arena,
-            render_info,
-            &mut self.dynamic_uniform_groups,
-        )?;
+        let camera_binds = match resources.camera_slice.as_ref() {
+            Some(slice) => WgpuMaterialBinds::camera_dynamic_from_slice(
+                self.gpu_device.as_ref(),
+                pipeline.as_ref(),
+                0,
+                slice,
+                &mut self.dynamic_uniform_groups,
+            ),
+            None => {
+                let slice = WgpuMaterialBinds::allocate_camera_slice(
+                    self.gpu_device.as_ref(),
+                    arena,
+                    render_info,
+                )?;
+                let binds = WgpuMaterialBinds::camera_dynamic_from_slice(
+                    self.gpu_device.as_ref(),
+                    pipeline.as_ref(),
+                    0,
+                    &slice,
+                    &mut self.dynamic_uniform_groups,
+                );
+                resources.camera_slice = Some(slice);
+                binds
+            }
+        };
         self.bind_cache.record_lookup(camera_binds.created);
 
         let vertex_material = pass.get_vertex_material();
@@ -1281,7 +1324,7 @@ impl MeshRenderManager {
         resources.retain_buffer(Arc::clone(&model_binds.model_buffer));
         resources.retain_buffer(Arc::clone(&model_binds.lighting_buffer));
 
-        let (uv_group, uv_offsets): (Arc<wgpu::BindGroup>, Vec<u32>) = if prepared.is_skinned {
+        let (uv_group, uv_offset): (Arc<wgpu::BindGroup>, u32) = if prepared.is_skinned {
             let identity_palette = [Mat4::IDENTITY];
             let palette = mesh
                 .bone_palette_view()
@@ -1302,7 +1345,7 @@ impl MeshRenderManager {
             self.bind_cache.record_lookup(binds.created);
             resources.retain_buffer(Arc::clone(&binds.bones_buffer));
             resources.retain_buffer(Arc::clone(&binds.uv_transform_buffer));
-            (binds.bind_group, vec![binds.offset])
+            (binds.bind_group, binds.offset)
         } else {
             let uv_transform_binds = WgpuMaterialBinds::uv_transform_dynamic(
                 self.gpu_device.as_ref(),
@@ -1315,7 +1358,7 @@ impl MeshRenderManager {
             )?;
             self.bind_cache.record_lookup(uv_transform_binds.created);
             resources.retain_buffer(uv_transform_binds.buffer);
-            (uv_transform_binds.bind_group, vec![uv_transform_binds.offset])
+            (uv_transform_binds.bind_group, uv_transform_binds.offset)
         };
 
         let vertex_colors = self.vertex_color_buffers(pass);
@@ -1353,7 +1396,7 @@ impl MeshRenderManager {
             let offsets = vec![
                 vec![camera_binds.offset],
                 Vec::new(),
-                uv_offsets,
+                vec![uv_offset],
                 model_binds.offsets.to_vec(),
             ];
             let posed_positions = if prepared.is_skinned {
@@ -1386,16 +1429,12 @@ impl MeshRenderManager {
                 &[camera_binds.offset],
             );
             resources.set_bind_group(render_pass, MESH_TEXTURE_GROUP, material_group);
-            if uv_offsets.is_empty() {
-                resources.set_bind_group(render_pass, MESH_UV_GROUP, uv_group);
-            } else {
-                resources.set_bind_group_with_offsets(
-                    render_pass,
-                    MESH_UV_GROUP,
-                    uv_group,
-                    &uv_offsets,
-                );
-            }
+            resources.set_bind_group_with_offsets(
+                render_pass,
+                MESH_UV_GROUP,
+                uv_group,
+                &[uv_offset],
+            );
             resources.set_bind_group_with_offsets(
                 render_pass,
                 MESH_MODEL_GROUP,
@@ -1940,14 +1979,16 @@ mod per_mesh_lighting_tests {
         let mut state = ConsecutiveCommandState::default();
         assert!(state.pipeline_needs_set(11));
         assert!(!state.pipeline_needs_set(11));
-        assert!(state.camera_group_needs_set(21));
-        assert!(!state.camera_group_needs_set(21));
+        assert!(state.camera_group_needs_set(21, Some(0)));
+        assert!(!state.camera_group_needs_set(21, Some(0)));
+        assert!(state.camera_group_needs_set(21, Some(256)));
+        assert!(!state.camera_group_needs_set(21, Some(256)));
 
         // A pipeline transition forces both a pipeline write and a new
         // camera-group write, even when the same group identity is reused.
         assert!(state.pipeline_needs_set(12));
-        assert!(state.camera_group_needs_set(21));
-        assert!(!state.camera_group_needs_set(21));
+        assert!(state.camera_group_needs_set(21, Some(256)));
+        assert!(!state.camera_group_needs_set(21, Some(256)));
     }
 
     #[test]

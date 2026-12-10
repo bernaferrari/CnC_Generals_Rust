@@ -91,6 +91,7 @@ impl RenderPipeline {
             current_pass: None,
             current_player_id: 0, // Default to player 0
             missing_ini_objects: HashSet::new(),
+            template_fallback_texture_cache: HashMap::new(),
             failed_model_resolutions: Default::default(),
             debug_last_alive_objects: 0,
             debug_last_terrain_chunks: 0,
@@ -146,6 +147,7 @@ impl RenderPipeline {
             // need one retry through this renderer's asset owner.
             manager.clear_missing_model_cache();
         }
+        self.template_fallback_texture_cache.clear();
         self.forward_pass.application_assets = Some(application_assets);
     }
 
