@@ -136,9 +136,12 @@ impl GameLogic {
         interpreter: Option<crate::game_logic::ScriptExecution<'_>>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let outcome = self.execute_receiving_object_ocl_with_births(
+        // C++ CreateObjectDie.cpp:76-78 passes the resolved damageDealer as secondary.
+        let damage_dealer = self.objects.get(&id).and_then(|obj| obj.last_damage_source);
+        let outcome = self.execute_receiving_object_ocl_with_secondary(
             &config.ocl_name,
             id,
+            damage_dealer,
             interpreter,
             presentation_effects,
         );

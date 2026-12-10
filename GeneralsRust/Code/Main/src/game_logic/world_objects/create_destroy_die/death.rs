@@ -957,10 +957,8 @@ impl GameLogic {
     pub(in super::super::super) fn apply_dam_die_enable_waveguides(&mut self) {
         let frame = self.frame;
         for obj in self.objects.registered_values_mut() {
-            let is_wg = obj.is_kind_of(crate::game_logic::KindOf::WaveGuide)
-                || crate::game_logic::host_dam_die::is_wave_guide_template(&obj.template_name)
-                || crate::game_logic::host_wave_guide::is_wave_guide_template(&obj.template_name);
-            if is_wg {
+            // C++ DamDie.cpp:71-84 enables only KINDOF_WAVEGUIDE objects.
+            if obj.is_kind_of(crate::game_logic::KindOf::WaveGuide) {
                 obj.status.disabled_default = false;
                 if obj.wave_guide_data.is_none() {
                     let mut wg = crate::game_logic::host_wave_guide::HostWaveGuideData::default();

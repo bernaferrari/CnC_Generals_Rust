@@ -119,6 +119,8 @@ struct RegisteredState {
 pub struct StateMachine {
     sleep_till: u32,
     default_state_id: StateId,
+    default_state_inited: bool,
+    transition_depth: u32,
     current_state_id: StateId,
     current_state: Option<StateId>,
     states: HashMap<StateId, RegisteredState>,
@@ -140,6 +142,8 @@ impl StateMachine {
         Self {
             sleep_till: 0,
             default_state_id: 0,
+            default_state_inited: false,
+            transition_depth: 0,
             current_state_id: 0,
             current_state: None,
             states: HashMap::new(),
@@ -262,11 +266,17 @@ impl StateMachine {
     }
 
     pub fn init_default_state(&mut self) -> StateReturnType {
+        // C++ StateMachine.cpp:641-708: a second init returns Failure without re-entering.
+        if self.default_state_inited {
+            return StateReturnType::Failure;
+        }
+        self.default_state_inited = true;
         self.internal_set_state(self.default_state_id, StateExitType::Normal)
     }
 
     pub fn reset_to_default_state(&mut self) -> StateReturnType {
-        if self.locked {
+        // C++ StateMachine.cpp:352-389: reset fails before init or while locked.
+        if !self.default_state_inited || self.locked {
             return StateReturnType::Failure;
         }
         if let Some(current_id) = self.current_state {
@@ -326,7 +336,7 @@ impl StateMachine {
         } else {
             StateReturnType::Failure
         };
-        self.friend_check_for_transitions(enter_status, 0)
+        self.friend_check_for_transitions(enter_status)
     }
 
     /// C++ `StateMachine::updateStateMachine`.
@@ -352,17 +362,22 @@ impl StateMachine {
             return self.friend_check_for_sleep_transitions(status);
         }
 
-        self.friend_check_for_transitions(status, 0)
+        self.friend_check_for_transitions(status)
     }
 
-    fn friend_check_for_transitions(
-        &mut self,
-        status: StateReturnType,
-        depth: u32,
-    ) -> StateReturnType {
-        if depth >= MAX_STATE_TRANSITIONS {
-            return status;
+    fn friend_check_for_transitions(&mut self, status: StateReturnType) -> StateReturnType {
+        // C++ StateMachine.cpp:92-101 & :185-194: accumulate depth across nested
+        // internal_set_state -> friend_check_for_transitions calls, aborting at 20.
+        if self.transition_depth >= MAX_STATE_TRANSITIONS {
+            return StateReturnType::Failure;
         }
+        self.transition_depth += 1;
+        let result = self.friend_check_for_transitions_inner(status);
+        self.transition_depth -= 1;
+        result
+    }
+
+    fn friend_check_for_transitions_inner(&mut self, status: StateReturnType) -> StateReturnType {
         if status.is_sleep() {
             return self.friend_check_for_sleep_transitions(status);
         }

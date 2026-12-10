@@ -1250,6 +1250,12 @@ impl PathfindingSystem {
             .grid
             .path_cell_on_layer(goal_grid, requested_goal_layer)
             .0;
+        // C++ AIPathfind.cpp:8689-8691: wall destination with zone == 0 cannot be pathed.
+        if goal_layer == PathfindLayerEnum::Wall
+            && self.grid.path_zone_on_layer(goal_grid, goal_layer) == 0
+        {
+            return None;
+        }
         let seeker_player = unit.owner_player_id;
         let footprint = MovementFootprint {
             mover,

@@ -254,31 +254,33 @@ where
 {
     let attack_range_sqr = weapon.attack_range * weapon.attack_range;
     let dist_sqr = if victim.bridge {
-        let mut distance = boundary_distance_squared_2d(
-            source.position,
-            source.bounding_circle_radius,
-            victim.position,
-            victim.bounding_circle_radius,
-        );
-        if distance > attack_range_sqr {
-            if let Some((first, second)) = host.bridge_attack_points() {
+        // C++ Weapon.cpp:2157-2172: for KINDOF_BRIDGE, always measure against
+        // bridge attack point 1, then point 2 if point 1 is out of range (never
+        // victim center/bounding-circle radius first).
+        if let Some((first, second)) = host.bridge_attack_points() {
+            let mut distance = boundary_distance_squared_2d(
+                source.position,
+                source.bounding_circle_radius,
+                first,
+                0.0,
+            );
+            if distance > attack_range_sqr {
                 distance = boundary_distance_squared_2d(
                     source.position,
                     source.bounding_circle_radius,
-                    first,
+                    second,
                     0.0,
                 );
-                if distance > attack_range_sqr {
-                    distance = boundary_distance_squared_2d(
-                        source.position,
-                        source.bounding_circle_radius,
-                        second,
-                        0.0,
-                    );
-                }
             }
+            distance
+        } else {
+            boundary_distance_squared_2d(
+                source.position,
+                source.bounding_circle_radius,
+                victim.position,
+                victim.bounding_circle_radius,
+            )
         }
-        distance
     } else {
         boundary_distance_squared_2d(
             source.position,

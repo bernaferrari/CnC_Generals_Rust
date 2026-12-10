@@ -128,15 +128,8 @@ impl AISkirmishPlayer {
     /// Load side build list, adjustBuildList to start CC, compute base center,
     /// buildStructureNow for initiallyBuilt else incrementNumRebuilds.
     pub fn new_map(&mut self) {
-        // Reset skirmish-specific state (do not call AIPlayer::newMap — C++ doesn't).
-        self.cur_front_base_defense = 0;
-        self.cur_flank_base_defense = 0;
-        self.cur_front_left_defense_angle = 0.0;
-        self.cur_front_right_defense_angle = 0.0;
-        self.cur_left_flank_left_defense_angle = 0.0;
-        self.cur_left_flank_right_defense_angle = 0.0;
-        self.cur_right_flank_left_defense_angle = 0.0;
-        self.cur_right_flank_right_defense_angle = 0.0;
+        // C++ AISkirmishPlayer.cpp:1051-1091: newMap does not reset base-defense
+        // fan counters or angles (initialized only in the constructor / xfer).
         self.frame_to_check_enemy = 0;
         self.current_enemy = None;
 

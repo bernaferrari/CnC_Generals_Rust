@@ -506,6 +506,7 @@ impl KindOf {
             "IGNORE_DOCKING_BONES" | "IGNOREDOCKINGBONES" => Some(Self::IgnoreDockingBones),
             "TECH_BASE_DEFENSE" | "TECHBASEDEFENSE" => Some(Self::TechBaseDefense),
             "CAN_RAPPEL" | "CANRAPPEL" => Some(Self::CanRappel),
+            "WAVEGUIDE" | "WAVE_GUIDE" => Some(Self::WaveGuide),
 
             "DRONE" => Some(Self::Drone),
             _ => None,
