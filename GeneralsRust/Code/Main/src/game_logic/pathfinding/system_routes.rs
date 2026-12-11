@@ -6,15 +6,15 @@ use generals_sim::pathfinding::visit_cell_line;
 
 type ClosestPathCell = (i32, i32, u8);
 
+const GROUND_LID: u8 = PathfindLayerEnum::Ground as u8;
 const CLOSEST_CELL_BIAS: i32 = 1024;
 const CLOSEST_CELL_MASK: u32 = (1 << 14) - 1;
-const CLOSEST_CELL_NONE: u32 = u32::MAX;
 
 #[inline]
 fn pack_closest_cell(x: i32, y: i32, layer: u8) -> u32 {
     let bx = (x + CLOSEST_CELL_BIAS) as u32;
     let by = (y + CLOSEST_CELL_BIAS) as u32;
-    debug_assert!(bx <= CLOSEST_CELL_MASK && by <= CLOSEST_CELL_MASK && layer < 15);
+    debug_assert!(bx <= CLOSEST_CELL_MASK && by <= CLOSEST_CELL_MASK && layer <= 15);
     (bx & CLOSEST_CELL_MASK) | ((by & CLOSEST_CELL_MASK) << 14) | ((layer as u32 & 0x0f) << 28)
 }
 
@@ -68,10 +68,85 @@ impl PartialOrd for ClosestOpenEntry {
     }
 }
 
-type ClosestPathQueue = BinaryHeap<ClosestOpenEntry>;
+/// Compact 4-ary min-heap for `find_closest_path` open list.
+/// Half the tree height of a 2-ary `BinaryHeap`, and all 4 children (64 bytes)
+/// fit in a single CPU cache line during `pop` sift-down.
+#[derive(Debug, Default)]
+struct ClosestPathQueue {
+    data: Vec<ClosestOpenEntry>,
+}
+
+impl ClosestPathQueue {
+    #[inline]
+    fn clear(&mut self) {
+        self.data.clear();
+    }
+
+    #[inline]
+    fn push(&mut self, item: ClosestOpenEntry) {
+        let mut idx = self.data.len();
+        self.data.push(item);
+        let key = item.priority;
+        while idx > 0 {
+            let parent = (idx - 1) >> 2;
+            let parent_item = self.data[parent];
+            if parent_item.priority <= key {
+                break;
+            }
+            self.data[idx] = parent_item;
+            idx = parent;
+        }
+        self.data[idx] = item;
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<ClosestOpenEntry> {
+        let len = self.data.len();
+        if len == 0 {
+            return None;
+        }
+        let top = self.data[0];
+        let last = self.data.pop().unwrap();
+        let new_len = len - 1;
+        if new_len == 0 {
+            return Some(top);
+        }
+        let key = last.priority;
+        let mut idx = 0usize;
+        loop {
+            let first = (idx << 2) + 1;
+            if first >= new_len {
+                break;
+            }
+            let end = (first + 4).min(new_len);
+            let mut best = first;
+            let mut best_key = self.data[first].priority;
+            let mut child = first + 1;
+            while child < end {
+                let ckey = self.data[child].priority;
+                if ckey < best_key {
+                    best_key = ckey;
+                    best = child;
+                }
+                child += 1;
+            }
+            if best_key >= key {
+                break;
+            }
+            self.data[idx] = self.data[best];
+            idx = best;
+        }
+        self.data[idx] = last;
+        Some(top)
+    }
+}
 
 const CLOSEST_NODE_CLOSED: u8 = 1 << 0;
 const CLOSEST_NODE_BLOCKED_BY_ALLY: u8 = 1 << 1;
+const CLOSEST_NODE_LINE_CLEAR: u8 = 1 << 2;
+const CLOSEST_NODE_HAS_PARENT: u8 = 1 << 3;
+const CLOSEST_NODE_PRESENT: u8 = 1 << 4;
+const CLOSEST_NODE_LINE_BLOCKED: u8 = 1 << 5;
 
 /// Compact 12-byte node for `find_closest_path` (down from 24 bytes).
 #[derive(Debug, Clone, Copy)]
@@ -84,24 +159,39 @@ struct ClosestPathNode {
 impl ClosestPathNode {
     #[inline]
     fn new(cost: i32, parent: Option<ClosestPathCell>, closed: bool, blocked_by_ally: bool) -> Self {
-        let mut flags = 0u8;
+        let mut flags = CLOSEST_NODE_PRESENT;
         if closed {
             flags |= CLOSEST_NODE_CLOSED;
         }
         if blocked_by_ally {
             flags |= CLOSEST_NODE_BLOCKED_BY_ALLY;
         }
+        let parent_packed = if let Some((x, y, l)) = parent {
+            flags |= CLOSEST_NODE_HAS_PARENT;
+            pack_closest_cell(x, y, l)
+        } else {
+            0
+        };
         Self {
             cost,
-            parent_packed: parent
-                .map_or(CLOSEST_CELL_NONE, |(x, y, l)| pack_closest_cell(x, y, l)),
+            parent_packed,
             flags,
         }
     }
 
     #[inline]
+    fn new_line_clear(cost: i32, parent: ClosestPathCell) -> Self {
+        Self {
+            cost,
+            parent_packed: pack_closest_cell(parent.0, parent.1, parent.2),
+            flags: CLOSEST_NODE_PRESENT | CLOSEST_NODE_LINE_CLEAR | CLOSEST_NODE_HAS_PARENT,
+        }
+    }
+
+    #[inline]
     fn parent(self) -> Option<ClosestPathCell> {
-        (self.parent_packed != CLOSEST_CELL_NONE).then(|| unpack_closest_cell(self.parent_packed))
+        (self.flags & CLOSEST_NODE_HAS_PARENT != 0)
+            .then(|| unpack_closest_cell(self.parent_packed))
     }
 
     #[inline]
@@ -118,28 +208,46 @@ impl ClosestPathNode {
     fn is_blocked_by_ally(self) -> bool {
         self.flags & CLOSEST_NODE_BLOCKED_BY_ALLY != 0
     }
+
+    #[inline]
+    fn is_line_clear(self) -> bool {
+        self.flags & CLOSEST_NODE_LINE_CLEAR != 0
+    }
+
+    #[inline]
+    fn set_line_clear(&mut self) {
+        self.flags |= CLOSEST_NODE_LINE_CLEAR;
+    }
 }
 
 impl Default for ClosestPathNode {
     fn default() -> Self {
         Self {
             cost: 0,
-            parent_packed: CLOSEST_CELL_NONE,
+            parent_packed: 0,
             flags: 0,
         }
     }
 }
 
+/// 16-byte power-of-two slot combining generation stamp, A* node state, and
+/// per-search line-blocked cache into ONE cache line touch per cell probe.
+#[derive(Debug, Clone, Copy, Default)]
+struct ClosestPathSlot {
+    gen_stamp: u32,
+    node: ClosestPathNode,
+}
+
 /// Hybrid flat generation-stamped ground grid + elevated-layer FxHashMap.
-/// Ground cells (`layer == 0`, 99.9% of all `find_closest_path` nodes) index
-/// directly into `ground_nodes[y * width + x]` with O(1) stamp clearing and
-/// zero hashing; elevated bridge cells fall back to `elevated`.
+/// Ground cells (`layer == GROUND_LID`, 99.9% of all `find_closest_path` nodes)
+/// index directly into `ground_slots[y * width + x]` with O(1) stamp clearing,
+/// 1 cache line touch per probe, and zero hashing; elevated bridge cells fall
+/// back to `elevated`.
 #[derive(Debug, Default)]
 struct ClosestPathNodeMap {
     width: i32,
     height: i32,
-    ground_gen: Vec<u32>,
-    ground_nodes: Vec<ClosestPathNode>,
+    ground_slots: Vec<ClosestPathSlot>,
     stamp: u32,
     elevated: FxHashMap<ClosestPathCell, ClosestPathNode>,
 }
@@ -151,26 +259,31 @@ impl ClosestPathNodeMap {
             self.elevated.clear();
         }
         let len = (width.max(0) as usize) * (height.max(0) as usize);
-        if self.width != width || self.height != height || self.ground_gen.len() != len {
+        if self.width != width || self.height != height || self.ground_slots.len() != len {
             self.width = width;
             self.height = height;
-            self.ground_gen.clear();
-            self.ground_gen.resize(len, 0);
-            self.ground_nodes.clear();
-            self.ground_nodes.resize(len, ClosestPathNode::default());
+            self.ground_slots.clear();
+            self.ground_slots.resize(len, ClosestPathSlot::default());
             self.stamp = 1;
             return;
         }
         self.stamp = self.stamp.wrapping_add(1);
         if self.stamp == 0 {
-            self.ground_gen.fill(0);
+            for slot in &mut self.ground_slots {
+                slot.gen_stamp = 0;
+            }
             self.stamp = 1;
         }
     }
 
     #[inline]
     fn ground_index(&self, key: ClosestPathCell) -> Option<usize> {
-        if key.2 == 0 && key.0 >= 0 && key.1 >= 0 && key.0 < self.width && key.1 < self.height {
+        if key.2 == GROUND_LID
+            && key.0 >= 0
+            && key.1 >= 0
+            && key.0 < self.width
+            && key.1 < self.height
+        {
             Some((key.1 * self.width + key.0) as usize)
         } else {
             None
@@ -180,7 +293,8 @@ impl ClosestPathNodeMap {
     #[inline]
     fn contains_key(&self, key: &ClosestPathCell) -> bool {
         if let Some(idx) = self.ground_index(*key) {
-            self.ground_gen[idx] == self.stamp
+            let slot = &self.ground_slots[idx];
+            slot.gen_stamp == self.stamp && (slot.node.flags & CLOSEST_NODE_PRESENT) != 0
         } else {
             self.elevated.contains_key(key)
         }
@@ -189,7 +303,9 @@ impl ClosestPathNodeMap {
     #[inline]
     fn get(&self, key: &ClosestPathCell) -> Option<&ClosestPathNode> {
         if let Some(idx) = self.ground_index(*key) {
-            (self.ground_gen[idx] == self.stamp).then(|| &self.ground_nodes[idx])
+            let slot = &self.ground_slots[idx];
+            (slot.gen_stamp == self.stamp && (slot.node.flags & CLOSEST_NODE_PRESENT) != 0)
+                .then_some(&slot.node)
         } else {
             self.elevated.get(key)
         }
@@ -198,30 +314,46 @@ impl ClosestPathNodeMap {
     #[inline]
     fn get_mut(&mut self, key: &ClosestPathCell) -> Option<&mut ClosestPathNode> {
         if let Some(idx) = self.ground_index(*key) {
-            (self.ground_gen[idx] == self.stamp).then(|| &mut self.ground_nodes[idx])
+            let slot = &mut self.ground_slots[idx];
+            (slot.gen_stamp == self.stamp && (slot.node.flags & CLOSEST_NODE_PRESENT) != 0)
+                .then_some(&mut slot.node)
         } else {
             self.elevated.get_mut(key)
         }
     }
 
     #[inline]
-    fn insert(&mut self, key: ClosestPathCell, node: ClosestPathNode) {
+    fn insert(&mut self, key: ClosestPathCell, mut node: ClosestPathNode) {
         if let Some(idx) = self.ground_index(key) {
-            self.ground_gen[idx] = self.stamp;
-            self.ground_nodes[idx] = node;
+            let slot = &mut self.ground_slots[idx];
+            let blocked = if slot.gen_stamp == self.stamp {
+                slot.node.flags & CLOSEST_NODE_LINE_BLOCKED
+            } else {
+                slot.gen_stamp = self.stamp;
+                0
+            };
+            node.flags |= CLOSEST_NODE_PRESENT | blocked;
+            slot.node = node;
         } else {
             self.elevated.insert(key, node);
         }
     }
 
     #[inline]
-    fn insert_if_vacant(&mut self, key: ClosestPathCell, node: ClosestPathNode) -> bool {
+    fn insert_if_vacant(&mut self, key: ClosestPathCell, mut node: ClosestPathNode) -> bool {
         if let Some(idx) = self.ground_index(key) {
-            if self.ground_gen[idx] == self.stamp {
-                return false;
-            }
-            self.ground_gen[idx] = self.stamp;
-            self.ground_nodes[idx] = node;
+            let slot = &mut self.ground_slots[idx];
+            let blocked = if slot.gen_stamp == self.stamp {
+                if (slot.node.flags & CLOSEST_NODE_PRESENT) != 0 {
+                    return false;
+                }
+                slot.node.flags & CLOSEST_NODE_LINE_BLOCKED
+            } else {
+                slot.gen_stamp = self.stamp;
+                0
+            };
+            node.flags |= CLOSEST_NODE_PRESENT | blocked;
+            slot.node = node;
             true
         } else if let std::collections::hash_map::Entry::Vacant(entry) = self.elevated.entry(key) {
             entry.insert(node);
@@ -232,13 +364,29 @@ impl ClosestPathNodeMap {
     }
 
     #[inline]
-    fn upsert_if_cheaper(&mut self, key: ClosestPathCell, node: ClosestPathNode) -> bool {
+    fn upsert_line_seed_if_cheaper(
+        &mut self,
+        key: ClosestPathCell,
+        mut node: ClosestPathNode,
+    ) -> bool {
         if let Some(idx) = self.ground_index(key) {
-            if self.ground_gen[idx] == self.stamp && self.ground_nodes[idx].cost <= node.cost {
-                return false;
-            }
-            self.ground_gen[idx] = self.stamp;
-            self.ground_nodes[idx] = node;
+            let slot = &mut self.ground_slots[idx];
+            let blocked = if slot.gen_stamp == self.stamp {
+                if (slot.node.flags & CLOSEST_NODE_PRESENT) != 0 {
+                    if slot.node.cost <= node.cost {
+                        if node.is_line_clear() {
+                            slot.node.set_line_clear();
+                        }
+                        return false;
+                    }
+                }
+                slot.node.flags & CLOSEST_NODE_LINE_BLOCKED
+            } else {
+                slot.gen_stamp = self.stamp;
+                0
+            };
+            node.flags |= CLOSEST_NODE_PRESENT | blocked;
+            slot.node = node;
             true
         } else {
             let entry = self.elevated.entry(key);
@@ -249,6 +397,25 @@ impl ClosestPathNodeMap {
             entry.insert_entry(node);
             true
         }
+    }
+
+    #[inline]
+    fn has_ground_idx(&self, idx: usize) -> bool {
+        let slot = &self.ground_slots[idx];
+        slot.gen_stamp == self.stamp && (slot.node.flags & CLOSEST_NODE_PRESENT) != 0
+    }
+
+    #[inline]
+    fn insert_ground_idx(&mut self, idx: usize, mut node: ClosestPathNode) {
+        let slot = &mut self.ground_slots[idx];
+        let blocked = if slot.gen_stamp == self.stamp {
+            slot.node.flags & CLOSEST_NODE_LINE_BLOCKED
+        } else {
+            slot.gen_stamp = self.stamp;
+            0
+        };
+        node.flags |= CLOSEST_NODE_PRESENT | blocked;
+        slot.node = node;
     }
 }
 
@@ -1590,6 +1757,13 @@ impl PathfindingSystem {
             // A stuck start uses all zones, even after another query pruned them.
             crate_pf.finder.clear_zone_passable_flags();
         }
+        // When `!got_hierarchical_path`, `apply_hierarchical_zone_prune_ex` /
+        // `clear_zone_passable_flags` marked every zone passable, so skipping
+        // `is_zone_passable` checks in the inner ray and neighbor loops is exact.
+        let crate_finder = got_hierarchical_path
+            .then(|| self.crate_astar.as_ref().map(|f| &f.finder))
+            .flatten();
+        let ignored_obstacle_id = self.ignore_obstacle_id.map_or(0, |id| id.0);
         while let Some(entry) = open.pop() {
             let f = entry.f();
             let g = entry.g;
@@ -1601,8 +1775,12 @@ impl PathfindingSystem {
                 continue;
             }
             node.set_closed();
+            let previous = node.parent().map(|(x, y, _)| (x, y));
             let cell = GridPos::new(cx, cy);
             let layer = PathfindLayerEnum::from_u32(lid as u32);
+            let dx = (goal_grid.x - cx).abs() as f32;
+            let dy = (goal_grid.y - cy).abs() as f32;
+            let dist_screen = dx * dx + dy * dy;
             if cell == goal_grid && layer == goal_layer {
                 let goal_ok = goal_accept_ok;
                 if goal_ok || closest_cell.is_none() {
@@ -1612,48 +1790,45 @@ impl PathfindingSystem {
                     found_goal_cell = true;
                     continue;
                 }
-            } else if !tunnel
-                && (!started_stuck
-                    || self.grid.valid_movement_position(
-                        cell,
-                        layer,
-                        surfaces,
-                        is_crusher,
-                        self.ignore_obstacle_id.map_or(0, |id| id.0),
-                    ))
-                && self.grid.check_destination_for_object(
-                    cell,
-                    layer,
-                    radius,
-                    center_in_cell,
-                    unit,
-                    objects,
-                )
-            {
-                let dx = (goal_grid.x - cx).abs() as f32;
-                let dy = (goal_grid.y - cy).abs() as f32;
-                let dist_screen = dx * dx + dy * dy;
-                if dist_screen < closest_screen_sqr {
-                    closest_screen_sqr = dist_screen;
-                }
+            } else if !tunnel {
                 // pathCostMultiplier: 0.2 approach, 0.0 null-findPath fallback.
                 let cost_term =
                     (g as f32) * ((g as f32) * COST_TO_DISTANCE_FACTOR_SQR) * path_cost_multiplier;
                 let dist_sqr = dist_screen + cost_term;
-                let better = match closest_cell {
-                    None => true,
-                    Some((_, _, best)) => dist_sqr < best,
-                };
-                if better {
-                    closest_cell = Some((cell, layer, dist_sqr));
+                // Only run the footprint destination check when this cell can
+                // actually tighten `closest_screen_sqr` or `closest_cell`.
+                let could_improve = dist_screen < closest_screen_sqr
+                    || closest_cell.is_none_or(|(_, _, best)| dist_sqr < best);
+                if could_improve
+                    && (!started_stuck
+                        || self.grid.valid_movement_position(
+                            cell,
+                            layer,
+                            surfaces,
+                            is_crusher,
+                            ignored_obstacle_id,
+                        ))
+                    && self.grid.check_destination_for_object(
+                        cell,
+                        layer,
+                        radius,
+                        center_in_cell,
+                        unit,
+                        objects,
+                    )
+                {
+                    if dist_screen < closest_screen_sqr {
+                        closest_screen_sqr = dist_screen;
+                    }
+                    if closest_cell.is_none_or(|(_, _, best)| dist_sqr < best) {
+                        closest_cell = Some((cell, layer, dist_sqr));
+                    }
                 }
             }
             // C++ stops expanding cells more than twice as far (in screen
             // distance) as the closest valid cell once the search is bounded
             // (AIPathfind.cpp:8850-8866).
-            let dx = (goal_grid.x - cx).abs() as f32;
-            let dy = (goal_grid.y - cy).abs() as f32;
-            if dx * dx + dy * dy > closest_screen_sqr * 4.0 {
+            if dist_screen > closest_screen_sqr * 4.0 {
                 const CELL_SIZE: f32 = 10.0;
                 let skip = !got_hierarchical_path
                     || examined_cells > 2000
@@ -1686,7 +1861,109 @@ impl PathfindingSystem {
                 }
             }
             if !tunnel && !self.seeker_downhill_only {
+                let is_ground_ray = layer == PathfindLayerEnum::Ground;
+                let ray_grid_width = self.grid.width();
+                let ray_grid_height = self.grid.height();
+                let mut prev_ray_cost = g;
                 visit_cell_line((cx, cy), (goal_grid.x, goal_grid.y), |from, to| {
+                    if is_ground_ray {
+                        if to.0 < 0
+                            || to.1 < 0
+                            || to.0 >= ray_grid_width
+                            || to.1 >= ray_grid_height
+                        {
+                            return false;
+                        }
+                        let to_idx = (to.1 * ray_grid_width + to.0) as usize;
+                        let stamp = nodes.stamp;
+                        let slot = &mut nodes.ground_slots[to_idx];
+                        let new_cost = prev_ray_cost + COST_ORTHO / 2;
+                        if slot.gen_stamp == stamp {
+                            let flags = slot.node.flags;
+                            if (flags & CLOSEST_NODE_LINE_BLOCKED) != 0 {
+                                return false;
+                            }
+                            if (flags & (CLOSEST_NODE_PRESENT | CLOSEST_NODE_LINE_CLEAR))
+                                == (CLOSEST_NODE_PRESENT | CLOSEST_NODE_LINE_CLEAR)
+                            {
+                                let existing_cost = slot.node.cost;
+                                if existing_cost <= new_cost {
+                                    prev_ray_cost = existing_cost;
+                                    return true;
+                                }
+                                slot.node = ClosestPathNode::new_line_clear(
+                                    new_cost,
+                                    (from.0, from.1, GROUND_LID),
+                                );
+                                prev_ray_cost = new_cost;
+                                enqueue_closest_path_node(
+                                    open,
+                                    &mut next_enqueue_order,
+                                    new_cost + heuristic(GridPos::new(to.0, to.1)),
+                                    new_cost,
+                                    to.0,
+                                    to.1,
+                                    GROUND_LID,
+                                );
+                                return true;
+                            }
+                        }
+                        let to_cell = GridPos::new(to.0, to.1);
+                        if is_human && !self.grid.human_extent_allows(to_cell, true) {
+                            if slot.gen_stamp == stamp {
+                                slot.node.flags |= CLOSEST_NODE_LINE_BLOCKED;
+                            } else {
+                                slot.gen_stamp = stamp;
+                                slot.node.flags = CLOSEST_NODE_LINE_BLOCKED;
+                            }
+                            return false;
+                        }
+                        let to_type = self.grid.cell_type_at_index(to_idx);
+                        if to_type == PathfindCellType::Cliff
+                            || self.grid.is_pinched_at_index(to_idx)
+                            || !(PathfindingGrid::type_passable_for(to_type, surfaces)
+                                || (is_crusher && self.grid.is_obstacle_fence_at_index(to_idx))
+                                || is_ignored_owned_obstacle(to_cell, PathfindLayerEnum::Ground))
+                            || crate_finder.is_some_and(|finder| {
+                                !finder.is_zone_passable(self.host_to_crate_coord(to_cell))
+                            })
+                            || !footprint.line_seed_clear(
+                                &self.grid,
+                                to_cell,
+                                PathfindLayerEnum::Ground,
+                            )
+                        {
+                            if slot.gen_stamp == stamp {
+                                slot.node.flags |= CLOSEST_NODE_LINE_BLOCKED;
+                            } else {
+                                slot.gen_stamp = stamp;
+                                slot.node.flags = CLOSEST_NODE_LINE_BLOCKED;
+                            }
+                            return false;
+                        }
+                        if slot.gen_stamp == stamp
+                            && (slot.node.flags & CLOSEST_NODE_PRESENT) != 0
+                            && slot.node.cost <= new_cost
+                        {
+                            slot.node.set_line_clear();
+                            prev_ray_cost = slot.node.cost;
+                            return true;
+                        }
+                        slot.gen_stamp = stamp;
+                        slot.node =
+                            ClosestPathNode::new_line_clear(new_cost, (from.0, from.1, GROUND_LID));
+                        prev_ray_cost = new_cost;
+                        enqueue_closest_path_node(
+                            open,
+                            &mut next_enqueue_order,
+                            new_cost + heuristic(to_cell),
+                            new_cost,
+                            to.0,
+                            to.1,
+                            GROUND_LID,
+                        );
+                        return true;
+                    }
                     let from_cell = GridPos::new(from.0, from.1);
                     let to_cell = GridPos::new(to.0, to.1);
                     if !self.grid.is_valid_pos(to_cell)
@@ -1696,20 +1973,19 @@ impl PathfindingSystem {
                     }
                     let from_layer = self.grid.path_cell_on_layer(from_cell, layer).0;
                     let (to_layer, to_type) = self.grid.path_cell_on_layer(to_cell, layer);
-                    if !self.grid.valid_movement_position(
-                        to_cell,
-                        to_layer,
-                        surfaces,
-                        is_crusher,
-                        self.ignore_obstacle_id.map_or(0, |id| id.0),
-                    ) || (to_layer == PathfindLayerEnum::Ground
-                        && self.crate_astar.as_ref().is_some_and(|finder| {
-                            !finder
-                                .finder
-                                .is_zone_passable(self.host_to_crate_coord(to_cell))
-                        }))
+                    if to_type == PathfindCellType::Cliff
                         || (to_layer == PathfindLayerEnum::Ground && self.grid.is_pinched(to_cell))
-                        || to_type == PathfindCellType::Cliff
+                        || !self.grid.valid_movement_position(
+                            to_cell,
+                            to_layer,
+                            surfaces,
+                            is_crusher,
+                            ignored_obstacle_id,
+                        )
+                        || (to_layer == PathfindLayerEnum::Ground
+                            && crate_finder.is_some_and(|finder| {
+                                !finder.is_zone_passable(self.host_to_crate_coord(to_cell))
+                            }))
                         || !footprint.line_seed_clear(&self.grid, to_cell, from_layer)
                     {
                         return false;
@@ -1720,10 +1996,8 @@ impl PathfindingSystem {
                         return false;
                     };
                     let new_cost = from_node.cost + COST_ORTHO / 2;
-                    if !nodes.upsert_if_cheaper(
-                        to_key,
-                        ClosestPathNode::new(new_cost, Some(from_key), false, false),
-                    ) {
+                    let candidate = ClosestPathNode::new(new_cost, Some(from_key), false, false);
+                    if !nodes.upsert_line_seed_if_cheaper(to_key, candidate) {
                         return true;
                     }
                     enqueue_closest_path_node(
@@ -1738,31 +2012,50 @@ impl PathfindingSystem {
                     true
                 });
             }
-            let previous = nodes.get(&key).and_then(|n| n.parent()).map(|(x, y, _)| (x, y));
+            let is_ground_layer = layer == PathfindLayerEnum::Ground;
+            let grid_width = self.grid.width();
+            let grid_height = self.grid.height();
             let mut neighbor_flags = [false; 8];
             for (i, (dx, dy)) in deltas.iter().enumerate() {
                 let nx = cx + dx;
                 let ny = cy + dy;
+                if nx < 0 || ny < 0 || nx >= grid_width || ny >= grid_height {
+                    continue;
+                }
                 let nc = GridPos::new(nx, ny);
-                if !self.grid.is_valid_pos(nc) {
-                    continue;
-                }
-                let (neighbor_layer, neighbor_type) = self.grid.path_cell_on_layer(nc, layer);
-                let nkey = (nx, ny, neighbor_layer as u8);
-                if nodes.contains_key(&nkey) {
-                    continue;
-                }
-                if !self.grid.human_extent_allows(nc, is_human) {
+                let (neighbor_layer, neighbor_type, nkey, ground_idx) = if is_ground_layer {
+                    let gidx = (ny * grid_width + nx) as usize;
+                    if nodes.has_ground_idx(gidx) {
+                        continue;
+                    }
+                    (
+                        PathfindLayerEnum::Ground,
+                        self.grid.cell_type_at_index(gidx),
+                        (nx, ny, GROUND_LID),
+                        Some(gidx),
+                    )
+                } else {
+                    let (neighbor_layer, neighbor_type) = self.grid.path_cell_on_layer(nc, layer);
+                    let nkey = (nx, ny, neighbor_layer as u8);
+                    if nodes.contains_key(&nkey) {
+                        continue;
+                    }
+                    (neighbor_layer, neighbor_type, nkey, None)
+                };
+                if is_human && !self.grid.human_extent_allows(nc, true) {
                     continue;
                 }
                 if PathfindingGrid::skip_diagonal_if_squeezed(i, &neighbor_flags) {
                     continue;
                 }
-                let movement_valid = self
-                    .grid
-                    .cell_passable_for_layer(nc, layer, surfaces, is_crusher)
+                let movement_valid = PathfindingGrid::type_passable_for(neighbor_type, surfaces)
                     || is_ignored_owned_obstacle(nc, layer)
-                    || (self.grid.is_obstacle_fence(nc) && is_crusher);
+                    || (is_crusher
+                        && if let Some(gidx) = ground_idx {
+                            self.grid.is_obstacle_fence_at_index(gidx)
+                        } else {
+                            self.grid.is_obstacle_fence(nc)
+                        });
                 if !movement_valid && !tunnel {
                     continue;
                 }
@@ -1771,8 +2064,11 @@ impl PathfindingSystem {
                 if occupancy.is_none() && !tunnel {
                     continue;
                 }
-                let pinched =
-                    neighbor_layer == PathfindLayerEnum::Ground && self.grid.is_pinched(nc);
+                let pinched = if let Some(gidx) = ground_idx {
+                    self.grid.is_pinched_at_index(gidx)
+                } else {
+                    neighbor_layer == PathfindLayerEnum::Ground && self.grid.is_pinched(nc)
+                };
                 if movement_valid && occupancy.is_some() && !pinched {
                     tunnel = false;
                 }
@@ -1786,10 +2082,8 @@ impl PathfindingSystem {
                     (from_z - to_z).abs() < self.grid.grid_size()
                 };
                 let not_zone_passable = neighbor_layer == PathfindLayerEnum::Ground
-                    && self.crate_astar.as_ref().is_some_and(|finder| {
-                        !finder
-                            .finder
-                            .is_zone_passable(self.host_to_crate_coord(nc))
+                    && crate_finder.is_some_and(|finder| {
+                        !finder.is_zone_passable(self.host_to_crate_coord(nc))
                     });
                 let is_obstacle = neighbor_type == PathfindCellType::Obstacle;
                 step += closest_cost::neighbor_surcharges(
@@ -1806,15 +2100,17 @@ impl PathfindingSystem {
                 }
                 let ng = g + step;
                 examined_cells += 1;
-                nodes.insert(
-                    nkey,
-                    ClosestPathNode::new(
-                        ng,
-                        Some(key),
-                        false,
-                        !self.seeker_can_path_through_units && ally_blocks,
-                    ),
+                let new_node = ClosestPathNode::new(
+                    ng,
+                    Some(key),
+                    false,
+                    !self.seeker_can_path_through_units && ally_blocks,
                 );
+                if let Some(gidx) = ground_idx {
+                    nodes.insert_ground_idx(gidx, new_node);
+                } else {
+                    nodes.insert(nkey, new_node);
+                }
                 let f = ng + if tunnel { 0 } else { heuristic(nc) };
                 enqueue_closest_path_node(
                     open,

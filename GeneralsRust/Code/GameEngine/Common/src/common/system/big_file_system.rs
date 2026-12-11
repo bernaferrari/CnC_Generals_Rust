@@ -1308,24 +1308,23 @@ impl BigFileSystem {
             _ => None,
         };
 
-        let is_non_asset_dir = |name: &std::ffi::OsStr| -> bool {
+        let is_non_asset_dir = |name: &std::ffi::OsStr, is_cargo_root: bool| -> bool {
             let Some(name) = name.to_str() else {
                 return false;
             };
-            matches!(
-                name,
-                ".git"
-                    | ".svn"
-                    | ".hg"
-                    | ".cargo"
-                    | ".beads"
-                    | ".grok"
-                    | ".claude"
-                    | ".cursor"
-                    | "target"
-                    | "node_modules"
-                    | "Library"
-            ) || name.eq_ignore_ascii_case("target")
+            if name.starts_with('.') {
+                return true;
+            }
+            if is_cargo_root
+                && matches!(
+                    name,
+                    "Code" | "src" | "docs" | "scripts" | "tests" | "tools" | "artifacts" | "validation"
+                )
+            {
+                return true;
+            }
+            matches!(name, "target" | "node_modules" | "Library")
+                || name.eq_ignore_ascii_case("target")
                 || name.eq_ignore_ascii_case("node_modules")
                 || name.eq_ignore_ascii_case("system volume information")
                 || name.eq_ignore_ascii_case("$recycle.bin")
@@ -1388,6 +1387,7 @@ impl BigFileSystem {
                 }
             };
 
+            let is_cargo_root = current_dir.join("Cargo.toml").is_file();
             let mut listing = listings.as_ref().map(|_| StartupArchiveDirectory::default());
             for entry in entries.flatten() {
                 let Ok(mut file_type) = entry.file_type() else {
@@ -1402,7 +1402,7 @@ impl BigFileSystem {
                     };
                     file_type = target.file_type();
                     if file_type.is_dir() {
-                        if is_non_asset_dir(&entry.file_name()) {
+                        if is_non_asset_dir(&entry.file_name(), is_cargo_root) {
                             continue;
                         }
                         if let Some(listing) = &mut listing {
@@ -1421,7 +1421,7 @@ impl BigFileSystem {
                     continue;
                 }
                 if file_type.is_dir() {
-                    if is_non_asset_dir(&entry.file_name()) {
+                    if is_non_asset_dir(&entry.file_name(), is_cargo_root) {
                         continue;
                     }
                     let entry_path = entry.path();

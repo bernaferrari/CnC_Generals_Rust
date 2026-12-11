@@ -32,30 +32,38 @@ impl super::super::GameLogic {
         if self_id == other_id {
             return Ok(());
         }
-        let (entering_other, crate_other, pilot_targets_other, crate_collides) = {
+        let other_is_money_crate = self.host_money_crates.contains(other_id);
+        let (has_squish, entering_other, crate_other, pilot_targets_other, crate_collides) = {
             let Some(us) = self.objects.get(&self_id) else {
                 return Ok(());
             };
             let Some(other) = self.objects.get(&other_id) else {
                 return Ok(());
             };
+            let has_squish = us.has_squish_collide && other.crusher_level > 0;
             let entering = matches!(us.ai_state(), AIState::Entering)
                 && (us.target == Some(other_id) || us.container_id() == Some(other_id))
                 && other.can_contain();
-            let is_crate = other.authored_crate_collides().is_none()
-                && other.template_name.as_bytes().windows(b"crate".len())
+            let is_crate = other_is_money_crate
+                && other.authored_crate_collides().is_none()
+                && other
+                    .template_name
+                    .as_bytes()
+                    .windows(b"crate".len())
                     .any(|part| part.eq_ignore_ascii_case(b"crate"));
             let pilot_targets_other = us.target == Some(other_id)
                 && us.get_template().veterancy_crate_collide.is_some();
             let crate_collides = us.authored_crate_collides().cloned();
-            (entering, is_crate, pilot_targets_other, crate_collides)
+            (has_squish, entering, is_crate, pilot_targets_other, crate_collides)
         };
         // C++ SquishCollide::onCollide — victim-owned collide module
         // (SquishCollide.cpp:71-101). It runs here in the victim's own
         // onCollide module walk, independent of the crusher-directed
         // PhysicsBehavior::checkForOverlapCollision and its isVerySmall3D
         // velocity gate (PhysicsUpdate.cpp:1424-1429).
-        self.dispatch_squish_collide_with_effects(self_id, other_id, effects)?;
+        if has_squish {
+            self.dispatch_squish_collide_with_effects(self_id, other_id, effects)?;
+        }
         if let Some(collides) = crate_collides
             && self.dispatch_owned_crate_contact(self_id, other_id, &collides, effects)?
         {

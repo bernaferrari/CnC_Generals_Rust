@@ -20,15 +20,9 @@ impl GameLogic {
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Option<CombatAttackInput>> {
         Ok({
-            // Combat can run before an inactive host AI has cleared its attack
-            // state. Apply the same controller-scoped pause at admission so an
-            // already-targeted object cannot discharge during that interval.
-            if self.skirmish_ai_auto_engage_paused(attacker_id) {
-                return Ok(None);
-            }
-            // Empty-clip RTB is JetAI (guard/hunt interrupt or idle), not every attack.
-
             // Early gates + docked/garrisoned flags in one immutable scope.
+            // Cheap object-local checks run before `skirmish_ai_auto_engage_paused`
+            // so unarmed/idle props never touch player/AI tables.
             let (attacker_birth, docked_sortie, docked_passenger, garrisoned) = {
                 let Some(attacker) = self.objects.get(&attacker_id) else {
                     return Ok(None);
@@ -93,6 +87,12 @@ impl GameLogic {
                     garrisoned,
                 )
             };
+            // Combat can run before an inactive host AI has cleared its attack
+            // state. Apply the same controller-scoped pause at admission so an
+            // already-targeted object cannot discharge during that interval.
+            if self.skirmish_ai_auto_engage_paused(attacker_id) {
+                return Ok(None);
+            }
             if !docked_sortie && !self.passenger_allowed_to_fire(attacker_id) {
                 return Ok(None);
             }

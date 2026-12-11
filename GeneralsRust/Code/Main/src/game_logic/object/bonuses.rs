@@ -561,6 +561,7 @@ impl Object {
     /// C++ StatusDamageHelper::update residual: the sleep-driven helper clears
     /// the tracked status once the logic frame reaches m_frameToHeal
     /// (StatusDamageHelper.cpp:41-48, clearStatusCondition).
+    #[inline]
     pub fn tick_status_damage(&mut self, current_frame: u32) {
         if self.status_damage_tracked.is_empty() {
             return;
@@ -587,6 +588,7 @@ impl Object {
     }
 
     /// Expire FAERIE_FIRE residual when host frame passes the residual timer.
+    #[inline]
     pub fn tick_faerie_fire(&mut self, current_frame: u32) {
         if self.status.faerie_fire
             && self.faerie_fire_until_frame > 0
@@ -600,6 +602,7 @@ impl Object {
     ///
     /// `repulsor_until_frame` stores remaining frames (countdown), not an absolute
     /// logic frame. C++ helper sleeps 2 seconds then clears the status bit.
+    #[inline]
     pub fn tick_repulsor_status(&mut self, _current_frame: u32) {
         if !self.status.repulsor {
             self.repulsor_until_frame = 0;
@@ -1121,6 +1124,7 @@ impl Object {
         (af, None)
     }
 
+    #[inline]
     pub fn can_attack(&self) -> bool {
         // The driving world checks the enclosing Contain interface's
         // passenger-fire permission; HELD itself only fixes position.

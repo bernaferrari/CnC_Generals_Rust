@@ -1,9 +1,10 @@
 //! Per-world C++ DockUpdate approach slots and AIDock clearance transitions.
 
 use crate::pathfinding::PATHFIND_CELL_SIZE_F;
+use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
 use generals_game_domain::ObjectId;
 use glam::{Vec3, Vec3Swizzles};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// C++ RepairDockUpdate's cached docker ID and rate for the current repair.
 /// Completing a repair clears the ID but leaves the rate intact for Xfer.
@@ -36,9 +37,9 @@ impl RepairDockCache {
 /// The world supplies cancellation epochs and retains each active docker.
 #[derive(Debug, Clone, Default)]
 pub struct DockApproachQueues {
-    queues: HashMap<ObjectId, DockApproachQueue>,
-    observed_cancel_epochs: HashMap<ObjectId, u64>,
-    pending_cancel_effects: HashSet<(ObjectId, ObjectId)>,
+    queues: FxHashMap<ObjectId, DockApproachQueue>,
+    observed_cancel_epochs: FxHashMap<ObjectId, u64>,
+    pending_cancel_effects: FxHashSet<(ObjectId, ObjectId)>,
 }
 
 impl DockApproachQueues {
@@ -69,7 +70,17 @@ impl DockApproachQueues {
             .queues
             .entry(dock_id)
             .or_insert_with(|| DockApproachQueue::new(number_approach_positions));
-        let previous_owners: Vec<_> = queue.owned_dockers().collect();
+        let mut prev_stack = [ObjectId(0); 16];
+        let mut prev_len = 0usize;
+        let mut prev_overflow: Vec<ObjectId> = Vec::new();
+        for owner in queue.owned_dockers() {
+            if prev_len < prev_stack.len() {
+                prev_stack[prev_len] = owner;
+                prev_len += 1;
+            } else {
+                prev_overflow.push(owner);
+            }
+        }
         let result = tick_dock_approach(
             queue,
             docker_id,
@@ -85,14 +96,12 @@ impl DockApproachQueues {
             arrival,
             is_alive,
         );
-        let current_owners: Vec<_> = self
-            .queues
-            .get(&dock_id)
-            .into_iter()
-            .flat_map(DockApproachQueue::owned_dockers)
-            .collect();
-        for previous in previous_owners {
-            if !current_owners.contains(&previous) {
+        for &previous in prev_stack[..prev_len].iter().chain(prev_overflow.iter()) {
+            let still_owned = self
+                .queues
+                .get(&dock_id)
+                .is_some_and(|q| q.owned_dockers().any(|id| id == previous));
+            if !still_owned {
                 self.forget_if_unowned(previous, has_active_owner(previous));
             }
         }
@@ -106,7 +115,11 @@ impl DockApproachQueues {
         } else if let Some(stale) = current_active.filter(|_| !current_active_alive) {
             self.forget_if_unowned(stale, has_active_owner(stale));
         }
-        if current_owners.contains(&docker_id) {
+        if self
+            .queues
+            .get(&dock_id)
+            .is_some_and(|q| q.owned_dockers().any(|id| id == docker_id))
+        {
             self.observed_cancel_epochs
                 .insert(docker_id, docker_cancel_epoch);
         }
@@ -234,6 +247,18 @@ impl DockApproachQueues {
 
     pub fn tracked_docker_ids(&self) -> Vec<ObjectId> {
         self.observed_cancel_epochs.keys().copied().collect()
+    }
+
+    /// Zero-allocation fast check: true iff any tracked docker is missing or
+    /// its current cancel epoch differs from the last observed value.
+    #[inline]
+    pub fn any_cancel_epoch_changed(
+        &self,
+        mut current_epoch: impl FnMut(ObjectId) -> Option<u64>,
+    ) -> bool {
+        self.observed_cancel_epochs
+            .iter()
+            .any(|(&docker_id, &observed)| current_epoch(docker_id) != Some(observed))
     }
 
     pub fn tracks_docker(&self, docker_id: ObjectId) -> bool {

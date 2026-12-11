@@ -2329,6 +2329,7 @@ impl Object {
     }
 
     /// C++ FiringTracker::update cool-down after ContinuousFireCoast idle.
+    #[inline]
     pub fn tick_continuous_fire_coast(
         &mut self,
         frame: u32,
@@ -2425,6 +2426,7 @@ impl Object {
     }
 
     /// C++ FiringTracker::update force-reload-when-idle residual.
+    #[inline]
     pub fn tick_force_reload_when_idle(&mut self, frame: u32) {
         let until = self.frame_to_force_reload;
         if until == 0 || frame < until {

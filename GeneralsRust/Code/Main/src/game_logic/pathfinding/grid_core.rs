@@ -368,6 +368,7 @@ impl PathfindingGrid {
     }
 
     /// C++ PathfindCell::getType residual (AIPathfind.h:233-242).
+    #[inline]
     pub fn cell_type(&self, pos: GridPos) -> PathfindCellType {
         match self.bit_index(pos) {
             Some(idx) => self.cell_type_at_index(idx),
@@ -570,9 +571,15 @@ impl PathfindingGrid {
         }
         self.cell_passable_for_layer(pos, layer, surfaces, is_crusher)
     }
+    #[inline]
     pub fn is_obstacle_fence(&self, pos: GridPos) -> bool {
         self.bit_index(pos)
             .is_some_and(|idx| Self::bit_test(&self.fence_bits, idx))
+    }
+
+    #[inline]
+    pub(super) fn is_obstacle_fence_at_index(&self, idx: usize) -> bool {
+        Self::bit_test(&self.fence_bits, idx)
     }
 
     pub fn is_obstacle_transparent(&self, pos: GridPos) -> bool {
@@ -1315,9 +1322,15 @@ impl PathfindingGrid {
         });
     }
 
+    #[inline]
     pub fn is_pinched(&self, pos: GridPos) -> bool {
         self.bit_index(pos)
             .is_some_and(|idx| Self::bit_test(&self.pinched_bits, idx))
+    }
+
+    #[inline]
+    pub(super) fn is_pinched_at_index(&self, idx: usize) -> bool {
+        Self::bit_test(&self.pinched_bits, idx)
     }
 
     pub fn set_pinched(&mut self, pos: GridPos, pinched: bool) {

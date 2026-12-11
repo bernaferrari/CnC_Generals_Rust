@@ -102,6 +102,34 @@ impl TeamFactoryHandle {
         })
     }
 
+    /// Zero-allocation check: true iff any live team instance owned by
+    /// `controller` still has a non-zero generic script attempt mask.
+    pub fn has_pending_generic_scripts_for_controller(&self, controller: u32) -> bool {
+        self.with_read_without_flushing(|factory| {
+            let mut pending = false;
+            factory.visit_owned_prototype_names(Some(controller), |name| {
+                let mut cursor = factory.instances().condition_after(name, None);
+                while let Some(team_id) = cursor {
+                    if let Some(team) = factory.instances().find_by_id(team_id) {
+                        let guard = team
+                            .read()
+                            .unwrap_or_else(|error| error.into_inner());
+                        if (0..MAX_GENERIC_SCRIPTS)
+                            .any(|slot| guard.should_attempt_generic_script(slot))
+                        {
+                            pending = true;
+                            return false;
+                        }
+                    }
+                    cursor = factory.instances().condition_after(name, Some(team_id));
+                }
+                true
+            });
+            pending
+        })
+        .unwrap_or_else(|error| error.into_inner())
+    }
+
     /// Whether an admitted eligible slot has a non-empty definition and thus
     /// requires the receiving session's interpreter for its scheduled phase.
     pub fn generic_scripts_require_interpreter_for_controller(&self, controller: u32) -> bool {
@@ -185,6 +213,38 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
             factory.owned_team_prototypes_for_controller(controller)
         })
         .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn live_prototypes_after(
+        &self,
+        controller: u32,
+        after_ordinal: Option<usize>,
+    ) -> Option<(u64, Vec<(usize, Self::Prototype)>)> {
+        Some(
+            self.with_read_without_flushing(|factory| {
+                let mut out = Vec::new();
+                let mut ordinal = 0usize;
+                factory.visit_owned_prototype_names(Some(controller), |name| {
+                    let after = after_ordinal.is_none_or(|prev| ordinal > prev);
+                    if after && factory.instances().condition_after(name, None).is_some() {
+                        if let Some(proto) = factory.find_team_prototype(name) {
+                            out.push((ordinal, proto));
+                        }
+                    }
+                    ordinal += 1;
+                    true
+                });
+                (factory.instances().admission_epoch(), out)
+            })
+            .unwrap_or_else(PoisonError::into_inner),
+        )
+    }
+
+    fn admission_epoch(&self) -> Option<u64> {
+        Some(
+            self.with_read_without_flushing(|factory| factory.instances().admission_epoch())
+                .unwrap_or_else(PoisonError::into_inner),
+        )
     }
 
     fn teams(&self, controller: u32, prototype: &Self::Prototype) -> Vec<Self::Team> {

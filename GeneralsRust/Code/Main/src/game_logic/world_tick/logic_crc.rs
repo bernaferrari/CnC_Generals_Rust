@@ -311,6 +311,13 @@ fn write_sorted_string_set(crc: &mut WordCrc, set: &std::collections::HashSet<St
     if set.is_empty() {
         return;
     }
+    if set.len() == 1 {
+        if let Some(entry) = set.iter().next() {
+            crc.write_u32(entry.len() as u32);
+            crc.write_ascii(entry);
+        }
+        return;
+    }
     let mut entries: Vec<&str> = set.iter().map(String::as_str).collect();
     entries.sort_unstable();
     for entry in entries {

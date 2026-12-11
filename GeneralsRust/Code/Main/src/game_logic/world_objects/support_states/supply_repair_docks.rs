@@ -90,6 +90,13 @@ impl GameLogic {
     /// reconciles queue state at mutable observers and applies dock fields at
     /// its next mutable boundary.
     pub(crate) fn sync_host_dock_queue_cancellations(&mut self) {
+        if !self.host_dock_approach_queues.any_cancel_epoch_changed(|docker_id| {
+            self.objects
+                .get(&docker_id)
+                .map(|object| object.dock_cancel_epoch)
+        }) {
+            return;
+        }
         let tracked = self.host_dock_approach_queues.tracked_docker_ids();
         if tracked.is_empty() {
             return;
@@ -427,8 +434,9 @@ impl GameLogic {
                     || dock.thing().template.dock_delete_when_empty
                     || dock
                         .template_name
-                        .to_ascii_lowercase()
-                        .contains("supplypile");
+                        .as_bytes()
+                        .windows(10)
+                        .any(|w| w.eq_ignore_ascii_case(b"supplypile"));
                 let body = dock.body_damage_state;
                 let crippled = warehouse
                     && matches!(

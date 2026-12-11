@@ -103,7 +103,15 @@ impl GameLogic {
             .filter(|(_, obj)| obj.is_alive() && obj.stealth_update_data().is_some())
             .map(|(id, _)| *id)
             .collect();
-        for id in ids {
+        self.update_stealth_update_modules_for_ids(&ids, now)
+    }
+
+    pub(super) fn update_stealth_update_modules_for_ids(
+        &mut self,
+        ids: &[ObjectId],
+        now: u32,
+    ) -> generals_sim::GameLogicResult<()> {
+        for &id in ids {
             self.update_stealth_update_module(id, now)?;
         }
         Ok(())

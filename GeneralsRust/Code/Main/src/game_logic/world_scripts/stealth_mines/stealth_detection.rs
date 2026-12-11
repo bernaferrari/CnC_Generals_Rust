@@ -151,56 +151,93 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_radar_stealth_vision_residual::{
+            MINE_STEALTH_OPACITY_RESIDUAL, is_mine_stealth_kind_residual,
+        };
         let frame = self.frame;
-        // C++ StealthUpdate.cpp:725-780 cloak/destalth/detect SoundStealthOn/Off.
-        let stealth_snap: Vec<(ObjectId, bool, bool)> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.is_alive())
-            .map(|(id, o)| (*id, o.status.stealthed, o.status.detected))
-            .collect();
-
+        // Single read pass to snapshot stealth-capable actors, detect whether any
+        // authored StealthUpdate or mine exists, collect detectors due to scan
+        // on this frame, and check whether local stealth look needs updating.
+        let mut stealth_snap: Vec<(ObjectId, bool, bool)> = Vec::new();
+        let mut stealth_module_ids: Vec<ObjectId> = Vec::new();
+        let mut mine_ids: Vec<ObjectId> = Vec::new();
+        let mut due_detector_ids: Vec<ObjectId> = Vec::new();
+        let mut has_local_stealth_look = false;
+        for (&id, o) in self.objects.registered() {
+            if !o.is_alive() {
+                continue;
+            }
+            let has_stealth_mod = o.stealth_update_data().is_some();
+            let is_mine = is_mine_stealth_kind_residual(
+                o.is_kind_of(KindOf::Mine),
+                o.is_kind_of(KindOf::DemoTrap),
+                o.mine_data.is_some(),
+            );
+            if has_stealth_mod {
+                stealth_module_ids.push(id);
+            }
+            if is_mine {
+                mine_ids.push(id);
+            }
+            if o.status.stealthed
+                || o.status.detected
+                || o.status.disguised
+                || has_stealth_mod
+                || is_mine
+            {
+                stealth_snap.push((id, o.status.stealthed, o.status.detected));
+                has_local_stealth_look = true;
+            } else if o.disguise_as_template.is_some()
+                || o.disguise_pending_template.is_some()
+                || o.camo_stealth_look != 0
+                || o.drawable_is_effectively_hidden()
+                || o.status.masked
+            {
+                has_local_stealth_look = true;
+            }
+            if o.detector.enabled
+                && !o.status.under_construction
+                && !o.status.destroyed
+                && !o.status.sold
+                && o.detector.scan_due(frame)
+            {
+                due_detector_ids.push(id);
+            }
+        }
 
         // C++ StealthUpdate::update for every authored module.
-        self.update_stealth_update_modules(frame)?;
+        if !stealth_module_ids.is_empty() {
+            self.update_stealth_update_modules_for_ids(&stealth_module_ids, frame)?;
+        }
 
         // Mines / demo traps / charges: InnateStealth + 0 opacity
         // (C++ StealthUpdate.cpp mine setEffectiveOpacity(0,0)).
-        {
-            use crate::game_logic::host_radar_stealth_vision_residual::{
-                MINE_STEALTH_OPACITY_RESIDUAL, is_mine_stealth_kind_residual,
+        for mid in mine_ids {
+            let Some(obj) = self.objects.get_mut(&mid) else {
+                continue;
             };
-            let mine_ids: Vec<ObjectId> = self
-                .objects
-                .registered()
-                .filter(|(_, o)| {
-                    o.is_alive()
-                        && is_mine_stealth_kind_residual(
-                            o.is_kind_of(KindOf::Mine),
-                            o.is_kind_of(KindOf::DemoTrap),
-                            o.mine_data.is_some(),
-                        )
-                })
-                .map(|(id, _)| *id)
-                .collect();
-            for mid in mine_ids {
-                let Some(obj) = self.objects.get_mut(&mid) else {
-                    continue;
-                };
-                if !obj.status.stealthed {
-                    obj.apply_mine_innate_stealth();
-                } else {
-                    obj.apply_mine_no_attack_from_ai();
-                    if (obj.camo_friendly_opacity - MINE_STEALTH_OPACITY_RESIDUAL).abs() > 1e-4 {
-                        obj.camo_friendly_opacity = MINE_STEALTH_OPACITY_RESIDUAL;
-                    }
+            if !obj.status.stealthed {
+                obj.apply_mine_innate_stealth();
+            } else {
+                obj.apply_mine_no_attack_from_ai();
+                if (obj.camo_friendly_opacity - MINE_STEALTH_OPACITY_RESIDUAL).abs() > 1e-4 {
+                    obj.camo_friendly_opacity = MINE_STEALTH_OPACITY_RESIDUAL;
                 }
             }
         }
         // The batched StealthUpdate work precedes detector scans. Its
         // setStealthLook material command must also precede the detector's
         // setSecondMaterialPassOpacity(1), just as in those native updates.
-        self.apply_local_stealth_look_and_heat_vision(effects);
+        if has_local_stealth_look {
+            self.apply_local_stealth_look_and_heat_vision(effects);
+        }
+
+        if due_detector_ids.is_empty() {
+            if !stealth_snap.is_empty() {
+                self.play_stealth_transition_sounds(&stealth_snap);
+            }
+            return Ok(());
+        }
 
 
         // Collect active detectors (alive, not under construction) that are due
@@ -212,9 +249,12 @@ impl GameLogic {
             extra_forbidden: u128,
         }
         let mut detectors: Vec<(ObjectId, Team, Option<u32>, Vec3, f32, DetFlags, u32, bool)> =
-            Vec::new();
-        let mut scanned_detector_ids: Vec<ObjectId> = Vec::new();
-        for (id, o) in self.objects.registered() {
+            Vec::with_capacity(due_detector_ids.len());
+        let mut scanned_detector_ids: Vec<ObjectId> = Vec::with_capacity(due_detector_ids.len());
+        for &id in &due_detector_ids {
+            let Some(o) = self.objects.get(&id) else {
+                continue;
+            };
             if !(o.detector.enabled
                 && o.is_alive()
                 && !o.status.under_construction
@@ -257,7 +297,7 @@ impl GameLogic {
                     can_garrison,
                     can_contained,
                 ) {
-                    scanned_detector_ids.push(*id);
+                    scanned_detector_ids.push(id);
                     continue;
                 }
             }
@@ -266,7 +306,7 @@ impl GameLogic {
                 extra_forbidden: o.detector.forbidden_kinds,
             };
             detectors.push((
-                *id,
+                id,
                 o.team,
                 o.owner_player_id,
                 o.get_position(),
@@ -275,7 +315,7 @@ impl GameLogic {
                 o.detector.rate_frames,
                 o.status.off_map,
             ));
-            scanned_detector_ids.push(*id);
+            scanned_detector_ids.push(id);
         }
 
         // Advance DetectionRate residual sleep for every detector that scanned
@@ -290,26 +330,29 @@ impl GameLogic {
         }
 
         if detectors.is_empty() {
-            self.play_stealth_transition_sounds(&stealth_snap);
+            if !stealth_snap.is_empty() {
+                self.play_stealth_transition_sounds(&stealth_snap);
+            }
             return Ok(());
         }
 
-        // Collect stealthed targets first to avoid borrow conflicts. C++
+        // Collect stealthed targets from the pre-filtered stealth-capable
+        // snapshot instead of re-scanning the full object roster. C++
         // StealthDetectorUpdate.cpp:175-190 requires `them->getStealth()` before
         // a STEALTHED object can count as a found direct target. (DISGUISED is
         // the existing disguise residual boundary and remains untouched here.)
-        let stealthed_ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| {
-                o.is_alive()
+        let stealthed_ids: Vec<ObjectId> = stealth_snap
+            .iter()
+            .filter_map(|&(id, _, _)| {
+                let o = self.objects.get(&id)?;
+                (o.is_alive()
                     && ((o.status.stealthed && o.stealth_update_data().is_some())
-                        || o.status.disguised)
+                        || o.status.disguised))
+                    .then_some(id)
             })
-            .map(|(id, _)| *id)
             .collect();
-        let mut spotted_detectors: std::collections::HashSet<ObjectId> =
-            std::collections::HashSet::new();
+        let mut spotted_detectors: game_engine::common::fast_hash::FxHashSet<ObjectId> =
+            game_engine::common::fast_hash::FxHashSet::default();
         let scan_index = DetectorScanIndex::new(
             detectors.iter().map(|d| (d.3, d.4)),
             stealthed_ids.len(),
@@ -422,7 +465,9 @@ impl GameLogic {
             let buildings: Vec<ObjectId> = self
                 .objects
                 .registered()
-                .filter(|(_, o)| o.is_alive() && o.is_garrison_contain())
+                .filter(|(_, o)| {
+                    o.is_alive() && o.is_garrison_contain() && !o.contained_unit_ids().is_empty()
+                })
                 .map(|(id, _)| *id)
                 .collect();
             for bid in buildings {
@@ -556,7 +601,7 @@ impl GameLogic {
     fn play_detector_ir_scan_fx(
         &mut self,
         detector_ids: &[ObjectId],
-        spotted: &std::collections::HashSet<ObjectId>,
+        spotted: &game_engine::common::fast_hash::FxHashSet<ObjectId>,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
         #[cfg(not(feature = "game_client"))]

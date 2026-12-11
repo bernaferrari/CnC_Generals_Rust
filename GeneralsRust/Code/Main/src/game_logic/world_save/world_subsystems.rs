@@ -598,7 +598,7 @@ if let Ok(mut list) = __arc_bind.write() {
                 next = script.get_next();
             }
         }
-        if let Some(scripts) = &self.session_scripts {
+        if let Some(scripts) = self.session_scripts.as_deref() {
             for (index, list) in self.loaded_script_lists.iter().enumerate() {
                 let list = Some(Box::new(list.clone()));
                 let _ = match scripts {
@@ -793,13 +793,28 @@ if let Ok(mut list) = __arc_bind.write() {
         &self,
         world_pos: Vec3,
     ) -> (Option<f32>, Option<f32>) {
+        let (land, surface, _) = self.terrain_surface_and_underwater_at(world_pos);
+        (land, surface)
+    }
+
+    /// Combined single-lock terrain land, water surface, and underwater query
+    /// for the per-frame locomotor pass.
+    pub(in crate::game_logic) fn terrain_surface_and_underwater_at(
+        &self,
+        world_pos: Vec3,
+    ) -> (Option<f32>, Option<f32>, bool) {
         let owner = self.world_services.terrain();
         let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
         let land = self.terrain_height_with_geometry(world_pos, terrain.geometry());
-        let surface = self
-            .underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions())
-            .or(land);
-        (land, surface)
+        let water_surface =
+            self.underwater_surface_with_regions(world_pos, terrain.height_map(), terrain.regions());
+        let underwater = water_surface.is_some()
+            || (!self.map_loaded
+                && self
+                    .terrain
+                    .as_ref()
+                    .is_some_and(|t| t.is_underwater_at_world(world_pos)));
+        (land, water_surface.or(land), underwater)
     }
 
     /// C++ `PartitionManager::getGroundOrStructureHeight` (`PartitionManager.cpp:4674`).

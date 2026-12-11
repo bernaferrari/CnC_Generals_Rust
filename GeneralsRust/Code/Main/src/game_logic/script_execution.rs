@@ -93,24 +93,24 @@ impl GameLogic {
 
     pub(crate) fn script_interpreter(&self) -> Option<&ScriptInterpreter> {
         self.session_scripts
-            .as_ref()
+            .as_deref()
             .map(SessionScripts::interpreter)
     }
 
     pub(super) fn script_interpreter_mut(&mut self) -> Option<&mut ScriptInterpreter> {
         self.session_scripts
-            .as_mut()
+            .as_deref_mut()
             .map(SessionScripts::interpreter_mut)
     }
 
     pub(crate) fn install_owned_script_engine(&mut self, engine: ScriptEngine) {
         self.named_script_cache.clear();
-        self.session_scripts = Some(SessionScripts::Legacy(engine));
+        self.session_scripts = Some(Box::new(SessionScripts::Legacy(engine)));
     }
 
     #[cfg(test)]
     pub(crate) fn take_legacy_script_engine_for_test(&mut self) -> Option<ScriptEngine> {
-        Some(match self.session_scripts.take()? {
+        Some(match *self.session_scripts.take()? {
             SessionScripts::Receiving(interpreter) => {
                 ScriptEngine::from_interpreter(&self.world_services, interpreter)
             }
@@ -123,7 +123,7 @@ impl GameLogic {
         &mut self,
         operation: impl FnOnce(&ScriptEngine, &mut Self) -> R,
     ) -> Option<R> {
-        let (engine, detach_legacy) = match self.session_scripts.take()? {
+        let (engine, detach_legacy) = match *self.session_scripts.take()? {
             SessionScripts::Receiving(interpreter) => (
                 ScriptEngine::from_interpreter(&self.world_services, interpreter),
                 true,
@@ -132,10 +132,10 @@ impl GameLogic {
         };
         let owner = ScriptLoan {
             world: self,
-            scripts: Some(SessionScripts::Legacy(engine)),
+            scripts: Some(Box::new(SessionScripts::Legacy(engine))),
             detach_legacy,
         };
-        let Some(SessionScripts::Legacy(engine)) = owner.scripts.as_ref() else {
+        let Some(SessionScripts::Legacy(engine)) = owner.scripts.as_deref() else {
             unreachable!("legacy interpreter loan");
         };
         Some(operation(engine, owner.world))
@@ -145,16 +145,19 @@ impl GameLogic {
 /// Restore the same script state when a borrowed world operation returns or unwinds.
 struct ScriptLoan<'a> {
     world: &'a mut GameLogic,
-    scripts: Option<SessionScripts>,
+    scripts: Option<Box<SessionScripts>>,
     detach_legacy: bool,
 }
 
 impl Drop for ScriptLoan<'_> {
     fn drop(&mut self) {
         self.world.session_scripts = match self.scripts.take() {
-            Some(SessionScripts::Legacy(engine)) if self.detach_legacy => {
-                Some(SessionScripts::Receiving(engine.into_interpreter()))
-            }
+            Some(boxed) if self.detach_legacy => match *boxed {
+                SessionScripts::Legacy(engine) => {
+                    Some(Box::new(SessionScripts::Receiving(engine.into_interpreter())))
+                }
+                other => Some(Box::new(other)),
+            },
             scripts => scripts,
         };
     }
@@ -172,7 +175,7 @@ mod tests {
         let mut world = GameLogic::new();
         let peer = GameLogic::new();
         assert!(matches!(
-            world.session_scripts,
+            world.session_scripts.as_deref(),
             Some(SessionScripts::Receiving(_))
         ));
         world
@@ -208,7 +211,7 @@ mod tests {
         assert!(result.is_err());
         world.prepare_native_command_mode(GameMode::Skirmish);
         assert!(matches!(
-            world.session_scripts,
+            world.session_scripts.as_deref(),
             Some(SessionScripts::Receiving(_))
         ));
         assert_eq!(

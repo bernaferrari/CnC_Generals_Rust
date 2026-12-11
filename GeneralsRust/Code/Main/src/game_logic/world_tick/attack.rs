@@ -1807,31 +1807,59 @@ impl GameLogic {
         use crate::game_logic::object::TurretSubState;
         for &id in object_ids {
             // AIUpdate.cpp: for each m_turretAI[i] (MAIN, then ALT) updateTurretAI.
-            for turret_index in 0..2usize {
-                let should = self
-                    .objects
-                    .get(&id)
-                    .map(|o| {
+            // Check both turret slots in a single roster lookup so non-turret
+            // objects exit immediately without a second lookup.
+            let (run_main, check_alt) = match self.objects.get(&id) {
+                Some(o) => {
+                    let main_candidate = o.turret_ai.turret_enabled
+                        || o.turret_ai.turret_substate == TurretSubState::Recenter;
+                    let alt_candidate = o.alt_turret_runtime.is_some()
+                        && o.alt_turret_ai.as_ref().is_some_and(|ai| {
+                            ai.turret_enabled || ai.turret_substate == TurretSubState::Recenter
+                        });
+                    if (!main_candidate && !alt_candidate) || !o.is_alive() {
+                        continue;
+                    }
+                    let disabled = o.status.disabled_paralyzed
+                        || o.status.disabled_unmanned
+                        || o.status.disabled_emp
+                        || o.status.disabled_subdued
+                        || o.status.disabled_hacked;
+                    if disabled {
+                        continue;
+                    }
+                    (main_candidate, alt_candidate)
+                }
+                None => continue,
+            };
+            if run_main {
+                let _ = self.tick_turret_state_machine_for_index_with_effects(
+                    id,
+                    0,
+                    current_time,
+                    logic_frame,
+                    presentation_effects,
+                )?;
+            }
+            if check_alt {
+                let still_should_alt = !run_main
+                    || self.objects.get(&id).is_some_and(|o| {
                         let disabled = o.status.disabled_paralyzed
                             || o.status.disabled_unmanned
                             || o.status.disabled_emp
                             || o.status.disabled_subdued
                             || o.status.disabled_hacked;
-                        let ai = match turret_index {
-                            0 => Some(&o.turret_ai),
-                            _ => o.alt_turret_ai.as_ref().filter(|_| o.alt_turret_runtime.is_some()),
-                        };
                         o.is_alive()
                             && !disabled
-                            && ai.is_some_and(|ai| {
+                            && o.alt_turret_runtime.is_some()
+                            && o.alt_turret_ai.as_ref().is_some_and(|ai| {
                                 ai.turret_enabled || ai.turret_substate == TurretSubState::Recenter
                             })
-                    })
-                    .unwrap_or(false);
-                if should {
+                    });
+                if still_should_alt {
                     let _ = self.tick_turret_state_machine_for_index_with_effects(
                         id,
-                        turret_index,
+                        1,
                         current_time,
                         logic_frame,
                         presentation_effects,

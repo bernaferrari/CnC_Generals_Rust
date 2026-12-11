@@ -285,16 +285,77 @@ fn host_victory_projection(
     team_factory: Option<&gamelogic::team::TeamFactoryHandle>,
 ) -> VictoryProjection {
     let player_views = victory_player_views(players, identities, definitions);
-    let object_views = victory_object_views(objects);
-    let armies = player_views
-        .iter()
-        .map(|player| {
-            (
-                player.id,
-                census_for_projected_player(player, &player_views, &object_views),
-            )
-        })
-        .collect();
+    let mut armies: HashMap<u32, VictoryArmyCensus> = HashMap::with_capacity(player_views.len());
+    let mut incomplete_count = 0usize;
+    for player in &player_views {
+        armies.insert(player.id, VictoryArmyCensus::default());
+        if generals_sim::victory_conditions::is_playable_victory_player(player) {
+            incomplete_count += 1;
+        }
+    }
+    let unique_usa =
+        generals_sim::victory_conditions::unique_faction_owner(&player_views, Team::USA);
+    let unique_china =
+        generals_sim::victory_conditions::unique_faction_owner(&player_views, Team::China);
+    let unique_gla =
+        generals_sim::victory_conditions::unique_faction_owner(&player_views, Team::GLA);
+    // Single pass directly over live objects: avoids allocating a 189-element
+    // `Vec<VictoryObjectView>`, avoids constructing 189 `KindOfSet`s, and
+    // short-circuits once every playable player's census is complete.
+    for obj in objects.registered_values() {
+        if incomplete_count == 0 {
+            break;
+        }
+        if !obj.is_alive() {
+            continue;
+        }
+        let owner_id = match obj.owner_player_id {
+            Some(owner) => owner,
+            None => match obj.team {
+                Team::USA => match unique_usa {
+                    Some(id) => id,
+                    None => continue,
+                },
+                Team::China => match unique_china {
+                    Some(id) => id,
+                    None => continue,
+                },
+                Team::GLA => match unique_gla {
+                    Some(id) => id,
+                    None => continue,
+                },
+                _ => continue,
+            },
+        };
+        let Some(census) = armies.get_mut(&owner_id) else {
+            continue;
+        };
+        if census.is_complete() {
+            continue;
+        }
+        let is_structure = obj.is_kind_of(KindOf::Structure);
+        let is_projectile = obj.is_kind_of(KindOf::Projectile);
+        let is_mine = obj.is_kind_of(KindOf::Mine);
+        if !is_projectile && !is_mine && !obj.is_kind_of(KindOf::Inert) {
+            census.has_any_objects = true;
+        }
+        if is_structure && obj.is_kind_of(KindOf::MpCountForVictory) {
+            census.has_structures = true;
+        } else if !is_structure && !is_projectile && !is_mine {
+            census.has_units = true;
+        }
+        if census.is_complete() {
+            // Only playable players contribute to `incomplete_count`; check
+            // whether this owner is playable before decrementing.
+            if player_views
+                .iter()
+                .find(|p| p.id == owner_id)
+                .is_some_and(generals_sim::victory_conditions::is_playable_victory_player)
+            {
+                incomplete_count = incomplete_count.saturating_sub(1);
+            }
+        }
+    }
 
     VictoryProjection {
         players: player_views,

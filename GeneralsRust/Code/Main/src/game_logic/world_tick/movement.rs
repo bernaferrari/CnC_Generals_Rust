@@ -19,23 +19,30 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         // Receiving projectile actors are advanced by the projectile phase.
         let projectiles = self.combat_system.get_projectiles();
-        let is_owned_projectile = |id: &ObjectId| {
-            projectiles.get(id).is_some_and(|shot| {
-                shot.projectile_actor_birth.is_some_and(|birth| {
-                    self.spawn_identity_matches(*id, birth.0, birth.1)
-                })
-            })
-        };
-        let filtered;
-        let object_ids = if projectiles.values().any(|shot| shot.projectile_actor_birth.is_some()) {
-            filtered = object_ids.iter().copied().filter(|id| !is_owned_projectile(id)).collect::<Vec<_>>();
-            filtered.as_slice()
+        let has_projectile_actors = !projectiles.is_empty()
+            && projectiles
+                .values()
+                .any(|shot| shot.projectile_actor_birth.is_some());
+        let mut filtered_storage = if has_projectile_actors {
+            let mut buf = std::mem::take(&mut self.movement_filtered_ids_scratch);
+            buf.clear();
+            for &id in object_ids {
+                let owned_proj = projectiles.get(&id).is_some_and(|shot| {
+                    shot.projectile_actor_birth
+                        .is_some_and(|birth| self.spawn_identity_matches(id, birth.0, birth.1))
+                });
+                if !owned_proj {
+                    buf.push(id);
+                }
+            }
+            Some(buf)
         } else {
-            object_ids
+            None
         };
+        let active_ids = filtered_storage.as_deref().unwrap_or(object_ids);
         // Delivery carriers consume their quick-path receipt after the
         // delivery state has run, in the dedicated flight update.
-        for &id in object_ids {
+        for &id in active_ids {
             if self.objects.lookup(&id).is_some_and(|unit| {
                 unit.pending_quick_path_goal
                     && !unit.waiting_for_path
@@ -50,10 +57,15 @@ impl GameLogic {
                 self.on_waited_path_arrived(id);
             }
         }
-        self.refresh_movement_goal_objects(Some(object_ids));
-        self.repath_airborne_projectiles(object_ids);
-        self.repath_if_move_goal_moved(object_ids);
-        self.update_movement_locomotor_pass_with_effects(object_ids, dt, effects)
+        self.refresh_movement_goal_objects(Some(active_ids));
+        self.repath_airborne_projectiles(active_ids);
+        self.repath_if_move_goal_moved(active_ids);
+        let result = self.update_movement_locomotor_pass_with_effects(active_ids, dt, effects);
+        if let Some(mut buf) = filtered_storage.take() {
+            buf.clear();
+            self.movement_filtered_ids_scratch = buf;
+        }
+        result
     }
 
     #[cfg(test)]

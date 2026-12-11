@@ -338,6 +338,9 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        if self.nuclear_tanks.active_zones().is_empty() {
+            return Ok(());
+        }
         {
             use crate::game_logic::host_nuclear_tanks::{
                 SMALL_RADIATION_FIELD_MAX_HEALTH, SMALL_RADIATION_FIELD_OBJECT,
@@ -1931,10 +1934,12 @@ impl GameLogic {
         &mut self,
         _effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        self.apply_radar_scan_dynamic_shroud();
-        self.undo_expired_radar_scan_shroud();
-        self.radar_scans.prune_expired(self.frame);
-        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
+        if !self.radar_scans.active_scans().is_empty() {
+            self.apply_radar_scan_dynamic_shroud();
+            self.undo_expired_radar_scan_shroud();
+            self.radar_scans.prune_expired(self.frame);
+        }
+        if let Ok(mut shroud_mgr) = self.world_services.shroud().lock() {
             shroud_mgr.process_pending_undo_shroud_reveals(self.frame);
         }
     }

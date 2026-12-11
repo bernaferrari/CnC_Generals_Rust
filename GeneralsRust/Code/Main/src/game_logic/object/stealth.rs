@@ -145,6 +145,7 @@ impl Object {
     /// C++ StealthUpdate disguise transition residual tick.
     ///
     /// Returns true when halfpoint model-swap residual fired this frame.
+    #[inline]
     pub fn tick_disguise_transition(&mut self) -> bool {
         if self.status.disguise_transition_frames == 0 {
             return false;
@@ -226,6 +227,7 @@ impl Object {
     }
 
     /// Expire SpyVision sabotage disable residual when frame passes.
+    #[inline]
     pub fn tick_spy_vision_disabled(&mut self, current_frame: u32) {
         if self.status.spy_vision_disabled_until_frame > 0
             && current_frame >= self.status.spy_vision_disabled_until_frame

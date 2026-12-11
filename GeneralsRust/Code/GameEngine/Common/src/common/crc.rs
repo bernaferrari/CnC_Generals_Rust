@@ -9,6 +9,7 @@
 // Author: Matthew D. Campbell, October 2001
 
 /// C++ `XferCRC::addCRC` (XferCRC.cpp): `htonl` then rotate-add with high bit.
+#[inline]
 pub fn add_crc_word(crc: u32, word: u32) -> u32 {
     let word = word.to_be();
     let hibit = u32::from((crc & 0x8000_0000) != 0);
@@ -17,6 +18,7 @@ pub fn add_crc_word(crc: u32, word: u32) -> u32 {
 
 /// C++ `XferCRC::xferImplementation`: full words via `addCRC`, leftover `htonl` then `addCRC`
 /// (so leftover is byte-swapped twice).
+#[inline]
 pub fn fold_crc_bytes(mut crc: u32, data: &[u8]) -> u32 {
     let (words, leftover) = data.as_chunks::<4>();
     for word in words {
@@ -39,60 +41,79 @@ pub fn fold_crc_bytes(mut crc: u32, data: &[u8]) -> u32 {
 pub struct WordCrc(u32);
 
 impl WordCrc {
+    #[inline]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[inline]
     pub fn update(&mut self, bytes: &[u8]) {
         self.0 = fold_crc_bytes(self.0, bytes);
     }
 
+    #[inline]
+    pub fn write_ne_u32_word(&mut self, word: u32) {
+        self.0 = add_crc_word(self.0, word);
+    }
+
+    #[inline]
     pub fn write_bytes(&mut self, bytes: &[u8]) {
         if !bytes.is_empty() {
             self.update(bytes);
         }
     }
 
+    #[inline]
     pub fn write_u8(&mut self, value: u8) {
         self.update(&[value]);
     }
 
+    #[inline]
     pub fn write_i8(&mut self, value: i8) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_bool(&mut self, value: bool) {
         self.update(&[u8::from(value)]);
     }
 
+    #[inline]
     pub fn write_u16(&mut self, value: u16) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_i16(&mut self, value: i16) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_u32(&mut self, value: u32) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_i32(&mut self, value: i32) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_u64(&mut self, value: u64) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_i64(&mut self, value: i64) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_f32(&mut self, value: f32) {
         self.update(&value.to_ne_bytes());
     }
 
+    #[inline]
     pub fn write_ascii(&mut self, s: &str) {
         self.update(s.as_bytes());
     }

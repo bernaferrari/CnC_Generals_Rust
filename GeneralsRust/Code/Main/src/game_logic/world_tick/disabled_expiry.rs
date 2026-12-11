@@ -32,7 +32,14 @@ impl GameLogic {
         // C++ GameLogic.cpp:3783-3792 walks the current live object list after
         // destruction and victory. Release each Object borrow before admitting
         // its Player callbacks; no object is temporarily removed from its store.
-        let ids: Vec<_> = self.objects.registered_keys().copied().collect();
+        let ids: Vec<_> = self
+            .objects
+            .registered()
+            .filter_map(|(&id, object)| object.is_disabled().then_some(id))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
         let epoch = self.visual_world_epoch;
         let mut clearing = Vec::new();
         for id in ids {

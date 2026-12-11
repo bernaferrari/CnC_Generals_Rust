@@ -176,7 +176,8 @@ pub fn host_time_of_day_is_night() -> bool {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct HostRadarRegistry {
     #[serde(skip)]
-    pub(crate) providers: std::collections::HashMap<super::ObjectId, Vec<Vec<(u32, bool)>>>,
+    pub(crate) providers:
+        game_engine::common::fast_hash::FxHashMap<super::ObjectId, Vec<Vec<(u32, bool)>>>,
     #[serde(skip)]
     pub(crate) client_quiet: bool,
     /// Times a player transitioned from no-radar → has-radar.

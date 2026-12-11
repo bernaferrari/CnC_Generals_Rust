@@ -6,6 +6,7 @@
 //! foreign-type-free [`CombatParticleReceiptSink`] seam.
 
 use crate::damage::DeathOutcome;
+use game_engine::common::fast_hash::FxHashMap;
 use generals_game_domain::{CombatParticleKind, ObjectId, Team};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
@@ -1080,19 +1081,53 @@ impl CombatParticleRegistry {
 
     /// Active ParticleSysBone IDs per source Object, in creation order.
     /// One registry pass serves a whole live-state sync.
-    pub fn active_bone_systems_by_owner(&self) -> HashMap<ObjectId, Vec<u32>> {
-        let mut by_owner: HashMap<ObjectId, Vec<u32>> = HashMap::new();
+    pub fn active_bone_systems_by_owner(&self) -> FxHashMap<ObjectId, Vec<u32>> {
+        let mut by_owner: FxHashMap<ObjectId, Vec<u32>> = FxHashMap::default();
+        self.fill_active_bone_systems_by_owner(&mut by_owner);
+        by_owner
+    }
+
+    /// Populate `out` with active ParticleSysBone IDs per source Object in
+    /// creation order, reusing existing map and Vec allocations across frames.
+    pub fn fill_active_bone_systems_by_owner(&self, out: &mut FxHashMap<ObjectId, Vec<u32>>) {
+        for ids in out.values_mut() {
+            ids.clear();
+        }
+        if self.active_systems.is_empty() {
+            out.retain(|_, ids| !ids.is_empty());
+            return;
+        }
         for entry in self.active_systems.values() {
             if entry.kind == CombatParticleKind::ParticleSysBone {
                 if let Some(owner) = entry.source_object {
-                    by_owner.entry(owner).or_default().push(entry.id);
+                    out.entry(owner).or_default().push(entry.id);
                 }
             }
         }
-        for owned in by_owner.values_mut() {
-            owned.sort_unstable();
+        out.retain(|_, ids| {
+            if ids.is_empty() {
+                false
+            } else {
+                if ids.len() > 1 {
+                    ids.sort_unstable();
+                }
+                true
+            }
+        });
+    }
+
+    /// Count active ParticleSysBone systems owned by `owner` without allocating.
+    pub fn active_bone_system_count_for_owner(&self, owner: ObjectId) -> usize {
+        if self.active_systems.is_empty() {
+            return 0;
         }
-        by_owner
+        self.active_systems
+            .values()
+            .filter(|entry| {
+                entry.kind == CombatParticleKind::ParticleSysBone
+                    && entry.source_object == Some(owner)
+            })
+            .count()
     }
 
     pub fn replace_body_auto_particles_with_bones_core(

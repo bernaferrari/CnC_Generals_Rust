@@ -36,6 +36,70 @@ impl VisionPlayerMasks {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct ObjectVisionCacheKey {
+    id: ObjectId,
+    x_bits: u32,
+    z_bits: u32,
+    controller: Option<u32>,
+    team_id: Option<u32>,
+    contained: bool,
+    immobile: bool,
+    mine: bool,
+    always_visible: bool,
+    footprint_bits: [u32; 3],
+    footprint_flags: u8,
+}
+
+impl ObjectVisionCacheKey {
+    #[inline]
+    fn from_observation(look: &ObjectVisionObservation, obj: &ObjectShroudObservation) -> Self {
+        let fp = obj.footprint;
+        Self {
+            id: look.id,
+            x_bits: look.position.x.to_bits(),
+            z_bits: look.position.z.to_bits(),
+            controller: obj.controller,
+            team_id: obj.team_id,
+            contained: obj.contained,
+            immobile: obj.immobile,
+            mine: obj.mine,
+            always_visible: obj.always_visible,
+            footprint_bits: [
+                fp.major_radius.to_bits(),
+                fp.minor_radius.to_bits(),
+                fp.angle.to_bits(),
+            ],
+            footprint_flags: u8::from(fp.is_small) | (u8::from(fp.is_box) << 1),
+        }
+    }
+}
+
+/// Per-instance incremental cache for `GameLogic::update_main_crate_vision`.
+/// When the shroud grid's cell statuses, player relationships, and live object
+/// roster are unchanged since the previous pass, stationary objects retain
+/// their exact per-player `ObjectShroudStatus` without re-counting footprint
+/// cells or re-writing all player visibility entries.
+#[derive(Default)]
+pub(crate) struct HostVisionPassCache {
+    valid: bool,
+    shroud_stamp: (u64, u64),
+    local_player_id: Option<u32>,
+    has_team_overrides: bool,
+    player_ids: Vec<u32>,
+    neutral_relationships: Vec<bool>,
+    object_keys: Vec<ObjectVisionCacheKey>,
+    observations_scratch: Vec<(ObjectVisionObservation, ObjectShroudObservation)>,
+}
+
+impl HostVisionPassCache {
+    pub(crate) fn clear(&mut self) {
+        self.valid = false;
+        self.object_keys.clear();
+        self.observations_scratch.clear();
+    }
+}
+
 struct ObjectShroudObservation {
     controller: Option<u32>,
     team_id: Option<u32>,
@@ -78,9 +142,6 @@ impl GameLogic {
             player_ids_heap.sort_unstable();
             &player_ids_heap
         };
-        for &pid in player_ids {
-            shroud_mgr.clear_host_object_visibility(pid);
-        }
 
         // The same directed player relationships drive sighting masks and
         // the reverse viewer-to-controller relation used for object fog.
@@ -101,12 +162,16 @@ impl GameLogic {
             neutral_heap.resize(player_count * player_count, false);
             &mut neutral_heap
         };
+        let mut direct_masks = [None::<VisionPlayerMasks>; 16];
         for (source_index, &source) in player_ids.iter().enumerate() {
             for (target_index, &target) in player_ids.iter().enumerate() {
                 let relationship = self.player_relationship(source, target);
                 stamp_masks[source_index].include(target, relationship);
                 neutral_relationships[target_index * player_count + source_index] =
                     relationship == Relationship::Neutral;
+            }
+            if (source as usize) < direct_masks.len() {
+                direct_masks[source as usize] = Some(stamp_masks[source_index]);
             }
         }
         let all = stamp_masks.first().map_or(0, |masks| masks.all);
@@ -116,7 +181,9 @@ impl GameLogic {
             .team_factory()
             .has_relationship_overrides();
         let objects = self.objects.registered_values();
-        let mut observations = Vec::with_capacity(objects.len());
+        let mut observations = std::mem::take(&mut self.vision_pass_cache.observations_scratch);
+        observations.clear();
+        observations.reserve(objects.len());
         observations.extend(objects.filter(|object| object.is_alive()).map(|object| {
             (
                 self.observe_object_vision(object),
@@ -138,20 +205,28 @@ impl GameLogic {
             )
         }));
         self.sightings.begin_pass();
+        let unowned_masks = VisionPlayerMasks {
+            all,
+            ..VisionPlayerMasks::default()
+        };
+        let foreign_masks = VisionPlayerMasks {
+            all,
+            allies: 0,
+            non_allies: all,
+        };
         for &(observation, _) in &observations {
             let masks = match observation.owner {
-                Some(owner) => player_ids.binary_search(&owner).ok().map_or(
-                    VisionPlayerMasks {
-                        all,
-                        allies: 0,
-                        non_allies: all,
-                    },
-                    |index| stamp_masks[index],
-                ),
-                None => VisionPlayerMasks {
-                    all,
-                    ..VisionPlayerMasks::default()
-                },
+                Some(owner) => {
+                    if (owner as usize) < direct_masks.len() {
+                        direct_masks[owner as usize].unwrap_or(foreign_masks)
+                    } else {
+                        player_ids
+                            .binary_search(&owner)
+                            .ok()
+                            .map_or(foreign_masks, |index| stamp_masks[index])
+                    }
+                }
+                None => unowned_masks,
             };
             self.stamp_object_looks(observation, masks, &mut shroud_mgr);
             self.stamp_object_cover(observation, masks, &mut shroud_mgr);
@@ -175,14 +250,58 @@ impl GameLogic {
 
         let origin = shroud_mgr.grid_world_origin().unwrap_or([0.0, 0.0]);
         let Some((width, height, cell_size)) = shroud_mgr.grid_dimensions() else {
+            for &pid in player_ids {
+                shroud_mgr.clear_host_object_visibility(pid);
+            }
+            observations.clear();
+            self.vision_pass_cache.observations_scratch = observations;
+            self.vision_pass_cache.clear();
             return;
         };
+        let shroud_stamp = shroud_mgr.vision_cache_stamp();
+        let local_player_id = self.local_player_id();
+        let incremental_ok = self.vision_pass_cache.valid
+            && shroud_mgr.host_vision_ready()
+            && !has_team_overrides
+            && !self.vision_pass_cache.has_team_overrides
+            && self.vision_pass_cache.shroud_stamp == shroud_stamp
+            && self.vision_pass_cache.local_player_id == local_player_id
+            && self.vision_pass_cache.player_ids.as_slice() == player_ids
+            && self.vision_pass_cache.neutral_relationships.as_slice() == &*neutral_relationships
+            && self.vision_pass_cache.object_keys.len() == observations.len()
+            && self
+                .vision_pass_cache
+                .object_keys
+                .iter()
+                .zip(observations.iter())
+                .all(|(cached, (look, _))| cached.id == look.id);
+
+        if !incremental_ok {
+            for &pid in player_ids {
+                shroud_mgr.clear_host_object_visibility(pid);
+            }
+        }
         let dimensions = [width, height];
         let partition = self.partition_manager.matching_shroud_grid(origin, dimensions, cell_size);
         let player_mask = player_ids.iter().fold(0u32, |mask, &id| {
             mask | 1u32.checked_shl(id).unwrap_or(0)
         });
-        for (look, object) in observations {
+        let mut any_object_updated = !incremental_ok;
+        if !incremental_ok {
+            self.vision_pass_cache.object_keys.clear();
+            self.vision_pass_cache.object_keys.reserve(observations.len());
+        }
+        for (obs_idx, (look, object)) in observations.iter().enumerate() {
+            let cache_key = ObjectVisionCacheKey::from_observation(look, object);
+            if incremental_ok {
+                if self.vision_pass_cache.object_keys[obs_idx] == cache_key {
+                    continue;
+                }
+                self.vision_pass_cache.object_keys[obs_idx] = cache_key;
+                any_object_updated = true;
+            } else {
+                self.vision_pass_cache.object_keys.push(cache_key);
+            }
             let id = look.id;
             let owner = object.controller;
             let neutral_by_viewer = owner.and_then(|id| player_ids.binary_search(&id).ok()).map(|index| {
@@ -272,9 +391,25 @@ impl GameLogic {
                 shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);
             }
         }
+        observations.clear();
+        self.vision_pass_cache.observations_scratch = observations;
+        if !incremental_ok {
+            self.vision_pass_cache.valid = !has_team_overrides;
+            self.vision_pass_cache.shroud_stamp = shroud_stamp;
+            self.vision_pass_cache.local_player_id = local_player_id;
+            self.vision_pass_cache.has_team_overrides = has_team_overrides;
+            self.vision_pass_cache.player_ids.clear();
+            self.vision_pass_cache.player_ids.extend_from_slice(player_ids);
+            self.vision_pass_cache.neutral_relationships.clear();
+            self.vision_pass_cache
+                .neutral_relationships
+                .extend_from_slice(neutral_relationships);
+        }
         shroud_mgr.mark_host_vision_ready();
-        if let Err(error) = self.update_host_fog_ghosts_with_shroud(&shroud_mgr) {
-            log::error!("Cannot update this session's fog ghosts: {error}");
+        if any_object_updated {
+            if let Err(error) = self.update_host_fog_ghosts_with_shroud(&shroud_mgr) {
+                log::error!("Cannot update this session's fog ghosts: {error}");
+            }
         }
     }
 

@@ -15,6 +15,7 @@ pub struct TeamInstanceRoster<T> {
     by_id: FxHashMap<TeamID, Arc<RwLock<T>>>,
     order: Vec<TeamID>,
     by_prototype: FxHashMap<String, Vec<TeamID>>,
+    admission_epoch: u64,
 }
 
 impl<T> Default for TeamInstanceRoster<T> {
@@ -23,15 +24,22 @@ impl<T> Default for TeamInstanceRoster<T> {
             by_id: FxHashMap::default(),
             order: Vec::new(),
             by_prototype: FxHashMap::default(),
+            admission_epoch: 0,
         }
     }
 }
 
 impl<T> TeamInstanceRoster<T> {
+    #[inline]
+    pub fn admission_epoch(&self) -> u64 {
+        self.admission_epoch
+    }
+
     pub fn clear(&mut self) {
         self.by_id.clear();
         self.order.clear();
         self.by_prototype.clear();
+        self.admission_epoch = self.admission_epoch.wrapping_add(1);
     }
 
     pub fn len(&self) -> usize {
@@ -70,6 +78,7 @@ impl<T> TeamInstanceRoster<T> {
     /// Team.cpp:1315 prepends a new instance. Restoring an existing ID
     /// replaces its handle without moving its links (Team.cpp:1249–1258).
     pub fn admit(&mut self, id: TeamID, team: Arc<RwLock<T>>, prototype_name: impl Fn(&T) -> &str) {
+        self.admission_epoch = self.admission_epoch.wrapping_add(1);
         match self.by_id.entry(id) {
             Entry::Occupied(mut entry) => {
                 entry.insert(team);

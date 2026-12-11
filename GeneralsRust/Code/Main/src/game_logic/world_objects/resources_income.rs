@@ -508,15 +508,45 @@ impl GameLogic {
     /// UpgradedBoost SupplyLines +20, floating cash text residual.
     /// Fail-closed: not full InGameUI GPU draw (STEALTHED local display gate residual closed).
     pub(in super::super) fn update_oil_derrick_deposits(&mut self) {
+        use crate::game_logic::host_oil_derrick::is_oil_derrick_template;
+        let derrick_ids: Vec<ObjectId> = self
+            .objects
+            .registered()
+            .filter_map(|(&id, obj)| {
+                obj.get_template()
+                    .legacy_traits_for_name(&obj.template_name)
+                    .map_or_else(
+                        || is_oil_derrick_template(&obj.template_name),
+                        |traits| traits.oil_derrick,
+                    )
+                    .then_some(id)
+            })
+            .collect();
+        self.update_oil_derrick_deposits_for(&derrick_ids);
+    }
+
+    pub(in super::super) fn update_oil_derrick_deposits_for(&mut self, derrick_ids: &[ObjectId]) {
         use crate::game_logic::host_oil_derrick::{
             AutoDepositValues, HostAutoDepositFloatingText, LEGACY_OIL_DERRICK_AUTO_DEPOSIT,
             OIL_DERRICK_SUPPLY_LINES_BOOST, OIL_DERRICK_SUPPLY_LINES_UPGRADE,
             auto_deposit_upgraded_supply_boost, auto_deposit_values,
-            is_legal_oil_derrick_income_source, is_oil_derrick_template,
+            is_legal_oil_derrick_income_source,
         };
 
         let frame = self.frame;
-        // Collect all oil derricks (including neutral — need for stale cleanup / capture detect).
+        // Clean up any stale derrick entries that are no longer live.
+        let tracked = self.oil_derricks.next_deposit_keys();
+        if !tracked.is_empty() {
+            for id in tracked {
+                if !derrick_ids.contains(&id) {
+                    self.oil_derricks.forget(id);
+                }
+            }
+        }
+        if derrick_ids.is_empty() {
+            return;
+        }
+        // Snapshot the small set of live oil derricks (typically 0..8 per map).
         let derricks: Vec<(
             ObjectId,
             Team,
@@ -527,20 +557,14 @@ impl GameLogic {
             bool,
             bool,
             AutoDepositValues,
-        )> = self
-            .objects
-            .registered()
-            .filter_map(|(id, obj)| {
-                if !obj.get_template().legacy_traits_for_name(&obj.template_name).map_or_else(
-                    || is_oil_derrick_template(&obj.template_name),
-                    |traits| traits.oil_derrick,
-                ) {
-                    return None;
-                }
+        )> = derrick_ids
+            .iter()
+            .filter_map(|&id| {
+                let obj = self.objects.get(&id)?;
                 let alive = obj.is_alive();
                 let constructed = obj.is_constructed() && !obj.status.under_construction;
                 Some((
-                    *id,
+                    id,
                     obj.team,
                     obj.owner_player_id,
                     obj.get_position(),
@@ -552,20 +576,6 @@ impl GameLogic {
                 ))
             })
             .collect();
-
-        let live: std::collections::HashSet<ObjectId> = derricks
-            .iter()
-            .map(|(id, _, _, _, _, _, _, _, _)| *id)
-            .collect();
-        let stale: Vec<ObjectId> = self
-            .oil_derricks
-            .next_deposit_keys()
-            .into_iter()
-            .filter(|id| !live.contains(id))
-            .collect();
-        for id in stale {
-            self.oil_derricks.forget(id);
-        }
 
         for (derrick_id, team, object_owner, pos, alive, constructed, stealthed, detected, values) in
             derricks

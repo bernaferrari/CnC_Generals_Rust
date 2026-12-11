@@ -580,6 +580,15 @@ impl GameLogic {
         owner: u32,
         brownout: bool,
     ) {
+        self.admit_player_energy_brownout_with_member_hint(owner, brownout, None);
+    }
+
+    pub(in crate::game_logic) fn admit_player_energy_brownout_with_member_hint(
+        &mut self,
+        owner: u32,
+        brownout: bool,
+        needs_member_hint: Option<bool>,
+    ) {
         let Some(player) = self.players.get_mut(&owner) else {
             return;
         };
@@ -592,14 +601,7 @@ impl GameLogic {
         let has_radar = player.has_radar();
         let count = player.radar_count.max(0) as u32;
         self.record_host_radar_transition(owner, count, had_radar, has_radar);
-        let needs_member_update = self.objects.registered_values().any(|object| {
-            object.owner_player_id == Some(owner)
-                && object.is_kind_of(KindOf::Powered)
-                && (brownout
-                    || object.status.disabled_underpowered
-                    || object.underpowered_disable_deadline() != 0)
-        });
-        if !needs_member_update {
+        if needs_member_hint == Some(false) {
             return;
         }
         // Canonical Player prototype admission -> Team instance -> member

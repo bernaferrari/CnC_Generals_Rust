@@ -144,6 +144,7 @@ impl Object {
     /// `SuperweaponInfo` (object × special-power module), skipping while
     /// `OBJECT_STATUS_UNDER_CONSTRUCTION`, firing once when `isReady && !m_evaReadyPlayed`,
     /// and resetting the latch whenever `!isReady`.
+    #[inline]
     pub fn tick_timers_with_ready_modules(
         &mut self,
         dt: f32,

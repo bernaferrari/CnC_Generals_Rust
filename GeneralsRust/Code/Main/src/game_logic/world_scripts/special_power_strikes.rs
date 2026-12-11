@@ -785,6 +785,15 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        self.update_special_power_strikes_with_mask(effects, true, true)
+    }
+
+    pub(crate) fn update_special_power_strikes_with_mask(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        mut has_wave_guide: bool,
+        has_superweapon_fx: bool,
+    ) -> generals_sim::GameLogicResult<()> {
         use crate::game_logic::special_power_strikes::{
             ANTHRAX_TOXIN_AUDIO, HostSuperweaponKind, NUKE_RADIATION_AUDIO, SPECTRE_ORBIT_AUDIO,
         };
@@ -1036,10 +1045,20 @@ impl GameLogic {
             self.update_nuclear_radiation_fields_with_effects(effects)?;
         }
         // Wave 825: under coupled shadow, zone/field damage sole-ticks after GW writeback.
+        let before_strikes_next_id = self.object_ids.next();
         {
             self.update_neutron_slow_death_fields_with_effects(effects)?;
         }
-        self.update_wave_guides_with_effects(effects)?;
+        if self.object_ids.next() != before_strikes_next_id {
+            has_wave_guide = true;
+        }
+        let mut has_spectre_shell = has_superweapon_fx;
+        let mut has_particle_orbital = has_superweapon_fx;
+        let mut has_particle_connector = has_superweapon_fx;
+        let mut has_particle_remnant = has_superweapon_fx;
+        if has_wave_guide {
+            self.update_wave_guides_with_effects(effects)?;
+        }
         // AnthraxBomb residual toxin field ticks (after impact blasts).
         // Wave 825: under coupled shadow, zone/field damage sole-ticks after GW writeback.
         {
@@ -1050,27 +1069,38 @@ impl GameLogic {
         {
             self.update_spectre_orbit_fields_with_effects(effects)?;
         }
+        let before_spectre_id = self.object_ids.next();
         self.spawn_spectre_howitzer_shell_objects_for_new_spawns_with_effects(effects);
+        if self.object_ids.next() != before_spectre_id {
+            has_spectre_shell = true;
+        }
         // Wave 806: under coupled shadow, lifetime owned by GW expire + logs.
-        {
+        if has_spectre_shell {
             self.update_spectre_howitzer_shell_objects_with_effects(effects)?;
         }
         // ParticleCannon residual continuous beam pulses (after charge residual).
         self.update_particle_beam_fields_with_effects(effects)?;
-        self.spawn_particle_orbital_laser_objects_for_new_beams_with_effects(effects);
-        self.spawn_particle_connector_laser_objects_for_new_beams_with_effects(effects);
+        if !self.special_power_strikes.beam_spawned_this_frame().is_empty() {
+            self.spawn_particle_orbital_laser_objects_for_new_beams_with_effects(effects);
+            self.spawn_particle_connector_laser_objects_for_new_beams_with_effects(effects);
+            has_particle_orbital = true;
+            has_particle_connector = true;
+        }
         // Wave 808: under coupled shadow, lifetime owned by GW expire + logs.
-        {
+        if has_particle_orbital {
             self.update_particle_orbital_laser_objects_with_effects(effects)?;
         }
         // Wave 808: under coupled shadow, lifetime owned by GW expire + logs.
-        {
+        if has_particle_connector {
             self.update_particle_connector_laser_objects_with_effects(effects)?;
         }
         // Particle Uplink DamagePulseRemnant trail residual ticks.
-        self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(effects);
+        if !self.special_power_strikes.remnant_spawned_this_frame().is_empty() {
+            self.spawn_particle_trail_remnant_objects_for_new_fields_with_effects(effects);
+            has_particle_remnant = true;
+        }
         // Wave 808: under coupled shadow, lifetime owned by GW expire + logs.
-        {
+        if has_particle_remnant {
             self.update_particle_trail_remnant_objects_with_effects(effects)?;
         }
         self.update_particle_remnant_fields_with_effects(effects)?;

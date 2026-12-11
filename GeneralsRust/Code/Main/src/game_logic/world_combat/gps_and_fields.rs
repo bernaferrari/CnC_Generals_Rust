@@ -729,9 +729,15 @@ impl GameLogic {
 
         let mut towers: Vec<TowerSnap> = Vec::new();
         for (id, obj) in self.objects.registered() {
-            let is_source = obj.authors_behavior_module("PropagandaTowerBehavior")
-                || (obj.thing().template.receiving_object_definition.is_none()
-                    && is_propaganda_tower(&obj.template_name));
+            let tmpl = obj.get_template();
+            let is_source = match tmpl.has_propaganda_tower_behavior {
+                Some(has) => has,
+                None => {
+                    obj.authors_behavior_module("PropagandaTowerBehavior")
+                        || (tmpl.receiving_object_definition.is_none()
+                            && is_propaganda_tower(&obj.template_name))
+                }
+            };
             if !is_source {
                 continue;
             }

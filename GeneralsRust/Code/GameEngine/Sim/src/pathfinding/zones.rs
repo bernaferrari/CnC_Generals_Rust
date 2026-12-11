@@ -49,8 +49,17 @@ impl AStarPathfinder {
     /// C++ `PathfindZoneManager::isPassable`.
     #[inline]
     pub fn is_zone_passable(&self, coord: GridCoord) -> bool {
-        let bx = coord.x.div_euclid(Self::ZONE_BLOCK_SIZE);
-        let by = coord.y.div_euclid(Self::ZONE_BLOCK_SIZE);
+        let (bx, by) = if coord.x >= 0 && coord.y >= 0 {
+            (
+                (coord.x as u32 / Self::ZONE_BLOCK_SIZE as u32) as i32,
+                (coord.y as u32 / Self::ZONE_BLOCK_SIZE as u32) as i32,
+            )
+        } else {
+            (
+                coord.x.div_euclid(Self::ZONE_BLOCK_SIZE),
+                coord.y.div_euclid(Self::ZONE_BLOCK_SIZE),
+            )
+        };
         if let Some(slot) = self.zone_block_slot(bx, by) {
             self.zone_blocks_passable[slot]
         } else {

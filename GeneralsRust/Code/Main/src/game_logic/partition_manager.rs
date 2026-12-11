@@ -3,6 +3,7 @@ use super::partition_coi::{HostPartitionFootprint, cells_touched_for_footprint};
 #[path = "partition_radius_query.rs"]
 mod radius_query;
 
+use game_engine::common::fast_hash::{FxHashMap, FxHashSet};
 use std::collections::{HashMap, HashSet};
 mod partition_contacts;
 mod partition_containment;
@@ -38,13 +39,13 @@ pub struct PartitionManager {
     grid: Option<PartitionGrid>,
     /// Derived from the receiving logical terrain when this grid is admitted.
     terrain_high: Vec<f32>,
-    revealed_players: HashSet<u32>,
+    revealed_players: FxHashSet<u32>,
     /// Cell key (cx, cz) → object ids currently registered for collide residual.
-    cells: HashMap<(i32, i32), Vec<u32>>,
+    cells: FxHashMap<(i32, i32), Vec<u32>>,
     /// Object id → every overlapping cell (C++ COI list).
-    object_cells: HashMap<u32, PartitionObject>,
+    object_cells: FxHashMap<u32, PartitionObject>,
     /// Detached modules retain the ghost's footprint without live cell membership.
-    ghost_cells: HashMap<u64, PartitionObject>,
+    ghost_cells: FxHashMap<u64, PartitionObject>,
     ghost_scene: generals_sim::w3d_ghost::W3DGhostObjectManager,
     dirty: Vec<PartitionWork>,
     namespace: std::sync::Arc<()>,
@@ -83,10 +84,10 @@ impl PartitionManager {
             map_extent: None,
             grid: None,
             terrain_high: Vec::new(),
-            revealed_players: HashSet::new(),
-            cells: HashMap::new(),
-            object_cells: HashMap::new(),
-            ghost_cells: HashMap::new(),
+            revealed_players: FxHashSet::default(),
+            cells: FxHashMap::default(),
+            object_cells: FxHashMap::default(),
+            ghost_cells: FxHashMap::default(),
             ghost_scene: Default::default(),
             dirty: Vec::new(),
             namespace: std::sync::Arc::new(()),

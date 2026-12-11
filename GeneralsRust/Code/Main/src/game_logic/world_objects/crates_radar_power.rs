@@ -918,29 +918,59 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let ids: Vec<_> = self.objects.registered_keys().copied().collect();
-        for id in ids {
+        let has_providers = !self.host_radar.providers.is_empty();
+        let mut radar_work_ids: Vec<ObjectId> = Vec::new();
+        for (&id, object) in self.objects.registered() {
+            let has_radar_work = !object.pending_radar_disabled_edges.is_empty()
+                || object
+                    .thing()
+                    .template
+                    .radar_upgrade_rules
+                    .as_ref()
+                    .is_some_and(|rules| {
+                        !rules.is_empty()
+                            || !object.radar_upgrade_executed.is_empty()
+                            || !object.radar_upgrade_contributors.is_empty()
+                    })
+                || (has_providers && self.host_radar.providers.contains_key(&id));
+            if has_radar_work {
+                radar_work_ids.push(id);
+            }
+        }
+        for id in radar_work_ids {
             self.admit_host_radar_provider_with_effects(id, effects);
         }
-        let removed: Vec<_> = self
-            .host_radar
-            .providers
-            .keys()
-            .copied()
-            .filter(|id| !self.objects.contains_key(id))
-            .collect();
-        for id in removed {
-            self.remove_host_radar_provider(id);
+        if !self.host_radar.providers.is_empty() {
+            let mut removed: Vec<ObjectId> = Vec::new();
+            for &id in self.host_radar.providers.keys() {
+                if !self.objects.contains_key(&id) {
+                    removed.push(id);
+                }
+            }
+            for id in removed {
+                self.remove_host_radar_provider(id);
+            }
         }
         // The Player power callbacks own radar restriction for a sabotaged
         // grid. At deadline equality the Energy getter can recover while
         // Player::update still owes its expiry callback.
-        let ids: Vec<_> = self
-            .players
+        let mut stack_player_ids = [0u32; 16];
+        let mut stack_len = 0usize;
+        let mut overflow_player_ids: Vec<u32> = Vec::new();
+        for (&id, player) in &self.players {
+            if player.power_sabotaged_till_frame == 0 {
+                if stack_len < stack_player_ids.len() {
+                    stack_player_ids[stack_len] = id;
+                    stack_len += 1;
+                } else {
+                    overflow_player_ids.push(id);
+                }
+            }
+        }
+        for &id in stack_player_ids[..stack_len]
             .iter()
-            .filter_map(|(&id, player)| (player.power_sabotaged_till_frame == 0).then_some(id))
-            .collect();
-        for id in ids {
+            .chain(overflow_player_ids.iter())
+        {
             let player = self.players.get_mut(&id).unwrap();
             let had = player.has_radar();
             let brownout = !player.has_sufficient_energy_at(self.frame);
@@ -1046,15 +1076,69 @@ impl GameLogic {
         // The compatibility grid refresh serves ordinary power. A sabotage
         // timer has explicit contact and Player::update callbacks, plus the
         // synchronous callbacks from any actual nonzero energy adjustment.
-        let mut players = self
-            .players
-            .iter()
-            .filter_map(|(&id, player)| (player.power_sabotaged_till_frame == 0).then_some(id))
-            .collect::<Vec<_>>();
-        players.sort_unstable();
-        for id in players {
-            let brownout = !self.players[&id].has_sufficient_energy_at(self.frame);
-            self.admit_player_energy_brownout(id, brownout);
+        let mut players_stack = [0u32; 16];
+        let mut players_heap = Vec::new();
+        let mut n = 0usize;
+        let use_stack = self.players.len() <= players_stack.len();
+        for (&id, player) in &self.players {
+            if player.power_sabotaged_till_frame == 0 {
+                if use_stack {
+                    players_stack[n] = id;
+                    n += 1;
+                } else {
+                    players_heap.push(id);
+                }
+            }
+        }
+        let players: &[u32] = if use_stack {
+            players_stack[..n].sort_unstable();
+            &players_stack[..n]
+        } else {
+            players_heap.sort_unstable();
+            &players_heap
+        };
+        let mut brownout_mask = 0u32;
+        for &id in players {
+            if id < 32 && !self.players[&id].has_sufficient_energy_at(self.frame) {
+                brownout_mask |= 1u32 << id;
+            }
+        }
+        // Single pass over the object roster to determine which players have
+        // any `KindOf::Powered` member needing brownout admission, instead of
+        // scanning all objects once per player.
+        let mut needs_member_mask = 0u32;
+        let mut any_high_owner = false;
+        for object in self.objects.registered_values() {
+            if !object.is_kind_of(KindOf::Powered) {
+                continue;
+            }
+            let Some(owner) = object.owner_player_id else {
+                continue;
+            };
+            if owner >= 32 {
+                any_high_owner = true;
+                continue;
+            }
+            let bit = 1u32 << owner;
+            if (brownout_mask & bit) != 0
+                || object.status.disabled_underpowered
+                || object.underpowered_disable_deadline() != 0
+            {
+                needs_member_mask |= bit;
+            }
+        }
+        for &id in players {
+            let brownout = if id < 32 {
+                (brownout_mask & (1u32 << id)) != 0
+            } else {
+                !self.players[&id].has_sufficient_energy_at(self.frame)
+            };
+            let needs_members = if id < 32 {
+                (needs_member_mask & (1u32 << id)) != 0
+            } else {
+                any_high_owner
+            };
+            self.admit_player_energy_brownout_with_member_hint(id, brownout, Some(needs_members));
         }
         // C++ Eva::shouldPlayLowPower residual (local energy insufficient).
         self.update_eva_low_power();

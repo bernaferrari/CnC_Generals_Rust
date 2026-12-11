@@ -1,6 +1,6 @@
 //! Operation-local PartitionData lifetime handles for original contact gathering.
 use std::sync::{Arc, Weak};
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(in crate::game_logic) struct PartitionContactObject {
     pub(in crate::game_logic) id: u32,
     actor: Weak<()>,
@@ -12,14 +12,18 @@ pub(in crate::game_logic) struct PartitionContact {
     pub(in crate::game_logic) second: PartitionContactObject,
 }
 impl super::PartitionManager {
+    #[inline]
     pub(in crate::game_logic) fn receiving_contact_object(
         &self,
         object: &crate::game_logic::Object,
     ) -> Option<PartitionContactObject> {
         let module = self.object_cells.get(&object.id.0)?;
-        if !module.birth.as_ref().is_some_and(|birth| {
-            Weak::ptr_eq(birth, &Arc::downgrade(&object.visual_draw_identity_token))
-        }) {
+        let token_ptr = Arc::as_ptr(&object.visual_draw_identity_token);
+        if !module
+            .birth
+            .as_ref()
+            .is_some_and(|birth| std::ptr::eq(birth.as_ptr(), token_ptr))
+        {
             return None;
         }
         Some(PartitionContactObject {
@@ -28,28 +32,33 @@ impl super::PartitionManager {
             module: Arc::downgrade(&module.identity),
         })
     }
+    #[inline]
     pub(in crate::game_logic) fn contact_object_is_current(
         &self,
         contact: &PartitionContactObject,
         object: &crate::game_logic::Object,
     ) -> bool {
         contact.id == object.id.0
-            && Weak::ptr_eq(
-                &contact.actor,
-                &Arc::downgrade(&object.visual_draw_identity_token),
+            && std::ptr::eq(
+                contact.actor.as_ptr(),
+                Arc::as_ptr(&object.visual_draw_identity_token),
             )
             && self.object_cells.get(&contact.id).is_some_and(|module| {
-                Weak::ptr_eq(&contact.module, &Arc::downgrade(&module.identity))
+                std::ptr::eq(contact.module.as_ptr(), Arc::as_ptr(&module.identity))
             })
     }
     /// Original addPossibleCollisions walks our COI allocation order, then
     /// each cell's prepend list. Duplication across cells is removed only by
     /// the contact list's first-pair admission, without sorting either side.
-    pub(in crate::game_logic) fn neighbor_ids_in_coi_order(&self, id: u32) -> Vec<u32> {
+    #[inline]
+    pub(in crate::game_logic) fn for_each_neighbor_id_in_coi_order(
+        &self,
+        id: u32,
+        mut visit: impl FnMut(u32),
+    ) {
         let Some(module) = self.object_cells.get(&id) else {
-            return Vec::new();
+            return;
         };
-        let mut ids = Vec::new();
         for cell in &module.cells {
             if let Some(occupants) = self.cells.get(cell) {
                 if occupants.len() < 2 {
@@ -57,11 +66,15 @@ impl super::PartitionManager {
                 }
                 for other in occupants.iter().rev().copied() {
                     if other != id {
-                        ids.push(other);
+                        visit(other);
                     }
                 }
             }
         }
+    }
+    pub(in crate::game_logic) fn neighbor_ids_in_coi_order(&self, id: u32) -> Vec<u32> {
+        let mut ids = Vec::new();
+        self.for_each_neighbor_id_in_coi_order(id, |other| ids.push(other));
         ids
     }
 }

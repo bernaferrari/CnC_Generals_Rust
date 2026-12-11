@@ -1149,7 +1149,7 @@ impl DrawModuleDefinition {
     /// Select the entire source state so rendering can retain its exact
     /// `Animation` / `IdleAnimation` records instead of later choosing an
     /// arbitrary W3D clip from combat-condition heuristics.
-    pub(super) fn selected_condition_state_for_conditions(
+    pub(crate) fn selected_condition_state_for_conditions(
         &self,
         condition_bits: u128,
     ) -> std::result::Result<Option<(usize, &DrawConditionStateDefinition)>, ()> {

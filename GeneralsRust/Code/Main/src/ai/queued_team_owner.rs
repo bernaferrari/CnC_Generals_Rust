@@ -328,7 +328,7 @@ impl GameLogic {
         &mut self,
         player: u32,
         candidates: &[(String, i32)],
-    ) -> HashMap<String, bool> {
+    ) -> game_engine::common::fast_hash::FxHashMap<String, bool> {
         candidates
             .iter()
             .map(|(name, _)| {

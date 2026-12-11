@@ -454,25 +454,38 @@ impl crate::game_logic::GameLogic {
                         == crate::game_logic::DockKind::SupplyWarehouse
             })
         });
-        let warehouses: Vec<(ObjectId, std::sync::Weak<()>)> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| {
-                o.is_alive()
-                    && o.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
-            })
-            .map(|(id, object)| {
-                (
-                    *id,
+        let mut warehouses_stack: [Option<(ObjectId, std::sync::Weak<()>)>; 16] =
+            Default::default();
+        let mut stack_len = 0usize;
+        let mut warehouses_overflow: Vec<(ObjectId, std::sync::Weak<()>)> = Vec::new();
+        for (&id, object) in self.objects.registered() {
+            if object.is_alive()
+                && object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
+            {
+                let entry = (
+                    id,
                     std::sync::Arc::downgrade(&object.visual_draw_identity_token),
-                )
-            })
-            .collect();
+                );
+                if stack_len < warehouses_stack.len() {
+                    warehouses_stack[stack_len] = Some(entry);
+                    stack_len += 1;
+                } else {
+                    warehouses_overflow.push(entry);
+                }
+            }
+        }
+        let warehouses = warehouses_stack[..stack_len]
+            .iter_mut()
+            .filter_map(Option::take)
+            .chain(warehouses_overflow);
         for (id, birth) in warehouses {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
-            if !birth.ptr_eq(&std::sync::Arc::downgrade(&obj.visual_draw_identity_token)) {
+            if !std::ptr::eq(
+                birth.as_ptr(),
+                std::sync::Arc::as_ptr(&obj.visual_draw_identity_token),
+            ) {
                 continue;
             }
             let max_h = obj.health.maximum.max(obj.max_health).max(1.0);
@@ -490,7 +503,10 @@ impl crate::game_logic::GameLogic {
                 // C++ resumes the module update after attemptHealing and reads
                 // the body's post-callback health before deciding its cadence.
                 if let Some(object) = self.objects.get(&id).filter(|object| {
-                    birth.ptr_eq(&std::sync::Arc::downgrade(&object.visual_draw_identity_token))
+                    std::ptr::eq(
+                        birth.as_ptr(),
+                        std::sync::Arc::as_ptr(&object.visual_draw_identity_token),
+                    )
                 }) {
                     self.warehouse_healing
                         .observe_health(id, object.health.current);

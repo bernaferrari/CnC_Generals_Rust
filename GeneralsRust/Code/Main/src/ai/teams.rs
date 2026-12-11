@@ -1551,7 +1551,7 @@ impl AIPlayer {
         game_logic: &mut GameLogic,
         current_time: f32,
         ai_data: &AiDataView,
-        conditions: Option<&HashMap<String, bool>>,
+        conditions: Option<&game_engine::common::fast_hash::FxHashMap<String, bool>>,
         candidates: Option<Vec<(String, i32)>>,
     ) -> OwnedTeamSelection {
         let candidates = candidates.unwrap_or_else(|| self.player_team_prototype_candidates());

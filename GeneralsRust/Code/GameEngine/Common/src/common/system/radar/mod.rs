@@ -1323,20 +1323,12 @@ impl RadarSystem {
 
     /// Replace an already-listed object's data when it stays in the same list
     /// and priority section; returns false when it must be re-listed.
+    #[inline]
     pub fn update_object_in_place(&mut self, radar_obj: &RadarObject) -> bool {
         // Same visibility and position conversion as `add_object`.
         if !radar_obj.priority.is_visible() {
             return false;
         }
-        let mut updated = radar_obj.clone();
-        if let Some(radar_pos) = self.world_to_radar(&updated.world_pos) {
-            updated.radar_pos = radar_pos;
-        }
-        let list = if radar_obj.is_local {
-            &mut self.local_object_list
-        } else {
-            &mut self.object_list
-        };
         let index = if self.object_indices.valid {
             let indices = if radar_obj.is_local {
                 &self.object_indices.local
@@ -1345,15 +1337,37 @@ impl RadarSystem {
             };
             indices.get(&radar_obj.object_id).copied()
         } else {
+            let list = if radar_obj.is_local {
+                &self.local_object_list
+            } else {
+                &self.object_list
+            };
             list.iter().position(|obj| obj.object_id == radar_obj.object_id)
         };
         let Some(index) = index else {
             return false;
         };
-        if list[index].priority != radar_obj.priority {
+        let existing = if radar_obj.is_local {
+            &self.local_object_list[index]
+        } else {
+            &self.object_list[index]
+        };
+        if existing.priority != radar_obj.priority {
             return false;
         }
-        list[index] = updated;
+        let radar_pos = if existing.world_pos == radar_obj.world_pos {
+            existing.radar_pos
+        } else {
+            self.world_to_radar(&radar_obj.world_pos)
+                .unwrap_or(radar_obj.radar_pos)
+        };
+        let mut updated = radar_obj.clone();
+        updated.radar_pos = radar_pos;
+        if radar_obj.is_local {
+            self.local_object_list[index] = updated;
+        } else {
+            self.object_list[index] = updated;
+        }
         true
     }
 
@@ -1425,6 +1439,7 @@ impl RadarSystem {
     }
 
     /// Translate world coordinates to radar coordinates (matches C++ Radar::worldToRadar)
+    #[inline]
     pub fn world_to_radar(&self, world: &Coord3D) -> Option<ICoord2D> {
         if self.x_sample <= f32::EPSILON || self.y_sample <= f32::EPSILON {
             return None;

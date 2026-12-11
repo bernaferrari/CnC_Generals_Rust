@@ -715,6 +715,7 @@ impl Object {
     }
 
     /// Drain INITIAL/MIDPOINT/FINAL when a dual-peel owns sink motion.
+    #[inline]
     pub fn poll_slow_death_phase_fx(&mut self, current_frame: u32) {
         if self.native_die_runtime.slow_death.is_some() {
             return;

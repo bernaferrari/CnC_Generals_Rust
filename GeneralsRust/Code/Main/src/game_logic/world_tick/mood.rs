@@ -14,37 +14,69 @@ impl GameLogic {
         interpreter: &generals_sim::scripting::interpreter::ScriptInterpreter,
     ) {
         let mut names = std::collections::BTreeSet::new();
-        let mut need_inherit = Vec::new();
+        let mut need_default_name = Vec::new();
         let priorities = interpreter.attack_priorities();
-        self.objects.for_each_registered_entry_mut(|id, unit| {
-            let assigned = priorities.assigned_set(id.0);
-            match assigned {
-                Some(name) if !name.is_empty() => {
-                    names.insert(name.to_owned());
-                    if unit.attack_priority_set.as_deref() != Some(name) {
-                        unit.attack_priority_set = Some(name.to_owned());
+        {
+            let factory = self.team_factory.lock().ok();
+            self.objects.for_each_registered_entry_mut(|id, unit| {
+                let assigned = priorities.assigned_set(id.0);
+                match assigned {
+                    Some(name) if !name.is_empty() => {
+                        if !names.contains(name) {
+                            names.insert(name.to_owned());
+                        }
+                        if unit.attack_priority_set.as_deref() != Some(name) {
+                            unit.attack_priority_set = Some(name.to_owned());
+                        }
+                    }
+                    Some(_) => {
+                        unit.attack_priority_set = None;
+                    }
+                    None => {
+                        unit.attack_priority_set = None;
+                        if unit.is_alive() && unit.has_ai_update_interface() {
+                            let trimmed = unit.team_instance_name.trim();
+                            if trimmed.is_empty() {
+                                need_default_name.push(id);
+                            } else if let Some(proto) = factory
+                                .as_deref()
+                                .and_then(|f| f.find_team_prototype(trimmed))
+                            {
+                                let prio_str = proto.get_attack_priority_name().as_str();
+                                if !prio_str.is_empty() {
+                                    if !names.contains(prio_str) {
+                                        names.insert(prio_str.to_owned());
+                                    }
+                                    unit.attack_priority_set = Some(prio_str.to_owned());
+                                }
+                                let initial_att_i8 = match proto.get_initial_team_attitude() {
+                                    generals_sim::team::AttitudeType::Sleep => -2i8,
+                                    generals_sim::team::AttitudeType::Passive => -1,
+                                    generals_sim::team::AttitudeType::Normal => 0,
+                                    generals_sim::team::AttitudeType::Alert => 1,
+                                    generals_sim::team::AttitudeType::Aggressive => 2,
+                                    generals_sim::team::AttitudeType::Invalid => 0,
+                                };
+                                if unit.ai_attitude == 0 && initial_att_i8 != 0 {
+                                    unit.set_ai_attitude_i8(initial_att_i8.clamp(-2, 2));
+                                }
+                            }
+                        }
                     }
                 }
-                Some(_) => {
-                    unit.attack_priority_set = None;
-                }
-                None => {
-                    if unit.is_alive() && unit.has_ai_update_interface() {
-                        need_inherit.push(id);
-                    }
-                    unit.attack_priority_set = None;
-                }
-            }
-        });
+            });
+        }
 
-        for id in need_inherit {
+        for id in need_default_name {
             self.inherit_team_ai_defaults(id);
             if let Some(name) = self
                 .objects
                 .get(&id)
                 .and_then(|unit| unit.attack_priority_set.as_ref())
             {
-                names.insert(name.clone());
+                if !names.contains(name.as_str()) {
+                    names.insert(name.clone());
+                }
             }
         }
         for name in names {
@@ -472,7 +504,7 @@ impl GameLogic {
             return false;
         };
         let name = match team.read() {
-            Ok(team) => team.get_name().to_string(),
+            Ok(team) => team.get_name().as_str().to_owned(),
             Err(_) => return false,
         };
         self.team_factory

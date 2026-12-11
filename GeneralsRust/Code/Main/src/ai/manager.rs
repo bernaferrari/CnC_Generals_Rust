@@ -101,30 +101,76 @@ impl AIManager {
         // C++ PlayerList::update visits numeric player slots, including human
         // and inactive-AI players. Generic Team hooks are a Player::update
         // tail, so iterating only AIManager keys silently omits those slots.
-        let mut ids: Vec<_> = game_logic.get_players().keys().copied().collect();
-        ids.extend(game_logic.ai_manager.ai_players.keys().copied());
-        ids.sort_unstable();
-        ids.dedup();
-        let destroyed = game_logic.take_ai_team_destroy_notifications();
-        for ai in game_logic.ai_manager.ai_players.values_mut() {
-            for (id, name) in &destroyed {
-                ai.ai_pre_team_destroy(Some(*id), name);
+        let mut stack_ids = [0u32; 32];
+        let mut stack_len = 0usize;
+        let mut overflow_ids: Vec<u32> = Vec::new();
+        for &pid in game_logic
+            .get_players()
+            .keys()
+            .chain(game_logic.ai_manager.ai_players.keys())
+        {
+            if stack_len < stack_ids.len() {
+                stack_ids[stack_len] = pid;
+                stack_len += 1;
+            } else {
+                if overflow_ids.is_empty() {
+                    overflow_ids.extend_from_slice(&stack_ids[..stack_len]);
+                }
+                overflow_ids.push(pid);
             }
         }
-        for id in ids {
+        let ids: &[u32] = if overflow_ids.is_empty() {
+            stack_ids[..stack_len].sort_unstable();
+            // Deduplicate in place on the stack slice.
+            let mut write = 0usize;
+            for read in 0..stack_len {
+                if write == 0 || stack_ids[read] != stack_ids[write - 1] {
+                    stack_ids[write] = stack_ids[read];
+                    write += 1;
+                }
+            }
+            &stack_ids[..write]
+        } else {
+            overflow_ids.sort_unstable();
+            overflow_ids.dedup();
+            &overflow_ids
+        };
+        let destroyed = game_logic.take_ai_team_destroy_notifications();
+        if !destroyed.is_empty() {
+            for ai in game_logic.ai_manager.ai_players.values_mut() {
+                for (id, name) in &destroyed {
+                    ai.ai_pre_team_destroy(Some(*id), name);
+                }
+            }
+        }
+        for &id in ids {
             if game_logic.ai_manager.ai_players.contains_key(&id) {
                 game_logic.initialize_owned_skirmish_ai_with_effects(id, &ai_data, ui);
                 if game_logic.team_creation_error().is_some() {
                     return Ok(());
                 }
-                if let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id) {
-                    let active = ai.is_active;
-                    let ordinary = ai.ordinary_timing.is_some();
-                    if active {
-                        ai.last_update_time = current_time;
-                        ai.purge_destroyed_or_wiped_queued_teams(game_logic);
+                let ai_state = game_logic
+                    .ai_manager
+                    .ai_players
+                    .get_mut(&id)
+                    .map(|ai| {
+                        let active = ai.is_active;
+                        let ordinary = ai.ordinary_timing.is_some();
+                        let needs_purge = active
+                            && (!ai.team_ready_queue.is_empty() || !ai.team_queue.is_empty());
+                        if active && !needs_purge {
+                            ai.last_update_time = current_time;
+                        }
+                        (active, ordinary, needs_purge)
+                    });
+                if let Some((active, ordinary, needs_purge)) = ai_state {
+                    if needs_purge {
+                        if let Some(mut ai) = game_logic.ai_manager.ai_players.remove(&id) {
+                            ai.last_update_time = current_time;
+                            ai.purge_destroyed_or_wiped_queued_teams(game_logic);
+                            game_logic.ai_manager.ai_players.insert(id, ai);
+                        }
                     }
-                    game_logic.ai_manager.ai_players.insert(id, ai);
                     if active {
                         if ordinary {
                             game_logic.update_owned_ordinary_ai_base_with_effects(
@@ -164,19 +210,24 @@ impl AIManager {
             // player's optional AI update. Use the receiving session's
             // interpreter and run actions synchronously before advancing to
             // the next numeric player.
-            match game_logic.with_script_execution(|engine, world| {
-                world.update_owned_team_generic_scripts_for_player_with_effects(id, engine, ui)
-            }) {
-                Some(result) => result?,
-                None if game_logic
-                    .team_factory
-                    .generic_scripts_require_interpreter_for_controller(id) =>
-                {
-                    return Err(generals_sim::GameLogicError::Configuration(format!(
-                        "Team generic scripts for player {id} have no receiving ScriptEngine"
-                    )));
+            if game_logic
+                .team_factory
+                .has_pending_generic_scripts_for_controller(id)
+            {
+                match game_logic.with_script_execution(|engine, world| {
+                    world.update_owned_team_generic_scripts_for_player_with_effects(id, engine, ui)
+                }) {
+                    Some(result) => result?,
+                    None if game_logic
+                        .team_factory
+                        .generic_scripts_require_interpreter_for_controller(id) =>
+                    {
+                        return Err(generals_sim::GameLogicError::Configuration(format!(
+                            "Team generic scripts for player {id} have no receiving ScriptEngine"
+                        )));
+                    }
+                    None => {}
                 }
-                None => {}
             }
             game_logic.expire_player_power_sabotage(id);
         }

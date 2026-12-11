@@ -128,6 +128,17 @@ pub(crate) trait ReceivingParticlePoseAccess: ParticleBindingAccess {
     fn receiving_local_player_id(&self) -> Option<u32> {
         None
     }
+    /// Whether this adapter can supply named bone poses (`current_bone_transforms`
+    /// or `pristine_bone_transforms`). When false, named-bone ParticleSysBone
+    /// entries are guaranteed no-ops and do not need per-frame resolution.
+    fn has_bone_pose_capability(&self) -> bool {
+        true
+    }
+    /// Whether this adapter holds a live client view whose transition-skipping
+    /// state can vary independently of `Object::model_condition_bits`.
+    fn has_client_view(&self) -> bool {
+        true
+    }
 }
 #[cfg(feature = "game_client")]
 impl ParticleBindingAccess for game_client::effects::ParticleSystemManager {
@@ -153,7 +164,14 @@ impl ParticleBindingAccess for crate::game_logic::ScriptPresentationEffects<'_> 
         self.particle_systems_mut()
     }
 }
-impl ReceivingParticlePoseAccess for () {}
+impl ReceivingParticlePoseAccess for () {
+    fn has_bone_pose_capability(&self) -> bool {
+        false
+    }
+    fn has_client_view(&self) -> bool {
+        false
+    }
+}
 impl ReceivingParticlePoseAccess for crate::game_logic::ScriptPresentationEffects<'_> {
     fn skips_host_state_particles(
         &mut self,
@@ -199,6 +217,12 @@ impl ReceivingParticlePoseAccess for crate::game_logic::ScriptPresentationEffect
     }
     fn receiving_local_player_id(&self) -> Option<u32> {
         self.view.as_ref().map(|view| view.local_player_id())
+    }
+    fn has_bone_pose_capability(&self) -> bool {
+        self.view.is_some() || self.pristine_bones.is_some()
+    }
+    fn has_client_view(&self) -> bool {
+        self.view.is_some()
     }
 }
 #[cfg(feature = "game_client")]

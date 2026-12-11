@@ -57,15 +57,44 @@ impl GameLogic {
         self.update_leftover_laser_guided_channels_with_effects(dt, effects);
         self.expire_leftover_disable_fx(effects);
 
+        let has_any_leftover_channels = self.hero_abilities.has_any_leftover_channels();
+        let has_any_pending_special = !self.pending_special_abilities.is_empty();
         for &object_id in object_ids {
             let Some(object) = self.objects.get(&object_id).filter(|object| object.is_alive()) else {
                 continue;
             };
             let state = object.ai_state();
+            // Fast path for inert Idle objects (static props, trees, buildings,
+            // idle combat units) that carry no ability channel, guard overlay,
+            // quick-exit deadline, or supply-truck metadata.
+            if state == AIState::Idle
+                && !has_any_leftover_channels
+                && !has_any_pending_special
+                && object.hacker_disable_channel.is_none()
+                && !object.has_guard_quick_exit_overlay()
+                && object.unit_ai_runtime.quick_exit_deadline().is_none()
+                && object.thing().template.supply_truck_metadata.is_none()
+            {
+                continue;
+            }
             // Completing a quick exit can enter a different state before
             // dispatch. Keep the pre-callback attack eligibility in that case.
             let needs_attack = state == AIState::Attacking
                 || object.unit_ai_runtime.quick_exit_deadline().is_some();
+            let needs_can_move = !matches!(
+                state,
+                AIState::Exiting
+                    | AIState::GuardingArea
+                    | AIState::GuardingObject
+                    | AIState::Docked
+                    | AIState::Garrisoned
+                    | AIState::Attacking
+            );
+            let has_guard_overlay = object.has_guard_quick_exit_overlay();
+            let has_quick_exit = object.unit_ai_runtime.quick_exit_deadline().is_some();
+            let has_ability_channel = has_any_leftover_channels
+                || has_any_pending_special
+                || object.hacker_disable_channel.is_some();
             let snapshot = (
                 state,
                 object.team,
@@ -73,7 +102,7 @@ impl GameLogic {
                 object.get_position(),
                 object.target,
                 object.active_guard_target(),
-                object.can_move(),
+                if needs_can_move { object.can_move() } else { false },
                 needs_attack && object.can_attack(),
                 object.health.current,
                 object.health.maximum,
@@ -94,21 +123,23 @@ impl GameLogic {
                 selection_radius,
             ) = snapshot;
             let is_alive = true;
-            self.cancel_replaced_ability_channels_with_effects(object_id, &ai_state, effects);
+            if has_ability_channel {
+                self.cancel_replaced_ability_channels_with_effects(object_id, &ai_state, effects);
+            }
             // The pre-locomotor invocation owns both temporary exit movement
             // and its suspended Guard. Do not observe this frame's movement
             // a second time from the later support pass.
             if matches!(ai_state, AIState::GuardingArea | AIState::GuardingObject)
-                || self
-                    .objects
-                    .get(&object_id)
-                    .is_some_and(Object::has_guard_quick_exit_overlay)
+                || has_guard_overlay
             {
                 self.tick_host_guard_states_with_effects(&[object_id], effects)?;
                 continue;
             }
-            let quick_exit_finished =
-                self.finish_quick_exit_if_due(object_id, guard_target, effects)?;
+            let quick_exit_finished = if has_quick_exit {
+                self.finish_quick_exit_if_due(object_id, guard_target, effects)?
+            } else {
+                false
+            };
             let ai_state = if quick_exit_finished {
                 self.objects
                     .get(&object_id)

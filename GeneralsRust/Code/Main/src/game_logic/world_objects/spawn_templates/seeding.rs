@@ -724,6 +724,22 @@ impl GameLogic {
                 .iter()
                 .any(|state| !state.particle_sys_bones.is_empty())
         });
+        template.has_default_particle_sys_bones = template.has_particle_sys_bones
+            && definition.draw_modules.iter().any(|module| {
+                module
+                    .selected_condition_state_for_conditions(0)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|(idx, _)| !module.condition_states[idx].particle_sys_bones.is_empty())
+            });
+        template.has_origin_particle_sys_bones = template.has_particle_sys_bones
+            && definition.draw_modules.iter().any(|module| {
+                module.condition_states.iter().any(|state| {
+                    state.particle_sys_bones.iter().any(|(bone, _)| {
+                        bone.trim().is_empty() || bone.eq_ignore_ascii_case("none")
+                    })
+                })
+            });
         template.has_missile_launcher_behavior = Some(definition.behavior_modules.iter().any(
             |module| {
                 module
@@ -731,6 +747,17 @@ impl GameLogic {
                     .eq_ignore_ascii_case("MissileLauncherBuildingUpdate")
             },
         ));
+        template.has_point_defense_laser = Some(definition.behavior_modules.iter().any(|module| {
+            module
+                .class_name
+                .eq_ignore_ascii_case("PointDefenseLaserUpdate")
+        }));
+        template.has_propaganda_tower_behavior =
+            Some(definition.behavior_modules.iter().any(|module| {
+                module
+                    .class_name
+                    .eq_ignore_ascii_case("PropagandaTowerBehavior")
+            }));
     }
 
     pub(super) fn apply_object_definition_create_overrides(

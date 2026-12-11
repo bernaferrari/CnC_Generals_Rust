@@ -164,6 +164,23 @@ pub struct GameLogic {
     /// C++ `SupplyWarehouseCripplingBehavior` clocks, scoped to this game.
     pub(in crate::game_logic) warehouse_healing: generals_sim::resource_gathering::WarehouseHealing,
     pub(super) sightings: generals_sim::shroud::ObjectSightings,
+    pub(super) vision_pass_cache: super::world_objects::HostVisionPassCache,
+    /// Per-instance cache for `sync_live_state_particles` when no client view
+    /// override is attached (`!has_client_view()`), avoiding per-frame bone
+    /// queries and sync walks for stationary unchanged objects.
+    pub(super) particle_bone_sync_cache: game_engine::common::fast_hash::FxHashMap<
+        ObjectId,
+        (u64, u128, [u32; 3], u32, bool, Option<u32>, usize),
+    >,
+    /// Per-instance scratch buffers reused across frames (never serialized).
+    pub(super) particle_bone_owners_scratch:
+        game_engine::common::fast_hash::FxHashMap<ObjectId, Vec<u32>>,
+    pub(super) radar_sync_specs_scratch:
+        Vec<game_engine::common::system::radar::RadarObjectInsert>,
+    pub(super) physics_ground_heights_scratch: Vec<(ObjectId, std::sync::Weak<()>, f32)>,
+    pub(super) partition_contacts_scratch: Vec<super::partition_manager::PartitionContact>,
+    pub(super) partition_seen_scratch: game_engine::common::fast_hash::FxHashSet<(u32, u32)>,
+    pub(super) movement_filtered_ids_scratch: Vec<ObjectId>,
 
     /// Canonical player state, including supplies, power, sciences and selection.
     pub(super) players: game_engine::common::fast_hash::FxHashMap<u32, Player>,
@@ -1246,7 +1263,7 @@ pub struct GameLogic {
     /// Session-owned movable interpreter; execution passes a bounded borrowed
     /// interpreter explicitly to callbacks instead of publishing an active slot.
     pub(in crate::game_logic) session_scripts:
-        Option<crate::game_logic::script_execution::SessionScripts>,
+        Option<Box<crate::game_logic::script_execution::SessionScripts>>,
     pub(crate) session_difficulty: Option<crate::ai::AIDifficulty>,
     /// Script input admission belongs to this session; presentation teardown
     /// is delivered separately to the driving interpreter's native service.

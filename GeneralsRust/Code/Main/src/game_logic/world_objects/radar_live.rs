@@ -178,6 +178,7 @@ fn leftover_authored_radar_priority(template_name: &str) -> Option<RadarPriority
     }
 }
 
+#[inline]
 fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
     let mut priority = match obj.thing().template.radar_priority {
         1 => RadarPriorityType::NotOnRadar,
@@ -188,7 +189,7 @@ fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
             // Receiving templates already parsed `RadarPriority` at admission;
             // skip the legacy `ThingFactory` lookup for admitted `INVALID` props/trees.
             if obj.thing().template.receiving_object_definition.is_some()
-                && obj.thing().template.name == obj.template_name
+                && obj.thing().template.matches_name(&obj.template_name)
             {
                 RadarPriorityType::Invalid
             } else {
@@ -295,7 +296,7 @@ impl GameLogic {
     /// C++ `ContainModuleInterface::getApparentControllingPlayer(local)`.
     /// Stealth-garrison hide returns the original team's player to non-allies.
     fn host_contain_apparent(&self, obj: &Object, owner_color: u32) -> (Option<i32>, Option<u32>) {
-        let occupants = obj.contained_units();
+        let occupants = obj.contained_unit_ids();
         let hide = obj
             .building_data
             .as_ref()
@@ -340,7 +341,7 @@ impl GameLogic {
             }
         }
 
-        let occupant_owner = occupants.into_iter().next().and_then(|uid| {
+        let occupant_owner = occupants.first().copied().and_then(|uid| {
             self.objects.get(&uid).and_then(|occupant| {
                 occupant.owner_player_id.or_else(|| {
                     self.players
@@ -365,13 +366,31 @@ impl GameLogic {
     }
 
     fn host_radar_insert_spec(&self, obj: &Object) -> RadarObjectInsert {
-        let owner_id = obj.owner_player_id;
-        let owner_color = self.host_player_color(owner_id, obj.team);
-        let owner_index = self.host_player_index(owner_id, obj.team);
         let local = self.host_local_player();
-        let local_index = local.map(|p| p.id as i32).unwrap_or(-1);
+        let local_id = local.map(|p| p.id);
         let local_active = local.is_none_or(|player| player.is_active());
-        let is_local = owner_id.is_some_and(|id| self.is_local_player(id));
+        let priority = radar_priority_for_object(obj);
+        self.host_radar_insert_spec_with_context(obj, priority, local_id, local_active, None, None)
+    }
+
+    fn host_radar_insert_spec_with_context(
+        &self,
+        obj: &Object,
+        priority: RadarPriorityType,
+        local_id: Option<u32>,
+        local_active: bool,
+        ally_mask: Option<u32>,
+        player_colors: Option<&[Option<u32>; 16]>,
+    ) -> RadarObjectInsert {
+        let owner_id = obj.owner_player_id;
+        let owner_color = match (player_colors, owner_id) {
+            (Some(colors), Some(pid)) if (pid as usize) < colors.len() => colors[pid as usize]
+                .unwrap_or_else(|| self.host_player_color(owner_id, obj.team)),
+            _ => self.host_player_color(owner_id, obj.team),
+        };
+        let owner_index = self.host_player_index(owner_id, obj.team);
+        let local_index = local_id.map(|id| id as i32).unwrap_or(-1);
+        let is_local = owner_id.is_some() && owner_id == local_id;
 
         let is_disguiser = obj.is_kind_of(KindOf::Disguiser);
         let disguised = obj.status.disguised;
@@ -391,7 +410,7 @@ impl GameLogic {
         let pos = obj.get_position();
         let mut radar_obj = RadarObject::new(obj.id.0);
         radar_obj.world_pos = host_to_radar_coord(pos);
-        radar_obj.priority = radar_priority_for_object(obj);
+        radar_obj.priority = priority;
         radar_obj.is_local = is_local;
         radar_obj.is_stealth = obj.status.stealthed;
         radar_obj.is_detected = obj.status.detected;
@@ -400,7 +419,10 @@ impl GameLogic {
         // `!player->isPlayerActive()` ("Observer players are friends to
         // everyone!"). `is_temporarily_hidden` reconstructs INVISIBLE from
         // `is_enemy`, so inactive locals must not stamp enemy stealth.
-        let owner_is_ally = self.host_owner_is_ally_of_local(owner_id);
+        let owner_is_ally = match (ally_mask, owner_id) {
+            (Some(mask), Some(pid)) if pid < 32 => (mask & (1u32 << pid)) != 0,
+            _ => self.host_owner_is_ally_of_local(owner_id),
+        };
         let observer_is_friendly = owner_is_ally || !local_active;
         radar_obj.is_enemy = !observer_is_friendly;
 
@@ -651,7 +673,6 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        let ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
         if let Some(local_id) = self.host_local_player().map(|local| local.id) {
             if let Ok(mut shroud) = self.world_services.shroud().lock() {
                 shroud.refresh_radar_shroud_for_player_into(local_id, self.frame, &mut self.radar);
@@ -670,14 +691,73 @@ impl GameLogic {
                 radar.remove_object(id);
             }
         }
+        if !self.radar.has_map_extent()
+            && store_radar_map_extent(&mut self.radar_map, self.world_min, self.world_max).is_some()
+        {
+            self.paint_new_host_radar();
+        }
         self.radar.prepare_live_object_refresh();
-        for id in ids {
-            let alive = self.objects.get(&id).is_some_and(|obj| obj.is_alive());
-            if alive {
-                self.host_radar_add_object_with_effects(id, effects);
-            } else {
-                self.host_radar_remove_object(id);
+        let local = self.host_local_player();
+        let local_id = local.map(|p| p.id);
+        let local_active = local.is_none_or(|player| player.is_active());
+        let time_of_day = self.lighting_rules().time_of_day;
+        let mut ally_mask = 0u32;
+        let mut player_colors = [None::<u32>; 16];
+        for (&pid, player) in &self.players {
+            if pid < 32 && self.host_owner_is_ally_of_local(Some(pid)) {
+                ally_mask |= 1u32 << pid;
             }
+            if (pid as usize) < player_colors.len() {
+                player_colors[pid as usize] =
+                    Some(pack_player_color_argb(player.house_color_rgb_at(time_of_day)));
+            }
+        }
+        let has_providers = !self.host_radar.providers.is_empty();
+        let mut specs = std::mem::take(&mut self.radar_sync_specs_scratch);
+        specs.clear();
+        let mut provider_ids: Vec<ObjectId> = Vec::new();
+        let mut dead_ids: Vec<ObjectId> = Vec::new();
+        for (&id, obj) in self.objects.registered() {
+            if !obj.is_alive() {
+                dead_ids.push(id);
+                continue;
+            }
+            let needs_provider = !obj.pending_radar_disabled_edges.is_empty()
+                || obj
+                    .thing()
+                    .template
+                    .radar_upgrade_rules
+                    .as_ref()
+                    .is_some_and(|rules| {
+                        !rules.is_empty()
+                            || !obj.radar_upgrade_executed.is_empty()
+                            || !obj.radar_upgrade_contributors.is_empty()
+                    })
+                || (has_providers && self.host_radar.providers.contains_key(&id));
+            if needs_provider {
+                provider_ids.push(id);
+                continue;
+            }
+            let priority = radar_priority_for_object(obj);
+            if !priority.is_visible() {
+                continue;
+            }
+            specs.push(self.host_radar_insert_spec_with_context(
+                obj,
+                priority,
+                local_id,
+                local_active,
+                Some(ally_mask),
+                Some(&player_colors),
+            ));
+        }
+        self.radar.add_live_objects_batch(specs.drain(..));
+        self.radar_sync_specs_scratch = specs;
+        for id in dead_ids {
+            self.radar.remove_object(id.0);
+        }
+        for id in provider_ids {
+            self.host_radar_add_object_with_effects(id, effects);
         }
     }
 }

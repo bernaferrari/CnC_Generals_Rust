@@ -1415,7 +1415,9 @@ pub fn tick_live_beacon_client_updates_with_effects(
     let frame = logic.frame;
     let pulse_data = BeaconClientUpdateModuleData::default();
     let pulse_seconds = pulse_data.radar_pulse_duration as f32 / 30.0;
-    let mut beacon_templates: game_engine::common::fast_hash::FxHashMap<
+    let mut beacon_templates_stack: [Option<Option<&crate::game_logic::ThingTemplate>>; 16] =
+        [None; 16];
+    let mut beacon_templates_overflow: game_engine::common::fast_hash::FxHashMap<
         u32,
         Option<&crate::game_logic::ThingTemplate>,
     > = Default::default();
@@ -1426,12 +1428,20 @@ pub fn tick_live_beacon_client_updates_with_effects(
             if !obj.is_alive() {
                 return None;
             }
-            let canonical = logic.host_object(*id)?;
-            let owner = canonical.owner_player_id?;
-            let expected = *beacon_templates
-                .entry(owner)
-                .or_insert_with(|| host_beacon_template(logic, owner));
-            if !expected.is_some_and(|tpl| canonical.get_template().is_equivalent_to(tpl)) {
+            let owner = obj.owner_player_id?;
+            let expected = if (owner as usize) < beacon_templates_stack.len() {
+                *beacon_templates_stack[owner as usize]
+                    .get_or_insert_with(|| host_beacon_template(logic, owner))
+            } else {
+                *beacon_templates_overflow
+                    .entry(owner)
+                    .or_insert_with(|| host_beacon_template(logic, owner))
+            };
+            let tpl = expected?;
+            let obj_tpl = obj.get_template();
+            if !std::ptr::eq(obj_tpl, tpl)
+                && !obj_tpl.is_equivalent_to(tpl)
+            {
                 return None;
             }
             let hidden = obj.drawable_hidden || host_beacon_is_hidden(logic, *id);

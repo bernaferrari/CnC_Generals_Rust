@@ -530,6 +530,8 @@ struct ShroudGrid {
     // their immutable bytes while the next snapshot reflects new counters.
     presentation_cells: Option<(usize, Arc<[u8]>)>,
     presentation_clear_cells: Option<Arc<[u8]>>,
+    /// Monotonic counter bumped whenever any cell's shroud status changes.
+    cell_status_revision: u64,
 }
 
 /// An allocated grid that can be installed after a boundary switch commits.
@@ -604,11 +606,13 @@ impl ShroudGrid {
             radar_sources: Default::default(),
             presentation_cells: None,
             presentation_clear_cells: None,
+            cell_status_revision: 1,
         })
     }
 
     fn invalidate_cell_status_views(&mut self, player_id: usize, changed: bool) {
         if changed {
+            self.cell_status_revision = self.cell_status_revision.wrapping_add(1);
             self.radar_sources[player_id] = None;
             if self.presentation_cells.as_ref().is_some_and(|(viewer, _)| *viewer == player_id) {
                 self.presentation_cells = None;
@@ -975,12 +979,11 @@ impl ShroudGrid {
 
         let x_start = x_start.max(0) as usize;
         let x_end = (x_end.min(self.width as i32 - 1)) as usize;
+        let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                changed |= cell.add_looker(player_id);
-            }
+        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+            changed |= cell.add_looker(player_id);
         }
         self.invalidate_cell_status_views(player_id, changed);
     }
@@ -999,12 +1002,11 @@ impl ShroudGrid {
 
         let x_start = x_start.max(0) as usize;
         let x_end = (x_end.min(self.width as i32 - 1)) as usize;
+        let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                changed |= cell.add_shrouder(player_id);
-            }
+        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+            changed |= cell.add_shrouder(player_id);
         }
         self.invalidate_cell_status_views(player_id, changed);
     }
@@ -1023,12 +1025,11 @@ impl ShroudGrid {
 
         let x_start = x_start.max(0) as usize;
         let x_end = (x_end.min(self.width as i32 - 1)) as usize;
+        let row_start = y_pos as usize * self.width;
 
         let mut changed = false;
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                changed |= cell.remove_looker(player_id);
-            }
+        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+            changed |= cell.remove_looker(player_id);
         }
         self.invalidate_cell_status_views(player_id, changed);
     }
@@ -1047,11 +1048,10 @@ impl ShroudGrid {
 
         let x_start = x_start.max(0) as usize;
         let x_end = (x_end.min(self.width as i32 - 1)) as usize;
+        let row_start = y_pos as usize * self.width;
 
-        for x in x_start..=x_end {
-            if let Some(cell) = self.get_cell_mut(x, y_pos as usize) {
-                cell.remove_shrouder(player_id);
-            }
+        for cell in &mut self.cells[row_start + x_start..=row_start + x_end] {
+            cell.remove_shrouder(player_id);
         }
     }
 
@@ -1659,6 +1659,8 @@ pub struct ShroudManager {
 
     /// Grid-based shroud for spatial queries
     shroud_grid: Option<ShroudGrid>,
+    /// Bumped whenever the shroud grid is replaced/cleared or a host object is forgotten.
+    grid_epoch: u64,
 
     /// Last frame when visibility was updated
     last_update_frame: u32,
@@ -1734,19 +1736,20 @@ impl ShroudManager {
         let Some(grid) = &self.shroud_grid else {
             return;
         };
-        let mut shroud_bytes = [0u8; MAX_PLAYER_COUNT * 4];
         for y in 0..grid.height {
             let row_offset = y * grid.width;
-            for x in 0..grid.width {
-                let cell = &grid.cells[row_offset + x];
-                for (player, level) in cell.shroud_levels.iter().enumerate() {
-                    let base = player * 4;
-                    shroud_bytes[base..base + 2]
-                        .copy_from_slice(&(level.current_shroud as i16).to_ne_bytes());
-                    shroud_bytes[base + 2..base + 4]
-                        .copy_from_slice(&(level.active_shroud_level as i16).to_ne_bytes());
+            let row = &grid.cells[row_offset..row_offset + grid.width];
+            for (x, cell) in row.iter().enumerate() {
+                for level in &cell.shroud_levels {
+                    let lo = (level.current_shroud as i16 as u16) as u32;
+                    let hi = (level.active_shroud_level as i16 as u16) as u32;
+                    let word = if cfg!(target_endian = "little") {
+                        lo | (hi << 16)
+                    } else {
+                        (lo << 16) | hi
+                    };
+                    crc.write_ne_u32_word(word);
                 }
-                crc.write_bytes(&shroud_bytes);
                 crc.write_i16(x as i16);
                 crc.write_i16(y as i16);
             }
@@ -2042,6 +2045,7 @@ impl ShroudManager {
                 radar_sources: Default::default(),
                 presentation_cells: None,
                 presentation_clear_cells: None,
+                cell_status_revision: 1,
             })
         } else {
             None
@@ -2073,6 +2077,7 @@ impl ShroudManager {
             Self::validated_pending_player_set(&snapshot.pending_permanent_reveal_players)?;
 
         self.shroud_grid = restored_grid;
+        self.grid_epoch = self.grid_epoch.wrapping_add(1);
         self.pending_undo_shroud_reveals = pending_undo_shroud_reveals;
         self.pending_full_reveal_players = pending_full_reveal_players;
         self.pending_permanent_reveal_players = pending_permanent_reveal_players;
@@ -2122,6 +2127,7 @@ impl ShroudManager {
             host_object_shroud,
             host_object_ever_seen,
             shroud_grid: None,
+            grid_epoch: 1,
             last_update_frame: 0,
             has_updated_once: false,
             host_vision_ready: false,
@@ -2185,6 +2191,7 @@ impl ShroudManager {
     /// Install the prepared grid at the original partition reset point.
     pub fn install_prepared_shroud_grid(&mut self, replacement: PreparedShroudGrid) {
         self.shroud_grid = Some(replacement.0);
+        self.grid_epoch = self.grid_epoch.wrapping_add(1);
 
         if let Some(grid) = self.shroud_grid.as_mut() {
             for player_id in self.pending_full_reveal_players.drain() {
@@ -2523,6 +2530,7 @@ impl ShroudManager {
         // Drop terrain grid so permanent reveal lookers cannot leak across tests
         // / scenario resets. Callers re-init via init_shroud_grid.
         self.shroud_grid = None;
+        self.grid_epoch = self.grid_epoch.wrapping_add(1);
     }
 
     /// Full new-game reset. C++ tears per-world shroud down with the world:
@@ -3014,10 +3022,24 @@ impl ShroudManager {
         }
     }
 
+    /// Monotonic `(grid_epoch, cell_status_revision)` pair identifying the
+    /// current shroud grid cell states. Any grid replacement, reset, forget, or
+    /// cell visibility transition changes this stamp.
+    #[inline]
+    pub fn vision_cache_stamp(&self) -> (u64, u64) {
+        (
+            self.grid_epoch,
+            self.shroud_grid
+                .as_ref()
+                .map_or(0, |grid| grid.cell_status_revision),
+        )
+    }
+
     /// A newly admitted host object has a fresh PartitionData lifetime even
     /// when its numeric ID was used by a retired object. Terrain shroud and
     /// parentless ghost snapshots are owned separately and must not be cleared.
     pub fn forget_host_object(&mut self, object_id: ObjectID) {
+        self.grid_epoch = self.grid_epoch.wrapping_add(1);
         if self.dense_visibility.forget(object_id) {
             return;
         }

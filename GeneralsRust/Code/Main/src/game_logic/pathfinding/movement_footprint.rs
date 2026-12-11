@@ -24,7 +24,7 @@ impl MovementFootprint {
     /// C++ `checkForMovement` plus its caller's `enemyFixed` test. The scan
     /// always returns the occupancy facts gathered before the rejection so a
     /// tunneling search can preserve C++'s ally surcharges.
-    #[inline]
+    #[inline(always)]
     fn check(
         &self,
         grid: &PathfindingGrid,
@@ -46,6 +46,121 @@ impl MovementFootprint {
             let occ = grid.occ_pos_unit[idx];
             if occ != 0 {
                 let _ = self.check_occupant(grid, occ, grid.occ_goal_unit[idx], &mut check);
+            }
+            return check;
+        }
+        // Fast unrolled ground path for 2x2 (radius=1, center=false) and 3x3
+        // (radius=1, center=true) vehicles using row bitwise OR to skip empty rows
+        // with one branch.
+        if self.radius == 1 && !layer.is_elevated() {
+            let x0 = position.x - 1;
+            let y0 = position.y - 1;
+            let span = if self.center_in_cell { 3 } else { 2 };
+            if x0 < 0 || y0 < 0 || x0 + span > grid.width || y0 + span > grid.height {
+                check.movement_invalid = true;
+                return check;
+            }
+            let width = grid.width as usize;
+            let occ_pos = grid.occ_pos_unit.as_slice();
+            let occ_goal = grid.occ_goal_unit.as_slice();
+            let mut row = y0 as usize * width + x0 as usize;
+            if span == 3 {
+                for _ in 0..3 {
+                    let a = occ_pos[row];
+                    let b = occ_pos[row + 1];
+                    let c = occ_pos[row + 2];
+                    if (a | b | c) != 0 {
+                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
+                            return check;
+                        }
+                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
+                            return check;
+                        }
+                        if c != 0 && self.check_occupant(grid, c, occ_goal[row + 2], &mut check) {
+                            return check;
+                        }
+                    }
+                    row += width;
+                }
+            } else {
+                for _ in 0..2 {
+                    let a = occ_pos[row];
+                    let b = occ_pos[row + 1];
+                    if (a | b) != 0 {
+                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
+                            return check;
+                        }
+                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
+                            return check;
+                        }
+                    }
+                    row += width;
+                }
+            }
+            return check;
+        }
+        // Fast unrolled ground path for 4x4 (radius=2, center=false) and 5x5
+        // (radius=2, center=true) large vehicles (dozers, heavy tanks, trucks).
+        if self.radius == 2 && !layer.is_elevated() {
+            let x0 = position.x - 2;
+            let y0 = position.y - 2;
+            let span = if self.center_in_cell { 5 } else { 4 };
+            if x0 < 0 || y0 < 0 || x0 + span > grid.width || y0 + span > grid.height {
+                check.movement_invalid = true;
+                return check;
+            }
+            let width = grid.width as usize;
+            let occ_pos = grid.occ_pos_unit.as_slice();
+            let occ_goal = grid.occ_goal_unit.as_slice();
+            let mut row = y0 as usize * width + x0 as usize;
+            if span == 4 {
+                for _ in 0..4 {
+                    let a = occ_pos[row];
+                    let b = occ_pos[row + 1];
+                    let c = occ_pos[row + 2];
+                    let d = occ_pos[row + 3];
+                    if (a | b | c | d) != 0 {
+                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
+                            return check;
+                        }
+                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
+                            return check;
+                        }
+                        if c != 0 && self.check_occupant(grid, c, occ_goal[row + 2], &mut check) {
+                            return check;
+                        }
+                        if d != 0 && self.check_occupant(grid, d, occ_goal[row + 3], &mut check) {
+                            return check;
+                        }
+                    }
+                    row += width;
+                }
+            } else {
+                for _ in 0..5 {
+                    let a = occ_pos[row];
+                    let b = occ_pos[row + 1];
+                    let c = occ_pos[row + 2];
+                    let d = occ_pos[row + 3];
+                    let e = occ_pos[row + 4];
+                    if (a | b | c | d | e) != 0 {
+                        if a != 0 && self.check_occupant(grid, a, occ_goal[row], &mut check) {
+                            return check;
+                        }
+                        if b != 0 && self.check_occupant(grid, b, occ_goal[row + 1], &mut check) {
+                            return check;
+                        }
+                        if c != 0 && self.check_occupant(grid, c, occ_goal[row + 2], &mut check) {
+                            return check;
+                        }
+                        if d != 0 && self.check_occupant(grid, d, occ_goal[row + 3], &mut check) {
+                            return check;
+                        }
+                        if e != 0 && self.check_occupant(grid, e, occ_goal[row + 4], &mut check) {
+                            return check;
+                        }
+                    }
+                    row += width;
+                }
             }
             return check;
         }
@@ -177,6 +292,7 @@ impl MovementFootprint {
         (cost, check.ally_fixed, check.movement_invalid)
     }
 
+    #[inline]
     pub(super) fn blocked_by_ally(
         &self,
         grid: &PathfindingGrid,
@@ -188,6 +304,7 @@ impl MovementFootprint {
 
     /// The line-seed callback aborts when the movement check is invalid or any
     /// `allyFixedCount` is present (AIPathfind.cpp:6034-6050).
+    #[inline]
     pub(super) fn line_seed_clear(
         &self,
         grid: &PathfindingGrid,

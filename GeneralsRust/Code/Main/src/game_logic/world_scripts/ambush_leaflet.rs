@@ -1481,7 +1481,7 @@ impl GameLogic {
     /// leftover `Object::is_hero` plus live occupant KindOf residual.
     pub(crate) fn host_object_is_hero(&self, o: &crate::game_logic::object::Object) -> bool {
         o.is_hero()
-            || o.contained_units().iter().any(|oid| {
+            || o.contained_unit_ids().iter().any(|oid| {
                 self.objects
                     .get(oid)
                     .is_some_and(|u| u.is_kind_of(KindOf::Hero))

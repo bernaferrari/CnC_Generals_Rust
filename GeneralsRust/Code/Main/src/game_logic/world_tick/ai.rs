@@ -136,10 +136,39 @@ impl GameLogic {
             let Some(mut obj) = self.objects.get_mut(&object_id) else {
                 continue;
             };
+            // Resolve `LegacyTemplateTraits` ONCE per object per frame instead
+            // of repeating `memcmp` across height-die, lifetime, and missile-launcher
+            // checks on every static prop and unit.
+            let (
+                traits_matched,
+                traits_has_height_die,
+                traits_has_lifetime,
+                traits_has_missile_launcher,
+                has_ml_behavior_false,
+            ) = {
+                let tmpl = obj.get_template();
+                let ml_false = tmpl.has_missile_launcher_behavior == Some(false);
+                match tmpl.legacy_traits_for_name(&obj.template_name) {
+                    Some(traits) => (
+                        true,
+                        traits.height_die.is_some(),
+                        traits.lifetime_msec_range.is_some(),
+                        traits.missile_launcher.is_some(),
+                        ml_false,
+                    ),
+                    None => (false, false, false, false, ml_false),
+                }
+            };
             // Pre-compute rare read-only inputs that borrow `&self` only when
             // the object actually carries those modules.
             let needs_height_die = obj.native_lifecycle.is_none()
-                && (obj.height_die.is_some() || obj.legacy_height_die_ini().is_some());
+                && (obj.height_die.is_some()
+                    || (obj.thing().template.native_lifecycle_definitions.is_none()
+                        && if traits_matched {
+                            traits_has_height_die
+                        } else {
+                            obj.legacy_height_die_ini().is_some()
+                        }));
             let frenzy_expired = obj.weapon_bonus_frenzy
                 && obj.weapon_bonus_frenzy_until_frame > 0
                 && self.frame >= obj.weapon_bonus_frenzy_until_frame;
@@ -189,7 +218,11 @@ impl GameLogic {
                 obj.tick_faerie_fire(self.frame);
                 obj.tick_status_damage(self.frame);
                 obj.tick_eject_invulnerable(self.frame);
-                let defection_flash = obj.tick_defection_helper(self.frame, defection_fx_available);
+                let defection_flash = if obj.defection_helper.is_some() {
+                    obj.tick_defection_helper(self.frame, defection_fx_available)
+                } else {
+                    None
+                };
                 // Snapshot FireWeaponPower residual before further mut uses.
                 let fwp_shot = obj.fire_weapon_power.as_ref().and_then(|req| {
                     if req.shots_remaining == 0 {
@@ -231,7 +264,11 @@ impl GameLogic {
                 // CPP PoisonedBehavior owns its timer on this Object. Movement
                 // authority only changes pose ownership; its diagnostic shadow
                 // does not schedule or apply another poison pulse.
-                let poison_damage = obj.tick_poisoned_behavior(self.frame);
+                let poison_damage = if obj.poisoned_behavior.is_some() {
+                    obj.tick_poisoned_behavior(self.frame)
+                } else {
+                    None
+                };
                 if let Some((dot, death_ty)) = poison_damage {
                     let _ = obj;
                     poison_kill = self.apply_residual_damage_owned_with_effects(
@@ -251,10 +288,18 @@ impl GameLogic {
                 // CPP LifetimeUpdate::update calls Object::kill at this point,
                 // then sleeps forever. End the module/Object loan before the
                 // receiving Body dispatch; its immediate callbacks can reenter.
-                let lifetime_due = obj.tick_lifetime_update_with_hulk_override(
-                    self.frame,
-                    self.native_hulk_max_lifetime_override,
-                );
+                let lifetime_due = if obj.native_lifecycle.is_some()
+                    || (obj.lifetime_update.is_none()
+                        && (obj.thing().template.native_lifecycle_definitions.is_some()
+                            || (traits_matched && !traits_has_lifetime)))
+                {
+                    false
+                } else {
+                    obj.tick_lifetime_update_with_hulk_override(
+                        self.frame,
+                        self.native_hulk_max_lifetime_override,
+                    )
+                };
                 let has_native_lifecycle = obj.native_lifecycle.is_some();
                 if has_native_lifecycle || lifetime_due {
                     let _ = obj;
@@ -276,12 +321,14 @@ impl GameLogic {
                     };
                     obj = reborrowed;
                 }
+                let maybe_missile_launcher = !obj.status.under_construction
+                    && (obj.missile_launcher_building.is_some()
+                        || !(has_ml_behavior_false && traits_matched && !traits_has_missile_launcher)
+                            && obj.missile_launcher_ini().is_some());
                 #[cfg(feature = "game_client")]
                 let needs_fx_env = obj.topple_data.is_some()
                     || obj.structure_collapse_data.is_some()
-                    || (!obj.status.under_construction
-                        && (obj.missile_launcher_building.is_some()
-                            || obj.missile_launcher_ini().is_some()));
+                    || maybe_missile_launcher;
                 #[cfg(feature = "game_client")]
                 let fx_operation_environment = if needs_fx_env {
                     let _ = obj;
@@ -323,10 +370,7 @@ impl GameLogic {
                     (None, false)
                 };
                 #[cfg(not(feature = "game_client"))]
-                let (play, stop) = if !obj.status.under_construction
-                    && (obj.missile_launcher_building.is_some()
-                        || obj.missile_launcher_ini().is_some())
-                {
+                let (play, stop) = if maybe_missile_launcher {
                     obj.tick_missile_launcher_building(self.frame)
                 } else {
                     (None, false)
@@ -357,10 +401,22 @@ impl GameLogic {
                 }
                 let firing_coast_due = obj.continuous_fire_coast_until_frame != 0
                     && self.frame > obj.continuous_fire_coast_until_frame;
-                let has_weapons = [0u8, 1, 2]
-                    .iter()
-                    .any(|&slot| obj.weapon_slot(slot).is_some());
-                let rates = if reenabled_from_subdual || firing_coast_due || has_weapons {
+                let has_weapons = obj.weapon.is_some()
+                    || obj.secondary_weapon.is_some()
+                    || obj.tertiary_weapon.is_some();
+                // `refresh_weapon_fire_status_at_frame` only reads `rates` on the
+                // legacy non-frame-clock fallback without a native weapon rule.
+                let needs_legacy_weapon_rates = has_weapons
+                    && obj
+                        .weapon_slot(obj.active_weapon_slot)
+                        .is_some_and(|weapon| !weapon.frame_clock_active)
+                    && obj
+                        .selected_native_weapon_rule(obj.active_weapon_slot)
+                        .is_none();
+                let rates = if reenabled_from_subdual
+                    || firing_coast_due
+                    || needs_legacy_weapon_rates
+                {
                     let _ = obj;
                     if reenabled_from_subdual {
                         self.admit_host_radar_disabled_edges(object_id);
@@ -369,14 +425,11 @@ impl GameLogic {
                     if firing_coast_due {
                         self.tick_owned_firing_tracker_coast(object_id);
                     }
-                    let rates = if has_weapons {
+                    let rates = if needs_legacy_weapon_rates {
                         let Some(object) = self.objects.get(&object_id) else {
                             continue;
                         };
-                        [0u8, 1, 2]
-                            .iter()
-                            .any(|&slot| object.weapon_slot(slot).is_some())
-                            .then(|| self.receiving_weapon_rates_of_fire(object))
+                        Some(self.receiving_weapon_rates_of_fire(object))
                     } else {
                         None
                     };
@@ -394,6 +447,8 @@ impl GameLogic {
                 // refill auto-reload clips and flip READY when ClipReloadTime elapses.
                 if let Some(rates) = rates {
                     obj.refresh_weapon_fire_status_at_frame(self.frame, &rates);
+                } else if has_weapons {
+                    obj.refresh_weapon_fire_status_at_frame(self.frame, &[1.0; 3]);
                 }
                 obj.tick_spy_vision_disabled(self.frame);
                 if obj.tick_disguise_transition() {

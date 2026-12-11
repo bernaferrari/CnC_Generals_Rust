@@ -85,12 +85,14 @@ impl GameLogic {
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
         // sampling every structure on Lone Eagle (~900 objs) dominated host frames.
-        let ground_heights: Vec<(ObjectId, std::sync::Weak<()>, f32)> = {
-            let mut out = Vec::with_capacity(self.objects.registered_len().min(128));
+        let mut ground_heights = std::mem::take(&mut self.physics_ground_heights_scratch);
+        ground_heights.clear();
+        {
             let projectiles = self.combat_system.get_projectiles();
-            let has_projectile_actors = projectiles
-                .values()
-                .any(|shot| shot.projectile_actor_birth.is_some());
+            let has_projectile_actors = !projectiles.is_empty()
+                && projectiles
+                    .values()
+                    .any(|shot| shot.projectile_actor_birth.is_some());
             // Hold one terrain read guard across the entire snapshot pass
             // rather than re-acquiring the RwLock once per mobile unit.
             let terrain_owner = self.world_services.terrain();
@@ -114,6 +116,19 @@ impl GameLogic {
                 }
                 let wreck = o.status.destroyed || !o.is_alive();
                 let wreck_airborne = wreck && o.get_position().y > o.ground_height + 0.05;
+                if (o.is_kind_of(KindOf::Immobile) || o.is_kind_of(KindOf::Structure))
+                    && !o.physics_motion.allow_to_fall
+                    && !wreck_airborne
+                    && o.shock.stun_frames == 0
+                    && o.bounce_audio_pending == 0
+                    && !o.physics_motion.pending_ground_collide
+                    && o.movement.velocity.length_squared() <= 1e-6
+                    && o.physics_accel.length_squared() <= 1e-6
+                    && !o.is_physics_held()
+                    && !o.is_motive(self.frame)
+                {
+                    continue;
+                }
                 let physics_active = o.can_move()
                     || o.shock.stun_frames > 0
                     || o.bounce_audio_pending > 0
@@ -142,14 +157,13 @@ impl GameLogic {
                     o.pathfind_layer,
                     terrain_y,
                 );
-                out.push((
+                ground_heights.push((
                     *id,
                     std::sync::Arc::downgrade(&o.visual_draw_identity_token),
                     self.physics_ground_y_with_deck(o, layer_height),
                 ));
             }
-            out
-        };
+        }
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
@@ -159,17 +173,22 @@ impl GameLogic {
         let events = &mut self.queued_audio_events;
         self.objects.for_each_registered_entry_mut(|id, object| {
             object.clear_blocked_frame_state();
-            object.tick_move_away_state(locomotors);
-            object.tick_temporary_move_overlay(
-                frame,
-                &mut crate::game_logic::ObjectAudio::queue(events),
-            );
+            if object.movement_yield.move_away_frames > 0 {
+                object.tick_move_away_state(locomotors);
+            }
+            if object.has_temporary_ai_move() {
+                object.tick_temporary_move_overlay(
+                    frame,
+                    &mut crate::game_logic::ObjectAudio::queue(events),
+                );
+            }
             if physics_due.next_if(|entry| entry.0 == id).is_some() {
                 object.integrate_physics_force_phase(frame);
             }
         });
         debug_assert!(physics_due.next().is_none());
-        for (id, birth, ground_y) in ground_heights {
+        let mut result = Ok(());
+        for (id, birth, ground_y) in ground_heights.drain(..) {
             if !self.objects.get(&id).is_some_and(|object| {
                 std::ptr::eq(
                     birth.as_ptr(),
@@ -178,21 +197,29 @@ impl GameLogic {
             }) {
                 continue;
             }
-            self.drive_owned_contact_with_effects(
+            if let Err(err) = self.drive_owned_contact_with_effects(
                 id,
                 crate::game_logic::object::MotionContact::Start(ground_y),
                 Object::step_motion_contact_with_effects,
                 effects,
-            )?;
+            ) {
+                result = Err(err);
+                break;
+            }
             if self
                 .objects
                 .lookup(&id)
                 .is_some_and(|o| o.physics_motion.pending_ground_collide)
             {
-                self.dispatch_physics_ground_collide_with_effects(id, effects)?;
+                if let Err(err) = self.dispatch_physics_ground_collide_with_effects(id, effects) {
+                    result = Err(err);
+                    break;
+                }
             }
         }
-        Ok(())
+        ground_heights.clear();
+        self.physics_ground_heights_scratch = ground_heights;
+        result
     }
 
     /// Original PartitionManager::update: consume first-dirty order, gather
@@ -208,12 +235,25 @@ impl GameLogic {
         self.with_own_services_mut(|this| this.update_owned_partition_with_effects_inner(effects))
     }
 
+    /// Frame-loop entry point when `with_own_services_mut` is already active.
+    pub(in super::super) fn update_owned_partition_within_services_with_effects(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<u32> {
+        if !self.partition_manager.has_receiving_dirty() {
+            return Ok(0);
+        }
+        self.update_owned_partition_with_effects_inner(effects)
+    }
+
     fn update_owned_partition_with_effects_inner(
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
-        let mut contacts = Vec::new();
-        let mut seen = game_engine::common::fast_hash::FxHashSet::default();
+        let mut contacts = std::mem::take(&mut self.partition_contacts_scratch);
+        contacts.clear();
+        let mut seen = std::mem::take(&mut self.partition_seen_scratch);
+        seen.clear();
         while let Some(dirty) = self.partition_manager.take_next_receiving_dirty() {
             let id = ObjectId(dirty.object_id);
             let object = self.objects.get_mut(&id).expect(
@@ -243,31 +283,34 @@ impl GameLogic {
             // are observed. The same installed birth remains the contact source.
             let object = self.objects.get(&id).expect("partition-maintained Object");
             if dirty.check_collisions && !object.is_kind_of(KindOf::Immobile) {
-                for other in self.partition_manager.neighbor_ids_in_coi_order(id.0) {
-                    let pair = (id.0.min(other), id.0.max(other));
-                    if !seen.insert(pair) {
-                        continue;
-                    }
-                    let Some(other_object) = self.objects.get(&ObjectId(other)) else {
-                        continue;
-                    };
-                    if let (Some(first), Some(second)) = (
-                        self.partition_manager.receiving_contact_object(object),
-                        self.partition_manager
-                            .receiving_contact_object(other_object),
-                    ) {
-                        contacts.push(crate::game_logic::partition_manager::PartitionContact {
-                            first,
-                            second,
-                        });
-                    }
+                if let Some(first) = self.partition_manager.receiving_contact_object(object) {
+                    let partition = &self.partition_manager;
+                    let objects = &self.objects;
+                    partition.for_each_neighbor_id_in_coi_order(id.0, |other| {
+                        let pair = (id.0.min(other), id.0.max(other));
+                        if !seen.insert(pair) {
+                            return;
+                        }
+                        let Some(other_object) = objects.get(&ObjectId(other)) else {
+                            return;
+                        };
+                        if let Some(second) = partition.receiving_contact_object(other_object) {
+                            contacts.push(crate::game_logic::partition_manager::PartitionContact {
+                                first: first.clone(),
+                                second,
+                            });
+                        }
+                    });
                 }
             }
         }
+        seen.clear();
+        self.partition_seen_scratch = seen;
         // PartitionContactList::addToContactList prepends each first pair.
         contacts.reverse();
         let mut handled = 0u32;
-        for contact in contacts {
+        let mut result = Ok(());
+        for contact in contacts.drain(..) {
             let a_id = ObjectId(contact.first.id);
             let b_id = ObjectId(contact.second.id);
             let current = |owner: &Self| {
@@ -296,8 +339,19 @@ impl GameLogic {
             let b_radius = b.physics_on_collide_radius();
             // Main actors dispatch receiving modules in try_physics_collide.
             // Core OBJECT_REGISTRY is a different world and must not be probed.
-            if self.try_physics_contact_with_effects(a_id, b_id, a_radius, Some(contact_point), effects)? {
-                handled = handled.saturating_add(1);
+            match self.try_physics_contact_with_effects(
+                a_id,
+                b_id,
+                a_radius,
+                Some(contact_point),
+                effects,
+            ) {
+                Ok(true) => handled = handled.saturating_add(1),
+                Ok(false) => {}
+                Err(err) => {
+                    result = Err(err);
+                    break;
+                }
             }
             let reverse = self
                 .objects
@@ -307,8 +361,21 @@ impl GameLogic {
                     .objects
                     .get(&b_id)
                     .is_some_and(|object| !object.status.destroyed);
-            if reverse && self.try_physics_contact_with_effects(b_id, a_id, b_radius, Some(contact_point), effects)? {
-                handled = handled.saturating_add(1);
+            if reverse {
+                match self.try_physics_contact_with_effects(
+                    b_id,
+                    a_id,
+                    b_radius,
+                    Some(contact_point),
+                    effects,
+                ) {
+                    Ok(true) => handled = handled.saturating_add(1),
+                    Ok(false) => {}
+                    Err(err) => {
+                        result = Err(err);
+                        break;
+                    }
+                }
             }
             // Source rereads partition attachment after both onCollide calls.
             // Contact-caused geometry replacement may have a NEW module.
@@ -324,13 +391,17 @@ impl GameLogic {
                 }
             }
         }
+        contacts.clear();
+        self.partition_contacts_scratch = contacts;
+        result?;
         // Advancing overlap only writes the receiving object's fields. A
         // non-mobile live stun recipient cannot also be a physics wreck.
         let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
+        let has_enclosing_hidden = !enclosing_hidden.is_empty();
         self.objects.for_each_registered_entry_mut(|id, object| {
             let hidden = object.drawable_hidden
                 || object.hijacker.in_vehicle
-                || enclosing_hidden.contains(&id.0);
+                || (has_enclosing_hidden && enclosing_hidden.contains(&id.0));
             let wreck = object.status.destroyed || !object.is_alive();
             let mobile = object.can_move();
             let wreck_physics = wreck

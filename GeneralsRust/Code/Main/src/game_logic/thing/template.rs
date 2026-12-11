@@ -1046,10 +1046,26 @@ pub struct ThingTemplate {
     /// Precomputed at admission: true iff any DrawModule authors ParticleSysBone.
     #[serde(skip)]
     pub(crate) has_particle_sys_bones: bool,
+    /// Precomputed at admission: true iff a zero-condition (default) DrawModule
+    /// condition state authors any ParticleSysBone.
+    #[serde(skip)]
+    pub(crate) has_default_particle_sys_bones: bool,
+    /// Precomputed at admission: true iff any DrawModule authors an origin-bound
+    /// (`NONE` or empty bone name) ParticleSysBone that can emit without bone pose data.
+    #[serde(skip)]
+    pub(crate) has_origin_particle_sys_bones: bool,
     /// Precomputed at admission: `Some(true/false)` when `receiving_object_definition`
     /// is present, avoiding per-frame `ThingFactory` lookups in `missile_launcher_ini`.
     #[serde(skip)]
     pub(crate) has_missile_launcher_behavior: Option<bool>,
+    /// Precomputed at admission: `Some(true/false)` when `receiving_object_definition`
+    /// is present, indicating whether any `PointDefenseLaserUpdate` behavior is authored.
+    #[serde(skip)]
+    pub(crate) has_point_defense_laser: Option<bool>,
+    /// Precomputed at admission: `Some(true/false)` when `receiving_object_definition`
+    /// is present, indicating whether any `PropagandaTowerBehavior` is authored.
+    #[serde(skip)]
+    pub(crate) has_propaganda_tower_behavior: Option<bool>,
     /// Effective immutable client module data; rebound from receiving content.
     /// Not serialized into the historical positional template wire format.
     #[serde(skip)]
@@ -1874,12 +1890,60 @@ impl ThingTemplate {
         self.authored_ai_update_interface = presence;
     }
 
+    /// Fast inline string equality avoiding dynamic `DYLD-STUB$$memcmp` calls
+    /// on short ASCII template names.
+    #[inline]
+    pub(crate) fn matches_name(&self, name: &str) -> bool {
+        let a = self.name.as_bytes();
+        let b = name.as_bytes();
+        let len = a.len();
+        if len != b.len() {
+            return false;
+        }
+        if len >= 8 {
+            let mut i = 0;
+            let end = len - 8;
+            while i < end {
+                if a[i..i + 8] != b[i..i + 8] {
+                    return false;
+                }
+                i += 8;
+            }
+            a[end..len] == b[end..len]
+        } else {
+            a == b
+        }
+    }
+
     /// Reuse compatibility checks for this exact source name. Renamed aliases
     /// use the effective Object name.
+    #[inline]
     pub(crate) fn legacy_traits_for_name(&self, name: &str) -> Option<&LegacyTemplateTraits> {
-        let traits = self.legacy_traits
+        let traits = self
+            .legacy_traits
             .get_or_init(|| LegacyTemplateTraits::from_name(&self.name));
-        (traits.source_name == name).then_some(traits)
+        let a = traits.source_name.as_bytes();
+        let b = name.as_bytes();
+        let len = a.len();
+        if len != b.len() {
+            return None;
+        }
+        if len >= 8 {
+            let mut i = 0;
+            let end = len - 8;
+            while i < end {
+                if a[i..i + 8] != b[i..i + 8] {
+                    return None;
+                }
+                i += 8;
+            }
+            if a[end..len] != b[end..len] {
+                return None;
+            }
+            Some(traits)
+        } else {
+            (a == b).then_some(traits)
+        }
     }
 
     pub fn new(name: &str) -> Self {
@@ -1890,7 +1954,11 @@ impl ThingTemplate {
             kind_of: crate::game_logic::KindOfSet::new(),
             default_draw_without_fog_memory: false,
             has_particle_sys_bones: false,
+            has_default_particle_sys_bones: false,
+            has_origin_particle_sys_bones: false,
             has_missile_launcher_behavior: None,
+            has_point_defense_laser: None,
+            has_propaganda_tower_behavior: None,
             max_health: 100.0,
             client_module_declarations: None,
             receiving_object_definition: None,

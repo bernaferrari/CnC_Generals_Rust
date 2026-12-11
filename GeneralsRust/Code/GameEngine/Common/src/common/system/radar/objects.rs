@@ -120,6 +120,7 @@ pub fn resolve_radar_object_color(spec: &RadarObjectInsert) -> u32 {
 
 impl RadarSystem {
     /// C++ `Radar::addObject` over a fully resolved world object.
+    #[inline]
     pub fn add_live_object(&mut self, mut spec: RadarObjectInsert) {
         if !spec.object.priority.is_visible() {
             return;
@@ -136,6 +137,27 @@ impl RadarSystem {
         }
         if let Some(sink) = data_sink() {
             sink.set_radar_data(object_id, true);
+        }
+    }
+
+    /// Batch variant of `add_live_object` that resolves the optional radar data
+    /// sink once across the entire frame refresh.
+    pub fn add_live_objects_batch(&mut self, specs: impl IntoIterator<Item = RadarObjectInsert>) {
+        let sink = data_sink();
+        for mut spec in specs {
+            if !spec.object.priority.is_visible() {
+                continue;
+            }
+            spec.object.color = resolve_radar_object_color(&spec);
+            spec.object.is_disguised = spec.disguised;
+            let object_id = spec.object.object_id;
+            if !self.update_object_in_place(&spec.object) {
+                self.remove_object(object_id);
+                self.add_object(spec.object);
+            }
+            if let Some(sink) = sink.as_ref() {
+                sink.set_radar_data(object_id, true);
+            }
         }
     }
 

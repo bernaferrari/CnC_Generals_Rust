@@ -918,6 +918,7 @@ impl Object {
     }
 
     /// Tick selection flash residual once per logic frame.
+    #[inline]
     pub fn tick_selection_flash(&mut self) {
         self.selection_flash.tick();
     }
@@ -1454,6 +1455,7 @@ impl Object {
         self.model_condition_bits &= !(1u128 << bit);
     }
 
+    #[inline]
     pub fn tick_eject_invulnerable(&mut self, current_frame: u32) {
         if self.status.eject_invulnerable
             && self.status.eject_invulnerable_until_frame > 0

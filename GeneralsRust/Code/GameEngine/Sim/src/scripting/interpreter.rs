@@ -492,8 +492,14 @@ impl ScriptInterpreter {
             self.sides.with_execution(|| {
                 for side in 0..self.sides.side_count() {
                     self.set_current_player(driver.side_player(side));
-                    self.sides
-                        .execute_side(side, |script| self.execute_script(script, frame, driver))?;
+                    let diff_mask = match driver.difficulty() {
+                        program_execution::ScriptDifficulty::Easy => 1u8,
+                        program_execution::ScriptDifficulty::Normal => 2u8,
+                        program_execution::ScriptDifficulty::Hard => 4u8,
+                    };
+                    self.sides.execute_side_at_frame(side, frame, diff_mask, |script| {
+                        self.execute_script(script, frame, driver)
+                    })?;
                 }
                 Ok(())
             })

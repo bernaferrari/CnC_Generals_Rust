@@ -963,6 +963,11 @@ impl HostHeroAbilityRegistry {
         self.leftover_infiltration_events = self.leftover_infiltration_events.saturating_add(1);
     }
 
+    #[inline]
+    pub fn has_any_leftover_channels(&self) -> bool {
+        !self.leftover_channels.is_empty()
+    }
+
     pub fn leftover_channel(&self, id: ObjectId) -> Option<&LeftoverSaChannel> {
         self.leftover_channels.get(&id)
     }

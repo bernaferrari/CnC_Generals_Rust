@@ -240,6 +240,7 @@ mod seeding;
 mod setup;
 mod upgrade_module_metadata;
 mod vision;
+pub(crate) use vision::HostVisionPassCache;
 
 #[cfg(test)]
 mod tests;

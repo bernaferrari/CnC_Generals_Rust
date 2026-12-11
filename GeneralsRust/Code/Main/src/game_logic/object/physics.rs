@@ -907,6 +907,22 @@ impl Object {
             crate::game_logic::locomotor_bootstrap::valid_locomotor_surfaces_for_cell_type(
                 cell_type,
             );
+        // Fast path: the active locomotor is already the first usable entry in
+        // this set and supports `acceptable`, so `select_good_locomotor_name`
+        // would select it and return unchanged without touching `LocomotorStore`.
+        if self.selected_locomotor_definition.is_some()
+            && (self.locomotor_surfaces & acceptable) != 0
+            && let Some(cur) = self.cur_locomotor_name.as_deref()
+            && !cur.is_empty()
+            && self
+                .locomotor_set_names
+                .iter()
+                .map(|raw| raw.trim())
+                .find(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
+                .is_some_and(|first| first.eq_ignore_ascii_case(cur))
+        {
+            return;
+        }
         let Some(selection) = generals_sim::object::locomotor::select_good_locomotor_name(
             &self.locomotor_set_names,
             acceptable,
@@ -1385,6 +1401,7 @@ impl Object {
     }
 
     /// Consume the actor's path retry at the C++ AIUpdate deadline.
+    #[inline]
     pub(crate) fn consume_due_path_retry(&mut self, current_frame: u32) -> bool {
         if self.queue_for_path_frame == 0 || current_frame < self.queue_for_path_frame {
             return false;

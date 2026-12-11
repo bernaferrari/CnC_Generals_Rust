@@ -194,38 +194,37 @@ impl GameLogic {
         // PlayerList slot 0 is the neutral player: prototypes admitted without
         // a controller (empty owner) belong to it and update first.
         for owner in std::iter::once(None).chain(players.iter().copied().map(Some)) {
-            let prototypes = {
+            // Fast single-lock collection of prototypes that currently have at
+            // least one live instance, along with their admission-order indices.
+            // If no callback creates a new team (`admission_epoch` unchanged),
+            // we skip all empty prototypes without cloning their Arcs or
+            // re-acquiring the factory lock for each of them.
+            let (mut live_prototypes, mut initial_epoch) = {
                 let factory = self
                     .team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
-                let mut any_live = false;
+                let mut live: Vec<(usize, std::sync::Arc<generals_sim::team::TeamPrototype>)> =
+                    Vec::new();
+                let mut ordinal = 0usize;
                 factory.visit_owned_prototype_names(owner, |name| {
                     if factory.instances().condition_after(name, None).is_some() {
-                        any_live = true;
-                        false
-                    } else {
-                        true
+                        if let Some(proto) = factory.find_team_prototype(name) {
+                            live.push((ordinal, proto));
+                        }
                     }
+                    ordinal += 1;
+                    true
                 });
-                if !any_live {
+                if live.is_empty() {
                     continue;
                 }
-                match owner {
-                    Some(player) => factory.owned_team_prototypes_for_controller(player),
-                    None => {
-                        let mut out = Vec::new();
-                        factory.visit_owned_prototype_names(None, |name| {
-                            if let Some(proto) = factory.find_team_prototype(name) {
-                                out.push(proto);
-                            }
-                            true
-                        });
-                        out
-                    }
-                }
+                (live, factory.instances().admission_epoch())
             };
-            for prototype in prototypes {
+            let mut next_live_idx = 0usize;
+            while next_live_idx < live_prototypes.len() {
+                let (current_ordinal, prototype) = live_prototypes[next_live_idx].clone();
+                next_live_idx += 1;
                 let name = prototype.get_name().as_str();
                 let mut cursor = self
                     .team_factory
@@ -297,6 +296,39 @@ impl GameLogic {
                         execution: engine,
                     };
                     execute_empty_team_sweep(name, false, &mut sweep)?;
+                }
+                // If a callback admitted a new team instance, refresh the
+                // remaining live prototypes strictly after `current_ordinal` in
+                // exact admission order.
+                let refreshed = {
+                    let factory = self
+                        .team_factory
+                        .lock()
+                        .unwrap_or_else(|error| error.into_inner());
+                    let cur_epoch = factory.instances().admission_epoch();
+                    if cur_epoch != initial_epoch {
+                        initial_epoch = cur_epoch;
+                        let mut tail = Vec::new();
+                        let mut ordinal = 0usize;
+                        factory.visit_owned_prototype_names(owner, |proto_name| {
+                            if ordinal > current_ordinal
+                                && factory.instances().condition_after(proto_name, None).is_some()
+                            {
+                                if let Some(proto) = factory.find_team_prototype(proto_name) {
+                                    tail.push((ordinal, proto));
+                                }
+                            }
+                            ordinal += 1;
+                            true
+                        });
+                        Some(tail)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(tail) = refreshed {
+                    live_prototypes = tail;
+                    next_live_idx = 0;
                 }
             }
         }

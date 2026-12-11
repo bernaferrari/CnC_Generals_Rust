@@ -104,13 +104,6 @@ impl SideList {
         }
     }
 
-    fn scripts(&self, container: ScriptContainer) -> Option<&[ScriptSlot]> {
-        match container {
-            ScriptContainer::Root => Some(&self.roots),
-            ScriptContainer::Group(index) => Some(&self.groups.get(index)?.scripts),
-        }
-    }
-
     fn scripts_mut(&mut self, container: ScriptContainer) -> Option<&mut [ScriptSlot]> {
         match container {
             ScriptContainer::Root => Some(&mut self.roots),
@@ -417,6 +410,8 @@ impl SideScripts {
             self.execute_non_subroutine_scripts_in_container(
                 side_index,
                 ScriptContainer::Root,
+                None,
+                None,
                 &mut execute,
             )?;
             let mut group_index = 0;
@@ -428,6 +423,46 @@ impl SideScripts {
                     self.execute_non_subroutine_scripts_in_container(
                         side_index,
                         ScriptContainer::Group(group_index),
+                        None,
+                        None,
+                        &mut execute,
+                    )?;
+                }
+                group_index += 1;
+            }
+            Ok(())
+        })
+    }
+
+    /// Frame-filtered variant of `execute_side` that skips inactive, delayed,
+    /// and wrong-difficulty scripts in place without detaching or re-inserting
+    /// their `ScriptSlot`.
+    pub(super) fn execute_side_at_frame(
+        &self,
+        side_index: usize,
+        frame: u32,
+        difficulty_mask: u8,
+        mut execute: impl FnMut(&mut Script) -> GameLogicResult<()>,
+    ) -> GameLogicResult<()> {
+        self.with_execution(|| {
+            self.execute_non_subroutine_scripts_in_container(
+                side_index,
+                ScriptContainer::Root,
+                Some(frame),
+                Some(difficulty_mask),
+                &mut execute,
+            )?;
+            let mut group_index = 0;
+            while let Some((active, subroutine)) = self.group_state_at(GroupLocation {
+                side_index,
+                group_index,
+            }) {
+                if active && !subroutine {
+                    self.execute_non_subroutine_scripts_in_container(
+                        side_index,
+                        ScriptContainer::Group(group_index),
+                        Some(frame),
+                        Some(difficulty_mask),
                         &mut execute,
                     )?;
                 }
@@ -616,26 +651,76 @@ impl SideScripts {
         execute()
     }
 
-    fn script_slot_at(&self, location: ScriptLocation) -> Option<(bool, bool)> {
-        let state = self.state.borrow();
-        let slot = state
-            .lists
-            .get(location.side_index)?
-            .as_ref()?
-            .scripts(location.container)?
-            .get(location.script_index)?;
-        Some(match slot {
-            ScriptSlot::Stored { script, .. } => (script.is_subroutine, false),
-            ScriptSlot::Executing { is_subroutine, .. } => (*is_subroutine, true),
-            ScriptSlot::Empty => return None,
-        })
-    }
-
     fn group_state_at(&self, location: GroupLocation) -> Option<(bool, bool)> {
         let state = self.state.borrow();
         let list = state.lists.get(location.side_index)?.as_ref()?;
         let group = &list.groups.get(location.group_index)?.definition;
         Some((group.is_group_active, group.is_group_subroutine))
+    }
+
+    /// Scan forward in one borrow and detach the next runnable non-subroutine
+    /// script, skipping inactive, delayed, wrong-difficulty, and subroutine
+    /// slots without mutating `ScriptSlot` or taking/dropping `DetachedScript`.
+    fn take_next_runnable_script<'a>(
+        &'a self,
+        side_index: usize,
+        container: ScriptContainer,
+        script_index: &mut usize,
+        frame_filter: Option<u32>,
+        difficulty_mask: Option<u8>,
+    ) -> Option<DetachedScript<'a>> {
+        let mut state = self.state.borrow_mut();
+        let scripts = state
+            .lists
+            .get_mut(side_index)?
+            .as_mut()?
+            .scripts_mut(container)?;
+        while let Some(slot) = scripts.get_mut(*script_index) {
+            let current_index = *script_index;
+            *script_index += 1;
+            match slot {
+                ScriptSlot::Stored { script, .. } => {
+                    if script.is_subroutine {
+                        continue;
+                    }
+                    if let Some(frame) = frame_filter {
+                        if !script.is_active || frame < script.frame_to_evaluate_at {
+                            continue;
+                        }
+                    }
+                    if let Some(mask) = difficulty_mask {
+                        let matches = ((mask & 1) != 0 && script.easy)
+                            || ((mask & 2) != 0 && script.normal)
+                            || ((mask & 4) != 0 && script.hard);
+                        if !matches {
+                            continue;
+                        }
+                    }
+                    let ScriptSlot::Stored { script, name } =
+                        std::mem::replace(slot, ScriptSlot::Empty)
+                    else {
+                        unreachable!("checked resident script")
+                    };
+                    debug_assert_eq!(name.as_ref(), script.script_name.as_str());
+                    *slot = ScriptSlot::Executing {
+                        name,
+                        is_subroutine: script.is_subroutine,
+                    };
+                    return Some(DetachedScript {
+                        active_lists: &self.state,
+                        location: ScriptLocation {
+                            side_index,
+                            container,
+                            script_index: current_index,
+                        },
+                        script: Some(script),
+                    });
+                }
+                ScriptSlot::Executing { .. } => continue,
+                ScriptSlot::Empty => return None,
+            }
+        }
+        None
     }
 
     /// Dispatch through the current slot so callbacks can change later scripts
@@ -644,25 +729,19 @@ impl SideScripts {
         &self,
         side_index: usize,
         container: ScriptContainer,
+        frame_filter: Option<u32>,
+        difficulty_mask: Option<u8>,
         execute: &mut impl FnMut(&mut Script) -> GameLogicResult<()>,
     ) -> GameLogicResult<()> {
         let mut script_index = 0;
-        while let Some((is_subroutine, is_executing)) = self.script_slot_at(ScriptLocation {
+        while let Some(mut detached) = self.take_next_runnable_script(
             side_index,
             container,
-            script_index,
-        }) {
-            if !is_subroutine && !is_executing {
-                self.with_detached_script(
-                    ScriptLocation {
-                        side_index,
-                        container,
-                        script_index,
-                    },
-                    &mut *execute,
-                )?;
-            }
-            script_index += 1;
+            &mut script_index,
+            frame_filter,
+            difficulty_mask,
+        ) {
+            execute(detached.script_mut())?;
         }
         Ok(())
     }
@@ -690,6 +769,8 @@ impl SideScripts {
                         self.execute_non_subroutine_scripts_in_container(
                             location.side_index,
                             ScriptContainer::Group(location.group_index),
+                            None,
+                            None,
                             execute,
                         )
                     })?;

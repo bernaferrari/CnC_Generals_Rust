@@ -688,6 +688,9 @@ impl GameLogic {
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        if self.toxin_tractor.active_zones().is_empty() {
+            return Ok(());
+        }
         {
             use crate::game_logic::host_toxin_tractor::{
                 AnthraxResidualTier, TOXIN_MED_FIELD_MAX_HEALTH,

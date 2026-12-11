@@ -908,8 +908,8 @@ fn named_presentation_and_sequential_use_owned_identity_then_topple_consumes_own
     }
     assert_eq!(peer.host_object(peer_unit).unwrap().formation_id, 19);
     assert!(!peer.script_superweapon_hidden_objects.contains(&peer_unit));
-    owner.session_scripts = Some(crate::game_logic::script_execution::SessionScripts::Legacy(
-        engine,
+    owner.session_scripts = Some(Box::new(
+        crate::game_logic::script_execution::SessionScripts::Legacy(engine),
     ));
     assert!(owner.try_begin_structure_topple_instead_of_destroy(building));
     let data = owner

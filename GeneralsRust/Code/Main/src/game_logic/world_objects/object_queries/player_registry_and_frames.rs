@@ -356,6 +356,21 @@ impl GameLogic {
             .and_then(|identity| self.resolve_player_template_identity(identity))
     }
 
+    /// Borrow the immutable Common PlayerTemplate directly from the session
+    /// store when available, avoiding full `PlayerTemplate` clones on hot queries.
+    #[inline]
+    fn with_resolved_player_template<R>(
+        &self,
+        player_id: u32,
+        f: impl FnOnce(&game_engine::common::rts::player_template::PlayerTemplate) -> R,
+    ) -> Option<R> {
+        let identity = self.player_template_identity(player_id)?;
+        match &self.player_template_definitions {
+            Some(store) => identity.resolve_in(store).map(f),
+            None => identity.resolve().as_ref().map(f),
+        }
+    }
+
     /// Exact `PlayerTemplate::ProductionCostChange` factor for one player and
     /// ThingTemplate.  A host player without a bound Campaign/Challenge
     /// template retains the ordinary `1.0` factor; a bound General never falls
@@ -365,14 +380,13 @@ impl GameLogic {
         player_id: u32,
         build_template_name: &str,
     ) -> f32 {
-        self.resolved_player_template(player_id)
-            .map(|template| {
-                PlayerTemplateIdentity::production_cost_factor_for_template(
-                    &template,
-                    build_template_name,
-                )
-            })
-            .unwrap_or(1.0)
+        self.with_resolved_player_template(player_id, |template| {
+            PlayerTemplateIdentity::production_cost_factor_for_template(
+                template,
+                build_template_name,
+            )
+        })
+        .unwrap_or(1.0)
     }
 
     /// Exact `PlayerTemplate::ProductionTimeChange` factor for one player and
@@ -383,14 +397,13 @@ impl GameLogic {
         player_id: u32,
         build_template_name: &str,
     ) -> f32 {
-        self.resolved_player_template(player_id)
-            .map(|template| {
-                PlayerTemplateIdentity::production_time_factor_for_template(
-                    &template,
-                    build_template_name,
-                )
-            })
-            .unwrap_or(1.0)
+        self.with_resolved_player_template(player_id, |template| {
+            PlayerTemplateIdentity::production_time_factor_for_template(
+                template,
+                build_template_name,
+            )
+        })
+        .unwrap_or(1.0)
     }
 
     /// C++ Object construction sets the controller's exact

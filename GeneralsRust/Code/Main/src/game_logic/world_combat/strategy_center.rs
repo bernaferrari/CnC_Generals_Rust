@@ -1055,7 +1055,9 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(&id, object)| {
-                if object.status.effectively_dead {
+                if object.status.effectively_dead
+                    || object.thing().template.has_point_defense_laser == Some(false)
+                {
                     return None;
                 }
                 let modules = authored_modules(object);

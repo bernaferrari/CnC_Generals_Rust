@@ -318,6 +318,13 @@ impl<A: TriggerArea> TriggerWorld<A> {
         }
         let new_x = x as i32;
         let new_y = z as i32;
+        // Fast read-only probe: 95%+ of objects are stationary on any frame
+        // and already present with matching integer XY.
+        if let Some(state) = self.objects.get(&object_id) {
+            if state.i_x == new_x && state.i_y == new_y {
+                return false;
+            }
+        }
         let triggers = &self.triggers;
         let state = self
             .objects

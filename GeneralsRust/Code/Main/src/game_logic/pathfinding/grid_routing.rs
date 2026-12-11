@@ -1159,8 +1159,65 @@ impl PathfindingGrid {
         let seeker = if has_ai { mover.id.0 } else { 0 };
         let ignored = if has_ai { mover.ignored_obstacle_id.map_or(0, |id| id.0) } else { 0 };
         let checks_aircraft = has_ai && Self::is_aircraft_that_adjusts_destination(mover);
-        for x in cell.x - radius..cell.x + above {
-            for y in cell.y - radius..cell.y + above {
+        let xs = cell.x - radius..cell.x + above;
+        let ys = cell.y - radius..cell.y + above;
+        if xs.is_empty() || ys.is_empty() {
+            return true;
+        }
+        // Fast row-major ground path (99.9% of calls): validate bounding rect once
+        // and index flat `cell_types` / `occ_goal_unit` / `occ_pos_unit` slices.
+        if layer == PathfindLayerEnum::Ground && !checks_aircraft {
+            if !self.is_valid_pos(GridPos::new(xs.start, ys.start))
+                || !self.is_valid_pos(GridPos::new(xs.end - 1, ys.end - 1))
+            {
+                return false;
+            }
+            let width = self.width as usize;
+            for y in ys {
+                let row = y as usize * width;
+                for x in xs.clone() {
+                    let idx = row + x as usize;
+                    let cell_type = self.cell_type_at_index(idx);
+                    if cell_type == PathfindCellType::Obstacle {
+                        let ignored_obstacle = ignored != 0
+                            && self
+                                .obstacle_owner(GridPos::new(x, y))
+                                .is_some_and(|(id, _, _)| id == ignored);
+                        if ignored_obstacle {
+                            continue;
+                        }
+                        return false;
+                    }
+                    if matches!(
+                        cell_type,
+                        PathfindCellType::Impassable | PathfindCellType::BridgeImpassable
+                    ) {
+                        return false;
+                    }
+                    let goal_id = self.occ_goal_unit[idx];
+                    if goal_id == 0 || goal_id == seeker || goal_id == ignored {
+                        continue;
+                    }
+                    let Some(goal) = objects.lookup(&ObjectId(goal_id)) else {
+                        continue;
+                    };
+                    let Some(relationship) = objects.relationship(mover, goal) else {
+                        return false;
+                    };
+                    let allied =
+                        relationship == game_engine::common::game_common::Relationship::Allies;
+                    if allied
+                        || (self.occ_pos_unit[idx] == goal_id
+                            && !mover.can_crush_or_squish(goal, false))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+        for x in xs {
+            for y in ys.clone() {
                 let pos = GridPos::new(x, y);
                 if !self.is_valid_pos(pos) {
                     return false;

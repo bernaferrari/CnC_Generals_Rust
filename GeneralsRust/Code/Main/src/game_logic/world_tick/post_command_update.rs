@@ -138,7 +138,7 @@ impl FrameWorld for LiveFrame<'_, '_> {
 
     fn update_partition(&mut self) -> GameLogicResult<()> {
         self.logic
-            .update_owned_partition_with_effects(&mut self.effects)
+            .update_owned_partition_within_services_with_effects(&mut self.effects)
             .map(|_| ())
     }
 
@@ -213,16 +213,17 @@ impl GameLogic {
         let mut mask = 0u64;
         for obj in self.objects.registered_values() {
             let tmpl = obj.get_template();
-            if obj.nuke_radiation_field {
+            if (mask & (1 << 0)) == 0 && obj.nuke_radiation_field {
                 mask |= 1 << 0;
             }
-            if obj.anthrax_toxin_field {
+            if (mask & (1 << 1)) == 0 && obj.anthrax_toxin_field {
                 mask |= 1 << 1;
             }
-            if obj.inferno_fire_field {
+            if (mask & (1 << 2)) == 0 && obj.inferno_fire_field {
                 mask |= 1 << 2;
             }
-            if !obj.status.effectively_dead
+            if (mask & (1 << 3)) == 0
+                && !obj.status.effectively_dead
                 && tmpl
                     .receiving_client_template
                     .as_ref()
@@ -230,7 +231,8 @@ impl GameLogic {
             {
                 mask |= 1 << 3;
             }
-            if !obj.initial_transport_payload_created
+            if (mask & (1 << 4)) == 0
+                && !obj.initial_transport_payload_created
                 && (obj.is_listening_outpost_transport
                     || obj.is_troop_crawler_transport
                     || tmpl.contain_module.kind
@@ -238,82 +240,174 @@ impl GameLogic {
             {
                 mask |= 1 << 4;
             }
-            if !obj.occupants.is_empty() {
+            if (mask & (1 << 5)) == 0 && !obj.occupants.is_empty() {
                 mask |= 1 << 5;
             }
-            if obj.overcharge_enabled {
+            if (mask & (1 << 6)) == 0 && obj.overcharge_enabled {
                 mask |= 1 << 6;
             }
-            if tmpl.horde_update.is_some() {
+            if (mask & (1 << 7)) == 0 && tmpl.horde_update.is_some() {
                 mask |= 1 << 7;
             }
-            if obj.has_tensile_formation() {
+            if (mask & (1 << 8)) == 0 && obj.has_tensile_formation() {
                 mask |= 1 << 8;
             }
-            if !obj.status.destroyed && obj.fire_spread.is_some() {
+            if (mask & (1 << 9)) == 0 && !obj.status.destroyed && obj.fire_spread.is_some() {
                 mask |= 1 << 9;
             }
-            if obj.base_regenerate.is_some() {
+            if (mask & (1 << 10)) == 0 && obj.base_regenerate.is_some() {
                 mask |= 1 << 10;
             }
-            if obj.animation_steering.is_some() {
+            if (mask & (1 << 11)) == 0 && obj.animation_steering.is_some() {
                 mask |= 1 << 11;
             }
-            if obj.float_update.is_some() {
+            if (mask & (1 << 12)) == 0 && obj.float_update.is_some() {
                 mask |= 1 << 12;
             }
-            if obj.prone_update.is_some() {
+            if (mask & (1 << 13)) == 0 && obj.prone_update.is_some() {
                 mask |= 1 << 13;
             }
-            if obj.radius_decal_update.is_some() {
+            if (mask & (1 << 14)) == 0 && obj.radius_decal_update.is_some() {
                 mask |= 1 << 14;
             }
-            if obj.smart_bomb_target_homing.is_some() {
+            if (mask & (1 << 15)) == 0 && obj.smart_bomb_target_homing.is_some() {
                 mask |= 1 << 15;
             }
-            if obj.spectre_gunship_update.is_some() {
+            if (mask & (1 << 16)) == 0 && obj.spectre_gunship_update.is_some() {
                 mask |= 1 << 16;
             }
-            if obj.fuel_air_gas_slow_death.is_some() {
+            if (mask & (1 << 17)) == 0 && obj.fuel_air_gas_slow_death.is_some() {
                 mask |= 1 << 17;
             }
-            if obj.carpet_bomb_payload
-                || obj.cargo_payload() == Some(CargoPayload::CarpetBombs)
+            if (mask & (1 << 18)) == 0
+                && (obj.carpet_bomb_payload
+                    || obj.cargo_payload() == Some(CargoPayload::CarpetBombs))
             {
                 mask |= 1 << 18;
             }
-            if obj.anthrax_bomb_payload
-                || matches!(obj.cargo_payload(), Some(CargoPayload::Anthrax(_)))
+            if (mask & (1 << 19)) == 0
+                && (obj.anthrax_bomb_payload
+                    || matches!(obj.cargo_payload(), Some(CargoPayload::Anthrax(_))))
             {
                 mask |= 1 << 19;
             }
-            if !tmpl.railed_path_prefix_name.is_empty()
+            if (mask & (1 << 20)) == 0
+                && !tmpl.railed_path_prefix_name.is_empty()
                 && tmpl.dock_kind == crate::game_logic::DockKind::RailedTransport
             {
                 mask |= 1 << 20;
             }
-            if tmpl
-                .receiving_client_template
-                .as_ref()
-                .is_some_and(|t| t.railed_dock.is_some())
+            if (mask & (1 << 21)) == 0
+                && tmpl
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.railed_dock.is_some())
             {
                 mask |= 1 << 21;
             }
-            if tmpl
-                .production_exit_metadata
-                .is_some_and(|m| m.is_queue())
+            if (mask & (1 << 22)) == 0
+                && tmpl
+                    .production_exit_metadata
+                    .is_some_and(|m| m.is_queue())
             {
                 mask |= 1 << 22;
             }
-            if obj.is_alive()
-                && tmpl
-                    .legacy_traits_for_name(&obj.template_name)
-                    .map_or_else(
+            let need_ambulance = (mask & (1 << 23)) == 0 && obj.is_alive();
+            let need_wave_guide = (mask & (1 << 32)) == 0;
+            let wave_guide_kind =
+                need_wave_guide && obj.is_kind_of(crate::game_logic::KindOf::WaveGuide);
+            if wave_guide_kind {
+                mask |= 1 << 32;
+            }
+            let need_wave_guide_traits = need_wave_guide && !wave_guide_kind;
+            if need_ambulance || need_wave_guide_traits {
+                let traits = tmpl.legacy_traits_for_name(&obj.template_name);
+                if need_ambulance
+                    && traits.map_or_else(
                         || crate::game_logic::host_heal::is_ambulance_healer(&obj.template_name),
                         |traits| traits.ambulance_healer,
                     )
+                {
+                    mask |= 1 << 23;
+                }
+                if need_wave_guide_traits
+                    && traits.map_or_else(
+                        || {
+                            crate::game_logic::host_wave_guide::is_wave_guide_template(
+                                &obj.template_name,
+                            )
+                        },
+                        |traits| traits.wave_guide,
+                    )
+                {
+                    mask |= 1 << 32;
+                }
+            }
+            if (mask & (1 << 24)) == 0
+                && !obj.status.effectively_dead
+                && tmpl.receiving_object_definition.is_some()
+                && tmpl.has_point_defense_laser != Some(false)
             {
-                mask |= 1 << 23;
+                mask |= 1 << 24;
+            }
+            if (mask & (1 << 25)) == 0
+                && !obj.status.destroyed
+                && tmpl
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.spawn_behavior().is_some())
+            {
+                mask |= 1 << 25;
+            }
+            if (mask & (1 << 26)) == 0
+                && !obj.status.effectively_dead
+                && obj.default_auto_heal.is_some()
+            {
+                mask |= 1 << 26;
+            }
+            if (mask & (1 << 27)) == 0
+                && (obj.angry_mob_member || !obj.spawn_behavior.child_births().is_empty())
+            {
+                mask |= 1 << 27;
+            }
+            if (mask & (1 << 28)) == 0 && obj.helix_napalm_bomb_projectile {
+                mask |= 1 << 28;
+            }
+            if (mask & (1 << 29)) == 0 && obj.aurora_bomb_projectile {
+                mask |= 1 << 29;
+            }
+            if (mask & (1 << 30)) == 0 && obj.firewall_segment {
+                mask |= 1 << 30;
+            }
+            if (mask & (1 << 31)) == 0 {
+                let is_propaganda = match tmpl.has_propaganda_tower_behavior {
+                    Some(has) => has,
+                    None => {
+                        obj.authors_behavior_module("PropagandaTowerBehavior")
+                            || (tmpl.receiving_object_definition.is_none()
+                                && crate::game_logic::host_propaganda::is_propaganda_tower(
+                                    &obj.template_name,
+                                ))
+                    }
+                };
+                if is_propaganda {
+                    mask |= 1 << 31;
+                }
+            }
+            if (mask & (1 << 33)) == 0
+                && (obj.spectre_howitzer_shell
+                    || obj.particle_orbital_laser
+                    || obj.particle_connector_laser
+                    || obj.particle_trail_remnant)
+            {
+                mask |= 1 << 33;
+            }
+            if (mask & (1 << 34)) == 0
+                && (obj.mine_data.is_some()
+                    || obj.booby_trap_special
+                    || obj.remote_charge_planter().is_some())
+            {
+                mask |= 1 << 34;
             }
         }
         mask
@@ -349,24 +443,18 @@ impl GameLogic {
         const BIT_RAILED_DOCK: u64 = 1 << 21;
         const BIT_QUEUE_EXIT: u64 = 1 << 22;
         const BIT_AMBULANCE: u64 = 1 << 23;
+        const BIT_POINT_DEFENSE: u64 = 1 << 24;
+        const BIT_SPAWN_BEHAVIOR: u64 = 1 << 25;
+        const BIT_DEFAULT_AUTO_HEAL: u64 = 1 << 26;
+        const BIT_ANGRY_MOB: u64 = 1 << 27;
+        const BIT_HELIX_NAPALM_PROJ: u64 = 1 << 28;
+        const BIT_AURORA_BOMB_PROJ: u64 = 1 << 29;
+        const BIT_FIREWALL_SEG: u64 = 1 << 30;
+        const BIT_PROPAGANDA_TOWER: u64 = 1 << 31;
+        const BIT_WAVE_GUIDE: u64 = 1 << 32;
+        const BIT_SUPERWEAPON_FX_OBJ: u64 = 1 << 33;
+        const BIT_MINES_AND_TRAPS: u64 = 1 << 34;
 
-        // Host superweapon residual: complete queued DaisyCutter / A10 / Scud /
-        // ParticleCannon / NuclearMissile / AnthraxBomb / SpectreGunship /
-        // CarpetBomb / ArtilleryBarrage / CruiseMissile strikes (area / line /
-        // multi-shell / loft-MOAB damage + nuke radiation / anthrax toxin /
-        // spectre orbit). Fail-closed vs full OCL aircraft / NeutronMissileUpdate
-        // / PoisonField stack / B52 DeliverPayload / door loft path.
-        {
-            self.update_special_power_strikes_with_effects(ui)?;
-        }
-        // Resolve new field objects only when a strike spawned radiation.
-        if !self
-            .special_power_strikes
-            .radiation_spawned_this_frame()
-            .is_empty()
-        {
-            self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(ui);
-        }
         let mut active_mask = self.scan_active_frame_object_mask();
         let mut mask_next_id = self.object_ids.next();
         macro_rules! has_active {
@@ -378,6 +466,28 @@ impl GameLogic {
                 }
                 (active_mask & $bit) != 0
             }};
+        }
+
+        // Host superweapon residual: complete queued DaisyCutter / A10 / Scud /
+        // ParticleCannon / NuclearMissile / AnthraxBomb / SpectreGunship /
+        // CarpetBomb / ArtilleryBarrage / CruiseMissile strikes (area / line /
+        // multi-shell / loft-MOAB damage + nuke radiation / anthrax toxin /
+        // spectre orbit). Fail-closed vs full OCL aircraft / NeutronMissileUpdate
+        // / PoisonField stack / B52 DeliverPayload / door loft path.
+        {
+            self.update_special_power_strikes_with_mask(
+                ui,
+                has_active!(BIT_WAVE_GUIDE),
+                has_active!(BIT_SUPERWEAPON_FX_OBJ),
+            )?;
+        }
+        // Resolve new field objects only when a strike spawned radiation.
+        if !self
+            .special_power_strikes
+            .radiation_spawned_this_frame()
+            .is_empty()
+        {
+            self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(ui);
         }
         if has_active!(BIT_NUKE_RAD_FIELD) {
             self.update_nuke_radiation_field_objects_with_effects(ui)?;
@@ -452,7 +562,7 @@ impl GameLogic {
 
         // Host mine / demo-trap residual: proximity trigger + timed detonation.
         // Fail-closed vs full MinefieldBehavior / DemoTrapUpdate modules.
-        {
+        if has_active!(BIT_MINES_AND_TRAPS) || self.booby_trap.plants().next().is_some() {
             self.update_mines_and_demo_traps_with_effects(ui)?;
         }
 
@@ -461,7 +571,9 @@ impl GameLogic {
         if has_active!(BIT_AMBULANCE) {
             self.update_ambulance_auto_heal_with_effects(dt, ui)?;
         }
-        self.update_default_auto_heal_with_effects(ui)?;
+        if has_active!(BIT_DEFAULT_AUTO_HEAL) {
+            self.update_default_auto_heal_with_effects(ui)?;
+        }
         // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
         // scan same-controlling-player objects and pulse matching damaged kinds.
         if has_active!(BIT_WHOLE_PLAYER_HEAL) {
@@ -479,7 +591,9 @@ impl GameLogic {
 
         // Host China Propaganda / Speaker Tower residual: heal + ENTHUSIASTIC buff.
         // Fail-closed vs full PropagandaTowerBehavior sole-benefactor / PulseFX matrix.
-        self.update_propaganda_tower_pulse_with_effects(dt, ui)?;
+        if has_active!(BIT_PROPAGANDA_TOWER) {
+            self.update_propaganda_tower_pulse_with_effects(dt, ui)?;
+        }
         if has_active!(BIT_OVERCHARGE) {
             self.update_overcharge_drain_with_effects(dt, ui)?;
         }
@@ -505,7 +619,7 @@ impl GameLogic {
 
         // Host PointDefenseLaser residual: Paladin / Avenger / King Raptor intercept missiles.
         // Fail-closed vs full PointDefenseLaserUpdate velocity prediction / laser FX.
-        {
+        if has_active!(BIT_POINT_DEFENSE) {
             self.update_point_defense_intercept_with_effects(ui)?;
         }
         {
@@ -552,7 +666,7 @@ impl GameLogic {
 
         // Host China FireWall residual: tick fire damage along wall segments.
         // FireWallSegment object DeletionUpdate residual + zone damage ticks.
-        {
+        if has_active!(BIT_FIREWALL_SEG) || !self.fire_walls.active_walls().is_empty() {
             self.update_firewall_segment_objects_with_effects(ui)?;
         }
         {
@@ -575,7 +689,7 @@ impl GameLogic {
         if !self.helix_napalm.active_zones().is_empty() {
             self.update_helix_napalm_firestorms_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_HELIX_NAPALM_PROJ) {
             self.update_helix_napalm_bomb_projectiles_with_effects(ui);
         }
 
@@ -680,13 +794,15 @@ impl GameLogic {
         {
             self.update_aurora_bombs_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_AURORA_BOMB_PROJ) {
             self.update_aurora_bomb_projectiles_with_effects(ui);
         }
 
         // Host GLA Angry Mob residual: aggregate fire on nearby enemies + expand.
         // Fail-closed vs full SpawnBehavior member objects / MobMemberSlavedUpdate.
-        self.update_angry_mobs_with_effects(ui)?;
+        if has_active!(BIT_ANGRY_MOB) || self.angry_mobs.active_count() > 0 {
+            self.update_angry_mobs_with_effects(ui)?;
+        }
         {
             self.update_angry_mob_projectiles_with_effects(ui)?;
         }
@@ -743,7 +859,9 @@ impl GameLogic {
                 object.tick_queue_exit(metadata);
             }
         }
-        self.update_spawn_behavior_with_effects(ui)?;
+        if has_active!(BIT_SPAWN_BEHAVIOR) {
+            self.update_spawn_behavior_with_effects(ui)?;
+        }
         for (id, birth, metadata, before_spawn) in &queue_exit_updates {
             if !*before_spawn
                 && self.visual_world_epoch == queue_epoch
@@ -970,47 +1088,45 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         self.update_player_resources(dt);
-        // Single pass to check whether any Black Market, Oil Derrick, or Supply
-        // Drop Zone exists before running their three deposit registries.
+        // Single pass to find any Black Market, Oil Derrick, or Supply Drop
+        // Zone before running their three deposit registries. Collect the
+        // small list of oil derrick IDs here so `update_oil_derrick_deposits`
+        // does not rescan the entire object roster every frame.
         let mut has_black_market = !self.black_markets.next_deposit_keys().is_empty();
-        let mut has_oil_derrick = !self.oil_derricks.next_deposit_keys().is_empty();
+        let has_tracked_oil_derrick = !self.oil_derricks.next_deposit_keys().is_empty();
         let mut has_supply_drop_zone = !self.supply_drop_zones.next_drop_keys().is_empty();
-        if !(has_black_market && has_oil_derrick && has_supply_drop_zone) {
-            for obj in self.objects.registered_values() {
-                if !has_black_market && obj.is_kind_of(KindOf::FSBlackMarket) {
-                    has_black_market = true;
+        let mut oil_derrick_ids: Vec<ObjectId> = Vec::new();
+        for (&id, obj) in self.objects.registered() {
+            if !has_black_market && obj.is_kind_of(KindOf::FSBlackMarket) {
+                has_black_market = true;
+            }
+            if let Some(traits) = obj
+                .get_template()
+                .legacy_traits_for_name(&obj.template_name)
+            {
+                has_black_market |= traits.black_market || traits.fake_black_market;
+                if traits.oil_derrick {
+                    oil_derrick_ids.push(id);
                 }
-                if let Some(traits) = obj
-                    .get_template()
-                    .legacy_traits_for_name(&obj.template_name)
+                has_supply_drop_zone |= traits.supply_drop_zone;
+            } else {
+                if !has_black_market {
+                    has_black_market =
+                        crate::game_logic::host_black_market::is_black_market_template(
+                            &obj.template_name,
+                        ) || crate::game_logic::host_black_market::is_fake_black_market_template(
+                            &obj.template_name,
+                        );
+                }
+                if crate::game_logic::host_oil_derrick::is_oil_derrick_template(&obj.template_name)
                 {
-                    has_black_market |= traits.black_market || traits.fake_black_market;
-                    has_oil_derrick |= traits.oil_derrick;
-                    has_supply_drop_zone |= traits.supply_drop_zone;
-                } else {
-                    if !has_black_market {
-                        has_black_market =
-                            crate::game_logic::host_black_market::is_black_market_template(
-                                &obj.template_name,
-                            ) || crate::game_logic::host_black_market::is_fake_black_market_template(
-                                &obj.template_name,
-                            );
-                    }
-                    if !has_oil_derrick {
-                        has_oil_derrick =
-                            crate::game_logic::host_oil_derrick::is_oil_derrick_template(
-                                &obj.template_name,
-                            );
-                    }
-                    if !has_supply_drop_zone {
-                        has_supply_drop_zone =
-                            crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
-                                &obj.template_name,
-                            );
-                    }
+                    oil_derrick_ids.push(id);
                 }
-                if has_black_market && has_oil_derrick && has_supply_drop_zone {
-                    break;
+                if !has_supply_drop_zone {
+                    has_supply_drop_zone =
+                        crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
+                            &obj.template_name,
+                        );
                 }
             }
         }
@@ -1021,8 +1137,8 @@ impl GameLogic {
         }
         // Tech Oil Derrick residual cash (AutoDeposit + SupplyLines boost + floating text).
         // Fail-closed: not full InGameUI GPU / STEALTHED local display gate.
-        if has_oil_derrick {
-            self.update_oil_derrick_deposits();
+        if has_tracked_oil_derrick || !oil_derrick_ids.is_empty() {
+            self.update_oil_derrick_deposits_for(&oil_derrick_ids);
         }
         // China Hacker / Internet Center residual cash (HackInternetAIUpdate).
         // Fail-closed: not full unpack/pack state machine / variation factor.

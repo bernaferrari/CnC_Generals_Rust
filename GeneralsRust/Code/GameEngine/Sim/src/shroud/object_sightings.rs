@@ -1,8 +1,9 @@
 //! Live Object::look, reveal-to-all and shroud cover applied to a world's grid.
+use game_engine::common::fast_hash::FxHashMap;
 use generals_game_domain::ObjectId;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Sighting {
@@ -13,6 +14,7 @@ pub struct Sighting {
 }
 
 impl Sighting {
+    #[inline]
     fn covers_same_area(self, other: Self) -> bool {
         (self.center - other.center)
             .abs()
@@ -28,14 +30,14 @@ impl Sighting {
 /// movement and death callbacks can replace a receipt between full passes.
 #[derive(Debug)]
 pub struct SightingLayer {
-    entries: HashMap<ObjectId, (Sighting, u32)>,
+    entries: FxHashMap<ObjectId, (Sighting, u32)>,
     pass: u32,
 }
 
 impl Default for SightingLayer {
     fn default() -> Self {
         Self {
-            entries: HashMap::new(),
+            entries: FxHashMap::default(),
             pass: 1,
         }
     }
@@ -66,6 +68,7 @@ impl SightingLayer {
 
     /// Undo and replace a changed stamp. Keep the originally applied geometry
     /// on a sub-tolerance movement so its eventual undo is exact.
+    #[inline]
     pub fn visit(&mut self, id: ObjectId, next: Sighting, apply: impl FnOnce(Option<Sighting>)) {
         use std::collections::hash_map::Entry;
         match self.entries.entry(id) {
@@ -84,6 +87,7 @@ impl SightingLayer {
         }
     }
 
+    #[inline]
     fn begin_pass(&mut self) {
         self.pass = self.pass.wrapping_add(1);
         if self.pass == 0 {
@@ -94,7 +98,11 @@ impl SightingLayer {
         }
     }
 
+    #[inline]
     pub fn retire_unseen(&mut self, mut undo: impl FnMut(Sighting)) {
+        if self.entries.is_empty() {
+            return;
+        }
         self.entries.retain(|_, (stamp, seen)| {
             let visited = *seen == self.pass;
             if !visited {

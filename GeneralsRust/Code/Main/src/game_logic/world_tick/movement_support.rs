@@ -999,18 +999,24 @@ impl GameLogic {
         }
 
         for &id in object_ids {
-            self.prepare_transport_return_path(id);
+            let needs_transport_return = self
+                .objects
+                .get(&id)
+                .is_some_and(|object| object.transport_movement().state.is_some());
+            if needs_transport_return {
+                self.prepare_transport_return_path(id);
+            }
             let mut idle_after_locomotion = false;
-            let (ground_y, surface_y, climber_ahead_y, cell_type, underwater) = {
+            let (ground_y, surface_y, climber_ahead_y, cell_type, underwater, deck_drop) = {
                 let Some(obj) = self.objects.get(&id) else {
                     continue;
                 };
-                if obj
-                    .artillery_barrage_transport
-                    .as_ref()
-                    .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
+                if obj.is_kind_of(KindOf::Immobile)
+                    || obj
+                        .artillery_barrage_transport
+                        .as_ref()
+                        .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
                     || self.authored_paradrop_owns_motion(id, obj)
-                    || obj.is_kind_of(KindOf::Immobile)
                 {
                     continue;
                 }
@@ -1024,23 +1030,20 @@ impl GameLogic {
                     obj.loco_behavior_z,
                     LocomotorBehaviorZ::SmoothRelativeToHighestLayer
                 );
-                let (gy, sy) = if smooth {
+                let (gy, sy, underwater) = if smooth {
                     let ground = flight_terrain.raw_ground(pos, obj.ground_height);
-                    (ground, ground)
+                    (ground, ground, self.is_underwater_at(pos))
                 } else {
-                    let (land, surface) = self.terrain_and_surface_height_at(pos);
+                    let (land, surface, underwater) = self.terrain_surface_and_underwater_at(pos);
                     let ground = land.unwrap_or(obj.ground_height);
-                    (ground, surface.unwrap_or(ground))
+                    (ground, surface.unwrap_or(ground), underwater)
                 };
                 let sy = if matches!(
                     obj.loco_behavior_z,
                     LocomotorBehaviorZ::RelativeToGroundAndBuildings
                 ) {
                     self.ground_or_structure_height_at(pos, gy)
-                } else if matches!(
-                    obj.loco_behavior_z,
-                    LocomotorBehaviorZ::SmoothRelativeToHighestLayer
-                ) {
+                } else if smooth {
                     flight_terrain.highest_surface(obj)
                 } else {
                     sy
@@ -1064,30 +1067,27 @@ impl GameLogic {
                 };
                 let layer = obj.pathfind_layer;
                 let cell_type = self.pathfinding_system.grid.locomotor_cell_type(pos, layer);
-                let underwater = self.is_underwater_at(pos);
-                (gy, sy, ahead_y, cell_type, underwater)
-            };
-            // C++ Locomotor.cpp:1000-1003. DECK_HEIGHT_OFFSET lowers the
-            // airborne sample by the producer's landing deck before both tests.
-            let deck_drop = {
-                let pid = self.objects.get(&id).and_then(|obj| {
-                    if obj.has_object_status_bit("DECK_HEIGHT_OFFSET") {
-                        obj.producer_id
-                    } else {
-                        None
-                    }
-                });
-                pid.and_then(|pid| {
-                    self.objects.get(&pid).and_then(|producer| {
-                        producer
-                            .thing()
-                            .template
-                            .parking_place
-                            .as_ref()
-                            .map(|pp| pp.landing_deck_height_offset)
-                    })
-                })
-                .unwrap_or(0.0)
+                // C++ Locomotor.cpp:1000-1003. DECK_HEIGHT_OFFSET lowers the
+                // airborne sample by the producer's landing deck before both tests.
+                let deck_drop = if obj.core.object_status_bits != 0
+                    && obj.producer_id.is_some()
+                    && obj.has_object_status_bit("DECK_HEIGHT_OFFSET")
+                {
+                    obj.producer_id
+                        .and_then(|pid| self.objects.get(&pid))
+                        .and_then(|producer| {
+                            producer
+                                .thing()
+                                .template
+                                .parking_place
+                                .as_ref()
+                                .map(|pp| pp.landing_deck_height_offset)
+                        })
+                        .unwrap_or(0.0)
+                } else {
+                    0.0
+                };
+                (gy, sy, ahead_y, cell_type, underwater, deck_drop)
             };
             // C++ setFinalPosition(goalPosition): capture the path's last node
             // before stop_moving() clears the path.

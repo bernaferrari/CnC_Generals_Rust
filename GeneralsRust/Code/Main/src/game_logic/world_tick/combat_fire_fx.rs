@@ -149,12 +149,44 @@ impl GameLogic {
     ) {
         let frame = self.frame;
         let receiving_active = self.receiving_module_content.is_some();
-        let mut bone_systems = self.combat_particles.active_bone_systems_by_owner();
+        let has_bone_poses = particle_owner.has_bone_pose_capability();
+        let has_client_view = particle_owner.has_client_view();
+        let can_cache_bones = !has_client_view && receiving_active;
+        let local_player_hint = particle_owner
+            .receiving_local_player_id()
+            .or_else(|| self.local_player_id());
+        let mut bone_systems = std::mem::take(&mut self.particle_bone_owners_scratch);
+        self.combat_particles
+            .fill_active_bone_systems_by_owner(&mut bone_systems);
+        if !can_cache_bones && !self.particle_bone_sync_cache.is_empty() {
+            self.particle_bone_sync_cache.clear();
+        }
         for (&id, obj) in self.objects.registered() {
             if receiving_active
                 && obj.thing().template.receiving_object_definition.is_some()
-                && !obj.thing().template.has_particle_sys_bones
+                && (!obj.thing().template.has_particle_sys_bones
+                    || (!has_bone_poses && !obj.thing().template.has_origin_particle_sys_bones)
+                    || (obj.model_condition_bits == 0
+                        && !obj.thing().template.has_default_particle_sys_bones))
                 && (bone_systems.is_empty() || !bone_systems.contains_key(&id))
+            {
+                continue;
+            }
+            let pos = obj.get_position();
+            let yaw = obj.get_orientation();
+            let shrouded = self.host_fx_object_is_shrouded(id.0);
+            let owned_count = bone_systems.get(&id).map_or(0, Vec::len);
+            let sync_key = (
+                obj.visual_object_generation,
+                obj.model_condition_bits,
+                [pos.x.to_bits(), pos.y.to_bits(), pos.z.to_bits()],
+                yaw.to_bits(),
+                shrouded,
+                local_player_hint,
+                owned_count,
+            );
+            if can_cache_bones
+                && self.particle_bone_sync_cache.get(&id) == Some(&sync_key)
             {
                 continue;
             }
@@ -163,33 +195,32 @@ impl GameLogic {
             );
             let owned = bone_systems.remove(&id).unwrap_or_default();
             if bones.is_empty() && owned.is_empty() {
+                if can_cache_bones {
+                    self.particle_bone_sync_cache.insert(id, sync_key);
+                }
                 // Nothing authored and nothing live to retire.
                 continue;
             }
             let template = &obj.thing().template;
-            let pos = obj.get_position();
             let model = template.model_name_for_conditions(obj.model_condition_bits);
             let pose = crate::game_logic::combat_particles::BodyAutoParticlePose::with_visibility(
                 &model,
                 template.asset_scale,
-                obj.get_orientation(),
-                self.host_fx_object_is_shrouded(id.0),
+                yaw,
+                shrouded,
             );
-            let source = particle_owner
-                .receiving_local_player_id()
-                .or_else(|| self.local_player_id())
-                .and_then(
-                    |player| match self.current_native_slave_source(id, player) {
-                        Ok(source) => Some(source),
-                        Err(error) => {
-                            log::error!(
-                                "receiving ParticleSysBone source unavailable for {:?}: {error}",
-                                id
-                            );
-                            None
-                        }
-                    },
-                );
+            let source = local_player_hint.and_then(
+                |player| match self.current_native_slave_source(id, player) {
+                    Ok(source) => Some(source),
+                    Err(error) => {
+                        log::error!(
+                            "receiving ParticleSysBone source unavailable for {:?}: {error}",
+                            id
+                        );
+                        None
+                    }
+                },
+            );
             self.combat_particles.sync_particle_sys_bones_with_owned(
                 frame,
                 id,
@@ -200,7 +231,18 @@ impl GameLogic {
                 particle_owner,
                 owned,
             );
+            if can_cache_bones {
+                // Re-read live count after sync so a freshly spawned bone count
+                // matches the next frame's `owned_count`.
+                let post_count = self
+                    .combat_particles
+                    .active_bone_system_count_for_owner(id);
+                let mut stored_key = sync_key;
+                stored_key.6 = post_count;
+                self.particle_bone_sync_cache.insert(id, stored_key);
+            }
         }
+        self.particle_bone_owners_scratch = bone_systems;
         // ActiveBody replaces its auto particles at its own visual and
         // AFLAME callbacks, not by reconciling Body state each frame.
         self.combat_particles

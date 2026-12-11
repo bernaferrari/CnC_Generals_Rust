@@ -18,24 +18,27 @@ impl Object {
     }
 
     /// Original DISABLED mask, independent of construction and weapon jamming.
+    #[inline]
     pub(crate) fn has_disabled_type(&self) -> bool {
         self.status.disabled_held || self.has_disabled_type_except_held()
     }
 
+    #[inline]
     pub(crate) fn has_disabled_type_except_held(&self) -> bool {
         let status = &self.status;
-        status.disabled_underpowered
-            || status.disabled_unmanned
-            || status.disabled_hacked
-            || status.disabled_emp
-            || status.disabled_paralyzed
-            || status.disabled_subdued
-            || status.disabled_freefall
-            || status.disabled_default
-            || status.disabled_script_disabled
-            || status.disabled_script_underpowered
-            || status.disabled_awestruck
-            || status.disabled_brainwashed
+        (u8::from(status.disabled_underpowered)
+            | u8::from(status.disabled_unmanned)
+            | u8::from(status.disabled_hacked)
+            | u8::from(status.disabled_emp)
+            | u8::from(status.disabled_paralyzed)
+            | u8::from(status.disabled_subdued)
+            | u8::from(status.disabled_freefall)
+            | u8::from(status.disabled_default)
+            | u8::from(status.disabled_script_disabled)
+            | u8::from(status.disabled_script_underpowered)
+            | u8::from(status.disabled_awestruck)
+            | u8::from(status.disabled_brainwashed))
+            != 0
     }
 
     // Command system compatibility methods
@@ -474,6 +477,7 @@ impl Object {
     }
 
     /// C++ `Drawable::update` LERP `m_decalOpacity` by fade rate; clear at 0.
+    #[inline]
     pub fn tick_terrain_decal_fade(&mut self) {
         self.terrain_decal.tick_fade();
     }

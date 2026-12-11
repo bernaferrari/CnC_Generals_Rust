@@ -144,6 +144,14 @@ impl GameLogic {
             ai_groups: Default::default(),
             warehouse_healing: Default::default(),
             sightings: Default::default(),
+            vision_pass_cache: Default::default(),
+            particle_bone_sync_cache: Default::default(),
+            particle_bone_owners_scratch: Default::default(),
+            radar_sync_specs_scratch: Vec::new(),
+            physics_ground_heights_scratch: Vec::new(),
+            partition_contacts_scratch: Vec::new(),
+            partition_seen_scratch: Default::default(),
+            movement_filtered_ids_scratch: Vec::new(),
 
             players: game_engine::common::fast_hash::FxHashMap::default(),
             local_player_id: None,
@@ -642,7 +650,9 @@ impl GameLogic {
             beacon_client: Default::default(),
             recent_beacons: Vec::new(),
             session_difficulty: None,
-            session_scripts: Some(crate::game_logic::script_execution::SessionScripts::new(&world_services)),
+            session_scripts: Some(Box::new(
+                crate::game_logic::script_execution::SessionScripts::new(&world_services),
+            )),
             script_input_enabled: true,
             intro_movie_playing: false,
             named_script_cache: Default::default(),
@@ -943,6 +953,14 @@ impl GameLogic {
         self.mission_scripts.clear_warehouse_set_values();
         self.host_dock_approach_queues.clear();
         self.sightings.clear();
+        self.vision_pass_cache.clear();
+        self.particle_bone_sync_cache.clear();
+        self.particle_bone_owners_scratch.clear();
+        self.radar_sync_specs_scratch.clear();
+        self.physics_ground_heights_scratch.clear();
+        self.partition_contacts_scratch.clear();
+        self.partition_seen_scratch.clear();
+        self.movement_filtered_ids_scratch.clear();
 
         self.players.clear();
         self.select_local_player(None);

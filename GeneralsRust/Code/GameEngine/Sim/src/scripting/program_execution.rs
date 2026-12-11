@@ -174,19 +174,20 @@ pub(super) fn execute_script(
         script.frame_to_evaluate_at = frame + script.delay_evaluation_seconds as u32 * LOGIC_HZ;
     }
 
-    let team_name = script.condition_team_name.trim().to_owned();
-    if !team_name.is_empty()
-        && let Some(mut team) = driver.condition_team_after(&team_name, None)
-    {
-        loop {
-            interpreter.set_condition_team(Some(team));
-            evaluate_script(interpreter, script, frame, driver, false)?;
-            // Like DLINK_ITERATOR::advance, read the next team after the
-            // condition and action callbacks have had a chance to mutate it.
-            let Some(next) = driver.condition_team_after(&team_name, Some(team)) else {
-                return Ok(());
-            };
-            team = next;
+    let trimmed_team = script.condition_team_name.trim();
+    if !trimmed_team.is_empty() {
+        let team_name = trimmed_team.to_owned();
+        if let Some(mut team) = driver.condition_team_after(&team_name, None) {
+            loop {
+                interpreter.set_condition_team(Some(team));
+                evaluate_script(interpreter, script, frame, driver, false)?;
+                // Like DLINK_ITERATOR::advance, read the next team after the
+                // condition and action callbacks have had a chance to mutate it.
+                let Some(next) = driver.condition_team_after(&team_name, Some(team)) else {
+                    return Ok(());
+                };
+                team = next;
+            }
         }
     }
 
