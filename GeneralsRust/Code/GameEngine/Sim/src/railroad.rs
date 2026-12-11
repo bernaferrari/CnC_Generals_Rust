@@ -715,6 +715,11 @@ impl HostRailroadRegistry {
         self.cars.get(&id)
     }
 
+    #[inline]
+    pub fn has_cars(&self) -> bool {
+        !self.cars.is_empty()
+    }
+
     pub fn get_mut(&mut self, id: ObjectId) -> Option<&mut HostRailroadCar> {
         self.cars.get_mut(&id)
     }

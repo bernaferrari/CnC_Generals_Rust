@@ -63,6 +63,14 @@ pub fn register_radar_data_sink(sink: Arc<dyn RadarDataSink>) -> bool {
     true
 }
 
+#[inline]
+pub fn has_radar_data_sink() -> bool {
+    crate::common::common_services::common_services()
+        .system
+        .has_radar_data_sink
+        .load(std::sync::atomic::Ordering::Acquire)
+}
+
 fn data_sink() -> Option<Arc<dyn RadarDataSink>> {
     let sys = &crate::common::common_services::common_services().system;
     if !sys

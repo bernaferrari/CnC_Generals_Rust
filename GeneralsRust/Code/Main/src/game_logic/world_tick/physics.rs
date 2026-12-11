@@ -1100,13 +1100,20 @@ impl GameLogic {
 
     /// Refresh cargo mass on every container before physics forces.
     pub fn sync_all_contained_items_mass(&mut self) {
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| !o.contained_units().is_empty())
-            .map(|(id, _)| *id)
-            .collect();
-        for id in ids {
+        let mut stack_ids = [ObjectId(0); 16];
+        let mut stack_len = 0usize;
+        let mut overflow: Vec<ObjectId> = Vec::new();
+        for (&id, o) in self.objects.registered() {
+            if !o.contained_unit_ids().is_empty() {
+                if stack_len < stack_ids.len() {
+                    stack_ids[stack_len] = id;
+                    stack_len += 1;
+                } else {
+                    overflow.push(id);
+                }
+            }
+        }
+        for &id in stack_ids[..stack_len].iter().chain(overflow.iter()) {
             self.sync_contained_items_mass(id);
         }
     }

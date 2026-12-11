@@ -937,7 +937,15 @@ impl GameLogic {
                 radar_work_ids.push(id);
             }
         }
-        for id in radar_work_ids {
+        self.update_player_radar_for_ids_with_effects(&radar_work_ids, effects);
+    }
+
+    pub(in super::super) fn update_player_radar_for_ids_with_effects(
+        &mut self,
+        radar_work_ids: &[ObjectId],
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        for &id in radar_work_ids {
             self.admit_host_radar_provider_with_effects(id, effects);
         }
         if !self.host_radar.providers.is_empty() {
@@ -1073,6 +1081,13 @@ impl GameLogic {
     }
 
     pub(in super::super) fn update_power_disabled_state(&mut self) {
+        self.update_power_disabled_state_with_powered_hint(None);
+    }
+
+    pub(in super::super) fn update_power_disabled_state_with_powered_hint(
+        &mut self,
+        powered_hint: Option<(u32, bool)>,
+    ) {
         // The compatibility grid refresh serves ordinary power. A sabotage
         // timer has explicit contact and Player::update callbacks, plus the
         // synchronous callbacks from any actual nonzero energy adjustment.
@@ -1106,27 +1121,32 @@ impl GameLogic {
         // Single pass over the object roster to determine which players have
         // any `KindOf::Powered` member needing brownout admission, instead of
         // scanning all objects once per player.
-        let mut needs_member_mask = 0u32;
-        let mut any_high_owner = false;
-        for object in self.objects.registered_values() {
-            if !object.is_kind_of(KindOf::Powered) {
-                continue;
+        let (needs_member_mask, any_high_owner) = if let Some(hint) = powered_hint {
+            hint
+        } else {
+            let mut needs_member_mask = 0u32;
+            let mut any_high_owner = false;
+            for object in self.objects.registered_values() {
+                if !object.is_kind_of(KindOf::Powered) {
+                    continue;
+                }
+                let Some(owner) = object.owner_player_id else {
+                    continue;
+                };
+                if owner >= 32 {
+                    any_high_owner = true;
+                    continue;
+                }
+                let bit = 1u32 << owner;
+                if (brownout_mask & bit) != 0
+                    || object.status.disabled_underpowered
+                    || object.underpowered_disable_deadline() != 0
+                {
+                    needs_member_mask |= bit;
+                }
             }
-            let Some(owner) = object.owner_player_id else {
-                continue;
-            };
-            if owner >= 32 {
-                any_high_owner = true;
-                continue;
-            }
-            let bit = 1u32 << owner;
-            if (brownout_mask & bit) != 0
-                || object.status.disabled_underpowered
-                || object.underpowered_disable_deadline() != 0
-            {
-                needs_member_mask |= bit;
-            }
-        }
+            (needs_member_mask, any_high_owner)
+        };
         for &id in players {
             let brownout = if id < 32 {
                 (brownout_mask & (1u32 << id)) != 0

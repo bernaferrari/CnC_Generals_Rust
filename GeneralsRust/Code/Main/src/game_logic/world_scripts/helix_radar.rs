@@ -2751,12 +2751,17 @@ impl GameLogic {
     ) {
         #[cfg(feature = "game_client")]
         self.update_spy_grid_decals(effects);
-        self.apply_spy_satellite_dynamic_shroud();
-        self.undo_expired_spy_satellite_shroud();
-        self.spy_satellites.prune_expired(self.frame);
+        let has_scans = !self.spy_satellites.active_scans().is_empty();
+        if has_scans {
+            self.apply_spy_satellite_dynamic_shroud();
+            self.undo_expired_spy_satellite_shroud();
+            self.spy_satellites.prune_expired(self.frame);
+        }
         self.spy_drones.prune_expired(self.frame);
-        if let Ok(mut shroud_mgr) = std::sync::Arc::clone(self.world_services.shroud()).lock() {
-            shroud_mgr.process_pending_undo_shroud_reveals(self.frame);
+        if has_scans {
+            if let Ok(mut shroud_mgr) = self.world_services.shroud().lock() {
+                shroud_mgr.process_pending_undo_shroud_reveals(self.frame);
+            }
         }
     }
 

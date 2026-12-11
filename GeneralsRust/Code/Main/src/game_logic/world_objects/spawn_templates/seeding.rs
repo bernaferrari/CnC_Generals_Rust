@@ -159,6 +159,86 @@ impl GameLogic {
             template.receiving_client_template = content
                 .admitted_template(source_name)
                 .map(crate::game_logic::thing::ReceivingClientTemplate::new);
+            if template.receiving_object_definition.is_some() {
+                let mut uncond = 0u64;
+                let mut live = 0u64;
+                if template
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.has_whole_player_auto_heal())
+                {
+                    live |= 1 << 3;
+                }
+                if template.horde_update.is_some() {
+                    uncond |= 1 << 7;
+                }
+                if !template.railed_path_prefix_name.is_empty()
+                    && template.dock_kind == crate::game_logic::DockKind::RailedTransport
+                {
+                    uncond |= 1 << 20;
+                }
+                if template
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.railed_dock.is_some())
+                {
+                    uncond |= 1 << 21;
+                }
+                if template
+                    .production_exit_metadata
+                    .is_some_and(|m| m.is_queue())
+                {
+                    uncond |= 1 << 22;
+                }
+                if crate::game_logic::host_heal::is_ambulance_healer(&template.name) {
+                    live |= 1 << 23;
+                }
+                if template.has_point_defense_laser != Some(false) {
+                    live |= 1 << 24;
+                }
+                if template
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.spawn_behavior().is_some())
+                {
+                    live |= 1 << 25;
+                }
+                if template.has_propaganda_tower_behavior == Some(true) {
+                    uncond |= 1 << 31;
+                }
+                if template.is_kind_of(crate::game_logic::KindOf::WaveGuide)
+                    || crate::game_logic::host_wave_guide::is_wave_guide_template(&template.name)
+                {
+                    uncond |= 1 << 32;
+                }
+                if crate::game_logic::host_microwave::is_microwave_tank(&template.name) {
+                    uncond |= 1 << 35;
+                }
+                if template
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.railroad.is_some())
+                    || (template.receiving_client_template.is_none()
+                        && crate::game_logic::host_railroad::is_railroad_template(&template.name))
+                {
+                    uncond |= 1 << 45;
+                }
+                template.static_frame_mask = Some(uncond);
+                template.static_live_frame_mask = live;
+                template.is_bridge_span_name = Some(
+                    generals_sim::bridge_behavior::is_bridge_span_template(&template.name),
+                );
+                let bytes = template.name.as_bytes();
+                let has_icase = |needle: &[u8]| {
+                    bytes.len() >= needle.len()
+                        && bytes
+                            .windows(needle.len())
+                            .any(|w| w.eq_ignore_ascii_case(needle))
+                };
+                template.is_mobile_name_fallback = Some(
+                    has_icase(b"dozer") || has_icase(b"worker") || has_icase(b"construction"),
+                );
+            }
         }
     }
 

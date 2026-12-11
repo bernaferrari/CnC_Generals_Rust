@@ -1666,8 +1666,25 @@ impl GameLogic {
     pub(in super::super) fn update_dozer_bored_repair(&mut self) -> generals_sim::GameLogicResult<()> {
         let now = self.frame;
         let bored = crate::game_logic::host_repair::DOZER_BORED_TIME_FRAMES;
-        let ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
-        for id in ids {
+        let mut stack_ids = [ObjectId(0); 16];
+        let mut stack_len = 0usize;
+        let mut overflow_ids: Vec<ObjectId> = Vec::new();
+        for (&id, obj) in self.objects.registered() {
+            if obj.is_alive()
+                && !obj.status.effectively_dead
+                && obj.can_repair()
+                && !obj.status.under_construction
+                && obj.contained_by.is_none()
+            {
+                if stack_len < stack_ids.len() {
+                    stack_ids[stack_len] = id;
+                    stack_len += 1;
+                } else {
+                    overflow_ids.push(id);
+                }
+            }
+        }
+        for &id in stack_ids[..stack_len].iter().chain(overflow_ids.iter()) {
             if self.worker_is_acting_as_supply_truck(id) {
                 continue;
             }

@@ -18,7 +18,7 @@ struct ObjectVisionObservation {
     vision_spied_mask: u32,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct VisionPlayerMasks {
     all: u32,
     allies: u32,
@@ -37,40 +37,73 @@ impl VisionPlayerMasks {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+struct ObjectSightingCacheKey {
+    id: ObjectId,
+    pos_bits: [u32; 3],
+    owner: Option<u32>,
+    look_range_bits: u32,
+    cover_range_bits: u32,
+    reveal_all_range_bits: u32,
+    flags: u8,
+    vision_spied_mask: u32,
+}
+
+impl ObjectSightingCacheKey {
+    #[inline]
+    fn from_observation(obs: &ObjectVisionObservation) -> Self {
+        let flags = u8::from(obs.reveal_to_all)
+            | (u8::from(obs.under_construction) << 1)
+            | (u8::from(obs.blocked) << 2)
+            | (u8::from(obs.stealthed_hidden) << 3);
+        Self {
+            id: obs.id,
+            pos_bits: [
+                obs.position.x.to_bits(),
+                obs.position.y.to_bits(),
+                obs.position.z.to_bits(),
+            ],
+            owner: obs.owner,
+            look_range_bits: obs.look_range.to_bits(),
+            cover_range_bits: obs.cover_range.to_bits(),
+            reveal_all_range_bits: obs.reveal_all_range.to_bits(),
+            flags,
+            vision_spied_mask: obs.vision_spied_mask,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct ObjectVisionCacheKey {
     id: ObjectId,
     x_bits: u32,
     z_bits: u32,
+    yaw_bits: u32,
     controller: Option<u32>,
     team_id: Option<u32>,
     contained: bool,
     immobile: bool,
     mine: bool,
     always_visible: bool,
-    footprint_bits: [u32; 3],
-    footprint_flags: u8,
+    geom_bits: [u32; 2],
+    geom_flags: u8,
 }
 
 impl ObjectVisionCacheKey {
     #[inline]
     fn from_observation(look: &ObjectVisionObservation, obj: &ObjectShroudObservation) -> Self {
-        let fp = obj.footprint;
         Self {
             id: look.id,
             x_bits: look.position.x.to_bits(),
             z_bits: look.position.z.to_bits(),
+            yaw_bits: obj.yaw_bits,
             controller: obj.controller,
             team_id: obj.team_id,
             contained: obj.contained,
             immobile: obj.immobile,
             mine: obj.mine,
             always_visible: obj.always_visible,
-            footprint_bits: [
-                fp.major_radius.to_bits(),
-                fp.minor_radius.to_bits(),
-                fp.angle.to_bits(),
-            ],
-            footprint_flags: u8::from(fp.is_small) | (u8::from(fp.is_box) << 1),
+            geom_bits: obj.geom_bits,
+            geom_flags: obj.geom_flags,
         }
     }
 }
@@ -84,10 +117,15 @@ impl ObjectVisionCacheKey {
 pub(crate) struct HostVisionPassCache {
     valid: bool,
     shroud_stamp: (u64, u64),
+    sightings_valid: bool,
+    sightings_revision: (u64, u64, u64),
+    sightings_all_mask: u32,
     local_player_id: Option<u32>,
     has_team_overrides: bool,
     player_ids: Vec<u32>,
+    stamp_masks: Vec<VisionPlayerMasks>,
     neutral_relationships: Vec<bool>,
+    sighting_keys: Vec<ObjectSightingCacheKey>,
     object_keys: Vec<ObjectVisionCacheKey>,
     observations_scratch: Vec<(ObjectVisionObservation, ObjectShroudObservation)>,
 }
@@ -95,6 +133,8 @@ pub(crate) struct HostVisionPassCache {
 impl HostVisionPassCache {
     pub(crate) fn clear(&mut self) {
         self.valid = false;
+        self.sightings_valid = false;
+        self.sighting_keys.clear();
         self.object_keys.clear();
         self.observations_scratch.clear();
     }
@@ -108,7 +148,9 @@ struct ObjectShroudObservation {
     immobile: bool,
     mine: bool,
     always_visible: bool,
-    footprint: HostPartitionFootprint,
+    yaw_bits: u32,
+    geom_bits: [u32; 2],
+    geom_flags: u8,
 }
 
 impl GameLogic {
@@ -185,6 +227,13 @@ impl GameLogic {
         observations.clear();
         observations.reserve(objects.len());
         observations.extend(objects.filter(|object| object.is_alive()).map(|object| {
+            let geom = object.geometry_info();
+            let geom_flags = u8::from(geom.is_small)
+                | (u8::from(matches!(
+                    geom.geom_type,
+                    crate::game_logic::HostGeometryType::Box
+                )) << 1)
+                | (u8::from(geom.authored) << 2);
             (
                 self.observe_object_vision(object),
                 ObjectShroudObservation {
@@ -200,11 +249,12 @@ impl GameLogic {
                     immobile: object.is_kind_of(KindOf::Immobile),
                     mine: object.is_kind_of(KindOf::Mine),
                     always_visible: object.get_template().always_visible,
-                    footprint: crate::game_logic::game_logic::host_object_footprint(object),
+                    yaw_bits: object.get_orientation().to_bits(),
+                    geom_bits: [geom.major_radius.to_bits(), geom.minor_radius.to_bits()],
+                    geom_flags,
                 },
             )
         }));
-        self.sightings.begin_pass();
         let unowned_masks = VisionPlayerMasks {
             all,
             ..VisionPlayerMasks::default()
@@ -214,32 +264,89 @@ impl GameLogic {
             allies: 0,
             non_allies: all,
         };
-        for &(observation, _) in &observations {
-            let masks = match observation.owner {
-                Some(owner) => {
-                    if (owner as usize) < direct_masks.len() {
-                        direct_masks[owner as usize].unwrap_or(foreign_masks)
-                    } else {
-                        player_ids
-                            .binary_search(&owner)
-                            .ok()
-                            .map_or(foreign_masks, |index| stamp_masks[index])
-                    }
-                }
-                None => unowned_masks,
-            };
-            self.stamp_object_looks(observation, masks, &mut shroud_mgr);
-            self.stamp_object_cover(observation, masks, &mut shroud_mgr);
-        }
+        let sightings_rev = self.sightings.external_revision();
+        let grid_epoch = shroud_mgr.vision_cache_stamp().0;
+        let incremental_sightings_ok = self.vision_pass_cache.sightings_valid
+            && self.vision_pass_cache.shroud_stamp.0 == grid_epoch
+            && self.vision_pass_cache.sightings_revision == sightings_rev
+            && self.vision_pass_cache.sightings_all_mask == all
+            && self.vision_pass_cache.player_ids.as_slice() == player_ids
+            && self.vision_pass_cache.stamp_masks.as_slice() == &*stamp_masks
+            && self.vision_pass_cache.sighting_keys.len() == observations.len()
+            && self
+                .vision_pass_cache
+                .sighting_keys
+                .iter()
+                .zip(observations.iter())
+                .all(|(cached, (look, _))| cached.id == look.id);
 
-        for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
-            layer.retire_unseen(|old| {
-                shroud_mgr.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+        if incremental_sightings_ok {
+            for (idx, &(observation, _)) in observations.iter().enumerate() {
+                let key = ObjectSightingCacheKey::from_observation(&observation);
+                if self.vision_pass_cache.sighting_keys[idx] == key {
+                    continue;
+                }
+                self.vision_pass_cache.sighting_keys[idx] = key;
+                let masks = match observation.owner {
+                    Some(owner) => {
+                        if (owner as usize) < direct_masks.len() {
+                            direct_masks[owner as usize].unwrap_or(foreign_masks)
+                        } else {
+                            player_ids
+                                .binary_search(&owner)
+                                .ok()
+                                .map_or(foreign_masks, |index| stamp_masks[index])
+                        }
+                    }
+                    None => unowned_masks,
+                };
+                self.stamp_object_looks_incremental(observation, masks, persist, &mut shroud_mgr);
+                self.stamp_object_cover_incremental(observation, masks, &mut shroud_mgr);
+            }
+        } else {
+            self.sightings.begin_pass();
+            self.vision_pass_cache.sighting_keys.clear();
+            self.vision_pass_cache
+                .sighting_keys
+                .reserve(observations.len());
+            for &(observation, _) in &observations {
+                self.vision_pass_cache
+                    .sighting_keys
+                    .push(ObjectSightingCacheKey::from_observation(&observation));
+                let masks = match observation.owner {
+                    Some(owner) => {
+                        if (owner as usize) < direct_masks.len() {
+                            direct_masks[owner as usize].unwrap_or(foreign_masks)
+                        } else {
+                            player_ids
+                                .binary_search(&owner)
+                                .ok()
+                                .map_or(foreign_masks, |index| stamp_masks[index])
+                        }
+                    }
+                    None => unowned_masks,
+                };
+                self.stamp_object_looks(observation, masks, &mut shroud_mgr);
+                self.stamp_object_cover(observation, masks, &mut shroud_mgr);
+            }
+
+            for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
+                layer.retire_unseen(|old| {
+                    shroud_mgr
+                        .queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                });
+            }
+            self.sightings.cover.retire_unseen(|old| {
+                shroud_mgr.undo_shroud_cover(&old.center, old.range, old.mask);
             });
+            self.vision_pass_cache.sightings_valid = true;
+            self.vision_pass_cache.sightings_revision = self.sightings.external_revision();
+            self.vision_pass_cache.sightings_all_mask = all;
+            self.vision_pass_cache.stamp_masks.clear();
+            self.vision_pass_cache
+                .stamp_masks
+                .extend_from_slice(stamp_masks);
         }
-        self.sightings.cover.retire_unseen(|old| {
-            shroud_mgr.undo_shroud_cover(&old.center, old.range, old.mask);
-        });
 
         // Reveal/cover counters, delayed expiry and object COI mixing all read
         // this session's grid. No competing global partition stamp/writeback.
@@ -310,14 +417,18 @@ impl GameLogic {
             });
             let x = look.position.x;
             let z = look.position.z;
+            let Some(live_obj) = self.objects.get(&id) else {
+                continue;
+            };
+            let footprint = crate::game_logic::game_logic::host_object_footprint(live_obj);
             let computed;
             let cells = if let Some(stamped) = partition
-                .and_then(|partition| partition.stamped_footprint_cells(id.0, x, z, object.footprint))
+                .and_then(|partition| partition.stamped_footprint_cells(id.0, x, z, footprint))
             {
                 stamped
             } else {
                 computed = match cells_touched_for_footprint_on_grid(
-                    origin, dimensions, cell_size, x, z, object.footprint,
+                    origin, dimensions, cell_size, x, z, footprint,
                 ) {
                     Ok(cells) => cells,
                     Err(reason) => {
@@ -461,6 +572,33 @@ impl GameLogic {
         }
     }
 
+    fn stamp_object_cover_incremental(
+        &mut self,
+        object: ObjectVisionObservation,
+        masks: VisionPlayerMasks,
+        shroud: &mut generals_sim::shroud::ShroudManager,
+    ) {
+        let mask = masks.non_allies;
+        if object.cover_range > 0.0 && !object.under_construction && mask != 0 {
+            let center = glam::Vec3::new(object.position.x, object.position.z, object.position.y);
+            let stamp = generals_sim::shroud::Sighting {
+                center,
+                range: object.cover_range,
+                mask,
+            };
+            self.sightings.cover.visit(object.id, stamp, |previous| {
+                if let Some(old) = previous {
+                    shroud.undo_shroud_cover(&old.center, old.range, old.mask);
+                }
+                shroud.do_shroud_cover(&center, stamp.range, mask);
+            });
+        } else {
+            self.sightings.cover.remove_incremental(&object.id, |old| {
+                shroud.undo_shroud_cover(&old.center, old.range, old.mask);
+            });
+        }
+    }
+
     fn stamp_object_looks(
         &mut self,
         object: ObjectVisionObservation,
@@ -506,6 +644,69 @@ impl GameLogic {
                 host_unlook_persist_frames(),
                 self.frame,
             );
+        }
+    }
+
+    fn stamp_object_looks_incremental(
+        &mut self,
+        object: ObjectVisionObservation,
+        masks: VisionPlayerMasks,
+        persist: u32,
+        shroud: &mut generals_sim::shroud::ShroudManager,
+    ) {
+        let frame = self.frame;
+        if object.blocked {
+            for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
+                layer.remove_incremental(&object.id, |old| {
+                    shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                });
+            }
+            return;
+        }
+        let center = glam::Vec3::new(object.position.x, object.position.z, object.position.y);
+        let look_players = if object.reveal_to_all {
+            masks.all
+        } else {
+            masks.allies
+        };
+        let look_mask = look_players | object.vision_spied_mask;
+        if object.look_range > 0.0 && look_mask != 0 {
+            restamp_host_partition_look(
+                &mut self.sightings.look,
+                shroud,
+                object.id,
+                center,
+                object.look_range,
+                look_mask,
+                persist,
+                frame,
+            );
+        } else {
+            self.sightings.look.remove_incremental(&object.id, |old| {
+                shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+            });
+        }
+        if object.reveal_all_range > 0.0
+            && !object.under_construction
+            && !object.stealthed_hidden
+            && masks.non_allies != 0
+        {
+            restamp_host_partition_look(
+                &mut self.sightings.reveal_all,
+                shroud,
+                object.id,
+                center,
+                object.reveal_all_range,
+                masks.non_allies,
+                persist,
+                frame,
+            );
+        } else {
+            self.sightings
+                .reveal_all
+                .remove_incremental(&object.id, |old| {
+                    shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                });
         }
     }
 

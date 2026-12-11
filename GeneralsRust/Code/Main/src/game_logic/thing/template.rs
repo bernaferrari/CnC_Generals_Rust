@@ -1066,6 +1066,22 @@ pub struct ThingTemplate {
     /// is present, indicating whether any `PropagandaTowerBehavior` is authored.
     #[serde(skip)]
     pub(crate) has_propaganda_tower_behavior: Option<bool>,
+    /// Precomputed at admission for `receiving_object_definition` templates:
+    /// unconditional bits for `scan_active_frame_object_mask`.
+    #[serde(skip)]
+    pub(crate) static_frame_mask: Option<u64>,
+    /// Precomputed at admission for `receiving_object_definition` templates:
+    /// liveness-gated bits (`3`, `23`, `24`, `25`) for `scan_active_frame_object_mask`.
+    #[serde(skip)]
+    pub(crate) static_live_frame_mask: u64,
+    /// Precomputed at admission: whether this template's name matches
+    /// `is_bridge_span_template`.
+    #[serde(skip)]
+    pub(crate) is_bridge_span_name: Option<bool>,
+    /// Precomputed at admission: whether this template's name matches the
+    /// legacy `is_mobile()` name fallback (`dozer`/`worker`/`construction`).
+    #[serde(skip)]
+    pub(crate) is_mobile_name_fallback: Option<bool>,
     /// Effective immutable client module data; rebound from receiving content.
     /// Not serialized into the historical positional template wire format.
     #[serde(skip)]
@@ -1959,6 +1975,10 @@ impl ThingTemplate {
             has_missile_launcher_behavior: None,
             has_point_defense_laser: None,
             has_propaganda_tower_behavior: None,
+            static_frame_mask: None,
+            static_live_frame_mask: 0,
+            is_bridge_span_name: None,
+            is_mobile_name_fallback: None,
             max_health: 100.0,
             client_module_declarations: None,
             receiving_object_definition: None,

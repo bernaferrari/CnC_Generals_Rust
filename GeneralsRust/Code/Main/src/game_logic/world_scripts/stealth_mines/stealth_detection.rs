@@ -187,11 +187,12 @@ impl GameLogic {
             {
                 stealth_snap.push((id, o.status.stealthed, o.status.detected));
                 has_local_stealth_look = true;
-            } else if o.disguise_as_template.is_some()
-                || o.disguise_pending_template.is_some()
-                || o.camo_stealth_look != 0
-                || o.drawable_is_effectively_hidden()
-                || o.status.masked
+            } else if !has_local_stealth_look
+                && (o.disguise_as_template.is_some()
+                    || o.disguise_pending_template.is_some()
+                    || o.camo_stealth_look != 0
+                    || o.drawable_is_effectively_hidden()
+                    || o.status.masked)
             {
                 has_local_stealth_look = true;
             }

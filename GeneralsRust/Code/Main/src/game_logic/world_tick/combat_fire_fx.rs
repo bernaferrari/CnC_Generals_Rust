@@ -161,6 +161,9 @@ impl GameLogic {
         if !can_cache_bones && !self.particle_bone_sync_cache.is_empty() {
             self.particle_bone_sync_cache.clear();
         }
+        let fx_local_player = self.local_player_id();
+        let shroud_owner = self.world_services.shroud();
+        let mut shroud_guard = None;
         for (&id, obj) in self.objects.registered() {
             if receiving_active
                 && obj.thing().template.receiving_object_definition.is_some()
@@ -174,7 +177,22 @@ impl GameLogic {
             }
             let pos = obj.get_position();
             let yaw = obj.get_orientation();
-            let shrouded = self.host_fx_object_is_shrouded(id.0);
+            let shrouded = match fx_local_player {
+                Some(player) => {
+                    let guard = shroud_guard.get_or_insert_with(|| {
+                        shroud_owner
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner())
+                    });
+                    guard
+                        .get_host_object_shroud_status(player, id.0)
+                        .is_some_and(|status| {
+                            (status as u8)
+                                >= generals_sim::object::ObjectShroudStatus::Fogged as u8
+                        })
+                }
+                None => true,
+            };
             let owned_count = bone_systems.get(&id).map_or(0, Vec::len);
             let sync_key = (
                 obj.visual_object_generation,
@@ -190,6 +208,8 @@ impl GameLogic {
             {
                 continue;
             }
+            // Drop shroud lock before particle sync callbacks that may read shroud.
+            shroud_guard = None;
             let bones = self.receiving_particle_sys_bones(
                 &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
             );

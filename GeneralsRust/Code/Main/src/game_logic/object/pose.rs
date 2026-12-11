@@ -684,11 +684,12 @@ impl Object {
         true
     }
 
+    #[inline]
     pub fn tick_production_door(&mut self, now: u32) -> bool {
         // No door is cycling: nothing to advance (C++ ProductionUpdate::update
         // only steps doors whose DoorInfo phase is active), so skip the INI
         // door-count lookup every idle object would otherwise pay per frame.
-        if self.production_doors.phases.iter().all(|&phase| phase == 0) {
+        if self.production_doors.phases == [0, 0, 0, 0] {
             return false;
         }
         let count = self.production_door_count();
@@ -847,6 +848,7 @@ impl Object {
         self.radar_extension.schedule(done_frame);
     }
 
+    #[inline]
     pub fn tick_radar_extend(&mut self, current_frame: u32) -> bool {
         if !self.radar_extension.finish_if_due(current_frame) {
             return false;
@@ -1071,6 +1073,7 @@ impl Object {
         true
     }
 
+    #[inline]
     pub fn tick_construction_complete_clear(&mut self, now: u32) -> bool {
         if self.construction_complete_clear_frame == 0 {
             return false;

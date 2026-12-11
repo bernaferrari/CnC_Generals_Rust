@@ -18,6 +18,12 @@ impl GameLogic {
         let priorities = interpreter.attack_priorities();
         {
             let factory = self.team_factory.lock().ok();
+            // Cache the last resolved team prototype's priority & initial attitude:
+            // consecutive objects in registration order frequently share the same
+            // default player team ("teamPlayer0", "teamPlayer1", etc.).
+            let mut last_team_name = String::new();
+            let mut last_team_resolved: Option<(String, i8)> = None;
+            let mut has_last_team = false;
             self.objects.for_each_registered_entry_mut(|id, unit| {
                 let assigned = priorities.assigned_set(id.0);
                 match assigned {
@@ -33,34 +39,56 @@ impl GameLogic {
                         unit.attack_priority_set = None;
                     }
                     None => {
-                        unit.attack_priority_set = None;
-                        if unit.is_alive() && unit.has_ai_update_interface() {
-                            let trimmed = unit.team_instance_name.trim();
-                            if trimmed.is_empty() {
-                                need_default_name.push(id);
-                            } else if let Some(proto) = factory
+                        if !unit.is_alive() || !unit.has_ai_update_interface() {
+                            if unit.attack_priority_set.is_some() {
+                                unit.attack_priority_set = None;
+                            }
+                            return;
+                        }
+                        let trimmed = unit.team_instance_name.trim();
+                        if trimmed.is_empty() {
+                            if unit.attack_priority_set.is_some() {
+                                unit.attack_priority_set = None;
+                            }
+                            need_default_name.push(id);
+                            return;
+                        }
+                        if !has_last_team || last_team_name.as_str() != trimmed {
+                            last_team_name.clear();
+                            last_team_name.push_str(trimmed);
+                            has_last_team = true;
+                            last_team_resolved = factory
                                 .as_deref()
                                 .and_then(|f| f.find_team_prototype(trimmed))
-                            {
-                                let prio_str = proto.get_attack_priority_name().as_str();
-                                if !prio_str.is_empty() {
-                                    if !names.contains(prio_str) {
-                                        names.insert(prio_str.to_owned());
-                                    }
-                                    unit.attack_priority_set = Some(prio_str.to_owned());
+                                .map(|proto| {
+                                    let prio_str = proto.get_attack_priority_name().as_str();
+                                    let att = match proto.get_initial_team_attitude() {
+                                        generals_sim::team::AttitudeType::Sleep => -2i8,
+                                        generals_sim::team::AttitudeType::Passive => -1,
+                                        generals_sim::team::AttitudeType::Normal => 0,
+                                        generals_sim::team::AttitudeType::Alert => 1,
+                                        generals_sim::team::AttitudeType::Aggressive => 2,
+                                        generals_sim::team::AttitudeType::Invalid => 0,
+                                    };
+                                    (prio_str.to_owned(), att)
+                                });
+                        }
+                        if let Some((prio_str, initial_att_i8)) = last_team_resolved.as_ref() {
+                            if !prio_str.is_empty() {
+                                if !names.contains(prio_str.as_str()) {
+                                    names.insert(prio_str.clone());
                                 }
-                                let initial_att_i8 = match proto.get_initial_team_attitude() {
-                                    generals_sim::team::AttitudeType::Sleep => -2i8,
-                                    generals_sim::team::AttitudeType::Passive => -1,
-                                    generals_sim::team::AttitudeType::Normal => 0,
-                                    generals_sim::team::AttitudeType::Alert => 1,
-                                    generals_sim::team::AttitudeType::Aggressive => 2,
-                                    generals_sim::team::AttitudeType::Invalid => 0,
-                                };
-                                if unit.ai_attitude == 0 && initial_att_i8 != 0 {
-                                    unit.set_ai_attitude_i8(initial_att_i8.clamp(-2, 2));
+                                if unit.attack_priority_set.as_deref() != Some(prio_str.as_str()) {
+                                    unit.attack_priority_set = Some(prio_str.clone());
                                 }
+                            } else if unit.attack_priority_set.is_some() {
+                                unit.attack_priority_set = None;
                             }
+                            if unit.ai_attitude == 0 && *initial_att_i8 != 0 {
+                                unit.set_ai_attitude_i8((*initial_att_i8).clamp(-2, 2));
+                            }
+                        } else if unit.attack_priority_set.is_some() {
+                            unit.attack_priority_set = None;
                         }
                     }
                 }

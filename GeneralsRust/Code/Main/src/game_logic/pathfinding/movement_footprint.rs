@@ -258,7 +258,7 @@ impl MovementFootprint {
             .map(|(cost, _)| cost)
     }
 
-    #[inline]
+    #[inline(always)]
     pub(super) fn cost_and_ally_block(
         &self,
         grid: &PathfindingGrid,
@@ -273,7 +273,7 @@ impl MovementFootprint {
     /// Occupancy cost and validity separated. C++ tunneling still expands a
     /// cell when the footprint is invalid, but the invalid footprint must not
     /// clear `m_isTunneling` (AIPathfind.cpp:6241-6249).
-    #[inline]
+    #[inline(always)]
     pub(super) fn cost_ally_block_and_invalid(
         &self,
         grid: &PathfindingGrid,

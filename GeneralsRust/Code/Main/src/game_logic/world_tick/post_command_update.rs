@@ -196,12 +196,78 @@ impl GameLogic {
                 // Wander state entry happens in the script action itself;
                 // its periodic work belongs to the simulation, after the
                 // freeze gate, not to each unrelated script action.
-                self.tick_host_wander_in_place();
-                self.begin_host_waypoint_ai_observations(object_ids);
-                self.tick_host_panic_states_with_effects(object_ids, ui)?;
-                self.tick_host_guard_states_with_effects(object_ids, ui)?;
-                self.tick_host_pre_locomotor_movement_states(object_ids, ui)?;
-                self.update_movement_with_effects(object_ids, dt, ui)?;
+                //
+                // Coalesce the movement sub-pass membership checks into one
+                // read scan so inert static props/trees/buildings are touched
+                // once instead of 10+ times across every movement sub-phase.
+                let mut mobile_ids = std::mem::take(&mut self.movement_mobile_ids_scratch);
+                mobile_ids.clear();
+                let mut waypoint_clear_ids: Vec<ObjectId> = Vec::new();
+                let mut panic_ids: Vec<ObjectId> = Vec::new();
+                let mut guard_ids: Vec<ObjectId> = Vec::new();
+                let mut pre_loco_ids: Vec<ObjectId> = Vec::new();
+                let mut has_wander = false;
+                for &id in object_ids {
+                    let Some(obj) = self.objects.get(&id) else {
+                        continue;
+                    };
+                    if obj.unit_ai_runtime.wander().is_some() {
+                        has_wander = true;
+                    }
+                    if obj.completed_waypoint_id.is_some()
+                        || !obj.completed_waypoint_labels.is_empty()
+                    {
+                        waypoint_clear_ids.push(id);
+                    }
+                    if obj.unit_ai_runtime.panic().is_some() {
+                        panic_ids.push(id);
+                    }
+                    if obj.is_alive()
+                        && (matches!(
+                            obj.ai_state(),
+                            AIState::GuardingArea | AIState::GuardingObject
+                        ) || obj.has_guard_quick_exit_overlay())
+                    {
+                        guard_ids.push(id);
+                    }
+                    if obj.unit_ai_runtime.linked_waypoint().is_some()
+                        || obj.has_active_selected_follow_path()
+                        || !obj.movement.path.is_empty()
+                        || obj.is_blocked_and_stuck
+                    {
+                        pre_loco_ids.push(id);
+                    }
+                    if !obj.is_kind_of(KindOf::Immobile)
+                        || obj.transport_movement().state.is_some()
+                        || obj.pending_quick_path_goal
+                        || obj.movement_goal_object().is_some()
+                        || obj.is_kind_of(KindOf::Projectile)
+                        || obj.requested_destination.is_some()
+                    {
+                        mobile_ids.push(id);
+                    }
+                }
+                if has_wander {
+                    self.tick_host_wander_in_place();
+                }
+                if !waypoint_clear_ids.is_empty() {
+                    self.begin_host_waypoint_ai_observations(&waypoint_clear_ids);
+                }
+                let result = (|| -> GameLogicResult<()> {
+                    if !panic_ids.is_empty() {
+                        self.tick_host_panic_states_with_effects(&panic_ids, ui)?;
+                    }
+                    if !guard_ids.is_empty() {
+                        self.tick_host_guard_states_with_effects(&guard_ids, ui)?;
+                    }
+                    if !pre_loco_ids.is_empty() {
+                        self.tick_host_pre_locomotor_movement_states(&pre_loco_ids, ui)?;
+                    }
+                    self.update_movement_with_effects(&mobile_ids, dt, ui)
+                })();
+                mobile_ids.clear();
+                self.movement_mobile_ids_scratch = mobile_ids;
+                result?;
             }
             RecurringUpdate::FrameBoundary => {}
         }
@@ -213,23 +279,155 @@ impl GameLogic {
         let mut mask = 0u64;
         for obj in self.objects.registered_values() {
             let tmpl = obj.get_template();
-            if (mask & (1 << 0)) == 0 && obj.nuke_radiation_field {
-                mask |= 1 << 0;
+            // Fast branchless precheck for rare dynamic bool flags (all false
+            // on 99%+ of objects in ordinary skirmishes).
+            let rare_bool = u8::from(obj.nuke_radiation_field)
+                | u8::from(obj.anthrax_toxin_field)
+                | u8::from(obj.inferno_fire_field)
+                | u8::from(obj.overcharge_enabled)
+                | u8::from(obj.carpet_bomb_payload)
+                | u8::from(obj.anthrax_bomb_payload)
+                | u8::from(obj.angry_mob_member)
+                | u8::from(obj.helix_napalm_bomb_projectile)
+                | u8::from(obj.aurora_bomb_projectile)
+                | u8::from(obj.firewall_segment)
+                | u8::from(obj.spectre_howitzer_shell)
+                | u8::from(obj.particle_orbital_laser)
+                | u8::from(obj.particle_connector_laser)
+                | u8::from(obj.particle_trail_remnant)
+                | u8::from(obj.booby_trap_special)
+                | u8::from(obj.radar_van_ping)
+                | u8::from(obj.spy_satellite_ping)
+                | u8::from(obj.leaflet_container)
+                | u8::from(obj.daisy_cutter_bomb)
+                | u8::from(obj.cluster_mines_bomb)
+                | u8::from(obj.paradrop_parachute);
+            if rare_bool != 0 {
+                if obj.nuke_radiation_field {
+                    mask |= 1 << 0;
+                }
+                if obj.anthrax_toxin_field {
+                    mask |= 1 << 1;
+                }
+                if obj.inferno_fire_field {
+                    mask |= 1 << 2;
+                }
+                if obj.overcharge_enabled {
+                    mask |= 1 << 6;
+                }
+                if obj.carpet_bomb_payload {
+                    mask |= 1 << 18;
+                }
+                if obj.anthrax_bomb_payload {
+                    mask |= 1 << 19;
+                }
+                if obj.angry_mob_member {
+                    mask |= 1 << 27;
+                }
+                if obj.helix_napalm_bomb_projectile {
+                    mask |= 1 << 28;
+                }
+                if obj.aurora_bomb_projectile {
+                    mask |= 1 << 29;
+                }
+                if obj.firewall_segment {
+                    mask |= 1 << 30;
+                }
+                if obj.spectre_howitzer_shell
+                    || obj.particle_orbital_laser
+                    || obj.particle_connector_laser
+                    || obj.particle_trail_remnant
+                {
+                    mask |= 1 << 33;
+                }
+                if obj.booby_trap_special {
+                    mask |= 1 << 34;
+                }
+                if obj.radar_van_ping {
+                    mask |= 1 << 36;
+                }
+                if obj.spy_satellite_ping {
+                    mask |= 1 << 37;
+                }
+                if obj.leaflet_container {
+                    mask |= 1 << 41;
+                }
+                if obj.daisy_cutter_bomb {
+                    mask |= 1 << 42;
+                }
+                if obj.cluster_mines_bomb {
+                    mask |= 1 << 43;
+                }
+                if obj.paradrop_parachute {
+                    mask |= 1 << 44;
+                }
             }
-            if (mask & (1 << 1)) == 0 && obj.anthrax_toxin_field {
-                mask |= 1 << 1;
-            }
-            if (mask & (1 << 2)) == 0 && obj.inferno_fire_field {
-                mask |= 1 << 2;
-            }
-            if (mask & (1 << 3)) == 0
-                && !obj.status.effectively_dead
-                && tmpl
-                    .receiving_client_template
-                    .as_ref()
-                    .is_some_and(|t| t.has_whole_player_auto_heal())
-            {
-                mask |= 1 << 3;
+            // Fast branchless precheck for rare dynamic Option modules.
+            let rare_opt = u8::from(obj.fire_spread.is_some())
+                | u8::from(obj.base_regenerate.is_some())
+                | u8::from(obj.animation_steering.is_some())
+                | u8::from(obj.float_update.is_some())
+                | u8::from(obj.prone_update.is_some())
+                | u8::from(obj.radius_decal_update.is_some())
+                | u8::from(obj.smart_bomb_target_homing.is_some())
+                | u8::from(obj.spectre_gunship_update.is_some())
+                | u8::from(obj.fuel_air_gas_slow_death.is_some())
+                | u8::from(obj.default_auto_heal.is_some())
+                | u8::from(obj.mine_data.is_some())
+                | u8::from(obj.scud_storm_missile_flight.is_some())
+                | u8::from(obj.artillery_barrage_transport.is_some())
+                | u8::from(obj.a10_strike_transport.is_some())
+                | u8::from(obj.leaflet_transport_target.is_some())
+                | u8::from(obj.paradrop_transport_target.is_some());
+            if rare_opt != 0 {
+                if !obj.status.destroyed && obj.fire_spread.is_some() {
+                    mask |= 1 << 9;
+                }
+                if obj.base_regenerate.is_some() {
+                    mask |= 1 << 10;
+                }
+                if obj.animation_steering.is_some() {
+                    mask |= 1 << 11;
+                }
+                if obj.float_update.is_some() {
+                    mask |= 1 << 12;
+                }
+                if obj.prone_update.is_some() {
+                    mask |= 1 << 13;
+                }
+                if obj.radius_decal_update.is_some() {
+                    mask |= 1 << 14;
+                }
+                if obj.smart_bomb_target_homing.is_some() {
+                    mask |= 1 << 15;
+                }
+                if obj.spectre_gunship_update.is_some() {
+                    mask |= 1 << 16;
+                }
+                if obj.fuel_air_gas_slow_death.is_some() {
+                    mask |= 1 << 17;
+                }
+                if !obj.status.effectively_dead && obj.default_auto_heal.is_some() {
+                    mask |= 1 << 26;
+                }
+                if obj.mine_data.is_some() {
+                    mask |= 1 << 34;
+                }
+                if obj.scud_storm_missile_flight.is_some() {
+                    mask |= 1 << 38;
+                }
+                if obj.artillery_barrage_transport.is_some() {
+                    mask |= 1 << 39;
+                }
+                if obj.a10_strike_transport.is_some() {
+                    mask |= 1 << 40;
+                }
+                if obj.leaflet_transport_target.is_some() {
+                    mask |= 1 << 41;
+                }
+                if obj.paradrop_transport_target.is_some() {
+                    mask |= 1 << 44;
+                }
             }
             if (mask & (1 << 4)) == 0
                 && !obj.initial_transport_payload_created
@@ -243,53 +441,56 @@ impl GameLogic {
             if (mask & (1 << 5)) == 0 && !obj.occupants.is_empty() {
                 mask |= 1 << 5;
             }
-            if (mask & (1 << 6)) == 0 && obj.overcharge_enabled {
-                mask |= 1 << 6;
-            }
-            if (mask & (1 << 7)) == 0 && tmpl.horde_update.is_some() {
-                mask |= 1 << 7;
-            }
             if (mask & (1 << 8)) == 0 && obj.has_tensile_formation() {
                 mask |= 1 << 8;
             }
-            if (mask & (1 << 9)) == 0 && !obj.status.destroyed && obj.fire_spread.is_some() {
-                mask |= 1 << 9;
+            if obj.cargo_delivery.is_some() {
+                match obj.cargo_payload() {
+                    Some(CargoPayload::CarpetBombs) => mask |= 1 << 18,
+                    Some(CargoPayload::Anthrax(_)) => mask |= 1 << 19,
+                    Some(CargoPayload::DaisyCutter(_)) => mask |= 1 << 42,
+                    Some(CargoPayload::ClusterMines) => mask |= 1 << 43,
+                    _ => {}
+                }
             }
-            if (mask & (1 << 10)) == 0 && obj.base_regenerate.is_some() {
-                mask |= 1 << 10;
+            if (mask & (1 << 27)) == 0 && !obj.spawn_behavior.child_births().is_empty() {
+                mask |= 1 << 27;
             }
-            if (mask & (1 << 11)) == 0 && obj.animation_steering.is_some() {
-                mask |= 1 << 11;
+            if (mask & (1 << 34)) == 0 && obj.remote_charge_planter().is_some() {
+                mask |= 1 << 34;
             }
-            if (mask & (1 << 12)) == 0 && obj.float_update.is_some() {
-                mask |= 1 << 12;
+
+            // Static template bits: precomputed at admission for retail INI
+            // definitions, collapsing 10 template checks into bitwise ORs.
+            if let Some(uncond) = tmpl.static_frame_mask {
+                if tmpl.matches_name(&obj.template_name) {
+                    mask |= uncond;
+                    let live = tmpl.static_live_frame_mask;
+                    if live != 0 && (mask & live) != live {
+                        if !obj.status.effectively_dead {
+                            mask |= live & ((1 << 3) | (1 << 24));
+                        }
+                        if obj.is_alive() {
+                            mask |= live & (1 << 23);
+                        }
+                        if !obj.status.destroyed {
+                            mask |= live & (1 << 25);
+                        }
+                    }
+                    continue;
+                }
             }
-            if (mask & (1 << 13)) == 0 && obj.prone_update.is_some() {
-                mask |= 1 << 13;
-            }
-            if (mask & (1 << 14)) == 0 && obj.radius_decal_update.is_some() {
-                mask |= 1 << 14;
-            }
-            if (mask & (1 << 15)) == 0 && obj.smart_bomb_target_homing.is_some() {
-                mask |= 1 << 15;
-            }
-            if (mask & (1 << 16)) == 0 && obj.spectre_gunship_update.is_some() {
-                mask |= 1 << 16;
-            }
-            if (mask & (1 << 17)) == 0 && obj.fuel_air_gas_slow_death.is_some() {
-                mask |= 1 << 17;
-            }
-            if (mask & (1 << 18)) == 0
-                && (obj.carpet_bomb_payload
-                    || obj.cargo_payload() == Some(CargoPayload::CarpetBombs))
+            if (mask & (1 << 3)) == 0
+                && !obj.status.effectively_dead
+                && tmpl
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.has_whole_player_auto_heal())
             {
-                mask |= 1 << 18;
+                mask |= 1 << 3;
             }
-            if (mask & (1 << 19)) == 0
-                && (obj.anthrax_bomb_payload
-                    || matches!(obj.cargo_payload(), Some(CargoPayload::Anthrax(_))))
-            {
-                mask |= 1 << 19;
+            if (mask & (1 << 7)) == 0 && tmpl.horde_update.is_some() {
+                mask |= 1 << 7;
             }
             if (mask & (1 << 20)) == 0
                 && !tmpl.railed_path_prefix_name.is_empty()
@@ -359,26 +560,6 @@ impl GameLogic {
             {
                 mask |= 1 << 25;
             }
-            if (mask & (1 << 26)) == 0
-                && !obj.status.effectively_dead
-                && obj.default_auto_heal.is_some()
-            {
-                mask |= 1 << 26;
-            }
-            if (mask & (1 << 27)) == 0
-                && (obj.angry_mob_member || !obj.spawn_behavior.child_births().is_empty())
-            {
-                mask |= 1 << 27;
-            }
-            if (mask & (1 << 28)) == 0 && obj.helix_napalm_bomb_projectile {
-                mask |= 1 << 28;
-            }
-            if (mask & (1 << 29)) == 0 && obj.aurora_bomb_projectile {
-                mask |= 1 << 29;
-            }
-            if (mask & (1 << 30)) == 0 && obj.firewall_segment {
-                mask |= 1 << 30;
-            }
             if (mask & (1 << 31)) == 0 {
                 let is_propaganda = match tmpl.has_propaganda_tower_behavior {
                     Some(has) => has,
@@ -394,20 +575,27 @@ impl GameLogic {
                     mask |= 1 << 31;
                 }
             }
-            if (mask & (1 << 33)) == 0
-                && (obj.spectre_howitzer_shell
-                    || obj.particle_orbital_laser
-                    || obj.particle_connector_laser
-                    || obj.particle_trail_remnant)
+            if (mask & (1 << 35)) == 0
+                && tmpl
+                    .legacy_traits_for_name(&obj.template_name)
+                    .map_or_else(
+                        || crate::game_logic::host_microwave::is_microwave_tank(&obj.template_name),
+                        |traits| traits.microwave_tank,
+                    )
             {
-                mask |= 1 << 33;
+                mask |= 1 << 35;
             }
-            if (mask & (1 << 34)) == 0
-                && (obj.mine_data.is_some()
-                    || obj.booby_trap_special
-                    || obj.remote_charge_planter().is_some())
+            if (mask & (1 << 45)) == 0
+                && (tmpl
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.railroad.is_some())
+                    || (tmpl.receiving_client_template.is_none()
+                        && crate::game_logic::host_railroad::is_railroad_template(
+                            &obj.template_name,
+                        )))
             {
-                mask |= 1 << 34;
+                mask |= 1 << 45;
             }
         }
         mask
@@ -454,6 +642,17 @@ impl GameLogic {
         const BIT_WAVE_GUIDE: u64 = 1 << 32;
         const BIT_SUPERWEAPON_FX_OBJ: u64 = 1 << 33;
         const BIT_MINES_AND_TRAPS: u64 = 1 << 34;
+        const BIT_MICROWAVE: u64 = 1 << 35;
+        const BIT_RADAR_VAN_PING: u64 = 1 << 36;
+        const BIT_SPY_SAT_PING: u64 = 1 << 37;
+        const BIT_SCUD_FLIGHT: u64 = 1 << 38;
+        const BIT_ARTILLERY_FLIGHT: u64 = 1 << 39;
+        const BIT_A10_FLIGHT: u64 = 1 << 40;
+        const BIT_LEAFLET_FLIGHT: u64 = 1 << 41;
+        const BIT_DAISY_CUTTER_FLIGHT: u64 = 1 << 42;
+        const BIT_CLUSTER_MINES_FLIGHT: u64 = 1 << 43;
+        const BIT_PARADROP_FLIGHT: u64 = 1 << 44;
+        const BIT_RAILROAD: u64 = 1 << 45;
 
         let mut active_mask = self.scan_active_frame_object_mask();
         let mut mask_next_id = self.object_ids.next();
@@ -506,7 +705,7 @@ impl GameLogic {
 
         // Host America Paradrop residual: spawn infantry after approach delay.
         // Fail-closed vs full OCL cargo plane / parachute payload path.
-        {
+        if has_active!(BIT_PARADROP_FLIGHT) || self.host_paradrops.mission_count() > 0 {
             self.update_paradrop_cargo_planes_with_effects(ui);
         }
         // Gate: zero paradrop missions -> clear_frame_events/plan_due_drops
@@ -542,7 +741,7 @@ impl GameLogic {
         // Host USA Leaflet Drop residual: the B52 payload falls, HeightDie
         // kills the LeafletContainer, and LeafletDropBehavior::onDie applies
         // one enemy infantry/vehicle disable pulse at that death position.
-        {
+        if has_active!(BIT_LEAFLET_FLIGHT) {
             self.update_leaflet_b52_flights_with_effects(ui);
         }
         // Zero leaflet missions means there is no registry frame-event state to
@@ -610,10 +809,8 @@ impl GameLogic {
 
         // Host America Microwave Tank residual: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
-        {
+        if has_active!(BIT_MICROWAVE) {
             self.update_microwave_disable_with_effects(ui)?;
-        }
-        {
             self.update_microwave_emitter_field_with_effects(ui)?;
         }
 
@@ -622,9 +819,8 @@ impl GameLogic {
         if has_active!(BIT_POINT_DEFENSE) {
             self.update_point_defense_intercept_with_effects(ui)?;
         }
-        {
-        }
-        {
+        let has_laser_beams = self.objects.laser_beams().next().is_some();
+        if has_laser_beams {
             self.update_weapon_laser_beam_objects_with_effects(ui);
         }
         // Gate: no queued cleanup order -> take_orders/restore_orders are
@@ -636,7 +832,9 @@ impl GameLogic {
         if self.cleanup_stream_missiles_spawned > 0 {
             self.update_cleanup_stream_projectiles_with_effects(ui)?;
         }
-        self.update_missile_defender_laser_beam_objects_with_effects(ui);
+        if has_laser_beams {
+            self.update_missile_defender_laser_beam_objects_with_effects(ui);
+        }
 
         // Host China EMP Pulse residual: DISABLED_EMP timers tick on objects in AI pass.
         // Activation is event-driven via DoSpecialPower (no continuous field).
@@ -646,14 +844,14 @@ impl GameLogic {
 
         // Host RadarScan residual: expire temporary FOW reveals (undo lookers).
         // RadarVanPing DeletionUpdate residual + FOW undo.
-        {
+        if has_active!(BIT_RADAR_VAN_PING) {
             self.update_radar_van_pings_with_effects(ui)?;
         }
         self.update_radar_scans_with_effects(ui);
 
         // Host SpySatellite residual: expire temporary FOW reveals (undo lookers).
         // Fail-closed vs full OCL SpySatellitePing / DynamicShroudClearingRangeUpdate.
-        {
+        if has_active!(BIT_SPY_SAT_PING) {
             self.update_spy_satellite_pings_with_effects(ui)?;
         }
         self.update_spy_satellites_with_effects(ui);
@@ -742,24 +940,26 @@ impl GameLogic {
             self.update_fuel_air_gas_slow_death_with_effects(ui)?;
         }
         self.update_neutron_missile_flights_with_effects(ui)?;
-        self.update_scud_storm_missile_flights_with_effects(ui)?;
+        if has_active!(BIT_SCUD_FLIGHT) || !self.scud_storm_missile_flight_reg.pending.is_empty() {
+            self.update_scud_storm_missile_flights_with_effects(ui)?;
+        }
         if has_active!(BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
             self.update_carpet_bomb_flights_with_effects(ui)?;
         }
         // The artillery carrier releases its payload into the shared projectile system.
-        {
+        if has_active!(BIT_ARTILLERY_FLIGHT) {
             self.update_artillery_barrage_flights_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_A10_FLIGHT) {
             self.update_a10_strike_flights_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_DAISY_CUTTER_FLIGHT) {
             self.update_daisy_cutter_flights_with_effects(ui)?;
         }
         if has_active!(BIT_ANTHRAX_BOMB) {
             self.update_anthrax_bomb_flights_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_CLUSTER_MINES_FLIGHT) {
             self.update_cluster_mines_flights_with_effects(ui)?;
         }
         {
@@ -808,7 +1008,9 @@ impl GameLogic {
         }
 
         // C++ RailroadBehavior::update (RailroadGuideAIUpdate.cpp:652–832).
-        self.update_railroads_with_effects(ui)?;
+        if has_active!(BIT_RAILROAD) || self.railroad.has_cars() {
+            self.update_railroads_with_effects(ui)?;
+        }
         // C++ RailedTransportAIUpdate::update parks at the nearest End and
         // opens the dock on arrival.
         if has_active!(BIT_RAILED_TRANSPORT) {
@@ -832,24 +1034,38 @@ impl GameLogic {
         // object modules. Capture births once so a replacement object with the
         // same ID, or a child created during spawning, is not ticked twice.
         let queue_epoch = self.visual_world_epoch;
-        let queue_exit_updates: Vec<_> = if has_active!(BIT_QUEUE_EXIT) {
-            self.objects
-                .registered()
-                .filter_map(|(&id, object)| {
-                    let metadata = object.get_template().production_exit_metadata?;
-                    metadata.is_queue().then(|| {
-                        (
-                            id,
-                            object.visual_object_generation,
-                            metadata,
-                            object.get_template().queue_exit_precedes_spawn_behavior(),
-                        )
-                    })
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let check_queue_exit = has_active!(BIT_QUEUE_EXIT);
+        let check_spawn_behavior = has_active!(BIT_SPAWN_BEHAVIOR);
+        let mut queue_exit_updates: Vec<_> = Vec::new();
+        let mut spawn_actors: Vec<(ObjectId, u64)> = Vec::new();
+        if check_queue_exit || check_spawn_behavior {
+            for (&id, object) in self.objects.registered() {
+                let tmpl = object.get_template();
+                if check_queue_exit {
+                    if let Some(metadata) = tmpl.production_exit_metadata {
+                        if metadata.is_queue() {
+                            queue_exit_updates.push((
+                                id,
+                                object.visual_object_generation,
+                                metadata,
+                                tmpl.queue_exit_precedes_spawn_behavior(),
+                            ));
+                        }
+                    }
+                }
+                if check_spawn_behavior
+                    && !object.status.destroyed
+                    && !object.has_disabled_type()
+                    && tmpl
+                        .receiving_client_template
+                        .as_ref()
+                        .is_some_and(|template| template.spawn_behavior().is_some())
+                {
+                    spawn_actors.push((id, object.visual_object_generation));
+                }
+            }
+        }
+        let spawn_next_id = self.object_ids.next();
         for (id, birth, metadata, before_spawn) in &queue_exit_updates {
             if *before_spawn
                 && self.visual_world_epoch == queue_epoch
@@ -859,8 +1075,14 @@ impl GameLogic {
                 object.tick_queue_exit(metadata);
             }
         }
-        if has_active!(BIT_SPAWN_BEHAVIOR) {
-            self.update_spawn_behavior_with_effects(ui)?;
+        if check_spawn_behavior {
+            if self.object_ids.next() == spawn_next_id {
+                if !spawn_actors.is_empty() {
+                    self.update_spawn_behavior_for_actors_with_effects(&spawn_actors, ui)?;
+                }
+            } else {
+                self.update_spawn_behavior_with_effects(ui)?;
+            }
         }
         for (id, birth, metadata, before_spawn) in &queue_exit_updates {
             if !*before_spawn
@@ -875,29 +1097,107 @@ impl GameLogic {
         // -----------------------------------------------------------------------
         // Phase 7: Combat Resolution (within object updates)
         // -----------------------------------------------------------------------
+        // Coalesce Phase 7 combat/turret/attack/aircraft/garrison subsets in
+        // one read scan so weaponless static props/trees/buildings (~115+ objs)
+        // are not re-walked across 7 separate combat sub-passes every frame.
+        let mut armed_ids = std::mem::take(&mut self.combat_armed_ids_scratch);
+        armed_ids.clear();
+        let mut turret_ids: Vec<ObjectId> = Vec::new();
+        let mut attack_persist_ids: Vec<ObjectId> = Vec::new();
+        let mut garrison_ids: Vec<ObjectId> = Vec::new();
+        let mut has_overlord_addon = false;
+        let mut has_aircraft = false;
+        let mut has_airfield = false;
+        for &id in object_ids {
+            let Some(obj) = self.objects.get(&id) else {
+                continue;
+            };
+            let has_weapon = obj.weapon.is_some()
+                || obj.secondary_weapon.is_some()
+                || obj.tertiary_weapon.is_some();
+            if has_weapon || obj.unit_ai_runtime.current_leaf_state() == AIState::Attacking {
+                armed_ids.push(id);
+            }
+            if obj.turret_ai.turret_enabled
+                || obj.turret_ai.turret_substate
+                    == crate::game_logic::object::TurretSubState::Recenter
+                || (obj.alt_turret_runtime.is_some()
+                    && obj.alt_turret_ai.as_ref().is_some_and(|alt| {
+                        alt.turret_enabled
+                            || alt.turret_substate
+                                == crate::game_logic::object::TurretSubState::Recenter
+                    }))
+            {
+                turret_ids.push(id);
+            }
+            if obj.attack_priority_set.is_some() {
+                attack_persist_ids.push(id);
+            }
+            if !has_overlord_addon && obj.has_portable_overlord_addon() {
+                has_overlord_addon = true;
+            }
+            if !has_aircraft
+                && (obj.is_kind_of(KindOf::Aircraft)
+                    || obj.object_type == crate::game_logic::ObjectType::Aircraft)
+            {
+                has_aircraft = true;
+            }
+            if !has_airfield && Self::has_usable_airfield_parking_behavior(obj) {
+                has_airfield = true;
+            }
+            if obj.is_alive()
+                && obj.is_constructed()
+                && obj.is_garrison_contain()
+                && !obj.contained_unit_ids().is_empty()
+            {
+                garrison_ids.push(id);
+            }
+        }
         // Weapon fire and damage application as part of the object update pass.
-        self.update_combat_with_effects(object_ids, dt, ui)?;
-        self.mirror_overlord_addon_damage_after_combat_with_effects(ui);
-        self.flush_pending_garrison_really_damaged_ejects_with_effects(ui)?;
-        self.flush_subdual_passenger_orders_with_effects(ui)?;
-        // Nested AttackStateMachine residual (privateAttackObject enter path).
-        let frame = self.frame;
-        let t = frame as f32 * LOGIC_FRAME_TIMESTEP;
-        self.tick_nested_attack_machines_with_effects(object_ids, t, frame, ui)?;
-        self.tick_all_turret_state_machines_with_effects(object_ids, t, frame, ui)?;
-        self.sync_attack_priority_from_script_engine();
-        self.tick_mood_auto_acquire_with_effects(object_ids, ui)?;
-        self.tick_attack_team_persist(object_ids);
-        self.tick_attack_area_persist(object_ids);
-        self.tick_out_of_ammo_jet_damage_with_effects(ui)?;
-        self.tick_airfield_parking_heal_with_effects(ui)?;
-        self.tick_airfield_runway_clear();
+        let combat_res = (|| -> GameLogicResult<()> {
+            if !armed_ids.is_empty() {
+                self.update_combat_with_effects(&armed_ids, dt, ui)?;
+            }
+            if has_overlord_addon {
+                self.mirror_overlord_addon_damage_after_combat_with_effects(ui);
+            }
+            self.flush_pending_garrison_really_damaged_ejects_with_effects(ui)?;
+            self.flush_subdual_passenger_orders_with_effects(ui)?;
+            // Nested AttackStateMachine residual (privateAttackObject enter path).
+            let frame = self.frame;
+            let t = frame as f32 * LOGIC_FRAME_TIMESTEP;
+            if !armed_ids.is_empty() {
+                self.tick_nested_attack_machines_with_effects(&armed_ids, t, frame, ui)?;
+            }
+            if !turret_ids.is_empty() {
+                self.tick_all_turret_state_machines_with_effects(&turret_ids, t, frame, ui)?;
+            }
+            self.sync_attack_priority_from_script_engine();
+            if !armed_ids.is_empty() {
+                self.tick_mood_auto_acquire_with_effects(&armed_ids, ui)?;
+            }
+            if !attack_persist_ids.is_empty() {
+                self.tick_attack_team_persist(&attack_persist_ids);
+                self.tick_attack_area_persist(&attack_persist_ids);
+            }
+            if has_aircraft {
+                self.tick_out_of_ammo_jet_damage_with_effects(ui)?;
+            }
+            self.tick_airfield_parking_heal_with_hints(has_aircraft, has_airfield, ui)?;
+            self.tick_airfield_runway_clear();
+            Ok(())
+        })();
+        armed_ids.clear();
+        self.combat_armed_ids_scratch = armed_ids;
+        combat_res?;
         // C++ PartitionManager collide residual (broadphase fail-closed O(n²)).
         // Physics motion runs first: its sole Euler step handles the ground
         // slam and admits the C++ bounce force; the shock pass then applies
         // stun bookkeeping on the post-contact state.
-        self.integrate_owned_physics_motion_with_effects(ui)?;
-        self.tick_shock_stun_all_with_effects(ui)?;
+        let any_stun_or_bounce = self.integrate_owned_physics_motion_with_stun_hint(ui)?;
+        if any_stun_or_bounce {
+            self.tick_shock_stun_all_with_effects(ui)?;
+        }
 
         // Admit accepted shots from this session's CombatSystem before flight.
         // The same owner applies ordered impact damage and body callbacks.
@@ -939,30 +1239,36 @@ impl GameLogic {
         // its receiving lifecycle resolves actual Object/projectile poses.
         {
             let frame = self.frame;
-            let snaps = self.combat_system.projectiles_snapshot();
-            let mut exhausts: Vec<_> = snaps
-                .into_iter()
-                .filter_map(|p| {
-                    let position = if p.missile_motion.is_some() {
-                        let birth = p.projectile_actor_birth?;
-                        if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
-                            return None;
-                        }
-                        self.objects.get(&p.id)?.get_position()
-                    } else {
-                        p.position
-                    };
-                    Some((
-                        p.id,
-                        p.shooter_id,
-                        position,
-                        p.live_exhaust_name().to_string(),
-                    ))
-                })
-                .collect();
+            let projectiles = self.combat_system.get_projectiles();
+            let mut exhausts: Vec<_> = if projectiles.is_empty() {
+                Vec::new()
+            } else {
+                projectiles
+                    .values()
+                    .filter_map(|p| {
+                        let position = if p.missile_motion.is_some() {
+                            let birth = p.projectile_actor_birth?;
+                            if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
+                                return None;
+                            }
+                            self.objects.get(&p.id)?.get_position()
+                        } else {
+                            p.position
+                        };
+                        Some((
+                            p.id,
+                            p.shooter_id,
+                            position,
+                            p.live_exhaust_name().to_string(),
+                        ))
+                    })
+                    .collect()
+            };
             // HashMap-backed projectile storage has no stable iteration order;
             // stable creation order keeps host particle identities deterministic.
-            exhausts.sort_by_key(|(projectile_id, _, _, _)| *projectile_id);
+            if exhausts.len() > 1 {
+                exhausts.sort_by_key(|(projectile_id, _, _, _)| *projectile_id);
+            }
             self.combat_particles
                 .sync_projectile_exhausts(frame, &exhausts, ui);
             self.sync_live_state_particles(ui);
@@ -972,6 +1278,7 @@ impl GameLogic {
             // projectile's victim so a retarget inserts one INVALID hole.
             // C++ Weapon::m_projectileStreamID is per Weapon instance. Group by
             // (shooter, slot) so concurrent PRIMARY/SECONDARY ribbons stay distinct.
+            let projectiles = self.combat_system.get_projectiles();
             let mut stream_feeds: Vec<(
                 crate::game_logic::ObjectId,
                 u8,
@@ -980,37 +1287,39 @@ impl GameLogic {
                 glam::Vec3,
                 Option<crate::game_logic::ObjectId>,
                 glam::Vec3,
-            )> = self
-                .combat_system
-                .projectiles_snapshot()
-                .into_iter()
-                .filter_map(|p| {
-                    // The accepted shot retains the original slot and authored
-                    // stream through later weapon selection or source removal.
-                    let binding = p.stream_binding.as_ref()?;
-                    if binding.name.is_empty() {
-                        return None;
-                    }
-                    let position = if p.missile_motion.is_some() {
-                        let birth = p.projectile_actor_birth?;
-                        if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
+            )> = if projectiles.is_empty() {
+                Vec::new()
+            } else {
+                projectiles
+                    .values()
+                    .filter_map(|p| {
+                        // The accepted shot retains the original slot and authored
+                        // stream through later weapon selection or source removal.
+                        let binding = p.stream_binding.as_ref()?;
+                        if binding.name.is_empty() {
                             return None;
                         }
-                        self.objects.get(&p.id)?.get_position()
-                    } else {
-                        p.position
-                    };
-                    Some((
-                        p.shooter_id,
-                        binding.slot,
-                        p.id,
-                        binding.name.clone(),
-                        position,
-                        p.target_id,
-                        p.target_position,
-                    ))
-                })
-                .collect();
+                        let position = if p.missile_motion.is_some() {
+                            let birth = p.projectile_actor_birth?;
+                            if !self.spawn_identity_matches(p.id, birth.0, birth.1) {
+                                return None;
+                            }
+                            self.objects.get(&p.id)?.get_position()
+                        } else {
+                            p.position
+                        };
+                        Some((
+                            p.shooter_id,
+                            binding.slot,
+                            p.id,
+                            binding.name.clone(),
+                            position,
+                            p.target_id,
+                            p.target_position,
+                        ))
+                    })
+                    .collect()
+            };
             stream_feeds.sort_by_key(|(shooter, slot, pid, _, _, _, _)| (*shooter, *slot, *pid));
             let mut idx = 0;
             while idx < stream_feeds.len() {
@@ -1058,7 +1367,9 @@ impl GameLogic {
         // C++ parity (GarrisonContain::onBodyDamageStateChange): when a garrisoned
         // building drops to ReallyDamaged health (<= 30%), all occupants are
         // force-ejected. This runs after combat so the health state is current.
-        self.check_building_damage_states_with_effects(object_ids, ui)?;
+        if !garrison_ids.is_empty() {
+            self.check_building_damage_states_with_effects(&garrison_ids, ui)?;
+        }
 
         // Object AI is part of the object/module pass, before the system AI
         // queue drain (C++ GameLogic.cpp:3699-3743). The existing owned host
@@ -1088,17 +1399,68 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         self.update_player_resources(dt);
-        // Single pass to find any Black Market, Oil Derrick, or Supply Drop
-        // Zone before running their three deposit registries. Collect the
-        // small list of oil derrick IDs here so `update_oil_derrick_deposits`
-        // does not rescan the entire object roster every frame.
+        // Single pass to find any Black Market, Oil Derrick, Supply Drop Zone,
+        // Hacker/Internet Center, radar-provider work, and powered-member state
+        // so economy, radar, and power-brownout phases share one roster scan.
         let mut has_black_market = !self.black_markets.next_deposit_keys().is_empty();
         let has_tracked_oil_derrick = !self.oil_derricks.next_deposit_keys().is_empty();
         let mut has_supply_drop_zone = !self.supply_drop_zones.next_drop_keys().is_empty();
+        let mut has_hacker_or_ic = self.hacker_income.has_any_tracked();
+        let has_radar_providers = !self.host_radar.providers.is_empty();
         let mut oil_derrick_ids: Vec<ObjectId> = Vec::new();
+        let mut radar_work_ids: Vec<ObjectId> = Vec::new();
+        let mut brownout_mask = 0u32;
+        for (&pid, player) in &self.players {
+            if pid < 32
+                && player.power_sabotaged_till_frame == 0
+                && !player.has_sufficient_energy_at(self.frame)
+            {
+                brownout_mask |= 1u32 << pid;
+            }
+        }
+        let mut needs_power_member_mask = 0u32;
+        let mut any_high_powered_owner = false;
+        let econ_next_id = self.object_ids.next();
         for (&id, obj) in self.objects.registered() {
             if !has_black_market && obj.is_kind_of(KindOf::FSBlackMarket) {
                 has_black_market = true;
+            }
+            if !has_hacker_or_ic
+                && (obj.thing().template.hack_internet_ai_update.is_some()
+                    || obj.thing().template.contain_module.kind
+                        == crate::game_logic::ContainModuleKind::InternetHack)
+            {
+                has_hacker_or_ic = true;
+            }
+            let has_radar_work = !obj.pending_radar_disabled_edges.is_empty()
+                || obj
+                    .thing()
+                    .template
+                    .radar_upgrade_rules
+                    .as_ref()
+                    .is_some_and(|rules| {
+                        !rules.is_empty()
+                            || !obj.radar_upgrade_executed.is_empty()
+                            || !obj.radar_upgrade_contributors.is_empty()
+                    })
+                || (has_radar_providers && self.host_radar.providers.contains_key(&id));
+            if has_radar_work {
+                radar_work_ids.push(id);
+            }
+            if obj.is_kind_of(KindOf::Powered) {
+                if let Some(owner) = obj.owner_player_id {
+                    if owner >= 32 {
+                        any_high_powered_owner = true;
+                    } else {
+                        let bit = 1u32 << owner;
+                        if (brownout_mask & bit) != 0
+                            || obj.status.disabled_underpowered
+                            || obj.underpowered_disable_deadline() != 0
+                        {
+                            needs_power_member_mask |= bit;
+                        }
+                    }
+                }
             }
             if let Some(traits) = obj
                 .get_template()
@@ -1142,8 +1504,10 @@ impl GameLogic {
         }
         // China Hacker / Internet Center residual cash (HackInternetAIUpdate).
         // Fail-closed: not full unpack/pack state machine / variation factor.
-        {
+        if has_hacker_or_ic {
             self.update_hacker_income_with_effects(ui)?;
+        } else {
+            self.flush_subdual_passenger_orders_with_effects(ui)?;
         }
         // America Supply Drop Zone residual: OCL schedules cargo DeliverPayload
         // residual; cash credits after approach delay + crate spawn.
@@ -1156,9 +1520,21 @@ impl GameLogic {
         // CommandCenter / RadarVan radar-online residual (Player::hasRadar).
         // Fail-closed: not full RadarUpgrade grant / power-brownout disable-proof path.
         // Recompute radar for each controlling Player after economy updates.
-        self.update_player_radar_with_effects(ui);
+        let roster_stable = self.object_ids.next() == econ_next_id && !has_hacker_or_ic;
+        if roster_stable {
+            self.update_player_radar_for_ids_with_effects(&radar_work_ids, ui);
+        } else {
+            self.update_player_radar_with_effects(ui);
+        }
         self.drain_masked_object_selection();
-        self.update_power_disabled_state();
+        if roster_stable {
+            self.update_power_disabled_state_with_powered_hint(Some((
+                needs_power_member_mask,
+                any_high_powered_owner,
+            )));
+        } else {
+            self.update_power_disabled_state();
+        }
         Ok(())
     }
 
@@ -1168,6 +1544,50 @@ impl GameLogic {
     ) -> GameLogicResult<()> {
         // Same-frame cascades: iterator re-evaluates end() so objects queued
         // during deletion are processed this logic frame (GameLogic.cpp:2449-2510).
+        // When no objects are queued for destruction, coalesce the pending-death
+        // temporary-weapon probe and bridge-span probe into one roster scan.
+        if self.objects_to_destroy.is_empty() && self.object_retirement_error().is_none() {
+            let mut has_pending_temp_weapon_death = false;
+            let mut bridge_span_ids: Vec<ObjectId> = Vec::new();
+            for o in self.objects.registered_values() {
+                if !has_pending_temp_weapon_death
+                    && (o.status.destroyed || o.health.current <= 0.0)
+                    && o.thing().template.native_die_declarations.is_none()
+                {
+                    has_pending_temp_weapon_death = true;
+                }
+                let is_span = o.is_kind_of(crate::game_logic::KindOf::Bridge) || {
+                    let tmpl = o.get_template();
+                    match tmpl.is_bridge_span_name {
+                        Some(is_bridge) if tmpl.matches_name(&o.template_name) => is_bridge,
+                        _ => tmpl.legacy_traits_for_name(&o.template_name).map_or_else(
+                            || {
+                                generals_sim::bridge_behavior::is_bridge_span_template(
+                                    &o.template_name,
+                                )
+                            },
+                            |traits| traits.bridge_span,
+                        ),
+                    }
+                };
+                if is_span {
+                    bridge_span_ids.push(o.id);
+                }
+            }
+            if has_pending_temp_weapon_death {
+                self.fire_temporary_weapons_for_pending_deaths_with_effects(ui)?;
+            }
+            if !self.objects_to_destroy.is_empty() || self.object_retirement_error().is_some() {
+                self.process_destroy_list_with_effects_checked(ui)?;
+                self.sync_host_bridge_rubble_and_scaffolds_with_effects(ui)?;
+            } else if !bridge_span_ids.is_empty() || !self.bridge_behavior.is_empty() {
+                self.sync_host_bridge_rubble_and_scaffolds_for_spans_with_effects(
+                    &bridge_span_ids,
+                    ui,
+                )?;
+            }
+            return Ok(());
+        }
         self.fire_temporary_weapons_for_pending_deaths_with_effects(ui)?;
         self.process_destroy_list_with_effects_checked(ui)?;
         // C++ BridgeBehavior/Tower onDamage/onHealing/onDie + scaffold rise tick.

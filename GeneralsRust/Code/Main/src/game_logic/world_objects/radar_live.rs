@@ -648,6 +648,7 @@ impl GameLogic {
 
     /// C++ W3DRadar reads the live Object after ThingFactory return and placement.
     pub(in super::super) fn host_radar_observe_object_position(&mut self, id: ObjectId) {
+        self.radar_live_cache.remove(&id);
         if let Some(object) = self.objects.get_registered(&id) {
             self.radar
                 .set_object_world_position(id.0, host_to_radar_coord(object.get_position()));
@@ -656,6 +657,7 @@ impl GameLogic {
 
     /// C++ `TheRadar->removeObject` from Object dtor / destroy list.
     pub(in super::super) fn host_radar_remove_object(&mut self, id: ObjectId) {
+        self.radar_live_cache.remove(&id);
         {
             let radar = &mut self.radar;
             radar.remove_object(id.0);
@@ -689,12 +691,14 @@ impl GameLogic {
             }
             for id in stale {
                 radar.remove_object(id);
+                self.radar_live_cache.remove(&ObjectId(id));
             }
         }
         if !self.radar.has_map_extent()
             && store_radar_map_extent(&mut self.radar_map, self.world_min, self.world_max).is_some()
         {
             self.paint_new_host_radar();
+            self.radar_live_cache.clear();
         }
         self.radar.prepare_live_object_refresh();
         let local = self.host_local_player();
@@ -711,6 +715,20 @@ impl GameLogic {
                 player_colors[pid as usize] =
                     Some(pack_player_color_argb(player.house_color_rgb_at(time_of_day)));
             }
+        }
+        let can_cache_radar = !self
+            .world_services
+            .common()
+            .system
+            .has_radar_data_sink
+            .load(std::sync::atomic::Ordering::Acquire);
+        let cache_context = (local_id, local_active, ally_mask, time_of_day as u8);
+        if !can_cache_radar
+            || self.radar_live_cache_context != Some(cache_context)
+            || (!self.radar_live_cache.is_empty() && self.radar.get_all_objects().next().is_none())
+        {
+            self.radar_live_cache.clear();
+            self.radar_live_cache_context = can_cache_radar.then_some(cache_context);
         }
         let has_providers = !self.host_radar.providers.is_empty();
         let mut specs = std::mem::take(&mut self.radar_sync_specs_scratch);
@@ -740,7 +758,46 @@ impl GameLogic {
             }
             let priority = radar_priority_for_object(obj);
             if !priority.is_visible() {
+                self.radar_live_cache.remove(&id);
                 continue;
+            }
+            if can_cache_radar && obj.contained_unit_ids().is_empty() {
+                let pos = obj.get_position();
+                let hide_garrison = obj
+                    .building_data
+                    .as_ref()
+                    .is_some_and(|bd| bd.hide_garrisoned_state);
+                let flags = u16::from(obj.status.stealthed)
+                    | (u16::from(obj.status.detected) << 1)
+                    | (u16::from(obj.status.disguised) << 2)
+                    | (u16::from(obj.drawable_hidden) << 3)
+                    | (u16::from(obj.hijacker.in_vehicle) << 4)
+                    | (u16::from(obj.detector.enabled) << 5)
+                    | (u16::from(obj.is_hero()) << 6)
+                    | (u16::from(hide_garrison) << 7)
+                    | (u16::from(obj.is_kind_of(KindOf::Disguiser)) << 8);
+                let det_range_bits = if obj.detector.enabled {
+                    obj.effective_detection_range().to_bits()
+                } else {
+                    0
+                };
+                let key = (
+                    obj.visual_object_generation,
+                    [pos.x.to_bits(), pos.y.to_bits(), pos.z.to_bits()],
+                    obj.owner_player_id,
+                    priority as u8,
+                    flags,
+                    obj.custom_indicator_color,
+                    obj.disguise_as_player_id,
+                    det_range_bits,
+                    obj.team as usize,
+                );
+                if self.radar_live_cache.get(&id) == Some(&key) {
+                    continue;
+                }
+                self.radar_live_cache.insert(id, key);
+            } else {
+                self.radar_live_cache.remove(&id);
             }
             specs.push(self.host_radar_insert_spec_with_context(
                 obj,
@@ -755,6 +812,7 @@ impl GameLogic {
         self.radar_sync_specs_scratch = specs;
         for id in dead_ids {
             self.radar.remove_object(id.0);
+            self.radar_live_cache.remove(&id);
         }
         for id in provider_ids {
             self.host_radar_add_object_with_effects(id, effects);

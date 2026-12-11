@@ -1360,7 +1360,7 @@ impl GameLogic {
     /// `ParkingPlaceBehaviorInterface`, and the host must have its authored
     /// module data before it can reserve a space.
     #[inline]
-    fn has_usable_airfield_parking_behavior(object: &Object) -> bool {
+    pub(in super::super) fn has_usable_airfield_parking_behavior(object: &Object) -> bool {
         !object.status.effectively_dead
             && !object.status.sold
             && object.is_kind_of(KindOf::FSAirfield)
@@ -3172,6 +3172,25 @@ impl GameLogic {
         )
     }
 
+    pub(crate) fn tick_airfield_parking_heal_with_hints(
+        &mut self,
+        has_aircraft: bool,
+        has_airfield: bool,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        self.apply_pending_helipad_exits(presentation_effects);
+        self.tick_heli_takeoff_or_landing_with_effects(presentation_effects)?;
+        self.tick_flight_decks_with_effects(presentation_effects)?;
+        if has_airfield || has_aircraft || self.airfield_healing.registered().next().is_some() {
+            self.sync_airfield_healees();
+            self.pulse_airfield_healees_with_effects(presentation_effects)?;
+        }
+        if !has_aircraft {
+            return Ok(());
+        }
+        self.tick_airfield_docked_aircraft_rearm_with_effects(presentation_effects)
+    }
+
     pub(crate) fn tick_airfield_parking_heal_with_effects(
         &mut self,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
@@ -3181,7 +3200,13 @@ impl GameLogic {
         self.tick_flight_decks_with_effects(presentation_effects)?;
         self.sync_airfield_healees();
         self.pulse_airfield_healees_with_effects(presentation_effects)?;
+        self.tick_airfield_docked_aircraft_rearm_with_effects(presentation_effects)
+    }
 
+    fn tick_airfield_docked_aircraft_rearm_with_effects(
+        &mut self,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
         use generals_sim::combat::countermeasures::aircraft_has_countermeasures_upgrade;
         // Rearm / CM reload for docked aircraft. Helos skip hangar stalls.
         let jet_ids: Vec<ObjectId> = self

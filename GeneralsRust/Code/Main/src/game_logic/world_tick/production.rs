@@ -32,25 +32,35 @@ impl GameLogic {
 
     pub(crate) fn update_construction_with_effects(
         &mut self,
-        object_ids: &[ObjectId],
+        _object_ids: &[ObjectId],
         dt: f32,
         ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        use crate::game_logic::host_enum_table_residual::actively_constructing_model_bit;
+        use generals_sim::dozer::{DozerBuildSubTask, DozerTask};
+        let ac_mask = 1u128 << actively_constructing_model_bit();
+        let frame = self.frame;
         let mut ready_superweapons: Vec<ObjectId> = Vec::new();
         let mut ready_superweapon_modules: Vec<(ObjectId, u32)> = Vec::new();
         let mut radar_extend_done: Vec<ObjectId> = Vec::new();
-        for &id in object_ids {
-            if let Some(obj) = self.objects.get_mut(&id) {
+        let mut construction_complete_clears = 0u32;
+        let mut actively_constructing_updates = 0u32;
+        let events = &mut self.queued_audio_events;
+        // Single direct-slab pass combining timer, radar-extend, door,
+        // construction-clear, and ACTIVELY_CONSTRUCTING model-condition updates
+        // without 189 `get_mut` lookups or a second full-roster scan.
+        self.objects.for_each_registered_entry_mut(|id, obj| {
+            let (legacy_ready, ready_modules) = obj.tick_timers_with_ready_modules(
+                dt,
+                &mut crate::game_logic::ObjectAudio::queue(events),
+            );
+            if legacy_ready || !ready_modules.is_empty() {
                 let has_authored_public_superweapons = obj
                     .thing()
                     .template
                     .special_power_modules
                     .iter()
                     .any(|module| module.public_timer && !module.shared_n_sync);
-                let (legacy_ready, ready_modules) = obj.tick_timers_with_ready_modules(
-                    dt,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
                 if has_authored_public_superweapons {
                     for module_index in ready_modules {
                         ready_superweapon_modules.push((id, module_index));
@@ -59,27 +69,43 @@ impl GameLogic {
                     // Defer EVA until after borrow ends.
                     ready_superweapons.push(id);
                 }
-                // C++ RadarUpdate completes strictly after its own deadline.
-                // The object's owner advances this timer; the shadow has no
-                // corresponding completion ticker.
-                if obj.tick_radar_extend(self.frame) {
-                    radar_extend_done.push(id);
-                }
-                // C++ `ProductionUpdate::updateDoors` owns the visual door
-                // state.  GameWorld sole-ticks queue progress, but has no door
-                // phase timer; skipping this host tick freezes a factory before
-                // WAITING_OPEN and causes speculative shadow spawns to leak.
-                // The resulting host event is mirrored into GameWorld at the
-                // coupled boundary, so there is no second door timer.
-                let _ = obj.tick_production_door(self.frame);
-                // Wave 626: under construction sole-tick, GW ready-log owns clear
-                // residual; host tick still advances non-sole path.
-
-                if obj.tick_construction_complete_clear(self.frame) {
-                    self.construction_complete_clears =
-                        self.construction_complete_clears.saturating_add(1);
+            }
+            if obj.tick_radar_extend(frame) {
+                radar_extend_done.push(id);
+            }
+            let _ = obj.tick_production_door(frame);
+            if obj.tick_construction_complete_clear(frame) {
+                construction_complete_clears = construction_complete_clears.saturating_add(1);
+            }
+            if obj.is_alive() {
+                let is_producing = obj
+                    .building_data
+                    .as_ref()
+                    .is_some_and(|b| !b.production_queue.is_empty());
+                if is_producing || obj.can_construct() || (obj.model_condition_bits & ac_mask) != 0
+                {
+                    let is_dozer_building = (obj.dozer_tasks.action_is_running(DozerTask::Build)
+                        && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
+                        || obj.dozer_tasks.action_is_running(DozerTask::Repair);
+                    let want = is_dozer_building || is_producing;
+                    let bit_before = obj.model_condition_bits;
+                    obj.set_actively_constructing(want);
+                    if obj.model_condition_bits != bit_before {
+                        actively_constructing_updates =
+                            actively_constructing_updates.saturating_add(1);
+                    }
                 }
             }
+        });
+        if construction_complete_clears > 0 {
+            self.construction_complete_clears = self
+                .construction_complete_clears
+                .saturating_add(construction_complete_clears);
+        }
+        if actively_constructing_updates > 0 {
+            self.actively_constructing_updates = self
+                .actively_constructing_updates
+                .saturating_add(actively_constructing_updates);
         }
         // C++ Player sharedNSync timers advance with the logic frame.
         self.tick_shared_special_power_timers(dt);
@@ -99,7 +125,6 @@ impl GameLogic {
 
         // Construction contributions belong to each Dozer action callback.
         // This independent tick owns only timers, doors, SP and radar.
-        self.update_actively_constructing_model_conditions();
         Ok(())
     }
     // Explicit UI-only adapter for standalone callers; native roots lend both domains.
@@ -278,7 +303,16 @@ impl GameLogic {
         use crate::game_logic::buildings::ProductionKind;
         // Unit completions: (team, template, spawn_pos, rally, producer_id)
         let mut unit_completions: Vec<(Team, String, Vec3, Option<Vec3>, ObjectId)> = Vec::new();
-        let producers: Vec<_> = self.objects.registered_keys().copied().collect();
+        let producers: Vec<ObjectId> = self
+            .objects
+            .registered()
+            .filter_map(|(&id, obj)| {
+                obj.building_data
+                    .as_ref()
+                    .is_some_and(|building| !building.production_queue.is_empty())
+                    .then_some(id)
+            })
+            .collect();
         for id in producers {
             let Some(obj) = self.objects.get(&id) else {
                 continue;

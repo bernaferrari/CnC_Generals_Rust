@@ -22,6 +22,10 @@ impl GameLogic {
         use crate::game_logic::buildings::ProductionKind;
         use crate::game_logic::host_upgrades::HostUpgradePhase;
 
+        if !self.host_upgrades.has_queued() {
+            return;
+        }
+
         // Upgrades currently researching on a producer building.
         let mut building_researching: std::collections::HashSet<(u32, String)> =
             std::collections::HashSet::new();

@@ -1961,10 +1961,13 @@ impl Object {
         }
 
         if !self.is_kind_of(KindOf::Structure) {
-            if let Some(traits) = self
-                .get_template()
-                .legacy_traits_for_name(&self.template_name)
-            {
+            let tmpl = self.get_template();
+            if let Some(fallback) = tmpl.is_mobile_name_fallback {
+                if tmpl.matches_name(&self.template_name) {
+                    return fallback;
+                }
+            }
+            if let Some(traits) = tmpl.legacy_traits_for_name(&self.template_name) {
                 return traits.mobile_name_fallback;
             }
             let bytes = self.template_name.as_bytes();

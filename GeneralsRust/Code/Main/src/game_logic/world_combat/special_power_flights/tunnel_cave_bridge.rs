@@ -694,18 +694,78 @@ impl GameLogic {
         }
         let mut span_ids: Vec<ObjectId> = Vec::new();
         for o in self.objects.registered_values() {
-            let is_span = o.is_kind_of(crate::game_logic::KindOf::Bridge)
-                || o.get_template()
-                    .legacy_traits_for_name(&o.template_name)
-                    .map_or_else(
+            let is_span = o.is_kind_of(crate::game_logic::KindOf::Bridge) || {
+                let tmpl = o.get_template();
+                match tmpl.is_bridge_span_name {
+                    Some(is_bridge) if tmpl.matches_name(&o.template_name) => is_bridge,
+                    _ => tmpl.legacy_traits_for_name(&o.template_name).map_or_else(
                         || generals_sim::bridge_behavior::is_bridge_span_template(&o.template_name),
                         |traits| traits.bridge_span,
-                    );
+                    ),
+                }
+            };
             if is_span {
                 span_ids.push(o.id);
             }
         }
-        for id in span_ids {
+        self.sync_host_bridge_spans_list_with_effects(&span_ids, presentation_effects)
+    }
+
+    pub(in super::super::super) fn sync_host_bridge_rubble_and_scaffolds_for_spans_with_effects(
+        &mut self,
+        span_ids: &[ObjectId],
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        if !self.bridge_behavior.is_empty() {
+            let moved: Vec<_> = self
+                .bridge_behavior
+                .tick_scaffolds()
+                .into_iter()
+                .filter_map(|(id, position, finished)| {
+                    self.objects.get(&id).map(|object| {
+                        (
+                            id,
+                            position,
+                            finished,
+                            std::sync::Arc::downgrade(&object.visual_draw_identity_token),
+                        )
+                    })
+                })
+                .collect();
+            for (sid, pos, finished_sink, birth) in moved {
+                let is_original = |world: &Self| {
+                    world.objects.get(&sid).is_some_and(|object| {
+                        std::ptr::eq(
+                            birth.as_ptr(),
+                            std::sync::Arc::as_ptr(&object.visual_draw_identity_token),
+                        )
+                    })
+                };
+                if !is_original(self) {
+                    continue;
+                }
+                if finished_sink {
+                    self.destroy_object_with_effects(sid, presentation_effects)?;
+                }
+                if is_original(self) {
+                    let _ = self.set_owned_object_position_with_effects(
+                        sid,
+                        pos,
+                        self.frame,
+                        presentation_effects,
+                    );
+                }
+            }
+        }
+        self.sync_host_bridge_spans_list_with_effects(span_ids, presentation_effects)
+    }
+
+    fn sync_host_bridge_spans_list_with_effects(
+        &mut self,
+        span_ids: &[ObjectId],
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        for &id in span_ids {
             let Some((hp, max, pos, radius, body_state)) = self.objects.get(&id).map(|o| {
                 (
                     o.health.current,

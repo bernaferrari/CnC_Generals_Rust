@@ -808,6 +808,13 @@ impl HostUpgradeRegistry {
             .count()
     }
 
+    #[inline]
+    pub fn has_queued(&self) -> bool {
+        self.entries
+            .values()
+            .any(|e| e.phase == HostUpgradePhase::Queued)
+    }
+
     pub fn entries_snapshot(&self) -> Vec<HostUpgradeResearch> {
         let mut v: Vec<_> = self.entries.values().cloned().collect();
         v.sort_by_key(|e| e.id);

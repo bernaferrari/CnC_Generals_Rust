@@ -181,6 +181,16 @@ pub struct GameLogic {
     pub(super) partition_contacts_scratch: Vec<super::partition_manager::PartitionContact>,
     pub(super) partition_seen_scratch: game_engine::common::fast_hash::FxHashSet<(u32, u32)>,
     pub(super) movement_filtered_ids_scratch: Vec<ObjectId>,
+    pub(super) movement_mobile_ids_scratch: Vec<ObjectId>,
+    pub(super) combat_armed_ids_scratch: Vec<ObjectId>,
+    pub(super) physics_ground_cache_terrain_gen: u64,
+    pub(super) physics_ground_cache:
+        game_engine::common::fast_hash::FxHashMap<ObjectId, (u32, u32, u8, f32)>,
+    pub(super) radar_live_cache_context: Option<(Option<u32>, bool, u32, u8)>,
+    pub(super) radar_live_cache: game_engine::common::fast_hash::FxHashMap<
+        ObjectId,
+        (u64, [u32; 3], Option<u32>, u8, u16, Option<u32>, Option<u32>, u32, usize),
+    >,
 
     /// Canonical player state, including supplies, power, sciences and selection.
     pub(super) players: game_engine::common::fast_hash::FxHashMap<u32, Player>,

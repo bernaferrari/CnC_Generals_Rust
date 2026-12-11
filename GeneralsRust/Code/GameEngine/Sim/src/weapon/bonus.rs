@@ -30,6 +30,7 @@ pub struct WeaponBonusCompositionFacts {
 /// Compose the effective condition mask exactly as Weapon.cpp:1800-1810:
 /// source bits, caller extra bits, then the contained object's bits only when
 /// its contain module passes weapon bonuses to passengers.
+#[inline]
 pub fn compose_weapon_bonus_condition_flags(
     facts: WeaponBonusCompositionFacts,
 ) -> WeaponBonusConditionFlags {
@@ -48,12 +49,16 @@ pub fn compose_weapon_bonus_condition_flags(
 /// (Weapon.cpp:1812-1816). Each set itself iterates ascending condition
 /// indexes (Weapon.cpp:3494-3505), and each entry adds field deltas rather
 /// than multiplying (Weapon.cpp:3463-3468).
+#[inline]
 pub fn compute_weapon_bonus_from_composed_flags(
     flags: WeaponBonusConditionFlags,
     global_bonus_set: Option<&WeaponBonusSet>,
     weapon_extra_bonus_set: Option<&WeaponBonusSet>,
 ) -> WeaponBonus {
     let mut bonus = WeaponBonus::new();
+    if flags.is_empty() {
+        return bonus;
+    }
     if let Some(global) = global_bonus_set {
         global.append_bonuses(flags, &mut bonus);
     }
@@ -64,6 +69,7 @@ pub fn compute_weapon_bonus_from_composed_flags(
 }
 
 /// C++ `Weapon::computeBonus` (Weapon.cpp:1797-1816).
+#[inline]
 pub fn compute_weapon_bonus(
     facts: WeaponBonusCompositionFacts,
     global_bonus_set: Option<&WeaponBonusSet>,

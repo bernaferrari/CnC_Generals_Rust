@@ -454,40 +454,28 @@ impl crate::game_logic::GameLogic {
                         == crate::game_logic::DockKind::SupplyWarehouse
             })
         });
-        let mut warehouses_stack: [Option<(ObjectId, std::sync::Weak<()>)>; 16] =
-            Default::default();
+        let mut warehouses_stack: [ObjectId; 16] = [ObjectId(0); 16];
         let mut stack_len = 0usize;
-        let mut warehouses_overflow: Vec<(ObjectId, std::sync::Weak<()>)> = Vec::new();
+        let mut warehouses_overflow: Vec<ObjectId> = Vec::new();
         for (&id, object) in self.objects.registered() {
             if object.is_alive()
                 && object.thing().template.dock_kind == crate::game_logic::DockKind::SupplyWarehouse
             {
-                let entry = (
-                    id,
-                    std::sync::Arc::downgrade(&object.visual_draw_identity_token),
-                );
                 if stack_len < warehouses_stack.len() {
-                    warehouses_stack[stack_len] = Some(entry);
+                    warehouses_stack[stack_len] = id;
                     stack_len += 1;
                 } else {
-                    warehouses_overflow.push(entry);
+                    warehouses_overflow.push(id);
                 }
             }
         }
-        let warehouses = warehouses_stack[..stack_len]
-            .iter_mut()
-            .filter_map(Option::take)
-            .chain(warehouses_overflow);
-        for (id, birth) in warehouses {
+        for &id in warehouses_stack[..stack_len]
+            .iter()
+            .chain(warehouses_overflow.iter())
+        {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
-            if !std::ptr::eq(
-                birth.as_ptr(),
-                std::sync::Arc::as_ptr(&obj.visual_draw_identity_token),
-            ) {
-                continue;
-            }
             let max_h = obj.health.maximum.max(obj.max_health).max(1.0);
             let cur = obj.health.current;
             let rules = warehouse_healing_rules_for_template(obj.get_template());
@@ -497,6 +485,7 @@ impl crate::game_logic::GameLogic {
             // The module-state borrow ends before entering the receiving
             // world's synchronous Body/healing callbacks.
             if amount > 0.0 {
+                let birth = std::sync::Arc::downgrade(&obj.visual_draw_identity_token);
                 // C++ SupplyWarehouseCripplingBehavior::update attemptHealing.
                 // The source argument is NULL in the C++ call.
                 self.apply_owned_healing_with_effects(id, amount, None, effects)?;

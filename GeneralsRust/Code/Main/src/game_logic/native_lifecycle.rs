@@ -315,16 +315,60 @@ impl GameLogic {
         timers_only: bool,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let Some(object) = self.objects.get(&id) else {
+        let frame = self.frame;
+        // Fast path: check disabled / empty / non-due Lifetime & Deletion
+        // modules in-place without cloning `Arc<()>` identity or
+        // `NativeLifecycleKind` definitions on every object every frame.
+        let mut start_index = 0usize;
+        let count = {
+            let Some(object) = self.objects.get_mut(&id) else {
+                return Ok(());
+            };
+            if object.has_disabled_type() {
+                return Ok(());
+            }
+            let Some(runtime) = object.native_lifecycle.as_mut() else {
+                return Ok(());
+            };
+            let total = runtime.states.len();
+            while start_index < total {
+                let is_timer = matches!(
+                    runtime.definitions.get(start_index).map(|d| &d.kind),
+                    Some(NativeLifecycleKind::Lifetime(_) | NativeLifecycleKind::Deletion(_))
+                );
+                if !is_timer {
+                    break;
+                }
+                if let Some(action) = runtime.take_due_timer(start_index, frame) {
+                    let _ = object;
+                    if action == NativeTimerAction::Delete {
+                        self.destroy_object_with_effects(id, effects)?;
+                    } else {
+                        self.apply_owned_kill_with_effects(
+                            id,
+                            super::combat::DamageType::Unresistable,
+                            super::host_usa_pilot::HostDeathType::Normal,
+                            effects,
+                        )?;
+                    }
+                    start_index += 1;
+                    break;
+                }
+                start_index += 1;
+            }
+            if start_index >= total {
+                return Ok(());
+            }
+            total
+        };
+        let Some(identity) = self
+            .objects
+            .get(&id)
+            .map(|object| object.visual_draw_identity_token.clone())
+        else {
             return Ok(());
         };
-        let Some(runtime) = object.native_lifecycle.as_ref() else {
-            return Ok(());
-        };
-        let count = runtime.states.len();
-        // Existing object incarnation token guards synchronous callback replacement.
-        let identity = object.visual_draw_identity_token.clone();
-        for index in 0..count {
+        for index in start_index..count {
             let Some(object) = self.objects.get(&id) else {
                 break;
             };
@@ -336,6 +380,35 @@ impl GameLogic {
             if object.has_disabled_type() {
                 return Ok(());
             }
+            let is_timer = matches!(
+                object
+                    .native_lifecycle
+                    .as_ref()
+                    .and_then(|runtime| runtime.definitions.get(index))
+                    .map(|definition| &definition.kind),
+                Some(NativeLifecycleKind::Lifetime(_) | NativeLifecycleKind::Deletion(_))
+            );
+            if is_timer {
+                let action = self
+                    .objects
+                    .get_mut(&id)
+                    .and_then(|object| object.native_lifecycle.as_mut())
+                    .and_then(|runtime| runtime.take_due_timer(index, frame));
+                let Some(action) = action else {
+                    continue;
+                };
+                if action == NativeTimerAction::Delete {
+                    self.destroy_object_with_effects(id, effects)?;
+                } else {
+                    self.apply_owned_kill_with_effects(
+                        id,
+                        super::combat::DamageType::Unresistable,
+                        super::host_usa_pilot::HostDeathType::Normal,
+                        effects,
+                    )?;
+                }
+                continue;
+            }
             let Some(kind) = object
                 .native_lifecycle
                 .as_ref()
@@ -346,24 +419,7 @@ impl GameLogic {
             };
             match kind {
                 NativeLifecycleKind::Lifetime(_) | NativeLifecycleKind::Deletion(_) => {
-                    let action = self
-                        .objects
-                        .get_mut(&id)
-                        .and_then(|object| object.native_lifecycle.as_mut())
-                        .and_then(|runtime| runtime.take_due_timer(index, self.frame));
-                    let Some(action) = action else {
-                        continue;
-                    };
-                    if action == NativeTimerAction::Delete {
-                        self.destroy_object_with_effects(id, effects)?;
-                    } else {
-                        self.apply_owned_kill_with_effects(
-                            id,
-                            super::combat::DamageType::Unresistable,
-                            super::host_usa_pilot::HostDeathType::Normal,
-                            effects,
-                        )?;
-                    }
+                    unreachable!("handled without cloning above")
                 }
                 NativeLifecycleKind::FireWeapon(_) => {
                     if !timers_only {

@@ -482,7 +482,7 @@ pub struct PathfindingGrid {
     wall_height: f32,
 
     /// Bump when static cells change so crate A* can resync.
-    terrain_gen: u64,
+    pub(crate) terrain_gen: u64,
     /// C++ `pathDiameter` for the active query (AIPathfind.cpp:6700). 1 = infantry.
     query_path_diameter: i32,
     /// Crusher flag paired with `query_path_diameter`.

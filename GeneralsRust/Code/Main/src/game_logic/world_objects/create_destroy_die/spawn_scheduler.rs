@@ -431,21 +431,32 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        let epoch = self.visual_world_epoch;
-        // GameLogic::update gates sleepy modules only on disabled flags, and
-        // SpawnBehavior keeps UpdateModule's DISABLEDMASK_NONE
-        // (GameLogic.cpp:3716-3725, UpdateModule.h:154). An effectively dead
-        // nexus still runs: an empty AggregateHealth roster sets health 0
-        // (SpawnBehavior.cpp:984-987) and the next spawn revives it.
-        let actors: Vec<_> = self.objects.registered()
-            .filter(|(_, object)| !object.status.destroyed && !object.has_disabled_type()
-                && object.get_template().receiving_client_template.as_ref()
-                    .is_some_and(|template| template.spawn_behavior().is_some()))
+        let actors: Vec<_> = self
+            .objects
+            .registered()
+            .filter(|(_, object)| {
+                !object.status.destroyed
+                    && !object.has_disabled_type()
+                    && object
+                        .get_template()
+                        .receiving_client_template
+                        .as_ref()
+                        .is_some_and(|template| template.spawn_behavior().is_some())
+            })
             .map(|(&id, object)| (id, object.visual_object_generation))
             .collect();
+        self.update_spawn_behavior_for_actors_with_effects(&actors, effects)
+    }
+
+    pub(in super::super::super) fn update_spawn_behavior_for_actors_with_effects(
+        &mut self,
+        actors: &[(ObjectId, u64)],
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let epoch = self.visual_world_epoch;
         // Reject unsupported live owners before this update changes any
         // countdown, roster, reservation, or child, including budding exits.
-        for &(id, generation) in &actors {
+        for &(id, generation) in actors {
             if !self.spawn_identity_matches(id, generation, epoch) { continue; }
             let Some(parent) = self.host_object(id) else { continue };
             let Some(spec) = parent.get_template().receiving_client_template.as_ref()
@@ -468,7 +479,7 @@ impl GameLogic {
                 )));
             }
         }
-        for (id, birth) in actors {
+        for &(id, birth) in actors {
             if !self.spawn_identity_matches(id, birth, epoch) { continue; }
             let Some(spec) = self.host_object(id).and_then(Self::resolve_host_spawn_behavior_spec) else { continue };
             if self.host_object(id).is_some_and(|object| object.spawn_behavior.schedule.aggregate_health) {

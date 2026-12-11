@@ -32,6 +32,7 @@ impl Sighting {
 pub struct SightingLayer {
     entries: FxHashMap<ObjectId, (Sighting, u32)>,
     pass: u32,
+    external_revision: u64,
 }
 
 impl Default for SightingLayer {
@@ -39,6 +40,7 @@ impl Default for SightingLayer {
         Self {
             entries: FxHashMap::default(),
             pass: 1,
+            external_revision: 0,
         }
     }
 }
@@ -57,12 +59,26 @@ impl SightingLayer {
     }
 
     pub fn remove(&mut self, id: &ObjectId) -> Option<Sighting> {
-        self.entries.remove(id).map(|(stamp, _)| stamp)
+        let removed = self.entries.remove(id).map(|(stamp, _)| stamp);
+        if removed.is_some() {
+            self.external_revision = self.external_revision.wrapping_add(1);
+        }
+        removed
+    }
+
+    /// Remove an entry during an incremental pass without bumping
+    /// `external_revision`, invoking `undo` if it was present.
+    #[inline]
+    pub fn remove_incremental(&mut self, id: &ObjectId, undo: impl FnOnce(Sighting)) {
+        if let Some((stamp, _)) = self.entries.remove(id) {
+            undo(stamp);
+        }
     }
 
     /// Record an unconditional grid write made between passes. The next full
     /// pass must observe it again to keep it.
     pub fn record(&mut self, id: ObjectId, stamp: Sighting) {
+        self.external_revision = self.external_revision.wrapping_add(1);
         self.entries.insert(id, (stamp, 0));
     }
 
@@ -180,6 +196,15 @@ impl ObjectSightings {
         }
     }
 
+    #[inline]
+    pub fn external_revision(&self) -> (u64, u64, u64) {
+        (
+            self.look.external_revision,
+            self.reveal_all.external_revision,
+            self.cover.external_revision,
+        )
+    }
+
     pub fn begin_pass(&mut self) {
         self.look.begin_pass();
         self.reveal_all.begin_pass();
@@ -188,8 +213,11 @@ impl ObjectSightings {
 
     pub fn clear(&mut self) {
         self.look.entries.clear();
+        self.look.external_revision = self.look.external_revision.wrapping_add(1);
         self.reveal_all.entries.clear();
+        self.reveal_all.external_revision = self.reveal_all.external_revision.wrapping_add(1);
         self.cover.entries.clear();
+        self.cover.external_revision = self.cover.external_revision.wrapping_add(1);
     }
 }
 

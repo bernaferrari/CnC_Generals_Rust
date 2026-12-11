@@ -28,9 +28,9 @@ impl GameLogic {
                     return Ok(None);
                 };
                 // Need at least one weapon slot bound.
-                if ![0u8, 1, 2]
-                    .into_iter()
-                    .any(|slot| attacker.weapon_slot(slot).is_some())
+                if attacker.weapon.is_none()
+                    && attacker.secondary_weapon.is_none()
+                    && attacker.tertiary_weapon.is_none()
                 {
                     return Ok(None);
                 }

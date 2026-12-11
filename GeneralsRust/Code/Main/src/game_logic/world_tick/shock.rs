@@ -80,7 +80,16 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        self.integrate_owned_physics_motion_with_stun_hint(effects)
+            .map(|_| ())
+    }
+
+    pub(in super::super) fn integrate_owned_physics_motion_with_stun_hint(
+        &mut self,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
         self.sync_all_contained_items_mass();
+        let mut any_stun_or_bounce = false;
         // Per-frame blocked bookkeeping residual (before new collide pairs).
         // Snapshot ground heights before mut pass (terrain borrow).
         // Only mobile / physics-active bodies need terrain samples + motion step —
@@ -100,6 +109,12 @@ impl GameLogic {
                 .read()
                 .unwrap_or_else(|error| error.into_inner());
             let geometry = terrain_guard.geometry();
+            let terrain_gen = self.pathfinding_system.grid.terrain_gen;
+            if self.physics_ground_cache_terrain_gen != terrain_gen {
+                self.physics_ground_cache.clear();
+                self.physics_ground_cache_terrain_gen = terrain_gen;
+            }
+            let mut ground_cache = std::mem::take(&mut self.physics_ground_cache);
             for (id, o) in self.objects.registered() {
                 // The cargo delivery update already installs this plane's position.
                 if self.authored_paradrop_owns_motion(*id, o) {
@@ -149,20 +164,33 @@ impl GameLogic {
                     continue;
                 }
                 let p = o.get_position();
-                let terrain_y = self
-                    .terrain_height_with_geometry(glam::Vec3::new(p.x, 0.0, p.z), geometry)
-                    .unwrap_or(0.0);
-                let layer_height = self.pathfinding_system.grid.layer_height_clipped(
-                    p,
-                    o.pathfind_layer,
-                    terrain_y,
-                );
+                let x_bits = p.x.to_bits();
+                let z_bits = p.z.to_bits();
+                let layer_height = if let Some(&(cx, cz, cl, cached_y)) = ground_cache.get(id)
+                    && cx == x_bits
+                    && cz == z_bits
+                    && cl == o.pathfind_layer
+                {
+                    cached_y
+                } else {
+                    let terrain_y = self
+                        .terrain_height_with_geometry(glam::Vec3::new(p.x, 0.0, p.z), geometry)
+                        .unwrap_or(0.0);
+                    let lh = self.pathfinding_system.grid.layer_height_clipped(
+                        p,
+                        o.pathfind_layer,
+                        terrain_y,
+                    );
+                    ground_cache.insert(*id, (x_bits, z_bits, o.pathfind_layer, lh));
+                    lh
+                };
                 ground_heights.push((
                     *id,
                     std::sync::Arc::downgrade(&o.visual_draw_identity_token),
                     self.physics_ground_y_with_deck(o, layer_height),
                 ));
             }
+            self.physics_ground_cache = ground_cache;
         }
         // The terrain reads above and this force pass visit the same receiving
         // registrations in order. Per-object work here cannot add or retire
@@ -172,6 +200,9 @@ impl GameLogic {
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
         self.objects.for_each_registered_entry_mut(|id, object| {
+            if object.shock.stun_frames > 0 || object.bounce_audio_pending > 0 {
+                any_stun_or_bounce = true;
+            }
             object.clear_blocked_frame_state();
             if object.movement_yield.move_away_frames > 0 {
                 object.tick_move_away_state(locomotors);
@@ -206,20 +237,29 @@ impl GameLogic {
                 result = Err(err);
                 break;
             }
-            if self
-                .objects
-                .lookup(&id)
-                .is_some_and(|o| o.physics_motion.pending_ground_collide)
-            {
-                if let Err(err) = self.dispatch_physics_ground_collide_with_effects(id, effects) {
-                    result = Err(err);
-                    break;
+            if let Some(o) = self.objects.lookup(&id) {
+                if o.shock.stun_frames > 0 || o.bounce_audio_pending > 0 {
+                    any_stun_or_bounce = true;
+                }
+                if o.physics_motion.pending_ground_collide {
+                    if let Err(err) = self.dispatch_physics_ground_collide_with_effects(id, effects)
+                    {
+                        result = Err(err);
+                        break;
+                    }
+                    if self
+                        .objects
+                        .lookup(&id)
+                        .is_some_and(|o| o.shock.stun_frames > 0 || o.bounce_audio_pending > 0)
+                    {
+                        any_stun_or_bounce = true;
+                    }
                 }
             }
         }
         ground_heights.clear();
         self.physics_ground_heights_scratch = ground_heights;
-        result
+        result.map(|()| any_stun_or_bounce)
     }
 
     /// Original PartitionManager::update: consume first-dirty order, gather
@@ -399,10 +439,18 @@ impl GameLogic {
         let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
         let has_enclosing_hidden = !enclosing_hidden.is_empty();
         self.objects.for_each_registered_entry_mut(|id, object| {
+            let wreck = object.status.destroyed || !object.is_alive();
+            if !wreck
+                && object.is_kind_of(KindOf::Immobile)
+                && object.shock.stun_frames == 0
+                && object.bounce_audio_pending == 0
+            {
+                object.physics_motion.clear_frame_landing_splat();
+                return;
+            }
             let hidden = object.drawable_hidden
                 || object.hijacker.in_vehicle
                 || (has_enclosing_hidden && enclosing_hidden.contains(&id.0));
-            let wreck = object.status.destroyed || !object.is_alive();
             let mobile = object.can_move();
             let wreck_physics = wreck
                 && (object.movement.velocity.length_squared() > 1e-6
@@ -1705,12 +1753,14 @@ impl GameLogic {
 /// observes containment for unrelated legacy query filters; it never rebuilds COIs.
 fn enclosing_hidden_rider_ids(
     objects: crate::game_logic::HostObjectRead<'_>,
-) -> std::collections::HashSet<u32> {
-    objects
-        .registered()
-        .filter_map(|(id, rider)| {
-            let container = rider.contained_by.and_then(|cid| objects.lookup(&cid))?;
-            container.is_enclosing_container_for(rider).then_some(id.0)
-        })
-        .collect()
+) -> game_engine::common::fast_hash::FxHashSet<u32> {
+    let mut hidden = game_engine::common::fast_hash::FxHashSet::default();
+    for (id, rider) in objects.registered() {
+        if let Some(container) = rider.contained_by.and_then(|cid| objects.lookup(&cid)) {
+            if container.is_enclosing_container_for(rider) {
+                hidden.insert(id.0);
+            }
+        }
+    }
+    hidden
 }

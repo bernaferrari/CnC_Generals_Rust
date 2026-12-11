@@ -136,6 +136,76 @@ impl GameLogic {
             let Some(mut obj) = self.objects.get_mut(&object_id) else {
                 continue;
             };
+            let active_topple = obj.topple_data.as_ref().is_some_and(|td| {
+                td.state != crate::game_logic::host_topple::HostToppleState::Upright
+                    || !td.pending_stump_name.is_empty()
+                    || !td.pending_topple_fx.is_empty()
+            });
+            // Fast-skip completely inert live objects (static props, upright
+            // trees, rocks, idle non-combat buildings) that carry no weapons,
+            // active timers, lifecycle/death/topple hooks, or AI state work.
+            if obj.is_kind_of(KindOf::Immobile)
+                && obj.weapon.is_none()
+                && obj.secondary_weapon.is_none()
+                && obj.tertiary_weapon.is_none()
+                && matches!(obj.ai_state(), AIState::Idle)
+                && obj.is_alive()
+                && !auto_heal_scan_due
+                && obj.thing().template.native_lifecycle_definitions.is_some()
+                && obj.thing().template.has_missile_launcher_behavior == Some(false)
+                && obj.thing().template.pilot_find_vehicle.is_none()
+                && (u8::from(obj.native_lifecycle.is_some())
+                    | u8::from(obj.missile_launcher_building.is_some())
+                    | u8::from(active_topple)
+                    | u8::from(obj.structure_collapse_data.is_some())
+                    | u8::from(obj.structure_topple_data.is_some())
+                    | u8::from(obj.slow_death.is_some())
+                    | u8::from(obj.jet_slow_death.is_some())
+                    | u8::from(obj.helicopter_slow_death.is_some())
+                    | u8::from(obj.height_die.is_some())
+                    | u8::from(obj.lifetime_update.is_some())
+                    | u8::from(obj.poisoned_behavior.is_some())
+                    | u8::from(obj.defection_helper.is_some())
+                    | u8::from(obj.fire_weapon_power.is_some())
+                    | u8::from(obj.crate_created.is_some())
+                    | u8::from(obj.bone_fx_damage.is_some())
+                    | u8::from(obj.pending_death_fx.is_some())
+                    | u8::from(obj.pending_death_audio.is_some())
+                    | u8::from(obj.native_die_runtime.pending_create.is_some()))
+                    == 0
+                && (u8::from(obj.weapon_bonus_frenzy)
+                    | u8::from(obj.status.faerie_fire)
+                    | u8::from(obj.status.eject_invulnerable)
+                    | u8::from(obj.status.disabled_subdued)
+                    | u8::from(obj.status.repulsor)
+                    | u8::from(obj.status.rappelling)
+                    | u8::from(obj.dozer_tasks.primary.control.initialized)
+                    | u8::from(obj.unit_ai_runtime.machine().idle_initialized)
+                    | u8::from(obj.idle_mood_reset_pending))
+                    == 0
+                && (obj.frame_to_force_reload
+                    | obj.continuous_fire_coast_until_frame
+                    | obj.status.spy_vision_disabled_until_frame
+                    | obj.status.disguise_transition_frames
+                    | obj.queue_for_path_frame)
+                    == 0
+                && obj.pending_transition_damage_fx.is_empty()
+                && obj.temporary_weapon_runtime.damaged.is_empty()
+                && obj.pending_create_object_die_spawns.is_empty()
+                && obj.status_damage_tracked.is_empty()
+                && !obj.is_parachuting()
+                && !obj.ai_death_pending()
+                && !obj.has_temporary_ai_move()
+                && !obj.face_active()
+                && !obj.is_hunting()
+                && !obj.dozer_tasks.requests.iter().any(|r| r.target.is_some())
+                && (!enable_repulsors || !obj.is_kind_of(KindOf::CanBeRepulsed))
+                && obj.thing().template.matches_name(&obj.template_name)
+            {
+                obj.tick_terrain_decal_fade();
+                obj.tick_selection_flash();
+                continue;
+            }
             // Resolve `LegacyTemplateTraits` ONCE per object per frame instead
             // of repeating `memcmp` across height-die, lifetime, and missile-launcher
             // checks on every static prop and unit.
@@ -326,7 +396,7 @@ impl GameLogic {
                         || !(has_ml_behavior_false && traits_matched && !traits_has_missile_launcher)
                             && obj.missile_launcher_ini().is_some());
                 #[cfg(feature = "game_client")]
-                let needs_fx_env = obj.topple_data.is_some()
+                let needs_fx_env = active_topple
                     || obj.structure_collapse_data.is_some()
                     || maybe_missile_launcher;
                 #[cfg(feature = "game_client")]

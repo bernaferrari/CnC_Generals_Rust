@@ -491,6 +491,13 @@ impl HostHackerIncomeRegistry {
         self.pending_command.remove(&hacker_id)
     }
 
+    #[inline]
+    pub fn has_any_tracked(&self) -> bool {
+        !self.active_hackers.is_empty()
+            || !self.next_deposit_frame.is_empty()
+            || !self.pack_phase.is_empty()
+    }
+
     pub fn tracked_pack_ids(&self) -> Vec<ObjectId> {
         self.pack_phase.keys().copied().collect()
     }
