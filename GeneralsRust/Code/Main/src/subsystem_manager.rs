@@ -2817,6 +2817,17 @@ impl SubsystemManager {
         }
     }
 
+    /// Reset only the input subsystem (e.g. on WM_SETFOCUS / WM_KILLFOCUS)
+    /// without broadcasting a spurious inactive focus transition.
+    pub fn reset_input_system(&mut self) -> Result<()> {
+        if let Some(input_system) = self.get_mut::<InputSystemSubsystem>() {
+            if let Err(err) = input_system.reset() {
+                warn!("Failed to reset input system during focus change: {}", err);
+            }
+        }
+        Ok(())
+    }
+
     /// Notify all subsystems of focus change (for graphics device reset equivalent)
     pub fn notify_focus_change(&mut self, active: bool) -> Result<()> {
         info!(

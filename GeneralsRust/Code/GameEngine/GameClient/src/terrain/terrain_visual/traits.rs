@@ -103,6 +103,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.tree_buffer.clear_all_trees();
         self.skybox_background_view = None;
         self.skybox_background_bind_group = None;
+        self.skybox_face_bind_groups = [None, None, None, None, None];
         self.restore_initial_skybox_textures()?;
         self.ensure_default_textures();
 

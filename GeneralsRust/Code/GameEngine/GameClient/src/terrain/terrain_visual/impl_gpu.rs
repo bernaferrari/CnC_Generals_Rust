@@ -48,6 +48,7 @@ impl TerrainVisualImpl {
         // drop them so the next refresh rebuilds against this device instead
         // of binding stale textures (wgpu cross-device bind is invalid).
         self.skybox_textures = [None, None, None, None, None];
+        self.skybox_face_bind_groups = [None, None, None, None, None];
         self.road_named_bind_groups.clear();
         self.overlay_gpu_meshes_dirty = true;
         self.projected_shadow_gpu = None;
@@ -1299,7 +1300,7 @@ impl TerrainVisualImpl {
         };
 
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, bind_group, &[]);
+        pass.set_bind_group(0, bind_group.as_ref(), &[]);
         pass.draw(0..3, 0..1);
     }
 

@@ -254,8 +254,8 @@ impl CnCGameEngine {
                     let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.world_services);
                     let _ = self.subsystem_manager.notify_audio_focus_change(active, &audio);
                 }
-                // The original input-focus callback resets on both gain and loss.
-                let _ = self.subsystem_manager.notify_focus_change(false);
+                // The original input-focus callback resets keys on both gain and loss.
+                let _ = self.subsystem_manager.reset_input_system();
             }
         }
         result
@@ -273,17 +273,13 @@ impl CnCGameEngine {
         // Update the message processor's fullscreen state
         self.message_processor.set_fullscreen(fullscreen);
 
-        // In a complete implementation, we would:
-        // 1. Change the winit window to fullscreen/windowed
-        // 2. Reconfigure the surface
-        // 3. Update render targets
-
         if fullscreen {
             info!("Switching to fullscreen mode");
-            // self.window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+            self.window
+                .set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
         } else {
             info!("Switching to windowed mode");
-            // self.window.set_fullscreen(None);
+            self.window.set_fullscreen(None);
         }
 
         self.is_windowed = !fullscreen;

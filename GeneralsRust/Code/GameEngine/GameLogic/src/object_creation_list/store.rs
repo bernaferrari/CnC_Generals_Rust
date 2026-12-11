@@ -650,6 +650,50 @@ fn ensure_default_object_creation_lists_loaded_in(
             }
         }
 
+        // Also consult the engine FileSystem (which mounts INIZH.big and
+        // GENERALS_ASSETS_DIR) so retail archive installs load all OCLs at boot.
+        if let Some(common) = game_engine::common::common_services::try_common_services() {
+            if let Ok(mut fs_guard) = common.application.file_system.lock() {
+                for candidate in [
+                    "Data\\INI\\ObjectCreationList.ini",
+                    "Data/INI/ObjectCreationList.ini",
+                    "Data\\INI\\Default\\ObjectCreationList.ini",
+                    "Data/INI/Default/ObjectCreationList.ini",
+                ] {
+                    if let Some(mut file) = fs_guard.open_file(
+                        candidate,
+                        game_engine::common::system::file::FileAccess::READ,
+                    ) {
+                        let mut bytes = Vec::new();
+                        let mut buf = [0u8; 8192];
+                        loop {
+                            match file.read(&mut buf) {
+                                Ok(0) => break,
+                                Ok(n) => bytes.extend_from_slice(&buf[..n]),
+                                Err(_) => {
+                                    bytes.clear();
+                                    break;
+                                }
+                            }
+                        }
+                        if !bytes.is_empty() {
+                            let content = String::from_utf8_lossy(&bytes);
+                            if let Ok(count) = load_object_creation_lists_into(services, &content, true)
+                                && count > 0
+                            {
+                                log::info!(
+                                    "Loaded {} ObjectCreationList definitions from engine FileSystem ({})",
+                                    count,
+                                    candidate
+                                );
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         log::warn!("ObjectCreationList definitions could not be loaded from default paths");
     });
 }

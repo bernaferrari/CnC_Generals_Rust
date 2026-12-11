@@ -176,10 +176,13 @@ pub struct TerrainVisualImpl {
     blend_texture: Option<Texture>,
     detail_textures: Vec<Texture>,
     skybox_textures: [Option<Texture>; 5],
+    /// Per-face cached `(face_name, BindGroup)` so rotating the camera across
+    /// N/E/S/W reuses GPU bind groups without reallocating every turn.
+    skybox_face_bind_groups: [Option<(String, Arc<BindGroup>)>; 5],
     initial_skybox_texture_names: [Option<String>; 5],
     current_skybox_texture_names: [Option<String>; 5],
     skybox_background_view: Option<TextureView>,
-    skybox_background_bind_group: Option<BindGroup>,
+    skybox_background_bind_group: Option<Arc<BindGroup>>,
     skybox_background_pipeline: Option<wgpu::RenderPipeline>,
     skybox_background_bind_group_layout: Option<Arc<wgpu::BindGroupLayout>>,
     skybox_sampler: Option<Sampler>,

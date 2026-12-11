@@ -1129,6 +1129,7 @@ impl TerrainVisualImpl {
             && selected_index != 0
         {
             self.skybox_textures[0] = None;
+            self.skybox_face_bind_groups[0] = None;
         }
 
         let face_name = if used_gradient {
@@ -1144,6 +1145,15 @@ impl TerrainVisualImpl {
             return Ok(());
         }
 
+        // Reuse the cached bind group for this face if already built.
+        if let Some((cached_name, cached_bg)) = &self.skybox_face_bind_groups[selected_index] {
+            if cached_name == &face_name {
+                self.last_skybox_face_bind = Some(face_name);
+                self.skybox_background_bind_group = Some(Arc::clone(cached_bg));
+                return Ok(());
+            }
+        }
+
         let view = self.skybox_textures[selected_index]
             .as_ref()
             .expect("selected skybox texture must exist")
@@ -1153,7 +1163,7 @@ impl TerrainVisualImpl {
             .as_ref()
             .expect("skybox sampler should be initialised");
 
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind_group = Arc::new(device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("Terrain Skybox Background Bind Group"),
             layout: layout.as_ref(),
             entries: &[
@@ -1166,9 +1176,11 @@ impl TerrainVisualImpl {
                     resource: wgpu::BindingResource::Sampler(sampler),
                 },
             ],
-        });
+        }));
 
         info!("Skybox background bind group ready using {}", face_name);
+        self.skybox_face_bind_groups[selected_index] =
+            Some((face_name.clone(), Arc::clone(&bind_group)));
         self.last_skybox_face_bind = Some(face_name);
         self.skybox_background_view = Some(view);
         self.skybox_background_bind_group = Some(bind_group);
@@ -1183,9 +1195,11 @@ impl TerrainVisualImpl {
             self.last_skybox_face_bind = None;
             self.skybox_background_bind_group = None;
             self.skybox_background_view = None;
+            self.skybox_face_bind_groups[0] = None;
         }
         for (i, texture) in loaded_textures {
             self.skybox_textures[i] = Some(texture);
+            self.skybox_face_bind_groups[i] = None;
         }
     }
 

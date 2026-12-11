@@ -235,6 +235,7 @@ impl TerrainVisualImpl {
             blend_texture: None,
             detail_textures: Vec::new(),
             skybox_textures: [None, None, None, None, None],
+            skybox_face_bind_groups: [None, None, None, None, None],
             initial_skybox_texture_names: [None, None, None, None, None],
             current_skybox_texture_names: [None, None, None, None, None],
             skybox_background_view: None,

@@ -127,6 +127,7 @@ fn host_local_receiving(
         glam::Vec3::new(definition.loc[0], definition.loc[1], definition.loc[2]);
     let local = match definition.bone.as_deref() {
         None => position,
+        Some(bone) if bone.is_empty() || bone.eq_ignore_ascii_case("None") => position,
         Some(bone) if !definition.random_bone => {
             receiving_pristine_bone_translation(source, bone, 0, effects).unwrap_or_else(|error| {
                 log::warn!("receiving transition bone {bone} unavailable: {error}");

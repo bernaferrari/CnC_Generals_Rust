@@ -222,23 +222,21 @@ impl WindowMessageHandler for GameMessageHandler {
     fn handle_cursor_request(&mut self) -> Result<bool> {
         if self.is_app_active && !self.is_windowed {
             if !self.cursor_locked {
-                info!("🖱️ Locking cursor to window");
                 let mut grabbed = false;
                 self.with_window(|window| {
-                    if window
-                        .set_cursor_grab(CursorGrabMode::Confined)
-                        .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked))
-                        .is_ok()
-                    {
-                        window.set_cursor_visible(false);
+                    // RTS play relies on the live OS cursor and CursorMoved
+                    // coordinates. Never fall back to CursorGrabMode::Locked
+                    // (which calls CGAssociateMouseAndMouseCursorPosition(false)
+                    // on macOS and freezes the cursor in place) and never hide
+                    // the OS cursor here.
+                    if window.set_cursor_grab(CursorGrabMode::Confined).is_ok() {
                         grabbed = true;
-                    } else {
-                        warn!("Cursor grab not supported on this platform");
                     }
+                    window.set_cursor_visible(true);
                 });
                 self.cursor_locked = grabbed;
             }
-            Ok(true)
+            Ok(self.cursor_locked)
         } else {
             if self.cursor_locked {
                 self.with_window(|window| {
@@ -278,18 +276,21 @@ impl WindowMessageHandler for GameMessageHandler {
             self.cursor_locked = false;
         }
 
-        // On focus gain, restore cursor to the custom game cursor.
-        // C++: TheWin32Mouse->lostFocus(FALSE) then TheWin32Mouse->setCursor().
+        // On focus gain, restore cursor visibility and (where supported) soft
+        // confinement without ever entering CursorGrabMode::Locked on macOS.
         if gained {
+            let mut grabbed = false;
             self.with_window(|window| {
                 if !self.is_windowed {
-                    let _ = window
-                        .set_cursor_grab(CursorGrabMode::Confined)
-                        .or_else(|_| window.set_cursor_grab(CursorGrabMode::Locked));
-                    window.set_cursor_visible(false);
+                    if window.set_cursor_grab(CursorGrabMode::Confined).is_ok() {
+                        grabbed = true;
+                    }
+                } else {
+                    let _ = window.set_cursor_grab(CursorGrabMode::None);
                 }
+                window.set_cursor_visible(true);
             });
-            self.cursor_locked = !self.is_windowed;
+            self.cursor_locked = grabbed;
         }
 
         Ok(())
