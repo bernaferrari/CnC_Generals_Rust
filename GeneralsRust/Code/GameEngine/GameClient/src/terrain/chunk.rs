@@ -2279,6 +2279,24 @@ mod tests {
             !shader.contains("final_color.rgb * cloud * noise"),
             "terrain FS must not multiply cloud+noise unconditionally"
         );
+        assert!(
+            !shader.contains("hash2(cloud_uv)") && !shader.contains("hash2(noise_uv"),
+            "terrain FS must use smooth interpolated noise rather than per-pixel white noise"
+        );
+        assert!(
+            shader.contains("smooth_fbm(cloud_uv)") && shader.contains("smooth_value_noise("),
+            "terrain FS must sample smooth cloud/lightmap noise"
+        );
+
+        let sea_shader = include_str!("shaders/water_sea.wgsl");
+        assert!(
+            !sea_shader.contains("in.tex_coords * 0.25"),
+            "sea water FS must not map per-tile UVs across the clamped reflection texture"
+        );
+        assert!(
+            sea_shader.contains("in.world_position.xz") && sea_shader.contains("in.proj_clip"),
+            "sea water FS must use seamless world-space ripples and screen-projected reflection"
+        );
     }
 
     #[test]

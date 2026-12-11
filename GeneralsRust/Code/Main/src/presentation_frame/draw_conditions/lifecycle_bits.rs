@@ -170,10 +170,33 @@ impl DrawConditionFacts {
                     WeaponSlotType::Tertiary => c,
                 };
                 // C++ sets WSF_PREATTACK only for WeaponStatus::PRE_ATTACK
-                // (Object.cpp:4719-4727). Approaching or aiming units never
-                // pop into PREATTACK poses here.
-                if self.weapon_fire_status == Some(WeaponFireStatus::PreAttack) {
+                // (Object.cpp:4719-4727) while attacking (Object.cpp:4707).
+                // Approaching, non-attacking, or running infantry never pop
+                // into PREATTACK poses here.
+                let infantry_moving =
+                    matches!(self.object_type, PresentationObjectType::Infantry) && self.moving;
+                if self.attacking
+                    && !infantry_moving
+                    && self.weapon_fire_status == Some(WeaponFireStatus::PreAttack)
+                {
                     bits |= 1u128 << pre_b;
+                }
+                if infantry_moving || (!self.attacking && !self.is_firing_weapon) {
+                    use crate::game_logic::host_enum_table_residual::{
+                        MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
+                        MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B,
+                        MC_BIT_FIRING_C,
+                    };
+                    for b in [
+                        MC_BIT_FIRING_A,
+                        MC_BIT_BETWEEN_FIRING_SHOTS_A,
+                        MC_BIT_FIRING_B,
+                        MC_BIT_BETWEEN_FIRING_SHOTS_B,
+                        MC_BIT_FIRING_C,
+                        MC_BIT_BETWEEN_FIRING_SHOTS_C,
+                    ] {
+                        bits &= !(1u128 << b);
+                    }
                 }
             }
             // C++ TurretAI::friend_turnTowardsAngle (TurretAI.cpp:378-395) owns
@@ -219,10 +242,16 @@ impl DrawConditionFacts {
                     WeaponSlotType::Secondary => b,
                     WeaponSlotType::Tertiary => c,
                 };
+                let infantry_moving =
+                    matches!(self.object_type, PresentationObjectType::Infantry) && self.moving;
                 let coast = !self.is_firing_weapon
                     && self.continuous_fire_coast_until_frame > self.logic_frame
                     && self.continuous_fire_coast_until_frame > 0;
-                if coast || self.weapon_fire_status == Some(WeaponFireStatus::ReloadingClip) {
+                if !infantry_moving
+                    && (coast
+                        || (self.attacking
+                            && self.weapon_fire_status == Some(WeaponFireStatus::ReloadingClip)))
+                {
                     bits |= 1u128 << reload_b;
                 }
             }

@@ -234,12 +234,14 @@ impl FileSystemSubsystem {
             search_paths.push(cwd.join("windows_game/Command & Conquer Generals/Data"));
         }
 
-        // GameClient terrain, skybox, and Roads.ini texture loaders open via
-        // the shared Common FileSystem. Give its BIG backend the same base
-        // install roots as ArchiveFileSystem, which C++ Win32BIGFileSystem
-        // mounts after the Zero Hour archives (Win32BIGFileSystem.cpp:37-49).
-        // Otherwise AssetManager can see Textures.big while the renderer's
-        // FileSystem still reports TSMorning and road textures as missing.
+        // GameClient terrain, skybox, UI mapped images, and Roads.ini texture
+        // loaders open via the shared Common FileSystem's BigArchiveBackend.
+        // Match C++ Win32BIGFileSystem::init() (Win32BIGFileSystem.cpp:37-49):
+        // mount Zero Hour archives FIRST and original Generals archives SECOND
+        // (with overwrite=false), so Zero Hour textures such as
+        // `SCLogosUserInterface512_001.tga` are never shadowed by Base Generals'
+        // `Textures.big` while base-only assets (ground tiles, shared W3Ds) still
+        // fall through cleanly.
         // Loose files stay on the Zero Hour roots: Win32LocalFileSystem opens
         // relative to the ZH install, so base Generals loose data (e.g. its
         // older Data\\Scripts\\SkirmishScripts.scb) must not shadow ZH's.
@@ -254,15 +256,37 @@ impl FileSystemSubsystem {
                 deduped.push(path);
             }
         }
-        let mut big_paths = deduped.clone();
-        for path in crate::assets::archive::base_generals_mount_dirs() {
+        let mut big_paths = Vec::new();
+        let mut seen_big = HashSet::new();
+        let mut push_big = |path: PathBuf| {
             let key = path
                 .to_string_lossy()
                 .replace('\\', "/")
                 .to_ascii_lowercase();
-            if seen.insert(key) {
+            if seen_big.insert(key) {
                 big_paths.push(path);
             }
+        };
+        for env_key in ["GENERALS_ASSETS_DIR", "GENERALS_INSTALL_PATH"] {
+            if let Ok(value) = std::env::var(env_key) {
+                if !value.is_empty() {
+                    let root = PathBuf::from(value);
+                    push_big(root.clone());
+                    push_big(root.join("Data"));
+                }
+            }
+        }
+        for path in game_engine::common::system::install_layout::zh_install_roots() {
+            push_big(path);
+        }
+        for path in game_engine::common::system::install_layout::extracted_asset_roots() {
+            push_big(path);
+        }
+        for path in &deduped {
+            push_big(path.clone());
+        }
+        for path in crate::assets::archive::base_generals_mount_dirs() {
+            push_big(path);
         }
 
         let local_backend = file_system.ensure_backend(LocalFileSystem::new);

@@ -7,8 +7,8 @@ fn river_params(phase: f32, is_trapezoid: f32) -> [f32; 4] {
     [phase, RIVER_NOISE_REPEAT, RIVER_REFLECTION, is_trapezoid]
 }
 
-const SEA_BUMP_SCALE: f32 = 0.05;
-const SEA_REFLECTION_STRENGTH: f32 = 0.35;
+const SEA_BUMP_SCALE: f32 = 0.045;
+const SEA_REFLECTION_STRENGTH: f32 = 0.45;
 
 fn sea_params_bytes(bump_frame: u32) -> [u8; 16] {
     let mut out = [0u8; 16];

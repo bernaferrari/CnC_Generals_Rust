@@ -150,15 +150,18 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
 
     // C++ HeightMap.cpp:1889/1980-2001 — doCloud = UseCloudMap && !NIGHT,
     // noise/lightmap = UseLightMap. Packed in camera.position.w as bit0/bit1.
+    // Sample smooth low-frequency interpolated value noise rather than raw
+    // per-fragment white noise so clouds drift softly and mountains never
+    // strobe or shimmer while the camera moves.
     let mode = i32(camera.position.w + 0.5);
     if ((mode & 1) != 0) {
-        let cloud_uv = in.world_position.xz * 0.002 + vec2<f32>(camera.time * -0.02, camera.time * -0.03);
-        let cloud = 0.70 + 0.30 * hash2(cloud_uv);
+        let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);
+        let cloud = 0.80 + 0.20 * smooth_fbm(cloud_uv);
         final_color = vec4<f32>(final_color.rgb * cloud, final_color.a);
     }
     if ((mode & 2) != 0) {
         let noise_uv = in.world_position.xz * 0.015;
-        let noise = 0.85 + 0.15 * hash2(noise_uv + vec2<f32>(17.0, 9.0));
+        let noise = 0.90 + 0.10 * smooth_value_noise(noise_uv + vec2<f32>(17.0, 9.0));
         final_color = vec4<f32>(final_color.rgb * noise, final_color.a);
     }
 
@@ -177,6 +180,23 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
 
 fn hash2(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2<f32>(127.1, 311.7))) * 43758.5453);
+}
+
+fn smooth_value_noise(p: vec2<f32>) -> f32 {
+    let i = floor(p);
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let a = hash2(i);
+    let b = hash2(i + vec2<f32>(1.0, 0.0));
+    let c = hash2(i + vec2<f32>(0.0, 1.0));
+    let d = hash2(i + vec2<f32>(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+fn smooth_fbm(p: vec2<f32>) -> f32 {
+    let n0 = smooth_value_noise(p);
+    let n1 = smooth_value_noise(p * 2.03 + vec2<f32>(31.4, 17.8));
+    return n0 * 0.65 + n1 * 0.35;
 }
 
 fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4<f32> {

@@ -200,7 +200,13 @@ impl TerrainVisualImpl {
                     depth_write_enabled: Some(false),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual),
                     stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
+                    // Coplanar overlay over the base terrain mesh; tiny negative
+                    // bias prevents Z-fighting flashes on steep mountain slopes.
+                    bias: wgpu::DepthBiasState {
+                        constant: -1,
+                        slope_scale: -1.0,
+                        clamp: 0.0,
+                    },
                 }),
                 multisample: wgpu::MultisampleState {
                     count: 1,
@@ -498,7 +504,11 @@ impl TerrainVisualImpl {
                     depth_write_enabled: Some(write_depth),
                     depth_compare: Some(wgpu::CompareFunction::LessEqual), // Roads should render on top of terrain
                     stencil: wgpu::StencilState::default(),
-                    bias: wgpu::DepthBiasState::default(),
+                    bias: wgpu::DepthBiasState {
+                        constant: -2,
+                        slope_scale: -1.0,
+                        clamp: 0.0,
+                    },
                 }),
                 multisample: wgpu::MultisampleState {
                     count: 1,

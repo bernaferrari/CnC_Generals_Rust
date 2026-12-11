@@ -440,6 +440,84 @@ fn weapon_status_sets_between_firing_model_condition() {
 }
 
 #[test]
+fn moving_or_non_attacking_infantry_clears_weapon_fire_model_conditions() {
+    use crate::game_logic::host_enum_table_residual::{
+        MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_FIRING_A, MC_BIT_PREATTACK_A, MC_BIT_RELOADING_A,
+    };
+    use crate::game_logic::{KindOf, Team, ThingTemplate, Weapon};
+
+    let mut _attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
+    let mut shot_combat = crate::game_logic::combat::CombatSystem::new();
+    let mut tmpl = ThingTemplate::new("AmericaInfantryMissileDefender");
+    tmpl.set_health(100.0);
+    tmpl.add_kind_of(KindOf::Infantry);
+    tmpl.add_kind_of(KindOf::Attackable);
+    let mut missile_man = Object::new(tmpl.clone(), ObjectId(1), Team::USA);
+    let tgt = Object::new(tmpl, ObjectId(2), Team::GLA);
+    crate::fixture_content::arm_slot_with_stats(
+        &mut missile_man,
+        0,
+        Weapon {
+            damage: 40.0,
+            range: 175.0,
+            reload_time: 1.0,
+            last_fire_time: -100.0,
+            ..Weapon::default()
+        },
+    );
+
+    assert!(missile_man.fire_at(
+        tgt.id,
+        1.0,
+        0,
+        &mut shot_combat,
+        &mut _attack_output,
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new())
+    ));
+    assert_eq!(
+        missile_man.weapon_fire_status,
+        WeaponFireStatus::BetweenFiringShots
+    );
+    assert_ne!(
+        missile_man.model_condition_bits & (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A),
+        0,
+        "stationary attacking missile infantry keeps BETWEEN_FIRING_SHOTS_A"
+    );
+
+    // Chasing/moving while still in attack state must clear weapon fire bits
+    // so ConditionState = MOVING wins over BETWEEN_FIRING_SHOTS_A / RELOADING_A.
+    missile_man.status.moving = true;
+    missile_man.weapon_fire_status = WeaponFireStatus::ReloadingClip;
+    missile_man.sync_weapon_model_conditions_from_status();
+    let any_weapon_bit = (1u128 << MC_BIT_PREATTACK_A)
+        | (1u128 << MC_BIT_FIRING_A)
+        | (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A)
+        | (1u128 << MC_BIT_RELOADING_A);
+    assert_eq!(
+        missile_man.model_condition_bits & any_weapon_bit,
+        0,
+        "running infantry must not keep firing/reloading model condition bits"
+    );
+
+    // Stopping attack (C++ Object.cpp:4707 !OBJECT_STATUS_IS_ATTACKING) must
+    // also clear weapon fire bits even when standing still.
+    missile_man.status.moving = false;
+    missile_man.status.attacking = true;
+    missile_man.weapon_fire_status = WeaponFireStatus::BetweenFiringShots;
+    missile_man.sync_weapon_model_conditions_from_status();
+    assert_ne!(
+        missile_man.model_condition_bits & (1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_A),
+        0
+    );
+    missile_man.stop_attack(&mut crate::game_logic::ObjectAudio::record(&mut Vec::new()));
+    assert_eq!(
+        missile_man.model_condition_bits & any_weapon_bit,
+        0,
+        "non-attacking unit must clear weapon fire condition bits (WSF_NONE)"
+    );
+}
+
+#[test]
 fn weapon_fire_status_between_shots_after_fire() {
     let mut _attack_output = crate::game_logic::host_attack_log::AttackEvents::default();
 

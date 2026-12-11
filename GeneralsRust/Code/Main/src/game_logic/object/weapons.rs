@@ -568,6 +568,20 @@ impl Object {
         for b in WEAPON_MC_BITS {
             self.model_condition_bits &= !(1u128 << b);
         }
+        // C++ Object::adjustModelConditionForWeaponStatus (Object.cpp:4707-4714):
+        // When not attacking, force WSF_NONE so a unit ordered to move while
+        // its weapon is still in BetweenFiringShots / ReloadingClip / PreAttack
+        // drops the firing pose instead of running in a firing animation.
+        // Infantry pursuing/moving between shots cannot fire on the move either,
+        // so clear weapon fire condition bits while infantry are moving so
+        // `ConditionState = MOVING` wins over `BETWEEN_FIRING_SHOTS_A` /
+        // `MOVING RELOADING_A` (e.g., AmericaInfantryMissileDefender, ChinaInfantryTankHunter).
+        if self.is_kind_of(KindOf::Infantry) && self.status.moving {
+            return;
+        }
+        if !self.status.is_firing_weapon && !self.status.attacking {
+            return;
+        }
         let base = match self.active_weapon_slot {
             1 => 4usize,
             2 => 8usize,

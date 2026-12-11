@@ -290,13 +290,13 @@ impl ArchiveFileSystem {
         }
         if let Ok(from_env) = std::env::var("GENERALS_BASE_INSTALL_PATH") {
             let path = PathBuf::from(from_env);
-            direct_install_candidates.push(path.clone());
             root_candidates.push(path);
         }
-        // C++ Win32BIGFileSystem.cpp:39-49 — original Generals InstallPath.
+        // C++ Win32BIGFileSystem.cpp:39-49 — original Generals InstallPath
+        // mounts AFTER Zero Hour archives via `base_generals_mount_dirs()` below,
+        // so it never shadows Zero Hour `*ZH.big` entries.
         if let Ok(from_env) = std::env::var("GENERALS_BASE_DIR") {
             let path = PathBuf::from(from_env);
-            direct_install_candidates.push(path.clone());
             root_candidates.push(path);
         }
 

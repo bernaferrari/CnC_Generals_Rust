@@ -1660,6 +1660,7 @@ impl Object {
         self.set_status_aiming_weapon(false);
         self.set_status_firing_weapon(false);
         self.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
+        self.sync_weapon_model_conditions_from_status();
     }
 
     /// Clear combat engagement data without changing the retained AI machine.

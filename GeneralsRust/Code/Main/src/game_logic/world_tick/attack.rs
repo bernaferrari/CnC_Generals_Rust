@@ -188,6 +188,7 @@ impl GameLogic {
             u.status.is_aiming_weapon = false;
             u.status.is_firing_weapon = false;
             u.set_attack_substate(crate::game_logic::AttackSubState::AimAtTarget);
+            u.sync_weapon_model_conditions_from_status();
             if drop_ignore {
                 u.ignored_obstacle_id = None;
             }
@@ -589,6 +590,7 @@ impl GameLogic {
                             AttackSubState::ApproachTarget
                         });
                         u.status.is_aiming_weapon = false;
+                        u.sync_weapon_model_conditions_from_status();
                     }
                     self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
                     return Ok(AttackMachineResult::Continue);
@@ -633,6 +635,7 @@ impl GameLogic {
                             AttackSubState::ApproachTarget
                         });
                         u.status.is_firing_weapon = false;
+                        u.sync_weapon_model_conditions_from_status();
                     }
                     self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
                     return Ok(AttackMachineResult::Continue);
