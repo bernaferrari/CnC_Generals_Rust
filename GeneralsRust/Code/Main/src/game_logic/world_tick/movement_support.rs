@@ -2654,6 +2654,7 @@ impl GameLogic {
                                 let stepped = if obj.is_braking {
                                     posed
                                 } else {
+                                    obj.horizontal_stepped_frame = Some(pose_frame);
                                     posed
                                         + Vec3::new(
                                             obj.movement.velocity.x * dt,

@@ -86,18 +86,26 @@ impl GameLogic {
         // Only mobile / physics-active bodies need terrain samples + motion step —
         // sampling every structure on Lone Eagle (~900 objs) dominated host frames.
         let ground_heights: Vec<(ObjectId, std::sync::Weak<()>, f32)> = {
-            let mut out = Vec::new();
+            let mut out = Vec::with_capacity(self.objects.registered_len().min(128));
+            let projectiles = self.combat_system.get_projectiles();
+            let has_projectile_actors = projectiles
+                .values()
+                .any(|shot| shot.projectile_actor_birth.is_some());
+            // Hold one terrain read guard across the entire snapshot pass
+            // rather than re-acquiring the RwLock once per mobile unit.
+            let terrain_owner = self.world_services.terrain();
+            let terrain_guard = terrain_owner
+                .read()
+                .unwrap_or_else(|error| error.into_inner());
+            let geometry = terrain_guard.geometry();
             for (id, o) in self.objects.registered() {
                 // The cargo delivery update already installs this plane's position.
                 if self.authored_paradrop_owns_motion(*id, o) {
                     continue;
                 }
                 // The projectile phase advances the actor's owned flight.
-                if self
-                    .combat_system
-                    .get_projectiles()
-                    .get(id)
-                    .is_some_and(|shot| {
+                if has_projectile_actors
+                    && projectiles.get(id).is_some_and(|shot| {
                         shot.projectile_actor_birth
                             .is_some_and(|birth| self.spawn_identity_matches(*id, birth.0, birth.1))
                     })
@@ -127,7 +135,7 @@ impl GameLogic {
                 }
                 let p = o.get_position();
                 let terrain_y = self
-                    .terrain_height_at(glam::Vec3::new(p.x, 0.0, p.z))
+                    .terrain_height_with_geometry(glam::Vec3::new(p.x, 0.0, p.z), geometry)
                     .unwrap_or(0.0);
                 let layer_height = self.pathfinding_system.grid.layer_height_clipped(
                     p,

@@ -1682,3 +1682,65 @@ fn blocked_loco_update_scrubs_instead_of_marching() {
         obj.movement.velocity.x
     );
 }
+
+#[test]
+fn hover_ship_coasting_or_waypoint_arrival_never_jumps_30x() {
+    let mut logic = GameLogic::new();
+    let id = ObjectId(9711);
+    let mut tmpl = ThingTemplate::new("AmphibiousTransport");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let mut hover = Object::new(tmpl, id, Team::USA);
+    hover.set_position(Vec3::new(100.0, 11.0, 100.0));
+    hover.ground_height = 0.0;
+    hover.set_orientation(0.0);
+    hand_locomotor(&mut hover, LocomotorAppearance::Hover);
+    hover.loco_appearance = LocomotorAppearance::Hover;
+    hover.movement.max_speed = 40.0;
+    hover.movement.velocity = Vec3::new(40.0, 0.0, 0.0);
+    // Simulate waypoint-leg arrival frame: update_movement already stepped
+    // horizontal v * dt, then ClearTargetAndBraking cleared target_position.
+    hover.horizontal_stepped_frame = Some(logic.get_frame());
+    logic.objects.insert(id, hover);
+
+    let frame = logic.get_frame();
+    let _ = logic
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .step_motion_contact_with_effects(
+            crate::game_logic::object::MotionContact::Start(0.0),
+            false,
+            frame,
+            None,
+            None,
+            &mut Default::default(),
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    let after_arrival = logic.objects.get(&id).unwrap().get_position().x;
+    assert!(
+        (after_arrival - 100.0).abs() < 1e-4,
+        "already-stepped arrival frame must not double-step or 30x jump, x={after_arrival}"
+    );
+
+    // Next frame: coasting without target_position must integrate v / 30 (~1.33),
+    // NOT raw v (40.0).
+    let _ = logic
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .step_motion_contact_with_effects(
+            crate::game_logic::object::MotionContact::Start(0.0),
+            false,
+            frame + 1,
+            None,
+            None,
+            &mut Default::default(),
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    let after_coast = logic.objects.get(&id).unwrap().get_position().x;
+    let dx = after_coast - after_arrival;
+    assert!(
+        (dx - (40.0 / 30.0)).abs() < 0.05,
+        "coasting Hover ship must move v/30 (~1.33), not jump 40 units; dx={dx}"
+    );
+}

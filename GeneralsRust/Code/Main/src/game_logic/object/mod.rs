@@ -717,6 +717,11 @@ pub struct Object {
     /// C++ m_requestedVictimID residual.
     #[serde(default)]
     pub requested_victim_id: Option<ObjectId>,
+    /// Logic frame in which `update_movement` already integrated horizontal
+    /// `v.xz * dt`, preventing `step_motion_contact` from re-applying `v.xz`
+    /// as a 30x per-frame teleport on waypoint-leg arrival frames.
+    #[serde(skip)]
+    pub(crate) horizontal_stepped_frame: Option<u32>,
     /// C++ `AIUpdateInterface::m_repulsor2` — prior safe-path threat.
     #[serde(default)]
     pub safe_path_repulsor2: Option<ObjectId>,

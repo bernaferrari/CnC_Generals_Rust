@@ -491,14 +491,26 @@ impl Object {
                 } else {
                     v.y
                 };
+                let already_stepped_horiz = self.horizontal_stepped_frame == Some(frame);
                 let mut new_pos = if self.is_braking && self.is_kind_of(KindOf::Projectile) {
                     old_pos
                 } else if self.is_braking {
                     old_pos + glam::Vec3::new(0., vertical, 0.)
                 } else if self.loco_appearance == LocomotorAppearance::Thrust {
                     old_pos + v / 30.
-                } else if marching {
+                } else if marching || already_stepped_horiz {
                     old_pos + glam::Vec3::new(0., vertical, 0.)
+                } else if matches!(
+                    self.loco_appearance,
+                    LocomotorAppearance::Hover | LocomotorAppearance::Wings
+                ) && self.selected_locomotor_definition.is_some()
+                    && self.shock.stun_frames == 0
+                {
+                    // C++ Hover / Wings maintain horizontal velocity in host
+                    // units/second while coasting after waypoint arrival;
+                    // integrate at 1/30s per logic frame so ships and aircraft
+                    // glide smoothly instead of jumping 30x in one tick.
+                    old_pos + glam::Vec3::new(v.x / 30., vertical, v.z / 30.)
                 } else {
                     old_pos + v
                 };

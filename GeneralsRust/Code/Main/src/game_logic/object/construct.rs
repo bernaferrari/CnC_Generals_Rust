@@ -612,6 +612,7 @@ impl Object {
             is_safe_path: false,
             is_final_goal: false,
             requested_victim_id: None,
+            horizontal_stepped_frame: None,
             safe_path_repulsor2: None,
 
             requested_destination: None,
@@ -1308,6 +1309,7 @@ impl Object {
             is_safe_path: false,
             is_final_goal: false,
             requested_victim_id: None,
+            horizontal_stepped_frame: None,
             safe_path_repulsor2: None,
 
             requested_destination: None,
