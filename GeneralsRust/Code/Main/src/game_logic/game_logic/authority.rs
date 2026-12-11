@@ -8,45 +8,6 @@ use super::prelude::*;
 use super::script_camera::*;
 use super::*;
 
-impl GameLogic {
-    pub(super) fn seed_sample_objectives(
-        services: &crate::main_services::MainServices,
-    ) -> Vec<ObjectiveDisplay> {
-        let manager = localization::manager_in(services);
-        let manager = manager.read();
-        let localize = |key: &str, fallback: &str| {
-            manager.translate(key).unwrap_or_else(|| fallback.to_owned())
-        };
-        vec![
-            ObjectiveDisplay {
-                id: Some("sample_primary".to_string()),
-                title: localize("objectives.primary.sample.title", "Secure the Area"),
-                description: localize(
-                    "objectives.primary.sample.desc",
-                    "Capture all nearby resource points.",
-                ),
-                status: ObjectiveStatus::Active,
-                progress: Some((0, 3)),
-                category: ObjectiveCategory::Primary,
-            },
-            ObjectiveDisplay {
-                id: Some("sample_secondary".to_string()),
-                title: localize(
-                    "objectives.secondary.sample.title",
-                    "Bonus: Destroy Radar",
-                ),
-                description: localize(
-                    "objectives.secondary.sample.desc",
-                    "Take out the enemy radar installation.",
-                ),
-                status: ObjectiveStatus::Completed,
-                progress: None,
-                category: ObjectiveCategory::Secondary,
-            },
-        ]
-    }
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct DestructionEvent {
     pub(crate) id: ObjectId,
@@ -162,15 +123,13 @@ impl GameLogic {
 impl GameLogic {
     pub(super) fn load_campaign_objectives(
         &self,
-        map_name: &str,
+        _map_name: &str,
         campaign_context: &crate::save_load::CampaignMapContext,
     ) -> Vec<ObjectiveDisplay> {
         let Some(mission) = campaign_context.mission.as_ref() else {
-            log::info!(
-                "No campaign mission metadata found for map '{}'; using sample objectives",
-                map_name
-            );
-            return Self::seed_sample_objectives(&self.main_services);
+            // LoadScreen.cpp:402-404 displays briefing labels separately.
+            // Leave the live list empty until a mission script supplies one.
+            return Vec::new();
         };
 
         let mut displays = Vec::new();
@@ -184,22 +143,7 @@ impl GameLogic {
             }
         }
 
-        if displays.is_empty() {
-            log::warn!(
-                "Mission '{}' ({}) does not define objectives; falling back to samples",
-                mission.name,
-                mission.id
-            );
-            Self::seed_sample_objectives(&self.main_services)
-        } else {
-            log::info!(
-                "Loaded {} mission objectives for '{}' ({})",
-                displays.len(),
-                mission.name,
-                mission.id
-            );
-            displays
-        }
+        displays
     }
 
     pub(super) fn rebuild_objective_lookup(&mut self) {
@@ -250,7 +194,31 @@ impl GameLogic {
         self.set_objective_status(objective_id, ObjectiveStatus::Failed)
     }
 
-    /// Current mission objective displays (campaign residual / UI snapshot source).
+    pub(in crate::game_logic) fn apply_script_objective_update(
+        &mut self,
+        update: crate::game_logic::mission_scripts::ObjectiveUpdate,
+    ) {
+        let status = if update.completed {
+            ObjectiveStatus::Completed
+        } else {
+            ObjectiveStatus::Active
+        };
+        if self.with_objective_mut(&update.name, |objective| {
+            objective.title = update.name.clone();
+            objective.description = update.description.clone();
+            objective.status = status;
+        }) {
+            return;
+        }
+        let mut objective = ObjectiveDisplay::new(
+            Some(update.name.clone()),
+            update.name,
+            update.description,
+            ObjectiveCategory::Primary,
+        );
+        objective.status = status;
+        self.upsert_mission_objective(objective);
+    }
 
     /// Upsert a mission objective residual for presentation/UI freeze.
     pub fn upsert_mission_objective(&mut self, objective: crate::ui::objectives::ObjectiveDisplay) {
@@ -566,4 +534,25 @@ pub enum SpawnedPayloadKind {
     CarpetBomb,
     LeafletContainer,
     ParadropParachute,
+}
+
+#[test]
+fn first_script_objective_update_preserves_completion() {
+    use crate::game_logic::mission_scripts::ObjectiveUpdate;
+    let mut world = GameLogic::new();
+    assert!(world.mission_objectives().is_empty());
+    for (name, completed, expected) in [
+        ("Rescue", true, ObjectiveStatus::Completed),
+        ("RESCUE", false, ObjectiveStatus::Active),
+    ] {
+        world.apply_script_objective_update(ObjectiveUpdate {
+            name: name.into(),
+            description: "Rescue the pilot".into(),
+            completed,
+        });
+        assert_eq!(world.mission_objectives().len(), 1);
+        assert_eq!(world.mission_objectives()[0].status, expected);
+    }
+    world.reset();
+    assert!(world.mission_objectives().is_empty());
 }

@@ -6,7 +6,7 @@
 use generals_main::ai_skirmish_activity::{
     format_ai_activity_report, run_medium_ai_skirmish_activity,
 };
-use generals_main::breadth_scenarios::{format_breadth_report, run_all_breadth};
+use generals_main::breadth_scenarios::{breadth_retail_factions, format_breadth_report, run_all_breadth};
 use generals_main::executable_smoke::{format_executable_smoke_report, run_executable_smoke};
 use generals_main::golden_campaign::{format_campaign_report, run_golden_campaign};
 use generals_main::golden_skirmish::{format_golden_report, run_golden_skirmish};
@@ -14,7 +14,7 @@ use generals_main::map_frame_scenario::{
     MapFrameStatus, format_map_frame_report, run_map_frame_scenario,
 };
 use generals_main::release_candidate::{format_rc_report, run_release_candidate_package};
-use generals_main::shell_smoke::{format_shell_smoke_report, run_shell_smoke};
+use generals_main::shell_smoke::{format_shell_smoke_report, run_retail_presentation_smoke};
 use std::time::Duration;
 
 fn main() -> generals_sim::GameLogicResult<()> {
@@ -102,7 +102,8 @@ fn main() -> generals_sim::GameLogicResult<()> {
     }
 
     // 3) Breadth categories.
-    let breadth = run_all_breadth();
+    let mut breadth = run_all_breadth();
+    breadth.push(breadth_retail_factions());
     println!("{}", format_breadth_report(&breadth));
     for r in &breadth {
         if !r.ok {
@@ -125,7 +126,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
     }
 
     // 5) Shell/boot smoke (headless production types + skirmish start).
-    let shell = run_shell_smoke(8)?;
+    let shell = run_retail_presentation_smoke(8)?;
     println!("{}", format_shell_smoke_report(&shell));
     if shell.status != "success" {
         failed.push(format!("shell {}", shell.detail));
@@ -143,13 +144,14 @@ fn main() -> generals_sim::GameLogicResult<()> {
         ));
     }
 
-    // 6) Campaign residual — SinglePlayer + mission scripts tick + frames.
-    let campaign = run_golden_campaign(None, 5)?;
+    // 6) Observe ten seconds of retail mission startup, independently of victory.
+    let campaign = run_golden_campaign(None, 300)?;
     println!("campaign: {}", format_campaign_report(&campaign));
     if !(campaign.campaign_playable_claim
         && campaign.status == "success"
         && campaign.scripts_tick_ok
-        && campaign.frames_advanced > 0)
+        && campaign.campaign_sit_through_ok
+        && campaign.frames_advanced >= 300)
     {
         failed.push(format!(
             "campaign startup={} status={} scripts_tick={} frames={}",

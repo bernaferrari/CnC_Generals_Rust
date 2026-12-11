@@ -2,6 +2,7 @@
 use crate::game_logic::GameLogic;
 use crate::game_logic::body_damage_rules::{BodyDamagePolicy, BodyDamageRules};
 use crate::save_load::{SaveLoadError, SaveLoadResult};
+use generals_sim::object::BodyDamageType;
 use serde::{Deserialize, Serialize};
 
 /// Receiving thresholds stored as exact IEEE bits.
@@ -11,6 +12,12 @@ pub enum BodyRulesSnapshot {
     Receiving {
         damaged_bits: u32,
         really_damaged_bits: u32,
+    },
+    /// Preserve the existing Receiving wire representation for the retail default.
+    ReceivingWithMovementPenalty {
+        damaged_bits: u32,
+        really_damaged_bits: u32,
+        penalty: BodyDamageType,
     },
 }
 
@@ -23,28 +30,45 @@ pub(super) fn capture(world: &GameLogic) -> BodyRulesSnapshot {
         BodyDamagePolicy::StandaloneRetail => BodyRulesSnapshot::StandaloneRetail,
         BodyDamagePolicy::Receiving(rules) => {
             let (damaged, really_damaged) = rules.thresholds();
-            BodyRulesSnapshot::Receiving {
-                damaged_bits: damaged.to_bits(),
-                really_damaged_bits: really_damaged.to_bits(),
+            let damaged_bits = damaged.to_bits();
+            let really_damaged_bits = really_damaged.to_bits();
+            let penalty = rules.movement_penalty_damage_state;
+            if penalty == BodyDamageType::ReallyDamaged {
+                BodyRulesSnapshot::Receiving {
+                    damaged_bits,
+                    really_damaged_bits,
+                }
+            } else {
+                BodyRulesSnapshot::ReceivingWithMovementPenalty {
+                    damaged_bits,
+                    really_damaged_bits,
+                    penalty,
+                }
             }
         }
     }
 }
 
 pub(super) fn decode_policy(rules: &BodyRulesSnapshot) -> SaveLoadResult<BodyDamagePolicy> {
-    Ok(match *rules {
-        BodyRulesSnapshot::StandaloneRetail => BodyDamagePolicy::StandaloneRetail,
+    let (damaged, really_damaged, penalty) = match *rules {
+        BodyRulesSnapshot::StandaloneRetail => return Ok(BodyDamagePolicy::StandaloneRetail),
         BodyRulesSnapshot::Receiving {
             damaged_bits,
             really_damaged_bits,
-        } => BodyDamagePolicy::Receiving(
-            BodyDamageRules::from_thresholds(
-                f32::from_bits(damaged_bits),
-                f32::from_bits(really_damaged_bits),
-            )
-            .map_err(|error| corrupt(&error))?,
-        ),
-    })
+        } => (damaged_bits, really_damaged_bits, BodyDamageType::ReallyDamaged),
+        BodyRulesSnapshot::ReceivingWithMovementPenalty {
+            damaged_bits,
+            really_damaged_bits,
+            penalty,
+        } => (damaged_bits, really_damaged_bits, penalty),
+    };
+    let mut rules = BodyDamageRules::from_thresholds(
+        f32::from_bits(damaged),
+        f32::from_bits(really_damaged),
+    )
+    .map_err(|error| corrupt(&error))?;
+    rules.movement_penalty_damage_state = penalty;
+    Ok(BodyDamagePolicy::Receiving(rules))
 }
 
 #[cfg(test)]

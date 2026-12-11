@@ -886,7 +886,20 @@ fn moving_ground_position_postload_preserves_saved_pose_claim_and_raw_cursor() {
     if isolated("moving_ground_position_postload_preserves_saved_pose_claim_and_raw_cursor") {
         return;
     }
-    use crate::game_logic::{AIState, ObjectAudio};
+    check_ground_position_after_load(crate::game_logic::AIState::Moving);
+}
+
+#[test]
+fn moving_supply_collector_postload_keeps_occupied_position() {
+    if isolated("moving_supply_collector_postload_keeps_occupied_position") {
+        return;
+    }
+    check_ground_position_after_load(crate::game_logic::AIState::Gathering);
+    check_ground_position_after_load(crate::game_logic::AIState::ReturningResources);
+}
+
+fn check_ground_position_after_load(state: crate::game_logic::AIState) {
+    use crate::game_logic::ObjectAudio;
     use crate::save_load::{DecodedGameSave, SaveFileManager};
 
     let make_world = || {
@@ -930,7 +943,7 @@ fn moving_ground_position_postload_preserves_saved_pose_claim_and_raw_cursor() {
         mover.requested_destination = Some(goal);
         mover.is_final_goal = true;
         mover.set_ai_state(
-            AIState::Moving,
+            state,
             frame,
             &mut ObjectAudio::record(&mut Vec::new()),
         );

@@ -4,8 +4,7 @@
 //! `setCampaign` → `getCurrentMap` → `gotoNextMission`, the same sequence
 //! DifficultySelect / ChallengeMenu use to start maps. Briefing fields come
 //! from Mission INI (IntroMovie, LocationNameLabel, BriefingVoice, objectives).
-//! Score hooks come from CampaignManager `setVictorious` / rank points /
-//! FinalVictoryMovie (ScoreScreen path).
+//! This catalog walk never awards a mission victory.
 
 use super::campaign_manager::CampaignManager;
 use super::challenge_generals::{ChallengeGenerals, NUM_GENERALS};
@@ -29,6 +28,7 @@ pub struct CampaignPlaythroughStep {
     pub briefing_voice: String,
     pub general_name: String,
     pub objective_line0: String,
+    pub briefing_objective_lines: usize,
     pub final_victory_movie: String,
     pub player_faction: String,
     pub rank_points: i32,
@@ -51,6 +51,11 @@ fn step_from_manager(manager: &CampaignManager) -> Option<CampaignPlaythroughSte
         briefing_voice: mission.briefing_voice.sound_file.clone(),
         general_name: mission.general_name.clone(),
         objective_line0: mission.mission_objectives_label[0].clone(),
+        briefing_objective_lines: mission
+            .mission_objectives_label
+            .iter()
+            .filter(|label| !label.is_empty())
+            .count(),
         final_victory_movie: campaign.final_movie_name.clone(),
         player_faction: campaign.player_faction_name.clone(),
         rank_points: manager.get_rank_points(),
@@ -75,14 +80,7 @@ pub fn play_through_campaign(
             break;
         }
     }
-    // ScoreScreen hook: campaign completion latches victorious + keeps rank points.
-    if !steps.is_empty() {
-        manager.set_victorious(true);
-        if let Some(last) = steps.last_mut() {
-            last.victorious = manager.is_victorious();
-            last.rank_points = manager.get_rank_points();
-        }
-    }
+    // Following NextMission links does not establish the result of a game.
     steps
 }
 
@@ -265,7 +263,7 @@ impl CampaignPlaythroughReport {
         let usa_last_ok = self
             .usa_missions
             .last()
-            .is_some_and(|s| s.map_name.to_ascii_lowercase().contains("md_usa05") && s.victorious);
+            .is_some_and(|s| s.map_name.to_ascii_lowercase().contains("md_usa05"));
         let gla_briefing_ok = self.gla_missions.first().is_some_and(|s| {
             s.map_name.to_ascii_lowercase().contains("md_gla01")
                 && s.movie_label.to_ascii_lowercase().contains("md_gla01")
@@ -273,7 +271,7 @@ impl CampaignPlaythroughReport {
         let gla_last_ok = self
             .gla_missions
             .last()
-            .is_some_and(|s| s.map_name.to_ascii_lowercase().contains("md_gla05") && s.victorious);
+            .is_some_and(|s| s.map_name.to_ascii_lowercase().contains("md_gla05"));
         let china_briefing_ok = self.china_missions.first().is_some_and(|s| {
             s.map_name.to_ascii_lowercase().contains("md_chi01")
                 && s.movie_label.to_ascii_lowercase().contains("md_china01")
@@ -281,7 +279,7 @@ impl CampaignPlaythroughReport {
         let china_last_ok = self
             .china_missions
             .last()
-            .is_some_and(|s| s.map_name.to_ascii_lowercase().contains("md_chi05") && s.victorious);
+            .is_some_and(|s| s.map_name.to_ascii_lowercase().contains("md_chi05"));
         let training_briefing_ok = self.training_missions.first().is_some_and(|s| {
             !s.location_name_label.is_empty()
                 || !s.briefing_voice.is_empty()
@@ -297,11 +295,11 @@ impl CampaignPlaythroughReport {
                             && !s.movie_label.is_empty()
                     })
             });
-        let challenge_score_ok = self
+        let challenge_movie_ok = self
             .challenge_campaigns
             .first()
             .and_then(|(_, steps)| steps.last())
-            .is_some_and(|s| s.victorious && !s.final_victory_movie.is_empty());
+            .is_some_and(|s| !s.final_victory_movie.is_empty());
         let generals_ok = self.challenge_general_starts.len() == 9
             && self.challenge_generals_unimplemented == 3
             && NUM_GENERALS == 12
@@ -321,7 +319,7 @@ impl CampaignPlaythroughReport {
             && training_briefing_ok
             && self.usa_maps_on_disk >= 1
             && challenge_ok
-            && challenge_score_ok
+            && challenge_movie_ok
             && generals_ok
             && self
                 .challenge_first
@@ -367,7 +365,11 @@ mod tests {
             (TRUNCATED, &compressed[..compressed.len() / 2]),
         ];
 
-        let directory_size = 16 + members.iter().map(|(name, _)| 9 + name.len()).sum::<usize>();
+        let directory_size = 16
+            + members
+                .iter()
+                .map(|(name, _)| 9 + name.len())
+                .sum::<usize>();
         let data_size = members.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
         let mut archive = Vec::new();
         archive.extend_from_slice(b"BIGF");
@@ -467,6 +469,8 @@ mod tests {
             NUM_GENERALS
         );
         assert_eq!(NUM_GENERALS, 12);
+        assert!(!report.usa_missions[4].victorious);
+        assert_eq!(report.training_missions[0].briefing_objective_lines, 4);
         assert_eq!(report.gla_missions.len(), 5);
         assert!(
             report.gla_missions[0]
@@ -474,7 +478,7 @@ mod tests {
                 .to_ascii_lowercase()
                 .contains("md_gla01")
         );
-        assert!(report.gla_missions[4].victorious);
+        assert!(!report.gla_missions[4].victorious);
         assert_eq!(report.china_missions.len(), 5);
         assert!(
             report.china_missions[0]
@@ -482,12 +486,12 @@ mod tests {
                 .to_ascii_lowercase()
                 .contains("md_china01")
         );
-        assert!(report.china_missions[4].victorious);
+        assert!(!report.china_missions[4].victorious);
         let challenge0_last = report.challenge_campaigns[0]
             .1
             .last()
             .expect("CHALLENGE_0 last mission");
-        assert!(challenge0_last.victorious);
+        assert!(!challenge0_last.victorious);
         assert!(
             challenge0_last
                 .final_victory_movie

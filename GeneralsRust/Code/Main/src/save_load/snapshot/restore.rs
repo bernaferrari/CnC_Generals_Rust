@@ -43,10 +43,11 @@ fn initial_moving_ground_footprint(
     game_logic: &GameLogic,
 ) -> Option<PathPositionFootprint> {
     let ground = PathfindLayerEnum::Ground as u8;
-    // Restrict this continuation to ordinary, uncontained ground movers
-    // with a single authored ground locomotor at construction.
+    // Object.cpp:2571–2587 updates position before AI post-load. A worker
+    // can be moving while gathering or returning supplies. AIUpdate.cpp:
+    // 3169–3180, 5231–5248 only re-registers position for stationary units.
     if !snapshot.status.moving
-        || !matches!(snapshot.status.ai_state, AIState::Moving | AIState::AttackMoving)
+        || snapshot.status.ai_state == AIState::Idle
         || snapshot.container_object.is_some()
         || snapshot.status.garrisoned
         || snapshot.status.disabled_held

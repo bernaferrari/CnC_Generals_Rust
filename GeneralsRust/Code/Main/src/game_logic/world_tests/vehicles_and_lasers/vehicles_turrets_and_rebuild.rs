@@ -1279,25 +1279,52 @@ fn want_to_squish_honors_ally_computer_and_dont_auto_crush() {
 
     let tank = spawn("CpuTank", 3001, Team::China, 1, false);
     let inf = spawn("EnemyInf", 3002, Team::USA, 0, true);
-    let dozer = spawn("AmericaVehicleDozer", 3003, Team::China, 1, false);
-    let tomahawk = spawn("AmericaVehicleTomahawk", 3004, Team::China, 1, false);
+    use crate::fixture_content::{FixtureObject, FixtureWeapon, admit_fixture_content};
+    admit_fixture_content(
+        &mut logic,
+        &[
+            FixtureObject::new("AmericaVehicleDozer")
+                .kind_of("VEHICLE DOZER DONT_AUTO_CRUSH_INFANTRY")
+                .armed("SquishGun"),
+            FixtureObject::new("CustomLauncher")
+                .kind_of("VEHICLE DONT_AUTO_CRUSH_INFANTRY")
+                .armed("SquishGun"),
+        ],
+        &[FixtureWeapon::new("SquishGun").damage(10.0).range(50.0)],
+    );
+    let unflagged = spawn("TomahawkVariant", 3007, Team::China, 1, false);
     let human_tank = spawn("HumanTank", 3005, Team::USA, 0, false);
     let ally_inf = spawn("AllyInf", 3006, Team::USA, 2, true);
     logic.objects.insert(tank.id, tank);
     logic.objects.insert(inf.id, inf);
-    logic.objects.insert(dozer.id, dozer);
-    logic.objects.insert(tomahawk.id, tomahawk);
+    logic.objects.insert(unflagged.id, unflagged);
     logic.objects.insert(human_tank.id, human_tank);
     logic.objects.insert(ally_inf.id, ally_inf);
+    for name in ["AmericaVehicleDozer", "CustomLauncher"] {
+        let id = logic.create_object_for_player(name, 1, glam::Vec3::ZERO).unwrap();
+        let vehicle = logic.objects.get_mut(&id).unwrap();
+        vehicle.crusher_level = 1;
+        vehicle.turret_ai.turret_enabled = true;
+        assert!(vehicle.is_weapon_slot_on_turret(vehicle.selected_weapon_slot().unwrap()));
+        assert!(!logic.want_to_squish_target(id, ObjectId(3002)));
+    }
 
     assert!(
         logic.want_to_squish_target(ObjectId(3001), ObjectId(3002)),
         "computer turreted tank may chase-squish enemy infantry"
     );
-    assert!(!logic.want_to_squish_target(ObjectId(3003), ObjectId(3002)));
-    assert!(!logic.want_to_squish_target(ObjectId(3004), ObjectId(3002)));
     assert!(!logic.want_to_squish_target(ObjectId(3005), ObjectId(3002)));
     assert!(!logic.want_to_squish_target(ObjectId(3001), ObjectId(3006)));
+    assert!(logic.want_to_squish_target(ObjectId(3007), ObjectId(3002)));
+
+    // The pursuit exception is distinct from wantToSquishTarget (AIStates.cpp:2350).
+    assert!(logic.should_chase_attack_target(ObjectId(3001), ObjectId(3002)));
+    assert!(!logic.should_chase_attack_target(ObjectId(3005), ObjectId(3006)));
+    let mut data = logic.ai_definitions.data().clone();
+    data.ai_crushes_infantry = false;
+    logic.set_ai_definition_base(data);
+    assert!(!logic.want_to_squish_target(ObjectId(3001), ObjectId(3002)));
+    assert!(!logic.should_chase_attack_target(ObjectId(3001), ObjectId(3002)));
 }
 
 #[test]
@@ -1338,6 +1365,14 @@ fn attack_state_machine_oor_chases_fleeing_victim() {
         o.movement.velocity = Vec3::new(8.0, 0.0, 0.0); // speed 8 < 20, > 2
         o
     });
+    let attacker = logic.objects.get_mut(&aid).unwrap();
+    attacker.turret_ai.turret_enabled = true;
+    attacker.turret_runtime.controlled_weapon_slots = 0b010;
+    assert!(!logic.should_chase_attack_target(aid, vid));
+    logic.objects.get_mut(&aid).unwrap().turret_runtime.controlled_weapon_slots = 0b001;
+    logic.objects.get_mut(&vid).unwrap().movement.velocity.x = -8.0;
+    assert!(!logic.should_chase_attack_target(aid, vid));
+    logic.objects.get_mut(&vid).unwrap().movement.velocity.x = 8.0;
     assert!(logic.should_chase_attack_target(aid, vid));
     assert_eq!(
         logic.attack_state_enter(aid, vid),
@@ -1398,6 +1433,22 @@ fn attack_state_machine_oor_approaches_stationary_victim() {
         logic.objects[&aid].attack_substate(),
         AttackSubState::ApproachTarget
     );
+
+    // AIStates.cpp:2414-2428 checks for a moved target every ten frames.
+    // Keep an existing route so the empty-path override cannot mask a stale timer.
+    logic.map_loaded = true;
+    let unit = logic.objects.get_mut(&aid).unwrap();
+    unit.waiting_for_path = false;
+    unit.set_approach_timestamp(100);
+    unit.set_prev_victim_pos(Some(Vec3::new(200.0, 0.0, 0.0)));
+    unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::new(170.0, 0.0, 0.0)]);
+    logic.set_fixture_object_position(vid, Vec3::new(200.0, 0.0, 150.0));
+    for frame in 101..=110 {
+        logic.frame = frame;
+        logic.tick_attack_state_machine(aid, vid, 10.0, frame, 1.0);
+        assert_eq!(logic.pathfinding_system.pending_path_count(), usize::from(frame == 110));
+    }
+    assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(logic.objects[&vid].get_position()));
 }
 
 #[test]
@@ -1413,6 +1464,7 @@ fn attack_chase_drops_when_victim_stops_fleeing() {
     logic.objects.insert(aid, {
         let mut o = Object::new(at, aid, Team::USA);
         o.set_position(Vec3::ZERO);
+        o.turret_ai.turret_enabled = true;
         o.movement.max_speed = 20.0;
         crate::fixture_content::arm_with_stats(
             &mut o,
@@ -1433,12 +1485,18 @@ fn attack_chase_drops_when_victim_stops_fleeing() {
         o.movement.velocity = Vec3::ZERO; // stopped
         o
     });
+    logic.map_loaded = true;
+    logic.frame = 1;
     let r = logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
     assert_eq!(r, AttackMachineResult::Continue);
     assert_eq!(
         logic.objects[&aid].attack_substate(),
         AttackSubState::ApproachTarget
     );
+    let unit = &logic.objects[&aid];
+    assert!(unit.is_attack_path);
+    assert_eq!(unit.requested_victim_id, Some(vid));
+    assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
 }
 
 #[test]
@@ -1457,6 +1515,8 @@ fn attack_chase_crush_floors_to_fast_as_possible() {
         o.set_orientation(0.0);
         o.movement.max_speed = 20.0;
         o.movement.velocity = Vec3::new(18.0, 0.0, 0.0);
+        // canPursue requires the current weapon to be on a turret.
+        o.turret_ai.turret_enabled = true;
         o.crusher_level = 1;
         o.group_speed_factor = 0.5;
         crate::fixture_content::arm_with_stats(

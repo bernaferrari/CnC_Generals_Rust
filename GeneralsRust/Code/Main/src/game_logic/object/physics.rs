@@ -1437,31 +1437,28 @@ impl Object {
         }
     }
 
-    /// C++ privateAttackObject max-shots residual.
-    /// C++ Locomotor::getMaxSpeedForCondition residual.
-    /// Better than MovementPenaltyDamageState (REALLYDAMAGED) → pristine max;
-    /// else → max_speed_damaged as authored (including 0 or values > pristine;
-    /// C++ Locomotor.cpp:768-816).
-    pub fn effective_max_speed(&self) -> f32 {
-        use generals_sim::object::BodyDamageType;
-        let pristine = self.movement.max_speed.max(0.0);
-        let damaged = self.movement.max_speed_damaged.max(0.0);
-        // Penalty threshold = ReallyDamaged (GameData.ini residual).
-        match self.body_damage_state {
-            BodyDamageType::Pristine | BodyDamageType::Damaged => pristine,
-            BodyDamageType::ReallyDamaged | BodyDamageType::Rubble => damaged,
-        }
+    /// Locomotor.cpp:768-816 selects damaged rates at or beyond the
+    /// receiving GameData threshold, including authored zero rates.
+    fn movement_rate(&self, pristine: f32, damaged: f32) -> f32 {
+        use crate::game_logic::body_damage_rules::BodyDamagePolicy;
+        let threshold = match self.body_damage_policy {
+            BodyDamagePolicy::StandaloneRetail => generals_sim::object::BodyDamageType::ReallyDamaged,
+            BodyDamagePolicy::Receiving(rules) => rules.movement_penalty_damage_state,
+        };
+        let rate = if self.body_damage_state < threshold {
+            pristine
+        } else {
+            damaged
+        };
+        rate.max(0.0)
     }
 
-    /// C++ Locomotor::getMaxTurnRate (Locomotor.cpp:780-798, damage-conditioned).
+    pub fn effective_max_speed(&self) -> f32 {
+        self.movement_rate(self.movement.max_speed, self.movement.max_speed_damaged)
+    }
+
     pub fn effective_turn_rate(&self) -> f32 {
-        use generals_sim::object::BodyDamageType;
-        let pristine = self.movement.turn_rate.max(0.0);
-        let damaged = self.movement.turn_rate_damaged.max(0.0);
-        let turn = match self.body_damage_state {
-            BodyDamageType::Pristine | BodyDamageType::Damaged => pristine,
-            BodyDamageType::ReallyDamaged | BodyDamageType::Rubble => damaged,
-        };
+        let turn = self.movement_rate(self.movement.turn_rate, self.movement.turn_rate_damaged);
         // C++ Locomotor.cpp:796-798 ULTRA_ACCURATE monster turning.
         if self.ultra_accurate {
             turn * 2.0
@@ -1470,15 +1467,11 @@ impl Object {
         }
     }
 
-    /// C++ Locomotor::getMaxAcceleration (Locomotor.cpp:801-816, damage-conditioned).
     pub fn effective_acceleration(&self) -> f32 {
-        use generals_sim::object::BodyDamageType;
-        let pristine = self.movement.acceleration.max(0.0);
-        let damaged = self.movement.acceleration_damaged.max(0.0);
-        match self.body_damage_state {
-            BodyDamageType::Pristine | BodyDamageType::Damaged => pristine,
-            BodyDamageType::ReallyDamaged | BodyDamageType::Rubble => damaged,
-        }
+        self.movement_rate(
+            self.movement.acceleration,
+            self.movement.acceleration_damaged,
+        )
     }
 
     pub fn set_max_shots_to_fire(&mut self, max_shots: i32) {

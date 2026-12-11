@@ -5,6 +5,8 @@ use super::*;
 pub struct BodyDamageRules {
     damaged: f32,
     really_damaged: f32,
+    /// First body condition using the damaged locomotor values (Locomotor.cpp:772).
+    pub movement_penalty_damage_state: BodyDamageType,
 }
 impl Default for BodyDamageRules {
     fn default() -> Self {
@@ -16,6 +18,7 @@ impl BodyDamageRules {
         Self {
             damaged: data.unit_damaged_thresh,
             really_damaged: data.unit_really_damaged_thresh,
+            movement_penalty_damage_state: data.movement_penalty_damage_state,
         }
     }
     /// Explicit historical standalone/tool policy, not application content admission.
@@ -23,6 +26,7 @@ impl BodyDamageRules {
         Self {
             damaged: 0.7,
             really_damaged: 0.35,
+            movement_penalty_damage_state: BodyDamageType::ReallyDamaged,
         }
     }
     pub const fn thresholds(self) -> (f32, f32) {
@@ -36,6 +40,7 @@ impl BodyDamageRules {
         Ok(Self {
             damaged,
             really_damaged,
+            movement_penalty_damage_state: BodyDamageType::ReallyDamaged,
         })
     }
     /// Uses the original field table, with a private draft and no GlobalData publication.
@@ -43,6 +48,7 @@ impl BodyDamageRules {
         let mut draft = GlobalData::new();
         draft.unit_damaged_thresh = self.damaged;
         draft.unit_really_damaged_thresh = self.really_damaged;
+        draft.movement_penalty_damage_state = self.movement_penalty_damage_state;
         let mut ini = INI::new();
         ini.with_inline_source(text, |ini| {
             loop {
@@ -60,6 +66,9 @@ impl BodyDamageRules {
             Ok(())
         })
         .map_err(|error| error.to_string())?;
-        Self::from_thresholds(draft.unit_damaged_thresh, draft.unit_really_damaged_thresh)
+        let mut rules =
+            Self::from_thresholds(draft.unit_damaged_thresh, draft.unit_really_damaged_thresh)?;
+        rules.movement_penalty_damage_state = draft.movement_penalty_damage_state;
+        Ok(rules)
     }
 }

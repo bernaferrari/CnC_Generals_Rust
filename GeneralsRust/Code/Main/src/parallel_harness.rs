@@ -210,7 +210,7 @@ pub(crate) fn explicit_retail_install(path: &Path) -> Result<PathBuf, HarnessAss
     .ok_or_else(|| HarnessAssetError::Missing(format!("Zero Hour install at {}", path.display())))
 }
 
-fn explicit_retail_map(install: &Path) -> Result<PathBuf, HarnessAssetError> {
+pub(crate) fn explicit_retail_map(install: &Path) -> Result<PathBuf, HarnessAssetError> {
     use game_engine::common::system::{
         archive_file_system::ArchiveFileSystem, install_layout::find_file_case_insensitive,
     };
@@ -251,14 +251,13 @@ impl SharedSkirmishAssets {
                 (Some(install), map)
             }
             None => {
-                let install = crate::map_frame_scenario::find_lone_eagle_retail_install()
-                    .and_then(|root| explicit_retail_install(&root).ok());
-                let map = install
-                    .as_deref()
-                    .and_then(|root| explicit_retail_map(root).ok())
-                    .or_else(|| crate::map_frame_scenario::lone_eagle_map_path().map(PathBuf::from))
-                    .ok_or_else(|| HarnessAssetError::Missing(format!("{HARNESS_MAP}.map")))?;
-                (install, map)
+                if let Some((install, map)) = crate::map_frame_scenario::find_lone_eagle_install_and_map() {
+                    (Some(install), map)
+                } else {
+                    let map = crate::map_frame_scenario::lone_eagle_map_path()
+                        .ok_or_else(|| HarnessAssetError::Missing(format!("{HARNESS_MAP}.map")))?;
+                    (None, PathBuf::from(map))
+                }
             }
         };
         Ok(Self {
@@ -336,8 +335,7 @@ impl RetailWorldDefinitions {
     pub(crate) fn load_for_verification() -> Result<Self, HarnessAssetError> {
         let root = match std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
             Some(root) => Some(explicit_retail_install(Path::new(&root))?),
-            None => crate::map_frame_scenario::find_lone_eagle_retail_install()
-                .and_then(|path| explicit_retail_install(&path).ok()),
+            None => crate::map_frame_scenario::find_lone_eagle_retail_install(),
         };
         Self::load_from_install(root.as_deref())
     }

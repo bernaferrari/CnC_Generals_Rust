@@ -653,7 +653,11 @@ fn capture_orders(game_logic: &GameLogic) -> Vec<ObjectAiOrderPersist> {
             || object.locomotor_goal_angle != 0.0
             || object.next_mood_check_time != 0
             || object.crate_created.is_some()
-            || (object.desired_speed - 999_999.0).abs() > 1.0
+            // AIUpdate.cpp:5013,5095 transfers speed and retry time even
+            // between routes, when there is no remaining path to save.
+            || object.desired_speed != 999_999.0
+            || object.queue_for_path_frame != 0
+            || object.group_speed_factor != 1.0
             || object.can_path_through_units
             || object.last_command_source != default_last_command_source()
             || object.pending_move.is_some();
@@ -1267,6 +1271,33 @@ mod tests {
             loaded.ai_attitude, -2,
             "script Sleep attitude must survive load"
         );
+    }
+
+    #[test]
+    fn idle_path_retry_and_speed_survive_as_the_only_nondefault_order() {
+        let mut source = ranger_logic();
+        let id = source
+            .create_object("Ranger", Team::USA, Vec3::new(8.0, 0.0, 4.0))
+            .expect("ranger");
+        for (retry, group_speed, speed) in [
+            (31, 1.0, 999_999.0),
+            (0, 0.75, 999_999.0),
+            (0, 1.0, 999_998.5),
+        ] {
+            let actor = source.host_object_mut(id).unwrap();
+            clear_ai_order_residuals(actor);
+            actor.queue_for_path_frame = retry;
+            actor.group_speed_factor = group_speed;
+            actor.desired_speed = speed;
+            let builder = SnapshotBuilder::new();
+            let snapshot = builder.create_world_snapshot(&source).unwrap();
+            let mut restored = ranger_logic();
+            builder.restore_from_snapshot(&snapshot, &mut restored).unwrap();
+            let loaded = restored.host_object(id).unwrap();
+            assert_eq!(loaded.queue_for_path_frame, retry);
+            assert_eq!(loaded.group_speed_factor, group_speed);
+            assert_eq!(loaded.desired_speed, speed);
+        }
     }
 
     #[test]

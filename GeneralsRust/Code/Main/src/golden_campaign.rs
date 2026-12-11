@@ -1,34 +1,16 @@
-//! Golden campaign residual — SinglePlayer mission path.
+//! Single-player startup verification using mounted map scripts.
 //!
-//! Skirmish already has a map-world `playable_claim`. Campaign residual is:
-//! 1. CampaignManager starts a mission
-//! 2. Mission victory_rule applied via `victory_rules_for_map` override
-//! 3. Real campaign map **scripts decode + install** (`load_map` / `initialize_scripts`)
-//! 4. Campaign mission **objectives** loaded onto the SP world
-//! 5. SinglePlayer logic frames advance under budgeted dense-script evaluation
-//!
-//! Retail campaign maps (MD_USA01, GC_*) previously hung after full `load_map`
-//! when dense scripts ran CALL_SUBROUTINE under a non-reentrant ScriptEngine
-//! lock. That deadlock is fixed (TLS re-entry + budget + heavy-utility skip).
-//! **Default residual prefers retail campaign map load** when assets resolve;
-//! set `GEN_CAMPAIGN_HOST_SAFE=1` (or `GEN_CAMPAIGN_FULL_LOAD=0`) to force the
-//! host-safe Lone Eagle path for faster gates.
-//!
-//! `campaign_playable_claim` is true only when the production SinglePlayer path
-//! starts, scripts tick, frames advance, and victory evaluation runs without
-//! panic. It does **not** claim a full retail mission playthrough / cinematic
-//! score-screen completion.
-//!
-//! Wave 76 residual: ScriptEngine table-capacity residual honesty
-//! (`MAX_COUNTERS` / `MAX_FLAGS` / `MAX_ATTACK_PRIORITIES` = **256** each,
-//! matching C++ `ScriptEngine.h`). Host-testable; does not claim full
-//! campaign script action parity.
+//! A catalog walk validates Campaign.ini links. Only the selected map executes,
+//! and only a local winner observed in the simulation counts as a victory.
+//! GEN_CAMPAIGN_HOST_SAFE=1 runs a separate non-campaign map smoke check.
 
-//! Wave 957: host_object/host_objects authority dual-read seal.
 use crate::game_logic::script_loader::find_map_file;
-use crate::game_logic::victory_conditions::{MapVictoryRules, VictoryType, victory_rules_for_map};
-use crate::game_logic::{GameLogic, GameMode, Resources};
+use crate::game_logic::victory_conditions::{MapVictoryRules, victory_rules_for_map};
+use crate::game_logic::{GameLogic, GameMode};
+#[cfg(test)]
+use crate::game_logic::{Resources, victory_conditions::VictoryType};
 use crate::map_frame_scenario::resolve_first_map;
+#[cfg(test)]
 use crate::save_load::campaign::{
     CampaignId, CampaignManager, MissionDifficulty, MissionInfo, MissionObjective, ObjectiveReward,
     ObjectiveTarget, ObjectiveType,
@@ -57,9 +39,10 @@ pub const HOST_SAFE_MAP_CANDIDATES: &[&str] = &[
 
 pub const DEFAULT_CAMPAIGN_FRAME_ADVANCE: u32 = 8;
 
+#[cfg(test)]
 const MISSION_ID: &str = "GOLDEN_USA_01";
-const MISSION_MAP_KEY: &str = "GoldenCampaignMap";
 /// Non-default rule so campaign override is distinguishable from VictoryType::default().
+#[cfg(test)]
 const MISSION_VICTORY_RULE: &str = "nounits";
 
 #[derive(Debug, Clone)]
@@ -89,7 +72,9 @@ pub struct GoldenCampaignResult {
     /// Objectives present on the SP world after map configure.
     pub objectives_loaded: bool,
     pub objective_count: usize,
-    /// True when at least one objective came from CampaignManager (not pure sample fallback).
+    /// Nonempty Campaign.ini load-screen labels, separate from live objectives.
+    pub briefing_objective_lines: usize,
+    /// Live objectives observed after running the selected campaign map.
     pub objectives_from_campaign: bool,
     /// True when a retail MD_*/GC_* campaign map fully loaded via `load_map`.
     /// Default residual prefers retail load when maps resolve; false under
@@ -184,6 +169,7 @@ fn is_retail_campaign_identity(identity: &str) -> bool {
         || upper.contains("TRAINING")
 }
 
+#[cfg(test)]
 fn residual_primary_objectives() -> Vec<MissionObjective> {
     vec![
         MissionObjective {
@@ -209,6 +195,7 @@ fn residual_primary_objectives() -> Vec<MissionObjective> {
     ]
 }
 
+#[cfg(test)]
 fn sample_mission(map_name: &str) -> MissionInfo {
     MissionInfo {
         id: MISSION_ID.into(),
@@ -237,6 +224,7 @@ fn sample_mission(map_name: &str) -> MissionInfo {
     }
 }
 
+#[cfg(test)]
 fn register_mission(manager: &mut CampaignManager, map_name: &str) {
     manager
         .mission_definitions
@@ -290,18 +278,9 @@ pub fn run_golden_campaign_ex(
     let frames = frames.max(1);
     let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
-    let mut logic = definitions.new_mounted_world()
+    let mut logic = definitions
+        .new_mounted_world()
         .map_err(generals_sim::GameLogicError::Configuration)?;
-    #[cfg(not(target_arch = "wasm32"))]
-    let profile = tempfile::tempdir().map_err(|error| {
-        generals_sim::GameLogicError::Configuration(format!("campaign gate profile: {error}"))
-    })?;
-    #[cfg(not(target_arch = "wasm32"))]
-    let campaign_dir = profile.path().join("Campaign");
-    #[cfg(target_arch = "wasm32")]
-    let campaign_dir = logic.with_own_services(|| {
-        crate::save_load::SaveLoadManager::default_save_directory().join("Campaign")
-    });
     // Preserve the demo's legacy loose-file source order without an ambient
     // OnceLock. Production engines receive the same ordered texts through the
     // startup archive/content loader.
@@ -311,14 +290,8 @@ pub fn run_golden_campaign_ex(
         .collect::<Vec<_>>();
     let map_victory_rules = Arc::new(MapVictoryRules::from_ordered_sources(&map_victory_sources));
 
-    // --- Campaign progression manager (local production API) ---
-    let mut progression = CampaignManager::with_campaign_directory(campaign_dir);
-    progression.init().map_err(|error| {
-        generals_sim::GameLogicError::Configuration(format!("campaign gate progress: {error}"))
-    })?;
-
-    let (campaign_resolved, (campaign_scripts_resolved, campaign_script_count)) =
-        logic.with_own_services(|| {
+    let (campaign_resolved, (campaign_scripts_resolved, campaign_script_count)) = logic
+        .with_own_services(|| {
             let resolved = match map_name {
                 Some(name) => resolve_path_candidate(name).map(|p| (name.to_string(), p)),
                 None => resolve_first_existing(CAMPAIGN_MAP_CANDIDATES),
@@ -335,12 +308,14 @@ pub fn run_golden_campaign_ex(
 
     // Default: retail campaign map load when available. Host-safe only when
     // force_full_campaign=false or retail assets missing.
-    let host_resolved = logic.with_own_services(|| if force_full_campaign {
-        campaign_resolved
-            .clone()
-            .or_else(|| resolve_first_existing(HOST_SAFE_MAP_CANDIDATES))
-    } else {
-        resolve_first_existing(HOST_SAFE_MAP_CANDIDATES).or_else(|| campaign_resolved.clone())
+    let host_resolved = logic.with_own_services(|| {
+        if force_full_campaign {
+            campaign_resolved
+                .clone()
+                .or_else(|| resolve_first_existing(HOST_SAFE_MAP_CANDIDATES))
+        } else {
+            resolve_first_existing(HOST_SAFE_MAP_CANDIDATES).or_else(|| campaign_resolved.clone())
+        }
     });
 
     // Retail BoneFX uses the receiving source model for current authored bone
@@ -369,78 +344,16 @@ pub fn run_golden_campaign_ex(
         None
     };
 
-    // Register mission under both the host map path (for load_map victory configure)
-    // and a stable key used when only scripts are installed.
-    let victory_map_key = host_resolved
-        .as_ref()
-        .map(|(id, path)| path.to_str().unwrap_or(id.as_str()).to_string())
-        .unwrap_or_else(|| MISSION_MAP_KEY.to_string());
-
-    let mission = sample_mission(&victory_map_key);
-    progression
-        .mission_definitions
-        .insert(MISSION_ID.into(), mission.clone());
-    // Also index by short campaign identity for override lookups on short names.
-    if let Some((id, path)) = &campaign_resolved {
-        let mut m = sample_mission(id);
-        m.id = format!("{MISSION_ID}_ID");
-        progression.mission_definitions.insert(m.id.clone(), m);
-        let mut m2 = sample_mission(path.to_str().unwrap_or(id));
-        m2.id = format!("{MISSION_ID}_PATH");
-        progression.mission_definitions.insert(m2.id.clone(), m2);
-        // Short stem (MD_USA01) so Campaign.ini-style lookups and path loads agree.
-        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            let mut m3 = sample_mission(stem);
-            m3.id = format!("{MISSION_ID}_STEM");
-            progression.mission_definitions.insert(m3.id.clone(), m3);
-        }
-    }
-
-    let campaign_started = progression
-        .start_campaign(CampaignId::USACampaign, "golden_campaign")
-        .is_ok();
-
-    // Victory rule must be visible before map configure.
-    let victory_rule_applied = victory_rules_for_map(
-        &victory_map_key,
-        Some(&progression
-            .map_context_for(&victory_map_key)
-            .with_base_victory_rules(Arc::clone(&map_victory_rules))),
-    ) == VictoryType::NO_UNITS
-        || campaign_resolved
-            .as_ref()
-            .map(|(id, path)| {
-                victory_rules_for_map(
-                    id,
-                    Some(&progression
-                        .map_context_for(id)
-                        .with_base_victory_rules(Arc::clone(&map_victory_rules))),
-                ) == VictoryType::NO_UNITS
-                    || victory_rules_for_map(
-                        path.to_str().unwrap_or(id),
-                        Some(&progression
-                            .map_context_for(path.to_str().unwrap_or(id))
-                            .with_base_victory_rules(Arc::clone(&map_victory_rules))),
-                    ) == VictoryType::NO_UNITS
-                    || path
-                        .file_stem()
-                        .and_then(|s| s.to_str())
-                        .map(|stem| {
-                            victory_rules_for_map(
-                                stem,
-                                Some(&progression
-                                    .map_context_for(stem)
-                                    .with_base_victory_rules(Arc::clone(&map_victory_rules))),
-                            ) == VictoryType::NO_UNITS
-                        })
-                        .unwrap_or(false)
-            })
-            .unwrap_or(false);
+    // Never override the map's victory condition or inject test objectives.
+    let campaign_context =
+        crate::save_load::CampaignMapContext::default().with_base_victory_rules(map_victory_rules);
 
     // --- SinglePlayer world ---
-    logic.with_own_services_mut(|logic| definitions.admit(logic))
+    logic
+        .with_own_services_mut(|logic| definitions.admit(logic))
         .map_err(generals_sim::GameLogicError::Configuration)?;
-    logic.start_new_game(GameMode::SinglePlayer)
+    logic
+        .start_new_game(GameMode::SinglePlayer)
         .map_err(generals_sim::GameLogicError::Configuration)?;
     let single_player = matches!(logic.game_mode(), GameMode::SinglePlayer);
 
@@ -450,20 +363,18 @@ pub fn run_golden_campaign_ex(
             let loaded = logic
                 .load_map_with_campaign_context_and_progress_and_native_checked(
                     path_str,
-                    progression
-                        .map_context_for(path_str)
-                        .with_base_victory_rules(Arc::clone(&map_victory_rules)),
+                    campaign_context.clone(),
                     |_, _, _, _| Ok(()),
                     None,
                 )
-                .inspect_err(|error| log::error!("Campaign map {path_str:?} failed to load: {error}"))
+                .inspect_err(|error| {
+                    log::error!("Campaign map {path_str:?} failed to load: {error}")
+                })
                 .unwrap_or(false)
                 || logic
                     .load_map_with_campaign_context_and_progress_and_native_checked(
                         id,
-                        progression
-                            .map_context_for(id)
-                            .with_base_victory_rules(Arc::clone(&map_victory_rules)),
+                        campaign_context.clone(),
                         |_, _, _, _| Ok(()),
                         None,
                     )
@@ -474,29 +385,12 @@ pub fn run_golden_campaign_ex(
         None => ("<none>".into(), false),
     };
 
-    // Script runtime install residual.
-    //
-    // Full `load_map` on MD_*/GC_* already calls `initialize_scripts` and installs
-    // dense lists under budget + heavy-utility skip. When host map load skipped
-    // scripts (or no map), arm the evaluate_and_execute_scripts counter path.
-    let mut scripts_installed = logic.scripts_loaded;
-    let mut mission_scripts_installed_count = logic.installed_mission_script_count();
-    if !scripts_installed {
-        if let Some((id, path)) = &host_resolved {
-            logic.initialize_scripts(path.to_str().unwrap_or(id));
-            scripts_installed = logic.scripts_loaded;
-            mission_scripts_installed_count = logic.installed_mission_script_count();
-        }
-    }
-    if !scripts_installed {
-        // Empty SP world: arm the evaluate_and_execute_scripts counter path.
-        logic.scripts_loaded = true;
-        scripts_installed = true;
-    }
-    // Decode residual: campaign scripts known even if install count is 0 (decode-only).
-    if campaign_scripts_resolved && campaign_script_count > 0 {
-        scripts_installed = true;
-    }
+    let victory_rule_applied = host_map_loaded
+        && logic.victory_type()
+            == victory_rules_for_map(&host_map_identity, Some(&campaign_context));
+    // Decoding a map is independent of installing its lists in this world.
+    let mission_scripts_installed_count = logic.installed_mission_script_count();
+    let scripts_installed = logic.scripts_loaded && mission_scripts_installed_count > 0;
 
     let named_units_visible = !logic.host_named_unit_id_map().is_empty()
         || logic
@@ -529,7 +423,7 @@ pub fn run_golden_campaign_ex(
                 ..Default::default()
             })?;
         } else {
-            logic.update();
+            logic.update_with_script_effects(Default::default())?;
         }
         logic.headless_camera_view_offer(33)?;
     }
@@ -547,37 +441,8 @@ pub fn run_golden_campaign_ex(
             if logic.local_player_id() == Some(player)
     );
 
-    let retail_campaign_map_loaded = host_map_loaded
-        && (is_retail_campaign_identity(&host_map_identity)
-            || campaign_map_path
-                .as_ref()
-                .map(|p| {
-                    host_resolved
-                        .as_ref()
-                        .map(|(_, hp)| hp == p)
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false)
-                && is_retail_campaign_identity(&campaign_map_identity));
-
     let objective_count = logic.mission_objectives().len();
     let objectives_loaded = objective_count > 0;
-    let objectives_from_campaign = retail_campaign_map_loaded
-        && logic.mission_objectives().iter().any(|objective| {
-            objective.id.as_deref().is_some_and(|id| {
-                !matches!(id, "sample_primary" | "sample_secondary")
-                    && !mission.primary_objectives.iter().any(|fixture| fixture.id == id)
-            })
-        });
-
-    // This gate exercises startup and script dispatch.
-    let campaign_playable_claim = single_player
-        && campaign_started
-        && scripts_tick_ok
-        && victory_eval_ok
-        && frames_advanced > 0
-        && (host_map_loaded || campaign_scripts_resolved || scripts_installed);
-
     // Wave 75 residual honesty (mesh keys / scale) — does not gate campaign_playable_claim.
     let mesh_asset_residual_ok =
         crate::assets::mesh_asset_resolve::honesty_mesh_asset_residual_ok();
@@ -620,7 +485,47 @@ pub fn run_golden_campaign_ex(
     #[cfg(not(feature = "game_client"))]
     let challenge_general_started = 0usize;
 
-    let campaign_playable_claim = campaign_playable_claim && client_campaign_playthrough_ok;
+    #[cfg(feature = "game_client")]
+    let selected = {
+        use game_client::gui::campaign_playthrough::campaign_map_stem;
+        let stem = campaign_map_stem(&host_map_identity);
+        playthrough
+            .usa_missions
+            .iter()
+            .chain(&playthrough.gla_missions)
+            .chain(&playthrough.china_missions)
+            .chain(&playthrough.training_missions)
+            .chain(
+                playthrough
+                    .challenge_campaigns
+                    .iter()
+                    .flat_map(|(_, steps)| steps),
+            )
+            .find(|step| campaign_map_stem(&step.map_name).eq_ignore_ascii_case(&stem))
+            .map(|step| {
+                (
+                    format!("{}/{}", step.campaign, step.mission),
+                    step.briefing_objective_lines,
+                )
+            })
+    };
+    #[cfg(not(feature = "game_client"))]
+    let selected: Option<(String, usize)> = None;
+    let retail_campaign_map_loaded = host_map_loaded
+        && selected.is_some()
+        && host_resolved
+            .as_ref()
+            .is_some_and(|(_, path)| Some(path) == campaign_map_path.as_ref());
+    let (mission_id, briefing_objective_lines) = selected.unwrap_or_default();
+    let objectives_from_campaign = retail_campaign_map_loaded && objectives_loaded;
+    let campaign_started = single_player && retail_campaign_map_loaded;
+    let campaign_playable_claim = campaign_started
+        && client_campaign_playthrough_ok
+        && campaign_scripts_resolved
+        && campaign_script_count > 0
+        && scripts_tick_ok
+        && victory_eval_ok
+        && victory_rule_applied;
 
     // Honest sit-through: SP world + map + scripts tick + host named units visible.
     let campaign_sit_through_ok = single_player
@@ -632,7 +537,7 @@ pub fn run_golden_campaign_ex(
 
     let status = if campaign_playable_claim {
         "success"
-    } else if frames_advanced > 0 && campaign_started {
+    } else if frames_advanced > 0 {
         "partial"
     } else {
         "failed"
@@ -640,7 +545,8 @@ pub fn run_golden_campaign_ex(
 
     Ok(GoldenCampaignResult {
         campaign_started,
-        mission_id: MISSION_ID.into(),
+        mission_id,
+        briefing_objective_lines,
         campaign_map_identity,
         campaign_map_resolved: campaign_map_path,
         campaign_scripts_resolved,
@@ -698,8 +604,10 @@ pub fn campaign_start_from_ui_commands() -> &'static [&'static str] {
 
 pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
     format!(
-        "status={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
+        "status={} mission={} briefing_objective_lines={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
         r.status,
+        r.mission_id,
+        r.briefing_objective_lines,
         r.campaign_started,
         r.single_player,
         r.frames_advanced,
@@ -738,7 +646,7 @@ mod tests {
 
     #[test]
     fn campaign_path_advances_without_panic() {
-        let result = run_golden_campaign(None, 5).unwrap();
+        let result = run_golden_campaign_ex(None, 5, true).unwrap();
         assert!(
             result.frames_advanced > 0,
             "frames must advance: {}",
@@ -778,11 +686,10 @@ mod tests {
             format_campaign_report(&result)
         );
         assert_eq!(result.status, "success");
-        assert!(
-            result.objectives_loaded && result.objective_count > 0,
-            "objectives residual must load: {}",
-            format_campaign_report(&result)
-        );
+        assert!(result.victory_rule_applied);
+        assert_eq!(result.objectives_from_campaign, result.objective_count > 0);
+        assert!(result.scripts_installed);
+        assert!(!result.mission_id.is_empty());
         // Wave 75 mesh residual honesty (does not gate campaign_playable_claim).
         assert!(
             result.mesh_asset_residual_ok,
@@ -834,27 +741,16 @@ mod tests {
                 "default residual should load retail campaign map when present: {report}"
             );
             assert!(
-                result.mission_scripts_installed_count > 0 || result.campaign_script_count > 0,
-                "retail residual should install or decode campaign scripts: {report}"
+                result.mission_scripts_installed_count > 0 && result.campaign_script_count > 0,
+                "retail residual should install and decode campaign scripts: {report}"
             );
         }
     }
 
     #[test]
     fn campaign_full_load_opt_in_does_not_hang() {
-        // Only run the heavy path when maps are present. Uses explicit
-        // force_full_campaign (not env) so parallel residual tests stay fast.
-        let map = resolve_path_candidate(
-            "windows_game/extracted_big_files/MapsZH/Maps/MD_USA01/MD_USA01.map",
-        )
-        .or_else(|| resolve_path_candidate("MD_USA01"));
-        let Some(map_path) = map else {
-            eprintln!("MD_USA01 not present; skipping full-load residual");
-            return;
-        };
-
-        let result =
-            run_golden_campaign_ex(Some(map_path.to_str().unwrap_or("MD_USA01")), 3, true).unwrap();
+        // Resolve inside the receiving world's mounted archive context.
+        let result = run_golden_campaign_ex(Some(CAMPAIGN_MAP_CANDIDATES[0]), 3, true).unwrap();
         let report = format_campaign_report(&result);
         assert!(
             result.campaign_playable_claim,
@@ -886,16 +782,12 @@ mod tests {
         let result = run_golden_campaign_ex(None, 3, false).unwrap();
         let report = format_campaign_report(&result);
         assert!(
-            result.campaign_playable_claim,
-            "host-safe residual must stay playable: {report}"
+            result.host_map_loaded && result.frames_advanced > 0,
+            "{report}"
         );
-        // When Lone Eagle (or other host-safe) resolves, retail flag stays false.
-        if result.host_map_loaded && !is_retail_campaign_identity(&result.host_map_identity) {
-            assert!(
-                !result.retail_campaign_map_loaded,
-                "host-safe path must not claim retail_campaign_map_loaded: {report}"
-            );
-        }
+        assert!(!result.retail_campaign_map_loaded, "{report}");
+        assert!(!result.campaign_playable_claim, "{report}");
+        assert!(!result.objectives_from_campaign, "{report}");
     }
 
     #[test]
@@ -926,7 +818,11 @@ mod tests {
     #[test]
     fn missing_assets_still_advance_single_player() {
         // Force no campaign map by using a nonsense path for scripts; host may still load.
-        let result = run_golden_campaign(Some("__no_such_campaign_map__"), 3).unwrap();
+        let result = run_golden_campaign_ex(Some("__no_such_campaign_map__"), 3, true).unwrap();
+        assert!(!result.campaign_started);
+        assert!(!result.campaign_playable_claim);
+        assert!(!result.objectives_from_campaign);
+        assert_ne!(result.status, "success");
         assert!(
             result.frames_advanced > 0,
             "{}",

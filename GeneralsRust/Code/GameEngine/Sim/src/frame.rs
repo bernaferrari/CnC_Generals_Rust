@@ -38,7 +38,8 @@ pub trait FrameWorld {
     fn has_admitted_clear(&mut self) -> bool;
     fn continue_from_debug_freeze(&mut self);
     fn update_terrain(&mut self) -> GameLogicResult<()>;
-    fn collect_object_ids(&self) -> Vec<ObjectId>;
+    fn collect_object_ids(&mut self) -> Vec<ObjectId>;
+    fn recycle_object_ids(&mut self, ids: Vec<ObjectId>);
     fn dispatch_commands(
         &mut self,
         mode: CommandPhase,
@@ -123,7 +124,9 @@ impl LogicFrame {
             FrameObjectRoster::BeforeCommands(object_ids) => (object_ids, false),
             FrameObjectRoster::AfterReset => (world.collect_object_ids(), true),
         };
-        match self.finish(world, &object_ids, after_reset) {
+        let outcome = self.finish(world, &object_ids, after_reset);
+        world.recycle_object_ids(object_ids);
+        match outcome {
             Ok(()) => FixedStepOutcome::Advanced,
             Err(error) => FixedStepOutcome::Failed(error),
         }

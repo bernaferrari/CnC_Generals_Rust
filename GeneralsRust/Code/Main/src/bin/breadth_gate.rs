@@ -1,7 +1,10 @@
-use generals_main::breadth_scenarios::{format_breadth_report, run_all_breadth};
+use generals_main::breadth_scenarios::{
+    breadth_retail_factions, format_breadth_report, run_all_breadth,
+};
 
 fn main() {
-    let results = run_all_breadth();
+    let mut results = run_all_breadth();
+    results.push(breadth_retail_factions());
     println!("{}", format_breadth_report(&results));
     if results.iter().all(|r| r.ok) {
         println!("breadth_gate: PASS");

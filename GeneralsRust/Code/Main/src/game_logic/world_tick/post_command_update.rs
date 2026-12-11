@@ -48,8 +48,15 @@ impl FrameWorld for LiveFrame<'_, '_> {
         Ok(())
     }
 
-    fn collect_object_ids(&self) -> Vec<ObjectId> {
-        self.logic.objects.registered_keys().copied().collect()
+    fn collect_object_ids(&mut self) -> Vec<ObjectId> {
+        let mut ids = std::mem::take(&mut self.logic.frame_object_ids);
+        ids.extend(self.logic.objects.registered_keys().copied());
+        ids
+    }
+
+    fn recycle_object_ids(&mut self, mut ids: Vec<ObjectId>) {
+        ids.clear();
+        self.logic.frame_object_ids = ids;
     }
 
     fn dispatch_commands(

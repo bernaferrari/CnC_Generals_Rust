@@ -1311,6 +1311,8 @@ pub struct GameLogic {
     pub(super) weather_state: RuntimeWeatherState,
     /// C++ `m_sleepyUpdates` host residual (`GameLogic.cpp:3699-3740`).
     pub(super) recurring_updates: generals_sim::recurring::RecurringUpdates,
+    /// Empty storage between frames. A suspended command owns its roster until it resumes.
+    pub(super) frame_object_ids: Vec<ObjectId>,
     /// C++ startNewGame installs MultiplayerScripts.scb when numTeams > 1.
     pub(super) install_multiplayer_scripts: bool,
 }

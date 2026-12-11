@@ -7,10 +7,12 @@ mod imports;
 mod maps;
 mod report;
 mod result;
+mod retail;
 
 mod shell;
 pub use report::format_shell_smoke_report;
 pub use result::ShellSmokeResult;
+pub use retail::run_retail_presentation_smoke;
 
 pub fn run_shell_smoke(frames: u32) -> generals_sim::GameLogicResult<ShellSmokeResult> {
     let mut logic = crate::game_logic::GameLogic::new();
@@ -24,7 +26,7 @@ fn run_shell_session(
 ) -> generals_sim::GameLogicResult<ShellSmokeResult> {
     let host = host::run_host_session(logic, frames)?;
     let (hud_selection_ok, selection_consumers_ok) = hud::evaluate_selection(&host, logic);
-    let shell_ui = shell::evaluate_shell_ui();
+    let shell_ui = shell::evaluate_shell_ui(logic);
     let host_path_ok = host.host_constructed
         && host.skirmish_config_ok
         && host.menu_config_ok
@@ -41,10 +43,12 @@ fn run_shell_session(
         session_ok: host_path_ok,
         status: if host_path_ok { "success" } else { "partial" },
         detail: format!(
-            "frames={} map_loaded={} selection={} presentation={} layout={}",
+            "frames={} map_loaded={} selection={} consumers={} menu_navigation={} presentation={} layout={}",
             host.frames_advanced,
             host.map_loaded,
             hud_selection_ok,
+            selection_consumers_ok,
+            shell_ui.screen_skirmish_ok,
             host.presentation_ok,
             shell_ui.layout_report
         ),

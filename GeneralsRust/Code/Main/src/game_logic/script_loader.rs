@@ -24,7 +24,7 @@ use game_engine::common::dict::{Dict, DictType};
 use game_engine::common::ini::{INI, INILoadType, ini_road::TerrainRoadCollection};
 use game_engine::common::name_key_generator::{NameKeyGenerator, NameKeyNamespace};
 use game_engine::common::system::{
-    DataChunkInfo, DataChunkInput, file::FileAccess, file_system::get_file_system,
+    DataChunkInfo, DataChunkInput, file::FileAccess,
 };
 use game_engine::map_object::MAP_XY_FACTOR;
 use game_engine::polygon_trigger::PolygonTrigger;

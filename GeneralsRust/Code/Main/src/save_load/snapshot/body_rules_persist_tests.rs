@@ -30,6 +30,44 @@ fn world(damaged: f32, really: f32) -> GameLogic {
     world
 }
 #[test]
+fn movement_penalty_damage_state_survives_map_overlays_and_save() {
+    let mut source = world(0.8, 0.4);
+    source
+        .admit_body_damage_companion_sources(&[
+            "GameData\nMovementPenaltyDamageState = DAMAGED\nEnd\n".into(),
+            "GameData\nUnitDamagedThreshold = 0.85\nEnd\n".into(),
+        ])
+        .unwrap();
+    let id = source
+        .create_object_for_player("FlightSource", 1, glam::Vec3::ZERO)
+        .unwrap();
+    source.objects.get_mut(&id).unwrap().internal_change_health(-1250.0);
+    let verify = |world: &mut GameLogic| {
+        let obj = world.objects.get_mut(&id).unwrap();
+        assert_eq!(obj.body_damage_state, State::Damaged);
+        obj.movement.max_speed = 20.0;
+        obj.movement.max_speed_damaged = 0.0;
+        obj.movement.turn_rate = 10.0;
+        obj.movement.turn_rate_damaged = 4.0;
+        obj.movement.acceleration = 5.0;
+        obj.movement.acceleration_damaged = 2.0;
+        assert_eq!(obj.effective_max_speed(), 0.0);
+        assert_eq!(obj.effective_turn_rate(), 4.0);
+        assert_eq!(obj.effective_acceleration(), 2.0);
+    };
+    verify(&mut source);
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&source).unwrap();
+    let wire = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded = decode_bincode_world_snapshot(&wire).unwrap();
+    let mut receiving = world(0.8, 0.4);
+    builder.restore_from_snapshot(&decoded, &mut receiving).unwrap();
+    verify(&mut receiving);
+    receiving.reset();
+    assert_eq!(receiving.body_damage_policy(), receiving.body_damage_baseline());
+}
+
+#[test]
 fn encoded_body_rules_restore_before_receiving_objects_and_reset_to_receiver_content() {
     let mut source = world(0.8, 0.4);
     let id = source

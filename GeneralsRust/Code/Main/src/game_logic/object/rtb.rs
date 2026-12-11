@@ -825,8 +825,6 @@ impl Object {
             .any(|slot| self.is_within_attack_range_pos_for_slot(slot, pos))
     }
 
-    /// C++ canPursue residual (simplified — no turret matrix).
-
     /// C++ Weapon::hasLeechRange residual for one concrete slot.
     pub fn leech_range_active_for_slot(&self, slot: u8) -> bool {
         match slot {
@@ -844,26 +842,21 @@ impl Object {
             || self.leech_range_active_tertiary
     }
 
+    /// Range and motion portion of canPursue, after the world's turret and computer checks.
     pub fn can_pursue_target(&self, victim: &Object) -> bool {
-        // Need victim physics (velocity).
-        let victim_speed = victim.forward_speed_2d().abs();
-        let our_max = self.effective_max_speed();
-        if our_max <= 0.0 {
-            return false;
-        }
-        // Crush residual: vehicles always pursue crushable infantry if AI computer — fail-closed skip player type.
-        if self.can_crush_only(victim, false) {
-            return true;
-        }
         // C++ canPursue calls Weapon::isTooClose, which uses the template's
         // rationalized minimum (AIStates.cpp:2361; Weapon.cpp:2211-2222).
-        if let Some(w) = &self.weapon {
+        if let Some(w) = self
+            .selected_weapon_slot()
+            .and_then(|slot| self.weapon_slot(slot))
+        {
             let minimum_range = generals_sim::weapon::minimum_attack_range(w.min_range);
-            let dist = self.distance_to_object(victim);
-            if minimum_range > 0.0 && dist < minimum_range {
+            if minimum_range > 0.0 && self.distance_to_object(victim) < minimum_range {
                 return false;
             }
         }
+        let our_max = self.effective_max_speed();
+        let victim_speed = victim.forward_speed_2d();
         if victim_speed >= our_max {
             return false;
         }

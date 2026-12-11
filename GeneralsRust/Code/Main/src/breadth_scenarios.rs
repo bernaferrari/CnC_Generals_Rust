@@ -1,6 +1,9 @@
 //! Phase-3 content breadth: production-linked checks per category.
 
 //! Wave 957: host_object/host_objects authority dual-read seal.
+mod retail_factions;
+pub use retail_factions::breadth_retail_factions;
+
 use crate::command_system::{
     CommandResult, CommandSystem, CommandType, GameCommand, ModifierKeys, PowerTarget,
     SpecialPowerType,
@@ -601,54 +604,29 @@ pub fn breadth_economy_combat() -> BreadthCategoryResult {
 }
 
 pub fn breadth_scripts_victory_hooks() -> BreadthCategoryResult {
-    let mut logic = GameLogic::new();
-    if let Err(error) = crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish) {
-        return BreadthCategoryResult { category: "scripts_victory".into(), ok: false, detail: format!("startup: {error}") };
-    }
-    let map_candidates = [
-        "windows_game/extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map",
-        "/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game/extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map",
-        "Maps/Lone Eagle/Lone Eagle.map",
-    ];
-    let mut scripts_loaded = false;
-    let mut map_used = "none".to_string();
-    for m in map_candidates {
-        let resolved = if std::path::Path::new(m).is_file() {
-            Some(m.to_string())
-        } else {
-            crate::game_logic::script_loader::find_map_file(m).map(|p| p.display().to_string())
-        };
-        let Some(path) = resolved else {
-            continue;
-        };
-        match logic.read_authored_map_scripts(&path, None) {
-            Ok(Some(result)) => {
-                scripts_loaded = result.total_scripts > 0 || !result.script_lists.is_empty();
-                map_used = path;
-                break;
-            }
-            Ok(None) => {
-                map_used = format!("{path}:empty");
-            }
-            Err(e) => {
-                map_used = format!("{path}:err={e}");
-            }
-        }
-    }
-    if let Err(error) = logic.evaluate_victory_condition() {
-        return BreadthCategoryResult {
-            category: "scripts_victory".into(),
-            ok: false,
-            detail: format!("victory evaluation: {error}"),
-        };
-    }
-    // Pass if we exercised the real loader on an existing map (even empty scripts)
-    // OR successfully loaded scripts with content.
-    let ok = map_used != "none" || scripts_loaded;
+    // Skirmish maps can omit authored scripts. Exercise the mounted mission
+    // loader on a scripted map and require an actual installed list.
+    let run = crate::golden_campaign::run_golden_campaign_ex(None, 5, true);
+    let (ok, detail) = match run {
+        Ok(report) => (
+            report.retail_campaign_map_loaded
+                && report.scripts_tick_ok
+                && report.mission_scripts_installed_count > 0
+                && report.victory_eval_ok,
+            format!(
+                "map={},scripts={},frames={},victory_evaluated={}",
+                report.host_map_identity,
+                report.mission_scripts_installed_count,
+                report.frames_advanced,
+                report.victory_eval_ok
+            ),
+        ),
+        Err(error) => (false, error.to_string()),
+    };
     BreadthCategoryResult {
         category: "scripts_victory".into(),
         ok,
-        detail: format!("map={map_used},scripts_loaded={scripts_loaded}"),
+        detail,
     }
 }
 

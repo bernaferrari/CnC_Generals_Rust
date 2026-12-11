@@ -893,10 +893,10 @@ impl GameLogic {
                 .radar_mut()
                 .try_event(RadarEventType::StealthDiscovered, &loc);
             if do_feedback {
-                let msg = crate::localization::localize(
-                    SPOTTER_MESSAGE_STEALTH_DISCOVERED,
-                    "Stealth discovered",
-                );
+                let msg = crate::localization::manager_in(&self.main_services)
+                    .read()
+                    .translate(SPOTTER_MESSAGE_STEALTH_DISCOVERED)
+                    .unwrap_or_else(|| "Stealth discovered".to_owned());
                 self.queue_radar_message_at(msg, pos, radar_notifications::RadarKind::Generic);
                 self.queue_audio_event(
                     AudioEventRequest::new(SPOTTER_AUDIO_STEALTH_DISCOVERED)
@@ -924,10 +924,10 @@ impl GameLogic {
                 }
             };
             if do_feedback {
-                let msg = crate::localization::localize(
-                    SPOTTER_MESSAGE_STEALTH_NEUTRALIZED,
-                    "Stealth neutralized",
-                );
+                let msg = crate::localization::manager_in(&self.main_services)
+                    .read()
+                    .translate(SPOTTER_MESSAGE_STEALTH_NEUTRALIZED)
+                    .unwrap_or_else(|| "Stealth neutralized".to_owned());
                 self.queue_radar_message_at(msg, pos, radar_notifications::RadarKind::Attack);
                 self.queue_audio_event(
                     AudioEventRequest::new(SPOTTER_AUDIO_STEALTH_NEUTRALIZED)

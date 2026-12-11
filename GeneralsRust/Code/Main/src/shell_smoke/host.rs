@@ -136,11 +136,11 @@ pub(super) fn run_host_session(
     let frames_advanced = logic.get_frame().saturating_sub(frame_before);
     let frames_ok = frames_advanced == frames.max(1);
 
-    // Ensure at least one selectable unit is selected so selection health is exercised.
+    // A neutral prop must not stand in for a selectable local army object.
     let select_id = logic
         .host_objects()
         .registered_values()
-        .find(|o| o.is_alive() && !o.status.destroyed)
+        .find(|o| o.owner_player_id == Some(0) && o.is_alive() && o.is_selectable())
         .map(|o| o.id);
     if let Some(id) = select_id {
         if let Some(p) = logic.get_player_mut(0) {
@@ -158,6 +158,7 @@ pub(super) fn run_host_session(
             && grid.height > 0
             && grid.cell_count() == (grid.width as usize).saturating_mul(grid.height as usize));
     let presentation_ok = seed_ok
+        && (!map_loaded || select_id.is_some())
         && fog_grid_ok
         && step_frames_ok
         && pres.frame.0 == logic.get_frame()

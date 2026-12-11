@@ -488,33 +488,8 @@ impl GameLogic {
             self.pending_radar_movie = Some(movie);
         }
 
-        let objective_updates = self.mission_scripts.drain_objective_updates();
-        if !objective_updates.is_empty() {
-            for update in objective_updates {
-                let status = if update.completed {
-                    ObjectiveStatus::Completed
-                } else {
-                    ObjectiveStatus::Active
-                };
-
-                let updated_existing = self.with_objective_mut(&update.name, |objective| {
-                    objective.title = update.name.clone();
-                    objective.description = update.description.clone();
-                    objective.status = status;
-                });
-
-                if !updated_existing {
-                    self.mission_objectives.push(ObjectiveDisplay::new(
-                        Some(update.name.clone()),
-                        update.name.clone(),
-                        update.description.clone(),
-                        ObjectiveCategory::Primary,
-                    ));
-                    let idx = self.mission_objectives.len().saturating_sub(1);
-                    self.objective_lookup
-                        .insert(update.name.to_ascii_lowercase(), idx);
-                }
-            }
+        for update in self.mission_scripts.drain_objective_updates() {
+            self.apply_script_objective_update(update);
         }
 
         for effect in self.mission_scripts.drain_effect_requests() {

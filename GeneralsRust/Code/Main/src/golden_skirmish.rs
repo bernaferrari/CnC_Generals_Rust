@@ -618,11 +618,44 @@ fn existing_or_dozer_built(
     Ok(built.then(|| (name, site_id)))
 }
 
-fn mid_match_save_load_ok(
+// Compare observable state at the same simulation frame, including both economies,
+// unit identities, positions, hit points and active production outcomes.
+fn same_match_state(live: &GameLogic, restored: &GameLogic) -> bool {
+    for player in [0, 1] {
+        let expected = AuthorityProbe::capture_with_victory(live, player);
+        let actual = AuthorityProbe::capture_with_victory(restored, player);
+        if actual != expected || restored.get_player(player).is_none() {
+            eprintln!("save continuation player {player}: {expected:?} vs {actual:?}");
+            return false;
+        }
+    }
+    for unit in live.host_objects().registered_values() {
+        let Some(other) = restored.host_object(unit.id) else {
+            eprintln!("save continuation lost {:?} at {}", unit.id, live.get_frame());
+            return false;
+        };
+        if unit.template_name != other.template_name
+            || unit.owner_player_id != other.owner_player_id
+            || unit.is_alive() != other.is_alive()
+            || unit.health.current != other.health.current
+            || unit.get_position() != other.get_position()
+        {
+            eprintln!(
+                "save continuation mismatch at frame {} for {} {:?}: {:?} HP {} vs {:?} HP {}",
+                live.get_frame(), unit.template_name, unit.id, unit.get_position(),
+                unit.health.current, other.get_position(), other.health.current
+            );
+            return false;
+        }
+    }
+    true
+}
+
+fn restore_mid_match(
     logic: &GameLogic,
     map_identity: &str,
     definitions: &RetailWorldDefinitions,
-) -> bool {
+) -> Option<(GameLogic, GameLogic)> {
     // C++ GameState::loadGame runs in an engine that booted its INI
     // definitions (GameEngine::init) and loads the saved map before the
     // snapshot xfers, so the restore target boots exactly like the source.
@@ -647,17 +680,10 @@ fn mid_match_save_load_ok(
         }
         Some(dest)
     };
-    let save_dir = std::env::temp_dir().join(format!(
-        "golden_skirmish_{}_{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    let _ = std::fs::create_dir_all(&save_dir);
-    let mut mgr = SaveFileManager::with_save_directory(&save_dir);
-    let file_ok = if mgr.init().is_ok() {
+    let save_dir = tempfile::tempdir().ok()?;
+    let mut mgr = SaveFileManager::with_save_directory(save_dir.path());
+    let loaded = (|| {
+        mgr.init().map_err(|error| error.to_string())?;
         let info = SaveGameInfo {
             pristine_map_name: logic.map_definition_source.clone(),
             filename: "golden_mid".into(),
@@ -672,49 +698,24 @@ fn mid_match_save_load_ok(
             difficulty: GameDifficulty::Medium,
             save_type: SaveFileType::Normal,
         };
-        let saved = mgr.save_game("golden_mid", logic, &info);
-        if let Err(e) = &saved {
-            log::warn!("golden SaveFileManager save failed: {e}");
-        }
-        if saved.is_ok() {
-            let Some(mut logic2) = booted_target() else { return false };
-            match mgr.load_game("golden_mid", &mut logic2) {
-                Ok(_) => logic2.get_player(0).is_some(),
-                Err(e) => {
-                    log::warn!("golden SaveFileManager load failed: {e}");
-                    false
-                }
-            }
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-    let snap_ok = {
-        let builder = crate::save_load::snapshot::SnapshotBuilder::new();
-        match builder.create_world_snapshot(logic) {
-            Ok(snap) => map_loaded_target().is_some_and(|mut logic2| {
-                if let Err(error) = builder.restore_from_snapshot(&snap, &mut logic2) {
-                    log::warn!("golden snapshot restore failed: {error}");
-                    return false;
-                }
-                if let Err(error) = logic2.finish_saved_snapshot_admission() {
-                    log::warn!("golden snapshot admission could not finish: {error}");
-                    return false;
-                }
-                logic2.get_player(0).is_some()
-            }),
-            Err(e) => {
-                log::warn!("golden snapshot save failed: {e}");
-                false
-            }
-        }
-    };
-    let _ = std::fs::remove_dir_all(&save_dir);
-    // Fail closed: require production SnapshotBuilder path (always available).
-    let _ = file_ok;
-    snap_ok
+        mgr.save_game("golden_mid", logic, &info).map_err(|error| error.to_string())?;
+        let mut restored = booted_target().ok_or("save target failed to boot")?;
+        mgr.load_game("golden_mid", &mut restored).map_err(|error| error.to_string())?;
+        Ok::<_, String>(restored)
+    })();
+    let restored = loaded.map_err(|error| eprintln!("golden save file: {error}")).ok()?;
+    if !same_match_state(logic, &restored) {
+        return None;
+    }
+    let builder = crate::save_load::snapshot::SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(logic)
+        .map_err(|error| eprintln!("golden snapshot capture: {error}")).ok()?;
+    let mut snapshot_world = map_loaded_target()?;
+    builder.restore_from_snapshot(&snapshot, &mut snapshot_world)
+        .map_err(|error| eprintln!("golden snapshot restore: {error}")).ok()?;
+    snapshot_world.finish_saved_snapshot_admission()
+        .map_err(|error| eprintln!("golden snapshot admission: {error}")).ok()?;
+    same_match_state(logic, &snapshot_world).then_some((restored, snapshot_world))
 }
 
 /// Live members of the previous assault group.
@@ -1351,6 +1352,7 @@ fn run_map_world_skirmish(
     let system = CommandSystem::new();
     let mut produced = false;
     let mut ranger_name_used = String::new();
+    let mut save_load_ok = false;
     if let Some(bid) = barracks_id {
         let ranger_candidates: Vec<String> =
             first_present_template(logic, &["AmericaInfantryRanger", "USA_Ranger"])
@@ -1373,7 +1375,10 @@ fn run_map_world_skirmish(
             if system.execute_command(&queue_cmd, logic) != CommandResult::Success {
                 continue;
             }
-            let got_two = run_until(logic, authored_build_frames(logic, rname, 2), |g| {
+            // Save with a live production queue and keep the uninterrupted branch
+            // on its original schedule. Replay the same no-order interval on disk load.
+            let mut restored = restore_mid_match(logic, map_identity, definitions);
+            let enough_rangers = |g: &GameLogic| {
                 g.host_objects()
                     .registered_values()
                     .filter(|o| {
@@ -1381,7 +1386,39 @@ fn run_map_world_skirmish(
                     })
                     .count()
                     >= 2
-            })?;
+            };
+            let before = logic.get_frame();
+            let mut uninterrupted_match = true;
+            for _ in 0..authored_build_frames(logic, rname, 2) {
+                if enough_rangers(logic) {
+                    break;
+                }
+                run_frames(logic, 1)?;
+                if let Some((disk, snapshot)) = restored.as_mut() {
+                    disk.with_own_services_mut(|world| run_frames(world, 1))?;
+                    snapshot.with_own_services_mut(|world| run_frames(world, 1))?;
+                    // GameLogic.cpp:3867,4704,4773 prepends loaded objects. Compare
+                    // both independent restores in that order, and track any first
+                    // divergence from the uninterrupted world's traversal separately.
+                    if uninterrupted_match && !same_match_state(logic, disk) {
+                        uninterrupted_match = false;
+                    }
+                    if !same_match_state(disk, snapshot) {
+                        eprintln!("file and snapshot continuation disagree");
+                        restored = None;
+                    }
+                }
+            }
+            let got_two = enough_rangers(logic);
+            save_load_ok = restored.as_ref().is_some_and(|(disk, _)| {
+                uninterrupted_match
+                    && logic.get_frame() > before
+                    && got_two
+                    && enough_rangers(disk)
+                    && AuthorityProbe::capture_with_victory(logic, 0)
+                        == AuthorityProbe::capture_with_victory(disk, 0)
+            });
+            eprintln!("save continuation frames={} uninterrupted_match={uninterrupted_match} restored_production={save_load_ok}", logic.get_frame() - before);
             if got_two {
                 produced = true;
                 ranger_name_used = rname.clone();
@@ -1644,7 +1681,7 @@ fn run_map_world_skirmish(
     let retail_gather_ok = gathered && retail_supply_target && carried_income > 0;
     log::debug!("retail supply collector {gatherer:?} deposited {carried_income} in cash");
 
-    let save_load_ok = mid_match_save_load_ok(logic, map_identity, definitions);
+
 
     Ok(VerticalSliceOutcome {
         frames_advanced,

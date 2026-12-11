@@ -678,7 +678,7 @@ impl GameLogic {
             pending_music_stop: false,
             pending_movie: None,
             pending_radar_movie: None,
-            mission_objectives: Self::seed_sample_objectives(&main_services),
+            mission_objectives: Vec::new(),
             objective_lookup: HashMap::new(),
             last_map_settings: None,
             spawned_map_object_ids: Vec::new(),
@@ -688,6 +688,7 @@ impl GameLogic {
             runtime_terrain_texture_classes: Vec::new(),
             weather_state: RuntimeWeatherState::default(),
             recurring_updates: generals_sim::recurring::RecurringUpdates::new(),
+            frame_object_ids: Vec::new(),
             install_multiplayer_scripts: false,
         };
         instance.refresh_pathfinding_ai_definitions();
@@ -1328,7 +1329,7 @@ impl GameLogic {
         self.spawned_map_object_ids.clear();
         self.skirmish_starter_players.clear();
         self.pending_special_abilities.clear();
-        self.mission_objectives = Self::seed_sample_objectives(&self.main_services);
+        self.mission_objectives.clear();
         self.rebuild_objective_lookup();
         self.radar_notifications.clear(); // C++ InGameUI::reset/freeMessageResources.
         self.last_radar_event = None;

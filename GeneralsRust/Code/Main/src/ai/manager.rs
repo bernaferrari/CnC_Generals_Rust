@@ -365,7 +365,24 @@ impl AIManager {
                     },
                     tactical_state: crate::save_load::AITacticalStateSnapshot {
                         unit_groups: defensive_groups,
-                        active_attacks: Vec::new(),
+                        // The scriptless ready-team fallback tracks one raid per
+                        // controller. The cooldown survives even after its units
+                        // return to work. Goals and members have separate owners.
+                        active_attacks: (ai.attack_in_progress || ai.last_attack_time > 0.0)
+                            .then(|| crate::save_load::AIAttackSnapshot {
+                                attack_id: ai.player_id,
+                                target_position: Vec3::ZERO,
+                                assigned_groups: Vec::new(),
+                                attack_phase: if ai.attack_in_progress {
+                                    "InProgress"
+                                } else {
+                                    "Cooldown"
+                                }
+                                .into(),
+                                start_time: ai.last_attack_time,
+                            })
+                            .into_iter()
+                            .collect(),
                         defensive_positions: vec![ai.base_center],
                     },
                     // The host AI rebuild queue carries live object/factory
@@ -466,10 +483,18 @@ impl AIManager {
                 .flat_map(|group| group.units.iter().copied())
                 .collect();
 
-            // A target can be destroyed/reused during object restoration.  Do
-            // not revive a half-resolved attack or production pointer; fresh
-            // host AI evaluation will issue legal actions on the next update.
-            ai.attack_in_progress = false;
+            // AIPlayer.cpp:2729–2803 leaves orders to the activated team.
+            // The host fallback must not treat loading as another activation.
+            // Restore only its timing and phase, never issue fresh unit orders.
+            if let [raid] = snapshot.tactical_state.active_attacks.as_slice()
+                && raid.attack_id == ai.player_id
+                && raid.start_time.is_finite()
+                && raid.start_time >= 0.0
+                && matches!(raid.attack_phase.as_str(), "InProgress" | "Cooldown")
+            {
+                ai.attack_in_progress = raid.attack_phase == "InProgress";
+                ai.last_attack_time = raid.start_time;
+            }
             ai.team_queue.clear();
             ai.team_ready_queue.clear();
             ai.structures_to_repair.clear();

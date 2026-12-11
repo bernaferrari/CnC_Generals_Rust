@@ -120,11 +120,15 @@ pub fn run_map_frame_scenario(
     frames: u32,
 ) -> generals_sim::GameLogicResult<MapFrameScenarioResult> {
     let frames = frames.max(1);
-    let mut logic = GameLogic::new();
-    crate::cnc_game_engine::start_standalone_game(&mut logic, GameMode::Skirmish)
+    let definitions = crate::parallel_harness::RetailWorldDefinitions::load_for_verification()
+        .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
+    let mut logic = definitions
+        .boot_skirmish_world()
+        .map_err(generals_sim::GameLogicError::Configuration)?;
+    logic.start_new_game(GameMode::Skirmish)
         .map_err(generals_sim::GameLogicError::Configuration)?;
 
-    let resolved = match map_name {
+    let resolved = logic.with_own_services(|| match map_name {
         Some(name) => {
             if let Some(path) = resolve_path_candidate(name) {
                 Some((name.to_string(), path))
@@ -133,7 +137,7 @@ pub fn run_map_frame_scenario(
             }
         }
         None => resolve_first_map(DEFAULT_MAP_CANDIDATES),
-    };
+    });
 
     let (map_identity, map_resolved, map_loaded, status_seed) = match resolved {
         Some((identity, path)) => {
@@ -162,17 +166,6 @@ pub fn run_map_frame_scenario(
     let frame_after = logic.get_frame();
     let frames_advanced = frame_after.saturating_sub(frame_before);
 
-    // Prefer Success only when map actually loaded; otherwise keep seed status.
-    let status = if map_loaded && frames_advanced > 0 {
-        MapFrameStatus::Success
-    } else if map_loaded && frames_advanced == 0 {
-        // Map loaded but frame counter did not move — still report load success
-        // with zero advances so callers can assert.
-        MapFrameStatus::Success
-    } else {
-        status_seed
-    };
-
     Ok(MapFrameScenarioResult {
         map_identity,
         map_resolved,
@@ -182,7 +175,7 @@ pub fn run_map_frame_scenario(
         frame_before,
         frame_after,
         object_count: logic.host_objects().registered_len(),
-        status,
+        status: status_seed,
     })
 }
 
@@ -227,55 +220,27 @@ pub struct LoneEagleSkirmishFingerprint {
 /// Fixed seed for isolation CRC runs (solo and parallel must share it).
 pub const LONE_EAGLE_ISOLATION_SEED: u32 = 0x50_E1_50_E1;
 
-/// Same retail root probe as `retail_skirmish_map_gate` / `player_orders_gate`.
-fn retail_root_looks_valid(root: &Path) -> bool {
-    let data = if root
-        .file_name()
-        .is_some_and(|n| n.eq_ignore_ascii_case("Data"))
-    {
-        root.to_path_buf()
-    } else {
-        root.join("Data")
-    };
-    data.join("MapsZH.big").is_file()
-        || data.join("EnglishZH.big").is_file()
-        || root
-            .parent()
-            .map(|p| {
-                p.join("extracted_big_files/MapsZH/Maps/Lone Eagle/Lone Eagle.map")
-                    .is_file()
-            })
-            .unwrap_or(false)
+/// Prefer explicit installs, then use the same discovery order as the game.
+/// A language archive alone is insufficient to run this scenario.
+pub(crate) fn find_lone_eagle_retail_install() -> Option<PathBuf> {
+    find_lone_eagle_install_and_map().map(|(root, _)| root)
 }
 
-/// Resolve a compatible local installation without changing process configuration.
-pub(crate) fn find_lone_eagle_retail_install() -> Option<PathBuf> {
-    for key in ["GENERALS_RETAIL_DIR", "GENERALS_ASSETS_DIR"] {
-        if let Some(path) = std::env::var_os(key).map(PathBuf::from) {
-            if retail_root_looks_valid(&path) {
-                return Some(path);
-            }
-        }
-    }
-    for candidate in [
-        PathBuf::from("windows_game/Command & Conquer Generals Zero Hour"),
-        PathBuf::from("../windows_game/Command & Conquer Generals Zero Hour"),
-        PathBuf::from(
-            "/Users/bernardoferrari/Downloads/cnc-zero-hour-work-preserved-20261010/windows_game/Command & Conquer Generals Zero Hour",
-        ),
-        PathBuf::from(
-            "/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game/Command & Conquer Generals Zero Hour",
-        ),
-        PathBuf::from(
-            "/Users/bernardoferrari/Downloads/cnc-zero-hour-work-preserved-20261010/windows_game",
-        ),
-        PathBuf::from("/Users/bernardoferrari/Downloads/CnC_Generals_Zero_Hour-main/windows_game"),
-    ] {
-        if retail_root_looks_valid(&candidate) {
-            return Some(candidate.canonicalize().unwrap_or(candidate));
-        }
-    }
-    None
+pub(crate) fn find_lone_eagle_install_and_map() -> Option<(PathBuf, PathBuf)> {
+    use crate::parallel_harness::{explicit_retail_install, explicit_retail_map};
+    use game_engine::common::system::install_layout::zh_install_roots;
+
+    let resolve = |root: PathBuf| {
+        let install = explicit_retail_install(&root).ok()?;
+        let map = explicit_retail_map(&install).ok()?;
+        Some((install, map))
+    };
+    ["GENERALS_RETAIL_DIR", "GENERALS_ASSETS_DIR"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .find_map(resolve)
+        .or_else(|| zh_install_roots().into_iter().find_map(resolve))
 }
 
 /// Resolve Lone Eagle.map via find_map_file (retail archives) or extracted trees.
