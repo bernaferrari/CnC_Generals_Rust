@@ -136,6 +136,23 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
         })
     }
 
+    fn terrain_height_at(&self, x: f32, z: f32) -> Option<f32> {
+        self.terrain
+            .and_then(|terrain| terrain.terrain_height_if_present(x, z))
+    }
+
+    fn terrain_segment_hit(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        launch_origin: Option<Vec3>,
+        target_position: Vec3,
+    ) -> Option<Vec3> {
+        self.terrain.and_then(|terrain| {
+            terrain.terrain_segment_hit(start, end, launch_origin, target_position)
+        })
+    }
+
     fn publish_pose(&mut self, projectile: &Projectile) {
         self.presentation.pose(projectile);
     }

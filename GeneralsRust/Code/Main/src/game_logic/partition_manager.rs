@@ -512,6 +512,31 @@ impl PartitionManager {
         result
     }
 
+    /// Zero-allocation broadphase visitor for all objects in partition cells
+    /// overlapping `[min_x..=max_x] x [min_z..=max_z]`. Objects spanning
+    /// multiple cells may be visited more than once; callers selecting the
+    /// earliest impact parameter along a segment are naturally idempotent.
+    pub(in crate::game_logic) fn for_each_in_xz_aabb(
+        &self,
+        min_x: f32,
+        max_x: f32,
+        min_z: f32,
+        max_z: f32,
+        mut visit: impl FnMut(u32),
+    ) {
+        let (cmin_x, cmin_z) = self.receiving_cell_coords(min_x, min_z);
+        let (cmax_x, cmax_z) = self.receiving_cell_coords(max_x, max_z);
+        for cz in cmin_z..=cmax_z {
+            for cx in cmin_x..=cmax_x {
+                if let Some(occupants) = self.cells.get(&(cx, cz)) {
+                    for &id in occupants {
+                        visit(id);
+                    }
+                }
+            }
+        }
+    }
+
     /// Visits the first COI encounter of each object before the original
     /// iterator prepends its accepted objects.
     pub(in crate::game_logic) fn visit_radius_coi_order(

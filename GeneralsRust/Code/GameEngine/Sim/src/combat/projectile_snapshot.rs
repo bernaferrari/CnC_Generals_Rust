@@ -270,9 +270,11 @@ impl From<Projectile> for ProjectileSnapshot {
 
 impl From<ProjectileSnapshot> for Projectile {
     fn from(value: ProjectileSnapshot) -> Self {
+        let position = Vec3::from_array(value.position_bits.map(f32::from_bits));
         Self {
             id: value.id,
-            position: Vec3::from_array(value.position_bits.map(f32::from_bits)),
+            position,
+            previous_position: Some(position),
             velocity: Vec3::from_array(value.velocity_bits.map(f32::from_bits)),
             target_position: Vec3::from_array(value.target_position_bits.map(f32::from_bits)),
             damage: f32::from_bits(value.damage_bits),

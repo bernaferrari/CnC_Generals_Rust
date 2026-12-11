@@ -85,17 +85,31 @@ pub fn host_object_footprint(obj: &Object) -> HostPartitionFootprint {
 
 /// C++ `PartitionData::collidesWith` using host pose (Y-up → collide Z-up).
 pub fn host_geom_collides(a: &Object, b: &Object) -> Option<(glam::Vec3, glam::Vec3)> {
-    use generals_sim::object::collision_geometry::{
-        CollideInfo, CollideLocAndNormal, Coord3D, collide_test_dispatch,
-    };
     // C++ PartitionData::collidesWith (PartitionManager.cpp:1932-1933).
     if a.is_kind_of(KindOf::NoCollide) || b.is_kind_of(KindOf::NoCollide) {
         return None;
     }
 
     let (geom_a, angle_a) = host_object_collide_geom(a);
+    host_geom_collides_at_pos(a.get_position(), geom_a, angle_a, b)
+}
+
+/// Evaluate exact C++ `PartitionData::collidesWith` geometry for an actor `a`
+/// placed at an arbitrary swept sample position `pa` against registered `b`.
+pub fn host_geom_collides_at_pos(
+    pa: glam::Vec3,
+    geom_a: generals_sim::object::collision_geometry::GeometryInfo,
+    angle_a: f32,
+    b: &Object,
+) -> Option<(glam::Vec3, glam::Vec3)> {
+    use generals_sim::object::collision_geometry::{
+        CollideInfo, CollideLocAndNormal, Coord3D, collide_test_dispatch,
+    };
+    if b.is_kind_of(KindOf::NoCollide) {
+        return None;
+    }
+
     let (geom_b, angle_b) = host_object_collide_geom(b);
-    let pa = a.get_position();
     let pb = b.get_position();
     let info_a = CollideInfo::new(Coord3D::new(pa.x, pa.z, pa.y), geom_a, angle_a);
     let info_b = CollideInfo::new(Coord3D::new(pb.x, pb.z, pb.y), geom_b, angle_b);

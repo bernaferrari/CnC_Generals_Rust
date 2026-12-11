@@ -950,3 +950,134 @@ End
         assert_eq!(retired.contains(&id), expected_hit, "{weapon} crossing {template}");
     }
 }
+
+#[test]
+fn registered_dumb_projectile_swept_tunnel_hits_thin_wall_and_clears_when_arcing_over() {
+    const INI: &str = r#"
+Object SweptShooter
+    KindOf = VEHICLE
+    Body = ActiveBody BodyTag
+        MaxHealth = 200
+        InitialHealth = 200
+    End
+End
+Object SweptThinWall
+    KindOf = IMMOBILE STRUCTURE DEFENSIVE_WALL
+    FenceWidth = 20
+    Body = StructureBody BodyTag
+        MaxHealth = 500
+        InitialHealth = 500
+    End
+    Geometry = BOX
+    GeometryMajorRadius = 2
+    GeometryMinorRadius = 15
+    GeometryHeight = 12
+End
+Object SweptFlatShell
+    KindOf = PROJECTILE
+    Body = ActiveBody BodyTag
+        MaxHealth = 100
+        InitialHealth = 100
+    End
+    Behavior = DumbProjectileBehavior DumbTag
+        FirstHeight = 0
+        SecondHeight = 0
+        FirstPercentIndent = 30%
+        SecondPercentIndent = 70%
+    End
+    Behavior = PhysicsBehavior PhysTag
+        Mass = 0.01
+    End
+    Geometry = SPHERE
+    GeometryIsSmall = Yes
+    GeometryMajorRadius = 1.0
+End
+Object SweptArcShell
+    KindOf = PROJECTILE
+    Body = ActiveBody BodyTag
+        MaxHealth = 100
+        InitialHealth = 100
+    End
+    Behavior = DumbProjectileBehavior DumbTag
+        FirstHeight = 40
+        SecondHeight = 40
+        FirstPercentIndent = 30%
+        SecondPercentIndent = 70%
+    End
+    Behavior = PhysicsBehavior PhysTag
+        Mass = 0.01
+    End
+    Geometry = SPHERE
+    GeometryIsSmall = Yes
+    GeometryMajorRadius = 1.0
+End
+"#;
+
+    for (shell_name, expect_wall_hit) in [("SweptFlatShell", true), ("SweptArcShell", false)] {
+        let mut owner = GameLogic::new();
+        owner
+            .admit_object_ini_sources([("swept-tunnel.ini".into(), INI.into())])
+            .unwrap();
+        owner.frame = 50;
+        owner.add_player(Player::new(1, Team::USA, "Attacker", true));
+        owner.add_player(Player::new(2, Team::GLA, "Defender", true));
+
+        let shooter = owner
+            .create_object_for_player("SweptShooter", 1, Vec3::new(-12.0, 0.0, 0.0))
+            .unwrap();
+        let wall = owner
+            .create_object_for_player("SweptThinWall", 2, Vec3::new(0.0, 0.0, 0.0))
+            .unwrap();
+        let _ = owner.update_owned_partition_with_effects(&mut Default::default());
+
+        let proj_id = owner
+            .create_object_for_player(shell_name, 1, Vec3::new(-10.0, 4.0, 0.0))
+            .unwrap();
+        let birth = (
+            owner.host_object(proj_id).unwrap().visual_object_generation,
+            owner.visual_world_epoch,
+        );
+        let profile = owner.projectile_definitions.get(shell_name).unwrap().clone();
+        let mut proj = Projectile::fired(
+            proj_id,
+            Vec3::new(-10.0, 4.0, 0.0),
+            Vec3::new(50.0, 4.0, 0.0),
+            60.0,
+            5.0,
+            shooter,
+            None,
+            600.0, // 20 u/tick: jumps straight from x=-10 to x=+10 across wall at x=0!
+            false,
+        );
+        proj.projectile_object_name = shell_name.into();
+        proj.projectile_actor_birth = Some(birth);
+        proj.collision_geometry = Some(owner.host_object(proj_id).unwrap().geometry_info().clone());
+        proj.flight = Some(profile.flight.clone());
+        proj.projectile_collides =
+            generals_sim::weapon::WeaponCollideMask::STRUCTURES
+                | generals_sim::weapon::WeaponCollideMask::WALLS;
+        proj.bind_authored_flight(
+            Vec3::new(-10.0, 4.0, 0.0),
+            Vec3::new(50.0, 4.0, 0.0),
+            600.0,
+            |_, _| Some(0.0),
+        );
+        owner.combat_system.projectiles.insert_fixture(proj_id, proj);
+
+        // Step 0 places shell at start (-10); step 1 jumps across x=0 to ~x=+10.
+        let retired_0 = owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
+        let retired_1 = owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
+        let hit_wall = retired_0.contains(&proj_id) || retired_1.contains(&proj_id);
+        assert_eq!(
+            hit_wall, expect_wall_hit,
+            "{shell_name}: expected wall hit = {expect_wall_hit}, wall hp = {}",
+            owner.host_object(wall).unwrap().health.current
+        );
+        if expect_wall_hit {
+            assert!(
+                owner.host_object(wall).unwrap().health.current < 500.0,
+                "swept wall impact must apply detonation damage to the wall"
+            );
+        }
+    }
+}

@@ -11,7 +11,9 @@ mod jet_lockon;
 pub(in crate::game_logic) use airfield::heli_motion_tests;
 mod attack;
 mod collide_dispatch;
-pub(in crate::game_logic) use collide_dispatch::{host_geom_collides, host_object_footprint};
+pub(in crate::game_logic) use collide_dispatch::{
+    host_geom_collides, host_geom_collides_at_pos, host_object_collide_geom, host_object_footprint,
+};
 mod collide_modules;
 mod crate_contact;
 

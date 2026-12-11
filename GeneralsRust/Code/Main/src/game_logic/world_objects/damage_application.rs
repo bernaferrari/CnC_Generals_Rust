@@ -2335,6 +2335,160 @@ impl GameLogic {
         Ok(true)
     }
 
+    /// Zero-allocation partition-broadphase swept tunnel catcher for registered
+    /// slow projectiles (`DumbProjectile` / `MissileAI`). Only triggers when a
+    /// projectile steps past an obstacle (`prev -> curr`) without overlapping
+    /// it at `curr`, so normal end-of-tick `PartitionManager` contacts preserve
+    /// exact C++ callback order while high-speed shells/streams cannot ghost
+    /// through walls, fences, buildings, or `ProjectileCollidesWith` enemies.
+    fn find_registered_projectile_swept_tunnel_contact(
+        &self,
+        id: ObjectId,
+    ) -> Option<(ObjectId, glam::Vec3)> {
+        let shot = self.combat_system.get_projectiles().get(&id)?;
+        let birth = shot.projectile_actor_birth?;
+        if !self.spawn_identity_matches(id, birth.0, birth.1)
+            || !shot.is_warhead_armed()
+            || shot.missile_drawable_hidden()
+        {
+            return None;
+        }
+        let prev = shot.previous_position?;
+        let curr = shot.position;
+        let seg = curr - prev;
+        let seg_len_sq = seg.length_squared();
+        if seg_len_sq <= 4.0 {
+            return None;
+        }
+        let actor = self.objects.lookup(&id)?;
+        if actor.status.no_collisions || actor.is_kind_of(KindOf::NoCollide) {
+            return None;
+        }
+        let has_physics = shot.missile_motion.is_some()
+            || self
+                .projectile_definitions
+                .get(&shot.projectile_object_name)
+                .is_some_and(|profile| profile.behaviors.iter().any(|module| module.physics.is_some()));
+        if !has_physics {
+            return None;
+        }
+
+        let (geom_a, angle_a) = super::super::world_tick::host_object_collide_geom(actor);
+        let proj_r = geom_a.get_bounding_circle_radius().max(1.0);
+        let min_x = prev.x.min(curr.x) - proj_r - 16.0;
+        let max_x = prev.x.max(curr.x) + proj_r + 16.0;
+        let min_z = prev.z.min(curr.z) - proj_r - 16.0;
+        let max_z = prev.z.max(curr.z) + proj_r + 16.0;
+        let ab_x = curr.x - prev.x;
+        let ab_z = curr.z - prev.z;
+        let ab_len_sq = ab_x * ab_x + ab_z * ab_z;
+        let seg_len = seg_len_sq.sqrt();
+        let steps = (seg_len / 4.0).ceil().clamp(2.0, 8.0) as usize;
+        let seg_min_y = prev.y.min(curr.y) - geom_a.get_max_height_below_position();
+        let seg_max_y = prev.y.max(curr.y) + geom_a.get_max_height_above_position();
+
+        let objects_view = self
+            .objects
+            .read()
+            .with_players(&self.players)
+            .with_team_factory(&self.team_factory);
+        let mut best: Option<(f32, ObjectId, glam::Vec3)> = None;
+
+        self.partition_manager
+            .for_each_in_xz_aabb(min_x, max_x, min_z, max_z, |raw_id| {
+                let other_id = ObjectId(raw_id);
+                if other_id == id || other_id == shot.shooter_id {
+                    return;
+                }
+                let Some(other) = self.objects.lookup(&other_id) else {
+                    return;
+                };
+                if !other.is_alive()
+                    || other.status.no_collisions
+                    || other.is_kind_of(KindOf::NoCollide)
+                {
+                    return;
+                }
+                let other_pos = other.get_position();
+                let other_geom = other.geometry_info();
+                let other_r = other_geom.bounding_circle_radius().max(1.0);
+                let hit_r = other_r + proj_r;
+                let t_proj = if ab_len_sq > 1e-6 {
+                    (((other_pos.x - prev.x) * ab_x + (other_pos.z - prev.z) * ab_z) / ab_len_sq)
+                        .clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let cx = prev.x + ab_x * t_proj;
+                let cz = prev.z + ab_z * t_proj;
+                let dx = cx - other_pos.x;
+                let dz = cz - other_pos.z;
+                if dx * dx + dz * dz > hit_r * hit_r {
+                    return;
+                }
+                let other_min_y = other_pos.y - other_geom.max_height_below_position();
+                let other_max_y = other_pos.y + other_geom.max_height_above_position();
+                if seg_max_y < other_min_y || seg_min_y > other_max_y {
+                    return;
+                }
+                // Let normal PartitionManager handle contacts that already overlap at `curr`.
+                if super::super::world_tick::host_geom_collides_at_pos(
+                    curr, geom_a, angle_a, other,
+                )
+                .is_some()
+                {
+                    return;
+                }
+                if !crate::game_logic::combat::accepts_owned_projectile_contact(
+                    shot,
+                    objects_view,
+                    other_id,
+                    self.frame,
+                ) {
+                    return;
+                }
+                let mut earliest: Option<(f32, glam::Vec3)> = None;
+                for k in 1..steps {
+                    let t = k as f32 / steps as f32;
+                    if best.is_some_and(|(best_t, _, _)| t > best_t) {
+                        break;
+                    }
+                    let sample = prev.lerp(curr, t);
+                    if super::super::world_tick::host_geom_collides_at_pos(
+                        sample, geom_a, angle_a, other,
+                    )
+                    .is_some()
+                    {
+                        earliest = Some((t, sample));
+                        break;
+                    }
+                }
+                if earliest.is_none() && t_proj > 0.0 && t_proj < 1.0 {
+                    let sample = prev.lerp(curr, t_proj);
+                    if super::super::world_tick::host_geom_collides_at_pos(
+                        sample, geom_a, angle_a, other,
+                    )
+                    .is_some()
+                    {
+                        earliest = Some((t_proj, sample));
+                    }
+                }
+                if let Some((t, sample)) = earliest {
+                    let better = match best {
+                        None => true,
+                        Some((best_t, best_id, _)) => {
+                            t < best_t - 1e-5 || ((t - best_t).abs() <= 1e-5 && other_id.0 < best_id.0)
+                        }
+                    };
+                    if better {
+                        best = Some((t, other_id, sample));
+                    }
+                }
+            });
+
+        best.map(|(_, target, hit_pos)| (target, hit_pos))
+    }
+
     /// C++ DumbProjectileBehavior.cpp:463-494 / MissileAIUpdate.cpp:321-350.
     /// Containment-order victims re-check `isEffectivelyDead`/kindof at their
     /// own iteration step, the launcher scores each kill before the victim
@@ -2566,6 +2720,48 @@ impl GameLogic {
                 }
             }
         }
+        if matches!(
+            callback,
+            crate::game_logic::combat::ProjectileCallback::Update(_)
+        ) && impact.detonation_pose.is_none()
+            && impact.retired.is_empty()
+            && impact.garrison_hit_kill.is_none()
+            && let Some((target, hit_pos)) = self.find_registered_projectile_swept_tunnel_contact(id)
+        {
+            if let Some((generation, epoch)) = birth
+                && self.spawn_identity_matches(id, generation, epoch)
+            {
+                let actor = self.objects.get_mut(&id).expect("validated projectile birth");
+                actor.set_position_with_partition_owner(
+                    hit_pos,
+                    self.frame,
+                    effects,
+                    &mut self.partition_manager,
+                );
+            }
+            let (tunnel_retirement, tunnel_result) = self.resolve_owned_projectile_callback(
+                id,
+                crate::game_logic::combat::ProjectileCallback::ObjectContact {
+                    target,
+                    pose: hit_pos,
+                },
+                historic_damage_limit,
+                effects,
+            );
+            if projectile_is_dumb
+                && tunnel_retirement.is_some()
+                && let Some((generation, epoch)) = birth
+                && self.spawn_identity_matches(id, generation, epoch)
+            {
+                self.objects
+                    .get_mut(&id)
+                    .expect("validated projectile birth")
+                    .status
+                    .no_collisions = true;
+            }
+            return (tunnel_retirement, tunnel_result);
+        }
+
         let mut retirement = impact.retired.contains(&id).then_some(RetiredProjectileActor::Destroy);
         // Weapon::handleProjectileDetonation runs FX/OCL and Body damage first.
         // The flight behavior then submits DEATH_DETONATED to its own Body.

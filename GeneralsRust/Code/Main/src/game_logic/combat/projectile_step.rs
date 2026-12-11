@@ -39,15 +39,29 @@ fn find_virtual_contact(
     projectile: &Projectile,
     objects: HostObjectRead<'_>,
     frame: u32,
-) -> Option<ObjectId> {
+) -> Option<(ObjectId, Vec3)> {
     projectile.collision().find_virtual_contact(
         VirtualProjectileContact {
+            prev_position: projectile.previous_position.unwrap_or(projectile.position),
             position: projectile.position,
             vertical_extents: projectile.collision_geometry.as_ref().map(vertical_extents),
             launch_controller: (projectile.source_owner_player_id, projectile.source_team),
         },
         frame,
         |id| objects.lookup(&id),
+        |(source_owner, source_team), other| {
+            let same_owner = match (source_owner, other.owner_player_id) {
+                (Some(a), Some(b)) => Some(a == b),
+                _ => None,
+            };
+            if same_owner == Some(true) || (same_owner.is_none() && source_team == other.team) {
+                Some(game_engine::common::game_common::Relationship::Allies)
+            } else if other.team == Team::Neutral {
+                Some(game_engine::common::game_common::Relationship::Neutral)
+            } else {
+                Some(game_engine::common::game_common::Relationship::Enemies)
+            }
+        },
         || objects.registered(),
     )
 }
@@ -343,11 +357,15 @@ impl CombatSystem {
                             return result;
                         }
                         ProjectileAfterUpdate::SearchVirtualContact => {
+                            let contact = find_virtual_contact(projectile, objects.read(), frame);
+                            if let Some((_, hit_pos)) = contact {
+                                projectile.position = hit_pos;
+                            }
                             ProjectileImpact::after_virtual_step(
                                 projectile.position,
                                 projectile.target_position,
                                 projectile.target_id.is_some(),
-                                find_virtual_contact(projectile, objects.read(), frame),
+                                contact.map(|(id, _)| id),
                             )
                         }
                         ProjectileAfterUpdate::Detonate(impact) => Some(impact),

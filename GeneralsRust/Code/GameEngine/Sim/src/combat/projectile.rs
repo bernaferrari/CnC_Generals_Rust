@@ -45,6 +45,44 @@ pub trait ProjectileFlightWorld {
     ) -> bool;
     fn advance_held_missile(&mut self, motion: &mut MissileMotion, goal: Vec3, frame: u32) -> bool;
     fn bridge_deck(&self, position: Vec3, old_layer: u8, armed: bool) -> (Vec3, u8);
+    /// Sample raw terrain height at `(x, z)` when a terrain heightmap is
+    /// admitted, or `None` on mapless fixtures.
+    fn terrain_height_at(&self, _x: f32, _z: f32) -> Option<f32> {
+        None
+    }
+    /// Swept terrain impact along `start -> end` for armed non-missile
+    /// projectiles. Hosts override this to acquire any terrain lock once per
+    /// segment rather than per sample.
+    fn terrain_segment_hit(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        launch_origin: Option<Vec3>,
+        target_position: Vec3,
+    ) -> Option<Vec3> {
+        let seg = end - start;
+        let seg_len_sq = seg.length_squared();
+        if seg_len_sq < 1e-6 {
+            return None;
+        }
+        let steps = (seg_len_sq.sqrt() / 5.0).ceil().clamp(1.0, 16.0) as usize;
+        const TERRAIN_BURIAL_TOLERANCE: f32 = 1.5;
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let sample = start + seg * t;
+            if launch_origin.is_some_and(|origin| sample.distance_squared(origin) <= 64.0)
+                || sample.distance_squared(target_position) <= 25.0
+            {
+                continue;
+            }
+            if let Some(ground_y) = self.terrain_height_at(sample.x, sample.z)
+                && sample.y < ground_y - TERRAIN_BURIAL_TOLERANCE
+            {
+                return Some(Vec3::new(sample.x, ground_y, sample.z));
+            }
+        }
+        None
+    }
     fn publish_pose(&mut self, projectile: &Projectile);
     fn ignition_fx(&mut self, name: &str, projectile: &Projectile);
     fn attach_exhaust(&mut self, projectile: &Projectile) -> Option<u32>;
@@ -105,6 +143,10 @@ pub struct Projectile {
     /// Framed separately to preserve the positional projectile snapshot.
     #[serde(skip)]
     pub collision_geometry: Option<GeometryShape>,
+    /// Start of the current tick's travel segment for swept terrain and
+    /// obstacle contact tests (not serialized to preserve positional wire).
+    #[serde(skip)]
+    pub previous_position: Option<Vec3>,
     /// C++ Weapon.ini ProjectileDetonationFX (spawned at impact).
     pub detonation_fx_name: String,
     /// C++ Weapon.ini ProjectileDetonationOCL name (spawned at impact).
@@ -305,6 +347,7 @@ impl Projectile {
             death_type: DeathOutcome::Normal,
             projectile_object_name: String::new(),
             collision_geometry: None,
+            previous_position: Some(start_pos),
             detonation_fx_name: String::new(),
             detonation_ocl_name: String::new(),
             exhaust_name: String::new(),
@@ -648,6 +691,7 @@ impl Projectile {
             self.position = position;
             self.velocity = velocity;
         }
+        self.previous_position = Some(self.position);
         if dt.is_finite() && dt > 0.0 {
             self.lifetime += dt;
         }
@@ -897,6 +941,8 @@ impl Projectile {
             return self.finish_flight_step(world, homing_goal_target);
         }
 
+        let prev_position = self.position;
+        self.previous_position = Some(prev_position);
         let mut kinematics = ProjectileKinematics {
             position: self.position,
             velocity: self.velocity,
@@ -939,6 +985,20 @@ impl Projectile {
         if armed && old_layer != 1 && new_layer == 1 && snapped != self.position {
             self.position = snapped;
             return self.detonation_step(None);
+        }
+        // Swept terrain impact for armed non-missile projectiles: if a low shot
+        // tunnels through an intervening hill/ridge, detonate cleanly on the
+        // hillside rather than ghosting through 3D terrain. Skip the immediate
+        // launch/destination tolerance so flat-ground shots never self-hit.
+        if armed && self.missile_motion.is_none() {
+            let start = self.previous_position.unwrap_or(self.position);
+            let launch_origin = self.flight_runtime.path.first().copied();
+            if let Some(hit) =
+                world.terrain_segment_hit(start, self.position, launch_origin, self.target_position)
+            {
+                self.position = hit;
+                return self.detonation_step(None);
+            }
         }
         // AIStates.cpp:2067-2100 runs in the AIUpdateInterface tail of
         // MissileAIUpdate::update, after this frame's missile state dispatch.
@@ -1114,5 +1174,78 @@ mod tests {
             start + initial_velocity * LOGIC_FRAME_TIMESTEP,
             "MissileAIUpdate.cpp:520-527 enters KILL without running doKillState braking until the next update"
         );
+    }
+
+    #[test]
+    fn swept_terrain_detonates_virtual_projectile_that_hits_hill_ridge() {
+        struct RidgeWorld;
+        impl ProjectileFlightWorld for RidgeWorld {
+            fn missile_kinematics(&self) -> Option<(Vec3, Vec3)> {
+                None
+            }
+            fn missile_transform(&self) -> Option<Mat4> {
+                None
+            }
+            fn missile_max_speed(&self) -> f32 {
+                0.0
+            }
+            fn missile_close_enough_distance(&self) -> f32 {
+                0.0
+            }
+            fn set_missile_position(&mut self, _: Vec3, _: u32) {}
+            fn advance_missile(
+                &mut self,
+                _: &mut MissileMotion,
+                _: Vec3,
+                _: bool,
+                _: bool,
+                _: MissileSteering,
+                _: u32,
+            ) -> bool {
+                false
+            }
+            fn advance_held_missile(&mut self, _: &mut MissileMotion, _: Vec3, _: u32) -> bool {
+                false
+            }
+            fn bridge_deck(&self, position: Vec3, old_layer: u8, _: bool) -> (Vec3, u8) {
+                (position, old_layer)
+            }
+            fn terrain_height_at(&self, x: f32, _z: f32) -> Option<f32> {
+                // Tall hill ridge centered at x = 40..60 rising to y = 25.
+                Some(if (40.0..=60.0).contains(&x) { 25.0 } else { 0.0 })
+            }
+            fn publish_pose(&mut self, _: &Projectile) {}
+            fn ignition_fx(&mut self, _: &str, _: &Projectile) {}
+            fn attach_exhaust(&mut self, _: &Projectile) -> Option<u32> {
+                None
+            }
+        }
+
+        // Fast straight-line shot at y = 5 from x = 0 toward x = 100 crossing the ridge at x = 40..60.
+        let mut projectile = Projectile::new(
+            ObjectId(77),
+            Vec3::new(30.0, 5.0, 0.0),
+            Vec3::new(100.0, 5.0, 0.0),
+            50.0,
+            CombatDamage::Explosive,
+            ObjectId(1),
+            None,
+        );
+        projectile.speed = 600.0; // 20 u/tick -> jumps x = 30 -> 50 into the ridge!
+        projectile.velocity = Vec3::new(600.0, 0.0, 0.0);
+        projectile.flight_runtime.arm();
+
+        let mut world = RidgeWorld;
+        let step = projectile.advance_flight(LOGIC_FRAME_TIMESTEP, true, None, None, None, &mut world);
+        assert!(
+            matches!(step, ProjectileStep::Detonate { .. }),
+            "shot entering hill ridge must detonate on hillside, got {step:?}"
+        );
+        assert!(
+            projectile.position.x >= 40.0 && projectile.position.x <= 50.0,
+            "impact x should land on the hill slope, got {}",
+            projectile.position.x
+        );
+        assert_eq!(projectile.position.y, 25.0);
     }
 }
