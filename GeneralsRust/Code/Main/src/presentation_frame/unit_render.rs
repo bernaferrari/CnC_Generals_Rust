@@ -136,6 +136,8 @@ pub struct UnitRenderInput {
     pub shadows_enabled: bool,
     /// Template `Shadow` bits (C++ `ObjectShadowType`).
     pub shadow_type_bits: u32,
+    /// Template `ShadowSizeX` (elevation clamp degrees for `SHADOW_VOLUME`).
+    pub shadow_size_x: f32,
     /// The receiving draw modules leave this template decal disabled.
     pub(crate) template_decal_disabled: bool,
     /// C++ `Drawable::m_terrainDecalType` residual.
@@ -434,6 +436,7 @@ impl UnitRenderInput {
             topple_dir_y: ro.topple_dir_y,
             shadows_enabled: ro.shadows_enabled,
             shadow_type_bits: ro.shadow_type_bits,
+            shadow_size_x: ro.shadow_size_x,
             template_decal_disabled: false,
             terrain_decal_type: ro.terrain_decal_type,
             terrain_decal_size: ro.terrain_decal_size,

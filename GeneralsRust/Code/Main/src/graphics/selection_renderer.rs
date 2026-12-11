@@ -780,15 +780,29 @@ fn casts_volume(u: &crate::presentation_frame::UnitRenderInput) -> bool {
     u.shadow_type_bits & crate::game_logic::host_enum_table_residual::SHADOW_VOLUME != 0
 }
 
+/// C++ `W3DVolumetricShadowManager::addShadow` (`W3DVolumetricShadow.cpp:3868`):
+/// `ShadowSizeX` on a `SHADOW_VOLUME` object is the minimum sun elevation angle
+/// in degrees (`m_shadowLengthScale = tan(deg * PI / 180)`).
+pub(crate) fn shadow_length_scale_for_degrees(degrees: f32) -> f32 {
+    if degrees.is_finite() && degrees > 0.0 && degrees < 89.9 {
+        degrees.to_radians().tan()
+    } else if degrees.is_finite() && degrees >= 89.9 {
+        89.9_f32.to_radians().tan()
+    } else {
+        0.0
+    }
+}
+
 /// Objects whose meshes cast stencil shadow volumes this frame (live,
-/// shadows enabled, not fogged or shrouded, template `SHADOW_VOLUME`).
+/// shadows enabled, not fogged or shrouded, template `SHADOW_VOLUME`),
+/// mapped to their C++ `m_shadowLengthScale` (`tan(ShadowSizeX_deg)`).
 pub(crate) fn volume_shadow_caster_ids(
     inputs: &[crate::presentation_frame::UnitRenderInput],
-) -> std::collections::HashSet<crate::game_logic::ObjectId> {
+) -> std::collections::HashMap<crate::game_logic::ObjectId, f32> {
     inputs
         .iter()
         .filter(|u| casts_volume(u) && !u.destroyed && u.shadows_enabled && blob_shadow_visible_through_shroud(u))
-        .map(|u| u.id)
+        .map(|u| (u.id, shadow_length_scale_for_degrees(u.shadow_size_x)))
         .collect()
 }
 
@@ -1675,7 +1689,7 @@ mod presentation_selection_tests {
         let without_volumes = collect_blob_shadows_from_presentation(&snap);
         set_volumes(previous);
 
-        assert!(volume_shadow_caster_ids(&snap.unit_render_inputs()).contains(&tank));
+        assert!(volume_shadow_caster_ids(&snap.unit_render_inputs()).contains_key(&tank));
         // SHADOW_DECAL still draws with either stencil setting.
         for decals in [with_volumes, without_volumes] {
             assert_eq!(decals.len(), 1);

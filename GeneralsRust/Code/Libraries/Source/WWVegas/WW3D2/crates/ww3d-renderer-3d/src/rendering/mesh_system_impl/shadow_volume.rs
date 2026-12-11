@@ -94,7 +94,26 @@ impl EdgeMesh {
     }
 
     /// Append the extruded silhouette side quads (world space) for `transform`.
-    fn extrude(&self, transform: &Mat4, light_dir: Vec3, out: &mut Vec<[f32; 4]>) {
+    /// `shadow_length_scale` (`tan(ShadowSizeX_deg)`) clamps shallow sun angles
+    /// matching C++ `W3DVolumetricShadow::updateMeshVolume` (`W3DVolumetricShadow.cpp:2045`).
+    fn extrude(
+        &self,
+        transform: &Mat4,
+        light_dir: Vec3,
+        shadow_length_scale: f32,
+        out: &mut Vec<[f32; 4]>,
+    ) {
+        let light_dir = if shadow_length_scale > 0.0 && shadow_length_scale.is_finite() {
+            let horiz = (light_dir.x * light_dir.x + light_dir.z * light_dir.z).sqrt();
+            let min_drop = horiz * shadow_length_scale;
+            if -light_dir.y < min_drop {
+                Vec3::new(light_dir.x, -min_drop, light_dir.z).normalize_or_zero()
+            } else {
+                light_dir
+            }
+        } else {
+            light_dir
+        };
         let world: Vec<Vec3> = self
             .positions
             .iter()
@@ -157,7 +176,7 @@ pub(super) struct ShadowVolumeRenderer {
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
     vertices: Option<(wgpu::Buffer, u64)>,
-    uploaded_casters: Vec<(usize, [u32; 16])>,
+    uploaded_casters: Vec<(usize, [u32; 16], u32)>,
     uploaded_light: Option<[u32; 3]>,
     uploaded_vertex_count: usize,
     scratch_vertices: Vec<[f32; 4]>,
@@ -174,10 +193,11 @@ fn shadow_volume_model(mesh: &MeshClass) -> Option<&Arc<MeshModelClass>> {
     mesh.model.as_ref().filter(|model| model.vertex_influences.is_empty())
 }
 
-fn caster_geometry_key(mesh: &MeshClass, model: &Arc<MeshModelClass>) -> (usize, [u32; 16]) {
+fn caster_geometry_key(mesh: &MeshClass, model: &Arc<MeshModelClass>) -> (usize, [u32; 16], u32) {
     (
         Arc::as_ptr(model) as usize,
         mesh.transform.to_cols_array().map(f32::to_bits),
+        mesh.shadow_length_scale.to_bits(),
     )
 }
 
@@ -420,7 +440,12 @@ impl ShadowVolumeRenderer {
                 let key = caster_geometry_key(mesh, model);
                 let (_, edges) = self.edge_meshes.entry(key.0)
                     .or_insert_with(|| (Arc::clone(model), EdgeMesh::build(model)));
-                edges.extrude(&mesh.transform, light_dir, &mut self.scratch_vertices);
+                edges.extrude(
+                    &mesh.transform,
+                    light_dir,
+                    mesh.shadow_length_scale,
+                    &mut self.scratch_vertices,
+                );
                 self.uploaded_casters.push(key);
             }
             self.uploaded_light = Some(light);
@@ -699,7 +724,7 @@ mod tests {
         let mesh = cube();
         assert!(mesh.edges.iter().all(|e| e.3.is_some()), "cube is closed");
         let mut out = Vec::new();
-        mesh.extrude(&Mat4::IDENTITY, Vec3::new(0.0, -1.0, 0.0), &mut out);
+        mesh.extrude(&Mat4::IDENTITY, Vec3::new(0.0, -1.0, 0.0), 0.0, &mut out);
         // Silhouette = the 4 edges around the lit top (y = 1) face.
         assert_eq!(out.len(), 4 * 6);
         let lowest = out.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
@@ -717,12 +742,41 @@ mod tests {
             Vec3::new(0.0, 80.0, 0.0),
         );
         let sun = Vec3::new(-0.96, -0.29, 0.05).normalize();
-        mesh.extrude(&xform, sun, &mut out);
+        mesh.extrude(&xform, sun, 0.0, &mut out);
         assert!(!out.is_empty());
         let lowest = out.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
         assert!(
             lowest <= -GROUND_MARGIN + 1e-3,
             "airborne shadow volume must pierce below y=0 ground plane, got lowest y={lowest}"
+        );
+    }
+
+    #[test]
+    fn shadow_length_scale_clamps_shallow_sun_elevation_like_cpp() {
+        let mesh = cube();
+        let xform = Mat4::from_scale_rotation_translation(
+            Vec3::new(10.0, 10.0, 10.0),
+            glam::Quat::IDENTITY,
+            Vec3::new(0.0, 100.0, 0.0),
+        );
+        // ShellMapMD low morning sun (~16.8 deg above horizon).
+        let sun = Vec3::new(-0.96, -0.29, 0.05).normalize();
+        let mut unclamped = Vec::new();
+        mesh.extrude(&xform, sun, 0.0, &mut unclamped);
+        let max_drift_unclamped = unclamped
+            .iter()
+            .map(|v| v[0].abs())
+            .fold(0.0_f32, f32::max);
+        assert!(max_drift_unclamped > 300.0, "unclamped morning shadow drifts >300u");
+
+        // Retail aircraft ShadowSizeX = 89 deg -> tan(89 deg) keeps shadow right under hull.
+        let scale_89 = 89.0_f32.to_radians().tan();
+        let mut clamped = Vec::new();
+        mesh.extrude(&xform, sun, scale_89, &mut clamped);
+        let max_drift_clamped = clamped.iter().map(|v| v[0].abs()).fold(0.0_f32, f32::max);
+        assert!(
+            max_drift_clamped < 15.0,
+            "ShadowSizeX=89 must keep aircraft shadow beneath hull, got drift {max_drift_clamped}"
         );
     }
 }

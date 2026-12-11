@@ -1335,6 +1335,7 @@ impl ForwardPass {
 
         let mut mesh = MeshClass::new();
         mesh.set_transform(item.world_matrix * item.mesh_local_transform);
+        mesh.shadow_length_scale = item.shadow_length_scale;
         mesh.model = Some(mesh_model);
         // FOW was captured on the RenderItem during collection. The draw path
         // must carry that snapshot, not consult GameLogic/FOW again.

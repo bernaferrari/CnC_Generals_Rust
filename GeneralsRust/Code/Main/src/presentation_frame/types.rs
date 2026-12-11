@@ -277,6 +277,10 @@ pub struct RenderableObject {
     /// Template `Shadow` bits (C++ `ObjectShadowType`, SHADOW_VOLUME etc.).
     #[serde(default)]
     pub shadow_type_bits: u32,
+    /// Template `ShadowSizeX` (decal width or minimum sun elevation angle in
+    /// degrees for `SHADOW_VOLUME`, C++ `W3DVolumetricShadow.cpp:3870`).
+    #[serde(default)]
+    pub shadow_size_x: f32,
     /// C++ `Drawable` terrain-decal type residual.
     #[serde(default = "default_terrain_decal_none")]
     pub terrain_decal_type: u8,

@@ -53,6 +53,7 @@ impl MeshClass {
             bone_palette_version: 0,
             uv_offset_override: None,
             is_decal_instance: false,
+            shadow_length_scale: 0.0,
         }
     }
 

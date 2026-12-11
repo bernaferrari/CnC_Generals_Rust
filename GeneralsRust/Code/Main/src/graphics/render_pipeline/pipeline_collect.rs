@@ -169,7 +169,7 @@ impl RenderPipeline {
                 &crate::presentation_frame::PresentationFrame,
             ) -> std::result::Result<Option<Mat4>, String>,
         >,
-    ) -> Result<HashSet<ObjectID>> {
+    ) -> Result<std::collections::HashMap<ObjectID, f32>> {
         #[cfg(feature = "game_client")]
         let mut native_receiver = match source {
             super::native_frame_receiver::NativeCollectSource::Native(receiver) => Some(receiver),
@@ -2365,7 +2365,10 @@ impl RenderPipeline {
     }
 
     /// Sort render items for optimal rendering - equivalent to C++ RenderPipeline::SortRenderItems()
-    pub(super) fn sort_render_items(&mut self, volume_shadow_casters: &HashSet<ObjectID>) {
+    pub(super) fn sort_render_items(
+        &mut self,
+        volume_shadow_casters: &std::collections::HashMap<ObjectID, f32>,
+    ) {
         // Sort 8-byte indices and apply an O(N) in-place cycle permutation so
         // quicksort/driftsort never memmoves large RenderItem structs O(N log N) times.
         let len = self.render_items.len();
@@ -2396,12 +2399,18 @@ impl RenderPipeline {
         // via `MeshClass::has_opaque_shadow_geometry`.
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
         for item in &mut self.render_items {
-            item.casts_volume_shadow = use_shadow_volumes
+            let scale = if use_shadow_volumes
                 && matches!(
                     item.render_pass,
                     RenderPass::ForwardOpaque | RenderPass::ForwardTransparent
                 )
-                && volume_shadow_casters.contains(&item.object_id);
+            {
+                volume_shadow_casters.get(&item.object_id).copied()
+            } else {
+                None
+            };
+            item.casts_volume_shadow = scale.is_some();
+            item.shadow_length_scale = scale.unwrap_or(0.0);
         }
     }
 

@@ -642,7 +642,13 @@ impl GameLogic {
                                 attacker.movement.clear_path();
                                 attacker.movement.target_position = None;
                             }
-                            attacker.set_status_moving(true);
+                            if !attacker.movement.path.is_empty()
+                                || attacker.movement.target_position.is_some()
+                            {
+                                attacker.set_status_moving(true);
+                            } else {
+                                attacker.set_status_moving(false);
+                            }
                         }
                     }
                 }

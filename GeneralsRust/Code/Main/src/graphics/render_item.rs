@@ -645,6 +645,8 @@ pub struct RenderItem {
     /// The object's template has `Shadow = SHADOW_VOLUME` and shadows are on:
     /// its meshes are stencil shadow-volume casters (C++ W3DVolumetricShadow).
     pub casts_volume_shadow: bool,
+    /// C++ `W3DVolumetricShadow::m_shadowLengthScale = tan(ShadowSizeX_deg)`.
+    pub shadow_length_scale: f32,
 }
 
 /// Signed C++ Drawable color to add to object-scene lighting.
@@ -708,6 +710,7 @@ impl RenderItem {
             scene_light_tint: None,
             house_color: [0.0; 4],
             casts_volume_shadow: false,
+            shadow_length_scale: 0.0,
         }
     }
 

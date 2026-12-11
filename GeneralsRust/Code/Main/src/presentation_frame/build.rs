@@ -720,6 +720,7 @@ impl PresentationFrame {
                 topple_dir_y: obj.presentation_topple_dir().1,
                 shadows_enabled: obj.presentation_shadows_enabled_for(shadow_type_bits),
                 shadow_type_bits,
+                shadow_size_x: obj.thing().template.shadow_size_x,
                 terrain_decal_type: obj.terrain_decal.decal_type,
                 terrain_decal_size: obj.terrain_decal.size,
                 terrain_decal_opacity: obj.presentation_terrain_decal_opacity(),

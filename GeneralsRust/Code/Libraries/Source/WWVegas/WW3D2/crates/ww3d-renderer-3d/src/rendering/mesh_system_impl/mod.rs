@@ -384,6 +384,10 @@ pub struct MeshClass {
     pub collision_type: u32,               // Equivalent to C++ collision type bits
     pub w3d_attributes: u32,               // Equivalent to C++ W3dAttributes
     pub is_decal_instance: bool,
+    /// C++ `W3DVolumetricShadow::m_shadowLengthScale = tan(ShadowSizeX * PI / 180)`.
+    /// Clamps shallow sun angles so aircraft (`ShadowSizeX = 89`) keep their
+    /// volumetric shadows beneath the hull instead of stretching 300+ units away.
+    pub shadow_length_scale: f32,
     material_info_cache: OnceLock<crate::render_object_system::MaterialInfoClass>,
     decal_records: Vec<DecalRecord>,
     deformed_world_vertices: Option<Vec<Vec3>>,
