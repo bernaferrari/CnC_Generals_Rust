@@ -456,11 +456,29 @@ impl SequentialScripts {
             .position(|head| head.token == Some(token))
     }
 
-    fn head_at(&self, index: usize) -> Option<(NonZeroU64, SequentialScript)> {
+    fn head_meta_at(&self, index: usize) -> Option<(NonZeroU64, SequentialTarget, bool, i32, i32)> {
         let mut heads = self.heads.borrow_mut();
         let head = heads.get_mut(index)?;
         let token = *head.token.get_or_insert_with(|| self.allocate_token());
-        Some((token, head.clone()))
+        Some((
+            token,
+            SequentialTarget {
+                object_id: head.object_id,
+                team_id: head.team_to_exec_on,
+            },
+            head.script_to_execute_sequentially.is_some(),
+            head.frames_to_wait,
+            head.times_to_loop,
+        ))
+    }
+
+    fn head_script_name(&self, token: NonZeroU64) -> Option<String> {
+        let heads = self.heads.borrow();
+        heads
+            .iter()
+            .find(|head| head.token == Some(token))
+            .and_then(|head| head.script_to_execute_sequentially.as_ref())
+            .map(|script| script.script_name.clone())
     }
 
     fn with_head_mut<R>(
@@ -507,7 +525,9 @@ impl SequentialScripts {
         let mut index = 0;
         let mut last_index = None;
         let mut spin_count = 0;
-        while let Some((token, mut sequence)) = self.head_at(index) {
+        while let Some((token, target, has_script, frames_to_wait, times_to_loop)) =
+            self.head_meta_at(index)
+        {
             spin_count = if last_index == Some(index) {
                 spin_count + 1
             } else {
@@ -515,23 +535,20 @@ impl SequentialScripts {
             };
             last_index = Some(index);
             if spin_count > MAX_SPIN_COUNT {
-                if let Some(script) = &sequence.script_to_execute_sequentially {
+                if let Some(script_name) = self.head_script_name(token) {
                     log::warn!(
                         "Sequential script '{}' appears to be in an infinite loop",
-                        script.script_name
+                        script_name
                     );
                 }
                 index += 1;
                 continue;
             }
-            let target = SequentialTarget {
-                object_id: sequence.object_id,
-                team_id: sequence.team_to_exec_on,
+            let actors = if has_script {
+                driver.observe_actors(target)
+            } else {
+                None
             };
-            let actors = sequence
-                .script_to_execute_sequentially
-                .as_ref()
-                .and_then(|_| driver.observe_actors(target));
             let Some((actors, readiness)) = actors else {
                 if !self.cleanup(token, false) {
                     index += 1;
@@ -542,8 +559,8 @@ impl SequentialScripts {
                 index += 1;
                 continue;
             }
-            if !(sequence.frames_to_wait == 0 || (readiness.idle && sequence.frames_to_wait < 1)) {
-                if sequence.frames_to_wait > 0 {
+            if !(frames_to_wait == 0 || (readiness.idle && frames_to_wait < 1)) {
+                if frames_to_wait > 0 {
                     self.with_head_mut(token, |head| {
                         if head.frames_to_wait > 0 {
                             head.frames_to_wait -= 1;
@@ -563,12 +580,14 @@ impl SequentialScripts {
                 continue;
             };
             let Some(action) = action else {
-                if sequence.times_to_loop != 0 {
-                    if sequence.times_to_loop != -1 {
-                        sequence.times_to_loop -= 1;
+                if times_to_loop != 0 {
+                    if let Some(mut sequence) = self.with_head_mut(token, |head| head.clone()) {
+                        if sequence.times_to_loop != -1 {
+                            sequence.times_to_loop -= 1;
+                        }
+                        sequence.frames_to_wait = -1;
+                        self.append(sequence);
                     }
-                    sequence.frames_to_wait = -1;
-                    self.append(sequence);
                 }
                 self.cleanup(token, false);
                 continue;

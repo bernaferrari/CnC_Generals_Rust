@@ -450,7 +450,7 @@ impl HostObjectStore {
 #[derive(Clone, Copy)]
 pub struct HostObjectRead<'a> {
     store: &'a ObjectRoster<Object>,
-    players: Option<&'a HashMap<u32, Player>>,
+    players: Option<&'a game_engine::common::fast_hash::FxHashMap<u32, Player>>,
     team_factory: Option<&'a gamelogic::team::TeamFactoryHandle>,
 }
 
@@ -464,7 +464,7 @@ impl std::ops::Index<&ObjectId> for HostObjectRead<'_> {
 
 impl<'a> HostObjectRead<'a> {
     /// Borrow the controller table belonging to the same session as this store.
-    pub(crate) fn with_players(mut self, players: &'a HashMap<u32, Player>) -> Self {
+    pub(crate) fn with_players(mut self, players: &'a game_engine::common::fast_hash::FxHashMap<u32, Player>) -> Self {
         self.players = Some(players);
         self
     }

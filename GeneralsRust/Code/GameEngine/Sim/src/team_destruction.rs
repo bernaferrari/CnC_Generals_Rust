@@ -153,6 +153,9 @@ pub fn execute_empty_team_sweep<H>(
 where
     H: EmptyTeamSweepHost + ?Sized,
 {
+    if prototype_singleton {
+        return Ok(0);
+    }
     let mut deleted = 0;
     loop {
         let candidate = host

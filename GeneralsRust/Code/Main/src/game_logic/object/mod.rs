@@ -426,6 +426,11 @@ pub struct Object {
     /// Host TerrainLogic::isUnderwater residual for stun destruction (set by world).
     #[serde(default)]
     pub cell_is_underwater: bool,
+    /// Cached `(pos.x.to_bits(), pos.z.to_bits(), water_revision)` of the last
+    /// `refresh_surface_cells_and_water_edge_damage` sample so stationary objects
+    /// skip redundant `PolygonTrigger::point_in_trigger_int` queries each frame.
+    #[serde(skip)]
+    pub(crate) last_surface_sample: Option<(u32, u32, u64)>,
     /// C++ PhysicsBehaviorModuleData::m_killWhenRestingOnGround residual.
     #[serde(default)]
     pub kill_when_resting_on_ground: bool,

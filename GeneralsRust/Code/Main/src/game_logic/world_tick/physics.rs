@@ -68,12 +68,27 @@ impl GameLogic {
     /// DAMAGE_WATER only runs from leftover setWaterHeight rise (`apply_water_rise_damage`).
     pub fn refresh_surface_cells_and_water_edge_damage(&mut self, _edge_damage: f32) -> u32 {
         let terrain = self.world_services.terrain().read().ok();
+        let terrain_ref = terrain.as_deref();
+        // Combine water revision with height-map pointer/dims so any map reload
+        // or water height change immediately invalidates cached object samples.
+        let water_rev = terrain_ref.map_or(0, |t| {
+            t.regions()
+                .water_revision()
+                .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                ^ t.height_map().revision()
+        });
         self.objects.for_each_registered_mut(|object| {
-            let (cliff, water) = terrain.as_deref().map_or((false, false), |terrain| {
-                stun_surface_at(terrain.height_map(), terrain.regions(), object.get_position())
+            let pos = object.get_position();
+            let key = (pos.x.to_bits(), pos.z.to_bits(), water_rev);
+            if object.last_surface_sample == Some(key) {
+                return;
+            }
+            let (cliff, water) = terrain_ref.map_or((false, false), |terrain| {
+                stun_surface_at(terrain.height_map(), terrain.regions(), pos)
             });
             object.cell_is_cliff = cliff;
             object.cell_is_underwater = water;
+            object.last_surface_sample = Some(key);
         });
         0
     }

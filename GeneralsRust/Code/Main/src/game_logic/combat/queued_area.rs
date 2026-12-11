@@ -90,7 +90,7 @@ impl<'a> AreaDamage<'a> {
         vid: ObjectId,
         obj: &Object,
         distance_squared: f32,
-        players: &HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         team_factory: &gamelogic::team::TeamFactoryHandle,
         templates: &HashMap<String, crate::game_logic::ThingTemplate>,
     ) -> Option<(f32, Option<Vec3>)> {

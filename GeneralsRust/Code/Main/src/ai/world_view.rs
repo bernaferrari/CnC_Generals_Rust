@@ -151,7 +151,7 @@ impl<'a> AiWorldView<'a> {
     pub(super) fn host_object(&self, id: ObjectId) -> Option<&'a Object> {
         self.world.host_object(id)
     }
-    pub(super) fn get_players(&self) -> &'a HashMap<u32, Player> {
+    pub(super) fn get_players(&self) -> &'a game_engine::common::fast_hash::FxHashMap<u32, Player> {
         self.world.get_players()
     }
     pub(super) fn get_player(&self, id: u32) -> Option<&'a Player> {

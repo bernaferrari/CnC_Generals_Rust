@@ -461,6 +461,12 @@ impl TeamFactory {
         self.catalog.owned_team_prototypes_for_controller(controller)
     }
 
+    /// Zero-allocation check matching `owned_team_prototypes_for_controller(controller)`
+    /// membership for one exact prototype identity.
+    pub fn controller_owns_prototype(&self, controller: u32, prototype: &Arc<TeamPrototype>) -> bool {
+        self.catalog.controller_owns_prototype(controller, prototype)
+    }
+
     /// Index of a prototype in the receiving Player's ordered team list.
     pub fn player_prototype_order_index(&self, controller: u32, name: &str) -> Option<u32> {
         self.catalog.player_prototype_order_index(controller, name)
@@ -508,6 +514,9 @@ impl TeamFactory {
         prototype: &Arc<TeamPrototype>,
     ) -> Vec<Arc<RwLock<Team>>> {
         let name = prototype.get_name().as_str();
+        if self.instances().condition_after(name, None).is_none() {
+            return Vec::new();
+        }
         if self
             .catalog
             .owns_prototype_for_controller(controller, prototype)
@@ -525,16 +534,20 @@ impl TeamFactory {
         team: &Arc<RwLock<Team>>,
     ) -> bool {
         let name = prototype.get_name().as_str();
-        self.catalog.owns_prototype(prototype)
-            && self
-                .teams
-                .ordered_ids()
-                .iter()
-                .filter_map(|id| self.teams.get(id))
-                .any(|current| {
-                    Arc::ptr_eq(current, team)
-                        && current.read().is_ok_and(|team| team.get_name() == name)
-                })
+        if !self.catalog.owns_prototype(prototype) {
+            return false;
+        }
+        let Ok(guard) = team.read() else {
+            return false;
+        };
+        if guard.get_name().as_str() != name {
+            return false;
+        }
+        let id = guard.get_id();
+        drop(guard);
+        self.teams
+            .find_by_id(id)
+            .is_some_and(|current| Arc::ptr_eq(&current, team))
     }
 
     /// Restore the saved visitation sequence after validating every identity.

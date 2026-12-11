@@ -1463,7 +1463,7 @@ fn find_attack_path_binds_leftover_seeker() {
     use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
     let mut sys = PathfindingSystem::new(200.0, 200.0);
 
-    let players = HashMap::from([
+    let players = game_engine::common::fast_hash::FxHashMap::from_iter([
         (
             0,
             crate::game_logic::Player::new(0, Team::USA, "Human", true),

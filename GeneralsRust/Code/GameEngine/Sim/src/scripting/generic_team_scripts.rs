@@ -18,6 +18,17 @@ pub trait GenericTeamScripts {
     fn owns_team(&self, prototype: &Self::Prototype, team: &Self::Team) -> bool;
     fn team_id(&self, team: &Self::Team) -> u32;
     fn should_attempt(&self, team: &Self::Team, slot: usize) -> bool;
+    /// Bitmask of slots `0..MAX_GENERIC_SCRIPTS` currently eligible for attempt.
+    /// Implementors with a locked team handle can read all 16 flags under one lock.
+    fn attempt_mask(&self, team: &Self::Team) -> u32 {
+        let mut mask = 0u32;
+        for slot in 0..MAX_GENERIC_SCRIPTS {
+            if self.should_attempt(team, slot) {
+                mask |= 1u32 << slot;
+            }
+        }
+        mask
+    }
     fn disable_attempt(&self, team: &Self::Team, slot: usize);
     fn prototype_name<'a>(&self, prototype: &'a Self::Prototype) -> &'a str;
     fn script_name<'a>(&self, prototype: &'a Self::Prototype, slot: usize) -> Option<&'a str>;
@@ -41,13 +52,26 @@ impl ScriptInterpreter {
             // Open the instance list when this prototype is reached. An earlier
             // callback can admit an instance for a later prototype in this pass.
             for team in factory.teams(controller, &prototype) {
+                let mut mask = factory.attempt_mask(&team);
+                if mask == 0 {
+                    continue;
+                }
+                if !factory.owns_team(&prototype, &team) {
+                    continue;
+                }
                 let team_id = Some(factory.team_id(&team));
+                let mut mutated_world = false;
                 for slot in 0..MAX_GENERIC_SCRIPTS {
-                    if !factory.owns_team(&prototype, &team) {
-                        break;
-                    }
-                    if !factory.should_attempt(&team, slot) {
+                    if (mask & (1u32 << slot)) == 0 {
                         continue;
+                    }
+                    if mutated_world {
+                        if !factory.owns_team(&prototype, &team) {
+                            break;
+                        }
+                        if !factory.should_attempt(&team, slot) {
+                            continue;
+                        }
                     }
                     let Some(name) = factory
                         .script_name(&prototype, slot)
@@ -63,6 +87,7 @@ impl ScriptInterpreter {
                         factory.disable_attempt(&team, slot);
                         continue;
                     };
+                    mutated_world = true;
                     let condition = match self.evaluate_call_conditions(
                         &mut script,
                         team_id,
@@ -90,6 +115,8 @@ impl ScriptInterpreter {
                             program.execute_team_actions(action, team_id, frame)?;
                         }
                     }
+                    // Refresh bitmask after a script ran in case an action re-enabled slots.
+                    mask = factory.attempt_mask(&team);
                 }
             }
         }

@@ -1021,6 +1021,13 @@ pub struct ThingTemplate {
     /// C++ PartitionData::attachToObject excludes authored W3DDefaultDraw.
     #[serde(default)]
     pub(crate) default_draw_without_fog_memory: bool,
+    /// Precomputed at admission: true iff any DrawModule authors ParticleSysBone.
+    #[serde(skip)]
+    pub(crate) has_particle_sys_bones: bool,
+    /// Precomputed at admission: `Some(true/false)` when `receiving_object_definition`
+    /// is present, avoiding per-frame `ThingFactory` lookups in `missile_launcher_ini`.
+    #[serde(skip)]
+    pub(crate) has_missile_launcher_behavior: Option<bool>,
     /// Effective immutable client module data; rebound from receiving content.
     /// Not serialized into the historical positional template wire format.
     #[serde(skip)]
@@ -1860,6 +1867,8 @@ impl ThingTemplate {
             display_name: name.to_string(),
             kind_of: crate::game_logic::KindOfSet::new(),
             default_draw_without_fog_memory: false,
+            has_particle_sys_bones: false,
+            has_missile_launcher_behavior: None,
             max_health: 100.0,
             client_module_declarations: None,
             receiving_object_definition: None,

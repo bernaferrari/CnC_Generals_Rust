@@ -166,7 +166,7 @@ pub struct GameLogic {
     pub(super) sightings: generals_sim::shroud::ObjectSightings,
 
     /// Canonical player state, including supplies, power, sciences and selection.
-    pub(super) players: HashMap<u32, Player>,
+    pub(super) players: game_engine::common::fast_hash::FxHashMap<u32, Player>,
     /// The one client-local player selected for this receiving session.
     pub(super) local_player_id: Option<u32>,
     // C++ GameLogic::m_rankPointsToAddAtGameStart, retained for restart/Xfer.

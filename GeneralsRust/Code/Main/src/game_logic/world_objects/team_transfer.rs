@@ -603,10 +603,7 @@ impl GameLogic {
         }
         let prototype = factory.find_team_prototype(&expected_name)?;
         let belongs_to_player = prototype.get_owner_name().as_str() == expected_owner
-            && factory
-                .owned_team_prototypes_for_controller(player_id)
-                .iter()
-                .any(|owned| std::sync::Arc::ptr_eq(owned, &prototype));
+            && factory.controller_owns_prototype(player_id, &prototype);
         belongs_to_player.then_some(identity)
     }
 

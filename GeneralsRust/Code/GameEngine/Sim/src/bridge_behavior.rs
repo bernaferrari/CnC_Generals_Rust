@@ -744,13 +744,23 @@ pub fn is_bridge_or_tower_template(name: &str) -> bool {
         || (n.contains("bridge") && !n.contains("scaffold") && !n.contains("bridger"))
 }
 
+#[inline]
+fn contains_ascii_icase(haystack: &str, needle_lower: &[u8]) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.len();
+    h.len() >= n
+        && h.windows(n)
+            .any(|w| w.iter().zip(needle_lower).all(|(a, b)| a.to_ascii_lowercase() == *b))
+}
+
 pub fn is_bridge_span_template(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    (n.contains("bridge")
-        && !n.contains("tower")
-        && !n.contains("scaffold")
-        && !n.contains("waterwave"))
-        || n.eq_ignore_ascii_case("bridge")
+    if !contains_ascii_icase(name, b"bridge") {
+        return false;
+    }
+    (!contains_ascii_icase(name, b"tower")
+        && !contains_ascii_icase(name, b"scaffold")
+        && !contains_ascii_icase(name, b"waterwave"))
+        || name.eq_ignore_ascii_case("bridge")
 }
 
 fn point_in_quad(x: f32, z: f32, corners: &[Vec3; 4]) -> bool {

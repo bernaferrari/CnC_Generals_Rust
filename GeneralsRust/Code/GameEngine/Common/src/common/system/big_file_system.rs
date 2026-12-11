@@ -182,6 +182,27 @@ impl BigFileReader {
             Self::Memory(cursor) => Ok(Self::Memory(cursor.clone())),
         }
     }
+
+    /// Positional read that never mutates the underlying Unix open-file offset,
+    /// so cloned handles remain 100% race-free across concurrent world threads.
+    fn read_exact_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<()> {
+        match self {
+            Self::Disk(file) => read_positional_exact(file, offset, buf),
+            Self::Memory(cursor) => {
+                let bytes = cursor.get_ref().as_ref();
+                let start = usize::try_from(offset)
+                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "BIG offset overflow"))?;
+                let end = start
+                    .checked_add(buf.len())
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "BIG read overflow"))?;
+                let slice = bytes
+                    .get(start..end)
+                    .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "BIG memory EOF"))?;
+                buf.copy_from_slice(slice);
+                Ok(())
+            }
+        }
+    }
 }
 
 impl Read for BigFileReader {
@@ -725,7 +746,7 @@ impl BigArchiveFile {
         }
 
         if let BigArchiveSource::Stream {
-            mut file,
+            file,
             offset,
             size,
             position,
@@ -733,9 +754,8 @@ impl BigArchiveFile {
             &mut self.source,
             BigArchiveSource::Memory(Cursor::new(Vec::new())),
         ) {
-            file.seek(SeekFrom::Start(offset))?;
             let mut data = vec![0u8; size as usize];
-            file.read_exact(&mut data)?;
+            file.read_exact_at(offset, &mut data)?;
             let mut cursor = Cursor::new(data);
             cursor.set_position(position.min(size) as u64);
             self.source = BigArchiveSource::Memory(cursor);
@@ -787,10 +807,9 @@ impl GameFile for BigArchiveFile {
                 }
 
                 let max_len = std::cmp::min(buffer.len() as u64, *size - *position) as usize;
-                file.seek(SeekFrom::Start(*offset + *position))?;
-                let read = file.read(&mut buffer[..max_len])?;
-                *position += read as u64;
-                Ok(read)
+                file.read_exact_at(*offset + *position, &mut buffer[..max_len])?;
+                *position += max_len as u64;
+                Ok(max_len)
             }
         }
     }
@@ -1103,8 +1122,7 @@ impl ArchiveFileTrait for BigFile {
             let archive_file = BigArchiveFile::from_data(filename, data)?;
             Ok(Box::new(archive_file))
         } else {
-            let mut file_handle = self.clone_reader()?;
-            file_handle.seek(SeekFrom::Start(entry.offset as u64))?;
+            let file_handle = self.clone_reader()?;
             let archive_file = BigArchiveFile::from_stream(
                 filename,
                 file_handle,
@@ -2038,14 +2056,7 @@ impl FileSystemBackend for BigArchiveBackend {
                     None
                 }
             }
-        } else if let Some(mut file) = prepared.stream {
-            if let Err(err) = file.seek(SeekFrom::Start(prepared.entry.offset as u64)) {
-                warn!(
-                    "Failed to seek archive entry {} at offset {}: {}",
-                    filename, prepared.entry.offset, err
-                );
-                return None;
-            }
+        } else if let Some(file) = prepared.stream {
             match BigArchiveFile::from_stream(
                 filename,
                 file,

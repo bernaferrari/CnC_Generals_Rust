@@ -14,7 +14,7 @@ impl GameLogic {
     ) {
         let has_admitted_upgrade_roster = self.has_admitted_upgrade_roster(id);
         let frame = self.frame;
-        let no_players = std::collections::HashMap::new();
+        let no_players = game_engine::common::fast_hash::FxHashMap::default();
         let no_upgrade_mask = std::collections::HashSet::new();
         let Some(object) = self.objects.get_mut(&id) else {
             return;

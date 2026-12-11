@@ -32,23 +32,37 @@ struct GroupLocation {
 }
 
 /// Keep an executing script's position without sharing a mutable borrow.
+/// Caches `Arc<str>` for the script name so `DetachedScript::take` / `Drop`
+/// moves the handle in-place with zero string allocations per frame.
 enum ScriptSlot {
-    Stored(Box<Script>),
-    Executing { name: String, is_subroutine: bool },
+    Stored {
+        script: Box<Script>,
+        name: std::sync::Arc<str>,
+    },
+    Executing {
+        name: std::sync::Arc<str>,
+        is_subroutine: bool,
+    },
+    Empty,
 }
 
 impl ScriptSlot {
+    fn from_script(script: Box<Script>) -> Self {
+        let name: std::sync::Arc<str> = std::sync::Arc::from(script.script_name.as_str());
+        Self::Stored { script, name }
+    }
+
     fn stored(&self) -> Option<&Script> {
         match self {
-            Self::Stored(script) => Some(script),
-            Self::Executing { .. } => None,
+            Self::Stored { script, .. } => Some(script),
+            Self::Executing { .. } | Self::Empty => None,
         }
     }
 
     fn stored_mut(&mut self) -> Option<&mut Script> {
         match self {
-            Self::Stored(script) => Some(script),
-            Self::Executing { .. } => None,
+            Self::Stored { script, .. } => Some(script),
+            Self::Executing { .. } | Self::Empty => None,
         }
     }
 }
@@ -69,7 +83,7 @@ impl SideList {
             let mut slots = Vec::new();
             while let Some(mut script) = head {
                 head = script.next_script.take();
-                slots.push(ScriptSlot::Stored(script));
+                slots.push(ScriptSlot::from_script(script));
             }
             slots
         }
@@ -164,15 +178,20 @@ impl<'a> DetachedScript<'a> {
     ) -> Option<Self> {
         let mut state = active_lists.borrow_mut();
         let slot = state.slot_mut(location)?;
-        let ScriptSlot::Stored(script) = slot else {
+        if !matches!(slot, ScriptSlot::Stored { .. }) {
             return None;
-        };
-        let marker = ScriptSlot::Executing {
-            name: script.script_name.clone(),
-            is_subroutine: script.is_subroutine,
-        };
-        let ScriptSlot::Stored(script) = std::mem::replace(slot, marker) else {
+        }
+        let ScriptSlot::Stored { script, name } = std::mem::replace(slot, ScriptSlot::Empty) else {
             unreachable!("checked resident script")
+        };
+        let name = if name.as_ref() == script.script_name.as_str() {
+            name
+        } else {
+            std::sync::Arc::from(script.script_name.as_str())
+        };
+        *slot = ScriptSlot::Executing {
+            name,
+            is_subroutine: script.is_subroutine,
         };
         Some(Self {
             active_lists,
@@ -197,8 +216,18 @@ impl Drop for DetachedScript<'_> {
         // the detached Script's original link during an action.
         script.next_script = None;
         let mut state = self.active_lists.borrow_mut();
-        if let Some(slot @ ScriptSlot::Executing { .. }) = state.slot_mut(self.location) {
-            *slot = ScriptSlot::Stored(script);
+        if let Some(slot) = state.slot_mut(self.location)
+            && matches!(slot, ScriptSlot::Executing { .. })
+        {
+            let ScriptSlot::Executing { name, .. } = std::mem::replace(slot, ScriptSlot::Empty) else {
+                unreachable!("checked executing slot")
+            };
+            let name = if name.as_ref() == script.script_name.as_str() {
+                name
+            } else {
+                std::sync::Arc::from(script.script_name.as_str())
+            };
+            *slot = ScriptSlot::Stored { script, name };
         } else {
             // Replacing a side while a callback is executing invalidates the slot.
             log::error!(
@@ -491,7 +520,7 @@ impl SideScripts {
                 script_index,
             };
             match slot {
-                ScriptSlot::Stored(script) if script.script_name == name => {
+                ScriptSlot::Stored { script, .. } if script.script_name == name => {
                     return Some(SubroutineLookup::Script {
                         location,
                         is_subroutine: script.is_subroutine,
@@ -500,7 +529,7 @@ impl SideScripts {
                 ScriptSlot::Executing {
                     name: running,
                     is_subroutine,
-                } if running == name => {
+                } if running.as_ref() == name => {
                     return Some(SubroutineLookup::ReentrantScript {
                         location,
                         is_subroutine: *is_subroutine,
@@ -604,8 +633,9 @@ impl SideScripts {
             .scripts(location.container)?
             .get(location.script_index)?;
         Some(match slot {
-            ScriptSlot::Stored(script) => (script.is_subroutine, false),
+            ScriptSlot::Stored { script, .. } => (script.is_subroutine, false),
             ScriptSlot::Executing { is_subroutine, .. } => (*is_subroutine, true),
+            ScriptSlot::Empty => return None,
         })
     }
 

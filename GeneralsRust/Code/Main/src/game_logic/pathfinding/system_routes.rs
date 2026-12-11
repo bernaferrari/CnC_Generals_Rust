@@ -7,7 +7,7 @@ use generals_sim::pathfinding::visit_cell_line;
 type ClosestPathCell = (i32, i32, u8);
 type ClosestPathQueue = BinaryHeap<std::cmp::Reverse<(i32, u64, i32, i32, i32, u8)>>;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 struct ClosestPathNode {
     cost: i32,
     parent: Option<ClosestPathCell>,
@@ -15,10 +15,143 @@ struct ClosestPathNode {
     blocked_by_ally: bool,
 }
 
+impl Default for ClosestPathNode {
+    fn default() -> Self {
+        Self {
+            cost: 0,
+            parent: None,
+            closed: false,
+            blocked_by_ally: false,
+        }
+    }
+}
+
+/// Hybrid flat generation-stamped ground grid + elevated-layer FxHashMap.
+/// Ground cells (`layer == 0`, 99.9% of all `find_closest_path` nodes) index
+/// directly into `ground_nodes[y * width + x]` with O(1) stamp clearing and
+/// zero hashing; elevated bridge cells fall back to `elevated`.
+#[derive(Debug, Default)]
+struct ClosestPathNodeMap {
+    width: i32,
+    height: i32,
+    ground_gen: Vec<u32>,
+    ground_nodes: Vec<ClosestPathNode>,
+    stamp: u32,
+    elevated: FxHashMap<ClosestPathCell, ClosestPathNode>,
+}
+
+impl ClosestPathNodeMap {
+    #[inline]
+    fn begin(&mut self, width: i32, height: i32) {
+        if !self.elevated.is_empty() {
+            self.elevated.clear();
+        }
+        let len = (width.max(0) as usize) * (height.max(0) as usize);
+        if self.width != width || self.height != height || self.ground_gen.len() != len {
+            self.width = width;
+            self.height = height;
+            self.ground_gen.clear();
+            self.ground_gen.resize(len, 0);
+            self.ground_nodes.clear();
+            self.ground_nodes.resize(len, ClosestPathNode::default());
+            self.stamp = 1;
+            return;
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.ground_gen.fill(0);
+            self.stamp = 1;
+        }
+    }
+
+    #[inline]
+    fn ground_index(&self, key: ClosestPathCell) -> Option<usize> {
+        if key.2 == 0 && key.0 >= 0 && key.1 >= 0 && key.0 < self.width && key.1 < self.height {
+            Some((key.1 * self.width + key.0) as usize)
+        } else {
+            None
+        }
+    }
+
+    #[inline]
+    fn contains_key(&self, key: &ClosestPathCell) -> bool {
+        if let Some(idx) = self.ground_index(*key) {
+            self.ground_gen[idx] == self.stamp
+        } else {
+            self.elevated.contains_key(key)
+        }
+    }
+
+    #[inline]
+    fn get(&self, key: &ClosestPathCell) -> Option<&ClosestPathNode> {
+        if let Some(idx) = self.ground_index(*key) {
+            (self.ground_gen[idx] == self.stamp).then(|| &self.ground_nodes[idx])
+        } else {
+            self.elevated.get(key)
+        }
+    }
+
+    #[inline]
+    fn get_mut(&mut self, key: &ClosestPathCell) -> Option<&mut ClosestPathNode> {
+        if let Some(idx) = self.ground_index(*key) {
+            (self.ground_gen[idx] == self.stamp).then(|| &mut self.ground_nodes[idx])
+        } else {
+            self.elevated.get_mut(key)
+        }
+    }
+
+    #[inline]
+    fn insert(&mut self, key: ClosestPathCell, node: ClosestPathNode) {
+        if let Some(idx) = self.ground_index(key) {
+            self.ground_gen[idx] = self.stamp;
+            self.ground_nodes[idx] = node;
+        } else {
+            self.elevated.insert(key, node);
+        }
+    }
+
+    #[inline]
+    fn insert_if_vacant(&mut self, key: ClosestPathCell, node: ClosestPathNode) -> bool {
+        if let Some(idx) = self.ground_index(key) {
+            if self.ground_gen[idx] == self.stamp {
+                return false;
+            }
+            self.ground_gen[idx] = self.stamp;
+            self.ground_nodes[idx] = node;
+            true
+        } else if let std::collections::hash_map::Entry::Vacant(entry) = self.elevated.entry(key) {
+            entry.insert(node);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[inline]
+    fn upsert_if_cheaper(&mut self, key: ClosestPathCell, node: ClosestPathNode) -> bool {
+        if let Some(idx) = self.ground_index(key) {
+            if self.ground_gen[idx] == self.stamp && self.ground_nodes[idx].cost <= node.cost {
+                return false;
+            }
+            self.ground_gen[idx] = self.stamp;
+            self.ground_nodes[idx] = node;
+            true
+        } else {
+            let entry = self.elevated.entry(key);
+            if matches!(&entry, std::collections::hash_map::Entry::Occupied(existing) if existing.get().cost <= node.cost)
+            {
+                return false;
+            }
+            entry.insert_entry(node);
+            true
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct ClosestPathScratch {
     open: ClosestPathQueue,
-    nodes: FxHashMap<ClosestPathCell, ClosestPathNode>,
+    nodes: ClosestPathNodeMap,
 }
 
 fn enqueue_closest_path_node(
@@ -1276,7 +1409,7 @@ impl PathfindingSystem {
         let mut scratch = std::mem::take(&mut self.closest_path_scratch);
         let ClosestPathScratch { open, nodes } = &mut scratch;
         open.clear();
-        nodes.clear();
+        nodes.begin(self.grid.width(), self.grid.height());
         let mut next_enqueue_order = 0u64;
         // Leftover goal accept honors canPathThroughUnits (per-pop C++ check).
         let goal_accept_ok = self.seeker_can_path_through_units
@@ -1434,13 +1567,15 @@ impl PathfindingSystem {
             if let Some(requested_layer) = self.grid.connect_layer_of(cell, layer) {
                 let hop_layer = self.grid.path_cell_on_layer(cell, requested_layer).0 as u8;
                 let hop_key = (cx, cy, hop_layer);
-                if let std::collections::hash_map::Entry::Vacant(entry) = nodes.entry(hop_key) {
-                    entry.insert(ClosestPathNode {
+                if nodes.insert_if_vacant(
+                    hop_key,
+                    ClosestPathNode {
                         cost: g,
                         parent: Some(key),
                         closed: false,
                         blocked_by_ally: false,
-                    });
+                    },
+                ) {
                     enqueue_closest_path_node(
                         open,
                         &mut next_enqueue_order,
@@ -1487,16 +1622,17 @@ impl PathfindingSystem {
                         return false;
                     };
                     let new_cost = from_node.cost + COST_ORTHO / 2;
-                    let entry = nodes.entry(to_key);
-                    if matches!(&entry, std::collections::hash_map::Entry::Occupied(node) if node.get().cost <= new_cost) {
+                    if !nodes.upsert_if_cheaper(
+                        to_key,
+                        ClosestPathNode {
+                            cost: new_cost,
+                            parent: Some(from_key),
+                            closed: false,
+                            blocked_by_ally: false,
+                        },
+                    ) {
                         return true;
                     }
-                    entry.insert_entry(ClosestPathNode {
-                        cost: new_cost,
-                        parent: Some(from_key),
-                        closed: false,
-                        blocked_by_ally: false,
-                    });
                     enqueue_closest_path_node(
                         open,
                         &mut next_enqueue_order,
@@ -1509,7 +1645,7 @@ impl PathfindingSystem {
                     true
                 });
             }
-            let previous = nodes[&key].parent.map(|(x, y, _)| (x, y));
+            let previous = nodes.get(&key).and_then(|n| n.parent).map(|(x, y, _)| (x, y));
             let mut neighbor_flags = [false; 8];
             for (i, (dx, dy)) in deltas.iter().enumerate() {
                 let nx = cx + dx;

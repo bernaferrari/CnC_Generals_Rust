@@ -150,6 +150,19 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> (bool, Vec<u32>) {
         let _ = audio;
+        if self.cheer_timer <= 0.0
+            && self.prone_timer <= 0.0
+            && self.emoticon_frames_left <= 0
+            && self.authored_special_power_timers.is_empty()
+            && self.special_power_cooldowns.is_empty()
+            && self.special_power_cooldown_remaining <= 0.0
+            && self.thing.template.special_power_modules.is_empty()
+            && self.special_power_ready
+            && !self.eva_superweapon_ready_pending
+            && !self.status.under_construction
+        {
+            return (false, Vec::new());
+        }
         if self.cheer_timer > 0.0 {
             self.cheer_timer -= dt;
             if self.cheer_timer <= 0.0 {

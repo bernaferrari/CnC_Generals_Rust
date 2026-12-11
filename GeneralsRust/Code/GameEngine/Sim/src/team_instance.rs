@@ -5,23 +5,24 @@
 
 use crate::team::TeamID;
 use game_engine::common::thing::thing_factory::Team as ThingFactoryTeam;
-use std::collections::{hash_map::Entry, HashMap};
+use rustc_hash::FxHashMap;
+use std::collections::hash_map::Entry;
 use std::sync::{Arc, RwLock};
 
 /// One world's live TeamFactory instances and their two traversal orders.
 #[derive(Debug)]
 pub struct TeamInstanceRoster<T> {
-    by_id: HashMap<TeamID, Arc<RwLock<T>>>,
+    by_id: FxHashMap<TeamID, Arc<RwLock<T>>>,
     order: Vec<TeamID>,
-    by_prototype: HashMap<String, Vec<TeamID>>,
+    by_prototype: FxHashMap<String, Vec<TeamID>>,
 }
 
 impl<T> Default for TeamInstanceRoster<T> {
     fn default() -> Self {
         Self {
-            by_id: HashMap::new(),
+            by_id: FxHashMap::default(),
             order: Vec::new(),
-            by_prototype: HashMap::new(),
+            by_prototype: FxHashMap::default(),
         }
     }
 }

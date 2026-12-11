@@ -6,7 +6,7 @@ use super::super::*;
 // DOESNT_AFFECT_SIMILAR, then reverses the query for the radius mask.
 fn receiving_shock_splash_source_to_victim_relationship(
     team_factory: &gamelogic::team::TeamFactoryHandle,
-    players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+    players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
     source_owner: Option<u32>,
     source_team_id: Option<u32>,
     source_team_instance: &str,
@@ -35,7 +35,7 @@ fn receiving_shock_splash_source_to_victim_relationship(
 
 fn receiving_shock_splash_victim_to_source_relationship(
     team_factory: &gamelogic::team::TeamFactoryHandle,
-    players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+    players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
     source_owner: Option<u32>,
     source_team_id: Option<u32>,
     source_team_instance: &str,
@@ -202,6 +202,9 @@ impl GameLogic {
         &mut self,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
+        if !self.partition_manager.has_receiving_dirty() {
+            return Ok(0);
+        }
         self.with_own_services_mut(|this| this.update_owned_partition_with_effects_inner(effects))
     }
 
@@ -210,7 +213,7 @@ impl GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<u32> {
         let mut contacts = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = game_engine::common::fast_hash::FxHashSet::default();
         while let Some(dirty) = self.partition_manager.take_next_receiving_dirty() {
             let id = ObjectId(dirty.object_id);
             let object = self.objects.get_mut(&id).expect(

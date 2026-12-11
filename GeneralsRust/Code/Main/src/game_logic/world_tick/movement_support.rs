@@ -413,14 +413,14 @@ impl GameLogic {
             let Some(obj) = self.objects.get(&id) else {
                 continue;
             };
-            if obj
-                .artillery_barrage_transport
-                .as_ref()
-                .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
-                || self.authored_paradrop_owns_motion(id, obj)
+            if obj.is_kind_of(KindOf::Immobile)
                 || obj.is_disabled()
                 || obj.host_skip_dead_locomotor()
-                || obj.is_kind_of(KindOf::Immobile)
+                || obj
+                    .artillery_barrage_transport
+                    .as_ref()
+                    .is_some_and(HostArtilleryBarrageFlightData::uses_wing_physics)
+                || self.authored_paradrop_owns_motion(id, obj)
             {
                 continue;
             }

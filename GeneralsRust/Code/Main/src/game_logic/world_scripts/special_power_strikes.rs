@@ -1619,52 +1619,54 @@ impl GameLogic {
         // FireWeaponUpdate scan can execute in the same frame. Bind it before
         // victim planning so even the first tick is sourced by the field object.
         self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(effects);
-        let object_geometry: Vec<_> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| {
-                let geometry = obj.geometry_info();
-                (
-                    *id,
-                    obj.get_position(),
-                    obj.team,
-                    obj.is_alive(),
-                    geometry.center_height(),
-                    geometry.bounding_sphere_radius(),
-                )
-            })
-            .collect();
-        let plans = self
-            .special_power_strikes
-            .plan_due_radiation_ticks_with_geometry(self.frame, &object_geometry);
         let frame = self.frame;
+        if !self.special_power_strikes.radiation_fields().is_empty() {
+            let object_geometry: Vec<_> = self
+                .objects
+                .registered()
+                .map(|(id, obj)| {
+                    let geometry = obj.geometry_info();
+                    (
+                        *id,
+                        obj.get_position(),
+                        obj.team,
+                        obj.is_alive(),
+                        geometry.center_height(),
+                        geometry.bounding_sphere_radius(),
+                    )
+                })
+                .collect();
+            let plans = self
+                .special_power_strikes
+                .plan_due_radiation_ticks_with_geometry(self.frame, &object_geometry);
 
-        for plan in plans {
-            let mut total_damage = 0.0_f32;
-            let mut applications = 0_u32;
-            let mut destroyed = 0_u32;
-            for hit in &plan.hits {
-                let Some(killed) = self.apply_owned_radiation_field_tick(
-                    hit.target_id,
-                    hit.damage,
-                    plan.source_object,
-                    plan.source_team,
-                    effects,
-                )? else {
-                    continue;
-                };
-                total_damage += hit.damage;
-                applications += 1;
-                destroyed += u32::from(killed);
+            for plan in plans {
+                let mut total_damage = 0.0_f32;
+                let mut applications = 0_u32;
+                let mut destroyed = 0_u32;
+                for hit in &plan.hits {
+                    let Some(killed) = self.apply_owned_radiation_field_tick(
+                        hit.target_id,
+                        hit.damage,
+                        plan.source_object,
+                        plan.source_team,
+                        effects,
+                    )? else {
+                        continue;
+                    };
+                    total_damage += hit.damage;
+                    applications += 1;
+                    destroyed += u32::from(killed);
+                }
+
+                self.special_power_strikes.record_radiation_tick_complete(
+                    plan.field_id,
+                    total_damage,
+                    applications,
+                    destroyed,
+                    frame,
+                );
             }
-
-            self.special_power_strikes.record_radiation_tick_complete(
-                plan.field_id,
-                total_damage,
-                applications,
-                destroyed,
-                frame,
-            );
         }
 
         // NukeRadiationFieldWeapon Object residual lifetime.
@@ -1692,72 +1694,74 @@ impl GameLogic {
         // FireWeaponUpdate scan can execute in the same frame. Bind it before
         // victim planning so even the first tick is sourced by the field object.
         self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(effects);
-        let object_geometry: Vec<_> = self
-            .objects
-            .registered()
-            .map(|(id, obj)| {
-                let geometry = obj.geometry_info();
-                (
-                    *id,
-                    obj.get_position(),
-                    obj.team,
-                    obj.is_alive(),
-                    obj.is_significantly_above_terrain(),
-                    geometry.center_height(),
-                    geometry.bounding_sphere_radius(),
-                )
-            })
-            .collect();
-        let plans = self
-            .special_power_strikes
-            .plan_due_toxin_ticks_with_geometry(self.frame, &object_geometry);
         let frame = self.frame;
+        if !self.special_power_strikes.toxin_fields().is_empty() {
+            let object_geometry: Vec<_> = self
+                .objects
+                .registered()
+                .map(|(id, obj)| {
+                    let geometry = obj.geometry_info();
+                    (
+                        *id,
+                        obj.get_position(),
+                        obj.team,
+                        obj.is_alive(),
+                        obj.is_significantly_above_terrain(),
+                        geometry.center_height(),
+                        geometry.bounding_sphere_radius(),
+                    )
+                })
+                .collect();
+            let plans = self
+                .special_power_strikes
+                .plan_due_toxin_ticks_with_geometry(self.frame, &object_geometry);
 
-        for plan in plans {
-            let mut total_damage = 0.0_f32;
-            let mut applications = 0_u32;
-            let mut destroyed = 0_u32;
-            let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
+            for plan in plans {
+                let mut total_damage = 0.0_f32;
+                let mut applications = 0_u32;
+                let mut destroyed = 0_u32;
+                let mut destroy_ids: Vec<(ObjectId, Team)> = Vec::new();
 
-            for hit in &plan.hits {
-                if let Some(target) = self.objects.get_mut(&hit.target_id) {
-                    if !target.is_alive() {
-                        continue;
-                    }
-                    let killed = {
-                        let owned_victim_id = target.id;
-                        let owned_damage_type =
-                            crate::game_logic::host_poisoned_behavior::poison_weapon_damage_type();
-                        self.apply_residual_damage_owned_with_effects(
-                            owned_victim_id,
-                            hit.damage,
-                            Some(plan.source_object),
-                            owned_damage_type,
-                            plan.death_type,
-                            None,
-                            effects,
-                        )?
-                    };
-                    total_damage += hit.damage;
-                    applications += 1;
-                    if killed {
-                        destroyed += 1;
-                        destroy_ids.push((hit.target_id, plan.source_team));
+                for hit in &plan.hits {
+                    if let Some(target) = self.objects.get_mut(&hit.target_id) {
+                        if !target.is_alive() {
+                            continue;
+                        }
+                        let killed = {
+                            let owned_victim_id = target.id;
+                            let owned_damage_type =
+                                crate::game_logic::host_poisoned_behavior::poison_weapon_damage_type();
+                            self.apply_residual_damage_owned_with_effects(
+                                owned_victim_id,
+                                hit.damage,
+                                Some(plan.source_object),
+                                owned_damage_type,
+                                plan.death_type,
+                                None,
+                                effects,
+                            )?
+                        };
+                        total_damage += hit.damage;
+                        applications += 1;
+                        if killed {
+                            destroyed += 1;
+                            destroy_ids.push((hit.target_id, plan.source_team));
+                        }
                     }
                 }
-            }
 
-            for (id, killer_team) in destroy_ids {
-                self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects)?;
-            }
+                for (id, killer_team) in destroy_ids {
+                    self.mark_object_for_destruction_with_effects(id, Some(killer_team), effects)?;
+                }
 
-            self.special_power_strikes.record_toxin_tick_complete(
-                plan.field_id,
-                total_damage,
-                applications,
-                destroyed,
-                frame,
-            );
+                self.special_power_strikes.record_toxin_tick_complete(
+                    plan.field_id,
+                    total_damage,
+                    applications,
+                    destroyed,
+                    frame,
+                );
+            }
         }
 
         // Wave 820: under coupled shadow, field-object lifetime owned by GW expire.
@@ -2140,6 +2144,9 @@ impl GameLogic {
             spectre_voice_rapid_fire_crossings,
         };
         self.apply_pending_special_power_overrides();
+        if self.special_power_strikes.orbit_fields().is_empty() {
+            return Ok(());
+        }
         // C++ cease fire on isEffectivelyDead / cleanUp when the gunship is gone.
         // Do this before planning ticks so a dead gunship never lands another volley.
         let frame = self.frame;

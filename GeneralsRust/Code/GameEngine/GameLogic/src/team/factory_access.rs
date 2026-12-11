@@ -209,6 +209,17 @@ impl generals_sim::scripting::generic_team_scripts::GenericTeamScripts for TeamF
             .should_attempt_generic_script(slot)
     }
 
+    fn attempt_mask(&self, team: &Self::Team) -> u32 {
+        let guard = team.read().unwrap_or_else(PoisonError::into_inner);
+        let mut mask = 0u32;
+        for slot in 0..generals_sim::team::MAX_GENERIC_SCRIPTS {
+            if guard.should_attempt_generic_script(slot) {
+                mask |= 1u32 << slot;
+            }
+        }
+        mask
+    }
+
     fn disable_attempt(&self, team: &Self::Team, slot: usize) {
         team.write()
             .unwrap_or_else(PoisonError::into_inner)

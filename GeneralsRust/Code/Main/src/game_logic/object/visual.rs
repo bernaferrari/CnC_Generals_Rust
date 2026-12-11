@@ -95,7 +95,12 @@ impl Object {
         let Some(proto) = factory.find_team_prototype(name) else {
             return;
         };
-        let prio_name = proto.get_attack_priority_name().as_str().to_string();
+        let prio_str = proto.get_attack_priority_name().as_str();
+        let prio_name = if self.attack_priority_set.is_none() && !prio_str.is_empty() {
+            Some(prio_str.to_owned())
+        } else {
+            None
+        };
         let initial_att_i8 = match proto.get_initial_team_attitude() {
             generals_sim::team::AttitudeType::Sleep => -2i8,
             generals_sim::team::AttitudeType::Passive => -1,
@@ -105,7 +110,7 @@ impl Object {
             generals_sim::team::AttitudeType::Invalid => 0,
         };
         drop(factory);
-        if self.attack_priority_set.is_none() && !prio_name.is_empty() {
+        if let Some(prio_name) = prio_name {
             self.attack_priority_set = Some(prio_name);
         }
         if force_attitude || (self.ai_attitude == 0 && initial_att_i8 != 0) {

@@ -11,7 +11,7 @@ use crate::game_logic::special_power_strikes::HostSpecialPowerStrikeRegistryMain
 /// `owner.is_enemy_with_player`. Faction `Team` equality is not a proxy —
 /// same-faction enemy slots spy, allied same-faction do not.
 fn spy_vision_target_is_enemy(
-    players: &std::collections::HashMap<u32, Player>,
+    players: &game_engine::common::fast_hash::FxHashMap<u32, Player>,
     spy_player_id: u32,
     obj: &Object,
 ) -> bool {
@@ -453,40 +453,44 @@ impl GameLogic {
         let frame = self.frame;
 
         // Expire scans whose Internet Center caster died or is sabotaged.
-        let mut expire_casters = std::collections::HashSet::new();
-        for act in self.cia_intelligence.active_scans() {
-            let Some(cid) = act.caster_id else {
-                continue;
-            };
-            let dead_or_disabled = match self.objects.lookup(&cid) {
-                None => true,
-                Some(o) => !o.is_alive() || o.is_spy_vision_disabled(frame),
-            };
-            if dead_or_disabled {
-                expire_casters.insert(cid);
+        if !self.cia_intelligence.active_scans().is_empty() {
+            let mut expire_casters = std::collections::HashSet::new();
+            for act in self.cia_intelligence.active_scans() {
+                let Some(cid) = act.caster_id else {
+                    continue;
+                };
+                let dead_or_disabled = match self.objects.lookup(&cid) {
+                    None => true,
+                    Some(o) => !o.is_alive() || o.is_spy_vision_disabled(frame),
+                };
+                if dead_or_disabled {
+                    expire_casters.insert(cid);
+                }
             }
-        }
-        if !expire_casters.is_empty() {
-            for act in &mut self.cia_intelligence.active {
-                if act.caster_id.is_some_and(|c| expire_casters.contains(&c)) {
-                    act.expires_frame = frame;
+            if !expire_casters.is_empty() {
+                for act in &mut self.cia_intelligence.active {
+                    if act.caster_id.is_some_and(|c| expire_casters.contains(&c)) {
+                        act.expires_frame = frame;
+                    }
                 }
             }
         }
 
+        let mut center_ids: Vec<ObjectId> = Vec::new();
+        for (&id, o) in self.objects.registered() {
+            if o.is_alive()
+                && (o.is_kind_of(KindOf::FSInternetCenter)
+                    || crate::game_logic::host_satellite_hack::object_authors_spy_vision_update(
+                        &o.template_name,
+                    ))
+            {
+                center_ids.push(id);
+            }
+        }
+        if center_ids.is_empty() {
+            return;
+        }
         let mut activate = Vec::new();
-        let center_ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| {
-                o.is_alive()
-                    && (o.is_kind_of(KindOf::FSInternetCenter)
-                        || crate::game_logic::host_satellite_hack::object_authors_spy_vision_update(
-                            &o.template_name,
-                        ))
-            })
-            .map(|(id, _)| *id)
-            .collect();
 
         for id in center_ids {
             let Some(obj) = self.objects.lookup(&id) else {
@@ -1326,7 +1330,7 @@ impl GameLogic {
     /// `is_angry_mob_hostile_team` (faction residual).
     fn angry_mob_relationship_enemies_from_maps(
         team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         objects: crate::game_logic::HostObjectRead<'_>,
         source_id: ObjectId,
         source_team: Team,

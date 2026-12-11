@@ -694,12 +694,26 @@ impl GameLogic {
             .and_then(|id| self.players.get(&id))
             .map(|p| !p.is_alive)
             .unwrap_or(true);
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| o.is_alive())
-            .map(|(id, _)| *id)
-            .collect();
+        let mut ids: Vec<ObjectId> = Vec::new();
+        for (&id, o) in self.objects.registered() {
+            if !o.is_alive() {
+                continue;
+            }
+            // Fast-skip ordinary unstealthed, undisguised, non-stealth, visible
+            // objects: hint=false, look=None(0), look_changed=false, deselection=no-op.
+            if !o.status.stealthed
+                && !o.status.disguised
+                && o.disguise_as_template.is_none()
+                && o.disguise_pending_template.is_none()
+                && o.camo_stealth_look == 0
+                && !o.drawable_is_effectively_hidden()
+                && !o.status.masked
+                && o.stealth_update_data().is_none()
+            {
+                continue;
+            }
+            ids.push(id);
+        }
         for id in ids {
             let Some(obj) = self.objects.get(&id) else {
                 continue;

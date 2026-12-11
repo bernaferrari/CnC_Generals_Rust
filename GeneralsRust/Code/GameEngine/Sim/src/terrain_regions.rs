@@ -81,6 +81,10 @@ pub struct TerrainRegions {
     /// also needs matching definitions, so its enabled state is separate.
     grid_requested: bool,
     water_to_update: WaterTransitions<AsciiString>,
+    /// Monotonic revision bumped whenever water triggers or water heights change.
+    /// Allows simulation passes to skip re-testing stationary objects against
+    /// water polygons when neither the object nor water moved.
+    water_revision: u64,
 }
 
 impl Default for TerrainRegions {
@@ -96,14 +100,26 @@ impl Default for TerrainRegions {
             water_grid: WaterGridState::default(),
             grid_requested: false,
             water_to_update: WaterTransitions::default(),
+            water_revision: 1,
         }
     }
 }
 
 impl TerrainRegions {
+    #[inline]
+    pub fn water_revision(&self) -> u64 {
+        self.water_revision
+    }
+
+    #[inline]
+    fn bump_water_revision(&mut self) {
+        self.water_revision = self.water_revision.wrapping_add(1).max(1);
+    }
+
     pub fn clear_triggers(&mut self) {
         self.trigger_areas.clear();
         self.water_handles_by_trigger_id.clear();
+        self.bump_water_revision();
     }
 
     pub fn replace_triggers(&mut self, triggers: impl IntoIterator<Item = PolygonTrigger>) {
@@ -120,6 +136,7 @@ impl TerrainRegions {
             &mut self.water_handles_by_trigger_id,
         );
         self.trigger_areas.add(trigger);
+        self.bump_water_revision();
     }
 
     pub fn triggers(&self) -> &PolygonTriggerList {
@@ -439,6 +456,9 @@ impl TerrainRegions {
             let previous = self.water_grid.transform.w_axis.z;
             self.water_grid.set_height(height);
             self.grid_water_handle.set_height(height);
+            if previous != height {
+                self.bump_water_revision();
+            }
             let (lo, hi) = self.water_grid.bounds();
             return Some(WaterHeightChange {
                 affected_region: Region3D::new(lo, hi),
@@ -460,6 +480,9 @@ impl TerrainRegions {
                 self.update_polygon_water_height_by_name(water_name, actual)?
             };
             self.sync_water_handle_for_trigger(id, &name, actual, bounds);
+            if previous != actual {
+                self.bump_water_revision();
+            }
             (actual, bounds)
         };
         Some(WaterHeightChange {
@@ -494,6 +517,7 @@ impl TerrainRegions {
     }
 
     pub fn water_grid_state_mut(&mut self) -> &mut WaterGridState {
+        self.bump_water_revision();
         &mut self.water_grid
     }
 
@@ -501,6 +525,7 @@ impl TerrainRegions {
         self.grid_requested = state.enabled;
         self.grid_water_handle.set_height(state.transform.w_axis.z);
         self.water_grid = state;
+        self.bump_water_revision();
     }
 
     fn resolve_named_water_handle_identity(
@@ -600,6 +625,7 @@ impl TerrainRegions {
         let changed = self.trigger_areas.restore_water_elevations(elevations)?;
         if changed {
             self.rebuild_polygon_water_handles();
+            self.bump_water_revision();
         }
         self.water_to_update = transitions;
         Ok(())

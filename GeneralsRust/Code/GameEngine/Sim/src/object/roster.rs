@@ -69,14 +69,21 @@ impl CleanupStreamFlight {
     }
 }
 
+/// Direct array lookup limit for dense sequential `ObjectId(u32)` values.
+/// Every normal match uses IDs well below 8192, turning `get`/`lookup`/`get_mut`
+/// into a single array load with zero hashing; IDs >= 8192 fall back to `id_to_slot`.
+const DENSE_ID_LIMIT: usize = 8192;
+
 /// Stable per-match allocations with separate ID lookup and linked visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
     // Dense slot storage so ordered scans (`registered`, `for_each_registered_mut`)
     // index directly into `slots` with zero hash lookups while keeping stable Box<T>
-    // addresses and O(1) ID lookup via `id_to_slot`.
+    // addresses and O(1) ID lookup via `dense_id_to_slot` / `id_to_slot`.
     slots: Vec<Option<(ObjectId, Box<T>)>>,
     free_slots: Vec<usize>,
+    /// `slot + 1` indexed by `id.0 as usize` for `id.0 < DENSE_ID_LIMIT`; `0` = absent.
+    dense_id_to_slot: Vec<u32>,
     id_to_slot: FxHashMap<ObjectId, usize>,
     pilot_find_vehicle: FxHashMap<ObjectId, super::core::PilotFindVehicleState>,
     angry_mob_flights: FxHashMap<ObjectId, crate::angry_mob::AngryMobProjectileFlight>,
@@ -127,6 +134,7 @@ impl<T> Default for ObjectRoster<T> {
         Self {
             slots: Vec::new(),
             free_slots: Vec::new(),
+            dense_id_to_slot: Vec::new(),
             id_to_slot: FxHashMap::default(),
             pilot_find_vehicle: FxHashMap::default(),
             angry_mob_flights: FxHashMap::default(),
@@ -183,6 +191,44 @@ impl<T: RosterEntry> ObjectRoster<T> {
         }
     }
 
+    #[inline]
+    fn slot_for_id(&self, id: &ObjectId) -> Option<usize> {
+        let raw = id.0 as usize;
+        if raw < self.dense_id_to_slot.len() {
+            let entry = self.dense_id_to_slot[raw];
+            if entry != 0 {
+                return Some((entry - 1) as usize);
+            }
+            return None;
+        }
+        if raw < DENSE_ID_LIMIT {
+            return None;
+        }
+        self.id_to_slot.get(id).copied()
+    }
+
+    #[inline]
+    fn record_id_slot(&mut self, id: ObjectId, slot: usize) {
+        self.id_to_slot.insert(id, slot);
+        let raw = id.0 as usize;
+        if raw < DENSE_ID_LIMIT {
+            if raw >= self.dense_id_to_slot.len() {
+                self.dense_id_to_slot.resize(raw + 1, 0);
+            }
+            self.dense_id_to_slot[raw] = (slot + 1) as u32;
+        }
+    }
+
+    #[inline]
+    fn clear_id_slot(&mut self, id: &ObjectId) -> Option<usize> {
+        let slot = self.id_to_slot.remove(id)?;
+        let raw = id.0 as usize;
+        if raw < self.dense_id_to_slot.len() {
+            self.dense_id_to_slot[raw] = 0;
+        }
+        Some(slot)
+    }
+
     fn alloc_slot(&mut self, id: ObjectId, object: Box<T>) -> usize {
         if let Some(slot) = self.free_slots.pop() {
             self.slots[slot] = Some((id, object));
@@ -199,11 +245,12 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// callbacks can keep operating on the linked teardown roster.
     #[inline]
     pub fn get(&self, id: &ObjectId) -> Option<&T> {
-        let &slot = self.id_to_slot.get(id)?;
+        let slot = self.slot_for_id(id)?;
         self.slots[slot].as_ref().map(|(_, object)| object.as_ref())
     }
 
     /// Random access to the linked Object list, including during lookup reset.
+    #[inline]
     pub fn get_registered(&self, id: &ObjectId) -> Option<&T> {
         let object = self.get(id)?;
         if self.has_unregistered_lookup() && !self.registration_order.contains(id) {
@@ -212,20 +259,19 @@ impl<T: RosterEntry> ObjectRoster<T> {
         Some(object)
     }
 
+    #[inline]
     pub fn lookup(&self, id: &ObjectId) -> Option<&T> {
-        if self
-            .ordinary_lookup_hidden_ids
-            .as_ref()
-            .is_some_and(|hidden| hidden.contains(id))
-        {
-            None
-        } else {
-            self.get(id)
+        if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_ref() {
+            if hidden.contains(id) {
+                return None;
+            }
         }
+        self.get(id)
     }
 
+    #[inline]
     pub fn contains_key(&self, id: &ObjectId) -> bool {
-        self.id_to_slot.contains_key(id)
+        self.slot_for_id(id).is_some()
     }
 
     pub fn suspend_ordinary_lookup_for_reset(&mut self) {
@@ -301,7 +347,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             hidden.remove(&id);
         }
         let slot = self.alloc_slot(id, Box::new(object));
-        self.id_to_slot.insert(id, slot);
+        self.record_id_slot(id, slot);
         self.prepend_registered(id, slot);
     }
 
@@ -322,12 +368,12 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.proximity_updates.remove(&id);
         self.point_defense_states.remove(&id);
         self.laser_beams.remove(&id);
-        if let Some(&slot) = self.id_to_slot.get(&id) {
+        if let Some(slot) = self.slot_for_id(&id) {
             let previous = self.slots[slot].replace((id, Box::new(object)));
             previous.map(|(_, obj)| *obj)
         } else {
             let slot = self.alloc_slot(id, Box::new(object));
-            self.id_to_slot.insert(id, slot);
+            self.record_id_slot(id, slot);
             self.prepend_registered(id, slot);
             None
         }
@@ -345,7 +391,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
-        let slot = self.id_to_slot.remove(id)?;
+        let slot = self.clear_id_slot(id)?;
         let (_, object) = self.slots[slot].take()?;
         self.free_slots.push(slot);
         self.pilot_find_vehicle.remove(id);
@@ -373,6 +419,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.mark_objects_mutably_accessed();
         self.slots.clear();
         self.free_slots.clear();
+        self.dense_id_to_slot.clear();
         self.id_to_slot.clear();
         self.pilot_find_vehicle.clear();
         self.angry_mob_flights.clear();
@@ -742,24 +789,23 @@ impl<T: RosterEntry> ObjectRoster<T> {
     #[inline]
     pub fn get_mut(&mut self, id: &ObjectId) -> Option<&mut T> {
         self.mark_objects_mutably_accessed();
-        let &slot = self.id_to_slot.get(id)?;
+        let slot = self.slot_for_id(id)?;
         self.slots[slot].as_mut().map(|(_, object)| object.as_mut())
     }
 
+    #[inline]
     pub fn lookup_mut(&mut self, id: &ObjectId) -> Option<&mut T> {
-        if self
-            .ordinary_lookup_hidden_ids
-            .as_ref()
-            .is_some_and(|hidden| hidden.contains(id))
-        {
-            None
-        } else {
-            self.get_mut(id)
+        if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_ref() {
+            if hidden.contains(id) {
+                return None;
+            }
         }
+        self.get_mut(id)
     }
 
     /// Borrow distinct object values without exposing membership mutation.
     /// Like `HashMap::get_disjoint_mut`, duplicate keys are rejected by panic.
+    #[inline]
     pub fn get_disjoint_mut<const N: usize>(
         &mut self,
         keys: [&ObjectId; N],
@@ -770,17 +816,19 @@ impl<T: RosterEntry> ObjectRoster<T> {
                 assert_ne!(keys[i], keys[j], "duplicate keys in get_disjoint_mut");
             }
         }
-        let mut present: Vec<(usize, usize)> = Vec::with_capacity(N);
+        let mut present = [(0usize, 0usize); N];
+        let mut len = 0usize;
         for (out_idx, key) in keys.iter().enumerate() {
-            if let Some(&slot) = self.id_to_slot.get(key) {
-                present.push((slot, out_idx));
+            if let Some(slot) = self.slot_for_id(key) {
+                present[len] = (slot, out_idx);
+                len += 1;
             }
         }
-        present.sort_unstable_by_key(|&(slot, _)| slot);
+        present[..len].sort_unstable_by_key(|&(slot, _)| slot);
         let mut out: [Option<&mut T>; N] = std::array::from_fn(|_| None);
         let mut slice = self.slots.as_mut_slice();
         let mut base = 0usize;
-        for (slot, out_idx) in present {
+        for &(slot, out_idx) in &present[..len] {
             let rel = slot - base;
             let (_, rest) = slice.split_at_mut(rel);
             let (head, tail) = rest.split_first_mut().expect("valid slot index");
@@ -818,7 +866,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             hidden.remove(&receipt.id);
         }
         let slot = self.alloc_slot(receipt.id, Box::new(object));
-        self.id_to_slot.insert(receipt.id, slot);
+        self.record_id_slot(receipt.id, slot);
         Ok(receipt)
     }
 

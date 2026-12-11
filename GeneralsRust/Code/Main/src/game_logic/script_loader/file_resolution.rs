@@ -27,7 +27,7 @@ fn resolve_with_file_system(path: &Path) -> Option<PathBuf> {
         return None;
     }
 
-    if let Ok(file_system) = get_file_system().try_lock() {
+    if let Ok(file_system) = get_file_system().lock() {
         if file_system.does_file_exist(&normalized) {
             return Some(PathBuf::from(&normalized));
         }
@@ -44,8 +44,10 @@ fn read_file_bytes_via_file_system(path: &Path) -> Option<Vec<u8>> {
 
     let access = FileAccess::READ.combine(FileAccess::BINARY);
     let file_system = get_file_system();
-    let mut file_system = file_system.try_lock().ok()?;
-    let mut file = file_system.open_file(&normalized, access)?;
+    let mut file = {
+        let mut guard = file_system.lock().ok()?;
+        guard.open_file(&normalized, access)?
+    };
     file.read_entire_and_close().ok()
 }
 

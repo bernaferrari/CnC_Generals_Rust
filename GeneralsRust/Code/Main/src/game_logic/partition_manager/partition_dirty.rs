@@ -150,6 +150,11 @@ impl super::PartitionManager {
         })
     }
 
+    #[inline]
+    pub(in crate::game_logic) fn has_receiving_dirty(&self) -> bool {
+        !self.dirty.is_empty()
+    }
+
     /// Null-parent PartitionData has no Object callbacks or collision pass.
     /// Finish its cell work in order before returning the next live module.
     pub(in crate::game_logic) fn take_next_receiving_dirty(&mut self) -> Option<PartitionDirty> {

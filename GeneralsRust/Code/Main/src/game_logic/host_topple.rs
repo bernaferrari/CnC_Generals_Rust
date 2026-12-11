@@ -237,18 +237,26 @@ impl HostToppleData {
 
 /// Name peel: trees / shrubs / light poles that accept ToppleUpdate residual.
 pub fn is_topple_capable_template(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n.contains("tree")
-        || n.contains("shrub")
-        || n.contains("bush")
-        || n.contains("palm")
-        || n.contains("pine")
-        || n.contains("oak")
-        || n.contains("birch")
-        || n.contains("lightpole")
-        || n.contains("streetlight")
-        || n.contains("sign")
-        || n.contains("fence")
+    let bytes = name.as_bytes();
+    const NEEDLES: &[&[u8]] = &[
+        b"tree",
+        b"shrub",
+        b"bush",
+        b"palm",
+        b"pine",
+        b"oak",
+        b"birch",
+        b"lightpole",
+        b"streetlight",
+        b"sign",
+        b"fence",
+    ];
+    NEEDLES.iter().any(|needle| {
+        bytes.len() >= needle.len()
+            && bytes
+                .windows(needle.len())
+                .any(|w| w.iter().zip(*needle).all(|(a, b)| a.to_ascii_lowercase() == *b))
+    })
 }
 
 /// Authored ToppleUpdate peel for a live-host template.

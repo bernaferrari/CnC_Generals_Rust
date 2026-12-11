@@ -15,6 +15,7 @@ impl PathfindingSystem {
             map_ready: false,
             crate_astar: None,
             closest_path_scratch: Default::default(),
+            bridge_jumps_cache: std::cell::RefCell::new(None),
             path_schedule: Default::default(),
             seeker_player: None,
             seeker_is_infantry: false,
@@ -387,6 +388,18 @@ impl PathfindingSystem {
         if self.grid.bridge_layers.is_empty() {
             return Vec::new();
         }
+        let mut fp = 0xcbf2_9ce4_8422_2325u64 ^ (self.grid.bridge_layers.len() as u64);
+        for layer in &self.grid.bridge_layers {
+            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.id);
+            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ (layer.cells.len() as u64);
+            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.from_left.x.to_bits());
+            fp = fp.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(layer.to_right.z.to_bits());
+        }
+        if let Some((cached_fp, cached)) = self.bridge_jumps_cache.borrow().as_ref() {
+            if *cached_fp == fp {
+                return cached.clone();
+            }
+        }
         let mut out = Vec::with_capacity(self.grid.bridge_layers.len() * 2);
         for layer in &self.grid.bridge_layers {
             let start = self.grid.world_to_grid(Vec3::new(
@@ -428,6 +441,7 @@ impl PathfindingSystem {
                 }
             }
         }
+        *self.bridge_jumps_cache.borrow_mut() = Some((fp, out.clone()));
         out
     }
 

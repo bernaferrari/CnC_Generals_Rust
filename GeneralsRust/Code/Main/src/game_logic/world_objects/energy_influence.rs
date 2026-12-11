@@ -592,6 +592,16 @@ impl GameLogic {
         let has_radar = player.has_radar();
         let count = player.radar_count.max(0) as u32;
         self.record_host_radar_transition(owner, count, had_radar, has_radar);
+        let needs_member_update = self.objects.registered_values().any(|object| {
+            object.owner_player_id == Some(owner)
+                && object.is_kind_of(KindOf::Powered)
+                && (brownout
+                    || object.status.disabled_underpowered
+                    || object.underpowered_disable_deadline() != 0)
+        });
+        if !needs_member_update {
+            return;
+        }
         // Canonical Player prototype admission -> Team instance -> member
         // prepend order. Release each existing owner loan before callbacks;
         // recursive Energy signals observe the current canonical membership.

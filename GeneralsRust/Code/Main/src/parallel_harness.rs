@@ -37,6 +37,18 @@ pub struct SharedSkirmishAssets {
 pub struct RetailWorldDefinitions {
     install_root: Option<PathBuf>,
     startup_prototype: OnceLock<Result<crate::assets::ReceivingStartupContent, String>>,
+    /// Mounted read-only loose/BIG FileSystem shared across worlds started from
+    /// this `RetailWorldDefinitions` (each world still owns independent mutable
+    /// `ApplicationChannels` / `WorldServices` / `GameLogic`).
+    mounted_file_system: OnceLock<
+        Result<
+            (
+                Arc<ApplicationChannels>,
+                Arc<std::sync::Mutex<game_engine::common::system::file_system::FileSystem>>,
+            ),
+            String,
+        >,
+    >,
     startup: StandaloneStartupSources,
     game_data: CameraMovementRules,
     /// GameData.ini Low/Min/MaxLowEnergy* rules (ThingTemplate::calcTimeToBuild).
@@ -286,23 +298,38 @@ impl RetailWorldDefinitions {
 
     /// A fresh receiving world with the same loose files and BIG archives as its INIs.
     pub(crate) fn new_mounted_world(&self) -> Result<GameLogic, String> {
-        let application = Arc::new(ApplicationChannels::new());
-        // GameEngine.cpp:281-329 mounts loose and BIG files before INI
-        // admission. SidesList.cpp:487 opens SkirmishScripts.scb from
-        // these same application channels when the map lacks scripts.
-        let mut file_system = application.file_system
-            .lock()
-            .map_err(|error| format!("cannot lock the skirmish filesystem: {error}"))?;
-        if let Some(install) = &self.install_root {
-            use game_engine::common::system::{
-                big_file_system::BigArchiveBackend, local_file_system::LocalFileSystem,
-            };
-            file_system.ensure_backend(LocalFileSystem::new).add_search_path(install);
-            file_system.ensure_backend(BigArchiveBackend::new).add_search_path(install);
-        }
-        crate::subsystem_manager::FileSystemSubsystem::mount_common_files(&mut file_system, &application)
-            .map_err(|error| error.to_string())?;
-        drop(file_system);
+        let shared_fs = self
+            .mounted_file_system
+            .get_or_init(|| {
+                let bootstrap_app = Arc::new(ApplicationChannels::new());
+                let mut file_system = bootstrap_app
+                    .file_system
+                    .lock()
+                    .map_err(|error| format!("cannot lock the skirmish filesystem: {error}"))?;
+                if let Some(install) = &self.install_root {
+                    use game_engine::common::system::{
+                        big_file_system::BigArchiveBackend, local_file_system::LocalFileSystem,
+                    };
+                    file_system
+                        .ensure_backend(LocalFileSystem::new)
+                        .add_search_path(install);
+                    file_system
+                        .ensure_backend(BigArchiveBackend::new)
+                        .add_search_path(install);
+                }
+                crate::subsystem_manager::FileSystemSubsystem::mount_common_files(
+                    &mut file_system,
+                    &bootstrap_app,
+                )
+                .map_err(|error| error.to_string())?;
+                drop(file_system);
+                let shared_fs = Arc::clone(&bootstrap_app.file_system);
+                Ok((bootstrap_app, shared_fs))
+            })
+            .as_ref()
+            .map(|(_, fs)| Arc::clone(fs))
+            .map_err(Clone::clone)?;
+        let application = Arc::new(ApplicationChannels::with_shared_file_system(shared_fs));
         Ok(GameLogic::in_application(&application))
     }
 
@@ -414,6 +441,7 @@ impl RetailWorldDefinitions {
         Ok(Self {
             install_root: install.map(Path::to_path_buf),
             startup_prototype: OnceLock::new(),
+            mounted_file_system: OnceLock::new(),
             startup,
             game_data,
             energy,

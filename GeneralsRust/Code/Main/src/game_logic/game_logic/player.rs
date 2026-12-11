@@ -40,7 +40,7 @@ pub struct PlayerMapSideState {
     /// Dict `playerName` used to resolve playerAllies / playerEnemies tokens.
     pub map_player_name: String,
     /// Explicit overrides. Missing entries default Neutral (C++ PlayerRelationMap).
-    pub relations: HashMap<u32, game_engine::common::game_common::Relationship>,
+    pub relations: game_engine::common::fast_hash::FxHashMap<u32, game_engine::common::game_common::Relationship>,
     /// C++ `Handicap::m_handicaps[BUILDCOST][GENERIC]`.
     pub handicap_build_cost_generic: f32,
     /// C++ `Handicap::m_handicaps[BUILDCOST][BUILDINGS]`.
@@ -70,7 +70,7 @@ impl Default for PlayerMapSideState {
             role: PlayerSideRole::Participant,
             is_skirmish_ai: false,
             map_player_name: String::new(),
-            relations: HashMap::new(),
+            relations: game_engine::common::fast_hash::FxHashMap::default(),
             handicap_build_cost_generic: 1.0,
             handicap_build_cost_buildings: 1.0,
             handicap_build_time_generic: 1.0,

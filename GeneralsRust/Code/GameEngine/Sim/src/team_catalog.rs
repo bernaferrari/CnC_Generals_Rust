@@ -32,7 +32,7 @@ use game_engine::common::well_known_keys::{
     key_team_unit_type5, key_team_unit_type6, key_team_unit_type7,
 };
 use generals_game_domain::primitives::{Bool, Coord3D, Int};
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
@@ -126,13 +126,13 @@ impl TeamIdAllocator {
 /// a concrete Team has object/script effects that remain behind host adapters.
 #[derive(Debug)]
 pub struct TeamPrototypeCatalog {
-    prototypes: HashMap<String, Arc<TeamPrototype>>,
+    prototypes: FxHashMap<String, Arc<TeamPrototype>>,
     /// Factory-wide prototype admission order; independent of Player list order.
     prototype_order: Vec<String>,
     /// Presence admits an exact session controller, including explicit absence.
-    prototype_controllers: HashMap<String, Option<u32>>,
+    prototype_controllers: FxHashMap<String, Option<u32>>,
     /// C++ Player::m_teamList order, keyed by the receiving session player ID.
-    player_prototype_order: HashMap<u32, Vec<String>>,
+    player_prototype_order: FxHashMap<u32, Vec<String>>,
     /// Live (controller, Arc address) pairs for pending generic hooks.
     /// The catalog retains each allocation until replacement invalidates this index.
     player_prototype_membership: OnceLock<FxHashSet<(u32, usize)>>,
@@ -148,10 +148,10 @@ impl Default for TeamPrototypeCatalog {
 impl TeamPrototypeCatalog {
     pub fn new() -> Self {
         Self {
-            prototypes: HashMap::new(),
+            prototypes: FxHashMap::default(),
             prototype_order: Vec::new(),
-            prototype_controllers: HashMap::new(),
-            player_prototype_order: HashMap::new(),
+            prototype_controllers: FxHashMap::default(),
+            player_prototype_order: FxHashMap::default(),
             player_prototype_membership: OnceLock::new(),
             next_prototype_id: 1,
         }
@@ -333,6 +333,21 @@ impl TeamPrototypeCatalog {
             .flatten()
             .filter_map(|name| self.prototypes.get(name).cloned())
             .collect()
+    }
+
+    /// Zero-allocation check matching `owned_team_prototypes_for_controller(controller)`
+    /// membership for one exact prototype identity.
+    pub fn controller_owns_prototype(&self, controller: u32, prototype: &Arc<TeamPrototype>) -> bool {
+        let name = prototype.get_name().as_str();
+        let Some(current) = self.prototypes.get(name) else {
+            return false;
+        };
+        if !Arc::ptr_eq(current, prototype) {
+            return false;
+        }
+        self.player_prototype_order
+            .get(&controller)
+            .is_some_and(|order| order.iter().any(|candidate| candidate == name))
     }
 
     pub fn player_prototype_order_index(&self, controller: u32, name: &str) -> Option<u32> {

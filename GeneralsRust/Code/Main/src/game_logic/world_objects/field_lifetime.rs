@@ -126,6 +126,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, object)| {
+                let deadline = kind.deadline(object).filter(|deadline| *deadline <= frame)?;
                 // A native weapon update can precede LifetimeUpdate in the
                 // authored module list. Its ordered lifecycle walk owns both.
                 if object.native_lifecycle.as_ref().is_some_and(|runtime| {
@@ -135,9 +136,7 @@ impl GameLogic {
                 }) {
                     return None;
                 }
-                kind.deadline(object)
-                    .filter(|deadline| *deadline <= frame)
-                    .map(|deadline| (*id, deadline))
+                Some((*id, deadline))
             })
             .collect();
         for (id, deadline) in due {

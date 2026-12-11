@@ -56,13 +56,22 @@ pub fn register_radar_data_sink(sink: Arc<dyn RadarDataSink>) -> bool {
         return false;
     }
     *slot = Some(sink);
+    crate::common::common_services::common_services()
+        .system
+        .has_radar_data_sink
+        .store(true, std::sync::atomic::Ordering::Release);
     true
 }
 
 fn data_sink() -> Option<Arc<dyn RadarDataSink>> {
-    crate::common::common_services::common_services()
-        .system
-        .radar_data_sink
+    let sys = &crate::common::common_services::common_services().system;
+    if !sys
+        .has_radar_data_sink
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        return None;
+    }
+    sys.radar_data_sink
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone()

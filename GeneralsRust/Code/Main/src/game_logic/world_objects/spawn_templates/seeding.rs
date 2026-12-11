@@ -718,6 +718,19 @@ impl GameLogic {
             .draw_modules
             .iter()
             .any(|module| module.declaration.split_whitespace().next() == Some("W3DDefaultDraw"));
+        template.has_particle_sys_bones = definition.draw_modules.iter().any(|module| {
+            module
+                .condition_states
+                .iter()
+                .any(|state| !state.particle_sys_bones.is_empty())
+        });
+        template.has_missile_launcher_behavior = Some(definition.behavior_modules.iter().any(
+            |module| {
+                module
+                    .class_name
+                    .eq_ignore_ascii_case("MissileLauncherBuildingUpdate")
+            },
+        ));
     }
 
     pub(super) fn apply_object_definition_create_overrides(

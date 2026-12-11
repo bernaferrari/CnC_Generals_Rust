@@ -692,15 +692,14 @@ impl GameLogic {
                 );
             }
         }
-        let span_ids: Vec<ObjectId> = self
-            .objects
-            .registered_values()
-            .filter(|o| {
-                generals_sim::bridge_behavior::is_bridge_span_template(&o.template_name)
-                    || o.is_kind_of(crate::game_logic::KindOf::Bridge)
-            })
-            .map(|o| o.id)
-            .collect();
+        let mut span_ids: Vec<ObjectId> = Vec::new();
+        for o in self.objects.registered_values() {
+            if o.is_kind_of(crate::game_logic::KindOf::Bridge)
+                || generals_sim::bridge_behavior::is_bridge_span_template(&o.template_name)
+            {
+                span_ids.push(o.id);
+            }
+        }
         for id in span_ids {
             let Some((hp, max, pos, radius, body_state)) = self.objects.get(&id).map(|o| {
                 (

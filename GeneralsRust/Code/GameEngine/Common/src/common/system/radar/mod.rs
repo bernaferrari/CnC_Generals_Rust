@@ -1375,6 +1375,20 @@ impl RadarSystem {
 
     /// Remove object from radar (matches C++ Radar::removeObject)
     pub fn remove_object(&mut self, object_id: u32) -> bool {
+        if self.object_indices.valid {
+            if let Some(&index) = self.object_indices.local.get(&object_id) {
+                self.local_object_list.remove(index);
+                self.object_indices.valid = false;
+                return true;
+            }
+            if let Some(&index) = self.object_indices.regular.get(&object_id) {
+                self.object_list.remove(index);
+                self.object_indices.valid = false;
+                return true;
+            }
+            return false;
+        }
+
         if let Some(index) = self
             .local_object_list
             .iter()

@@ -148,8 +148,16 @@ impl GameLogic {
         particle_owner: &mut dyn crate::game_logic::combat_particles::ReceivingParticlePoseAccess,
     ) {
         let frame = self.frame;
+        let receiving_active = self.receiving_module_content.is_some();
         let mut bone_systems = self.combat_particles.active_bone_systems_by_owner();
         for (&id, obj) in self.objects.registered() {
+            if receiving_active
+                && obj.thing().template.receiving_object_definition.is_some()
+                && !obj.thing().template.has_particle_sys_bones
+                && (bone_systems.is_empty() || !bone_systems.contains_key(&id))
+            {
+                continue;
+            }
             let bones = self.receiving_particle_sys_bones(
                 &obj.template_name, obj.model_condition_bits, Some(obj), particle_owner,
             );

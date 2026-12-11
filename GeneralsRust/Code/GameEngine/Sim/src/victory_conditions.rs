@@ -525,7 +525,7 @@ impl VictoryConditions {
     }
 
     /// C++ `m_singleAllianceRemaining`: latched end-of-match state.
-    fn is_single_alliance_remaining(&self) -> bool {
+    pub fn is_single_alliance_remaining(&self) -> bool {
         self.single_alliance_remaining
     }
 

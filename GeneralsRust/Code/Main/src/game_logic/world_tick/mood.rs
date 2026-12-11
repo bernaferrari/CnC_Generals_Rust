@@ -15,19 +15,27 @@ impl GameLogic {
     ) {
         let mut names = std::collections::BTreeSet::new();
         let mut need_inherit = Vec::new();
-        let ids: Vec<_> = self.objects.registered().map(|(&id, _)| id).collect();
-        for id in ids {
-            let set_name = interpreter.attack_priorities().assigned_set(id.0).map(str::to_owned);
-            if let Some(name) = set_name.as_ref().filter(|name| !name.is_empty()) {
-                names.insert(name.clone());
-            }
-            if let Some(unit) = self.objects.get_mut(&id) {
-                if set_name.is_none() && unit.is_alive() && unit.has_ai_update_interface() {
-                    need_inherit.push(id);
+        let priorities = interpreter.attack_priorities();
+        self.objects.for_each_registered_entry_mut(|id, unit| {
+            let assigned = priorities.assigned_set(id.0);
+            match assigned {
+                Some(name) if !name.is_empty() => {
+                    names.insert(name.to_owned());
+                    if unit.attack_priority_set.as_deref() != Some(name) {
+                        unit.attack_priority_set = Some(name.to_owned());
+                    }
                 }
-                unit.attack_priority_set = set_name.filter(|name| !name.is_empty());
+                Some(_) => {
+                    unit.attack_priority_set = None;
+                }
+                None => {
+                    if unit.is_alive() && unit.has_ai_update_interface() {
+                        need_inherit.push(id);
+                    }
+                    unit.attack_priority_set = None;
+                }
             }
-        }
+        });
 
         for id in need_inherit {
             self.inherit_team_ai_defaults(id);
@@ -40,7 +48,7 @@ impl GameLogic {
             }
         }
         for name in names {
-            if let Some(info) = interpreter.attack_priorities().get(&name).cloned() {
+            if let Some(info) = priorities.get(&name).cloned() {
                 self.publish_attack_priority(info);
             }
         }

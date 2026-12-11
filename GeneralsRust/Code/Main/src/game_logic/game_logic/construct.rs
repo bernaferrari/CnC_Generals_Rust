@@ -145,7 +145,7 @@ impl GameLogic {
             warehouse_healing: Default::default(),
             sightings: Default::default(),
 
-            players: HashMap::new(),
+            players: game_engine::common::fast_hash::FxHashMap::default(),
             local_player_id: None,
             rank_points_to_add_at_game_start: 0,
             rank_level_limit: generals_sim::player_rank::DEFAULT_RANK_LEVEL_LIMIT,

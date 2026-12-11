@@ -87,6 +87,9 @@ pub struct SystemStores {
     pub radar_feedback: Mutex<Option<Arc<dyn RadarEventFeedback>>>,
     pub radar_object_provider: Mutex<Option<Arc<dyn RadarObjectProvider>>>,
     pub radar_data_sink: Mutex<Option<Arc<dyn RadarDataSink>>>,
+    /// Instance-owned fast flag mirroring `radar_data_sink.is_some()` so per-object
+    /// radar updates avoid locking `radar_data_sink` when no sink is installed.
+    pub has_radar_data_sink: std::sync::atomic::AtomicBool,
     pub radar_map_source: Mutex<Option<Arc<dyn RadarMapSource>>>,
     pub radar_window_source: Mutex<Option<Arc<dyn RadarWindowSource>>>,
     pub radar_paint_source: Mutex<Option<Arc<dyn RadarTerrainPaintSource>>>,
@@ -183,6 +186,7 @@ impl SystemStores {
             radar_feedback: Mutex::new(None),
             radar_object_provider: Mutex::new(None),
             radar_data_sink: Mutex::new(None),
+            has_radar_data_sink: std::sync::atomic::AtomicBool::new(false),
             radar_map_source: Mutex::new(None),
             radar_window_source: Mutex::new(None),
             radar_paint_source: Mutex::new(None),

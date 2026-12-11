@@ -78,7 +78,7 @@ impl GameLogic {
     /// CombatSystem splash applies while `objects` is mutably borrowed, so the
     /// live host passes `&self.players` instead of `&self`.
     pub fn player_relationship_from_map(
-        players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         source_player_id: u32,
         target_player_id: u32,
     ) -> game_engine::common::game_common::Relationship {
@@ -145,7 +145,7 @@ impl GameLogic {
 
     pub(crate) fn object_relationship_with_world(
         team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         source: &Object,
         target: &Object,
     ) -> game_engine::common::game_common::Relationship {
@@ -232,7 +232,7 @@ impl GameLogic {
     /// first pair is the victim).
     pub fn object_relationship_from_owners(
         team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         source_owner: Option<u32>,
         source_team_instance: &str,
         target_owner: Option<u32>,
@@ -255,7 +255,7 @@ impl GameLogic {
     /// Object's Team overrides and the trigger Object's defector override.
     pub(crate) fn object_relationship_from_owner_to_team_identity(
         team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         source_owner: Option<u32>,
         target_owner: Option<u32>,
         target_team_id: Option<u32>,
@@ -297,7 +297,7 @@ impl GameLogic {
 
     pub(crate) fn object_relationship_from_identities(
         team_factory: &gamelogic::team::TeamFactoryHandle,
-        players: &std::collections::HashMap<u32, crate::game_logic::Player>,
+        players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         source_owner: Option<u32>,
         source_team_id: Option<u32>,
         source_team_instance: &str,

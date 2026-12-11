@@ -179,8 +179,14 @@ pub fn is_hacker_template(name: &str) -> bool {
 
 /// True when a template / kind is residual Internet Center structure.
 pub fn is_internet_center_template(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    n.contains("internetcenter") || n.contains("internet_center") || n == "testinternetcenter"
+    let bytes = name.as_bytes();
+    let has = |needle: &[u8]| {
+        bytes.len() >= needle.len()
+            && bytes
+                .windows(needle.len())
+                .any(|w| w.iter().zip(needle).all(|(a, b)| a.to_ascii_lowercase() == *b))
+    };
+    has(b"internetcenter") || has(b"internet_center")
 }
 
 /// Cash amount residual by veterancy level (C++ HackInternetState fall-through).

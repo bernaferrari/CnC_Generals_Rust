@@ -194,6 +194,20 @@ impl ApplicationChannels {
         }
     }
 
+    /// Create a fresh application channel bundle with completely independent
+    /// mutable channels (`message_stream`, `extensions`, etc.) that reuses an
+    /// already-mounted read-only `FileSystem` from a caller-owned asset bundle.
+    pub fn with_shared_file_system(file_system: Arc<Mutex<FileSystem>>) -> Self {
+        Self {
+            message_stream: Arc::new(RwLock::new(MessageStream::new())),
+            message_local_player_index: AtomicI32::new(0),
+            file_system,
+            archives: Default::default(),
+            mapped_image_load_cache: Default::default(),
+            extensions: ParkingMutex::new(HashMap::new()),
+        }
+    }
+
     /// The application's `T`, created by `init` on first use.
     pub fn extension<T: Any + Send + Sync>(&self, init: impl FnOnce() -> T) -> Arc<T> {
         let mut extensions = self.extensions.lock();

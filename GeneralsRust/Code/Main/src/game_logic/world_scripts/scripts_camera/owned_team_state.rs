@@ -48,8 +48,13 @@ impl EmptyTeamSweepHost for OwnedEmptyTeamSweepHost<'_, '_> {
             )
         };
         drop(factory);
-        let controller_default =
-            controller.and_then(|player| self.world.host_default_team_id(player)) == Some(team_id);
+        // Only an empty active team can be eligible for empty-team deletion;
+        // skip the controller-default check on all populated or inactive teams.
+        let controller_default = if empty && active {
+            controller.and_then(|player| self.world.host_default_team_id(player)) == Some(team_id)
+        } else {
+            false
+        };
         Some(EmptyTeamInstanceFacts {
             empty,
             active,
@@ -182,42 +187,55 @@ impl GameLogic {
                     .team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
-                match owner {
+                let raw = match owner {
                     Some(player) => factory.owned_team_prototypes_for_controller(player),
                     None => factory
                         .list_team_prototypes_in_admission_order()
                         .into_iter()
                         .filter(|prototype| {
-                            factory.admitted_prototype_controller(&prototype.get_name().to_string())
+                            factory.admitted_prototype_controller(prototype.get_name().as_str())
                                 == Some(None)
                         })
                         .collect(),
+                };
+                // Keep prototypes in exact order, filtering out prototypes with no
+                // live instances yet (unless a prior prototype callback creates one,
+                // which is only possible when another prototype runs; if none exist
+                // at all for this owner, skip the whole owner immediately).
+                let any_live = raw.iter().any(|prototype| {
+                    factory
+                        .instances()
+                        .condition_after(prototype.get_name().as_str(), None)
+                        .is_some()
+                });
+                if !any_live {
+                    continue;
                 }
+                raw
             };
             for prototype in prototypes {
-                let name = prototype.get_name().to_string();
+                let name = prototype.get_name().as_str();
                 let mut cursor = self
                     .team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .instances()
-                    .condition_after(&name, None);
+                    .condition_after(name, None);
+                if cursor.is_none() {
+                    continue;
+                }
                 while let Some(id) = cursor {
-                    let Some(team) = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .instances()
-                        .find_by_id(id)
-                    else {
-                        break;
+                    let (team, successor) = {
+                        let factory = self
+                            .team_factory
+                            .lock()
+                            .unwrap_or_else(|error| error.into_inner());
+                        let Some(team) = factory.instances().find_by_id(id) else {
+                            break;
+                        };
+                        let successor = factory.instances().condition_after(name, Some(id));
+                        (team, successor)
                     };
-                    let successor = self
-                        .team_factory
-                        .lock()
-                        .unwrap_or_else(|error| error.into_inner())
-                        .instances()
-                        .condition_after(&name, Some(id));
                     let mut step = TeamStateStep::default();
                     while step != TeamStateStep::Done {
                         let (members, needs_enemy_sighting) = {
@@ -234,19 +252,19 @@ impl GameLogic {
                             team.advance_owned_state(&mut step, observation)
                                 .map(|name| (name, team.get_controlling_player_id()))
                         };
-                        if let Some((name, controller)) = callback {
+                        if let Some((cb_name, controller)) = callback {
                             self.run_owned_team_script_with_effects_checked(
-                                engine, &name, id, controller, ui,
+                                engine, &cb_name, id, controller, ui,
                             )?;
-                        }
-                        let current = self
-                            .team_factory
-                            .lock()
-                            .unwrap_or_else(|error| error.into_inner())
-                            .instances()
-                            .find_by_id(id);
-                        if !current.is_some_and(|current| Arc::ptr_eq(&current, &team)) {
-                            break;
+                            let current = self
+                                .team_factory
+                                .lock()
+                                .unwrap_or_else(|error| error.into_inner())
+                                .instances()
+                                .find_by_id(id);
+                            if !current.is_some_and(|current| Arc::ptr_eq(&current, &team)) {
+                                break;
+                            }
                         }
                     }
                     let factory = self
@@ -254,18 +272,20 @@ impl GameLogic {
                         .lock()
                         .unwrap_or_else(|error| error.into_inner());
                     cursor = if factory.instances().find_by_id(id).is_some() {
-                        factory.instances().condition_after(&name, Some(id))
+                        factory.instances().condition_after(name, Some(id))
                     } else {
                         successor.filter(|id| factory.instances().find_by_id(*id).is_some())
                     };
                 }
                 // TeamPrototype::updateState removes empty active non-singletons,
                 // restarting after each synchronous deletion notification.
-                let mut sweep = OwnedEmptyTeamSweepHost {
-                    world: &mut *self,
-                    execution: engine,
-                };
-                execute_empty_team_sweep(&name, prototype.is_singleton(), &mut sweep)?;
+                if !prototype.is_singleton() {
+                    let mut sweep = OwnedEmptyTeamSweepHost {
+                        world: &mut *self,
+                        execution: engine,
+                    };
+                    execute_empty_team_sweep(name, false, &mut sweep)?;
+                }
             }
         }
         Ok(())

@@ -184,8 +184,18 @@ fn radar_priority_for_object(obj: &Object) -> RadarPriorityType {
         2 => RadarPriorityType::Structure,
         3 => RadarPriorityType::Unit,
         4 => RadarPriorityType::LocalUnitOnly,
-        _ => leftover_authored_radar_priority(&obj.template_name)
-            .unwrap_or(RadarPriorityType::Invalid),
+        _ => {
+            // Receiving templates already parsed `RadarPriority` at admission;
+            // skip the legacy `ThingFactory` lookup for admitted `INVALID` props/trees.
+            if obj.thing().template.receiving_object_definition.is_some()
+                && obj.thing().template.name == obj.template_name
+            {
+                RadarPriorityType::Invalid
+            } else {
+                leftover_authored_radar_priority(&obj.template_name)
+                    .unwrap_or(RadarPriorityType::Invalid)
+            }
+        }
     };
     // C++ Object.cpp:6254-6267 infer only when template is INVALID.
     if priority == RadarPriorityType::Invalid {
@@ -604,6 +614,9 @@ impl GameLogic {
         let Some(obj) = self.objects.get(&id) else {
             return;
         };
+        if !radar_priority_for_object(obj).is_visible() {
+            return;
+        }
         let spec = self.host_radar_insert_spec(obj);
         {
             let radar = &mut self.radar;

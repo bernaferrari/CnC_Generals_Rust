@@ -861,6 +861,10 @@ pub struct PathfindingSystem {
     /// Live crate A* (AIPathfind.cpp internalFindPath).
     crate_astar: Option<HostCrateAStar>,
     closest_path_scratch: system_routes::ClosestPathScratch,
+    /// Self-validating cache of `hierarchical_bridge_jumps` keyed by a fast
+    /// O(bridge_layers.len()) structural fingerprint so `find_closest_path` never
+    /// rescans `HostBridgeLayer::cells` HashMaps on every path query.
+    bridge_jumps_cache: std::cell::RefCell<Option<(u64, Vec<(GridCoord, GridCoord)>)>>,
     /// Ordered requests, search work and zone rebuild timing for this world.
     path_schedule: generals_sim::pathfinding::PathSchedule,
     /// Seeker controlling player for occupancy costs this query.
