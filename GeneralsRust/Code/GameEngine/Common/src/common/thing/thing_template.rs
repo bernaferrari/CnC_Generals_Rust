@@ -405,30 +405,37 @@ fn object_audio_field_type(field: &str) -> Option<ThingTemplateAudioType> {
     }
 }
 
-/// Audio array for template sounds
-#[derive(Debug, Clone)]
+/// Audio array for template sounds (sparse storage: most of the 35+ slots are
+/// empty on any given ThingTemplate, so storing only populated entries cuts
+/// `sizeof(ThingTemplate)` by ~8.5 KB and avoids ~20 MB per session).
+#[derive(Debug, Clone, Default)]
 pub struct AudioArray {
-    audio: [Option<AudioEventRts>; ThingTemplateAudioType::Count as usize],
+    audio: Vec<(ThingTemplateAudioType, AudioEventRts)>,
 }
 
 impl AudioArray {
     pub fn new() -> Self {
-        const INIT: Option<AudioEventRts> = None;
-        Self {
-            audio: [INIT; ThingTemplateAudioType::Count as usize],
-        }
+        Self { audio: Vec::new() }
     }
 
     pub fn get(&self, audio_type: ThingTemplateAudioType) -> Option<&AudioEventRts> {
-        self.audio[audio_type as usize].as_ref()
+        self.audio
+            .iter()
+            .find_map(|(k, v)| (*k == audio_type).then_some(v))
     }
 
     pub fn set(&mut self, audio_type: ThingTemplateAudioType, audio: AudioEventRts) {
-        self.audio[audio_type as usize] = Some(audio);
+        if let Some((_, slot)) = self.audio.iter_mut().find(|(k, _)| *k == audio_type) {
+            *slot = audio;
+        } else {
+            self.audio.push((audio_type, audio));
+        }
     }
 
     fn clear(&mut self, audio_type: ThingTemplateAudioType) {
-        self.audio[audio_type as usize] = None;
+        if let Some(pos) = self.audio.iter().position(|(k, _)| *k == audio_type) {
+            self.audio.swap_remove(pos);
+        }
     }
 }
 

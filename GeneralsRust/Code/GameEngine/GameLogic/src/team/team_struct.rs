@@ -57,6 +57,8 @@ pub struct Team {
     // Relationship overrides
     team_relations: Option<TeamRelationMap>,
     player_relations: Option<HashMap<Int, Relationship>>,
+    /// Instance-owned fast-path flag shared with the owning `TeamFactoryHandle`.
+    factory_has_relationship_overrides: Option<Arc<std::sync::atomic::AtomicBool>>,
 
     // Singleton flag (from TeamPrototype at creation time)
     is_singleton: Bool,

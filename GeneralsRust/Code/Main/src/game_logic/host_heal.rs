@@ -465,7 +465,7 @@ impl GameLogic {
             .objects
             .registered()
             .filter_map(|(id, obj)| {
-                if !obj.is_alive() {
+                if !obj.is_alive() || obj.occupants.is_empty() {
                     return None;
                 }
                 let percent = leftover_transport_health_regen_percent(&obj.template_name);

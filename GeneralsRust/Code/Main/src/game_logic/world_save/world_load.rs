@@ -406,21 +406,25 @@ impl GameLogic {
             .reset_for_new_game();
         self.session_view.camera.movement_policy.clear_map_rules();
         self.beacon_client.clear();
-        if self.receiving_module_content.is_some() {
-            if let Some(baseline) = &self.receiving_template_baseline {
-                self.templates = baseline.clone();
-        self.invalidate_build_facility_template_names_cache();
+        if self.receiving_module_content.is_some() && self.receiving_map_overrides_applied {
+            if let Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(
+                baseline,
+            )) = &self.receiving_template_baseline
+            {
+                self.templates = (**baseline).clone();
+                self.invalidate_build_facility_template_names_cache();
             }
+            // Direct map admission also enters without the broader engine reset.
+            // Restore original base versions before ordered Map/Solo declarations.
+            if let Some(content) = self.receiving_module_content.as_mut() {
+                content.reset_map_overrides();
+            }
+            if let Some(definitions) = self.receiving_object_definitions.as_mut() {
+                definitions.reset_map_overrides();
+            }
+            self.refresh_receiving_client_templates();
+            self.receiving_map_overrides_applied = false;
         }
-        // Direct map admission also enters without the broader engine reset.
-        // Restore original base versions before ordered Map/Solo declarations.
-        if let Some(content) = self.receiving_module_content.as_mut() {
-            content.reset_map_overrides();
-        }
-        if let Some(definitions) = self.receiving_object_definitions.as_mut() {
-            definitions.reset_map_overrides();
-        }
-        self.refresh_receiving_client_templates();
         self.physics_definitions.effective = self.physics_definitions.base;
         self.production_energy.effective.value_per_supply_box =
             self.production_energy.base.value_per_supply_box;

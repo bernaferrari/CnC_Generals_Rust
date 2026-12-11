@@ -1958,8 +1958,14 @@ impl Object {
         }
 
         if !self.is_kind_of(KindOf::Structure) {
-            let name = self.template_name.to_ascii_lowercase();
-            if name.contains("dozer") || name.contains("worker") || name.contains("construction") {
+            let bytes = self.template_name.as_bytes();
+            let has_icase = |needle: &[u8]| {
+                bytes.len() >= needle.len()
+                    && bytes
+                        .windows(needle.len())
+                        .any(|w| w.iter().zip(needle).all(|(a, b)| a.to_ascii_lowercase() == *b))
+            };
+            if has_icase(b"dozer") || has_icase(b"worker") || has_icase(b"construction") {
                 return true;
             }
         }

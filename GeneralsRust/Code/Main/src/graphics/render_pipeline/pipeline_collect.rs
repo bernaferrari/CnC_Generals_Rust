@@ -2363,7 +2363,30 @@ impl RenderPipeline {
 
     /// Sort render items for optimal rendering - equivalent to C++ RenderPipeline::SortRenderItems()
     pub(super) fn sort_render_items(&mut self, volume_shadow_casters: &HashSet<ObjectID>) {
-        self.render_items.sort_by(Self::compare_render_items);
+        // Sort 8-byte indices and apply an O(N) in-place cycle permutation so
+        // quicksort/driftsort never memmoves large RenderItem structs O(N log N) times.
+        let len = self.render_items.len();
+        if len > 1 {
+            let mut order: Vec<usize> = (0..len).collect();
+            order.sort_by(|&a, &b| {
+                Self::compare_render_items(&self.render_items[a], &self.render_items[b])
+            });
+            for i in 0..len {
+                if order[i] == i {
+                    continue;
+                }
+                let mut current = i;
+                loop {
+                    let target = order[current];
+                    order[current] = current;
+                    if target == i {
+                        break;
+                    }
+                    self.render_items.swap(current, target);
+                    current = target;
+                }
+            }
+        }
         // C++ W3DModelDraw submits authored volumes only while 3D shadows are enabled.
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
         for item in &mut self.render_items {

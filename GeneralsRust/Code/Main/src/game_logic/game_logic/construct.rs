@@ -502,11 +502,13 @@ impl GameLogic {
             command_action_definitions: None,
             receiving_object_definitions: None,
             receiving_template_baseline: None,
+            receiving_map_overrides_applied: false,
             templates: HashMap::new(),
             build_facility_template_names_cache: std::cell::RefCell::new(None),
             fx_template_drawings_cache: std::cell::RefCell::new(None),
             script_kind_names_cache: std::cell::RefCell::new(std::collections::HashMap::new()),
             known_template_names_cache: std::cell::RefCell::new(None),
+            template_alias_names_cache: std::cell::RefCell::new(None),
             unresolved_spawn_templates: HashSet::new(),
 
             map_name: String::new(),
@@ -852,10 +854,14 @@ impl GameLogic {
         self.weapon_definitions = self.weapon_definition_base.clone();
         self.locomotor_definitions
             .set_admitted(self.locomotor_definition_base.clone());
-        if let Some(baseline) = &self.receiving_template_baseline {
-            self.templates = baseline.clone();
-        self.invalidate_build_facility_template_names_cache();
+        if let Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(
+            baseline,
+        )) = &self.receiving_template_baseline
+        {
+            self.templates = (**baseline).clone();
+            self.invalidate_build_facility_template_names_cache();
         }
+        self.receiving_map_overrides_applied = false;
         if let Some(content) = &mut self.receiving_module_content {
             content.reset_map_overrides();
         }

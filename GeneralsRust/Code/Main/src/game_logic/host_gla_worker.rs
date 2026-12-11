@@ -79,14 +79,29 @@ pub fn worker_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) * WORKER_LOGIC_FPS / 1000.0).round() as u32
 }
 
+#[inline]
+fn contains_ascii_icase(haystack: &str, needle_lower: &[u8]) -> bool {
+    let h = haystack.as_bytes();
+    let nlen = needle_lower.len();
+    if nlen == 0 {
+        return true;
+    }
+    if h.len() < nlen {
+        return false;
+    }
+    h.windows(nlen)
+        .any(|w| w.iter().zip(needle_lower).all(|(a, b)| a.to_ascii_lowercase() == *b))
+}
+
 /// Whether template is a residual GLA Worker.
 ///
 /// Fail-closed: name residual. Excludes weapons / science / rebel / dozer USA.
 pub fn is_gla_worker_template(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    if n.is_empty() {
+    // Every accepted pattern below requires "worker" (ASCII case-insensitive).
+    if !contains_ascii_icase(template_name, b"worker") {
         return false;
     }
+    let n = template_name.to_ascii_lowercase();
     if n.contains("weapon")
         || n.contains("projectile")
         || n.contains("missile")
@@ -115,7 +130,7 @@ pub fn is_gla_worker_template(template_name: &str) -> bool {
         return true;
     }
     // GLAInfantryWorker / Chem_GLAInfantryWorker / Slth_ / GC_Chem_ / GC_Slth_
-    n.contains("infantryworker") || (n.contains("worker") && n.contains("gla"))
+    n.contains("infantryworker") || n.contains("gla")
 }
 
 /// Residual cash added on supply-center deposit when WorkerShoes is active for

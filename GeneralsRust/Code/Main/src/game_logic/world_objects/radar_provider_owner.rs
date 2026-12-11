@@ -224,7 +224,9 @@ impl GameLogic {
                             || !object.radar_upgrade_contributors.is_empty()
                     })
         });
-        if !has_radar_work && !self.host_radar.providers.contains_key(&id) {
+        if !has_radar_work
+            && (self.host_radar.providers.is_empty() || !self.host_radar.providers.contains_key(&id))
+        {
             return;
         }
         self.admit_host_radar_disabled_edges(id);

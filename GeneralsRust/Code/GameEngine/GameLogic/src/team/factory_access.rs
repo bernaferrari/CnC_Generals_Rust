@@ -30,14 +30,26 @@ impl generals_sim::team_factory_access::TeamFactoryCallbacks for TeamFactory {
 #[derive(Clone, Debug)]
 pub struct TeamFactoryHandle {
     inner: Arc<TeamFactoryMutex>,
+    has_relationship_overrides: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl TeamFactoryHandle {
     /// Create an independent factory for a new match.
     pub fn new() -> Self {
+        let factory = TeamFactory::new();
+        let has_relationship_overrides = Arc::clone(&factory.has_relationship_overrides);
         Self {
-            inner: Arc::new(TeamFactoryMutex::new(TeamFactory::new())),
+            inner: Arc::new(TeamFactoryMutex::new(factory)),
+            has_relationship_overrides,
         }
+    }
+
+    /// Lock-free instance-scoped fast-path: false while no team in this
+    /// factory has received a script relationship override.
+    #[inline]
+    pub fn has_relationship_overrides(&self) -> bool {
+        self.has_relationship_overrides
+            .load(std::sync::atomic::Ordering::Acquire)
     }
 
     pub fn lock(&self) -> LockResult<TeamFactoryGuard<'_>> {
@@ -158,7 +170,8 @@ impl TeamFactoryHandle {
     }
 
     /// Replace contents only at an explicit whole-world boundary.
-    pub fn replace_for_world_boundary(&self, next: TeamFactory) -> TeamFactory {
+    pub fn replace_for_world_boundary(&self, mut next: TeamFactory) -> TeamFactory {
+        next.rebind_relationship_override_flag(Arc::clone(&self.has_relationship_overrides));
         self.inner.replace_for_world_boundary(next)
     }
 }

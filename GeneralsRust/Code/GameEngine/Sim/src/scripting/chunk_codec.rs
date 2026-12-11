@@ -213,8 +213,9 @@ impl ScriptDecoder<'_> {
             kind = self.templates.resolve_condition(kind, key);
         }
 
-        let mut condition = Condition::new(kind);
-        condition.num_parms = read_parameters(&mut reader, &mut condition.parameters)?;
+        let mut slots: [Option<Parameter>; super::program::MAX_PARMS] =
+            [const { None }; super::program::MAX_PARMS];
+        let mut num_parms = read_parameters(&mut reader, &mut slots)?;
         // C++ Scripts.cpp:121-133, 1695-1702: pre-version-2 TEAM_*_AREA conditions
         // receive a synthesized SURFACES_ALLOWED parameter (value 3 = ground+air).
         if version < 2
@@ -231,15 +232,15 @@ impl ScriptDecoder<'_> {
         {
             let mut surfaces = Parameter::new(ParameterType::SurfacesAllowed);
             surfaces.int_value = 3;
-            if condition.num_parms < condition.parameters.len() {
-                condition.parameters[condition.num_parms] = Some(surfaces);
+            if num_parms < slots.len() {
+                slots[num_parms] = Some(surfaces);
             }
-            condition.num_parms = 3;
+            num_parms = 3;
         }
-        if kind == ConditionType::SkirmishSpecialPowerReady && condition.num_parms == 1 {
-            condition.num_parms = 2;
-            condition.parameters[1] = condition.parameters[0].take();
-            condition.parameters[0] = Some(Parameter::with_string(
+        if kind == ConditionType::SkirmishSpecialPowerReady && num_parms == 1 {
+            num_parms = 2;
+            slots[1] = slots[0].take();
+            slots[0] = Some(Parameter::with_string(
                 ParameterType::Side,
                 THIS_PLAYER.to_string(),
             ));
@@ -247,12 +248,29 @@ impl ScriptDecoder<'_> {
         // C++ Scripts.cpp:1721-1726: malformed conditions whose parameter count
         // disagrees with their template are rewritten to CONDITION_FALSE (0 params).
         if let Some(expected) = self.templates.expected_condition_params(kind) {
-            if expected != condition.num_parms {
-                condition.condition_type = ConditionType::ConditionFalse;
-                condition.num_parms = 0;
+            if expected != num_parms {
+                kind = ConditionType::ConditionFalse;
+                num_parms = 0;
             }
         }
-        Ok(condition)
+        let parameters = if num_parms == 0 {
+            Vec::new()
+        } else {
+            let mut vec = Vec::with_capacity(num_parms);
+            for slot in slots.iter_mut().take(num_parms) {
+                vec.push(slot.take());
+            }
+            vec
+        };
+        Ok(Condition {
+            condition_type: kind,
+            num_parms,
+            parameters,
+            next_and_condition: None,
+            has_warnings: false,
+            custom_data: 0,
+            custom_frame: 0,
+        })
     }
 
     fn read_action(&mut self, data: &[u8], version: u16) -> DecodeResult<ScriptAction> {
@@ -266,6 +284,10 @@ impl ScriptDecoder<'_> {
         let mut action = ScriptAction::new(kind);
         action.num_parms = read_parameters(&mut reader, &mut action.parameters)?;
         upgrade_action_parameters(&mut action);
+        // Shrink unused trailing `None` parameter slots (MAX_PARMS = 12 => 768 B each)
+        // so decoded skirmish script trees only retain their actual parameter count.
+        action.parameters.truncate(action.num_parms);
+        action.parameters.shrink_to_fit();
         Ok(action)
     }
 

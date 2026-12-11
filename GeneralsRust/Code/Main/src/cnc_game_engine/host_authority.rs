@@ -177,7 +177,7 @@ pub(super) struct RestoreTemplateCatalog<'a> {
         &'a Option<game_engine::common::thing::receiving_module_content::ReceivingModuleContent>,
     object_definitions: &'a Option<crate::assets::ReceivingObjectDefinitions>,
     locomotors: &'a Option<game_engine::common::ini::ini_locomotor::LocomotorStore>,
-    baseline: &'a Option<std::collections::HashMap<String, crate::game_logic::ThingTemplate>>,
+    baseline: Option<&'a std::collections::HashMap<String, crate::game_logic::ThingTemplate>>,
 }
 
 impl<'a> RestoreTemplateCatalog<'a> {
@@ -190,7 +190,7 @@ impl<'a> RestoreTemplateCatalog<'a> {
             multiplayer_definitions: &world.multiplayer_definitions,
             object_definitions: &world.receiving_object_definitions,
             locomotors: &world.locomotor_definition_base,
-            baseline: &world.receiving_template_baseline,
+            baseline: world.receiving_template_baseline_map(),
             lighting_baseline: world.lighting_rules_baseline(),
             static_lod_level: world.current_static_lod_level(),
             use_trees: world.current_map_tree_setting(),
@@ -2611,7 +2611,7 @@ impl CnCGameEngine {
         let preparation = (|| -> Result<_, String> {
             candidate.receiving_module_content = live.receiving_module_content.clone();
             candidate.receiving_object_definitions = live.receiving_object_definitions.clone();
-            candidate.receiving_template_baseline = live.receiving_template_baseline.clone();
+            candidate.receiving_template_baseline = live.receiving_template_baseline_snapshot();
             candidate.start_new_game_for_restore_in_campaign_session(
                 live.game_mode(),
                 decoded
@@ -3008,7 +3008,11 @@ impl CnCGameEngine {
         }
         staged.receiving_module_content = template_catalog.modules.clone();
         staged.receiving_object_definitions = template_catalog.object_definitions.clone();
-        staged.receiving_template_baseline = template_catalog.baseline.clone();
+        staged.receiving_template_baseline = template_catalog.baseline.map(|baseline| {
+            crate::game_logic::game_logic::ReceivingTemplateBaseline::Snapshot(
+                std::sync::Arc::new(baseline.clone()),
+            )
+        });
         staged.start_new_game_for_restore_in_campaign_session(
             mode,
             campaign_state.is_some_and(crate::save_load::campaign_state_requires_owner),

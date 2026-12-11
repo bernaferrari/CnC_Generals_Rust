@@ -28,6 +28,27 @@ impl GameLogic {
         &mut self,
         sources: &[String],
     ) -> Result<(), game_engine::common::thing::module_factory::ReceivingModuleError> {
+        let has_override_text = sources.iter().any(|source| !source.trim().is_empty());
+        if !has_override_text && !self.receiving_map_overrides_applied {
+            return Ok(());
+        }
+        // Materialize the immutable baseline snapshot lazily right before map
+        // overrides can diverge `self.templates`.
+        let baseline_arc = match self.receiving_template_baseline.as_ref() {
+            Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(arc)) => {
+                std::sync::Arc::clone(arc)
+            }
+            Some(crate::game_logic::game_logic::host::ReceivingTemplateBaseline::MatchesLive) => {
+                let arc = std::sync::Arc::new(self.templates.clone());
+                self.receiving_template_baseline = Some(
+                    crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(
+                        std::sync::Arc::clone(&arc),
+                    ),
+                );
+                arc
+            }
+            None => return Err("Receiving typed content has no accepted host template baseline".into()),
+        };
         let Some(live) = self.receiving_module_content.as_mut() else {
             return Ok(());
         };
@@ -35,10 +56,7 @@ impl GameLogic {
             .receiving_object_definitions
             .as_ref()
             .ok_or("Receiving typed content has no matching host Object definitions")?;
-        let baseline = self
-            .receiving_template_baseline
-            .as_ref()
-            .ok_or("Receiving typed content has no accepted host template baseline")?;
+        let baseline = baseline_arc.as_ref();
         let locomotors = self.locomotor_definitions.receiving();
         let gravity = self.physics_definitions.effective.gravity;
         let (projection_candidate, projectile_candidate) =
@@ -72,6 +90,7 @@ impl GameLogic {
         self.receiving_object_definitions = Some(projection_candidate);
         self.projectile_definitions = projectile_candidate;
         self.templates = templates;
+        self.receiving_map_overrides_applied = has_override_text;
         self.invalidate_build_facility_template_names_cache();
         self.refresh_receiving_client_templates();
         Ok(())
@@ -85,31 +104,27 @@ impl GameLogic {
         receiving: &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) -> Result<(), String> {
-        let rows = definitions.rows().cloned().collect::<Vec<_>>();
-        for definition in rows {
-            let name = definition.name.clone();
-            let existing_key = templates.contains_key(&name).then(|| name.clone());
-            if let Some(key) = existing_key {
-                let template = templates
-                    .get_mut(&key)
-                    .expect("receiving template key retained");
-                Self::apply_object_definition_create_overrides_with_receiving(
+        for definition in definitions.rows() {
+            let name = definition.name.as_str();
+            if let Some(template) = templates.get_mut(name) {
+                Self::apply_object_definition_create_overrides_with_receiving_arc(
                     template,
-                    &definition,
+                    definition.as_ref(),
+                    Some(definition),
                     Some(receiving),
                     locomotors,
                 )?;
-                template.receiving_object_definition = Some(definition);
+                template.receiving_object_definition = Some(std::sync::Arc::clone(definition));
             } else {
-                let mut template = Self::build_template_from_object_definition_with_receiving(
-                    &name,
-                    &definition,
+                let mut template = Self::build_template_from_object_definition_arc_with_receiving(
+                    name,
+                    definition,
                     definition.get_primary_texture(),
                     Some(receiving),
                     locomotors,
                 )?;
-                template.receiving_object_definition = Some(definition);
-                templates.insert(name, template);
+                template.receiving_object_definition = Some(std::sync::Arc::clone(definition));
+                templates.insert(name.to_owned(), template);
             }
         }
         Ok(())
@@ -194,6 +209,23 @@ impl GameLogic {
         Ok(())
     }
 
+    pub(in crate::game_logic) fn admit_weapon_catalog_from_projections(
+        &mut self,
+        catalog: WeaponCatalog,
+        projections: &crate::assets::ReceivingObjectDefinitions,
+    ) -> Result<(), String> {
+        let profiles =
+            crate::game_logic::projectile_definitions::ProjectileDefinitions::from_effective_definitions(
+                projections.rows().map(|row| (row.name.as_str(), row.as_ref())),
+                self.physics_definitions.base.gravity,
+            )?
+            .with_locomotors(self.locomotor_definitions.receiving());
+        self.weapon_definition_base = Some(catalog.clone());
+        self.weapon_definitions = Some(catalog);
+        self.projectile_definitions = profiles;
+        Ok(())
+    }
+
     /// CPP GameLogic::loadMapINI: Map.ini then Solo.ini CREATE_OVERRIDES.
     /// Build detached rows and commit once; an earlier map's overrides never
     /// become the starting definitions for the next map.
@@ -238,6 +270,84 @@ impl GameLogic {
             None,
         )
         .expect("Compatibility production admission is infallible")
+    }
+
+    /// Zero-clone receiving admission path: borrows already-Arc'd `ObjectDefinition`
+    /// projections directly without cloning 2,115 `ObjectDefinition` graphs by value.
+    pub(super) fn seed_asset_definition_templates_from_arcs(
+        &mut self,
+        definitions: &[std::sync::Arc<ObjectDefinition>],
+        available_models: Option<&HashSet<String>>,
+        receiving: Option<
+            &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
+        >,
+    ) -> Result<usize, String> {
+        let mut inserted = 0usize;
+        for definition_arc in definitions {
+            let definition = definition_arc.as_ref();
+            let name = definition.name.trim();
+            if name.is_empty() {
+                continue;
+            }
+
+            if self.templates.contains_key(name) {
+                if let Some(content) = receiving {
+                    let mut template =
+                        Self::build_template_from_object_definition_arc_with_receiving(
+                            name,
+                            definition_arc,
+                            definition.get_primary_texture(),
+                            Some(content),
+                            self.locomotor_definitions.receiving(),
+                        )?;
+                    template.receiving_object_definition = Some(std::sync::Arc::clone(definition_arc));
+                    self.templates.insert(name.to_owned(), template);
+                    continue;
+                }
+            }
+
+            let model_name = definition
+                .model_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|model| !model.is_empty() && !model.eq_ignore_ascii_case("none"));
+            let is_audio_only = model_name.is_none()
+                && crate::game_logic::host_move_ambient_audio::definition_has_sound_ambient(
+                    definition,
+                );
+            if model_name.is_none() && !is_audio_only && definition.source_declarations.is_none() {
+                continue;
+            }
+            if Self::should_skip_map_object_template(name) && !is_audio_only {
+                continue;
+            }
+            if let Some(model_name) = model_name {
+                if let Some(available_models) = available_models {
+                    let exact_key = Self::normalize_model_lookup_key(model_name);
+                    if !available_models.contains(&exact_key) {
+                        log::debug!(
+                            "Not seeding retail template '{name}': exact W3D '{model_name}' is unavailable"
+                        );
+                        continue;
+                    }
+                }
+            }
+
+            let texture_hint = definition.get_primary_texture();
+            let template = Self::build_template_from_object_definition_arc_with_receiving(
+                name,
+                definition_arc,
+                texture_hint,
+                receiving,
+                self.locomotor_definitions.receiving(),
+            )?;
+            self.templates.insert(name.to_owned(), template);
+            inserted = inserted.saturating_add(1);
+        }
+        if let Some(content) = receiving {
+            Self::bind_receiving_production_templates(&mut self.templates, content)?;
+        }
+        Ok(inserted)
     }
 
     pub(super) fn seed_asset_definition_templates_from_snapshot_with_receiving<I>(
@@ -542,6 +652,14 @@ impl GameLogic {
         template: &mut ThingTemplate,
         definition: &crate::assets::ObjectDefinition,
     ) {
+        Self::apply_authored_template_metadata_with_arc(template, definition, None);
+    }
+
+    pub(super) fn apply_authored_template_metadata_with_arc(
+        template: &mut ThingTemplate,
+        definition: &crate::assets::ObjectDefinition,
+        definition_arc: Option<&std::sync::Arc<crate::assets::ObjectDefinition>>,
+    ) {
         let shadow_number = |key| {
             Self::object_definition_attr(definition, key).and_then(|value| value.parse::<f32>().ok())
         };
@@ -567,29 +685,34 @@ impl GameLogic {
                 .then(|| texture.to_owned());
         }
         template.turret_spawn_definition =
-            Some(crate::game_logic::object::turret_spawn_for_receiving_definition(definition));
+            Some(Box::new(crate::game_logic::object::turret_spawn_for_receiving_definition(definition)));
         template.armor_definitions.get_or_insert_with(|| {
             std::sync::Arc::new(generals_sim::armor::ArmorDefinitions::new())
         });
-        template.receiving_object_definition = definition
-            .source_declarations
-            .as_ref()
-            .map(|_| std::sync::Arc::new(definition.clone()));
-        template.transition_damage_definition = Some(
+        template.receiving_object_definition = definition.source_declarations.as_ref().map(|_| {
+            definition_arc
+                .map(std::sync::Arc::clone)
+                .unwrap_or_else(|| std::sync::Arc::new(definition.clone()))
+        });
+        template.transition_damage_definition = Some(std::sync::Arc::new(
             crate::game_logic::host_transition_damage_fx::transition_damage_fx_config_for_definition(
                 definition,
             ),
-        );
+        ));
         template.client_module_declarations =
             Some(definition.client_modules.clone().into_boxed_slice());
         if definition.source_declarations.is_some()
             || definition.model_name.is_some()
             || !definition.draw_modules.is_empty()
         {
-            template.set_authored_draw_models(
-                definition.model_name.as_deref(),
-                &definition.draw_modules,
-            );
+            if let Some(arc) = definition_arc {
+                template.set_authored_draw_models_from_arc(arc);
+            } else {
+                template.set_authored_draw_models(
+                    definition.model_name.as_deref(),
+                    &definition.draw_modules,
+                );
+            }
         }
         template.default_draw_without_fog_memory = definition
             .draw_modules
@@ -615,7 +738,25 @@ impl GameLogic {
         >,
         locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
     ) -> Result<(), String> {
-        Self::apply_authored_template_metadata(template, definition);
+        Self::apply_object_definition_create_overrides_with_receiving_arc(
+            template,
+            definition,
+            None,
+            receiving,
+            locomotors,
+        )
+    }
+
+    pub(super) fn apply_object_definition_create_overrides_with_receiving_arc(
+        template: &mut ThingTemplate,
+        definition: &crate::assets::ObjectDefinition,
+        definition_arc: Option<&std::sync::Arc<crate::assets::ObjectDefinition>>,
+        receiving: Option<
+            &game_engine::common::thing::receiving_module_content::ReceivingModuleContent,
+        >,
+        locomotors: Option<&game_engine::common::ini::ini_locomotor::LocomotorStore>,
+    ) -> Result<(), String> {
+        Self::apply_authored_template_metadata_with_arc(template, definition, definition_arc);
         if !definition.display_name.is_empty() {
             template.display_name = definition.display_name.clone();
         }

@@ -59,6 +59,10 @@ pub struct AStarPathfinder {
     pub(crate) zone_generation: u64,
     /// Cached `calculateZones` output and the generation it was built from.
     pub(super) hier_zone_cache: Option<(u64, Box<super::hierarchical::ZoneData>)>,
+    /// Reusable instance-owned scratch buffers for `find_hierarchical_cell_path`
+    /// (generation-stamped flat visited grid, node arena, open heap — zero per-query
+    /// hashing or heap allocations).
+    pub(super) hier_scratch: super::hierarchical::HierSearchScratch,
     /// C++ PathfindZoneManager block passability, indexed by block coordinate.
     pub(super) zone_blocks_wide: usize,
     pub(super) zone_blocks_high: usize,
@@ -82,6 +86,7 @@ impl AStarPathfinder {
             ground_connections: BTreeSet::new(),
             zone_generation: 0,
             hier_zone_cache: None,
+            hier_scratch: super::hierarchical::HierSearchScratch::new(),
             zone_blocks_wide,
             zone_blocks_high,
             zone_blocks_passable: vec![true; zone_blocks_wide * zone_blocks_high],

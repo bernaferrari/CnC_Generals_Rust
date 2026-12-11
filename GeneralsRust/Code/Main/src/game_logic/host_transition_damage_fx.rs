@@ -451,7 +451,8 @@ pub(crate) fn transition_damage_fx_config_for_template(
     };
     let mut data = template
         .transition_damage_definition
-        .clone()
+        .as_deref()
+        .cloned()
         .unwrap_or_else(fallback);
     if let Some(typed) = &template.receiving_client_template {
         for (state, sound) in [

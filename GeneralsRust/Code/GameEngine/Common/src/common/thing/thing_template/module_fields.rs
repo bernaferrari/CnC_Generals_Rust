@@ -53,25 +53,28 @@ fn collect_module_body(
     properties: &HashMap<String, String>,
     header_key: &str,
 ) -> (String, HashMap<String, String>) {
-    let prefix = format!("{}.", header_key);
     let mut fields = HashMap::new();
     let mut raw_body = String::new();
+    let header_len = header_key.len();
     for (key, value) in properties {
-        // Actual top-level declarations are dispatched by the Object parser.
-        // Explicit flattened module fields have no own ordinal and stay here.
-        if key.ends_with(".__declaration_order")
-            || properties.contains_key(&format!("{key}.__declaration_order"))
+        if !key.starts_with(header_key) || key.as_bytes().get(header_len) != Some(&b'.') {
+            continue;
+        }
+        let rest = &key[header_len + 1..];
+        if rest == "__declaration_order"
+            || rest == "<raw>"
+            || rest.starts_with("<raw>#")
+            || key.ends_with(".__declaration_order")
         {
             continue;
         }
-        let Some(rest) = key.strip_prefix(&prefix) else {
-            continue;
-        };
-        if rest == "__body" {
-            raw_body = value.clone();
+        // Actual top-level declarations are dispatched by the Object parser.
+        // Explicit flattened module fields have no own ordinal and stay here.
+        if properties.contains_key(&format!("{key}.__declaration_order")) {
             continue;
         }
-        if rest == "__declaration_order" || rest == "<raw>" || rest.starts_with("<raw>#") {
+        if rest == "__body" {
+            raw_body = value.clone();
             continue;
         }
         fields.insert(rest.to_string(), value.clone());

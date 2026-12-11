@@ -39,14 +39,14 @@ impl ObjectDefinition {
             Some("ObjectReskin") => CapturedObjectKind::ObjectReskin,
             _ => CapturedObjectKind::Object,
         };
-        self.source_declarations = Some(vec![CapturedObjectSource {
+        self.source_declarations = Some(vec![std::sync::Arc::new(CapturedObjectSource {
             kind,
             create_overrides,
             filename: filename.to_owned(),
             line,
             name: self.name.clone(),
             properties,
-        }]);
+        })]);
     }
 
     pub(super) fn capture_object_override(&mut self, properties: &HashMap<String, String>) {
@@ -55,22 +55,25 @@ impl ObjectDefinition {
         let Some(history) = self.source_declarations.as_mut() else {
             return;
         };
-        history.push(CapturedObjectSource {
+        history.push(std::sync::Arc::new(CapturedObjectSource {
             kind: CapturedObjectKind::Object,
             create_overrides: true,
             filename: "<Object CREATE_OVERRIDES>".into(),
             line: 0,
             name: self.name.clone(),
             properties: properties.clone(),
-        });
+        }));
     }
 
     pub(crate) fn inherited_source_declarations(
         parent: &Self,
         child: &Self,
-    ) -> Option<Vec<CapturedObjectSource>> {
-        let mut history = parent.source_declarations.as_ref()?.clone();
-        history.extend_from_slice(child.source_declarations.as_ref()?);
+    ) -> Option<Vec<std::sync::Arc<CapturedObjectSource>>> {
+        let parent_hist = parent.source_declarations.as_ref()?;
+        let child_hist = child.source_declarations.as_ref()?;
+        let mut history = Vec::with_capacity(parent_hist.len() + child_hist.len());
+        history.extend(parent_hist.iter().cloned());
+        history.extend(child_hist.iter().cloned());
         Some(history)
     }
 }

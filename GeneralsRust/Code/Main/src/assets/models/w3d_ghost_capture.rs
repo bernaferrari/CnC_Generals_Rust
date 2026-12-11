@@ -91,9 +91,13 @@ impl W3DModel {
             // flattened mesh for that child, then capture in HLOD child order.
             let mut meshes_by_child = vec![None; lod.subobjects.len()];
             for (mesh_index, mesh) in self.meshes.iter().enumerate() {
-                if let Some((child_index, _)) =
-                    Self::find_rigid_hlod_child_for_mesh(hlod, lod, mesh, hierarchy.pivots.len())
-                {
+                if let Some((child_index, _)) = Self::find_rigid_hlod_child_for_mesh_hint(
+                    hlod,
+                    lod,
+                    mesh,
+                    mesh_index,
+                    hierarchy.pivots.len(),
+                ) {
                     meshes_by_child[child_index].get_or_insert(mesh_index);
                 }
             }

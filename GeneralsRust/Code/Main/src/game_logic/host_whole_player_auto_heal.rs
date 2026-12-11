@@ -169,6 +169,9 @@ impl GameLogic {
             let Some(template) = object.get_template().receiving_client_template.as_ref() else {
                 continue;
             };
+            if !template.has_whole_player_auto_heal() {
+                continue;
+            }
             for entry in template.behavior_modules().iter() {
                 if !entry.name.as_str().eq_ignore_ascii_case("AutoHealBehavior") {
                     continue;

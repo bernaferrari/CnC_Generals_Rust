@@ -210,6 +210,10 @@ impl HostObjectStore {
         self.0.record_generated_mine(generator, mine);
     }
 
+    pub(crate) fn has_power_plant_rods(&self) -> bool {
+        self.0.has_power_plant_rods()
+    }
+
     pub(crate) fn power_plant_rods(&self, id: ObjectId) -> Option<generals_sim::object::PowerPlantRods> {
         self.0.power_plant_rods(id)
     }

@@ -72,8 +72,12 @@ impl CleanupStreamFlight {
 /// Stable per-match allocations with separate ID lookup and linked visitation.
 #[derive(Debug)]
 pub struct ObjectRoster<T> {
-    // Keep the ID table compact and retire each Object in its original allocation.
-    map: FxHashMap<ObjectId, Box<T>>,
+    // Dense slot storage so ordered scans (`registered`, `for_each_registered_mut`)
+    // index directly into `slots` with zero hash lookups while keeping stable Box<T>
+    // addresses and O(1) ID lookup via `id_to_slot`.
+    slots: Vec<Option<(ObjectId, Box<T>)>>,
+    free_slots: Vec<usize>,
+    id_to_slot: FxHashMap<ObjectId, usize>,
     pilot_find_vehicle: FxHashMap<ObjectId, super::core::PilotFindVehicleState>,
     angry_mob_flights: FxHashMap<ObjectId, crate::angry_mob::AngryMobProjectileFlight>,
     cleanup_stream_flights: FxHashMap<ObjectId, CleanupStreamFlight>,
@@ -88,6 +92,8 @@ pub struct ObjectRoster<T> {
     point_defense_states: FxHashMap<ObjectId, Vec<PointDefenseState>>,
     laser_beams: FxHashMap<ObjectId, LaserBeamLifetime>,
     registration_order: Vec<ObjectId>,
+    /// Slot index in `slots` parallel to `registration_order` for hash-free traversal.
+    registration_slots: Vec<usize>,
     /// Reused across ordered mutable scans while list membership is stable.
     registration_positions: Option<FxHashMap<ObjectId, usize>>,
     // Test instrumentation for passes that must avoid mutable Object loans.
@@ -119,7 +125,9 @@ struct FailedObjectRetirement<T> {
 impl<T> Default for ObjectRoster<T> {
     fn default() -> Self {
         Self {
-            map: FxHashMap::default(),
+            slots: Vec::new(),
+            free_slots: Vec::new(),
+            id_to_slot: FxHashMap::default(),
             pilot_find_vehicle: FxHashMap::default(),
             angry_mob_flights: FxHashMap::default(),
             cleanup_stream_flights: FxHashMap::default(),
@@ -132,6 +140,7 @@ impl<T> Default for ObjectRoster<T> {
             point_defense_states: FxHashMap::default(),
             laser_beams: FxHashMap::default(),
             registration_order: Vec::new(),
+            registration_slots: Vec::new(),
             registration_positions: None,
             #[cfg(any(test, feature = "test-object-roster"))]
             mutation_count: 0,
@@ -174,20 +183,33 @@ impl<T: RosterEntry> ObjectRoster<T> {
         }
     }
 
+    fn alloc_slot(&mut self, id: ObjectId, object: Box<T>) -> usize {
+        if let Some(slot) = self.free_slots.pop() {
+            self.slots[slot] = Some((id, object));
+            slot
+        } else {
+            let slot = self.slots.len();
+            self.slots.push(Some((id, object)));
+            slot
+        }
+    }
+
     /// Stable owner storage access. Unlike `lookup`, this intentionally
     /// ignores reset's ordinary-ID-lookup mask so internal Object lifecycle
     /// callbacks can keep operating on the linked teardown roster.
+    #[inline]
     pub fn get(&self, id: &ObjectId) -> Option<&T> {
-        self.map.get(id).map(Box::as_ref)
+        let &slot = self.id_to_slot.get(id)?;
+        self.slots[slot].as_ref().map(|(_, object)| object.as_ref())
     }
 
     /// Random access to the linked Object list, including during lookup reset.
     pub fn get_registered(&self, id: &ObjectId) -> Option<&T> {
-        let object = self.map.get(id)?;
+        let object = self.get(id)?;
         if self.has_unregistered_lookup() && !self.registration_order.contains(id) {
             return None;
         }
-        Some(object.as_ref())
+        Some(object)
     }
 
     pub fn lookup(&self, id: &ObjectId) -> Option<&T> {
@@ -203,7 +225,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     pub fn contains_key(&self, id: &ObjectId) -> bool {
-        self.map.contains_key(id)
+        self.id_to_slot.contains_key(id)
     }
 
     pub fn suspend_ordinary_lookup_for_reset(&mut self) {
@@ -211,20 +233,19 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.ordinary_lookup_hidden_ids = Some(self.registration_order.iter().copied().collect());
     }
 
+    #[inline]
     pub fn registered(
         &self,
     ) -> impl DoubleEndedIterator<Item = (&ObjectId, &T)> + ExactSizeIterator {
-        self.registration_order.iter().map(|id| {
-            (
-                id,
-                self.map
-                    .get(id)
-                    .expect("registered Object missing from lookup")
-                    .as_ref(),
-            )
+        self.registration_slots.iter().map(|&slot| {
+            let (id, object) = self.slots[slot]
+                .as_ref()
+                .expect("registered Object missing from lookup");
+            (id, object.as_ref())
         })
     }
 
+    #[inline]
     pub fn registered_values(&self) -> impl DoubleEndedIterator<Item = &T> + ExactSizeIterator {
         self.registered().map(|(_, object)| object)
     }
@@ -247,14 +268,20 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     /// Visit registered Objects in linked-list order with one mutable loan at a time.
+    #[inline]
     pub fn for_each_registered_mut(&mut self, mut visit: impl FnMut(&mut T)) {
         self.for_each_registered_entry_mut(|_, object| visit(object));
     }
 
+    #[inline]
     pub fn for_each_registered_entry_mut(&mut self, mut visit: impl FnMut(ObjectId, &mut T)) {
         self.mark_objects_mutably_accessed();
-        for &id in &self.registration_order {
-            visit(id, self.map.get_mut(&id).expect("registered Object exists"));
+        for i in 0..self.registration_slots.len() {
+            let slot = self.registration_slots[i];
+            let (id, object) = self.slots[slot]
+                .as_mut()
+                .expect("registered Object exists");
+            visit(*id, object.as_mut());
         }
     }
 
@@ -266,15 +293,16 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// Internal storage operation; callers must validate the new lifetime first.
     pub fn admit(&mut self, id: ObjectId, object: T) {
         assert!(
-            !self.map.contains_key(&id),
+            !self.id_to_slot.contains_key(&id),
             "new Object admission cannot replace a live lifetime"
         );
         self.mark_objects_mutably_accessed();
-        self.prepend_registered(id);
         if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_mut() {
             hidden.remove(&id);
         }
-        self.map.insert(id, Box::new(object));
+        let slot = self.alloc_slot(id, Box::new(object));
+        self.id_to_slot.insert(id, slot);
+        self.prepend_registered(id, slot);
     }
 
     /// Fixture-only permissive insertion; production births use checked admission.
@@ -282,9 +310,6 @@ impl<T: RosterEntry> ObjectRoster<T> {
     #[cfg(any(test, feature = "test-object-roster"))]
     pub fn insert(&mut self, id: ObjectId, object: T) -> Option<T> {
         self.mark_objects_mutably_accessed();
-        if !self.map.contains_key(&id) {
-            self.prepend_registered(id);
-        }
         self.pilot_find_vehicle.remove(&id);
         self.angry_mob_flights.remove(&id);
         self.cleanup_stream_flights.remove(&id);
@@ -297,11 +322,20 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.proximity_updates.remove(&id);
         self.point_defense_states.remove(&id);
         self.laser_beams.remove(&id);
-        self.map.insert(id, Box::new(object)).map(|object| *object)
+        if let Some(&slot) = self.id_to_slot.get(&id) {
+            let previous = self.slots[slot].replace((id, Box::new(object)));
+            previous.map(|(_, obj)| *obj)
+        } else {
+            let slot = self.alloc_slot(id, Box::new(object));
+            self.id_to_slot.insert(id, slot);
+            self.prepend_registered(id, slot);
+            None
+        }
     }
 
-    fn prepend_registered(&mut self, id: ObjectId) {
+    fn prepend_registered(&mut self, id: ObjectId, slot: usize) {
         self.registration_order.insert(0, id);
+        self.registration_slots.insert(0, slot);
         self.registration_positions = None;
     }
 
@@ -311,7 +345,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
     }
 
     pub fn remove_owned(&mut self, id: &ObjectId) -> Option<Box<T>> {
-        let object = self.map.remove(id)?;
+        let slot = self.id_to_slot.remove(id)?;
+        let (_, object) = self.slots[slot].take()?;
+        self.free_slots.push(slot);
         self.pilot_find_vehicle.remove(id);
         self.angry_mob_flights.remove(id);
         self.cleanup_stream_flights.remove(id);
@@ -325,9 +361,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.point_defense_states.remove(id);
         self.laser_beams.remove(id);
         self.mark_objects_mutably_accessed();
-        let count = self.registration_order.len();
-        self.registration_order.retain(|existing| existing != id);
-        if self.registration_order.len() != count {
+        if let Some(pos) = self.registration_order.iter().position(|existing| existing == id) {
+            self.registration_order.remove(pos);
+            self.registration_slots.remove(pos);
             self.registration_positions = None;
         }
         Some(object)
@@ -335,7 +371,9 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     pub fn clear(&mut self) {
         self.mark_objects_mutably_accessed();
-        self.map.clear();
+        self.slots.clear();
+        self.free_slots.clear();
+        self.id_to_slot.clear();
         self.pilot_find_vehicle.clear();
         self.angry_mob_flights.clear();
         self.cleanup_stream_flights.clear();
@@ -349,6 +387,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         self.point_defense_states.clear();
         self.laser_beams.clear();
         self.registration_order.clear();
+        self.registration_slots.clear();
         self.registration_positions = None;
         self.ordinary_lookup_hidden_ids = None;
     }
@@ -356,7 +395,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     /// C++ PilotFindVehicleUpdate starts with UPDATE_SLEEP_NONE at birth.
     pub fn initialize_pilot_find_vehicle(&mut self, id: ObjectId, frame: u32) {
         assert!(
-            self.map.contains_key(&id),
+            self.id_to_slot.contains_key(&id),
             "pilot module requires an admitted object"
         );
         let previous = self.pilot_find_vehicle.insert(
@@ -394,7 +433,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         flight: Option<crate::angry_mob::AngryMobProjectileFlight>,
     ) {
         if let Some(flight) = flight {
-            assert!(self.map.contains_key(&id), "projectile flight requires an admitted object");
+            assert!(self.id_to_slot.contains_key(&id), "projectile flight requires an admitted object");
             self.angry_mob_flights.insert(id, flight);
         } else {
             self.angry_mob_flights.remove(&id);
@@ -415,7 +454,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     pub fn replace_cleanup_stream_flight(&mut self, id: ObjectId, flight: Option<CleanupStreamFlight>) {
         if let Some(flight) = flight {
-            assert!(self.map.contains_key(&id), "cleanup flight requires an admitted projectile");
+            assert!(self.id_to_slot.contains_key(&id), "cleanup flight requires an admitted projectile");
             self.cleanup_stream_flights.insert(id, flight);
         } else {
             self.cleanup_stream_flights.remove(&id);
@@ -438,8 +477,12 @@ impl<T: RosterEntry> ObjectRoster<T> {
         id: ObjectId,
     ) -> Option<(&mut T, &mut crate::combat::neutron_missile::NeutronMissileFlight)> {
         self.mark_objects_mutably_accessed();
+        let &slot = self.id_to_slot.get(&id)?;
         let flight = self.neutron_missile_flights.get_mut(&id)?;
-        Some((self.map.get_mut(&id)?.as_mut(), flight))
+        Some((
+            self.slots[slot].as_mut()?.1.as_mut(),
+            flight,
+        ))
     }
 
     pub fn replace_neutron_missile_flight(
@@ -448,7 +491,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         flight: Option<crate::combat::neutron_missile::NeutronMissileFlight>,
     ) {
         if let Some(flight) = flight {
-            assert!(self.map.contains_key(&id), "neutron flight requires an admitted projectile");
+            assert!(self.id_to_slot.contains_key(&id), "neutron flight requires an admitted projectile");
             self.neutron_missile_flights.insert(id, flight);
         } else {
             self.neutron_missile_flights.remove(&id);
@@ -469,7 +512,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     ) {
         if let Some(button) = button {
             assert!(
-                self.map.contains_key(&id),
+                self.id_to_slot.contains_key(&id),
                 "special-power construction button requires an admitted object"
             );
             self.special_power_construction_buttons.insert(id, button);
@@ -493,7 +536,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     pub fn replace_proximity_updates(&mut self, id: ObjectId, state: super::proximity_updates::ObjectProximityUpdates) {
         if state.is_empty() {
             self.proximity_updates.remove(&id);
-        } else if self.map.contains_key(&id) {
+        } else if self.id_to_slot.contains_key(&id) {
             self.proximity_updates.insert(id, state);
         }
     }
@@ -504,7 +547,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     pub fn replace_laser_beam(&mut self, id: ObjectId, lifetime: Option<LaserBeamLifetime>) {
         if let Some(lifetime) = lifetime {
-            assert!(self.map.contains_key(&id), "laser beam requires an admitted object");
+            assert!(self.id_to_slot.contains_key(&id), "laser beam requires an admitted object");
             self.laser_beams.insert(id, lifetime);
         } else {
             self.laser_beams.remove(&id);
@@ -513,14 +556,15 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Visit live beams in original Object registration order.
     pub fn laser_beams(&self) -> impl Iterator<Item = (ObjectId, &T, LaserBeamLifetime)> + '_ {
-        let order: &[ObjectId] = if self.laser_beams.is_empty() {
+        let slots: &[usize] = if self.laser_beams.is_empty() {
             &[]
         } else {
-            &self.registration_order
+            &self.registration_slots
         };
-        order.iter().filter_map(|&id| {
-            let lifetime = self.laser_beam(id)?;
-            Some((id, self.map.get(&id)?.as_ref(), lifetime))
+        slots.iter().filter_map(|&slot| {
+            let (id, object) = self.slots[slot].as_ref()?;
+            let lifetime = self.laser_beam(*id)?;
+            Some((*id, object.as_ref(), lifetime))
         })
     }
 
@@ -530,7 +574,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Grow the carrier's authored slots without resetting its existing timers.
     pub fn ensure_point_defense_states(&mut self, id: ObjectId, module_count: usize) -> &mut [PointDefenseState] {
-        assert!(self.map.contains_key(&id), "point defense requires an admitted carrier");
+        assert!(self.id_to_slot.contains_key(&id), "point defense requires an admitted carrier");
         let states = self.point_defense_states.entry(id).or_default();
         if states.len() < module_count {
             states.resize(module_count, PointDefenseState::default());
@@ -546,7 +590,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         if states.is_empty() {
             self.point_defense_states.remove(&id);
         } else {
-            assert!(self.map.contains_key(&id), "point defense requires an admitted carrier");
+            assert!(self.id_to_slot.contains_key(&id), "point defense requires an admitted carrier");
             self.point_defense_states.insert(id, states);
         }
     }
@@ -561,7 +605,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     pub fn replace_generated_minefield(&mut self, id: ObjectId, field: Option<GeneratedMinefield>) {
         if let Some(field) = field {
-            assert!(self.map.contains_key(&id), "minefield requires an admitted generator");
+            assert!(self.id_to_slot.contains_key(&id), "minefield requires an admitted generator");
             self.generated_minefields.insert(id, field);
         } else {
             self.generated_minefields.remove(&id);
@@ -585,6 +629,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// C++ PowerPlantUpdate continuation for one object. Absence is the
     /// canonical idle state (`m_extended` false, no pending completion frame).
+    pub fn has_power_plant_rods(&self) -> bool {
+        !self.power_plant_rods.is_empty()
+    }
+
     pub fn power_plant_rods(&self, id: ObjectId) -> Option<PowerPlantRods> {
         self.power_plant_rods.get(&id).copied()
     }
@@ -596,7 +644,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         match rods {
             Some(rods) if !rods.is_idle() => {
                 assert!(
-                    self.map.contains_key(&id),
+                    self.id_to_slot.contains_key(&id),
                     "power plant rods require an admitted object"
                 );
                 self.power_plant_rods.insert(id, rods);
@@ -634,7 +682,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     ) {
         if let Some(airfield) = airfield {
             assert!(
-                self.map.contains_key(&id),
+                self.id_to_slot.contains_key(&id),
                 "pending helipad exit requires an admitted aircraft"
             );
             self.airfield_pending_helipad_exits.insert(id, airfield);
@@ -672,7 +720,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
             "a failed retirement is terminal"
         );
         assert!(
-            !self.map.contains_key(&object.roster_identity().id),
+            !self.id_to_slot.contains_key(&object.roster_identity().id),
             "a retiring Object is not live"
         );
         self.failed_retirement = Some(FailedObjectRetirement { object, reason });
@@ -691,9 +739,11 @@ impl<T: RosterEntry> ObjectRoster<T> {
 
     /// Mutable stable owner storage access; ordinary ID resolution must use
     /// `lookup_mut` so reset callback visibility follows C++ `m_objVector`.
+    #[inline]
     pub fn get_mut(&mut self, id: &ObjectId) -> Option<&mut T> {
         self.mark_objects_mutably_accessed();
-        self.map.get_mut(id).map(Box::as_mut)
+        let &slot = self.id_to_slot.get(id)?;
+        self.slots[slot].as_mut().map(|(_, object)| object.as_mut())
     }
 
     pub fn lookup_mut(&mut self, id: &ObjectId) -> Option<&mut T> {
@@ -715,9 +765,30 @@ impl<T: RosterEntry> ObjectRoster<T> {
         keys: [&ObjectId; N],
     ) -> [Option<&mut T>; N] {
         self.mark_objects_mutably_accessed();
-        self.map
-            .get_disjoint_mut(keys)
-            .map(|object| object.map(Box::as_mut))
+        for i in 0..N {
+            for j in (i + 1)..N {
+                assert_ne!(keys[i], keys[j], "duplicate keys in get_disjoint_mut");
+            }
+        }
+        let mut present: Vec<(usize, usize)> = Vec::with_capacity(N);
+        for (out_idx, key) in keys.iter().enumerate() {
+            if let Some(&slot) = self.id_to_slot.get(key) {
+                present.push((slot, out_idx));
+            }
+        }
+        present.sort_unstable_by_key(|&(slot, _)| slot);
+        let mut out: [Option<&mut T>; N] = std::array::from_fn(|_| None);
+        let mut slice = self.slots.as_mut_slice();
+        let mut base = 0usize;
+        for (slot, out_idx) in present {
+            let rel = slot - base;
+            let (_, rest) = slice.split_at_mut(rel);
+            let (head, tail) = rest.split_first_mut().expect("valid slot index");
+            out[out_idx] = head.as_mut().map(|(_, obj)| obj.as_mut());
+            slice = tail;
+            base = slot + 1;
+        }
+        out
     }
 
     /// Install a constructor's allocation for ID lookup. It joins traversal
@@ -732,7 +803,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let identity = object.roster_identity();
         if self.failed_retirement.is_some()
             || identity.id.0 == 0
-            || self.map.contains_key(&identity.id)
+            || self.id_to_slot.contains_key(&identity.id)
         {
             return Err((object, ConstructorLookupError::UnavailableId));
         }
@@ -746,7 +817,8 @@ impl<T: RosterEntry> ObjectRoster<T> {
         if let Some(hidden) = self.ordinary_lookup_hidden_ids.as_mut() {
             hidden.remove(&receipt.id);
         }
-        self.map.insert(receipt.id, Box::new(object));
+        let slot = self.alloc_slot(receipt.id, Box::new(object));
+        self.id_to_slot.insert(receipt.id, slot);
         Ok(receipt)
     }
 
@@ -781,9 +853,13 @@ impl<T: RosterEntry> ObjectRoster<T> {
         {
             return Err(ConstructorLookupError::ForeignWorld);
         }
-        let actor = self
-            .map
+        let &slot = self
+            .id_to_slot
             .get(&receipt.id)
+            .ok_or(ConstructorLookupError::MissingActor)?;
+        let actor = self.slots[slot]
+            .as_ref()
+            .map(|(_, obj)| obj.as_ref())
             .ok_or(ConstructorLookupError::MissingActor)?;
         let identity = actor.roster_identity();
         if identity.id != receipt.id
@@ -796,14 +872,14 @@ impl<T: RosterEntry> ObjectRoster<T> {
             return Err(ConstructorLookupError::AlreadyRegistered);
         }
         self.mark_objects_mutably_accessed();
-        self.prepend_registered(receipt.id);
+        self.prepend_registered(receipt.id, slot);
         Ok(())
     }
 
     /// Save/reset admission can reject a live unfinished constructor, rather
     /// than silently serializing only one of its lookup/list representations.
     pub fn has_unregistered_lookup(&self) -> bool {
-        self.map.len() != self.registration_order.len()
+        self.id_to_slot.len() != self.registration_order.len()
     }
 
     /// Bounded mutable registered traversal without unsafe or cloning Objects.
@@ -821,9 +897,10 @@ impl<T: RosterEntry> ObjectRoster<T> {
         let mut rows: Vec<_> = std::iter::repeat_with(|| None)
             .take(self.registration_order.len())
             .collect();
-        for (id, object) in &mut self.map {
+        for entry in self.slots.iter_mut().flatten() {
+            let (id, object) = entry;
             if let Some(&index) = order.get(id) {
-                rows[index] = Some((id, object.as_mut()));
+                rows[index] = Some((&*id, object.as_mut()));
             }
         }
         rows.into_iter().flatten()
@@ -860,7 +937,7 @@ impl<T: RosterEntry> ObjectRoster<T> {
     ) {
         if let Some(event) = event {
             assert!(
-                self.map.contains_key(&id),
+                self.id_to_slot.contains_key(&id),
                 "construction audio loop requires an admitted object"
             );
             self.construction_audio_loops.insert(id, event);
@@ -873,14 +950,13 @@ impl<T: RosterEntry> ObjectRoster<T> {
 impl<T: RosterEntry> std::ops::Index<&ObjectId> for ObjectRoster<T> {
     type Output = T;
     fn index(&self, id: &ObjectId) -> &Self::Output {
-        &self.map[id]
+        self.get(id).expect("Object ID is not registered")
     }
 }
 
 impl<T: RosterEntry> std::ops::IndexMut<&ObjectId> for ObjectRoster<T> {
     fn index_mut(&mut self, id: &ObjectId) -> &mut T {
-        self.mark_objects_mutably_accessed();
-        self.map.get_mut(id).expect("Object ID is not registered")
+        self.get_mut(id).expect("Object ID is not registered")
     }
 }
 

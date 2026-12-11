@@ -208,12 +208,137 @@ impl GameLogic {
         Ok(())
     }
 
+    fn scan_active_frame_object_mask(&self) -> u64 {
+        use crate::game_logic::host_deliver_payload::CargoPayload;
+        let mut mask = 0u64;
+        for obj in self.objects.registered_values() {
+            let tmpl = obj.get_template();
+            if obj.nuke_radiation_field {
+                mask |= 1 << 0;
+            }
+            if obj.anthrax_toxin_field {
+                mask |= 1 << 1;
+            }
+            if obj.inferno_fire_field {
+                mask |= 1 << 2;
+            }
+            if !obj.status.effectively_dead
+                && tmpl
+                    .receiving_client_template
+                    .as_ref()
+                    .is_some_and(|t| t.has_whole_player_auto_heal())
+            {
+                mask |= 1 << 3;
+            }
+            if !obj.initial_transport_payload_created
+                && (obj.is_listening_outpost_transport
+                    || obj.is_troop_crawler_transport
+                    || tmpl.contain_module.kind
+                        == crate::game_logic::ContainModuleKind::RiderChange)
+            {
+                mask |= 1 << 4;
+            }
+            if !obj.occupants.is_empty() {
+                mask |= 1 << 5;
+            }
+            if obj.overcharge_enabled {
+                mask |= 1 << 6;
+            }
+            if tmpl.horde_update.is_some() {
+                mask |= 1 << 7;
+            }
+            if obj.has_tensile_formation() {
+                mask |= 1 << 8;
+            }
+            if !obj.status.destroyed && obj.fire_spread.is_some() {
+                mask |= 1 << 9;
+            }
+            if obj.base_regenerate.is_some() {
+                mask |= 1 << 10;
+            }
+            if obj.animation_steering.is_some() {
+                mask |= 1 << 11;
+            }
+            if obj.float_update.is_some() {
+                mask |= 1 << 12;
+            }
+            if obj.prone_update.is_some() {
+                mask |= 1 << 13;
+            }
+            if obj.radius_decal_update.is_some() {
+                mask |= 1 << 14;
+            }
+            if obj.smart_bomb_target_homing.is_some() {
+                mask |= 1 << 15;
+            }
+            if obj.spectre_gunship_update.is_some() {
+                mask |= 1 << 16;
+            }
+            if obj.fuel_air_gas_slow_death.is_some() {
+                mask |= 1 << 17;
+            }
+            if obj.carpet_bomb_payload
+                || obj.cargo_payload() == Some(CargoPayload::CarpetBombs)
+            {
+                mask |= 1 << 18;
+            }
+            if obj.anthrax_bomb_payload
+                || matches!(obj.cargo_payload(), Some(CargoPayload::Anthrax(_)))
+            {
+                mask |= 1 << 19;
+            }
+            if !tmpl.railed_path_prefix_name.is_empty()
+                && tmpl.dock_kind == crate::game_logic::DockKind::RailedTransport
+            {
+                mask |= 1 << 20;
+            }
+            if tmpl
+                .receiving_client_template
+                .as_ref()
+                .is_some_and(|t| t.railed_dock.is_some())
+            {
+                mask |= 1 << 21;
+            }
+            if tmpl
+                .production_exit_metadata
+                .is_some_and(|m| m.is_queue())
+            {
+                mask |= 1 << 22;
+            }
+        }
+        mask
+    }
+
     fn run_frame_object_updates(
         &mut self,
         object_ids: &[ObjectId],
         dt: f32,
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
+        const BIT_NUKE_RAD_FIELD: u64 = 1 << 0;
+        const BIT_ANTHRAX_TOXIN_FIELD: u64 = 1 << 1;
+        const BIT_INFERNO_FIRE_FIELD: u64 = 1 << 2;
+        const BIT_WHOLE_PLAYER_HEAL: u64 = 1 << 3;
+        const BIT_INITIAL_TRANSPORT_PAYLOAD: u64 = 1 << 4;
+        const BIT_OCCUPANTS: u64 = 1 << 5;
+        const BIT_OVERCHARGE: u64 = 1 << 6;
+        const BIT_HORDE: u64 = 1 << 7;
+        const BIT_TENSILE: u64 = 1 << 8;
+        const BIT_FIRE_SPREAD: u64 = 1 << 9;
+        const BIT_BASE_REGEN: u64 = 1 << 10;
+        const BIT_ANIM_STEER: u64 = 1 << 11;
+        const BIT_FLOAT: u64 = 1 << 12;
+        const BIT_PRONE: u64 = 1 << 13;
+        const BIT_RADIUS_DECAL: u64 = 1 << 14;
+        const BIT_SMART_BOMB: u64 = 1 << 15;
+        const BIT_SPECTRE: u64 = 1 << 16;
+        const BIT_FUEL_AIR: u64 = 1 << 17;
+        const BIT_CARPET_BOMB: u64 = 1 << 18;
+        const BIT_ANTHRAX_BOMB: u64 = 1 << 19;
+        const BIT_RAILED_TRANSPORT: u64 = 1 << 20;
+        const BIT_RAILED_DOCK: u64 = 1 << 21;
+        const BIT_QUEUE_EXIT: u64 = 1 << 22;
+
         // Host superweapon residual: complete queued DaisyCutter / A10 / Scud /
         // ParticleCannon / NuclearMissile / AnthraxBomb / SpectreGunship /
         // CarpetBomb / ArtilleryBarrage / CruiseMissile strikes (area / line /
@@ -231,7 +356,19 @@ impl GameLogic {
         {
             self.spawn_nuke_radiation_field_objects_for_new_fields_with_effects(ui);
         }
-        {
+        let mut active_mask = self.scan_active_frame_object_mask();
+        let mut mask_next_id = self.object_ids.next();
+        macro_rules! has_active {
+            ($bit:expr) => {{
+                let cur_next_id = self.object_ids.next();
+                if cur_next_id != mask_next_id {
+                    active_mask = self.scan_active_frame_object_mask();
+                    mask_next_id = cur_next_id;
+                }
+                (active_mask & $bit) != 0
+            }};
+        }
+        if has_active!(BIT_NUKE_RAD_FIELD) {
             self.update_nuke_radiation_field_objects_with_effects(ui)?;
         }
         // Gate: mirror of the radiation gate above, for toxin fields.
@@ -242,7 +379,7 @@ impl GameLogic {
         {
             self.spawn_anthrax_toxin_field_objects_for_new_fields_with_effects(ui);
         }
-        {
+        if has_active!(BIT_ANTHRAX_TOXIN_FIELD) {
             self.update_anthrax_toxin_field_objects_with_effects(ui)?;
         }
 
@@ -314,25 +451,35 @@ impl GameLogic {
         self.update_default_auto_heal_with_effects(ui)?;
         // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
         // scan same-controlling-player objects and pulse matching damaged kinds.
-        self.update_whole_player_auto_heal_with_effects(dt, ui)?;
+        if has_active!(BIT_WHOLE_PLAYER_HEAL) {
+            self.update_whole_player_auto_heal_with_effects(dt, ui)?;
+        }
         // First TransportContain update creates InitialPayload before rider
         // regeneration. This Result must reach the native tick's caller.
-        self.update_initial_transport_payloads_with_effects(ui)?;
+        if has_active!(BIT_INITIAL_TRANSPORT_PAYLOAD) {
+            self.update_initial_transport_payloads_with_effects(ui)?;
+        }
         // C++ TransportContain::update HealthRegen%PerSec on embarked riders.
-        self.update_transport_health_regen_with_effects(dt, ui)?;
+        if has_active!(BIT_OCCUPANTS) {
+            self.update_transport_health_regen_with_effects(dt, ui)?;
+        }
 
         // Host China Propaganda / Speaker Tower residual: heal + ENTHUSIASTIC buff.
         // Fail-closed vs full PropagandaTowerBehavior sole-benefactor / PulseFX matrix.
         self.update_propaganda_tower_pulse_with_effects(dt, ui)?;
-        self.update_overcharge_drain_with_effects(dt, ui)?;
-        {
+        if has_active!(BIT_OVERCHARGE) {
+            self.update_overcharge_drain_with_effects(dt, ui)?;
+        }
+        if self.objects.has_power_plant_rods() {
             self.update_power_plant_rods();
         }
 
         // C++ HordeUpdate::update for every authored HordeUpdate module.
         // Vehicles run every frame for the decal (UPDATE_SLEEP_NONE) with
         // membership gated on UpdateRate; infantry UPDATE_SLEEP(UpdateRate).
-        self.update_horde_modules();
+        if has_active!(BIT_HORDE) {
+            self.update_horde_modules();
+        }
 
         // Host America Microwave Tank residual: DISABLE_SUBDUED on cooked structures.
         // Fail-closed vs full subdual accumulate/heal / laser stream / emitter field.
@@ -404,7 +551,7 @@ impl GameLogic {
         {
             self.update_inferno_fire_zones_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_INFERNO_FIRE_FIELD) {
             self.update_inferno_fire_field_objects_with_effects(ui)?;
         }
 
@@ -429,41 +576,47 @@ impl GameLogic {
         {
             self.update_scud_poison_zones_with_effects(ui)?;
         }
-        self.update_tensile_formations_with_effects(ui);
-        {
+        if has_active!(BIT_TENSILE) {
+            self.update_tensile_formations_with_effects(ui);
+        }
+        if has_active!(BIT_FIRE_SPREAD) {
             self.update_fire_spread_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_BASE_REGEN) {
             self.update_base_regenerate_with_effects(ui)?;
         }
         self.update_supply_warehouse_crippling_with_effects(ui)?;
 
-        {
+        if self.objects.has_proximity_updates() {
             self.update_enemy_near();
         }
-        {
+        if has_active!(BIT_ANIM_STEER) {
             self.update_animation_steering();
         }
-        {
+        if has_active!(BIT_FLOAT) {
             self.update_float_update_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_PRONE) {
             self.update_prone_update();
         }
-        {
+        if has_active!(BIT_RADIUS_DECAL) {
             self.update_radius_decal_update();
         }
-        {
+        if self.objects.has_proximity_updates() {
             self.update_checkpoint_update();
         }
-        {
+        if has_active!(BIT_SMART_BOMB) {
             self.update_smart_bomb_target_homing_with_effects(ui);
         }
-        self.update_spectre_gunship_flights_with_effects(ui);
-        self.update_fuel_air_gas_slow_death_with_effects(ui)?;
+        if has_active!(BIT_SPECTRE) {
+            self.update_spectre_gunship_flights_with_effects(ui);
+        }
+        if has_active!(BIT_FUEL_AIR) {
+            self.update_fuel_air_gas_slow_death_with_effects(ui)?;
+        }
         self.update_neutron_missile_flights_with_effects(ui)?;
         self.update_scud_storm_missile_flights_with_effects(ui)?;
-        {
+        if has_active!(BIT_CARPET_BOMB) || !self.carpet_bomb_flight_reg.deliveries.is_empty() {
             self.update_carpet_bomb_flights_with_effects(ui)?;
         }
         // The artillery carrier releases its payload into the shared projectile system.
@@ -476,7 +629,7 @@ impl GameLogic {
         {
             self.update_daisy_cutter_flights_with_effects(ui)?;
         }
-        {
+        if has_active!(BIT_ANTHRAX_BOMB) {
             self.update_anthrax_bomb_flights_with_effects(ui)?;
         }
         {
@@ -529,11 +682,15 @@ impl GameLogic {
         self.update_railroads_with_effects(ui)?;
         // C++ RailedTransportAIUpdate::update parks at the nearest End and
         // opens the dock on arrival.
-        self.update_railed_transports();
-        for &id in object_ids {
-            if let Some(config) = self.railed_dock_config(id) {
-                self.railed_dock_update(id, config, ui)
-                    .map_err(generals_sim::GameLogicError::Configuration)?;
+        if has_active!(BIT_RAILED_TRANSPORT) {
+            self.update_railed_transports();
+        }
+        if has_active!(BIT_RAILED_DOCK) {
+            for &id in object_ids {
+                if let Some(config) = self.railed_dock_config(id) {
+                    self.railed_dock_update(id, config, ui)
+                        .map_err(generals_sim::GameLogicError::Configuration)?;
+                }
             }
         }
 
@@ -546,21 +703,24 @@ impl GameLogic {
         // object modules. Capture births once so a replacement object with the
         // same ID, or a child created during spawning, is not ticked twice.
         let queue_epoch = self.visual_world_epoch;
-        let queue_exit_updates: Vec<_> = self
-            .objects
-            .registered()
-            .filter_map(|(&id, object)| {
-                let metadata = object.get_template().production_exit_metadata?;
-                metadata.is_queue().then(|| {
-                    (
-                        id,
-                        object.visual_object_generation,
-                        metadata,
-                        object.get_template().queue_exit_precedes_spawn_behavior(),
-                    )
+        let queue_exit_updates: Vec<_> = if has_active!(BIT_QUEUE_EXIT) {
+            self.objects
+                .registered()
+                .filter_map(|(&id, object)| {
+                    let metadata = object.get_template().production_exit_metadata?;
+                    metadata.is_queue().then(|| {
+                        (
+                            id,
+                            object.visual_object_generation,
+                            metadata,
+                            object.get_template().queue_exit_precedes_spawn_behavior(),
+                        )
+                    })
                 })
-            })
-            .collect();
+                .collect()
+        } else {
+            Vec::new()
+        };
         for (id, birth, metadata, before_spawn) in &queue_exit_updates {
             if *before_spawn
                 && self.visual_world_epoch == queue_epoch

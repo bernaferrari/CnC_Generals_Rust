@@ -2892,11 +2892,31 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     fn literal_template_exists(&self, name: &str) -> ScriptOwnerQuery<bool> {
         let templates = &self.world.templates;
         // Catalog keys normally match the authored name. Alias keys still
-        // need the exact template-name comparison used by script conditions.
-        ScriptOwnerQuery::Present(
-            templates.get(name).is_some_and(|template| template.name == name)
-                || templates.values().any(|template| template.name == name),
-        )
+        // need the exact template-name comparison used by script conditions,
+        // served from an instance-owned alias cache to avoid scanning all
+        // 2,115 templates on every negative script probe.
+        if templates
+            .get(name)
+            .is_some_and(|template| template.name == name)
+        {
+            return ScriptOwnerQuery::Present(true);
+        }
+        let len = templates.len();
+        let mut cache = self.world.template_alias_names_cache.borrow_mut();
+        let aliases = match cache.as_ref() {
+            Some((cached_len, set)) if *cached_len == len => set,
+            _ => {
+                let mut set = std::collections::HashSet::new();
+                for (key, template) in templates {
+                    if key != &template.name {
+                        set.insert(template.name.clone());
+                    }
+                }
+                *cache = Some((len, set));
+                &cache.as_ref().expect("just inserted").1
+            }
+        };
+        ScriptOwnerQuery::Present(!aliases.is_empty() && aliases.contains(name))
     }
 
     fn priority_templates_with_kind(

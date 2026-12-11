@@ -84,6 +84,10 @@ impl GameLogic {
         }
         let all = stamp_masks.first().map_or(0, |masks| masks.all);
 
+        let has_team_overrides = self
+            .world_services
+            .team_factory()
+            .has_relationship_overrides();
         let objects = self.objects.registered_values();
         let mut observations = Vec::with_capacity(objects.len());
         observations.extend(objects.filter(|object| object.is_alive()).map(|object| {
@@ -92,7 +96,11 @@ impl GameLogic {
                 ObjectShroudObservation {
                     controller: object.owner_player_id,
                     team_id: object.team_instance_id,
-                    team_instance: object.team_instance_name.clone(),
+                    team_instance: if has_team_overrides {
+                        object.team_instance_name.clone()
+                    } else {
+                        String::new()
+                    },
                     contained: object.contained_by.is_some(),
                     // C++ PartitionManager.cpp:1634-1643 tests KINDOF_IMMOBILE only.
                     immobile: object.is_kind_of(KindOf::Immobile),
@@ -204,8 +212,8 @@ impl GameLogic {
                 let ever = seen & bit != 0;
                 // C++ PartitionManager.cpp:1634-1643: use viewer's relationship
                 // to the object's team (honoring team-level overrides).
-                let relationship_neutral = if object.team_id.is_some()
-                    || !object.team_instance.is_empty()
+                let relationship_neutral = if has_team_overrides
+                    && (object.team_id.is_some() || !object.team_instance.is_empty())
                 {
                     Self::object_relationship_from_owner_to_team_identity(
                         self.world_services.team_factory(),

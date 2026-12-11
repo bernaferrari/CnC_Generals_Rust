@@ -21,7 +21,9 @@ pub struct ObjectDefinition {
 
     /// Full ordered grammar lineage for strict receiving module admission.
     /// None is an uncaptured programmatic row, never proof of validation.
-    pub(crate) source_declarations: Option<Vec<CapturedObjectSource>>,
+    /// Stored behind `Arc` so ChildObject/ObjectReskin/DefaultThingTemplate
+    /// inheritance shares parent raw property tables without deep-cloning.
+    pub(crate) source_declarations: Option<Vec<std::sync::Arc<CapturedObjectSource>>>,
 
     /// Object type (e.g., "Infantry", "Vehicle", "Building", "Aircraft")
     pub object_type: String,

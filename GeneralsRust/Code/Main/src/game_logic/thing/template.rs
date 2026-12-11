@@ -41,13 +41,38 @@ impl BodyKind {
     }
 }
 
+/// Backing slice of Draw modules: shares the immutable `Arc<ObjectDefinition>`
+/// directly when admitted from `ReceivingObjectDefinitions` instead of cloning
+/// ~22 MB of `DrawModuleDefinition` trees per world.
+#[derive(Debug, Clone)]
+enum DrawModuleStorage {
+    Shared(std::sync::Arc<crate::assets::ObjectDefinition>),
+    Owned(Box<[crate::assets::DrawModuleDefinition]>),
+}
+
+impl DrawModuleStorage {
+    #[inline]
+    fn as_slice(&self) -> &[crate::assets::DrawModuleDefinition] {
+        match self {
+            Self::Shared(def) => &def.draw_modules,
+            Self::Owned(boxed) => boxed,
+        }
+    }
+}
+
+impl PartialEq for DrawModuleStorage {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_slice() == other.as_slice()
+    }
+}
+
 /// Thing Template - shared configuration data for Things
 /// Immutable receiving Draw data copied from effective content. This runtime
 /// identity is rebound after load and never extends historical save records.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct ReceivingDrawModels {
     base_model: Option<String>,
-    modules: Box<[crate::assets::DrawModuleDefinition]>,
+    modules: DrawModuleStorage,
     // Tokenized once during admission; native projection shares this exact list.
     module_class_names: std::sync::Arc<Vec<String>>,
     transition_particle_modules: Box<[(u32, String)]>,
@@ -130,6 +155,7 @@ impl ReceivingDrawModels {
     #[cfg(feature = "game_client")]
     pub(crate) fn model_draw_shadow_module_indices(&self) -> impl Iterator<Item = u32> + '_ {
         self.modules
+            .as_slice()
             .iter()
             .enumerate()
             .filter(|(_, module)| module.has_object_draw_interface())
@@ -138,7 +164,7 @@ impl ReceivingDrawModels {
 
     #[cfg(feature = "game_client")]
     pub(crate) fn draw_module_tags(&self) -> impl Iterator<Item = (u32, &str)> {
-        self.modules.iter().enumerate().filter_map(|(index, module)| {
+        self.modules.as_slice().iter().enumerate().filter_map(|(index, module)| {
             Some((index as u32, module.declaration.split_whitespace().nth(1)?))
         })
     }
@@ -158,7 +184,7 @@ impl ReceivingDrawModels {
         &self,
         bits: u128,
     ) -> std::result::Result<Vec<crate::assets::AuthoredDrawModel>, ()> {
-        crate::assets::ObjectDefinition::select_object_draws_from_modules(&self.modules, bits)
+        crate::assets::ObjectDefinition::select_object_draws_from_modules(self.modules.as_slice(), bits)
     }
 
     /// Complete receiving render-state roster; camera interfaces remain separate.
@@ -174,7 +200,7 @@ impl ReceivingDrawModels {
             return Ok(hit);
         }
         let rows = crate::assets::ObjectDefinition::select_native_render_draws_from_modules(
-            &self.modules,
+            self.modules.as_slice(),
             bits,
             self.base_model.as_deref(),
         )?;
@@ -196,7 +222,7 @@ impl ReceivingDrawModels {
         let mut changed = None;
         for (index, model) in dest.native.iter().enumerate() {
             if let Some(replacement) = crate::assets::ObjectDefinition::advance_live_draw_module(
-                &self.modules,
+                self.modules.as_slice(),
                 playback,
                 identity,
                 model,
@@ -222,7 +248,7 @@ impl ReceivingDrawModels {
         module_index: u32,
         state_index: u32,
     ) -> Option<&[(String, String)]> {
-        Some(self.modules.get(module_index as usize)?
+        Some(self.modules.as_slice().get(module_index as usize)?
             .condition_states.get(state_index as usize)?
             .particle_sys_bones.as_slice())
     }
@@ -231,7 +257,7 @@ impl ReceivingDrawModels {
         &self,
         bits: u128,
     ) -> std::result::Result<Option<crate::assets::AuthoredDrawModel>, ()> {
-        crate::assets::ObjectDefinition::select_first_object_draw_from_modules(&self.modules, bits)
+        crate::assets::ObjectDefinition::select_first_object_draw_from_modules(self.modules.as_slice(), bits)
     }
 
     /// First model key of `select`, without cloning the selected states.
@@ -240,7 +266,7 @@ impl ReceivingDrawModels {
             return hit;
         }
         let key =
-            crate::assets::ObjectDefinition::first_selected_model_key_from_modules(&self.modules, bits)
+            crate::assets::ObjectDefinition::first_selected_model_key_from_modules(self.modules.as_slice(), bits)
                 .unwrap_or_else(|| self.base_model.clone().unwrap_or_default());
         self.first_model_cache.insert(bits, &key);
         key
@@ -269,6 +295,7 @@ pub(crate) struct ReceivingClientTemplate {
     pub(crate) railroad: Option<Arc<generals_sim::railroad::RailroadDefinition>>,
     ai_source: Option<ReceivingAiSource>,
     spawn_behavior: Option<Arc<generals_sim::object::spawn_behavior::SpawnBehaviorDefinition>>,
+    has_whole_player_auto_heal: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -294,6 +321,11 @@ impl ReceivingClientTemplate {
         self.crate_collides.as_ref().is_some_and(|collides| {
             collides.iter().any(|collide| matches!(collide, AuthoredCrateCollide::Money(_)))
         })
+    }
+
+    #[inline]
+    pub(crate) fn has_whole_player_auto_heal(&self) -> bool {
+        self.has_whole_player_auto_heal
     }
 
     pub(crate) fn authored_kind_of_bits(&self) -> u128 {
@@ -799,6 +831,15 @@ impl ReceivingClientTemplate {
                     },
                 }))
             });
+        let has_whole_player_auto_heal = template.behavior_modules().iter().any(|entry| {
+            if !entry.name.as_str().eq_ignore_ascii_case("AutoHealBehavior") {
+                return false;
+            }
+            let guard = entry.data.read();
+            guard
+                .downcast_ref::<gamelogic::object::behavior::AutoHealBehaviorModuleData>()
+                .is_some_and(|data| data.affects_whole_player && data.initially_active)
+        });
         Self {
             #[cfg(feature = "game_client")]
             supply_draw: Self::freeze_supply_draw(template.draw_modules()),
@@ -811,6 +852,7 @@ impl ReceivingClientTemplate {
             railroad,
             ai_source,
             spawn_behavior,
+            has_whole_player_auto_heal,
         }
     }
 
@@ -988,7 +1030,7 @@ pub struct ThingTemplate {
     pub(crate) receiving_object_definition: Option<std::sync::Arc<crate::assets::ObjectDefinition>>,
     /// Turret configuration supplied with this template's effective definition.
     #[serde(skip)]
-    pub(crate) turret_spawn_definition: Option<crate::game_logic::object::TurretSpawnSpec>,
+    pub(crate) turret_spawn_definition: Option<Box<crate::game_logic::object::TurretSpawnSpec>>,
     #[serde(skip)]
     pub(crate) receiving_client_template: Option<ReceivingClientTemplate>,
     /// SabotagePowerPlantCrateCollide rules in the template's behavior order.
@@ -997,7 +1039,7 @@ pub struct ThingTemplate {
     /// Immutable transition-effect content rebound from the receiving catalog.
     #[serde(skip)]
     pub(crate) transition_damage_definition:
-        Option<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData>,
+        Option<std::sync::Arc<crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxData>>,
     #[serde(skip)]
     pub(crate) native_die_declarations:
         Option<Box<[crate::game_logic::native_die_definition::NativeDieDeclaration]>>,
@@ -2556,6 +2598,32 @@ impl ThingTemplate {
         model: Option<&str>,
         modules: &[crate::assets::DrawModuleDefinition],
     ) {
+        self.set_authored_draw_models_storage(
+            model,
+            modules,
+            DrawModuleStorage::Owned(modules.to_vec().into_boxed_slice()),
+        );
+    }
+
+    /// Zero-clone variant sharing the already-Arc'd `ObjectDefinition`'s draw
+    /// module slice directly instead of deep-cloning ~22 MB of DrawModuleDefinitions.
+    pub(crate) fn set_authored_draw_models_from_arc(
+        &mut self,
+        definition_arc: &std::sync::Arc<crate::assets::ObjectDefinition>,
+    ) {
+        self.set_authored_draw_models_storage(
+            definition_arc.model_name.as_deref(),
+            &definition_arc.draw_modules,
+            DrawModuleStorage::Shared(std::sync::Arc::clone(definition_arc)),
+        );
+    }
+
+    fn set_authored_draw_models_storage(
+        &mut self,
+        model: Option<&str>,
+        modules: &[crate::assets::DrawModuleDefinition],
+        storage: DrawModuleStorage,
+    ) {
         let independent_model = model
             .map(str::trim)
             .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("none"))
@@ -2573,7 +2641,7 @@ impl ThingTemplate {
             base_model: self.model_name.clone(),
             select_cache: SelectCache::default(),
             first_model_cache: SelectCache::default(),
-            modules: modules.to_vec().into_boxed_slice(),
+            modules: storage,
             transition_particle_modules: modules.iter().enumerate().filter_map(|(index, module)| {
                 let has_transition = module.condition_states.iter().any(|state| state.is_transition);
                 let has_particles = module.condition_states.iter().any(|state| !state.particle_sys_bones.is_empty());
@@ -2596,6 +2664,10 @@ impl ThingTemplate {
                     .collect(),
             ),
         }));
+    }
+
+    pub(crate) fn has_authored_draw_modules(&self) -> bool {
+        self.authored_draw_modules.is_some()
     }
 
     pub(crate) fn has_authored_no_model(&self) -> bool {

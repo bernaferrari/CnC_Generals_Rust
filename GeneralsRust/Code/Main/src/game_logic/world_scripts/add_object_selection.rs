@@ -1554,13 +1554,17 @@ impl GameLogic {
     /// skirmish AI is inactive. Missing AI registration retains that policy;
     /// missing object/owner/player identity never falls back to a faction.
     pub fn skirmish_ai_auto_engage_paused(&self, object_id: ObjectId) -> bool {
-        self.objects
+        let Some(player_id) = self
+            .objects
             .get(&object_id)
             .and_then(|object| object.owner_player_id)
-            .and_then(|player_id| self.players.get(&player_id).map(|p| (player_id, p)))
-            .is_some_and(|(player_id, player)| {
-                !self.is_local_player(player_id) && !self.is_host_ai_active(player_id)
-            })
+        else {
+            return false;
+        };
+        if self.is_local_player(player_id) || self.is_host_ai_active(player_id) {
+            return false;
+        }
+        self.players.contains_key(&player_id)
     }
 
     /// Pause skirmish AI for `player_id` and clear that player's combat targets so

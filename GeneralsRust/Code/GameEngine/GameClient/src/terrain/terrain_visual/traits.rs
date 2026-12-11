@@ -578,7 +578,8 @@ impl TerrainVisualImpl {
         // C++ rebuilds the trapezoid/river vertex buffers every draw with
         // the current phase; rebake so polygon water scrolls/wobbles.
         if let Some(device) = self.device.clone() {
-            let _ = self.sync_polygon_water_meshes(device.as_ref());
+            let queue = self.queue.clone();
+            let _ = self.sync_polygon_water_meshes_with_queue(device.as_ref(), queue.as_deref());
         }
         self.overlay.cloud_map.update(1000.0 / 30.0);
         // C++ GameClient.cpp:560 is the only SnowManager::UPDATE; TerrainVisual

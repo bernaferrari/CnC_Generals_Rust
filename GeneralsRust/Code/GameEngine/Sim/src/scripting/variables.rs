@@ -42,8 +42,10 @@ pub type NamedTrackersSnapshot = (Vec<(String, i32, bool)>, Vec<(String, bool)>)
 pub struct ScriptVariables {
     counters: Vec<Option<Counter>>,
     counter_count: usize,
+    counter_index: rustc_hash::FxHashMap<String, usize>,
     flags: Vec<Option<Flag>>,
     flag_count: usize,
+    flag_index: rustc_hash::FxHashMap<String, usize>,
 }
 
 impl Default for ScriptVariables {
@@ -51,8 +53,10 @@ impl Default for ScriptVariables {
         Self {
             counters: vec![None; MAX_COUNTERS],
             counter_count: 1,
+            counter_index: rustc_hash::FxHashMap::default(),
             flags: vec![None; MAX_FLAGS],
             flag_count: 1,
+            flag_index: rustc_hash::FxHashMap::default(),
         }
     }
 }
@@ -61,8 +65,10 @@ impl ScriptVariables {
     pub fn reset(&mut self) {
         self.counters.fill(None);
         self.counter_count = 1;
+        self.counter_index.clear();
         self.flags.fill(None);
         self.flag_count = 1;
+        self.flag_index.clear();
     }
 
     /// Startup and reset admit slot zero after clearing the tables.
@@ -72,11 +78,28 @@ impl ScriptVariables {
     }
 
     pub fn allocate_counter(&mut self, name: &str) -> GameLogicResult<usize> {
-        if let Some(index) = self
-            .counters
+        if let Some(&index) = self.counter_index.get(name) {
+            if self
+                .counters
+                .get(index)
+                .and_then(|slot| slot.as_ref())
+                .is_some_and(|counter| counter.name == name)
+            {
+                return Ok(index);
+            }
+        }
+        let scan_len = self.counter_count.min(self.counters.len());
+        if let Some(index) = self.counters[..scan_len]
             .iter()
             .position(|slot| slot.as_ref().is_some_and(|counter| counter.name == name))
+            .or_else(|| {
+                self.counters[scan_len..]
+                    .iter()
+                    .position(|slot| slot.as_ref().is_some_and(|counter| counter.name == name))
+                    .map(|off| scan_len + off)
+            })
         {
+            self.counter_index.insert(name.to_owned(), index);
             return Ok(index);
         }
         // C++ allocation failure returns the reserved zero slot rather than
@@ -86,15 +109,33 @@ impl ScriptVariables {
         };
         self.counters[index] = Some(Counter::new(name.to_owned()));
         self.counter_count = self.counter_count.max(index + 1);
+        self.counter_index.insert(name.to_owned(), index);
         Ok(index)
     }
 
     pub fn allocate_flag(&mut self, name: &str) -> GameLogicResult<usize> {
-        if let Some(index) = self
-            .flags
+        if let Some(&index) = self.flag_index.get(name) {
+            if self
+                .flags
+                .get(index)
+                .and_then(|slot| slot.as_ref())
+                .is_some_and(|flag| flag.name == name)
+            {
+                return Ok(index);
+            }
+        }
+        let scan_len = self.flag_count.min(self.flags.len());
+        if let Some(index) = self.flags[..scan_len]
             .iter()
             .position(|slot| slot.as_ref().is_some_and(|flag| flag.name == name))
+            .or_else(|| {
+                self.flags[scan_len..]
+                    .iter()
+                    .position(|slot| slot.as_ref().is_some_and(|flag| flag.name == name))
+                    .map(|off| scan_len + off)
+            })
         {
+            self.flag_index.insert(name.to_owned(), index);
             return Ok(index);
         }
         // C++ allocation failure returns the reserved zero slot rather than
@@ -104,10 +145,18 @@ impl ScriptVariables {
         };
         self.flags[index] = Some(Flag::new(name.to_owned()));
         self.flag_count = self.flag_count.max(index + 1);
+        self.flag_index.insert(name.to_owned(), index);
         Ok(index)
     }
 
     pub fn counter(&self, name: &str) -> Option<&Counter> {
+        if let Some(&index) = self.counter_index.get(name) {
+            if let Some(counter) = self.counters.get(index).and_then(|slot| slot.as_ref()) {
+                if counter.name == name {
+                    return Some(counter);
+                }
+            }
+        }
         self.counters
             .iter()
             .flatten()
@@ -115,6 +164,13 @@ impl ScriptVariables {
     }
 
     pub fn flag(&self, name: &str) -> Option<&Flag> {
+        if let Some(&index) = self.flag_index.get(name) {
+            if let Some(flag) = self.flags.get(index).and_then(|slot| slot.as_ref()) {
+                if flag.name == name {
+                    return Some(flag);
+                }
+            }
+        }
         self.flags.iter().flatten().find(|flag| flag.name == name)
     }
 
@@ -274,7 +330,8 @@ impl ScriptVariables {
     /// C++ ScriptEngine::update (ScriptEngine.cpp:5545-5552) counts down live
     /// slots 1..count through zero and stops at -1, skipping overflow slot 0.
     pub fn tick(&mut self) {
-        for counter in self.counters.iter_mut().skip(1).flatten() {
+        let end = self.counter_count.min(self.counters.len());
+        for counter in self.counters[..end].iter_mut().skip(1).flatten() {
             if counter.is_countdown_timer && counter.value >= 0 {
                 counter.value -= 1;
             }
@@ -323,11 +380,13 @@ impl ScriptVariables {
 
     /// Legacy Xfer serializes slots (including zero) and a separate count.
     pub fn legacy_counters(&mut self) -> (&mut [Option<Counter>], &mut usize) {
+        self.counter_index.clear();
         (&mut self.counters, &mut self.counter_count)
     }
 
     /// Legacy Xfer serializes slots (including zero) and a separate count.
     pub fn legacy_flags(&mut self) -> (&mut [Option<Flag>], &mut usize) {
+        self.flag_index.clear();
         (&mut self.flags, &mut self.flag_count)
     }
 }

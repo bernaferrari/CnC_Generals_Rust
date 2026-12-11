@@ -3557,6 +3557,7 @@ impl GameLogic {
         *self.build_facility_template_names_cache.borrow_mut() = None;
         *self.fx_template_drawings_cache.borrow_mut() = None;
         *self.known_template_names_cache.borrow_mut() = None;
+        *self.template_alias_names_cache.borrow_mut() = None;
     }
 
     /// Sorted template names (first 512) frozen into every PresentationFrame.

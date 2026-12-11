@@ -145,6 +145,9 @@ fn owned_source_team_override(
     target_team_name: &str,
     target_owner: Option<u32>,
 ) -> Option<game_engine::common::game_common::Relationship> {
+    if !team_factory.has_relationship_overrides() {
+        return None;
+    }
     // Live objects carry their exact Team IDs. Only older callers without an
     // identity may resolve by name; a missing ID must not select a peer Team.
     let (source, target) = team_factory

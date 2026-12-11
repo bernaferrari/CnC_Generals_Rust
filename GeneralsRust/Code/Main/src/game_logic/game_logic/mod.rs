@@ -22,6 +22,7 @@ mod construct;
 mod crate_tick;
 pub(crate) use crate_tick::score_kind_of;
 mod host;
+pub(crate) use host::ReceivingTemplateBaseline;
 mod host_object_store;
 mod map_loading;
 pub(crate) use map_loading::MapAttemptKind;

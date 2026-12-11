@@ -178,9 +178,27 @@ pub trait ModuleData: ModuleDataClone + Send + Sync + std::fmt::Debug + Any {
 
 /// Shared identity of one module-data definition. Readers hold a guard for
 /// the duration of their borrow; snapshot loading takes the exclusive guard.
+/// Forked sessions share immutable `Shared` storage until `.write()` lazily
+/// materializes a private `Owned` copy (copy-on-write, strictly instance-scoped).
+#[derive(Debug)]
+enum ModuleDataStorage {
+    Shared(Arc<dyn ModuleData>),
+    Owned(Box<dyn ModuleData>),
+}
+
+impl ModuleDataStorage {
+    #[inline]
+    fn as_ref(&self) -> &dyn ModuleData {
+        match self {
+            Self::Shared(arc) => arc.as_ref(),
+            Self::Owned(boxed) => boxed.as_ref(),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct ModuleDataState {
-    data: Box<dyn ModuleData>,
+    data: Option<ModuleDataStorage>,
     dirty: bool,
 }
 
@@ -194,21 +212,66 @@ impl ModuleDataHandle {
 
     pub fn from_box(data: Box<dyn ModuleData>) -> Self {
         Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
-            data,
+            data: Some(ModuleDataStorage::Shared(Arc::from(data))),
+            dirty: false,
+        })))
+    }
+
+    /// Create a new distinct handle sharing immutable storage via copy-on-write.
+    /// Any subsequent `.write()` on either handle materializes a private copy.
+    fn fork_cow(&self) -> Self {
+        {
+            let state = self.0.read();
+            if let Some(ModuleDataStorage::Shared(arc)) = &state.data {
+                return Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
+                    data: Some(ModuleDataStorage::Shared(Arc::clone(arc))),
+                    dirty: false,
+                })));
+            }
+        }
+        let mut state = self.0.write();
+        let shared = match state.data.take().expect("module data storage present") {
+            ModuleDataStorage::Shared(arc) => {
+                let cloned = Arc::clone(&arc);
+                state.data = Some(ModuleDataStorage::Shared(arc));
+                cloned
+            }
+            ModuleDataStorage::Owned(boxed) => {
+                let arc: Arc<dyn ModuleData> = Arc::from(boxed);
+                let cloned = Arc::clone(&arc);
+                state.data = Some(ModuleDataStorage::Shared(arc));
+                cloned
+            }
+        };
+        Self(Arc::new(parking_lot::RwLock::new(ModuleDataState {
+            data: Some(ModuleDataStorage::Shared(shared)),
             dirty: false,
         })))
     }
 
     pub fn read(&self) -> ModuleDataGuard<'_> {
         ModuleDataGuard(parking_lot::RwLockReadGuard::map(self.0.read(), |state| {
-            state.data.as_ref()
+            state
+                .data
+                .as_ref()
+                .expect("module data storage present")
+                .as_ref()
         }))
     }
 
     pub fn write(&self) -> parking_lot::MappedRwLockWriteGuard<'_, dyn ModuleData> {
         let mut state = self.0.write();
+        if let Some(ModuleDataStorage::Shared(arc)) = &state.data {
+            let owned = arc.clone_module_data();
+            state.data = Some(ModuleDataStorage::Owned(owned));
+        }
         state.dirty = true;
-        parking_lot::RwLockWriteGuard::map(state, |state| state.data.as_mut())
+        parking_lot::RwLockWriteGuard::map(state, |state| {
+            match state.data.as_mut().expect("module data storage present") {
+                ModuleDataStorage::Owned(boxed) => boxed.as_mut(),
+                ModuleDataStorage::Shared(_) => unreachable!("promoted to Owned above"),
+            }
+        })
     }
 
     /// Tests the actual allocation type, rather than a delegated `as_any` view.
@@ -290,7 +353,7 @@ impl ModuleDataRemap {
         if let Some((_, target)) = self.entries.get(&key) {
             return target.clone();
         }
-        let target = ModuleDataHandle::from_box(source.read().clone_module_data());
+        let target = source.fork_cow();
         if let Some(reverse) = &mut self.reverse {
             reverse.insert(Arc::as_ptr(&target.0) as usize, source.clone());
         }
@@ -313,7 +376,20 @@ impl ModuleDataRemap {
             let target = target.0.read();
             if target.dirty {
                 let mut source = source.0.write();
-                target.data.clone_module_data_into(source.data.as_mut());
+                if let Some(ModuleDataStorage::Shared(arc)) = &source.data {
+                    let owned = arc.clone_module_data();
+                    source.data = Some(ModuleDataStorage::Owned(owned));
+                }
+                let dst = match source.data.as_mut().expect("module data storage present") {
+                    ModuleDataStorage::Owned(boxed) => boxed.as_mut(),
+                    ModuleDataStorage::Shared(_) => unreachable!("promoted to Owned above"),
+                };
+                target
+                    .data
+                    .as_ref()
+                    .expect("module data storage present")
+                    .as_ref()
+                    .clone_module_data_into(dst);
                 source.dirty = true;
             }
         }

@@ -384,7 +384,10 @@ impl PathfindingSystem {
 
     /// C++ hierarchical bridge start/end cells (AIPathfind.cpp:7595-7623).
     pub(super) fn hierarchical_bridge_jumps(&self) -> Vec<(GridCoord, GridCoord)> {
-        let mut out = Vec::new();
+        if self.grid.bridge_layers.is_empty() {
+            return Vec::new();
+        }
+        let mut out = Vec::with_capacity(self.grid.bridge_layers.len() * 2);
         for layer in &self.grid.bridge_layers {
             let start = self.grid.world_to_grid(Vec3::new(
                 (layer.from_left.x + layer.from_right.x) * 0.5,
@@ -400,23 +403,26 @@ impl PathfindingSystem {
                 GridCoord::new(start.x, start.y),
                 GridCoord::new(end.x, end.y),
             ));
-            let connects: Vec<GridCoord> = layer
-                .cells
-                .iter()
-                .filter(|(_, (_, connect))| *connect == PathfindLayerEnum::Ground as u8)
-                .map(|((x, y), _)| GridCoord::new(*x, *y))
-                .collect();
-            if connects.len() >= 2 {
-                let mut lo = connects[0];
-                let mut hi = connects[0];
-                for &c in &connects {
-                    if c.x + c.y < lo.x + lo.y {
-                        lo = c;
-                    }
-                    if c.x + c.y > hi.x + hi.y {
-                        hi = c;
+            let mut extremes: Option<(GridCoord, GridCoord)> = None;
+            for (&(x, y), &(_, connect)) in &layer.cells {
+                if connect != PathfindLayerEnum::Ground as u8 {
+                    continue;
+                }
+                let c = GridCoord::new(x, y);
+                let dist = c.x + c.y;
+                match &mut extremes {
+                    None => extremes = Some((c, c)),
+                    Some((lo, hi)) => {
+                        if dist < lo.x + lo.y {
+                            *lo = c;
+                        }
+                        if dist > hi.x + hi.y {
+                            *hi = c;
+                        }
                     }
                 }
+            }
+            if let Some((lo, hi)) = extremes {
                 if lo != hi {
                     out.push((lo, hi));
                 }

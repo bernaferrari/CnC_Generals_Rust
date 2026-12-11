@@ -420,9 +420,16 @@ impl GameLogic {
         }
         let baseline = self.receiving_template_baseline.as_ref()
             .ok_or_else(|| "Receiving NewGame has no accepted host template baseline".to_owned())?;
-        self.templates = baseline.clone();
-        self.invalidate_build_facility_template_names_cache();
-        self.refresh_receiving_client_templates();
+        if let crate::game_logic::game_logic::host::ReceivingTemplateBaseline::Snapshot(snapshot) =
+            baseline
+        {
+            if self.receiving_map_overrides_applied || self.templates.len() != snapshot.len() {
+                self.templates = (**snapshot).clone();
+                self.invalidate_build_facility_template_names_cache();
+                self.refresh_receiving_client_templates();
+                self.receiving_map_overrides_applied = false;
+            }
+        }
         if matches!(admission, NewGamePlayerAdmission::Bootstrap) {
             self.create_default_players();
             // C++ GameLogic.cpp:1436-1459 always adds the ReplayObserver side

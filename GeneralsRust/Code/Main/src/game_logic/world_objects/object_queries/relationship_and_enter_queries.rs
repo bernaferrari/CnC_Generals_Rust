@@ -31,9 +31,12 @@ impl GameLogic {
         &self,
         row: &crate::game_logic::RiderChangeRiderMetadata,
     ) -> Option<&ThingTemplate> {
-        self.templates.iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(&row.template_name))
-            .map(|(_, template)| template)
+        self.templates.get(&row.template_name).or_else(|| {
+            self.templates
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(&row.template_name))
+                .map(|(_, template)| template)
+        })
     }
 
     /// Freeze the live rider identities the same authority would admit.
@@ -84,8 +87,13 @@ impl GameLogic {
         let Some(source) = players.get(&source_player_id) else {
             return Relationship::Neutral;
         };
-        let Some(target) = players.get(&target_player_id) else {
-            return Relationship::Neutral;
+        let target = if source_player_id == target_player_id {
+            source
+        } else {
+            let Some(target) = players.get(&target_player_id) else {
+                return Relationship::Neutral;
+            };
+            target
         };
         Self::relationship_between_admitted_players(
             source,

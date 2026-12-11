@@ -16,6 +16,15 @@ pub enum CampaignSessionKind {
     Challenge,
 }
 
+/// Accepted immutable host template baseline restored before map overrides.
+/// Uses lazy copy-on-write (`MatchesLive`) so worlds without Map.ini overrides
+/// never hold a duplicate 2,115-entry `HashMap<String, ThingTemplate>` in RAM.
+#[derive(Clone)]
+pub(crate) enum ReceivingTemplateBaseline {
+    MatchesLive,
+    Snapshot(std::sync::Arc<HashMap<String, ThingTemplate>>),
+}
+
 pub struct GameLogic {
     /// Single logical camera target and native impulse, shared by client input
     /// and synchronous FX. Construction never publishes this session state.
@@ -989,7 +998,11 @@ pub struct GameLogic {
     pub(crate) receiving_object_definitions: Option<crate::assets::ReceivingObjectDefinitions>,
 
     /// Accepted immutable host definitions restored before each map admission.
-    pub(crate) receiving_template_baseline: Option<HashMap<String, ThingTemplate>>,
+    pub(crate) receiving_template_baseline: Option<ReceivingTemplateBaseline>,
+    /// True once map-specific receiving overrides have mutated templates/catalogs
+    /// away from `receiving_template_baseline`. Allows fresh worlds and maps with
+    /// no Map.ini overrides to skip redundant 2,115-template baseline clones.
+    pub(crate) receiving_map_overrides_applied: bool,
 
     /// Thing templates registry
     pub templates: HashMap<String, ThingTemplate>,
@@ -1004,6 +1017,10 @@ pub struct GameLogic {
     /// (template count, sorted names) for `presentation_known_template_names`.
     pub(crate) known_template_names_cache:
         std::cell::RefCell<Option<(usize, std::sync::Arc<Vec<String>>)>>,
+    /// (template count, alias template names where `key != template.name`) for O(1)
+    /// `literal_template_exists` negative lookups without scanning all 2,115 templates.
+    pub(crate) template_alias_names_cache:
+        std::cell::RefCell<Option<(usize, std::collections::HashSet<String>)>>,
     pub(crate) build_facility_template_names_cache: std::cell::RefCell<
         Option<std::sync::Arc<std::collections::HashSet<String>>>,
     >,
@@ -1623,5 +1640,23 @@ impl GameLogic {
             }
         }
         None
+    }
+
+    pub(crate) fn receiving_template_baseline_map(&self) -> Option<&HashMap<String, ThingTemplate>> {
+        match self.receiving_template_baseline.as_ref()? {
+            ReceivingTemplateBaseline::MatchesLive => Some(&self.templates),
+            ReceivingTemplateBaseline::Snapshot(arc) => Some(arc.as_ref()),
+        }
+    }
+
+    pub(crate) fn receiving_template_baseline_snapshot(&self) -> Option<ReceivingTemplateBaseline> {
+        match self.receiving_template_baseline.as_ref()? {
+            ReceivingTemplateBaseline::MatchesLive => Some(ReceivingTemplateBaseline::Snapshot(
+                std::sync::Arc::new(self.templates.clone()),
+            )),
+            ReceivingTemplateBaseline::Snapshot(arc) => Some(ReceivingTemplateBaseline::Snapshot(
+                std::sync::Arc::clone(arc),
+            )),
+        }
     }
 }

@@ -14,6 +14,9 @@ pub struct TeamFactory {
     /// Host `Player::preTeamDestroy` notes for this factory instance.
     /// Swapped with the world; not a process-wide queue.
     host_pre_team_destroy: Vec<(TeamID, String)>,
+    /// Instance-owned fast-path flag set when any admitted team carries a
+    /// team or player relationship override.
+    has_relationship_overrides: Arc<std::sync::atomic::AtomicBool>,
 }
 
 /// One still-visible team whose deletion is driven by an explicit Main owner.
@@ -57,6 +60,7 @@ impl TeamFactory {
             pending_create_action_scripts: Vec::new(),
             pending_generic_script_evals: Vec::new(),
             host_pre_team_destroy: Vec::new(),
+            has_relationship_overrides: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
@@ -83,6 +87,8 @@ impl TeamFactory {
         self.pending_create_action_scripts.clear();
         self.pending_generic_script_evals.clear();
         self.host_pre_team_destroy.clear();
+        self.has_relationship_overrides
+            .store(false, std::sync::atomic::Ordering::Release);
     }
 
     /// Reset team factory
@@ -99,6 +105,8 @@ impl TeamFactory {
         self.pending_create_action_scripts.clear();
         self.pending_generic_script_evals.clear();
         self.host_pre_team_destroy.clear();
+        self.has_relationship_overrides
+            .store(false, std::sync::atomic::Ordering::Release);
     }
 
     /// Update team factory (called each frame)
@@ -353,7 +361,27 @@ impl TeamFactory {
     }
 
     fn admit_team_instance(&mut self, id: TeamID, team: Arc<RwLock<Team>>) {
+        if let Ok(mut guard) = team.write() {
+            guard.bind_factory_override_flag(Arc::clone(&self.has_relationship_overrides));
+        }
         self.teams.admit(id, team, |team| team.get_name().as_str());
+    }
+
+    pub(crate) fn rebind_relationship_override_flag(
+        &mut self,
+        flag: Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        let mut any = self
+            .has_relationship_overrides
+            .load(std::sync::atomic::Ordering::Acquire);
+        for team_arc in self.teams.values() {
+            if let Ok(mut guard) = team_arc.write() {
+                any |= guard.has_any_relationship_override();
+                guard.bind_factory_override_flag(Arc::clone(&flag));
+            }
+        }
+        flag.store(any, std::sync::atomic::Ordering::Release);
+        self.has_relationship_overrides = flag;
     }
 
     fn remove_team_instance(&mut self, id: TeamID) {

@@ -15,7 +15,7 @@ use game_engine::common::name_key_generator::NameKeyNamespace;
 use game_engine::common::script_templates::ScriptTemplateCatalog;
 use generals_game_domain::AIDifficulty;
 use std::cell::{Cell, Ref, RefCell, RefMut};
-use std::collections::HashMap;
+use rustc_hash::FxHashMap;
 use std::sync::Arc;
 
 #[derive(Default)]
@@ -54,7 +54,7 @@ pub struct ScriptInterpreter {
     current_track_name: RefCell<String>,
     named_reveals: RefCell<NamedReveals>,
     topple_directions: RefCell<Vec<(String, glam::Vec3)>>,
-    transport_observations: RefCell<HashMap<u32, (u32, usize)>>,
+    transport_observations: RefCell<FxHashMap<u32, (u32, usize)>>,
 }
 
 impl ScriptInterpreter {
@@ -78,7 +78,7 @@ impl ScriptInterpreter {
             current_track_name: RefCell::new(String::new()),
             named_reveals: RefCell::default(),
             topple_directions: RefCell::default(),
-            transport_observations: RefCell::new(HashMap::new()),
+            transport_observations: RefCell::new(FxHashMap::default()),
         }
     }
 

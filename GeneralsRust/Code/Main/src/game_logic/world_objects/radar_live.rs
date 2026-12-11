@@ -647,11 +647,12 @@ impl GameLogic {
         {
             let objects = &self.objects;
             let radar = &mut self.radar;
-            let stale: Vec<u32> = radar
-                .get_all_objects()
-                .filter(|obj| objects.get_registered(&ObjectId(obj.object_id)).is_none())
-                .map(|obj| obj.object_id)
-                .collect();
+            let mut stale: Vec<u32> = Vec::new();
+            for obj in radar.get_all_objects() {
+                if objects.get_registered(&ObjectId(obj.object_id)).is_none() {
+                    stale.push(obj.object_id);
+                }
+            }
             for id in stale {
                 radar.remove_object(id);
             }

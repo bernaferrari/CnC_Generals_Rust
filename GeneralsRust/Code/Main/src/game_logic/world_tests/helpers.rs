@@ -914,7 +914,7 @@ End
         .unwrap();
     let definition = parser.get_definition("AmericaStrategyCenter").unwrap();
     template.turret_spawn_definition =
-        Some(crate::game_logic::object::turret_spawn_for_receiving_definition(definition));
+        Some(Box::new(crate::game_logic::object::turret_spawn_for_receiving_definition(definition)));
 }
 
 /// EmpPulse is not a superweapon residual strike (separate disable residual path).

@@ -336,6 +336,9 @@ impl Team {
         }
         if let Some(ref mut relations) = self.team_relations {
             relations.map.insert(team_id, relationship);
+            if let Some(ref flag) = self.factory_has_relationship_overrides {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
     }
 
@@ -377,7 +380,30 @@ impl Team {
         }
         if let Some(ref mut relations) = self.player_relations {
             relations.insert(player_index, relationship);
+            if let Some(ref flag) = self.factory_has_relationship_overrides {
+                flag.store(true, std::sync::atomic::Ordering::Release);
+            }
         }
+    }
+
+    pub(crate) fn has_any_relationship_override(&self) -> bool {
+        self.team_relations
+            .as_ref()
+            .is_some_and(|relations| !relations.map.is_empty())
+            || self
+                .player_relations
+                .as_ref()
+                .is_some_and(|relations| !relations.is_empty())
+    }
+
+    pub(crate) fn bind_factory_override_flag(
+        &mut self,
+        flag: Arc<std::sync::atomic::AtomicBool>,
+    ) {
+        if self.has_any_relationship_override() {
+            flag.store(true, std::sync::atomic::Ordering::Release);
+        }
+        self.factory_has_relationship_overrides = Some(flag);
     }
 
     /// Remove override player relationship

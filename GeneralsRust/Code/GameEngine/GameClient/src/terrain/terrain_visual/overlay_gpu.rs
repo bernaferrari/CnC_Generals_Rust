@@ -323,6 +323,8 @@ impl TerrainVisualImpl {
             }
         }
         self.overlay.polygon_water_mesh_stamp = None;
+        self.overlay.polygon_water_alpha_stamp = None;
+        self.overlay.polygon_water_cached_alphas.clear();
         self.overlay.polygon_water_indices.clear();
         self.overlay.overlays_dirty = true;
         if let Some(device) = self.device.clone() {
@@ -677,9 +679,19 @@ impl TerrainVisualImpl {
     }
 
     fn sync_polygon_water_meshes(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
+        self.sync_polygon_water_meshes_with_queue(device, None)
+    }
+
+    pub(super) fn sync_polygon_water_meshes_with_queue(
+        &mut self,
+        device: &wgpu::Device,
+        queue: Option<&wgpu::Queue>,
+    ) -> TerrainResult<()> {
         if self.overlay.water_areas.is_empty() {
             self.polygon_water_meshes.clear();
             self.overlay.polygon_water_mesh_stamp = None;
+            self.overlay.polygon_water_alpha_stamp = None;
+            self.overlay.polygon_water_cached_alphas.clear();
             self.overlay.polygon_water_indices.clear();
             return Ok(());
         }
@@ -694,26 +706,35 @@ impl TerrainVisualImpl {
         if self.overlay.polygon_water_mesh_stamp == Some(stamp) {
             return Ok(());
         }
-        let meshes = &mut self.polygon_water_meshes;
-        meshes.clear();
-        let cached_indices = &mut self.overlay.polygon_water_indices;
+        let transparent_depth = if self.water_rules.show_soft_water_edge
+            && self.water_presentation.transparent_water_depth > 0.0
+        {
+            self.water_presentation.transparent_water_depth
+        } else {
+            0.0
+        };
+        let alpha_stamp = (diffuse, feather, transparent_depth.to_bits());
+        let alpha_cache_hit = self.overlay.polygon_water_alpha_stamp == Some(alpha_stamp);
+        if !alpha_cache_hit {
+            self.overlay.polygon_water_cached_alphas.clear();
+        }
+        let mut alpha_cursor = 0usize;
         let mut packed_vertices = Vec::new();
         let mut vertex_ranges = Vec::new();
         let stride = std::mem::size_of::<WaterGpuVertex>() as u64;
         let max_vertices = usize::try_from(device.limits().max_buffer_size / stride)
             .unwrap_or(usize::MAX);
+        let mut spilled = false;
+        let mut pending_chunks: Vec<(Vec<WaterGpuVertex>, Vec<(std::ops::Range<wgpu::BufferAddress>, PolygonWaterTopology)>)> = Vec::new();
         let mut append_shape = |vertices: &[crate::terrain::SeaPatchVertex], topology| {
             if !packed_vertices.is_empty()
                 && vertices.len() > max_vertices.saturating_sub(packed_vertices.len())
             {
-                Self::upload_polygon_water_phase(
-                    device,
-                    cached_indices,
-                    meshes,
-                    &packed_vertices,
-                    &mut vertex_ranges,
-                );
-                packed_vertices.clear();
+                spilled = true;
+                pending_chunks.push((
+                    std::mem::take(&mut packed_vertices),
+                    std::mem::take(&mut vertex_ranges),
+                ));
             }
             let start = packed_vertices.len() as u64 * stride;
             packed_vertices.extend(vertices.iter().map(WaterGpuVertex::from_sea_patch));
@@ -723,13 +744,6 @@ impl TerrainVisualImpl {
         // Retail C++ W3DWater.cpp:3270-3288 comments out FEATHER_WATER and draws
         // a single flat water surface feathered smoothly at the shoreline via
         // transparent water depth (no 5-layer vertical ghost stack).
-        let transparent_depth = if self.water_rules.show_soft_water_edge
-            && self.water_presentation.transparent_water_depth > 0.0
-        {
-            self.water_presentation.transparent_water_depth
-        } else {
-            0.0
-        };
         let height_map = self.height_map.as_ref();
         for area in &self.overlay.water_areas {
             if area.points.len() < 3 {
@@ -761,19 +775,77 @@ impl TerrainVisualImpl {
                 if transparent_depth > 0.0
                     && let Some(hm) = height_map
                 {
-                    let base_alpha = ((diffuse >> 24) & 0xff) as f32 / 255.0;
-                    for v in &mut vertices {
-                        let depth = (v.y - hm.get_height_at(v.x, v.z)).max(0.0);
-                        let t = (depth / transparent_depth).clamp(0.0, 1.0);
-                        let smooth = t * t * (3.0 - 2.0 * t);
-                        let feather_alpha = smooth * base_alpha;
-                        let a_byte = (feather_alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
-                        v.c = (v.c & 0x00ff_ffff) | (a_byte << 24);
+                    if alpha_cache_hit
+                        && alpha_cursor + vertices.len()
+                            <= self.overlay.polygon_water_cached_alphas.len()
+                    {
+                        for v in &mut vertices {
+                            let a_byte =
+                                u32::from(self.overlay.polygon_water_cached_alphas[alpha_cursor]);
+                            alpha_cursor += 1;
+                            v.c = (v.c & 0x00ff_ffff) | (a_byte << 24);
+                        }
+                    } else {
+                        let base_alpha = ((diffuse >> 24) & 0xff) as f32 / 255.0;
+                        self.overlay
+                            .polygon_water_cached_alphas
+                            .reserve(vertices.len());
+                        for v in &mut vertices {
+                            let depth = (v.y - hm.get_height_at(v.x, v.z)).max(0.0);
+                            let t = (depth / transparent_depth).clamp(0.0, 1.0);
+                            let smooth = t * t * (3.0 - 2.0 * t);
+                            let feather_alpha = smooth * base_alpha;
+                            let a_byte = (feather_alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
+                            self.overlay.polygon_water_cached_alphas.push(a_byte as u8);
+                            v.c = (v.c & 0x00ff_ffff) | (a_byte << 24);
+                        }
+                        alpha_cursor += vertices.len();
                     }
                 }
                 append_shape(&vertices, topology);
                 k += 2;
             }
+        }
+        if !alpha_cache_hit && transparent_depth > 0.0 && height_map.is_some() {
+            self.overlay.polygon_water_alpha_stamp = Some(alpha_stamp);
+        }
+
+        // Fast path during live rendering: update the existing GPU vertex buffer
+        // in-place via queue.write_buffer instead of allocating/destroying a
+        // fresh Metal buffer every frame.
+        let required_bytes = (packed_vertices.len() as u64) * stride;
+        if let Some(q) = queue
+            && !spilled
+            && !packed_vertices.is_empty()
+            && self.polygon_water_meshes.len() == vertex_ranges.len()
+            && let Some(first_buf) = self.polygon_water_meshes.first().map(|m| &m.vertex_buffer)
+            && first_buf.size() == required_bytes
+            && self
+                .polygon_water_meshes
+                .iter()
+                .zip(vertex_ranges.iter())
+                .all(|(mesh, (range, topo))| {
+                    mesh.vertex_buffer == *first_buf
+                        && mesh.vertex_byte_range.as_ref() == Some(range)
+                        && mesh.index_count == topo.index_count()
+                })
+        {
+            q.write_buffer(first_buf, 0, cast_slice(&packed_vertices));
+            self.overlay.polygon_water_mesh_stamp = Some(stamp);
+            return Ok(());
+        }
+
+        let meshes = &mut self.polygon_water_meshes;
+        meshes.clear();
+        let cached_indices = &mut self.overlay.polygon_water_indices;
+        for (verts, mut ranges) in pending_chunks {
+            Self::upload_polygon_water_phase(
+                device,
+                cached_indices,
+                meshes,
+                &verts,
+                &mut ranges,
+            );
         }
         Self::upload_polygon_water_phase(
             device,
@@ -801,7 +873,7 @@ impl TerrainVisualImpl {
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Polygon water phase vertices"),
             contents: cast_slice(vertices),
-            usage: wgpu::BufferUsages::VERTEX,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         });
         meshes.extend(ranges.drain(..).map(|(range, topology)| {
             let index_buffer = cached_indices.entry(topology).or_insert_with(|| {

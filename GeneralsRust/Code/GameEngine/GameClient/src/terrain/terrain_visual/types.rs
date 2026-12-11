@@ -411,6 +411,11 @@ pub struct OverlayGpuState {
     pub last_sway_version: i32,
     polygon_water_mesh_stamp: Option<PolygonWaterMeshStamp>,
     polygon_water_indices: HashMap<PolygonWaterTopology, wgpu::Buffer>,
+    /// Cached per-vertex shoreline-feathered alpha bytes (`0..=255`) for non-river
+    /// trapezoid polygon water, avoiding per-frame `height_map.get_height_at` scans
+    /// while `river_v_origin` animates.
+    polygon_water_alpha_stamp: Option<(u32, i32, u32)>,
+    polygon_water_cached_alphas: Vec<u8>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

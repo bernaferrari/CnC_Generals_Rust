@@ -103,7 +103,7 @@ pub(super) fn turret_spawn_for_thing_template(
         .receiving_object_definition
         .as_deref()
         .map(turret_spawn_for_receiving_definition)
-        .or_else(|| template.turret_spawn_definition.clone())
+        .or_else(|| template.turret_spawn_definition.as_deref().cloned())
         // Unadmitted/hand-built templates must not invent turret slots from a
         // global name table (hq-qpg313.1).
         .unwrap_or_else(TurretSpawnSpec::absent)

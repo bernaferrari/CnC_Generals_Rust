@@ -68,6 +68,9 @@ impl GameLogic {
 
     /// C++ PowerPlantUpdate::update residual — finish rod extend.
     pub fn update_power_plant_rods(&mut self) {
+        if !self.objects.has_power_plant_rods() {
+            return;
+        }
         use crate::game_logic::host_enum_table_residual::model_condition_bit_name_index;
         let now = self.frame;
         // Scan in C++ object-list order exactly as the flat fields did; the

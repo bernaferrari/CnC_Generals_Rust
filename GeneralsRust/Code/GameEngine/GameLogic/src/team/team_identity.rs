@@ -27,6 +27,7 @@ impl Team {
             should_attempt_generic_script: [true; MAX_GENERIC_SCRIPTS],
             team_relations: None,
             player_relations: None,
+            factory_has_relationship_overrides: None,
             is_singleton: false,
         }
     }
