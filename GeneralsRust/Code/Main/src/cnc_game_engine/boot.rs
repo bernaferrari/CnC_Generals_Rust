@@ -378,10 +378,11 @@ impl CnCGameEngine {
     }
 
     pub async fn new(
-        window: Arc<Window>,
+        window: impl IntoHostWindow,
         command_line: Arc<CommandLineArgs>,
         application_services: &mut crate::subsystem_manager::ApplicationServices,
     ) -> Result<Self> {
+        let window = window.into_host_window();
         let prewarmed =
             Self::start_prewarmed_startup_workers(&window, command_line.as_ref());
         let startup_sources = Self::load_startup_game_data_texts(None)
@@ -409,13 +410,14 @@ impl CnCGameEngine {
     /// Boot one engine of a multi-instance host: headless, rendering on the
     /// host's shared device into this engine's own off-screen target.
     pub(super) async fn new_for_instance(
-        window: Arc<Window>,
+        window: impl IntoHostWindow,
         command_line: Arc<CommandLineArgs>,
         startup_sources: Vec<(&'static str, String)>,
         application_paths: crate::config::startup_paths::StartupUserData,
         application_services: &mut crate::subsystem_manager::ApplicationServices,
         host_gpu: ww3d_engine::HostGpu,
     ) -> Result<Self> {
+        let window = window.into_host_window();
         Self::new_with_startup(
             window,
             command_line,
@@ -430,7 +432,7 @@ impl CnCGameEngine {
     }
 
     pub(super) async fn new_for_application(
-        window: Arc<Window>,
+        window: impl IntoHostWindow,
         command_line: Arc<CommandLineArgs>,
         startup_sources: Vec<(&'static str, String)>,
         application_paths: crate::config::startup_paths::StartupUserData,
@@ -438,6 +440,7 @@ impl CnCGameEngine {
         archive_images: &[crate::assets::archive::ArchiveImage],
         prewarmed_workers: Option<StartupPrewarmWorkers>,
     ) -> Result<Self> {
+        let window = window.into_host_window();
         Self::new_with_startup(
             window,
             command_line,
@@ -456,7 +459,7 @@ impl CnCGameEngine {
     /// construction point so observable initialization order is unchanged.
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn start_prewarmed_startup_workers(
-        window: &Arc<Window>,
+        window: &Arc<HostWindow>,
         command_line: &CommandLineArgs,
     ) -> StartupPrewarmWorkers {
         let headless_ww3d = if RuntimeHostBridge::is_headless_mode(command_line) {
@@ -483,7 +486,7 @@ impl CnCGameEngine {
 
     #[cfg(target_arch = "wasm32")]
     pub(super) fn start_prewarmed_startup_workers(
-        _window: &Arc<Window>,
+        _window: &Arc<HostWindow>,
         _command_line: &CommandLineArgs,
     ) -> StartupPrewarmWorkers {
         StartupPrewarmWorkers
@@ -513,7 +516,7 @@ impl CnCGameEngine {
     }
 
     async fn new_with_startup(
-        window: Arc<Window>,
+        window: Arc<HostWindow>,
         command_line: Arc<CommandLineArgs>,
         startup_sources: Vec<(&'static str, String)>,
         application_paths: crate::config::startup_paths::StartupUserData,
@@ -873,7 +876,9 @@ impl CnCGameEngine {
             crate::platform::create_platform_message_handler_for_mode(!initial_fullscreen);
         let mut message_processor = WindowMessageProcessor::new(message_handler);
         message_processor.set_fullscreen(initial_fullscreen);
-        message_processor.attach_window(window.clone());
+        if let Some(winit_window) = window.as_winit() {
+            message_processor.attach_window(winit_window.clone());
+        }
 
         // Initialize audio system unless disabled
         let audio_output_timer = BootStageTimer::start("boot.audio_output_stream");

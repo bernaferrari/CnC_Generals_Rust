@@ -170,8 +170,8 @@ pub async fn run_cnc_game_with_archive_images(
     register_real_game_client_bootstrap();
 
     let mut pending_window_attributes = Some(window_attributes);
-    let mut window: Option<Arc<Window>> = None;
-    let mut pending_engine_window: Option<Arc<Window>> = None;
+    let mut window: Option<Arc<HostWindow>> = None;
+    let mut pending_engine_window: Option<Arc<HostWindow>> = None;
     let mut startup_focus: Option<StartupWindowFocus> = None;
     let mut application = ApplicationRunState::default();
     let mut engine_init_started_at: Option<Instant> = None;
@@ -228,7 +228,7 @@ pub async fn run_cnc_game_with_archive_images(
         elwt.set_control_flow(control_flow_wait_until(next_redraw_at));
         let mut drive_frame = |
             engine: &mut CnCGameEngine,
-            current_window: &Arc<Window>,
+            current_window: &Arc<HostWindow>,
             runtime_host_bridge: &mut Option<RuntimeHostBridge>,
             render_frame: bool,
         | -> std::result::Result<(), String> {
@@ -407,7 +407,7 @@ pub async fn run_cnc_game_with_archive_images(
             let window_create_timer =
                 super::boot::BootStageTimer::start("runloop.window_create");
             let created_window = match elwt.create_window(attributes) {
-                Ok(window) => Arc::new(window),
+                Ok(window) => HostWindow::from_winit(Arc::new(window)),
                 Err(err) => {
                     return Err(format!("Failed to create window: {err}"));
                 }

@@ -372,13 +372,13 @@ impl MenuScreen {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct MenuFrame {
-    revision: u64,
-    screen: MenuScreen,
+pub(crate) struct MenuFrame {
+    pub(crate) revision: u64,
+    pub(crate) screen: MenuScreen,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-enum MenuEvent {
+pub(crate) enum MenuEvent {
     Presented(u64),
     Escape(u64),
     Activate {
@@ -388,10 +388,28 @@ enum MenuEvent {
     },
 }
 
-fn activate(revision: u64, action: MenuAction, edits: Vec<MenuTextEdit>) {
-    let _ = write_message(
-        io::stdout().lock(),
-        &MenuEvent::Activate {
+/// Per-`gpui::App` in-process menu event channel (zero Rust process globals).
+/// Present when GPUI hosts the single game window directly; absent only in the
+/// legacy non-macOS child-process fallback.
+#[derive(Clone)]
+pub(crate) struct MenuEventDispatcher {
+    pub(crate) tx: SyncSender<MenuEvent>,
+}
+
+impl gpui::Global for MenuEventDispatcher {}
+
+fn emit_menu_event(cx: &App, event: MenuEvent) {
+    if let Some(dispatcher) = cx.try_global::<MenuEventDispatcher>() {
+        let _ = dispatcher.tx.try_send(event);
+    } else {
+        let _ = write_message(io::stdout().lock(), &event);
+    }
+}
+
+fn activate(cx: &App, revision: u64, action: MenuAction, edits: Vec<MenuTextEdit>) {
+    emit_menu_event(
+        cx,
+        MenuEvent::Activate {
             revision,
             action,
             edits,
@@ -399,8 +417,8 @@ fn activate(revision: u64, action: MenuAction, edits: Vec<MenuTextEdit>) {
     );
 }
 
-fn notify_text_edit(revision: u64, edit: MenuTextEdit) {
-    activate(revision, MenuAction::EditText, vec![edit]);
+fn notify_text_edit(cx: &App, revision: u64, edit: MenuTextEdit) {
+    activate(cx, revision, MenuAction::EditText, vec![edit]);
 }
 
 fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result<()> {
@@ -610,18 +628,74 @@ impl Drop for MenuWindow {
     }
 }
 
-struct MenuView {
+pub(crate) struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
     open_picker: Option<String>,
     /// Active slider drag: `(control_name, last_sent_optimistic_value)`.
     dragging_slider: Option<(String, i32)>,
     shell_backdrop_ready: bool,
+    /// True when GPUI renders directly over a live 3D `wgpu` subview in the
+    /// same window; keeps shell/dialog backdrops transparent instead of opaque.
+    live_3d_backdrop: bool,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
 }
 
 impl MenuView {
+    pub(crate) fn new_in_process(
+        initial: MenuScreen,
+        live_3d_backdrop: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let focus = cx.focus_handle();
+        focus.focus(window, cx);
+        let mut view = Self {
+            shell_backdrop_ready: initial.shell_backdrop_is_ready(),
+            live_3d_backdrop,
+            frame: MenuFrame {
+                revision: 1,
+                screen: initial,
+            },
+            last_presented: None,
+            open_picker: None,
+            dragging_slider: None,
+            focus,
+            text_fields: BTreeMap::new(),
+        };
+        view.sync_text_fields(cx);
+        view
+    }
+
+    pub(crate) fn update_screen(&mut self, screen: MenuScreen, cx: &mut Context<Self>) {
+        if self.frame.screen == screen {
+            return;
+        }
+        let layout_changed = self.frame.screen.layout != screen.layout;
+        self.frame.revision = self.frame.revision.saturating_add(1);
+        self.shell_backdrop_ready = screen.shell_backdrop_is_ready();
+        self.frame.screen = screen;
+        if layout_changed {
+            self.open_picker = None;
+            self.dragging_slider = None;
+        }
+        self.sync_text_fields(cx);
+        cx.notify();
+    }
+
+    pub(crate) fn current_layout(&self) -> &str {
+        &self.frame.screen.layout
+    }
+
+    pub(crate) fn escape_action(&self) -> Option<MenuAction> {
+        self.frame.screen.escape_action()
+    }
+
+    pub(crate) fn focus_menu(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+    }
+
     fn sync_text_fields(&mut self, cx: &mut Context<Self>) {
         let revision = self.frame.revision;
         self.text_fields.retain(|name, _| {
@@ -679,8 +753,8 @@ impl Render for MenuView {
         let text_fields = &self.text_fields;
         if self.last_presented != Some(revision) {
             self.last_presented = Some(revision);
-            window.on_next_frame(move |_, _| {
-                let _ = write_message(io::stdout().lock(), &MenuEvent::Presented(revision));
+            window.on_next_frame(move |_, cx| {
+                emit_menu_event(cx, MenuEvent::Presented(revision));
             });
         }
         let pane = div()
@@ -713,6 +787,7 @@ impl Render for MenuView {
                         .find(|(_, field)| field.read(cx).can_submit(window))
                     {
                         activate(
+                            cx,
                             view.frame.revision,
                             MenuAction::SubmitText(name.clone()),
                             view.text_edits(cx),
@@ -734,7 +809,7 @@ impl Render for MenuView {
                 if view.open_picker.take().is_some() {
                     cx.notify();
                 } else if view.frame.screen.escape_action().is_some() {
-                    let _ = write_message(io::stdout().lock(), &MenuEvent::Escape(view.frame.revision));
+                    emit_menu_event(cx, MenuEvent::Escape(view.frame.revision));
                 } else {
                     cx.propagate();
                 }
@@ -935,13 +1010,13 @@ impl Render for MenuView {
                         .active(|style| style.bg(rgba(0x1a3f66ff)))
                         .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
                             if matches!(key.keystroke.key.as_str(), "enter" | "space") {
-                                activate(revision, key_event.clone(), view.text_edits(cx));
+                                activate(cx, revision, key_event.clone(), view.text_edits(cx));
                                 window.prevent_default();
                                 cx.stop_propagation();
                             }
                         }))
                         .on_click(cx.listener(move |view, _, _, cx| {
-                            activate(revision, event.clone(), view.text_edits(cx));
+                            activate(cx, revision, event.clone(), view.text_edits(cx));
                         }))
                         .into_any_element()
                 } else {
@@ -1151,7 +1226,7 @@ impl Render for MenuView {
                     })
                     .on_key_down(cx.listener(move |view, key_down: &gpui::KeyDownEvent, window, cx| {
                         if matches!(key_down.keystroke.key.as_str(), "enter" | "space") {
-                            activate(revision, key_event.clone(), view.text_edits(cx));
+                            activate(cx, revision, key_event.clone(), view.text_edits(cx));
                             window.prevent_default();
                             cx.stop_propagation();
                         }
@@ -1160,12 +1235,12 @@ impl Render for MenuView {
                         gpui::MouseButton::Right,
                         cx.listener(move |view, _, _, cx| {
                             if let Some(action) = &alternate {
-                                activate(revision, action.clone(), view.text_edits(cx));
+                                activate(cx, revision, action.clone(), view.text_edits(cx));
                             }
                         }),
                     )
                     .on_click(cx.listener(move |view, _, _, cx| {
-                        activate(revision, event.clone(), view.text_edits(cx));
+                        activate(cx, revision, event.clone(), view.text_edits(cx));
                     }))
                     .into_any_element()
             } else {
@@ -1179,8 +1254,19 @@ impl Render for MenuView {
                     .into_any_element()
             }
         };
-        let backdrop = self.frame.screen.shell_backdrop.as_deref()
-            .filter(|_| self.shell_backdrop_ready);
+        let backdrop = if self.live_3d_backdrop {
+            shell_style::StageBackdrop::Live3D
+        } else if let Some(path) = self
+            .frame
+            .screen
+            .shell_backdrop
+            .as_deref()
+            .filter(|_| self.shell_backdrop_ready)
+        {
+            shell_style::StageBackdrop::Image(path)
+        } else {
+            shell_style::StageBackdrop::Solid
+        };
         if let Some(options) = options {
             let mut tab_index = 0;
             pane.child(options_style::render(options, backdrop, &colors, |index| {
@@ -1778,6 +1864,7 @@ fn render_map_preview(
                     .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
                         if matches!(key.keystroke.key.as_str(), "enter" | "space") {
                             activate(
+                                cx,
                                 revision,
                                 MenuAction::Press(key_name.clone()),
                                 view.text_edits(cx),
@@ -1788,6 +1875,7 @@ fn render_map_preview(
                     }))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         activate(
+                            cx,
                             revision,
                             MenuAction::Press(name.clone()),
                             view.text_edits(cx),
@@ -1797,6 +1885,7 @@ fn render_map_preview(
                         gpui::MouseButton::Right,
                         cx.listener(move |view, _, _, cx| {
                             activate(
+                                cx,
                                 revision,
                                 MenuAction::RightPress(context_name.clone()),
                                 view.text_edits(cx),
@@ -1893,14 +1982,14 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
                         })
                         .on_key_down(move |key: &gpui::KeyDownEvent, window, cx| {
                             if matches!(key.keystroke.key.as_str(), "enter" | "space") {
-                                activate(revision, MenuAction::DismissCredits, Vec::new());
+                                activate(cx, revision, MenuAction::DismissCredits, Vec::new());
                                 window.prevent_default();
                                 cx.stop_propagation();
                             }
                         })
                         .child("Back")
-                        .on_click(move |_, _, _| {
-                            activate(revision, MenuAction::DismissCredits, Vec::new())
+                        .on_click(move |_, _, cx| {
+                            activate(cx, revision, MenuAction::DismissCredits, Vec::new())
                         }),
                 ),
         )
@@ -2116,7 +2205,7 @@ fn render_choices(
                                             .upgrade()
                                             .map(|view| view.read(cx).text_edits(cx))
                                             .unwrap_or_default();
-                                        activate(revision, event.clone(), edits);
+                                        activate(cx, revision, event.clone(), edits);
                                         state.dismiss(window, cx);
                                     }))
                             })),
@@ -2206,6 +2295,7 @@ fn render_slider(
                     let next = display_value.saturating_add(delta).clamp(min, max);
                     if next != display_value {
                         activate(
+                            cx,
                             view.frame.revision,
                             MenuAction::SetSlider {
                                 name: key_track_name.clone(),
@@ -2300,6 +2390,7 @@ fn render_slider(
                                             })
                                             .unwrap_or((revision, Vec::new()));
                                         activate(
+                                            cx,
                                             live_revision,
                                             MenuAction::SetSlider {
                                                 name: down_name.clone(),
@@ -2362,6 +2453,7 @@ fn render_slider(
                                             cx.notify();
                                         });
                                         activate(
+                                            cx,
                                             live_revision,
                                             MenuAction::SetSlider {
                                                 name: move_name.clone(),
@@ -2415,6 +2507,7 @@ fn render_slider(
                 .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
                     if matches!(key.keystroke.key.as_str(), "enter" | "space") {
                         activate(
+                            cx,
                             view.frame.revision,
                             MenuAction::SetSlider {
                                 name: key_name.clone(),
@@ -2428,6 +2521,7 @@ fn render_slider(
                 }))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     activate(
+                        cx,
                         view.frame.revision,
                         MenuAction::SetSlider {
                             name: name.clone(),
@@ -2484,7 +2578,7 @@ fn render_slider(
         .into_any_element()
 }
 
-fn configure_menu_theme(app: &mut App) {
+pub(crate) fn configure_menu_theme(app: &mut App) {
     KitTheme::change(ThemeMode::Dark, None, app);
     KitTheme::update(app, |theme| {
         theme.background = rgb(0x09111d).into();
@@ -2539,6 +2633,7 @@ pub fn run_child_if_requested() -> bool {
                     focus.focus(window, cx);
                     let mut view = MenuView {
                         shell_backdrop_ready: initial.screen.shell_backdrop_is_ready(),
+                        live_3d_backdrop: false,
                         frame: initial,
                         last_presented: None,
                         open_picker: None,

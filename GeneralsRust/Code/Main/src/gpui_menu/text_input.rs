@@ -127,7 +127,7 @@ impl TextInput {
         self.marked = None;
         // Notify engine live so reactive WND dialogs (e.g. PopupReplay ButtonSave) enable immediately.
         if let Some(edit) = self.edit() {
-            super::notify_text_edit(self.revision, edit);
+            super::notify_text_edit(cx, self.revision, edit);
         }
         cx.notify();
     }

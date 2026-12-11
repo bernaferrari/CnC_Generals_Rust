@@ -181,7 +181,7 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
 
 pub(super) fn render(
     screen: &MenuScreen,
-    backdrop: Option<&Path>,
+    backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
     mut control: impl FnMut(usize, MenuRow<'_>) -> AnyElement,
 ) -> impl IntoElement {
@@ -264,18 +264,19 @@ pub(super) fn render(
         } else {
             primary.into_iter().chain(footer).collect::<Vec<_>>()
         });
-    div()
-        .relative()
-        .size_full()
-        .bg(colors.background)
-        .children(backdrop.map(|path| {
+    let base = div().relative().size_full();
+    let base = match backdrop {
+        super::shell_style::StageBackdrop::Solid => base.bg(colors.background),
+        super::shell_style::StageBackdrop::Image(path) => base.bg(colors.background).child(
             img(path)
                 .absolute()
                 .inset_0()
                 .size_full()
-                .object_fit(ObjectFit::Cover)
-        }))
-        .child(div().absolute().inset_0().bg(rgba(0x04091344)))
+                .object_fit(ObjectFit::Cover),
+        ),
+        super::shell_style::StageBackdrop::Live3D => base,
+    };
+    base.child(div().absolute().inset_0().bg(rgba(0x04091366)))
         .children(screen.frame_art.as_deref().map(|path| {
             img(path)
                 .absolute()

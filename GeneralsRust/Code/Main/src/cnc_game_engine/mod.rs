@@ -136,10 +136,14 @@ mod popup_pause;
 mod quit_menu_bridge;
 mod retirement_guard;
 use retirement_guard::NativeBoundaryFailure;
+pub mod host_window;
+pub use host_window::{HostWindow, IntoHostWindow};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod multi_instance;
 #[cfg(gpui_menu_native)]
 mod gpui_menu_host;
+#[cfg(all(gpui_menu_native, target_os = "macos"))]
+mod gpui_single_host;
 mod run_loop;
 mod runtime;
 mod runtime_host;
@@ -150,6 +154,8 @@ mod start_game;
 mod types;
 mod ui_commands;
 
+#[cfg(all(gpui_menu_native, target_os = "macos"))]
+pub use gpui_single_host::run_cnc_game_in_gpui;
 pub use run_loop::{run_cnc_game, run_cnc_game_with_archive_images};
 #[cfg(all(feature = "internal", not(target_arch = "wasm32")))]
 pub fn run_snow_anim2d_owner_probe() -> anyhow::Result<()> {

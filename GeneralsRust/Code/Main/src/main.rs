@@ -348,6 +348,31 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
         .get_option_value("runtime_host")
         .map(|mode| mode.trim().eq_ignore_ascii_case("headless"))
         .unwrap_or(false);
+
+    // Single-process macOS GPUI host: GPUI owns the sole OS window and event
+    // loop, mounting our live 3D WGPU Metal view directly behind GPUI's
+    // transparent layer (no winit event loop, no second process, no 2nd Dock icon).
+    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    if !runtime_host_headless
+        && cmd_args.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
+    {
+        let (width, height) = resolve_startup_resolution(&cmd_args);
+        let cmd_args = Arc::new(cmd_args);
+        if let Err(e) = generals_main::cnc_game_engine::run_cnc_game_in_gpui(
+            width,
+            height,
+            cmd_args,
+            archive_images,
+        ) {
+            error!("Game failed: {}", e);
+            cleanup_and_exit();
+            std::process::exit(1);
+        }
+        info!("Game exited successfully");
+        cleanup_and_exit();
+        return;
+    }
+
     let event_loop = match generals_main::win_main::create_host_event_loop(runtime_host_headless) {
         Ok(event_loop) => event_loop,
         Err(e) => {

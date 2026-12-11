@@ -24,21 +24,21 @@ pub(super) fn should_keep_logic_running_while_iconic(mode: GameMode) -> bool {
     )
 }
 
-pub(super) fn query_window_is_iconic(window: &Window, fallback: bool) -> bool {
+pub(super) fn query_window_is_iconic(window: &HostWindow, fallback: bool) -> bool {
     let size = window.inner_size();
     let zero_sized = size.width == 0 || size.height == 0;
     window.is_minimized().unwrap_or(fallback || zero_sized) || zero_sized
 }
 
 /// Window dimensions in the points used by WND layout, hit tests and tactical input.
-pub(super) fn logical_window_extent(window: &Window) -> (u32, u32) {
+pub(super) fn logical_window_extent(window: &HostWindow) -> (u32, u32) {
     logical_surface_extent(window.inner_size(), window.scale_factor())
 }
 
 /// Logical extent honoring headless offscreen targets created at exact
 /// `PhysicalSize(width, height)` (`win_main.rs:167`), which are independent of
 /// desktop DPI scaling.
-pub(super) fn logical_window_extent_for_mode(window: &Window, headless: bool) -> (u32, u32) {
+pub(super) fn logical_window_extent_for_mode(window: &HostWindow, headless: bool) -> (u32, u32) {
     logical_surface_extent_for_mode(window.inner_size(), window.scale_factor(), headless)
 }
 
@@ -130,7 +130,7 @@ mod cursor_extent_tests {
 
 /// Apply headless-hide / windowed-show, then return the honest winit residual.
 /// Never invents visibility: headless stays false even if AppKit later reports shown.
-pub(super) fn apply_runtime_host_window_visibility(window: &Window, headless: bool) -> bool {
+pub(super) fn apply_runtime_host_window_visibility(window: &HostWindow, headless: bool) -> bool {
     if headless {
         window.set_visible(false);
     } else {
@@ -144,7 +144,7 @@ pub(super) fn apply_runtime_host_window_visibility(window: &Window, headless: bo
 
 /// Park the windowed host at the top-left so MainMenu gadgets are not
 /// covered by IDE/agent windows. Headless must never call this.
-pub(super) fn apply_runtime_host_window_placement(window: &Window) {
+pub(super) fn apply_runtime_host_window_placement(window: &HostWindow) {
     let scale = window.scale_factor().max(0.0001);
     let x = (0.0 * scale).round() as i32;
     let y = (80.0 * scale).round() as i32;
@@ -155,14 +155,14 @@ pub(super) fn apply_runtime_host_window_placement(window: &Window) {
 
 /// C++ Win32 host is a foreground HWND. On macOS the winit NSWindow must be
 /// key and must accept mouse, or HID clicks never become WindowEvent::MouseInput.
-pub(super) fn make_host_window_key_and_accept_mouse(window: &Window) {
+pub(super) fn make_host_window_key_and_accept_mouse(window: &HostWindow) {
     window.focus_window();
     #[cfg(target_os = "macos")]
     macos_make_key_and_accept_mouse(window);
 }
 
 #[cfg(target_os = "macos")]
-fn macos_make_key_and_accept_mouse(window: &Window) {
+fn macos_make_key_and_accept_mouse(window: &HostWindow) {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     let Ok(handle) = window.window_handle() else {
         log::warn!("macos key-window: no window handle");
@@ -215,7 +215,7 @@ unsafe fn macos_nsapp_key_window(ns_view: *mut std::ffi::c_void) {
 
 
 pub(super) fn update_iconic_state_and_wake_audio(
-    window: &Window,
+    window: &HostWindow,
     minimized: &mut bool,
     manager: &mut crate::subsystem_manager::SubsystemManager,
 ) {
@@ -922,7 +922,7 @@ pub struct CnCGameEngine {
     /// Native subsystems share this engine's lifetime and are updated in C++ order.
     pub(crate) subsystem_manager: crate::subsystem_manager::SubsystemManager,
     pub(crate) camera_rule_base: game_engine::common::ini::ini_game_data::CameraContentRules,
-    pub(crate) window: Arc<Window>,
+    pub(crate) window: Arc<HostWindow>,
     #[cfg(gpui_menu_native)]
     pub(super) gpui_menu: Option<super::gpui_menu_host::GpuiMenuHost>,
     #[allow(dead_code)] // C++ parity: stored for future command-line query access

@@ -244,21 +244,27 @@ impl CnCGameEngine {
         } = event
         {
             if *window_id == self.window.id() {
-                let active = *active;
-                if active != self.subsystem_app_active {
-                    self.subsystem_app_active = active;
-                    let _ = self.subsystem_manager.notify_focus_change(active);
-                }
-                if active != self.subsystem_audio_has_focus {
-                    self.subsystem_audio_has_focus = active;
-                    let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.world_services);
-                    let _ = self.subsystem_manager.notify_audio_focus_change(active, &audio);
-                }
-                // The original input-focus callback resets keys on both gain and loss.
-                let _ = self.subsystem_manager.reset_input_system();
+                self.notify_window_focus(*active);
             }
         }
         result
+    }
+
+    pub(super) fn notify_window_focus(&mut self, active: bool) {
+        self.keys_pressed.clear();
+        #[cfg(feature = "game_client")]
+        self.game_client.reset_keyboard_keys();
+        if active != self.subsystem_app_active {
+            self.subsystem_app_active = active;
+            let _ = self.subsystem_manager.notify_focus_change(active);
+        }
+        if active != self.subsystem_audio_has_focus {
+            self.subsystem_audio_has_focus = active;
+            let audio = gamelogic::helpers::TheAudio::of(&self.game_logic.world_services);
+            let _ = self.subsystem_manager.notify_audio_focus_change(active, &audio);
+        }
+        // The original input-focus callback resets keys on both gain and loss.
+        let _ = self.subsystem_manager.reset_input_system();
     }
 
     /// Check if quit has been requested through platform message handling
@@ -372,21 +378,80 @@ impl CnCGameEngine {
                     },
                 ..
             } => {
-                let os_repeat = *repeat;
-                #[cfg(feature = "game_client")]
-                {
-                    let pressed = matches!(state, ElementState::Pressed);
-                    self.inject_game_client_key(physical_key, pressed);
-                }
+                self.handle_keyboard_input(
+                    key,
+                    physical_key,
+                    matches!(state, ElementState::Pressed),
+                    *repeat,
+                )?;
+                true
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                // OS window event — the only origin that may latch physical
+                // playability evidence. Injected control-file clicks use
+                // MouseInputOrigin::Injected and must not set those flags.
                 let pressed = matches!(state, ElementState::Pressed);
-                #[cfg(feature = "game_client")]
-                if pressed && self.current_state == GameState::Menu && !self.runtime_host_headless {
-                    // C++ MainMenuInput GWM_CHAR first-run reveal on first real key.
-                    let _ = self.with_receiving_menu_effects(|effects| {
-                        game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
-                    });
-                }
-                let wnd_used = self.dispatch_os_key_to_window_manager(physical_key, pressed)?;
+                log::info!(
+                    "Physical MouseInput button={button:?} pressed={pressed} cursor=({}, {})",
+                    self.mouse_position.0 as i32,
+                    self.mouse_position.1 as i32
+                );
+                self.handle_mouse_button_input(*button, pressed, MouseInputOrigin::Physical)?;
+                true
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.apply_cursor_position(position.x as f32, position.y as f32)?;
+                true
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                self.handle_mouse_wheel_input(delta)?;
+                true
+            }
+            _ => false,
+        })
+    }
+
+    pub(super) fn handle_mouse_wheel_input(
+        &mut self,
+        delta: &winit::event::MouseScrollDelta,
+    ) -> Result<(), String> {
+        let x = self.mouse_position.0 as i32;
+        let y = self.mouse_position.1 as i32;
+        let wnd_used = self.dispatch_os_mouse_wheel(delta, x, y)?;
+        // C++ WindowXlat.cpp:254-274: windows first, then DISABLE_INPUT eats zoom.
+        if matches!(self.current_state, GameState::InGame | GameState::Paused)
+            && !wnd_used
+            && self.lookat_input_enabled()
+        {
+            self.handle_mouse_wheel(delta);
+        }
+        Ok(())
+    }
+
+    pub(super) fn handle_keyboard_input(
+        &mut self,
+        key: &Key,
+        physical_key: &winit::keyboard::PhysicalKey,
+        pressed: bool,
+        os_repeat: bool,
+    ) -> Result<(), String> {
+        let state = if pressed {
+            ElementState::Pressed
+        } else {
+            ElementState::Released
+        };
+        #[cfg(feature = "game_client")]
+        {
+            self.inject_game_client_key(physical_key, pressed);
+        }
+        #[cfg(feature = "game_client")]
+        if pressed && self.current_state == GameState::Menu && !self.runtime_host_headless {
+            // C++ MainMenuInput GWM_CHAR first-run reveal on first real key.
+            let _ = self.with_receiving_menu_effects(|effects| {
+                game_client::gui::reveal_main_menu_first_input_like_cpp(effects)
+            });
+        }
+        let wnd_used = self.dispatch_os_key_to_window_manager(physical_key, pressed)?;
                 #[cfg(feature = "game_client")]
                 let escape_toggles_live_quit_menu = pressed
                     && matches!(
@@ -588,40 +653,7 @@ impl CnCGameEngine {
                         }
                     }
                 }
-                true
-            }
-            WindowEvent::MouseInput { state, button, .. } => {
-                // OS window event — the only origin that may latch physical
-                // playability evidence. Injected control-file clicks use
-                // MouseInputOrigin::Injected and must not set those flags.
-                let pressed = matches!(state, ElementState::Pressed);
-                log::info!(
-                    "Physical MouseInput button={button:?} pressed={pressed} cursor=({}, {})",
-                    self.mouse_position.0 as i32,
-                    self.mouse_position.1 as i32
-                );
-                self.handle_mouse_button_input(*button, pressed, MouseInputOrigin::Physical)?;
-                true
-            }
-            WindowEvent::CursorMoved { position, .. } => {
-                self.apply_cursor_position(position.x as f32, position.y as f32)?;
-                true
-            }
-            WindowEvent::MouseWheel { delta, .. } => {
-                let x = self.mouse_position.0 as i32;
-                let y = self.mouse_position.1 as i32;
-                let wnd_used = self.dispatch_os_mouse_wheel(delta, x, y)?;
-                // C++ WindowXlat.cpp:254-274: windows first, then DISABLE_INPUT eats zoom.
-                if matches!(self.current_state, GameState::InGame | GameState::Paused)
-                    && !wnd_used
-                    && self.lookat_input_enabled()
-                {
-                    self.handle_mouse_wheel(delta);
-                }
-                true
-            }
-            _ => false,
-        })
+        Ok(())
     }
 
     /// Return a retail control-group slot only for the physical number row.
@@ -2666,9 +2698,15 @@ impl CnCGameEngine {
                 |frame: &mut ww3d_engine::RenderFrame,
                  radar: Option<&crate::graphics::ui_radar::NativeRadarFrame>| {
                     // The GPUI shell presents this scene underneath its own
-                    // controls. Capture one frame before drawing WND on top.
+                    // controls. Skip duplicate WND menu buttons when GPUI is
+                    // rendering the active menu overlay (or capturing a frame).
                     #[cfg(gpui_menu_native)]
-                    if capture_shell_backdrop.is_some() {
+                    if capture_shell_backdrop.is_some()
+                        || self
+                            .gpui_menu
+                            .as_ref()
+                            .is_some_and(|menu| menu.renders_in_process_overlay())
+                    {
                         return Ok(());
                     }
                     if let Some(ui) = ui_draw.as_mut() {

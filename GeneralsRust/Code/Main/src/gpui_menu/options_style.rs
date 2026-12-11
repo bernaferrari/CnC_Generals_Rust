@@ -55,7 +55,7 @@ pub(crate) struct OptionsLayout {
 
 pub(super) fn render(
     layout: &OptionsLayout,
-    backdrop: Option<&Path>,
+    backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
     mut control: impl FnMut(usize) -> Option<AnyElement>,
 ) -> impl IntoElement {

@@ -5,9 +5,16 @@ use gpui_kit::component::scroll::ScrollableElement;
 use gpui_kit::{FontWeight, IntoElement, ObjectFit, div, img, prelude::*, px, relative, rgba};
 use std::path::Path;
 
+#[derive(Clone, Copy)]
+pub(super) enum StageBackdrop<'a> {
+    Solid,
+    Image(&'a Path),
+    Live3D,
+}
+
 pub(super) fn render(
     controls: impl IntoElement,
-    backdrop: Option<&Path>,
+    backdrop: StageBackdrop<'_>,
     logo: Option<&Path>,
     colors: &ColorTokens,
 ) -> impl IntoElement {
@@ -92,21 +99,26 @@ pub(super) fn render(
     )
 }
 
-pub(super) fn stage(backdrop: Option<&Path>, colors: &ColorTokens) -> gpui_kit::Div {
-    div()
-        .relative()
-        .size_full()
-        .overflow_hidden()
-        .bg(colors.background)
-        .children(backdrop.map(|path| {
+pub(super) fn stage(backdrop: StageBackdrop<'_>, colors: &ColorTokens) -> gpui_kit::Div {
+    let base = div().relative().size_full().overflow_hidden();
+    let base = match backdrop {
+        StageBackdrop::Solid => base.bg(colors.background),
+        StageBackdrop::Image(path) => base.bg(colors.background).child(
             img(path)
                 .absolute()
                 .inset_0()
                 .size_full()
-                .object_fit(ObjectFit::Cover)
-        }))
+                .object_fit(ObjectFit::Cover),
+        ),
+        StageBackdrop::Live3D => base,
+    };
+    let dim = match backdrop {
+        StageBackdrop::Live3D => rgba(0x050b1614),
+        _ => rgba(0x050b1644),
+    };
+    base
         // Subtle atmospheric vignette so foreground command panels always read crisply.
-        .child(div().absolute().inset_0().bg(rgba(0x050b1644)))
+        .child(div().absolute().inset_0().bg(dim))
         // Iconic Generals gold ruler frame inset.
         .child(
             div()
