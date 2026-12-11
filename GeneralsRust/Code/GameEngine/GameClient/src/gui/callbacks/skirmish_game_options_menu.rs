@@ -439,10 +439,12 @@ fn populate_color_combo(
             return;
         };
         combo.clear();
-        combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+        let mut random_color = crate::gui::gadgets::ComboBoxItem::new(
             u32::MAX,
             GameText::fetch("GUI:Random"),
-        ));
+        );
+        random_color.icon = Some("GameinfoRANDOM".to_string());
+        combo.add_item(random_color);
         // GUIUtil.cpp PopulateColorComboBox uses the loaded palette order as
         // the lobby color ID and localizes each definition's TooltipName.
         game_engine::common::ini::ini_multiplayer::with_multiplayer_settings(|settings| {
@@ -469,17 +471,28 @@ fn populate_template_combo(
             return;
         };
         combo.clear();
-        combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+        let mut random_side = crate::gui::gadgets::ComboBoxItem::new(
             u32::MAX,
             GameText::fetch("GUI:Random"),
-        ));
+        );
+        random_side.icon = Some("GameinfoRANDOM".to_string());
+        combo.add_item(random_side);
         let store = get_player_template_store();
         if store.is_empty() {
-            for (index, name) in ["USA", "China", "GLA"].iter().enumerate() {
-                combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+            for (index, (name, icon)) in [
+                ("USA", "GameinfoUSA"),
+                ("China", "GameinfoCHINA"),
+                ("GLA", "GameinfoGLA"),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let mut item = crate::gui::gadgets::ComboBoxItem::new(
                     index as u32,
-                    name.to_string(),
-                ));
+                    (*name).to_string(),
+                );
+                item.icon = Some((*icon).to_string());
+                combo.add_item(item);
             }
         } else {
             let mut seen_sides = HashSet::new();
@@ -498,10 +511,15 @@ fn populate_template_combo(
                     if !seen_sides.insert(side_key.clone()) {
                         continue;
                     }
-                    combo.add_item(crate::gui::gadgets::ComboBoxItem::new(
+                    let mut item = crate::gui::gadgets::ComboBoxItem::new(
                         index as u32,
                         GameText::fetch(&side_key),
-                    ));
+                    );
+                    let side_icon = template.get_side_icon_image();
+                    if !side_icon.is_empty() {
+                        item.icon = Some(side_icon.to_string());
+                    }
+                    combo.add_item(item);
                 }
             }
         }
@@ -651,11 +669,19 @@ fn populate_global_controls(
                 setup.lobby().get_starting_cash()
             };
 
+            let format_cash = |amount: u32| {
+                let text = amount.to_string();
+                let fmt = GameText::fetch("GUI:StartingMoneyFormat");
+                if fmt.contains("%u") || fmt.contains("%d") {
+                    fmt.replace("%u", &text).replace("%d", &text)
+                } else {
+                    format!("${text}")
+                }
+            };
             combo.clear();
             let mut selected_index = None;
             for (index, amount) in starting_money_combo_amounts().into_iter().enumerate() {
-                let label = GameText::fetch("GUI:StartingMoneyFormat")
-                    .replace("%d", &amount.to_string());
+                let label = format_cash(amount);
                 combo.add_item(
                     crate::gui::gadgets::ComboBoxItem::new(index as u32, label)
                         .with_data(amount as i32),
@@ -666,8 +692,7 @@ fn populate_global_controls(
             }
             if selected_index.is_none() {
                 let index = combo.items().len();
-                let label = GameText::fetch("GUI:StartingMoneyFormat")
-                    .replace("%d", &selected.to_string());
+                let label = format_cash(selected);
                 combo.add_item(
                     crate::gui::gadgets::ComboBoxItem::new(index as u32, label)
                         .with_data(selected as i32),

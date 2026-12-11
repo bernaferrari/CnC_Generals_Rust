@@ -296,21 +296,37 @@ impl GameLogic {
                             ),
                         );
                     }
-                    // Stationary / can-turn-in-place residual: complete the yaw
-                    // this frame (fail-closed vs loco turn-rate matrix). Moving
-                    // attackers use a bounded step so chase still turns gradually.
-                    let max_step = if attacker.status.moving && attacker.can_move() {
-                        0.2
+                    // C++ AIStates.cpp:4998-5023: when the firing slot is on a
+                    // turning turret, the turret owns rotation — the hull must
+                    // not snap-turn toward the target. Held, immobile, or
+                    // locomotor-less units (e.g. AmericaVehicleBattleShip with
+                    // `Locomotor = SET_NORMAL None` and `NAMED_SET_HELD`) also
+                    // cannot rotate their hull.
+                    let no_authored_locomotor = attacker.selected_locomotor_definition.is_none()
+                        && attacker.thing().template.authored_locomotor_sets.is_some();
+                    if attacker.weapon_slot_has_turning_turret(slot)
+                        || attacker.status.disabled_held
+                        || attacker.is_kind_of(KindOf::Immobile)
+                        || no_authored_locomotor
+                    {
+                        true
                     } else {
-                        std::f32::consts::PI
-                    };
-                    attacker.turn_toward_position_with_operation(
-                        target_position,
-                        slot,
-                        max_step,
-                        self.frame,
-                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                    )
+                        // Stationary / can-turn-in-place residual: complete the yaw
+                        // this frame (fail-closed vs loco turn-rate matrix). Moving
+                        // attackers use a bounded step so chase still turns gradually.
+                        let max_step = if attacker.status.moving && attacker.can_move() {
+                            0.2
+                        } else {
+                            std::f32::consts::PI
+                        };
+                        attacker.turn_toward_position_with_operation(
+                            target_position,
+                            slot,
+                            max_step,
+                            self.frame,
+                            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
+                        )
+                    }
                 } else {
                     true
                 };

@@ -383,17 +383,35 @@ pub(super) fn render(
                                             div()
                                                 .flex()
                                                 .flex_shrink_0()
-                                                .flex_wrap()
-                                                .items_center()
-                                                .gap_3()
+                                                .flex_col()
+                                                .gap_2()
                                                 .p_3()
                                                 .rounded_sm()
                                                 .border_1()
-                                                .border_color(rgba(0x5268d844))
-                                                .bg(rgba(0x091323cc))
-                                                .children(settings.into_iter().map(|control| {
-                                                    div().min_w(px(210.)).flex_1().child(control)
-                                                }))
+                                                .border_color(rgba(0x5268d855))
+                                                .bg(rgba(0x091323d8))
+                                                .child(
+                                                    div()
+                                                        .text_xs()
+                                                        .font_weight(FontWeight::BOLD)
+                                                        .text_color(rgba(0xe0b86cff))
+                                                        .child("MATCH RULES"),
+                                                )
+                                                .child(
+                                                    div()
+                                                        .flex()
+                                                        .flex_wrap()
+                                                        .items_end()
+                                                        .gap_3()
+                                                        .children(settings.into_iter().map(
+                                                            |control| {
+                                                                div()
+                                                                    .min_w(px(176.))
+                                                                    .flex_1()
+                                                                    .child(control)
+                                                            },
+                                                        )),
+                                                )
                                         })),
                                 )
                                 .children(

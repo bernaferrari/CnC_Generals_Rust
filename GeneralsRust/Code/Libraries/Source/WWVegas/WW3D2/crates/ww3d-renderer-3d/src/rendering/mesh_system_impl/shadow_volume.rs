@@ -24,12 +24,14 @@ use super::{MeshClass, MeshModelClass};
 /// C++ `W3DShadowManager::m_shadowColor` default (0x7fa0a0a0): rgb 160/255.
 pub const SHADOW_COLOR: [f32; 4] = [160.0 / 255.0, 160.0 / 255.0, 160.0 / 255.0, 1.0];
 
-/// Extra extrusion below the caster's lowest point so the volume always
-/// pierces the ground it stands on.
+/// Extra extrusion below the ground plane (`y = 0`) so flying aircraft and
+/// elevated sub-meshes always pierce the terrain cleanly.
 const GROUND_MARGIN: f32 = 20.0;
 /// Shallowest light slope used for the extrusion length (keeps grazing sun
 /// angles from producing near-infinite volumes).
 const MIN_LIGHT_DROP: f32 = 0.2;
+/// Safety upper bound on world-space extrusion distance (`C++ MAX_EXTRUSION_LENGTH`).
+const MAX_EXTRUSION_LENGTH: f32 = 4000.0;
 
 /// Welded triangle soup plus edge adjacency of one mesh model.
 struct EdgeMesh {
@@ -105,7 +107,12 @@ impl EdgeMesh {
             .iter()
             .fold((f32::MAX, f32::MIN), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
         let drop = (-light_dir.y).max(MIN_LIGHT_DROP);
-        let extrude = light_dir * ((max_y - min_y + GROUND_MARGIN) / drop);
+        // Terrain and water sit at or above y = 0. Extrude past min(min_y, 0) - GROUND_MARGIN
+        // so airborne units (Chinooks, jets) and elevated sub-meshes never terminate their
+        // open volume bottom in mid-air above the ground.
+        let floor_y = min_y.min(0.0) - GROUND_MARGIN;
+        let extrude_len = ((max_y - floor_y) / drop).min(MAX_EXTRUSION_LENGTH);
+        let extrude = light_dir * extrude_len;
         let lit: Vec<bool> = self
             .triangles
             .iter()
@@ -142,7 +149,10 @@ impl EdgeMesh {
 
 /// GPU state and per-model edge tables for the stencil shadow pass.
 pub(super) struct ShadowVolumeRenderer {
-    volume_pipeline: wgpu::RenderPipeline,
+    /// Pass 1: front faces increment stencil (`C++ D3DCULL_CW` + `D3DSTENCILOP_INCR`).
+    front_volume_pipeline: wgpu::RenderPipeline,
+    /// Pass 2: back faces saturating-decrement stencil (`C++ D3DCULL_CCW` + `D3DSTENCILOP_DECRSAT`).
+    back_volume_pipeline: wgpu::RenderPipeline,
     fill_pipeline: wgpu::RenderPipeline,
     uniform: wgpu::Buffer,
     bind_group: wgpu::BindGroup,
@@ -229,51 +239,69 @@ impl ShadowVolumeRenderer {
             depth_fail_op: wgpu::StencilOperation::Keep,
             pass_op,
         };
-        let volume_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("shadow_volume_stencil"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vs_volume"),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 16,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x4],
-                })],
-                compilation_options: Default::default(),
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs_volume"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: color_format,
-                    blend: None,
-                    write_mask: wgpu::ColorWrites::empty(),
-                })],
-                compilation_options: Default::default(),
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                cull_mode: None,
-                ..Default::default()
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(false),
-                // W3DVolumetricShadowManager::renderShadows uses D3DCMP_LESSEQUAL.
-                depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                stencil: wgpu::StencilState {
-                    front: face(wgpu::StencilOperation::IncrementWrap),
-                    back: face(wgpu::StencilOperation::DecrementWrap),
-                    read_mask: 0xff,
-                    write_mask: 0xff,
+        let make_volume_pipeline = |label, cull_mode, front_op, back_op| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&pipeline_layout),
+                vertex: wgpu::VertexState {
+                    module: &module,
+                    entry_point: Some("vs_volume"),
+                    buffers: &[Some(wgpu::VertexBufferLayout {
+                        array_stride: 16,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x4],
+                    })],
+                    compilation_options: Default::default(),
                 },
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some("fs_volume"),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format: color_format,
+                        blend: None,
+                        write_mask: wgpu::ColorWrites::empty(),
+                    })],
+                    compilation_options: Default::default(),
+                }),
+                primitive: wgpu::PrimitiveState {
+                    topology: wgpu::PrimitiveTopology::TriangleList,
+                    cull_mode: Some(cull_mode),
+                    ..Default::default()
+                },
+                depth_stencil: Some(wgpu::DepthStencilState {
+                    format: depth_format,
+                    depth_write_enabled: Some(false),
+                    // W3DVolumetricShadowManager::renderShadows uses D3DCMP_LESSEQUAL.
+                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
+                    stencil: wgpu::StencilState {
+                        front: face(front_op),
+                        back: face(back_op),
+                        read_mask: 0xff,
+                        write_mask: 0xff,
+                    },
+                    bias: Default::default(),
+                }),
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        // C++ W3DVolumetricShadowManager::renderShadows two-pass z-pass stencil:
+        // pass 1 increments on front faces (INCR), pass 2 saturating-decrements on back faces
+        // (DECRSAT) so unpaired back faces from open meshes or airborne casters saturate at 0
+        // instead of wrapping to 255 and painting dark ribbons across the ground.
+        let front_volume_pipeline = make_volume_pipeline(
+            "shadow_volume_stencil_front",
+            wgpu::Face::Back,
+            wgpu::StencilOperation::IncrementClamp,
+            wgpu::StencilOperation::Keep,
+        );
+        let back_volume_pipeline = make_volume_pipeline(
+            "shadow_volume_stencil_back",
+            wgpu::Face::Front,
+            wgpu::StencilOperation::Keep,
+            wgpu::StencilOperation::DecrementClamp,
+        );
         let not_zero = wgpu::StencilFaceState {
             compare: wgpu::CompareFunction::NotEqual,
             fail_op: wgpu::StencilOperation::Keep,
@@ -338,7 +366,8 @@ impl ShadowVolumeRenderer {
             }],
         });
         Self {
-            volume_pipeline,
+            front_volume_pipeline,
+            back_volume_pipeline,
             fill_pipeline,
             uniform,
             bind_group,
@@ -427,8 +456,10 @@ impl ShadowVolumeRenderer {
 
         pass.set_stencil_reference(0);
         pass.set_bind_group(0, &self.bind_group, &[]);
-        pass.set_pipeline(&self.volume_pipeline);
         pass.set_vertex_buffer(0, buffer.slice(..needed));
+        pass.set_pipeline(&self.front_volume_pipeline);
+        pass.draw(0..vertex_count as u32, 0..1);
+        pass.set_pipeline(&self.back_volume_pipeline);
         pass.draw(0..vertex_count as u32, 0..1);
         pass.set_pipeline(&self.fill_pipeline);
         pass.draw(0..3, 0..1);
@@ -673,5 +704,25 @@ mod tests {
         assert_eq!(out.len(), 4 * 6);
         let lowest = out.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
         assert!(lowest < -GROUND_MARGIN + 1.5, "volume reaches below the caster");
+    }
+
+    #[test]
+    fn flying_caster_extrudes_all_the_way_below_ground_floor() {
+        let mesh = cube();
+        let mut out = Vec::new();
+        // Airborne caster at altitude y = 80..90 under a low morning sun.
+        let xform = Mat4::from_scale_rotation_translation(
+            Vec3::new(10.0, 10.0, 10.0),
+            glam::Quat::IDENTITY,
+            Vec3::new(0.0, 80.0, 0.0),
+        );
+        let sun = Vec3::new(-0.96, -0.29, 0.05).normalize();
+        mesh.extrude(&xform, sun, &mut out);
+        assert!(!out.is_empty());
+        let lowest = out.iter().map(|v| v[1]).fold(f32::MAX, f32::min);
+        assert!(
+            lowest <= -GROUND_MARGIN + 1e-3,
+            "airborne shadow volume must pierce below y=0 ground plane, got lowest y={lowest}"
+        );
     }
 }

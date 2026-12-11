@@ -1454,6 +1454,22 @@ impl Object {
         self.which_turret_for_weapon_slot(slot) != TurretType::Invalid
     }
 
+    /// True when `slot` is controlled by a turret that can rotate to aim
+    /// (C++ `AIStates.cpp:4998-5023`: `tur != TURRET_INVALID && getTurretTurnRate(tur) != 0`).
+    /// The turret owns aiming; the hull must not snap-rotate toward the target.
+    pub fn weapon_slot_has_turning_turret(&self, slot: u8) -> bool {
+        match self.which_turret_for_weapon_slot(slot) {
+            TurretType::Primary => self.turret_ai.turret_turn_rate_rad != 0.0,
+            TurretType::Secondary => self
+                .alt_turret_ai
+                .as_ref()
+                .map_or(self.turret_ai.turret_turn_rate_rad != 0.0, |alt| {
+                    alt.turret_turn_rate_rad != 0.0
+                }),
+            TurretType::Invalid => false,
+        }
+    }
+
     /// C++ `AIUpdateInterface::getWhichTurretForWeaponSlot` (AIUpdate.cpp:756-770):
     /// First authored turret whose controlled weapon slots include this slot.
     pub fn which_turret_for_weapon_slot(&self, slot: u8) -> TurretType {

@@ -160,18 +160,28 @@ impl GameLogic {
                 );
                 {}
                 attacker.set_status_attacking(true);
-                let max_step = if attacker.status.moving && attacker.can_move() {
-                    0.2
+                let no_authored_locomotor = attacker.selected_locomotor_definition.is_none()
+                    && attacker.thing().template.authored_locomotor_sets.is_some();
+                if attacker.weapon_slot_has_turning_turret(ground_slot)
+                    || attacker.status.disabled_held
+                    || attacker.is_kind_of(KindOf::Immobile)
+                    || no_authored_locomotor
+                {
+                    true
                 } else {
-                    std::f32::consts::PI
-                };
-                attacker.turn_toward_position_with_operation(
-                    target_location,
-                    ground_slot,
-                    max_step,
-                    self.frame,
-                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                )
+                    let max_step = if attacker.status.moving && attacker.can_move() {
+                        0.2
+                    } else {
+                        std::f32::consts::PI
+                    };
+                    attacker.turn_toward_position_with_operation(
+                        target_location,
+                        ground_slot,
+                        max_step,
+                        self.frame,
+                        &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
+                    )
+                }
             } else {
                 true
             };

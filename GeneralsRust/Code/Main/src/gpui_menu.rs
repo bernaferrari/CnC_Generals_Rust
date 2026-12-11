@@ -11,7 +11,6 @@ use gpui_kit::base::{ColorTokens, Theme, actions::Cancel};
 use gpui_kit::component::{
     Disableable, Selectable, Sizable, Size, Theme as KitTheme, ThemeMode,
     button::{Button, ButtonVariants},
-    checkbox::Checkbox,
     popover::Popover,
     scroll::ScrollableElement,
 };
@@ -846,15 +845,108 @@ impl Render for MenuView {
             };
             let event = event.clone();
             if checkbox {
-                return Checkbox::new(event.element_id())
-                    .label(SharedString::from(text.clone()))
-                    .checked(*selected == Some(true))
-                    .disabled(!*enabled)
-                    .tab_index(index as isize)
-                    .on_change(cx.listener(move |view, _, _, cx| {
-                        activate(revision, event.clone(), view.text_edits(cx));
-                    }))
-                    .into_any_element();
+                let checked = *selected == Some(true);
+                let key_event = event.clone();
+                let indicator = div()
+                    .size(px(18.))
+                    .flex_shrink_0()
+                    .rounded_sm()
+                    .border_2()
+                    .border_color(if checked {
+                        colors.primary
+                    } else if *enabled {
+                        rgba(0x7acef599).into()
+                    } else {
+                        rgba(0x3a4d6877).into()
+                    })
+                    .bg(if checked {
+                        colors.primary
+                    } else {
+                        rgba(0x060e1bff).into()
+                    })
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_xs()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(rgb(0x071421))
+                    .children(checked.then_some("✓"));
+                let toggle = div()
+                    .id(event.element_id())
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .w_full()
+                    .min_h(px(36.))
+                    .px_3()
+                    .py_2()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(if checked {
+                        rgba(0x7acef5cc)
+                    } else if *enabled {
+                        rgba(0x5268d888)
+                    } else {
+                        rgba(0x3a4d6855)
+                    })
+                    .bg(if checked {
+                        rgba(0x163457e6)
+                    } else if *enabled {
+                        rgba(0x0c182ce6)
+                    } else {
+                        rgba(0x0a132299)
+                    })
+                    .child(indicator)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .text_sm()
+                            .font_weight(if checked {
+                                FontWeight::SEMIBOLD
+                            } else {
+                                FontWeight::MEDIUM
+                            })
+                            .text_color(if *enabled {
+                                colors.foreground
+                            } else {
+                                colors.muted_foreground
+                            })
+                            .child(SharedString::from(text.clone())),
+                    );
+                return if *enabled {
+                    toggle
+                        .tab_index(index as isize)
+                        .cursor_pointer()
+                        .focus(|style| {
+                            style
+                                .border_color(colors.primary)
+                                .bg(rgba(0x1d4069ee))
+                        })
+                        .hover(|style| {
+                            style
+                                .border_color(rgba(0x7acef5ff))
+                                .bg(if checked {
+                                    rgba(0x1e4a7aee)
+                                } else {
+                                    rgba(0x142845ee)
+                                })
+                        })
+                        .active(|style| style.bg(rgba(0x1a3f66ff)))
+                        .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
+                            if matches!(key.keystroke.key.as_str(), "enter" | "space") {
+                                activate(revision, key_event.clone(), view.text_edits(cx));
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            activate(revision, event.clone(), view.text_edits(cx));
+                        }))
+                        .into_any_element()
+                } else {
+                    toggle.opacity(0.55).into_any_element()
+                };
             }
 
             let list_row = matches!(event, MenuAction::Select { .. });
@@ -1816,19 +1908,40 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
 }
 
 fn choice_label(text: &str, option: Option<&MenuChoice>, reserve_marker: bool) -> gpui::Div {
+    let has_swatch = option.and_then(|item| item.swatch_rgb).is_some();
+    let has_icon = option.and_then(|item| item.icon.as_deref()).is_some();
+    let fallback_random = reserve_marker && !has_swatch && !has_icon;
     let marker = div()
-        .size(px(16.))
+        .size(px(18.))
         .flex_shrink_0()
+        .flex()
+        .items_center()
+        .justify_center()
         .children(option.and_then(|item| item.swatch_rgb).map(|color| {
             div()
-                .size_full()
+                .size(px(14.))
                 .rounded_full()
                 .border_1()
-                .border_color(rgba(0xffffff55))
+                .border_color(rgba(0xffffff77))
                 .bg(rgb(color))
         }))
         .children(option.and_then(|item| item.icon.as_deref()).map(|path| {
             img(path).size_full().object_fit(ObjectFit::Contain)
+        }))
+        .children(fallback_random.then(|| {
+            div()
+                .size(px(16.))
+                .rounded_sm()
+                .border_1()
+                .border_color(rgba(0xe0b86cbb))
+                .bg(rgba(0x1b2c46ee))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_xs()
+                .font_weight(FontWeight::BOLD)
+                .text_color(rgba(0xe0b86cff))
+                .child("?")
         }));
     div()
         .flex()
@@ -1877,6 +1990,7 @@ fn render_choices(
         .dropdown_caret(true)
         .tab_index(index as isize)
         .w_full()
+        .when(!roster, |button| button.min_h(px(36.)))
         .rounded_sm()
         .border_1()
         .border_color(if is_open {
@@ -1886,7 +2000,9 @@ fn render_choices(
         } else {
             rgba(0x3a4d6855).into()
         })
-        .bg(if enabled {
+        .bg(if is_open {
+            rgba(0x163254f2)
+        } else if enabled {
             rgba(0x0c182ce6)
         } else {
             rgba(0x0a132299)
@@ -1902,10 +2018,10 @@ fn render_choices(
         let open_owner = owner.clone();
         let items = choices.items.clone();
         let selected = choices.selected;
-        let width = if has_badges {
-            248.
-        } else if has_swatches {
-            160.
+        let width = if has_swatches {
+            172.
+        } else if has_badges {
+            256.
         } else {
             188.
         };
@@ -1975,7 +2091,26 @@ fn render_choices(
                                             .border_color(rgba(0x7acef5ff))
                                             .bg(rgba(0x1b3a60cc))
                                     })
-                                    .child(choice_label(&item.text, Some(item), reserve_marker))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .items_center()
+                                            .justify_between()
+                                            .w_full()
+                                            .gap_2()
+                                            .child(choice_label(
+                                                &item.text,
+                                                Some(item),
+                                                reserve_marker,
+                                            ))
+                                            .children(is_selected.then(|| {
+                                                div()
+                                                    .text_xs()
+                                                    .font_weight(FontWeight::BOLD)
+                                                    .text_color(rgba(0x7acef5ff))
+                                                    .child("✓")
+                                            })),
+                                    )
                                     .on_click(cx.listener(move |state, _, window, cx| {
                                         let edits = owner
                                             .upgrade()
@@ -2326,13 +2461,19 @@ fn render_slider(
             div()
                 .flex()
                 .items_center()
+                .min_h(px(36.))
+                .px_2()
+                .rounded_sm()
+                .border_1()
+                .border_color(rgba(0x5268d855))
+                .bg(rgba(0x0c182ce6))
                 .gap_2()
                 .child(stepper("decrement", "−", -step_size, 0))
                 .child(track)
                 .child(stepper("increment", "+", step_size, 2))
                 .child(
                     div()
-                        .w(px(46.))
+                        .w(px(44.))
                         .text_right()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)

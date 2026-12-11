@@ -41,13 +41,20 @@ fn write_menu_artwork(
             let filename = source.get_filename().replace('\\', "/");
             let stem = Path::new(&filename).file_stem()?.to_str()?;
             let mut assets = assets.lock().ok()?;
-            [("dds", ImageFormat::Dds), ("tga", ImageFormat::Tga)]
-                .into_iter()
-                .find_map(|(extension, format)| {
-                    let path = format!("Art/Textures/{stem}.{extension}");
-                    let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
-                    image::load_from_memory_with_format(&bytes, format).ok()
-                })
+            // Localized Zero Hour textures (e.g. Zero Hour logo and lobby icons
+            // in EnglishZH.big) live under Data/English/Art/Textures/ and must
+            // win over base-game Art/Textures/ fallbacks.
+            [
+                (format!("Data/English/Art/Textures/{stem}.tga"), ImageFormat::Tga),
+                (format!("Data/English/Art/Textures/{stem}.dds"), ImageFormat::Dds),
+                (format!("Art/Textures/{stem}.dds"), ImageFormat::Dds),
+                (format!("Art/Textures/{stem}.tga"), ImageFormat::Tga),
+            ]
+            .into_iter()
+            .find_map(|(path, format)| {
+                let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
+                image::load_from_memory_with_format(&bytes, format).ok()
+            })
         });
         let Some(image) = decoded.as_ref() else { return false };
         image
@@ -137,6 +144,7 @@ impl GpuiMenuHost {
         &mut self,
         screen: &mut MenuScreen,
         artwork: Option<&game_client::display::image::Image>,
+        world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
         let scene = screen.uses_shell_scene() || screen.uses_skirmish_layout();
@@ -151,7 +159,13 @@ impl GpuiMenuHost {
         {
             let logo = artwork.and_then(|image| {
                 let path = directory.path().join("logo.png");
-                write_menu_artwork(image, assets, &path, |_| None).then_some(path)
+                write_menu_artwork(image, assets, &path, |filename| {
+                    gamelogic::system::engine_stores::with_world_services(world, || {
+                        game_client::display::image::load_image_from_engine_filesystem(filename)
+                            .ok()
+                    })
+                })
+                .then_some(path)
             });
             self.shell_backdrop = Some(ShellBackdrop {
                 directory,
@@ -173,7 +187,16 @@ impl GpuiMenuHost {
         let styled_buttons = screen.uses_shell_scene() || screen.uses_skirmish_layout()
             || screen.layout == "scorescreen.wnd";
         if !styled_buttons && !screen.controls.iter().any(|control| {
-            matches!(control, MenuControl::ScoreSummary(_) | MenuControl::MapPreview(_) | MenuControl::BattleHonors(_))
+            matches!(
+                control,
+                MenuControl::ScoreSummary(_)
+                    | MenuControl::MapPreview(_)
+                    | MenuControl::BattleHonors(_)
+            ) || matches!(
+                control,
+                MenuControl::Choices(choices)
+                    if choices.items.iter().any(|item| item.icon_name.is_some())
+            )
         }) {
             return;
         }
@@ -347,23 +370,40 @@ impl GpuiMenuHost {
     }
 }
 
+enum MenuProjection {
+    Active(MenuScreen),
+    /// WND is mid-transition between shell menus (e.g. MainMenu -> OptionsMenu).
+    /// Keep the GPUI window alive so the Winit window does not flash forward and back.
+    Transitioning,
+    Close,
+}
+
 impl CnCGameEngine {
     pub(super) fn tick_gpui_menu(&mut self) -> Result<(), String> {
         if self.gpui_menu.is_none() {
             return Ok(());
         }
-        let Some(mut screen) = active_menu(self) else {
-            if let Some(menu) = self.gpui_menu.as_mut() {
-                menu.close(&self.window);
+        let mut screen = match active_menu(self) {
+            MenuProjection::Active(screen) => screen,
+            MenuProjection::Transitioning => return Ok(()),
+            MenuProjection::Close => {
+                if let Some(menu) = self.gpui_menu.as_mut() {
+                    menu.close(&self.window);
+                }
+                return Ok(());
             }
-            return Ok(());
         };
         let input = self
             .gpui_menu
             .as_mut()
             .and_then(|menu| {
                 let logo = self.game_client.receiving_ui_image("GeneralsLogo");
-                menu.add_shell_backdrop(&mut screen, logo, &self.application_assets);
+                menu.add_shell_backdrop(
+                    &mut screen,
+                    logo,
+                    &self.game_logic.world_services,
+                    &self.application_assets,
+                );
                 menu.add_menu_artwork(
                     &mut screen, &mut self.game_client, &self.game_logic.world_services,
                     &self.application_assets,
@@ -416,7 +456,7 @@ impl CnCGameEngine {
                     }
                 })
             })?;
-            if active_menu(engine).is_none() {
+            if matches!(active_menu(engine), MenuProjection::Close) {
                 if let Some(menu) = engine.gpui_menu.as_mut() {
                     menu.close(&engine.window);
                 }
@@ -426,7 +466,7 @@ impl CnCGameEngine {
     }
 }
 
-fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
+fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     let state = engine.get_state();
     if !matches!(
         state,
@@ -437,16 +477,21 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
             | GameState::Victory
             | GameState::Defeat
     ) {
-        return None;
+        return MenuProjection::Close;
     }
-    engine
+    let result = engine
         .game_client
         .window_manager_owner_ref()
         .with_manager_ref(|manager| {
             if let Some(modal) = manager.modal_window() {
                 let modal = modal.borrow();
-                let layout = modal.get_layout()?;
-                return project_screen(&layout.borrow(), Some(&modal), state, manager);
+                let Some(layout) = modal.get_layout() else {
+                    return MenuProjection::Close;
+                };
+                return match project_screen(&layout.borrow(), Some(&modal), state, manager) {
+                    Some(screen) => MenuProjection::Active(screen),
+                    None => MenuProjection::Close,
+                };
             }
             for root in manager.get_window_list() {
                 let layout = {
@@ -467,11 +512,22 @@ fn active_menu(engine: &CnCGameEngine) -> Option<MenuScreen> {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return project_screen(&layout, None, state, manager);
+                    return match project_screen(&layout, None, state, manager) {
+                        Some(screen) => MenuProjection::Active(screen),
+                        None => MenuProjection::Close,
+                    };
                 }
             }
-            None
-        })
+            // No visible menu layout right now. While still in Menu/Loading, WND
+            // is transitioning between menus (e.g. MainMenu -> OptionsMenu), so
+            // keep the GPUI window open instead of flashing Winit back in.
+            if matches!(state, GameState::Menu | GameState::Loading) {
+                MenuProjection::Transitioning
+            } else {
+                MenuProjection::Close
+            }
+        });
+    result
 }
 
 const CAREER_STATS: [&str; 4] = ["BestStreak", "Streak", "Wins", "Losses"];

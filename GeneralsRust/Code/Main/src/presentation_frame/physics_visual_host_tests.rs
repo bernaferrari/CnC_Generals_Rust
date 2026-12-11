@@ -432,6 +432,53 @@ fn wheel_pitch_follows_sloped_host_terrain_normal() {
     assert_eq!(flat, (0.0, 0.0, 1.0));
 }
 
+#[test]
+#[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+fn retail_shell_battleship_keeps_hull_orientation_while_bombarding() {
+    use crate::game_logic::{AIState, GameLogic, GameMode};
+    use crate::parallel_harness::RetailWorldDefinitions;
+
+    let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+    let mut world = definitions.boot_skirmish_world().expect("retail world");
+    world.with_own_services_mut(|world| {
+        world.start_new_game(GameMode::Shell).expect("start shell");
+        assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+    });
+
+    let mut initial_battleships: HashMap<ObjectId, (glam::Vec3, f32)> = HashMap::new();
+    let mut saw_battleship_attacking = false;
+    for tick in 0..600 {
+        world.with_own_services_mut(GameLogic::update);
+        for (id, obj) in world.host_objects().registered() {
+            if obj.get_template().name == "AmericaVehicleBattleShip" {
+                let p = obj.get_position();
+                let yaw = obj.get_orientation();
+                let (init_pos, init_yaw) = *initial_battleships.entry(*id).or_insert((p, yaw));
+                if obj.ai_state() == AIState::Attacking {
+                    saw_battleship_attacking = true;
+                }
+                assert!(
+                    p.distance(init_pos) < 1e-3,
+                    "Battleship '{}' {id:?} jumped position at tick {tick}: {init_pos:?} -> {p:?}",
+                    obj.name
+                );
+                assert!(
+                    (yaw - init_yaw).abs() < 1e-4,
+                    "Battleship '{}' {id:?} snapped hull yaw at tick {tick}: {init_yaw:.4} -> {yaw:.4} (ai={:?}, held={})",
+                    obj.name,
+                    obj.ai_state(),
+                    obj.status.disabled_held,
+                );
+            }
+        }
+    }
+    assert_eq!(initial_battleships.len(), 2);
+    assert!(
+        saw_battleship_attacking,
+        "ShellMapMD Battleship_One must still enter Attacking during bombardment cycle"
+    );
+}
+
 fn test_object(id: u32, template: &str) -> Object {
     Object::new(ThingTemplate::new(template), ObjectId(id), Team::USA)
 }

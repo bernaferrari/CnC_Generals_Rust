@@ -29,10 +29,18 @@ pub(super) fn render(
                     .max_h_full()
                     .gap_3()
                     .children(logo.map(|path| {
-                        img(path)
+                        div()
                             .w_full()
-                            .h(px(110.))
-                            .object_fit(ObjectFit::Contain)
+                            .px_2()
+                            .py_1()
+                            .flex()
+                            .justify_center()
+                            .child(
+                                img(path)
+                                    .w_full()
+                                    .h(px(116.))
+                                    .object_fit(ObjectFit::Contain),
+                            )
                     }))
                     .children(logo.is_none().then(|| {
                         div()
