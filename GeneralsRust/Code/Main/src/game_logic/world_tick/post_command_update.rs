@@ -305,6 +305,16 @@ impl GameLogic {
             {
                 mask |= 1 << 22;
             }
+            if obj.is_alive()
+                && tmpl
+                    .legacy_traits_for_name(&obj.template_name)
+                    .map_or_else(
+                        || crate::game_logic::host_heal::is_ambulance_healer(&obj.template_name),
+                        |traits| traits.ambulance_healer,
+                    )
+            {
+                mask |= 1 << 23;
+            }
         }
         mask
     }
@@ -338,6 +348,7 @@ impl GameLogic {
         const BIT_RAILED_TRANSPORT: u64 = 1 << 20;
         const BIT_RAILED_DOCK: u64 = 1 << 21;
         const BIT_QUEUE_EXIT: u64 = 1 << 22;
+        const BIT_AMBULANCE: u64 = 1 << 23;
 
         // Host superweapon residual: complete queued DaisyCutter / A10 / Scud /
         // ParticleCannon / NuclearMissile / AnthraxBomb / SpectreGunship /
@@ -447,7 +458,9 @@ impl GameLogic {
 
         // Host USA Ambulance AutoHeal residual: heal ally infantry in radius.
         // Fail-closed vs full AutoHealBehavior particle / world-anim pulse FX.
-        self.update_ambulance_auto_heal_with_effects(dt, ui)?;
+        if has_active!(BIT_AMBULANCE) {
+            self.update_ambulance_auto_heal_with_effects(dt, ui)?;
+        }
         self.update_default_auto_heal_with_effects(ui)?;
         // C++ AutoHealBehavior AffectsWholePlayer=Yes (TechHospital/TechRepairBay):
         // scan same-controlling-player objects and pulse matching damaged kinds.
@@ -957,14 +970,58 @@ impl GameLogic {
         ui: &mut ScriptPresentationEffects<'_>,
     ) -> GameLogicResult<()> {
         self.update_player_resources(dt);
+        // Single pass to check whether any Black Market, Oil Derrick, or Supply
+        // Drop Zone exists before running their three deposit registries.
+        let mut has_black_market = !self.black_markets.next_deposit_keys().is_empty();
+        let mut has_oil_derrick = !self.oil_derricks.next_deposit_keys().is_empty();
+        let mut has_supply_drop_zone = !self.supply_drop_zones.next_drop_keys().is_empty();
+        if !(has_black_market && has_oil_derrick && has_supply_drop_zone) {
+            for obj in self.objects.registered_values() {
+                if !has_black_market && obj.is_kind_of(KindOf::FSBlackMarket) {
+                    has_black_market = true;
+                }
+                if let Some(traits) = obj
+                    .get_template()
+                    .legacy_traits_for_name(&obj.template_name)
+                {
+                    has_black_market |= traits.black_market || traits.fake_black_market;
+                    has_oil_derrick |= traits.oil_derrick;
+                    has_supply_drop_zone |= traits.supply_drop_zone;
+                } else {
+                    if !has_black_market {
+                        has_black_market =
+                            crate::game_logic::host_black_market::is_black_market_template(
+                                &obj.template_name,
+                            ) || crate::game_logic::host_black_market::is_fake_black_market_template(
+                                &obj.template_name,
+                            );
+                    }
+                    if !has_oil_derrick {
+                        has_oil_derrick =
+                            crate::game_logic::host_oil_derrick::is_oil_derrick_template(
+                                &obj.template_name,
+                            );
+                    }
+                    if !has_supply_drop_zone {
+                        has_supply_drop_zone =
+                            crate::game_logic::host_supply_drop_zone::is_supply_drop_zone_template(
+                                &obj.template_name,
+                            );
+                    }
+                }
+                if has_black_market && has_oil_derrick && has_supply_drop_zone {
+                    break;
+                }
+            }
+        }
         // GLA Black Market residual cash (AutoDepositUpdate discrete deposits + floating text).
         // Fail-closed: not full InGameUI GPU / InitialCaptureBonus (retail 0).
-        {
+        if has_black_market {
             self.update_black_market_deposits();
         }
         // Tech Oil Derrick residual cash (AutoDeposit + SupplyLines boost + floating text).
         // Fail-closed: not full InGameUI GPU / STEALTHED local display gate.
-        {
+        if has_oil_derrick {
             self.update_oil_derrick_deposits();
         }
         // China Hacker / Internet Center residual cash (HackInternetAIUpdate).
@@ -975,7 +1032,7 @@ impl GameLogic {
         // America Supply Drop Zone residual: OCL schedules cargo DeliverPayload
         // residual; cash credits after approach delay + crate spawn.
         // Fail-closed: not full CreateAtEdge cargo plane / parachute fall path.
-        {
+        if has_supply_drop_zone {
             self.update_supply_drop_zone_drops();
         }
         // USA Battle Drone residual master repair: 12-unit weld SM, not instant 48-range.

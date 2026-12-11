@@ -24,6 +24,7 @@ impl MovementFootprint {
     /// C++ `checkForMovement` plus its caller's `enemyFixed` test. The scan
     /// always returns the occupancy facts gathered before the rejection so a
     /// tunneling search can preserve C++'s ally surcharges.
+    #[inline]
     fn check(
         &self,
         grid: &PathfindingGrid,
@@ -35,6 +36,19 @@ impl MovementFootprint {
             ally_moving: false,
             movement_invalid: false,
         };
+        // Fast path: 1x1 ground footprint (infantry / single-cell units).
+        if self.radius == 0 && self.center_in_cell && !layer.is_elevated() {
+            if !grid.is_valid_pos(position) {
+                check.movement_invalid = true;
+                return check;
+            }
+            let idx = position.y as usize * grid.width as usize + position.x as usize;
+            let occ = grid.occ_pos_unit[idx];
+            if occ != 0 {
+                let _ = self.check_occupant(grid, occ, grid.occ_goal_unit[idx], &mut check);
+            }
+            return check;
+        }
         let above = self.radius + i32::from(self.center_in_cell);
         let xs = position.x - self.radius..position.x + above;
         let ys = position.y - self.radius..position.y + above;
@@ -87,6 +101,7 @@ impl MovementFootprint {
     /// Returns true when C++ `checkForMovement` returns false immediately
     /// (a fixed ally without an AI update). Enemy-fixed cells only mark the
     /// footprint invalid and the scan continues, as in C++.
+    #[inline]
     fn check_occupant(
         &self,
         grid: &PathfindingGrid,
@@ -117,6 +132,7 @@ impl MovementFootprint {
     /// (AIPathfind.cpp:6241-6291): `allyMoving` within 10 cells of the start
     /// and any `allyFixedCount` each add `3*COST_DIAGONAL`; invalid footprints
     /// are rejected unless the caller is tunneling.
+    #[inline]
     pub(super) fn cost(
         &self,
         grid: &PathfindingGrid,
@@ -127,6 +143,7 @@ impl MovementFootprint {
             .map(|(cost, _)| cost)
     }
 
+    #[inline]
     pub(super) fn cost_and_ally_block(
         &self,
         grid: &PathfindingGrid,
@@ -141,6 +158,7 @@ impl MovementFootprint {
     /// Occupancy cost and validity separated. C++ tunneling still expands a
     /// cell when the footprint is invalid, but the invalid footprint must not
     /// clear `m_isTunneling` (AIPathfind.cpp:6241-6249).
+    #[inline]
     pub(super) fn cost_ally_block_and_invalid(
         &self,
         grid: &PathfindingGrid,

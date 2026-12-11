@@ -5,23 +5,127 @@ use game_engine::common::fast_hash::FxHashMap;
 use generals_sim::pathfinding::visit_cell_line;
 
 type ClosestPathCell = (i32, i32, u8);
-type ClosestPathQueue = BinaryHeap<std::cmp::Reverse<(i32, u64, i32, i32, i32, u8)>>;
 
+const CLOSEST_CELL_BIAS: i32 = 1024;
+const CLOSEST_CELL_MASK: u32 = (1 << 14) - 1;
+const CLOSEST_CELL_NONE: u32 = u32::MAX;
+
+#[inline]
+fn pack_closest_cell(x: i32, y: i32, layer: u8) -> u32 {
+    let bx = (x + CLOSEST_CELL_BIAS) as u32;
+    let by = (y + CLOSEST_CELL_BIAS) as u32;
+    debug_assert!(bx <= CLOSEST_CELL_MASK && by <= CLOSEST_CELL_MASK && layer < 15);
+    (bx & CLOSEST_CELL_MASK) | ((by & CLOSEST_CELL_MASK) << 14) | ((layer as u32 & 0x0f) << 28)
+}
+
+#[inline]
+fn unpack_closest_cell(packed: u32) -> ClosestPathCell {
+    let x = (packed & CLOSEST_CELL_MASK) as i32 - CLOSEST_CELL_BIAS;
+    let y = ((packed >> 14) & CLOSEST_CELL_MASK) as i32 - CLOSEST_CELL_BIAS;
+    let layer = (packed >> 28) as u8;
+    (x, y, layer)
+}
+
+/// Compact 16-byte min-heap entry for `find_closest_path` (down from 32-byte
+/// `Reverse<(i32, u64, i32, i32, i32, u8)>`). `priority` packs `(f, order)`
+/// into a single `u64` so every `BinaryHeap` sift compares one integer.
+#[derive(Debug, Clone, Copy, Eq, PartialEq)]
+struct ClosestOpenEntry {
+    priority: u64,
+    g: i32,
+    cell: u32,
+}
+
+impl ClosestOpenEntry {
+    #[inline]
+    fn new(f: i32, order: u32, g: i32, x: i32, y: i32, layer: u8) -> Self {
+        let f_ord = (f as u32) ^ 0x8000_0000;
+        Self {
+            priority: ((f_ord as u64) << 32) | (order as u64),
+            g,
+            cell: pack_closest_cell(x, y, layer),
+        }
+    }
+
+    #[inline]
+    fn f(self) -> i32 {
+        (((self.priority >> 32) as u32) ^ 0x8000_0000) as i32
+    }
+}
+
+impl Ord for ClosestOpenEntry {
+    #[inline]
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        // Min-heap on `priority` (`(f, order)`). `order` is unique per push.
+        other.priority.cmp(&self.priority)
+    }
+}
+
+impl PartialOrd for ClosestOpenEntry {
+    #[inline]
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+type ClosestPathQueue = BinaryHeap<ClosestOpenEntry>;
+
+const CLOSEST_NODE_CLOSED: u8 = 1 << 0;
+const CLOSEST_NODE_BLOCKED_BY_ALLY: u8 = 1 << 1;
+
+/// Compact 12-byte node for `find_closest_path` (down from 24 bytes).
 #[derive(Debug, Clone, Copy)]
 struct ClosestPathNode {
     cost: i32,
-    parent: Option<ClosestPathCell>,
-    closed: bool,
-    blocked_by_ally: bool,
+    parent_packed: u32,
+    flags: u8,
+}
+
+impl ClosestPathNode {
+    #[inline]
+    fn new(cost: i32, parent: Option<ClosestPathCell>, closed: bool, blocked_by_ally: bool) -> Self {
+        let mut flags = 0u8;
+        if closed {
+            flags |= CLOSEST_NODE_CLOSED;
+        }
+        if blocked_by_ally {
+            flags |= CLOSEST_NODE_BLOCKED_BY_ALLY;
+        }
+        Self {
+            cost,
+            parent_packed: parent
+                .map_or(CLOSEST_CELL_NONE, |(x, y, l)| pack_closest_cell(x, y, l)),
+            flags,
+        }
+    }
+
+    #[inline]
+    fn parent(self) -> Option<ClosestPathCell> {
+        (self.parent_packed != CLOSEST_CELL_NONE).then(|| unpack_closest_cell(self.parent_packed))
+    }
+
+    #[inline]
+    fn is_closed(self) -> bool {
+        self.flags & CLOSEST_NODE_CLOSED != 0
+    }
+
+    #[inline]
+    fn set_closed(&mut self) {
+        self.flags |= CLOSEST_NODE_CLOSED;
+    }
+
+    #[inline]
+    fn is_blocked_by_ally(self) -> bool {
+        self.flags & CLOSEST_NODE_BLOCKED_BY_ALLY != 0
+    }
 }
 
 impl Default for ClosestPathNode {
     fn default() -> Self {
         Self {
             cost: 0,
-            parent: None,
-            closed: false,
-            blocked_by_ally: false,
+            parent_packed: CLOSEST_CELL_NONE,
+            flags: 0,
         }
     }
 }
@@ -154,17 +258,18 @@ pub(super) struct ClosestPathScratch {
     nodes: ClosestPathNodeMap,
 }
 
+#[inline]
 fn enqueue_closest_path_node(
     open: &mut ClosestPathQueue,
-    next_order: &mut u64,
+    next_order: &mut u32,
     f: i32,
     g: i32,
     x: i32,
     y: i32,
     layer: u8,
 ) {
-    open.push(std::cmp::Reverse((f, *next_order, g, x, y, layer)));
-    *next_order += 1;
+    open.push(ClosestOpenEntry::new(f, *next_order, g, x, y, layer));
+    *next_order = next_order.wrapping_add(1);
 }
 
 impl PathfindingSystem {
@@ -1410,7 +1515,7 @@ impl PathfindingSystem {
         let ClosestPathScratch { open, nodes } = &mut scratch;
         open.clear();
         nodes.begin(self.grid.width(), self.grid.height());
-        let mut next_enqueue_order = 0u64;
+        let mut next_enqueue_order = 0u32;
         // Leftover goal accept honors canPathThroughUnits (per-pop C++ check).
         let goal_accept_ok = self.seeker_can_path_through_units
             || self.grid.check_destination_for_object(
@@ -1456,12 +1561,7 @@ impl PathfindingSystem {
             start_lid,
         );
         let start_key = (start.x, start.y, start_lid);
-        nodes.insert(start_key, ClosestPathNode {
-            cost: 0,
-            parent: None,
-            closed: false,
-            blocked_by_ally: false,
-        });
+        nodes.insert(start_key, ClosestPathNode::new(0, None, false, false));
         let closest_jumps = self.hierarchical_bridge_jumps();
         let closest_start = self.host_to_crate_coord(start);
         let closest_goal = self.host_to_crate_coord(goal_grid);
@@ -1490,14 +1590,17 @@ impl PathfindingSystem {
             // A stuck start uses all zones, even after another query pruned them.
             crate_pf.finder.clear_zone_passable_flags();
         }
-        while let Some(std::cmp::Reverse((f, _order, g, cx, cy, lid))) = open.pop() {
-            let key = (cx, cy, lid);
+        while let Some(entry) = open.pop() {
+            let f = entry.f();
+            let g = entry.g;
+            let key = unpack_closest_cell(entry.cell);
+            let (cx, cy, lid) = key;
             // A line seed can improve an open node; discard its old heap entry.
             let node = nodes.get_mut(&key).expect("queued closest-path cell");
-            if node.cost != g || node.closed {
+            if node.cost != g || node.is_closed() {
                 continue;
             }
-            node.closed = true;
+            node.set_closed();
             let cell = GridPos::new(cx, cy);
             let layer = PathfindLayerEnum::from_u32(lid as u32);
             if cell == goal_grid && layer == goal_layer {
@@ -1569,12 +1672,7 @@ impl PathfindingSystem {
                 let hop_key = (cx, cy, hop_layer);
                 if nodes.insert_if_vacant(
                     hop_key,
-                    ClosestPathNode {
-                        cost: g,
-                        parent: Some(key),
-                        closed: false,
-                        blocked_by_ally: false,
-                    },
+                    ClosestPathNode::new(g, Some(key), false, false),
                 ) {
                     enqueue_closest_path_node(
                         open,
@@ -1624,12 +1722,7 @@ impl PathfindingSystem {
                     let new_cost = from_node.cost + COST_ORTHO / 2;
                     if !nodes.upsert_if_cheaper(
                         to_key,
-                        ClosestPathNode {
-                            cost: new_cost,
-                            parent: Some(from_key),
-                            closed: false,
-                            blocked_by_ally: false,
-                        },
+                        ClosestPathNode::new(new_cost, Some(from_key), false, false),
                     ) {
                         return true;
                     }
@@ -1645,7 +1738,7 @@ impl PathfindingSystem {
                     true
                 });
             }
-            let previous = nodes.get(&key).and_then(|n| n.parent).map(|(x, y, _)| (x, y));
+            let previous = nodes.get(&key).and_then(|n| n.parent()).map(|(x, y, _)| (x, y));
             let mut neighbor_flags = [false; 8];
             for (i, (dx, dy)) in deltas.iter().enumerate() {
                 let nx = cx + dx;
@@ -1713,12 +1806,15 @@ impl PathfindingSystem {
                 }
                 let ng = g + step;
                 examined_cells += 1;
-                nodes.insert(nkey, ClosestPathNode {
-                    cost: ng,
-                    parent: Some(key),
-                    closed: false,
-                    blocked_by_ally: !self.seeker_can_path_through_units && ally_blocks,
-                });
+                nodes.insert(
+                    nkey,
+                    ClosestPathNode::new(
+                        ng,
+                        Some(key),
+                        false,
+                        !self.seeker_can_path_through_units && ally_blocks,
+                    ),
+                );
                 let f = ng + if tunnel { 0 } else { heuristic(nc) };
                 enqueue_closest_path_node(
                     open,
@@ -1735,7 +1831,7 @@ impl PathfindingSystem {
             let mut cursor = (best_cell.x, best_cell.y, best_layer as u8);
             // C++ buildActualPath backs off a pinched goal if its parent is open.
             if best_layer == PathfindLayerEnum::Ground && self.grid.is_pinched(best_cell) {
-                if let Some(parent) = nodes.get(&cursor).and_then(|node| node.parent) {
+                if let Some(parent) = nodes.get(&cursor).and_then(|node| node.parent()) {
                     let parent_cell = GridPos::new(parent.0, parent.1);
                     let parent_layer = PathfindLayerEnum::from_u32(parent.2 as u32);
                     if parent_layer != PathfindLayerEnum::Ground || !self.grid.is_pinched(parent_cell) {
@@ -1748,13 +1844,13 @@ impl PathfindingSystem {
             // the mover's centering rule before prepending the actual start.
             let mut cells = vec![cursor];
             while cursor != start_key {
-                cursor = nodes.get(&cursor)?.parent?;
+                cursor = nodes.get(&cursor)?.parent()?;
                 cells.push(cursor);
             }
             cells.reverse();
             Some(self.secondary_route(
                 cells,
-                |cell| nodes.get(&cell).is_some_and(|node| node.blocked_by_ally),
+                |cell| nodes.get(&cell).is_some_and(|node| node.is_blocked_by_ally()),
                 from, start_lid, center_in_cell,
                 surfaces, is_crusher, seeker_player, self.seeker_crusher_level, ground_source,
             ))

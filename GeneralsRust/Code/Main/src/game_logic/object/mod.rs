@@ -2220,6 +2220,7 @@ pub(crate) use construct::receiving_ai_policy_data;
 mod damage;
 pub(in crate::game_logic) use damage::{BridgeBodyCallbacks, DamageApplication, KillPilotAction};
 mod death;
+pub(in crate::game_logic) use death::lifetime_msec_range_for_template;
 mod entity_behavior_records;
 pub(crate) use entity_behavior_records::ObjectBehaviorRecords;
 mod object_lifecycle;

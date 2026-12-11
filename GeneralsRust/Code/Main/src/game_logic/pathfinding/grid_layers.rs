@@ -1279,6 +1279,7 @@ impl PathfindingGrid {
     /// Resolve C++ getCell to the actual owning layer and cell type.
     /// PathfindLayer::getCell treats CELL_IMPASSABLE as absent, but retains
     /// CELL_BRIDGE_IMPASSABLE as a real, blocked layer cell.
+    #[inline]
     pub(super) fn path_cell_on_layer(
         &self,
         pos: GridPos,
@@ -1317,6 +1318,7 @@ impl PathfindingGrid {
         self.cell_type(cell)
     }
 
+    #[inline]
     pub(super) fn type_passable_for(ty: PathfindCellType, surfaces: u32) -> bool {
         let cell_surfaces = match ty {
             PathfindCellType::Obstacle
@@ -1331,6 +1333,7 @@ impl PathfindingGrid {
     }
 
     /// `cell_passable_for` on `layer` (C++ `validMovementPosition(..., layer, ...)`).
+    #[inline]
     pub fn cell_passable_for_layer(
         &self,
         pos: GridPos,
@@ -1493,6 +1496,7 @@ impl PathfindingGrid {
     }
 
     /// Cell observations without the current search's ignore filter.
+    #[inline]
     pub(super) fn raw_occupancy_bits(&self, pos: GridPos, layer: PathfindLayerEnum) -> OccBits {
         self.raw_occupancy_bits_with(pos, layer, |id| {
             self.query_occupants.get(&id).copied().flatten()
@@ -1500,6 +1504,7 @@ impl PathfindingGrid {
     }
 
     /// Cell observations with occupant facts from an explicit source.
+    #[inline]
     pub(super) fn raw_occupancy_bits_with(
         &self,
         pos: GridPos,

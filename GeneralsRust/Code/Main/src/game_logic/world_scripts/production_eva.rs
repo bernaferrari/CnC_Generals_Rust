@@ -1282,45 +1282,32 @@ impl GameLogic {
     /// - Cleared when idle / empty queue
     pub fn update_actively_constructing_model_conditions(&mut self) {
         use crate::game_logic::host_enum_table_residual::actively_constructing_model_bit;
+        use generals_sim::dozer::{DozerBuildSubTask, DozerTask};
         let ac_mask = 1u128 << actively_constructing_model_bit();
         let mut updates = 0u32;
-        // Only workers / producers / objects already carrying the bit — skip the
-        // rest of Lone Eagle's ~900 decorative props each frame.
-        let ids: Vec<ObjectId> = self
-            .objects
-            .registered()
-            .filter(|(_, o)| {
-                o.is_alive()
-                    && (o.can_construct()
-                        || o.building_data
-                            .as_ref()
-                            .map(|b| !b.production_queue.is_empty())
-                            .unwrap_or(false)
-                        || (o.model_condition_bits & ac_mask) != 0)
-            })
-            .map(|(&id, _)| id)
-            .collect();
-        for id in ids {
-            let Some(obj) = self.objects.get_mut(&id) else {
-                continue;
-            };
-            use generals_sim::dozer::{DozerBuildSubTask, DozerTask};
-            let is_dozer_building = (obj.dozer_tasks.action_is_running(DozerTask::Build)
-                && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
-                || obj.dozer_tasks.action_is_running(DozerTask::Repair);
+        // Mutate qualifying workers / producers / bit-carriers in place without
+        // allocating a temporary ID Vec or re-looking up each Object.
+        self.objects.for_each_registered_mut(|obj| {
+            if !obj.is_alive() {
+                return;
+            }
             let is_producing = obj
                 .building_data
                 .as_ref()
-                .map(|b| !b.production_queue.is_empty())
-                .unwrap_or(false);
+                .is_some_and(|b| !b.production_queue.is_empty());
+            if !is_producing && !obj.can_construct() && (obj.model_condition_bits & ac_mask) == 0 {
+                return;
+            }
+            let is_dozer_building = (obj.dozer_tasks.action_is_running(DozerTask::Build)
+                && obj.dozer_tasks.build_sub_task == DozerBuildSubTask::DoBuildAtDock)
+                || obj.dozer_tasks.action_is_running(DozerTask::Repair);
             let want = is_dozer_building || is_producing;
-            // Cheap edge: always set to desired state (idempotent bit ops).
             let bit_before = obj.model_condition_bits;
             obj.set_actively_constructing(want);
             if obj.model_condition_bits != bit_before {
                 updates = updates.saturating_add(1);
             }
-        }
+        });
         if updates > 0 {
             self.actively_constructing_updates =
                 self.actively_constructing_updates.saturating_add(updates);

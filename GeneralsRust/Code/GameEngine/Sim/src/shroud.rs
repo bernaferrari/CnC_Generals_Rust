@@ -1377,16 +1377,284 @@ impl ShroudControl {
 ///
 /// The driving world owns this visibility state for one game instance,
 /// maintaining a cache of which objects are visible to each player.
+const DENSE_OBJECT_VISIBILITY_LIMIT: usize = 8192;
+
+#[inline]
+fn encode_shroud_status(status: ObjectShroudStatus) -> u8 {
+    (status as u8) + 1
+}
+
+#[inline]
+fn decode_shroud_status(encoded: u8) -> Option<ObjectShroudStatus> {
+    match encoded {
+        1 => Some(ObjectShroudStatus::Invalid),
+        2 => Some(ObjectShroudStatus::Clear),
+        3 => Some(ObjectShroudStatus::PartialClear),
+        4 => Some(ObjectShroudStatus::Fogged),
+        5 => Some(ObjectShroudStatus::Shrouded),
+        6 => Some(ObjectShroudStatus::InvalidButPreviousValid),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Copy)]
+struct DenseObjectVisibilitySlot {
+    shroud_status: [u8; MAX_PLAYER_COUNT],
+    vis_gen: [u32; MAX_PLAYER_COUNT],
+    visible_mask: u16,
+    explored_mask: u16,
+    ever_seen_mask: u16,
+}
+
+impl Default for DenseObjectVisibilitySlot {
+    fn default() -> Self {
+        Self {
+            shroud_status: [0; MAX_PLAYER_COUNT],
+            vis_gen: [0; MAX_PLAYER_COUNT],
+            visible_mask: 0,
+            explored_mask: 0,
+            ever_seen_mask: 0,
+        }
+    }
+}
+
+/// Generation-stamped flat per-object visibility table for `ObjectID < 8192`.
+/// Eliminates per-frame `FxHashMap`/`FxHashSet` hashing & clearing across all
+/// players while keeping full per-instance isolation (zero process globals).
+#[derive(Clone)]
+struct DenseObjectVisibility {
+    slots: Vec<DenseObjectVisibilitySlot>,
+    player_vis_gen: [u32; MAX_PLAYER_COUNT],
+    visible_counts: [usize; MAX_PLAYER_COUNT],
+    explored_counts: [usize; MAX_PLAYER_COUNT],
+}
+
+impl DenseObjectVisibility {
+    fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            player_vis_gen: [1; MAX_PLAYER_COUNT],
+            visible_counts: [0; MAX_PLAYER_COUNT],
+            explored_counts: [0; MAX_PLAYER_COUNT],
+        }
+    }
+
+    #[inline]
+    fn slot_mut(&mut self, object_id: ObjectID) -> Option<&mut DenseObjectVisibilitySlot> {
+        let idx = object_id as usize;
+        if idx >= DENSE_OBJECT_VISIBILITY_LIMIT {
+            return None;
+        }
+        if idx >= self.slots.len() {
+            self.slots.resize(idx + 1, DenseObjectVisibilitySlot::default());
+        }
+        Some(&mut self.slots[idx])
+    }
+
+    #[inline]
+    fn clear_player_visibility(&mut self, player: usize) {
+        let next = self.player_vis_gen[player].wrapping_add(1);
+        if next == 0 {
+            for slot in &mut self.slots {
+                slot.vis_gen[player] = 0;
+            }
+            self.player_vis_gen[player] = 1;
+        } else {
+            self.player_vis_gen[player] = next;
+        }
+        self.visible_counts[player] = 0;
+    }
+
+    fn clear_visible_and_explored(&mut self) {
+        for player in 0..MAX_PLAYER_COUNT {
+            self.clear_player_visibility(player);
+            self.explored_counts[player] = 0;
+        }
+        for slot in &mut self.slots {
+            slot.explored_mask = 0;
+        }
+    }
+
+    fn clear_all(&mut self) {
+        self.slots.clear();
+        self.player_vis_gen = [1; MAX_PLAYER_COUNT];
+        self.visible_counts = [0; MAX_PLAYER_COUNT];
+        self.explored_counts = [0; MAX_PLAYER_COUNT];
+    }
+
+    #[inline]
+    fn mark_visible(&mut self, player: usize, object_id: ObjectID) -> bool {
+        let stamp = self.player_vis_gen[player];
+        let Some(slot) = self.slot_mut(object_id) else {
+            return false;
+        };
+        let bit = 1u16 << player;
+        if slot.vis_gen[player] != stamp {
+            slot.vis_gen[player] = stamp;
+            slot.shroud_status[player] = 0;
+            slot.visible_mask |= bit;
+            self.visible_counts[player] += 1;
+        } else if slot.visible_mask & bit == 0 {
+            slot.visible_mask |= bit;
+            self.visible_counts[player] += 1;
+        }
+        true
+    }
+
+    #[inline]
+    fn mark_explored(&mut self, player: usize, object_id: ObjectID) -> bool {
+        let Some(slot) = self.slot_mut(object_id) else {
+            return false;
+        };
+        let bit = 1u16 << player;
+        if slot.explored_mask & bit == 0 {
+            slot.explored_mask |= bit;
+            self.explored_counts[player] += 1;
+        }
+        true
+    }
+
+    #[inline]
+    fn set_shroud_status(
+        &mut self,
+        player: usize,
+        object_id: ObjectID,
+        status: ObjectShroudStatus,
+    ) -> bool {
+        let stamp = self.player_vis_gen[player];
+        let Some(slot) = self.slot_mut(object_id) else {
+            return false;
+        };
+        if slot.vis_gen[player] != stamp {
+            slot.vis_gen[player] = stamp;
+            slot.visible_mask &= !(1u16 << player);
+        }
+        slot.shroud_status[player] = encode_shroud_status(status);
+        true
+    }
+
+    #[inline]
+    fn set_vision_status(
+        &mut self,
+        player: usize,
+        object_id: ObjectID,
+        status: ObjectShroudStatus,
+        mark_visible: bool,
+        mark_explored: bool,
+    ) -> bool {
+        let idx = object_id as usize;
+        if idx >= DENSE_OBJECT_VISIBILITY_LIMIT {
+            return false;
+        }
+        if idx >= self.slots.len() {
+            self.slots.resize(idx + 1, DenseObjectVisibilitySlot::default());
+        }
+        let stamp = self.player_vis_gen[player];
+        let slot = &mut self.slots[idx];
+        let bit = 1u16 << player;
+        if slot.vis_gen[player] != stamp {
+            slot.vis_gen[player] = stamp;
+            if mark_visible {
+                slot.visible_mask |= bit;
+                self.visible_counts[player] += 1;
+            } else {
+                slot.visible_mask &= !bit;
+            }
+        } else if mark_visible && (slot.visible_mask & bit) == 0 {
+            slot.visible_mask |= bit;
+            self.visible_counts[player] += 1;
+        }
+        slot.shroud_status[player] = encode_shroud_status(status);
+        if mark_explored && (slot.explored_mask & bit) == 0 {
+            slot.explored_mask |= bit;
+            self.explored_counts[player] += 1;
+        }
+        true
+    }
+
+    #[inline]
+    fn get_shroud_status(&self, player: usize, object_id: ObjectID) -> Option<ObjectShroudStatus> {
+        let slot = self.slots.get(object_id as usize)?;
+        (slot.vis_gen[player] == self.player_vis_gen[player])
+            .then(|| decode_shroud_status(slot.shroud_status[player]))
+            .flatten()
+    }
+
+    #[inline]
+    fn is_visible(&self, player: usize, object_id: ObjectID) -> bool {
+        self.slots.get(object_id as usize).is_some_and(|slot| {
+            slot.vis_gen[player] == self.player_vis_gen[player]
+                && (slot.visible_mask & (1u16 << player)) != 0
+        })
+    }
+
+    #[inline]
+    fn is_explored(&self, player: usize, object_id: ObjectID) -> bool {
+        self.slots
+            .get(object_id as usize)
+            .is_some_and(|slot| (slot.explored_mask & (1u16 << player)) != 0)
+    }
+
+    #[inline]
+    fn ever_seen_mask(&self, object_id: ObjectID) -> PlayerMask {
+        self.slots
+            .get(object_id as usize)
+            .map_or(0, |slot| slot.ever_seen_mask as PlayerMask)
+    }
+
+    #[inline]
+    fn set_ever_seen_mask(&mut self, object_id: ObjectID, seen: PlayerMask) -> bool {
+        if seen == 0 {
+            if (object_id as usize) < DENSE_OBJECT_VISIBILITY_LIMIT {
+                if let Some(slot) = self.slots.get_mut(object_id as usize) {
+                    slot.ever_seen_mask = 0;
+                }
+                return true;
+            }
+            return false;
+        }
+        let Some(slot) = self.slot_mut(object_id) else {
+            return false;
+        };
+        slot.ever_seen_mask = seen as u16;
+        true
+    }
+
+    fn forget(&mut self, object_id: ObjectID) -> bool {
+        let idx = object_id as usize;
+        if idx >= DENSE_OBJECT_VISIBILITY_LIMIT {
+            return false;
+        }
+        if let Some(slot) = self.slots.get_mut(idx) {
+            for player in 0..MAX_PLAYER_COUNT {
+                let bit = 1u16 << player;
+                if slot.vis_gen[player] == self.player_vis_gen[player]
+                    && (slot.visible_mask & bit) != 0
+                {
+                    self.visible_counts[player] = self.visible_counts[player].saturating_sub(1);
+                }
+                if (slot.explored_mask & bit) != 0 {
+                    self.explored_counts[player] = self.explored_counts[player].saturating_sub(1);
+                }
+            }
+            *slot = DenseObjectVisibilitySlot::default();
+        }
+        true
+    }
+}
+
 #[derive(Clone)]
 pub struct ShroudManager {
-    /// Visible objects for each player (indexed by player ID 0-7)
+    /// Dense per-object visibility/shroud table for `ObjectID < 8192`.
+    dense_visibility: DenseObjectVisibility,
+    /// Overflow visible objects (`ObjectID >= 8192`) for each player.
     player_visible_objects: Vec<FxHashSet<ObjectID>>,
 
-    /// Explored objects for each player (persistent - once seen, always remembered)
+    /// Overflow explored objects (`ObjectID >= 8192`) for each player.
     player_explored_objects: Vec<FxHashSet<ObjectID>>,
-    /// C++ `PartitionData::m_shroudedness` for host objects (COI mix).
+    /// Overflow C++ `PartitionData::m_shroudedness` for host objects (`ObjectID >= 8192`).
     host_object_shroud: Vec<FxHashMap<ObjectID, ObjectShroudStatus>>,
-    /// C++ `PartitionData::m_everSeenByPlayer` for host objects.
+    /// Overflow C++ `PartitionData::m_everSeenByPlayer` for host objects (`ObjectID >= 8192`).
     host_object_ever_seen: FxHashMap<ObjectID, PlayerMask>,
 
     /// Grid-based shroud for spatial queries
@@ -1808,6 +2076,7 @@ impl ShroudManager {
         self.pending_undo_shroud_reveals = pending_undo_shroud_reveals;
         self.pending_full_reveal_players = pending_full_reveal_players;
         self.pending_permanent_reveal_players = pending_permanent_reveal_players;
+        self.dense_visibility.clear_visible_and_explored();
         for visible in &mut self.player_visible_objects {
             visible.clear();
         }
@@ -1847,6 +2116,7 @@ impl ShroudManager {
         let host_object_ever_seen = FxHashMap::default();
 
         ShroudManager {
+            dense_visibility: DenseObjectVisibility::new(),
             player_visible_objects,
             player_explored_objects,
             host_object_shroud,
@@ -1981,8 +2251,11 @@ impl ShroudManager {
         // when lookers are removed in the next vision recalculation.
 
         // Clear current visibility state (explored objects persist)
-        for visible_set in &mut self.player_visible_objects {
-            visible_set.clear();
+        for player in 0..MAX_PLAYER_COUNT {
+            self.dense_visibility.clear_player_visibility(player);
+            if !self.player_visible_objects[player].is_empty() {
+                self.player_visible_objects[player].clear();
+            }
         }
 
         // Acquire the object scope at the original ObjectManager read-lock
@@ -2066,11 +2339,16 @@ impl ShroudManager {
         if viewer_ids.is_empty() {
             // Player has no units, can't see anything
             trace!("Player {} has no units, clearing visibility", player_id);
-            self.player_visible_objects[player_id as usize].clear();
+            let idx = player_id as usize;
+            self.dense_visibility.clear_player_visibility(idx);
+            if !self.player_visible_objects[idx].is_empty() {
+                self.player_visible_objects[idx].clear();
+            }
             return Ok(());
         }
 
         // For each unit owned by the player, check what it can see
+        let player_idx = player_id as usize;
         for viewer_id in viewer_ids {
             let Some(sight) = world.object_sight(viewer_id) else {
                 continue;
@@ -2079,7 +2357,9 @@ impl ShroudManager {
             let viewer_shroud_range = sight.shroud_clearing_range;
             for target_id in &all_object_ids {
                 if *target_id == viewer_id {
-                    self.player_visible_objects[player_id as usize].insert(*target_id);
+                    if !self.dense_visibility.mark_visible(player_idx, *target_id) {
+                        self.player_visible_objects[player_idx].insert(*target_id);
+                    }
                     continue;
                 }
                 let Some(target_sight) = world.object_sight(*target_id) else {
@@ -2093,7 +2373,9 @@ impl ShroudManager {
                 // radius circle with no line-of-sight gate; object status
                 // derives only from cell shroud (PartitionManager.cpp:1604-1614).
                 if distance <= viewer_shroud_range {
-                    self.player_visible_objects[player_id as usize].insert(*target_id);
+                    if !self.dense_visibility.mark_visible(player_idx, *target_id) {
+                        self.player_visible_objects[player_idx].insert(*target_id);
+                    }
                 }
             }
         }
@@ -2101,7 +2383,8 @@ impl ShroudManager {
         trace!(
             "Player {} can see {} objects",
             player_id,
-            self.player_visible_objects[player_id as usize].len()
+            self.dense_visibility.visible_counts[player_idx]
+                + self.player_visible_objects[player_idx].len()
         );
 
         Ok(())
@@ -2120,11 +2403,15 @@ impl ShroudManager {
     ///
     /// `true` if the object is visible to this player, `false` otherwise
     pub fn can_see_object(&self, player_id: u32, object_id: ObjectID) -> bool {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return false; // Invalid player
         }
-
-        self.player_visible_objects[player_id as usize].contains(&object_id)
+        if (object_id as usize) < DENSE_OBJECT_VISIBILITY_LIMIT {
+            self.dense_visibility.is_visible(idx, object_id)
+        } else {
+            self.player_visible_objects[idx].contains(&object_id)
+        }
     }
 
     /// Get all visible objects for a player
@@ -2142,14 +2429,24 @@ impl ShroudManager {
     ///
     /// Vector of object IDs visible to this player
     pub fn get_visible_objects(&self, player_id: u32) -> Vec<ObjectID> {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return Vec::new();
         }
-
-        self.player_visible_objects[player_id as usize]
-            .iter()
-            .copied()
-            .collect()
+        let expected =
+            self.dense_visibility.visible_counts[idx] + self.player_visible_objects[idx].len();
+        let mut out = Vec::with_capacity(expected);
+        if self.dense_visibility.visible_counts[idx] > 0 {
+            let stamp = self.dense_visibility.player_vis_gen[idx];
+            let bit = 1u16 << idx;
+            for (id, slot) in self.dense_visibility.slots.iter().enumerate() {
+                if slot.vis_gen[idx] == stamp && (slot.visible_mask & bit) != 0 {
+                    out.push(id as ObjectID);
+                }
+            }
+        }
+        out.extend(self.player_visible_objects[idx].iter().copied());
+        out
     }
 
     /// O(1) "is any object currently visible" probe.
@@ -2158,10 +2455,12 @@ impl ShroudManager {
     /// materializing the snapshot Vec — hot presentation paths call this per
     /// object per frame and must not allocate.
     pub fn has_any_visible_object(&self, player_id: u32) -> bool {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return false;
         }
-        !self.player_visible_objects[player_id as usize].is_empty()
+        self.dense_visibility.visible_counts[idx] > 0
+            || !self.player_visible_objects[idx].is_empty()
     }
 
     /// Set the visibility update interval
@@ -2205,6 +2504,7 @@ impl ShroudManager {
     /// - Multiplayer match initialization
     /// - Debugging
     pub fn clear_all(&mut self) {
+        self.dense_visibility.clear_all();
         for visible_set in &mut self.player_visible_objects {
             visible_set.clear();
         }
@@ -2248,9 +2548,24 @@ impl ShroudManager {
             return;
         }
 
-        // Mark all visible objects as explored
-        for &obj_id in &self.player_visible_objects[player_id] {
-            self.player_explored_objects[player_id].insert(obj_id);
+        let stamp = self.dense_visibility.player_vis_gen[player_id];
+        let bit = 1u16 << player_id;
+        for slot in &mut self.dense_visibility.slots {
+            if slot.vis_gen[player_id] == stamp
+                && (slot.visible_mask & bit) != 0
+                && (slot.explored_mask & bit) == 0
+            {
+                slot.explored_mask |= bit;
+                self.dense_visibility.explored_counts[player_id] += 1;
+            }
+        }
+        // Mark all overflow visible objects as explored
+        let overflow_visible: Vec<ObjectID> =
+            self.player_visible_objects[player_id].iter().copied().collect();
+        for obj_id in overflow_visible {
+            if !self.dense_visibility.mark_explored(player_id, obj_id) {
+                self.player_explored_objects[player_id].insert(obj_id);
+            }
         }
     }
 
@@ -2265,11 +2580,15 @@ impl ShroudManager {
     ///
     /// `true` if the object has ever been seen by this player
     pub fn has_explored_object(&self, player_id: u32, object_id: ObjectID) -> bool {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return false;
         }
-
-        self.player_explored_objects[player_id as usize].contains(&object_id)
+        if (object_id as usize) < DENSE_OBJECT_VISIBILITY_LIMIT {
+            self.dense_visibility.is_explored(idx, object_id)
+        } else {
+            self.player_explored_objects[idx].contains(&object_id)
+        }
     }
 
     /// Check if a world position is currently visible to a player
@@ -2518,14 +2837,23 @@ impl ShroudManager {
     ///
     /// Vector of object IDs that have been explored by this player
     pub fn get_explored_objects(&self, player_id: u32) -> Vec<ObjectID> {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return Vec::new();
         }
-
-        self.player_explored_objects[player_id as usize]
-            .iter()
-            .copied()
-            .collect()
+        let expected =
+            self.dense_visibility.explored_counts[idx] + self.player_explored_objects[idx].len();
+        let mut out = Vec::with_capacity(expected);
+        if self.dense_visibility.explored_counts[idx] > 0 {
+            let bit = 1u16 << idx;
+            for (id, slot) in self.dense_visibility.slots.iter().enumerate() {
+                if (slot.explored_mask & bit) != 0 {
+                    out.push(id as ObjectID);
+                }
+            }
+        }
+        out.extend(self.player_explored_objects[idx].iter().copied());
+        out
     }
 
     /// O(1) "has any object ever been explored" probe.
@@ -2534,10 +2862,12 @@ impl ShroudManager {
     /// materializing the snapshot Vec — hot presentation paths call this per
     /// object per frame and must not allocate.
     pub fn has_any_explored_object(&self, player_id: u32) -> bool {
-        if player_id >= MAX_PLAYER_COUNT as u32 {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return false;
         }
-        !self.player_explored_objects[player_id as usize].is_empty()
+        self.dense_visibility.explored_counts[idx] > 0
+            || !self.player_explored_objects[idx].is_empty()
     }
 
     /// Set vision recalculation interval
@@ -2551,54 +2881,115 @@ impl ShroudManager {
     /// Host residual: Main GameLogic objects are not in ObjectManager on the default
     /// authority path. Register object membership so FOW object filters and
     /// presentation snapshots see host units without Arc registry dual-world.
+    #[inline]
     pub fn mark_host_object_seen(&mut self, player_id: u32, object_id: ObjectID) {
-        if player_id as usize >= MAX_PLAYER_COUNT {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return;
         }
-        let idx = player_id as usize;
-        self.player_visible_objects[idx].insert(object_id);
-        self.player_explored_objects[idx].insert(object_id);
+        if !self.dense_visibility.mark_visible(idx, object_id) {
+            self.player_visible_objects[idx].insert(object_id);
+        }
+        if !self.dense_visibility.mark_explored(idx, object_id) {
+            self.player_explored_objects[idx].insert(object_id);
+        }
     }
 
     /// Fogged ghost: explored but not currently visible.
+    #[inline]
     pub fn mark_host_object_explored(&mut self, player_id: u32, object_id: ObjectID) {
-        if player_id as usize >= MAX_PLAYER_COUNT {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return;
         }
-        self.player_explored_objects[player_id as usize].insert(object_id);
+        if !self.dense_visibility.mark_explored(idx, object_id) {
+            self.player_explored_objects[idx].insert(object_id);
+        }
     }
 
+    #[inline]
     pub fn set_host_object_shroud_status(
         &mut self,
         player_id: u32,
         object_id: ObjectID,
         status: ObjectShroudStatus,
     ) {
-        if player_id as usize >= MAX_PLAYER_COUNT {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return;
         }
-        self.host_object_shroud[player_id as usize].insert(object_id, status);
+        if !self.dense_visibility.set_shroud_status(idx, object_id, status) {
+            self.host_object_shroud[idx].insert(object_id, status);
+        }
     }
 
+    /// Combined host-vision update: sets shroud status and updates visible/explored
+    /// membership in a single slot touch.
+    #[inline]
+    pub fn set_host_object_vision_status(
+        &mut self,
+        player_id: u32,
+        object_id: ObjectID,
+        status: ObjectShroudStatus,
+    ) {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
+            return;
+        }
+        let mark_visible = matches!(
+            status,
+            ObjectShroudStatus::Clear | ObjectShroudStatus::PartialClear
+        );
+        let mark_explored = mark_visible || status == ObjectShroudStatus::Fogged;
+        if !self.dense_visibility.set_vision_status(
+            idx,
+            object_id,
+            status,
+            mark_visible,
+            mark_explored,
+        ) {
+            self.host_object_shroud[idx].insert(object_id, status);
+            if mark_visible {
+                self.player_visible_objects[idx].insert(object_id);
+            }
+            if mark_explored {
+                self.player_explored_objects[idx].insert(object_id);
+            }
+        }
+    }
+
+    #[inline]
     pub fn get_host_object_shroud_status(
         &self,
         player_id: u32,
         object_id: ObjectID,
     ) -> Option<ObjectShroudStatus> {
-        if player_id as usize >= MAX_PLAYER_COUNT {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return None;
         }
-        self.host_object_shroud[player_id as usize]
-            .get(&object_id)
-            .copied()
+        if (object_id as usize) < DENSE_OBJECT_VISIBILITY_LIMIT {
+            self.dense_visibility.get_shroud_status(idx, object_id)
+        } else {
+            self.host_object_shroud[idx].get(&object_id).copied()
+        }
     }
 
+    #[inline]
     pub fn host_object_ever_seen_mask(&self, object_id: ObjectID) -> PlayerMask {
-        self.host_object_ever_seen.get(&object_id).copied().unwrap_or(0)
+        if (object_id as usize) < DENSE_OBJECT_VISIBILITY_LIMIT {
+            self.dense_visibility.ever_seen_mask(object_id)
+        } else {
+            self.host_object_ever_seen.get(&object_id).copied().unwrap_or(0)
+        }
     }
 
+    #[inline]
     pub fn set_host_object_ever_seen_mask(&mut self, object_id: ObjectID, seen: PlayerMask) {
         let seen = seen & ((1 << MAX_PLAYER_COUNT) - 1);
+        if self.dense_visibility.set_ever_seen_mask(object_id, seen) {
+            return;
+        }
         if seen == 0 {
             self.host_object_ever_seen.remove(&object_id);
         } else {
@@ -2627,6 +3018,9 @@ impl ShroudManager {
     /// when its numeric ID was used by a retired object. Terrain shroud and
     /// parentless ghost snapshots are owned separately and must not be cleared.
     pub fn forget_host_object(&mut self, object_id: ObjectID) {
+        if self.dense_visibility.forget(object_id) {
+            return;
+        }
         for player in 0..MAX_PLAYER_COUNT {
             self.player_visible_objects[player].remove(&object_id);
             self.player_explored_objects[player].remove(&object_id);
@@ -2637,13 +3031,19 @@ impl ShroudManager {
 
     /// Host residual: clear per-player object membership before a full host vision pass.
     /// Does not touch terrain looker counters / shroud grid cells.
+    #[inline]
     pub fn clear_host_object_visibility(&mut self, player_id: u32) {
-        if player_id as usize >= MAX_PLAYER_COUNT {
+        let idx = player_id as usize;
+        if idx >= MAX_PLAYER_COUNT {
             return;
         }
-        let idx = player_id as usize;
-        self.player_visible_objects[idx].clear();
-        self.host_object_shroud[idx].clear();
+        self.dense_visibility.clear_player_visibility(idx);
+        if !self.player_visible_objects[idx].is_empty() {
+            self.player_visible_objects[idx].clear();
+        }
+        if !self.host_object_shroud[idx].is_empty() {
+            self.host_object_shroud[idx].clear();
+        }
         // Explored / ever-seen persist across frames (C++ explored territory).
     }
 

@@ -116,6 +116,9 @@ impl GameLogic {
 
         #[cfg(feature = "game_client")]
         let fx_player = self.local_player_id();
+        let auto_heal_scan_due =
+            crate::game_logic::host_usa_pilot::auto_find_healing_scan_frame(self.frame);
+        let enable_repulsors = self.enable_repulsors;
         // First pass: Dispatch object AI through the existing state machine.
         for &object_id in object_ids {
             // Advance local update timers. DISABLED_HACKED/EMP expire in
@@ -130,45 +133,56 @@ impl GameLogic {
             let mut missile_idle_audio: Option<(Option<String>, bool, Option<String>, glam::Vec3)> =
                 None;
             let mut fire_weapon_power_shot = false;
-            let (height_die_terrain, frenzy_expired, defection_fx_available) = self.objects.get(&object_id).map_or(
-                (None, false, false),
-                |object| {
-                    // Only a legacy HeightDie module needs this pre-callback
-                    // sample. Authored lifecycle modules sample at their own update.
-                    let height_die_terrain = if object.native_lifecycle.is_none() {
-                        let ini = object.legacy_height_die_ini();
-                        (object.height_die.is_some() || ini.is_some()).then(|| {
+            let Some(mut obj) = self.objects.get_mut(&object_id) else {
+                continue;
+            };
+            // Pre-compute rare read-only inputs that borrow `&self` only when
+            // the object actually carries those modules.
+            let needs_height_die = obj.native_lifecycle.is_none()
+                && (obj.height_die.is_some() || obj.legacy_height_die_ini().is_some());
+            let frenzy_expired = obj.weapon_bonus_frenzy
+                && obj.weapon_bonus_frenzy_until_frame > 0
+                && self.frame >= obj.weapon_bonus_frenzy_until_frame;
+            let needs_defection_fx = obj
+                .defection_helper
+                .as_ref()
+                .is_some_and(|helper| helper.undetected_defector && helper.do_defector_fx);
+            let mut height_die_terrain = None;
+            let mut defection_fx_available = false;
+            if needs_height_die || frenzy_expired || needs_defection_fx {
+                let _ = obj;
+                if needs_height_die || needs_defection_fx {
+                    if let Some(object) = self.objects.get(&object_id) {
+                        if needs_height_die {
+                            let ini = object.legacy_height_die_ini();
                             let terrain = self.height_die_terrain_at(
                                 object.get_position(),
                                 ini,
                                 object.ground_height,
                             );
-                            (terrain, ini)
-                        })
-                    } else {
-                        None
-                    };
-                    let frenzy_expired = object.weapon_bonus_frenzy
-                        && object.weapon_bonus_frenzy_until_frame > 0
-                        && self.frame >= object.weapon_bonus_frenzy_until_frame;
-                    let defection_fx_available =
-                        object.defection_helper.as_ref().is_some_and(|helper| {
-                            helper.undetected_defector && helper.do_defector_fx
-                        }) && self.receiving_drawable_available(object, presentation_effects);
-                    (height_die_terrain, frenzy_expired, defection_fx_available)
-                },
-            );
-            if frenzy_expired {
-                self.set_owned_frenzy_bonus(object_id, None, 0);
+                            height_die_terrain = Some((terrain, ini));
+                        }
+                        if needs_defection_fx {
+                            defection_fx_available =
+                                self.receiving_drawable_available(object, presentation_effects);
+                        }
+                    }
+                }
+                if frenzy_expired {
+                    self.set_owned_frenzy_bonus(object_id, None, 0);
+                }
+                let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                    continue;
+                };
+                obj = reborrowed;
             }
-            if let Some(obj) = self.objects.get_mut(&object_id) {
+            {
                 // CPP Drawable.cpp:1174-1204 advances opacity once per frame.
                 obj.tick_terrain_decal_fade();
-                let stump_pos = obj.get_position();
-                let stump_ori = obj.get_orientation();
                 if let Some(td) = obj.topple_data.as_mut() {
                     if let Some(name) = td.take_pending_stump_name() {
-                        pending_stump = Some((name, stump_pos, stump_ori, td.burned_at_topple));
+                        let burned = td.burned_at_topple;
+                        pending_stump = Some((name, obj.get_position(), obj.get_orientation(), burned));
                     }
                 }
                 obj.tick_selection_flash();
@@ -197,26 +211,29 @@ impl GameLogic {
                         }
                     }
                 }
-                let _ = obj;
-                if let Some(flash) = defection_flash {
-                    self.present_defection_flash(object_id, flash);
+                if defection_flash.is_some() || fire_weapon_power_shot {
+                    let _ = obj;
+                    if let Some(flash) = defection_flash {
+                        self.present_defection_flash(object_id, flash);
+                    }
+                    if fire_weapon_power_shot {
+                        self.unit_command_set_ai_state_with_effects(
+                            object_id,
+                            crate::game_logic::AIState::Attacking,
+                            presentation_effects,
+                        )?;
+                    }
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        continue;
+                    };
+                    obj = reborrowed;
                 }
-                if fire_weapon_power_shot {
-                    self.unit_command_set_ai_state_with_effects(
-                        object_id,
-                        crate::game_logic::AIState::Attacking,
-                        presentation_effects,
-                    )?;
-                }
-                let Some(obj) = self.objects.get_mut(&object_id) else {
-                    continue;
-                };
                 // CPP PoisonedBehavior owns its timer on this Object. Movement
                 // authority only changes pose ownership; its diagnostic shadow
                 // does not schedule or apply another poison pulse.
                 let poison_damage = obj.tick_poisoned_behavior(self.frame);
-                let _ = obj;
                 if let Some((dot, death_ty)) = poison_damage {
+                    let _ = obj;
                     poison_kill = self.apply_residual_damage_owned_with_effects(
                         object_id,
                         dot,
@@ -226,10 +243,11 @@ impl GameLogic {
                         Some(crate::game_logic::host_poisoned_behavior::poison_dot_fx_override()),
                         presentation_effects,
                     )?;
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        continue;
+                    };
+                    obj = reborrowed;
                 }
-                let Some(obj) = self.objects.get_mut(&object_id) else {
-                    continue;
-                };
                 // CPP LifetimeUpdate::update calls Object::kill at this point,
                 // then sleeps forever. End the module/Object loan before the
                 // receiving Body dispatch; its immediate callbacks can reenter.
@@ -237,28 +255,44 @@ impl GameLogic {
                     self.frame,
                     self.native_hulk_max_lifetime_override,
                 );
-                let _ = obj;
-                self.tick_native_lifecycle_with_effects(object_id, presentation_effects)?;
-                if lifetime_due {
-                    lifetime_kill = self
-                        .apply_owned_kill_with_effects(
-                            object_id,
-                            crate::game_logic::combat::DamageType::Unresistable,
-                            crate::game_logic::host_usa_pilot::HostDeathType::Normal,
-                            presentation_effects,
-                        )?
-                        .is_some_and(|result| result.destroyed());
+                let has_native_lifecycle = obj.native_lifecycle.is_some();
+                if has_native_lifecycle || lifetime_due {
+                    let _ = obj;
+                    if has_native_lifecycle {
+                        self.tick_native_lifecycle_with_effects(object_id, presentation_effects)?;
+                    }
+                    if lifetime_due {
+                        lifetime_kill = self
+                            .apply_owned_kill_with_effects(
+                                object_id,
+                                crate::game_logic::combat::DamageType::Unresistable,
+                                crate::game_logic::host_usa_pilot::HostDeathType::Normal,
+                                presentation_effects,
+                            )?
+                            .is_some_and(|result| result.destroyed());
+                    }
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        continue;
+                    };
+                    obj = reborrowed;
                 }
                 #[cfg(feature = "game_client")]
-                let fx_operation_environment = self.objects.get(&object_id).and_then(|object| {
-                    (object.topple_data.is_some() || object.structure_collapse_data.is_some()
-                        || (!object.status.under_construction
-                            && (object.missile_launcher_building.is_some()
-                                || object.missile_launcher_ini().is_some())))
-                        .then(|| self.observe_object_fx_environment_for(object_id))
-                });
-                let Some(obj) = self.objects.get_mut(&object_id) else {
-                    continue;
+                let needs_fx_env = obj.topple_data.is_some()
+                    || obj.structure_collapse_data.is_some()
+                    || (!obj.status.under_construction
+                        && (obj.missile_launcher_building.is_some()
+                            || obj.missile_launcher_ini().is_some()));
+                #[cfg(feature = "game_client")]
+                let fx_operation_environment = if needs_fx_env {
+                    let _ = obj;
+                    let env = Some(self.observe_object_fx_environment_for(object_id));
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        continue;
+                    };
+                    obj = reborrowed;
+                    env
+                } else {
+                    None
                 };
                 // C++ MissileLauncherBuildingUpdate::update (ready-frame door SM).
                 let ml_pos = obj.get_position();
@@ -289,7 +323,14 @@ impl GameLogic {
                     (None, false)
                 };
                 #[cfg(not(feature = "game_client"))]
-                let (play, stop) = obj.tick_missile_launcher_building(self.frame);
+                let (play, stop) = if !obj.status.under_construction
+                    && (obj.missile_launcher_building.is_some()
+                        || obj.missile_launcher_ini().is_some())
+                {
+                    obj.tick_missile_launcher_building(self.frame)
+                } else {
+                    (None, false)
+                };
                 if play.is_some() || stop {
                     let stop_name = obj
                         .missile_launcher_building
@@ -314,24 +355,41 @@ impl GameLogic {
                 {
                     obj.tick_force_reload_when_idle(self.frame);
                 }
-                let _ = obj;
-                if reenabled_from_subdual {
-                    self.admit_host_radar_disabled_edges(object_id);
-                    self.admit_owned_producer_energy_edge(object_id, false);
-                }
-                self.tick_owned_firing_tracker_coast(object_id);
-                let Some(object) = self.objects.get(&object_id) else {
-                    continue;
-                };
-                let rates = [0u8, 1, 2]
+                let firing_coast_due = obj.continuous_fire_coast_until_frame != 0
+                    && self.frame > obj.continuous_fire_coast_until_frame;
+                let has_weapons = [0u8, 1, 2]
                     .iter()
-                    .any(|&slot| object.weapon_slot(slot).is_some())
-                    .then(|| self.receiving_weapon_rates_of_fire(object));
+                    .any(|&slot| obj.weapon_slot(slot).is_some());
+                let rates = if reenabled_from_subdual || firing_coast_due || has_weapons {
+                    let _ = obj;
+                    if reenabled_from_subdual {
+                        self.admit_host_radar_disabled_edges(object_id);
+                        self.admit_owned_producer_energy_edge(object_id, false);
+                    }
+                    if firing_coast_due {
+                        self.tick_owned_firing_tracker_coast(object_id);
+                    }
+                    let rates = if has_weapons {
+                        let Some(object) = self.objects.get(&object_id) else {
+                            continue;
+                        };
+                        [0u8, 1, 2]
+                            .iter()
+                            .any(|&slot| object.weapon_slot(slot).is_some())
+                            .then(|| self.receiving_weapon_rates_of_fire(object))
+                    } else {
+                        None
+                    };
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        continue;
+                    };
+                    obj = reborrowed;
+                    rates
+                } else {
+                    None
+                };
                 #[cfg(not(feature = "game_client"))]
                 let topple_viewer = self.local_player_id();
-                let Some(mut obj) = self.objects.get_mut(&object_id) else {
-                    continue;
-                };
                 // C++ ObjectWeaponStatusHelper every-frame getStatus:
                 // refill auto-reload clips and flip READY when ClipReloadTime elapses.
                 if let Some(rates) = rates {
@@ -361,6 +419,7 @@ impl GameLogic {
                     ));
                 }
                 if disguise_halfpoint.is_some_and(|(_, gaining, _)| !gaining) {
+                    let _ = obj;
                     self.refresh_sub_objects_after_disguise(object_id);
                     let Some(revealed) = self.objects.get_mut(&object_id) else {
                         continue;
@@ -368,7 +427,7 @@ impl GameLogic {
                     obj = revealed;
                 }
                 // Advance the receiving object's topple state before height death.
-                {
+                if obj.topple_data.is_some() {
                     #[cfg(feature = "game_client")]
                     {
                         topple_kill = if let Some(fx_operation_environment) =
@@ -413,11 +472,11 @@ impl GameLogic {
                         };
                         topple_kill = obj.tick_topple_with_fx(&mut dispatch);
                     }
-                    let stump_pos = obj.get_position();
-                    let stump_ori = obj.get_orientation();
                     if let Some(td) = obj.topple_data.as_mut() {
                         if let Some(name) = td.take_pending_stump_name() {
-                            pending_stump = Some((name, stump_pos, stump_ori, td.burned_at_topple));
+                            let burned = td.burned_at_topple;
+                            pending_stump =
+                                Some((name, obj.get_position(), obj.get_orientation(), burned));
                         }
                     }
                 }
@@ -434,10 +493,15 @@ impl GameLogic {
                 if !topple_kill && obj.jet_slow_death.as_ref().is_some_and(|jet| jet.is_active()) {
                     if obj.native_die_runtime.slow_death.is_some() {
                         let birth = (obj.visual_object_generation, self.visual_world_epoch);
+                        let _ = obj;
                         let done = self.tick_authored_jet_slow_death(object_id, presentation_effects)?;
                         if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
                             continue;
                         }
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                            continue;
+                        };
+                        obj = reborrowed;
                     } else {
                         let pos = obj.get_position();
                         let ori = obj.get_orientation();
@@ -450,24 +514,26 @@ impl GameLogic {
                         if !self.set_owned_object_position_with_effects(object_id, position, self.frame, presentation_effects) {
                             continue;
                         }
-                        let Some(obj) = self.objects.get_mut(&object_id) else { continue };
-                        obj.set_orientation_with_effects(ori + d_roll, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
-                        obj.apply_jet_death_phase(event);
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else { continue };
+                        reborrowed.set_orientation_with_effects(ori + d_roll, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
+                        reborrowed.apply_jet_death_phase(event);
                         topple_kill = done;
                         final_death_destroy = done;
+                        obj = reborrowed;
                     }
                 }
-                let Some(obj) = self.objects.get_mut(&object_id) else { continue };
                 if !topple_kill
                     && obj.native_die_runtime.slow_death.is_some_and(|state| state.helicopter.is_some())
                 {
                     let birth = (obj.visual_object_generation, self.visual_world_epoch);
+                    let _ = obj;
                     let done = self.tick_authored_helicopter_slow_death(object_id, presentation_effects)?;
                     if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
                         continue;
                     }
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else { continue };
+                    obj = reborrowed;
                 }
-                let Some(obj) = self.objects.get_mut(&object_id) else { continue };
                 // Wave 773: under coupled shadow, HelicopterSlowDeathBehavior is owned by
                 // GW tick_status_timer_expirations + its owned Helicopter completion drain.
                 {
@@ -491,24 +557,24 @@ impl GameLogic {
                         if !self.set_owned_object_position_with_effects(object_id, position, self.frame, presentation_effects) {
                             continue;
                         }
-                        let Some(obj) = self.objects.get_mut(&object_id) else { continue };
-                        obj.set_orientation_with_effects(ori + dori, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
-                        let obj = if std::mem::take(&mut event.held) {
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else { continue };
+                        reborrowed.set_orientation_with_effects(ori + dori, &mut presentation_effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory));
+                        let reborrowed = if std::mem::take(&mut event.held) {
                             self.set_owned_passenger_held(object_id, true, presentation_effects);
                             if !self.spawn_identity_matches(object_id, birth, epoch) {
                                 continue;
                             }
-                            let Some(obj) = self.objects.get_mut(&object_id) else { continue };
-                            obj
+                            let Some(r) = self.objects.get_mut(&object_id) else { continue };
+                            r
                         } else {
-                            obj
+                            reborrowed
                         };
-                        obj.apply_heli_death_phase(event);
+                        reborrowed.apply_heli_death_phase(event);
                         topple_kill = done;
                         final_death_destroy = done;
+                        obj = reborrowed;
                     }
                 }
-                let Some(obj) = self.objects.get_mut(&object_id) else { continue };
                 // Wave 774: under coupled shadow, SlowDeathBehavior is owned by
                 // GW tick_status_timer_expirations + its owned Slow completion drain.
                 let ordinary_death_active = !topple_kill
@@ -516,113 +582,413 @@ impl GameLogic {
                         obj.jet_slow_death.is_none() && state.helicopter.is_none()
                     })
                     && obj.slow_death.as_ref().is_some_and(|timer| timer.is_active());
-                let obj = if ordinary_death_active && obj.native_die_runtime.slow_death.is_some() {
+                if ordinary_death_active && obj.native_die_runtime.slow_death.is_some() {
                     let birth = (obj.visual_object_generation, self.visual_world_epoch);
+                    let _ = obj;
                     let done = self.tick_authored_slow_death_base(
                         object_id, presentation_effects,
                     )?;
                     if done || !self.spawn_identity_matches(object_id, birth.0, birth.1) {
                         continue;
                     }
-                    let Some(obj) = self.objects.get_mut(&object_id) else { continue };
-                    obj
-                } else {
-                    if ordinary_death_active {
-                        topple_kill = obj.tick_slow_death(self.frame);
-                        final_death_destroy = topple_kill;
-                    }
-                    obj
-                };
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else { continue };
+                    obj = reborrowed;
+                } else if ordinary_death_active {
+                    topple_kill = obj.tick_slow_death(self.frame);
+                    final_death_destroy = topple_kill;
+                }
                 // Wave 775: under coupled shadow, StructureCollapseUpdate is owned by
                 // Optional movement authority advances the animation; DONE never deletes.
-                {
-                    if !topple_kill && obj.structure_collapse_data.is_some() {
-                        #[cfg(feature = "game_client")]
-                        let _completed = Self::with_object_fx_services(
-                            &mut self.session_view,
-                            &mut self.queued_audio_events,
-                            fx_player,
-                            self.world_services.shroud(),
-                            presentation_effects,
-                            fx_operation_environment
-                                .as_ref()
-                                .expect("collapse requires an FX environment"),
-                            self.world_services.terrain(),
-                            &self.logic_random,
-                            |view| {
-                                let shroud = self.world_services.shroud();
-                                let logic_random = view.logic_random;
-                                let mut dispatch =
-                                    |name: &str, object: &Object, at_object: bool| {
-                                        Self::dispatch_object_phase_fx_with_view(
-                                            name, object, at_object, fx_player, shroud, view,
-                                        );
-                                    };
-                                obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch, logic_random)
-                            },
-                        );
-                        #[cfg(not(feature = "game_client"))]
-                        let _completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
-                    }
-                }
-                // StructureTopple lends this Object only for bounded phases;
-                // its original FX/crushing callbacks run on the owner below.
-            }
-            if let Some((name, pos, ori, burned)) = pending_stump {
-                self.spawn_topple_stump_with_effects(&name, pos, ori, burned, presentation_effects);
-            }
-            #[cfg(feature = "game_client")]
-            let fx_operation_environment = self
-                .objects
-                .get(&object_id)
-                .is_some_and(|object| object.structure_collapse_data.is_some())
-                .then(|| self.observe_object_fx_environment_for(object_id));
-            if let Some(obj) = self.objects.get_mut(&object_id) {
-                obj.poll_slow_death_phase_fx(self.frame);
-                #[cfg(feature = "game_client")]
-                if let Some(fx_operation_environment) = fx_operation_environment.as_ref() {
-                    let _ = Self::with_object_fx_services(
+                if !topple_kill && obj.structure_collapse_data.is_some() {
+                    #[cfg(feature = "game_client")]
+                    let _completed = Self::with_object_fx_services(
                         &mut self.session_view,
                         &mut self.queued_audio_events,
                         fx_player,
                         self.world_services.shroud(),
                         presentation_effects,
-                        fx_operation_environment,
+                        fx_operation_environment
+                            .as_ref()
+                            .expect("collapse requires an FX environment"),
                         self.world_services.terrain(),
                         &self.logic_random,
                         |view| {
                             let shroud = self.world_services.shroud();
                             let logic_random = view.logic_random;
-                            let mut dispatch = |name: &str, object: &Object, at_object: bool| {
-                                Self::dispatch_object_phase_fx_with_view(
-                                    name, object, at_object, fx_player, shroud, view,
-                                );
-                            };
-                            obj.poll_structure_collapse_phase_with_fx(self.frame, &mut dispatch, logic_random)
+                            let mut dispatch =
+                                |name: &str, object: &Object, at_object: bool| {
+                                    Self::dispatch_object_phase_fx_with_view(
+                                        name, object, at_object, fx_player, shroud, view,
+                                    );
+                                };
+                            obj.tick_structure_collapse_with_fx(self.frame, &mut dispatch, logic_random)
                         },
                     );
+                    #[cfg(not(feature = "game_client"))]
+                    let _completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
                 }
-                #[cfg(not(feature = "game_client"))]
-                let _ = obj.poll_structure_collapse_phase_fx(self.frame, &self.logic_random);
-            }
-            // C++ doPhaseStuff(FINAL) runs the FX before the weapon. Drain the
-            // FX at this callback boundary, rather than after weapon damage.
-            if final_death_destroy {
-                let birth = self.objects.get(&object_id)
-                    .map(|object| object.visual_draw_identity_token.clone());
-                let epoch = self.visual_world_epoch;
-                let has_weapon = self.objects.get(&object_id)
-                    .and_then(|object| object.slow_death.as_ref())
-                    .is_some_and(|slow| slow.weapon_final.is_some());
-                if has_weapon {
-                    let fx = self.objects.get_mut(&object_id)
-                        .and_then(|object| object.pending_death_fx.take());
-                    if let Some(fx) = fx {
-                        let position = self.objects.get(&object_id)
-                            .map(|object| object.get_position())
-                            .unwrap_or(Vec3::ZERO);
+                // StructureTopple lends this Object only for bounded phases;
+                // its original FX/crushing callbacks run on the owner below.
+                if pending_stump.is_none() && obj.structure_collapse_data.is_none() {
+                    obj.poll_slow_death_phase_fx(self.frame);
+                } else {
+                    let _ = obj;
+                    if let Some((name, pos, ori, burned)) = pending_stump.take() {
+                        self.spawn_topple_stump_with_effects(
+                            &name,
+                            pos,
+                            ori,
+                            burned,
+                            presentation_effects,
+                        );
+                    }
+                    #[cfg(feature = "game_client")]
+                    let collapse_fx_env = self
+                        .objects
+                        .get(&object_id)
+                        .is_some_and(|object| object.structure_collapse_data.is_some())
+                        .then(|| self.observe_object_fx_environment_for(object_id));
+                    let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                        continue;
+                    };
+                    reborrowed.poll_slow_death_phase_fx(self.frame);
+                    #[cfg(feature = "game_client")]
+                    if let Some(fx_operation_environment) = collapse_fx_env.as_ref() {
+                        let _ = Self::with_object_fx_services(
+                            &mut self.session_view,
+                            &mut self.queued_audio_events,
+                            fx_player,
+                            self.world_services.shroud(),
+                            presentation_effects,
+                            fx_operation_environment,
+                            self.world_services.terrain(),
+                            &self.logic_random,
+                            |view| {
+                                let shroud = self.world_services.shroud();
+                                let logic_random = view.logic_random;
+                                let mut dispatch = |name: &str, object: &Object, at_object: bool| {
+                                    Self::dispatch_object_phase_fx_with_view(
+                                        name, object, at_object, fx_player, shroud, view,
+                                    );
+                                };
+                                reborrowed.poll_structure_collapse_phase_with_fx(
+                                    self.frame,
+                                    &mut dispatch,
+                                    logic_random,
+                                )
+                            },
+                        );
+                    }
+                    #[cfg(not(feature = "game_client"))]
+                    let _ = reborrowed
+                        .poll_structure_collapse_phase_fx(self.frame, &self.logic_random);
+                    obj = reborrowed;
+                }
+
+                // Fast-check rare death/effect/lifecycle tail passes while we
+                // already hold `obj` mutably.
+                let has_heli_slow_death = obj.helicopter_slow_death.is_some();
+                let has_active_structure_topple = !topple_kill
+                    && obj.structure_topple_data.as_ref().is_some_and(|data| {
+                        !matches!(
+                            data.state,
+                            crate::game_logic::host_structure_topple::HostStructureToppleState::Standing
+                                | crate::game_logic::host_structure_topple::HostStructureToppleState::Done
+                        )
+                    });
+                let has_temp_weapon_damaged = !obj.temporary_weapon_runtime.damaged.is_empty();
+                let has_effects = !obj.pending_transition_damage_fx.is_empty()
+                    || obj.pending_death_fx.is_some()
+                    || obj.pending_death_audio.is_some();
+                let has_bone_fx = obj.bone_fx_damage.is_some();
+                let has_create_die = obj.native_die_runtime.pending_create.is_some()
+                    || !obj.pending_create_object_die_spawns.is_empty();
+                let needs_ai_dead_entry =
+                    obj.ai_death_pending() && obj.ai_state() != AIState::Dead;
+
+                // Single-borrow fast path for ordinary live objects (static props,
+                // structures, idle units with no active death/effect/special states).
+                if !final_death_destroy
+                    && !has_heli_slow_death
+                    && !has_active_structure_topple
+                    && !has_temp_weapon_damaged
+                    && !has_effects
+                    && !has_bone_fx
+                    && !has_create_die
+                    && !needs_ai_dead_entry
+                    && !lifetime_kill
+                    && missile_idle_audio.is_none()
+                    && disguise_halfpoint.is_none()
+                    && !poison_kill
+                    && !topple_kill
+                    && !obj.is_parachuting()
+                    && !obj.status.rappelling
+                    && obj.get_template().pilot_find_vehicle.is_none()
+                    && !auto_heal_scan_due
+                    && (!enable_repulsors || !obj.is_kind_of(KindOf::CanBeRepulsed))
+                    && obj.crate_created.is_none()
+                    && !(obj.is_hunting()
+                        && matches!(obj.ai_state(), AIState::Idle)
+                        && obj.target.is_none()
+                        && obj.is_alive())
+                    && !(matches!(obj.unit_ai_runtime.current_leaf_state(), AIState::Idle)
+                        && (obj.unit_ai_runtime.machine().idle_initialized
+                            || obj.idle_mood_reset_pending))
+                    && matches!(obj.ai_state(), AIState::Idle)
+                    && !obj.has_temporary_ai_move()
+                    && !obj.face_active()
+                    && !obj.dozer_tasks.primary.control.initialized
+                    && !obj.dozer_tasks.requests.iter().any(|r| r.target.is_some())
+                {
+                    let retry_due = obj.consume_due_path_retry(self.frame);
+                    let _ = obj;
+                    if retry_due {
+                        self.requeue_expired_path_request(object_id);
+                    }
+                    continue;
+                }
+                let _ = obj;
+                // C++ doPhaseStuff(FINAL) runs the FX before the weapon. Drain the
+                // FX at this callback boundary, rather than after weapon damage.
+                if final_death_destroy {
+                    let birth = self.objects.get(&object_id)
+                        .map(|object| object.visual_draw_identity_token.clone());
+                    let epoch = self.visual_world_epoch;
+                    let has_weapon = self.objects.get(&object_id)
+                        .and_then(|object| object.slow_death.as_ref())
+                        .is_some_and(|slow| slow.weapon_final.is_some());
+                    if has_weapon {
+                        let fx = self.objects.get_mut(&object_id)
+                            .and_then(|object| object.pending_death_fx.take());
+                        if let Some(fx) = fx {
+                            let position = self.objects.get(&object_id)
+                                .map(|object| object.get_position())
+                                .unwrap_or(Vec3::ZERO);
+                            if !self.dispatch_fx_list_at_host_object_with_effects(
+                                &fx, object_id, None, presentation_effects,
+                            ) {
+                                #[cfg(feature = "game_client")]
+                                let mut sounds = self.fx_list_sound_names(&fx);
+                                #[cfg(not(feature = "game_client"))]
+                                let mut sounds = crate::game_logic::sound_names_for_fx_list(&fx);
+                                if sounds.is_empty() {
+                                    sounds = heli_fx_fallback_sounds(&fx);
+                                }
+                                for sound in sounds {
+                                    self.queue_audio_event(
+                                        AudioEventRequest::new(&sound)
+                                            .with_object(object_id)
+                                            .with_position(position)
+                                            .with_priority(190),
+                                    );
+                                }
+                            }
+                        }
+                        if self.visual_world_epoch != epoch || !self.objects.get(&object_id)
+                            .is_some_and(|object| birth.as_ref().is_some_and(|birth|
+                                std::sync::Arc::ptr_eq(birth, &object.visual_draw_identity_token)))
+                        {
+                            continue;
+                        }
+                        // Take before firing: weapon effects can synchronously re-enter.
+                        let weapon = self.objects.get_mut(&object_id)
+                            .and_then(|object| object.slow_death.as_mut())
+                            .and_then(|slow| slow.weapon_final.take());
+                        if let Some(weapon) = weapon {
+                            let spec = crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec {
+                                module_source_index: 0,
+                                weapon_template_name: weapon.clone(),
+                                weapon_slot: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
+                            };
+                            if !self.weapon_definitions.as_ref().is_some_and(|weapons| weapons.contains_key(&weapon.to_ascii_lowercase()))
+                                || self.create_and_fire_temp_weapon_with_effects(object_id, &spec, presentation_effects)?.is_none()
+                            {
+                                log::error!("SlowDeath FINAL weapon '{weapon}' is not available in the receiving world");
+                            }
+                            if self.visual_world_epoch != epoch || !self.objects.get(&object_id)
+                                .is_some_and(|object| birth.as_ref().is_some_and(|birth|
+                                    std::sync::Arc::ptr_eq(birth, &object.visual_draw_identity_token)))
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                }
+                if has_heli_slow_death {
+                    self.sync_helicopter_attach_particle(object_id);
+                }
+                if has_active_structure_topple {
+                    self.update_owned_structure_topple_with_effects(object_id, presentation_effects)
+                        .map_err(generals_sim::GameLogicError::Configuration)?;
+                }
+                // Reactions ran in the Body callback. Only continuous weapons tick here.
+                if has_temp_weapon_damaged
+                    || self
+                        .objects
+                        .get(&object_id)
+                        .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty())
+                {
+                    self.execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects)?;
+                }
+                // C++ TransitionDamageFX + FXListDie → FXList::doFXObj / doFXPos.
+                let (transition_evs, death_fx, death_audio, death_audio_stop, death_killer) =
+                    if has_effects
+                        || final_death_destroy
+                        || has_heli_slow_death
+                        || has_active_structure_topple
+                        || has_temp_weapon_damaged
+                    {
+                        if let Some(o) = self.objects.get_mut(&object_id) {
+                            let te = o.take_pending_transition_damage_fx();
+                            let (df, da) = o.take_pending_death_fx_audio();
+                            let stop = o.take_pending_death_audio_stop();
+                            let killer = o.last_damage_source;
+                            (te, df, da, stop, killer)
+                        } else {
+                            (Vec::new(), None, None, false, None)
+                        }
+                    } else {
+                        (Vec::new(), None, None, false, None)
+                    };
+                let has_effects =
+                    !transition_evs.is_empty() || death_fx.is_some() || death_audio.is_some();
+                if has_effects {
+                    // Draining the fields above changes neither pose nor Draw state.
+                    // Capture both before the first synchronous effect can change
+                    // the Object or replace its allocation under the same ID.
+                    let (pos, transition_owner_identity) = self
+                        .objects
+                        .get(&object_id)
+                        .map(|object| {
+                            (
+                                object.get_position(),
+                                Some(self.live_draw_playback_identity(object)),
+                            )
+                        })
+                        .unwrap_or((glam::Vec3::ZERO, None));
+                    for ev in transition_evs {
+                        if let Some(a) = ev.audio_name {
+                            self.queue_audio_event(
+                                AudioEventRequest::new(&a)
+                                    .with_object(object_id)
+                                    .with_position(pos)
+                                    .with_priority(140),
+                            );
+                        }
+                        if let Some(fx) = ev.fx_name {
+                            if !self.dispatch_fx_list_at_host_object_with_effects(
+                                &fx,
+                                object_id,
+                                None,
+                                presentation_effects,
+                            ) {
+                                #[cfg(feature = "game_client")]
+                                let sounds = self.fx_list_sound_names(&fx);
+                                #[cfg(not(feature = "game_client"))]
+                                let sounds = crate::game_logic::sound_names_for_fx_list(&fx);
+                                for sound in sounds {
+                                    self.queue_audio_event(
+                                        AudioEventRequest::new(&sound)
+                                            .with_object(object_id)
+                                            .with_position(pos)
+                                            .with_priority(130),
+                                    );
+                                }
+                            }
+                        }
+                        for fx in ev.extra_fx_names {
+                            let _ = self.dispatch_fx_list_at_host_object_with_effects(
+                                &fx,
+                                object_id,
+                                None,
+                                presentation_effects,
+                            );
+                        }
+                        if !ev.ocl_names.is_empty()
+                            && let Some(identity) = transition_owner_identity.as_ref()
+                        {
+                            let ocl = crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent {
+                                ocl_names: ev.ocl_names,
+                                ocl_locs: ev.ocl_locs,
+                                ..Default::default()
+                            };
+                            self.execute_receiving_transition_damage_fx(
+                                object_id,
+                                identity,
+                                ocl,
+                                None,
+                                self.frame,
+                                self.local_player_id(),
+                                presentation_effects,
+                            )?;
+                        }
+                        // A queued OCL can retire and replace its source before
+                        // particle retirement or later effects on that actor.
+                        if !transition_owner_identity
+                            .as_ref()
+                            .is_some_and(|expected_identity| {
+                                self.objects.get(&object_id).is_some_and(|object| {
+                                    self.live_draw_playback_identity(object) == *expected_identity
+                                })
+                            })
+                        {
+                            break;
+                        }
+                        if let Some(old) = ev.clear_old_state {
+                            if let Some(cfg) = self
+                                .objects
+                                .get_mut(&object_id)
+                                .and_then(|o| o.transition_damage_fx.as_mut())
+                            {
+                                for id in cfg.take_attached_ids(old) {
+                                    self.combat_particles.deactivate(id, presentation_effects);
+                                }
+                            }
+                        }
+                        if !ev.particles.is_empty() {
+                            let ids = self.spawn_queued_transition_particles(
+                                object_id,
+                                &ev.particles,
+                                presentation_effects,
+                            );
+                            if let Some(cfg) = self
+                                .objects
+                                .get_mut(&object_id)
+                                .and_then(|o| o.transition_damage_fx.as_mut())
+                            {
+                                cfg.store_attached_ids(ev.new_state, ids);
+                            }
+                        }
+                    }
+                    // The death callbacks below were drained from the same
+                    // incarnation as the transition events. A reentrant OCL may
+                    // have retired it and admitted a new object with the same ID.
+                    if transition_owner_identity.as_ref().is_some_and(|expected| {
+                        !self
+                            .objects
+                            .get(&object_id)
+                            .is_some_and(|object| self.live_draw_playback_identity(object) == *expected)
+                    }) {
+                        continue;
+                    }
+                    if let Some(a) = death_audio {
+                        let mut req = AudioEventRequest::new(&a)
+                            .with_object(object_id)
+                            .with_position(pos)
+                            .with_priority(200);
+                        if death_audio_stop {
+                            req = req.stopping();
+                        } else if a.contains("DamagedLoop") || a.contains("DeathLoop") {
+                            req = req.looping();
+                        }
+                        self.queue_audio_event(req);
+                    }
+                    if let Some(fx) = death_fx {
                         if !self.dispatch_fx_list_at_host_object_with_effects(
-                            &fx, object_id, None, presentation_effects,
+                            &fx,
+                            object_id,
+                            death_killer,
+                            presentation_effects,
                         ) {
                             #[cfg(feature = "game_client")]
                             let mut sounds = self.fx_list_sound_names(&fx);
@@ -635,226 +1001,29 @@ impl GameLogic {
                                 self.queue_audio_event(
                                     AudioEventRequest::new(&sound)
                                         .with_object(object_id)
-                                        .with_position(position)
+                                        .with_position(pos)
                                         .with_priority(190),
                                 );
                             }
                         }
                     }
-                    if self.visual_world_epoch != epoch || !self.objects.get(&object_id)
-                        .is_some_and(|object| birth.as_ref().is_some_and(|birth|
-                            std::sync::Arc::ptr_eq(birth, &object.visual_draw_identity_token)))
-                    {
-                        continue;
-                    }
-                    // Take before firing: weapon effects can synchronously re-enter.
-                    let weapon = self.objects.get_mut(&object_id)
-                        .and_then(|object| object.slow_death.as_mut())
-                        .and_then(|slow| slow.weapon_final.take());
-                    if let Some(weapon) = weapon {
-                        let spec = crate::game_logic::host_temporary_weapon_behavior::FireWeaponWhenDeadEphemeralWeaponSpec {
-                            module_source_index: 0,
-                            weapon_template_name: weapon.clone(),
-                            weapon_slot: crate::game_logic::host_temporary_weapon_behavior::TemporaryWeaponSlot::Primary,
-                        };
-                        if !self.weapon_definitions.as_ref().is_some_and(|weapons| weapons.contains_key(&weapon.to_ascii_lowercase()))
-                            || self.create_and_fire_temp_weapon_with_effects(object_id, &spec, presentation_effects)?.is_none()
-                        {
-                            log::error!("SlowDeath FINAL weapon '{weapon}' is not available in the receiving world");
-                        }
-                        if self.visual_world_epoch != epoch || !self.objects.get(&object_id)
-                            .is_some_and(|object| birth.as_ref().is_some_and(|birth|
-                                std::sync::Arc::ptr_eq(birth, &object.visual_draw_identity_token)))
-                        {
-                            continue;
-                        }
-                    }
-                }
-            }
-            self.sync_helicopter_attach_particle(object_id);
-            if !topple_kill {
-                self.update_owned_structure_topple_with_effects(object_id, presentation_effects)
-                    .map_err(generals_sim::GameLogicError::Configuration)?;
-            } else {
-            }
-            // Reactions ran in the Body callback. Only continuous weapons tick here.
-            if self
-                .objects
-                .get(&object_id)
-                .is_some_and(|object| !object.temporary_weapon_runtime.damaged.is_empty())
-            {
-                self.execute_temporary_weapon_continuous_with_effects(object_id, presentation_effects)?;
-            }
-            // C++ TransitionDamageFX + FXListDie → FXList::doFXObj / doFXPos.
-            {
-                let (transition_evs, death_fx, death_audio, death_audio_stop, death_killer) =
-                    if let Some(o) = self.objects.get_mut(&object_id) {
-                        let te = o.take_pending_transition_damage_fx();
-                        let (df, da) = o.take_pending_death_fx_audio();
-                        let stop = o.take_pending_death_audio_stop();
-                        let killer = o.last_damage_source;
-                        (te, df, da, stop, killer)
-                    } else {
-                        (Vec::new(), None, None, false, None)
-                    };
-                let has_effects = !transition_evs.is_empty() || death_fx.is_some() || death_audio.is_some();
-                // Draining the fields above changes neither pose nor Draw state.
-                // Capture both before the first synchronous effect can change
-                // the Object or replace its allocation under the same ID.
-                let (pos, transition_owner_identity) = has_effects
-                    .then(|| self.objects.get(&object_id))
-                    .flatten()
-                    .map(|object| (
-                        object.get_position(),
-                        Some(self.live_draw_playback_identity(object)),
-                    ))
-                    .unwrap_or((glam::Vec3::ZERO, None));
-                for ev in transition_evs {
-                    if let Some(a) = ev.audio_name {
-                        self.queue_audio_event(
-                            AudioEventRequest::new(&a)
-                                .with_object(object_id)
-                                .with_position(pos)
-                                .with_priority(140),
-                        );
-                    }
-                    if let Some(fx) = ev.fx_name {
-                        if !self.dispatch_fx_list_at_host_object_with_effects(
-                            &fx,
-                            object_id,
-                            None,
-                            presentation_effects,
-                        ) {
-                            #[cfg(feature = "game_client")]
-                            let sounds = self.fx_list_sound_names(&fx);
-                            #[cfg(not(feature = "game_client"))]
-                            let sounds = crate::game_logic::sound_names_for_fx_list(&fx);
-                            for sound in sounds {
-                                self.queue_audio_event(
-                                    AudioEventRequest::new(&sound)
-                                        .with_object(object_id)
-                                        .with_position(pos)
-                                        .with_priority(130),
-                                );
-                            }
-                        }
-                    }
-                    for fx in ev.extra_fx_names {
-                        let _ = self.dispatch_fx_list_at_host_object_with_effects(
-                            &fx,
-                            object_id,
-                            None,
-                            presentation_effects,
-                        );
-                    }
-                    if !ev.ocl_names.is_empty()
-                        && let Some(identity) = transition_owner_identity.as_ref()
-                    {
-                        let ocl = crate::game_logic::host_transition_damage_fx::HostTransitionDamageFxEvent {
-                            ocl_names: ev.ocl_names,
-                            ocl_locs: ev.ocl_locs,
-                            ..Default::default()
-                        };
-                        self.execute_receiving_transition_damage_fx(
-                            object_id,
-                            identity,
-                            ocl,
-                            None,
-                            self.frame,
-                            self.local_player_id(),
-                            presentation_effects,
-                        )?;
-                    }
-                    // A queued OCL can retire and replace its source before
-                    // particle retirement or later effects on that actor.
-                    if !transition_owner_identity
-                        .as_ref()
-                        .is_some_and(|expected_identity| {
-                            self.objects.get(&object_id).is_some_and(|object| {
-                                self.live_draw_playback_identity(object) == *expected_identity
-                            })
-                        })
-                    {
-                        break;
-                    }
-                    if let Some(old) = ev.clear_old_state {
-                        if let Some(cfg) = self
-                            .objects
-                            .get_mut(&object_id)
-                            .and_then(|o| o.transition_damage_fx.as_mut())
-                        {
-                            for id in cfg.take_attached_ids(old) {
-                                self.combat_particles.deactivate(id, presentation_effects);
-                            }
-                        }
-                    }
-                    if !ev.particles.is_empty() {
-                        let ids = self.spawn_queued_transition_particles(
-                            object_id,
-                            &ev.particles,
-                            presentation_effects,
-                        );
-                        if let Some(cfg) = self
-                            .objects
-                            .get_mut(&object_id)
-                            .and_then(|o| o.transition_damage_fx.as_mut())
-                        {
-                            cfg.store_attached_ids(ev.new_state, ids);
-                        }
-                    }
-                }
-                // The death callbacks below were drained from the same
-                // incarnation as the transition events. A reentrant OCL may
-                // have retired it and admitted a new object with the same ID.
-                if transition_owner_identity.as_ref().is_some_and(|expected| {
-                    !self
-                        .objects
-                        .get(&object_id)
-                        .is_some_and(|object| self.live_draw_playback_identity(object) == *expected)
-                }) {
-                    continue;
-                }
-                if let Some(a) = death_audio {
-                    let mut req = AudioEventRequest::new(&a)
-                        .with_object(object_id)
-                        .with_position(pos)
-                        .with_priority(200);
-                    if death_audio_stop {
-                        req = req.stopping();
-                    } else if a.contains("DamagedLoop") || a.contains("DeathLoop") {
-                        req = req.looping();
-                    }
-                    self.queue_audio_event(req);
-                }
-                if let Some(fx) = death_fx {
-                    if !self.dispatch_fx_list_at_host_object_with_effects(
-                        &fx,
-                        object_id,
-                        death_killer,
-                        presentation_effects,
-                    ) {
-                        #[cfg(feature = "game_client")]
-                        let mut sounds = self.fx_list_sound_names(&fx);
-                        #[cfg(not(feature = "game_client"))]
-                        let mut sounds = crate::game_logic::sound_names_for_fx_list(&fx);
-                        if sounds.is_empty() {
-                            sounds = heli_fx_fallback_sounds(&fx);
-                        }
-                        for sound in sounds {
-                            self.queue_audio_event(
-                                AudioEventRequest::new(&sound)
-                                    .with_object(object_id)
-                                    .with_position(pos)
-                                    .with_priority(190),
-                            );
-                        }
-                    }
                 }
             }
             // C++ BoneFXUpdate::update: bounded borrow -> effect -> timer -> next slot.
-            self.update_owned_bone_fx_with_effects(object_id, presentation_effects)?;
+            if self
+                .objects
+                .get(&object_id)
+                .is_some_and(|object| object.bone_fx_damage.is_some())
+            {
+                self.update_owned_bone_fx_with_effects(object_id, presentation_effects)?;
+            }
             // C++ CreateObjectDie residual (spawn after death FX).
-            self.apply_pending_create_object_die_with_effects(object_id, presentation_effects)?;
+            if self.objects.get(&object_id).is_some_and(|object| {
+                object.native_die_runtime.pending_create.is_some()
+                    || !object.pending_create_object_die_spawns.is_empty()
+            }) {
+                self.apply_pending_create_object_die_with_effects(object_id, presentation_effects)?;
+            }
             // C++ AIUpdateInterface::update transitions a marked AI to AI_DEAD
             // only after the die callbacks and provider update have run. The
             // transition locks AI commands but does not skip locomotor/physics.
@@ -959,34 +1128,65 @@ impl GameLogic {
                 }
                 continue;
             }
+            // Read the remaining AI-phase guard bits once before dispatching
+            // optional residuals (parachute, rappel, pilot/heal/repair, repulse, crate).
+            let Some((
+                is_parachuting,
+                is_rappelling,
+                has_pilot_find_vehicle,
+                can_be_repulsed,
+                has_crate_created,
+            )) = self.objects.get(&object_id).map(|obj| {
+                (
+                    obj.is_parachuting(),
+                    obj.status.rappelling,
+                    obj.get_template().pilot_find_vehicle.is_some(),
+                    enable_repulsors && obj.is_kind_of(KindOf::CanBeRepulsed),
+                    obj.crate_created.is_some(),
+                )
+            }) else {
+                continue;
+            };
             // OCL_EjectPilotViaParachute residual sink (elevated pilot → ground).
-            if !self.uses_authored_parachute_path(object_id) {
+            if is_parachuting && !self.uses_authored_parachute_path(object_id) {
                 self.tick_eject_parachute_residual_with_effects(object_id, presentation_effects)?;
                 // Separately tracked synthetic cargo residual; genuine authored
                 // ParachuteContain advances only through its selected locomotor/Physics.
                 self.tick_crate_parachute_residual_with_effects(object_id, presentation_effects);
             }
             // C++ AIRappelState: combat-drop rappel dest Z / kill-2 / addToContain.
-            self.tick_rappel_into_with_effects(object_id, presentation_effects)?;
+            if is_rappelling {
+                self.tick_rappel_into_with_effects(object_id, presentation_effects)?;
+            }
             // PilotFindVehicleUpdate checks the actor's authored scan and controller.
-            self.try_pilot_find_vehicle_residual(object_id);
-            // AutoFindHealingUpdate residual: AI idle injured infantry → HealPad.
-            // C++ AutoFindHealingUpdate.cpp:78-123 any template with the module.
-            // ScanRate 1000ms / ScanRange 300 / NeverHeal 0.85 (AlwaysHeal busy path fail-closed).
-            self.try_auto_find_healing_residual(object_id);
-            // AutoFindRepair residual: AI idle damaged vehicles → RepairPad/WarFactory.
-            self.try_auto_find_repair_residual(object_id);
+            if has_pilot_find_vehicle {
+                self.try_pilot_find_vehicle_residual(object_id);
+            }
+            // AutoFindHealingUpdate / AutoFindRepair residuals (30-frame cadence).
+            if auto_heal_scan_due {
+                self.try_auto_find_healing_residual(object_id);
+                self.try_auto_find_repair_residual(object_id);
+            }
             // C++ AIIdleState: CAN_BE_REPULSED idle units flee closest repulsor.
-            let _ = self.try_idle_repulse(object_id);
+            if can_be_repulsed {
+                let _ = self.try_idle_repulse(object_id);
+            }
             // C++ AIIdleState: checkForCrateToPickup → aiMoveToObject.
-            let _ = self.try_idle_crate_pickup(object_id);
+            if has_crate_created {
+                let _ = self.try_idle_crate_pickup(object_id);
+            }
             // C++ AIHuntState parent machine: after AttackThenIdle kill, stay in hunt.
-            let resume_hunt = self.objects.get(&object_id).is_some_and(|obj| {
-                obj.is_hunting()
-                    && matches!(obj.ai_state(), AIState::Idle)
-                    && obj.target.is_none()
-                    && obj.is_alive()
-            });
+            let (resume_hunt, needs_mood_reset) =
+                self.objects.get(&object_id).map_or((false, false), |obj| {
+                    let resume = obj.is_hunting()
+                        && matches!(obj.ai_state(), AIState::Idle)
+                        && obj.target.is_none()
+                        && obj.is_alive();
+                    let mood = matches!(obj.unit_ai_runtime.current_leaf_state(), AIState::Idle)
+                        && (obj.unit_ai_runtime.machine().idle_initialized
+                            || obj.idle_mood_reset_pending);
+                    (resume, mood)
+                });
             if resume_hunt {
                 self.unit_command_set_ai_state_with_effects(
                     object_id,
@@ -995,12 +1195,28 @@ impl GameLogic {
                 )?;
             }
             // C++ AIIdleState::onEnter → resetNextMoodCheckTime, before the scan.
-            self.apply_pending_idle_mood_reset_with_effects(object_id, presentation_effects);
+            if needs_mood_reset || resume_hunt {
+                self.apply_pending_idle_mood_reset_with_effects(object_id, presentation_effects);
+            }
             // C++ AIIdleState::update: mood scan / attack only — never AI_HUNT wander.
             if let Some(obj) = self.objects.get(&object_id) {
                 if obj.has_temporary_ai_move() && obj.ai_state() != AIState::Dead {
                     self.update_owned_path_retry(object_id);
                     self.dozer_update_primary_owned_with_effects(object_id, presentation_effects)?;
+                    continue;
+                }
+                let ai_state = obj.ai_state().clone();
+                let face_active = obj.face_active();
+                if matches!(ai_state, AIState::Idle) && !face_active {
+                    let has_dozer = obj.dozer_tasks.primary.control.initialized
+                        || obj.dozer_tasks.requests.iter().any(|r| r.target.is_some());
+                    self.update_owned_path_retry(object_id);
+                    if has_dozer {
+                        self.dozer_update_primary_owned_with_effects(
+                            object_id,
+                            presentation_effects,
+                        )?;
+                    }
                     continue;
                 }
                 let can_attack = obj.can_attack();
@@ -1012,7 +1228,7 @@ impl GameLogic {
                     && !obj.is_kind_of(KindOf::Vehicle)
                     && !obj.is_kind_of(KindOf::Aircraft)
                     && obj.target.is_none()
-                    && matches!(obj.ai_state(), AIState::Idle)
+                    && matches!(ai_state, AIState::Idle)
                 {
                     self.update_owned_path_retry(object_id);
                     self.dozer_update_primary_owned_with_effects(object_id, presentation_effects)?;
@@ -1020,11 +1236,10 @@ impl GameLogic {
                 }
                 let position = obj.get_position();
                 let team = obj.team;
-                let ai_state = obj.ai_state().clone();
                 let current_target = obj.target;
                 if let Some(command) = self.process_ai_behavior_with_effects(
                     object_id,
-                    ai_state,
+                    ai_state.clone(),
                     current_target,
                     position,
                     team,

@@ -848,7 +848,13 @@ impl GameLogic {
                 if obj.is_parachuting() {
                     return;
                 }
-                let has_module = is_auto_find_healing_template(&obj.template_name);
+                let has_module = obj
+                    .get_template()
+                    .legacy_traits_for_name(&obj.template_name)
+                    .map_or_else(
+                        || is_auto_find_healing_template(&obj.template_name),
+                        |traits| traits.auto_find_healing,
+                    );
                 let is_idle = matches!(obj.ai_state(), AIState::Idle);
                 let is_ai = self
                     .player_owner_for_host_object(obj)

@@ -1296,6 +1296,41 @@ impl BigFileSystem {
             .filter(|mask| !mask.is_empty())
             .collect();
 
+        // Fast-path common basename-only `*.ext` masks (e.g. `*.big`) without
+        // allocating a `PathBuf` or lowercased `String` per non-matching file.
+        let single_extension_suffix: Option<&str> = match masks.as_slice() {
+            [mask]
+                if mask.starts_with("*.")
+                    && !mask[2..].contains(['/', '*', '?']) =>
+            {
+                Some(&mask[1..])
+            }
+            _ => None,
+        };
+
+        let is_non_asset_dir = |name: &std::ffi::OsStr| -> bool {
+            let Some(name) = name.to_str() else {
+                return false;
+            };
+            matches!(
+                name,
+                ".git"
+                    | ".svn"
+                    | ".hg"
+                    | ".cargo"
+                    | ".beads"
+                    | ".grok"
+                    | ".claude"
+                    | ".cursor"
+                    | "target"
+                    | "node_modules"
+                    | "Library"
+            ) || name.eq_ignore_ascii_case("target")
+                || name.eq_ignore_ascii_case("node_modules")
+                || name.eq_ignore_ascii_case("system volume information")
+                || name.eq_ignore_ascii_case("$recycle.bin")
+        };
+
         let matches_mask = |entry_path: &Path| {
             if masks.is_empty() {
                 return true;
@@ -1358,28 +1393,74 @@ impl BigFileSystem {
                 let Ok(mut file_type) = entry.file_type() else {
                     continue;
                 };
-                let entry_path = entry.path();
                 if file_type.is_symlink() {
                     // Preserve the previous target-following behavior for
                     // links, including user-mounted archive and install paths.
+                    let entry_path = entry.path();
                     let Ok(target) = fs::metadata(&entry_path) else {
                         continue;
                     };
                     file_type = target.file_type();
+                    if file_type.is_dir() {
+                        if is_non_asset_dir(&entry.file_name()) {
+                            continue;
+                        }
+                        if let Some(listing) = &mut listing {
+                            listing.subdirectories.push(entry_path.clone());
+                        }
+                        pending_dirs.push_back(entry_path);
+                        continue;
+                    }
+                    if file_type.is_file() && matches_mask(&entry_path) {
+                        let key = normalize_archive_path_key(&entry_path);
+                        if let Some(listing) = &mut listing {
+                            listing.matches.push((key.clone(), entry_path.clone()));
+                        }
+                        candidates.entry(key).or_insert(entry_path);
+                    }
+                    continue;
                 }
                 if file_type.is_dir() {
+                    if is_non_asset_dir(&entry.file_name()) {
+                        continue;
+                    }
+                    let entry_path = entry.path();
                     if let Some(listing) = &mut listing {
                         listing.subdirectories.push(entry_path.clone());
                     }
                     pending_dirs.push_back(entry_path);
                     continue;
                 }
-                if file_type.is_file() && matches_mask(&entry_path) {
-                    let key = normalize_archive_path_key(&entry_path);
-                    if let Some(listing) = &mut listing {
-                        listing.matches.push((key.clone(), entry_path.clone()));
+                if file_type.is_file() {
+                    if let Some(suffix) = single_extension_suffix {
+                        let file_name = entry.file_name();
+                        let matched = file_name.to_str().map_or_else(
+                            || {
+                                let lossy = file_name.to_string_lossy();
+                                lossy.len() >= suffix.len()
+                                    && lossy.is_char_boundary(lossy.len() - suffix.len())
+                                    && lossy[lossy.len() - suffix.len()..]
+                                        .eq_ignore_ascii_case(suffix)
+                            },
+                            |name| {
+                                name.len() >= suffix.len()
+                                    && name.is_char_boundary(name.len() - suffix.len())
+                                    && name[name.len() - suffix.len()..]
+                                        .eq_ignore_ascii_case(suffix)
+                            },
+                        );
+                        if !matched {
+                            continue;
+                        }
                     }
-                    candidates.entry(key).or_insert(entry_path);
+                    let entry_path = entry.path();
+                    if single_extension_suffix.is_some() || matches_mask(&entry_path) {
+                        let key = normalize_archive_path_key(&entry_path);
+                        if let Some(listing) = &mut listing {
+                            listing.matches.push((key.clone(), entry_path.clone()));
+                        }
+                        candidates.entry(key).or_insert(entry_path);
+                    }
                 }
             }
             if let (Some(cache), Some(listing)) = (listings.as_deref_mut(), listing) {

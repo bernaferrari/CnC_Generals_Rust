@@ -176,42 +176,54 @@ impl GameLogic {
     ) -> generals_sim::GameLogicResult<()> {
         // CPP PlayerList executes numeric slots, each player's prototype list
         // retains admission order, and each prototype visits its live instances.
-        let players: Vec<_> = self.get_players().keys().copied().collect();
-        let mut players = players;
-        players.sort_unstable();
+        let mut players_stack = [0u32; 16];
+        let mut players_heap = Vec::new();
+        let players: &[u32] = if self.get_players().len() <= players_stack.len() {
+            let mut n = 0usize;
+            for &id in self.get_players().keys() {
+                players_stack[n] = id;
+                n += 1;
+            }
+            players_stack[..n].sort_unstable();
+            &players_stack[..n]
+        } else {
+            players_heap.extend(self.get_players().keys().copied());
+            players_heap.sort_unstable();
+            &players_heap
+        };
         // PlayerList slot 0 is the neutral player: prototypes admitted without
         // a controller (empty owner) belong to it and update first.
-        for owner in std::iter::once(None).chain(players.into_iter().map(Some)) {
+        for owner in std::iter::once(None).chain(players.iter().copied().map(Some)) {
             let prototypes = {
                 let factory = self
                     .team_factory
                     .lock()
                     .unwrap_or_else(|error| error.into_inner());
-                let raw = match owner {
-                    Some(player) => factory.owned_team_prototypes_for_controller(player),
-                    None => factory
-                        .list_team_prototypes_in_admission_order()
-                        .into_iter()
-                        .filter(|prototype| {
-                            factory.admitted_prototype_controller(prototype.get_name().as_str())
-                                == Some(None)
-                        })
-                        .collect(),
-                };
-                // Keep prototypes in exact order, filtering out prototypes with no
-                // live instances yet (unless a prior prototype callback creates one,
-                // which is only possible when another prototype runs; if none exist
-                // at all for this owner, skip the whole owner immediately).
-                let any_live = raw.iter().any(|prototype| {
-                    factory
-                        .instances()
-                        .condition_after(prototype.get_name().as_str(), None)
-                        .is_some()
+                let mut any_live = false;
+                factory.visit_owned_prototype_names(owner, |name| {
+                    if factory.instances().condition_after(name, None).is_some() {
+                        any_live = true;
+                        false
+                    } else {
+                        true
+                    }
                 });
                 if !any_live {
                     continue;
                 }
-                raw
+                match owner {
+                    Some(player) => factory.owned_team_prototypes_for_controller(player),
+                    None => {
+                        let mut out = Vec::new();
+                        factory.visit_owned_prototype_names(None, |name| {
+                            if let Some(proto) = factory.find_team_prototype(name) {
+                                out.push(proto);
+                            }
+                            true
+                        });
+                        out
+                    }
+                }
             };
             for prototype in prototypes {
                 let name = prototype.get_name().as_str();

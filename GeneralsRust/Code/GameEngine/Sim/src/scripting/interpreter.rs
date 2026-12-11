@@ -381,6 +381,12 @@ impl ScriptInterpreter {
         self.invocation.current_player.borrow().clone()
     }
 
+    #[inline]
+    pub fn with_current_player<R>(&self, f: impl FnOnce(Option<&str>) -> R) -> R {
+        let player = self.invocation.current_player.borrow();
+        f(player.as_deref())
+    }
+
     pub fn set_current_player(&self, player: Option<String>) {
         self.invocation.current_player.replace(player);
     }

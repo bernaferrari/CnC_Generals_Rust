@@ -1068,9 +1068,9 @@ impl GameLogic {
 
     pub(crate) fn apply_host_loco_set_script_requests_with_effects(
         &mut self,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        _effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
-        self.with_own_services_mut(|this| Ok(()))
+        Ok(())
     }
 
     /// C++ `doTeamWander` / `doTeamPanic` member loop: closest waypoint on path,

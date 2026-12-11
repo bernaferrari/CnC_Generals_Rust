@@ -184,11 +184,7 @@ impl<'a> DetachedScript<'a> {
         let ScriptSlot::Stored { script, name } = std::mem::replace(slot, ScriptSlot::Empty) else {
             unreachable!("checked resident script")
         };
-        let name = if name.as_ref() == script.script_name.as_str() {
-            name
-        } else {
-            std::sync::Arc::from(script.script_name.as_str())
-        };
+        debug_assert_eq!(name.as_ref(), script.script_name.as_str());
         *slot = ScriptSlot::Executing {
             name,
             is_subroutine: script.is_subroutine,
@@ -222,11 +218,7 @@ impl Drop for DetachedScript<'_> {
             let ScriptSlot::Executing { name, .. } = std::mem::replace(slot, ScriptSlot::Empty) else {
                 unreachable!("checked executing slot")
             };
-            let name = if name.as_ref() == script.script_name.as_str() {
-                name
-            } else {
-                std::sync::Arc::from(script.script_name.as_str())
-            };
+            debug_assert_eq!(name.as_ref(), script.script_name.as_str());
             *slot = ScriptSlot::Stored { script, name };
         } else {
             // Replacing a side while a callback is executing invalidates the slot.

@@ -39,21 +39,23 @@ impl Object {
     }
 
     // Command system compatibility methods
+    #[inline]
     pub fn can_move(&self) -> bool {
         // C++ Object::isMobile: KINDOF_IMMOBILE or isDisabled() → false.
         // weapons_jammed intentionally does NOT block movement (weapons-only residual).
         // Docked aircraft may move (takeoff/sortie residual).
         // Shock flailing residual: block commanded move while STUNNED_FLAILING
         // (stun_frames > 15). Settled STUNNED phase may still stagger via velocity.
-        let parked_aircraft = self.is_parked_at_airfield();
-        let flailing = self.shock.stun_frames > 15;
-        self.is_mobile()
-            && self.is_alive()
-            && !self.status.deployed
-            && !self.is_disabled()
-            && !flailing
-            && (parked_aircraft
-                || !matches!(self.ai_state(), AIState::Docked | AIState::Garrisoned))
+        if !self.is_mobile()
+            || !self.is_alive()
+            || self.status.deployed
+            || self.shock.stun_frames > 15
+            || self.is_disabled()
+        {
+            return false;
+        }
+        !matches!(self.ai_state(), AIState::Docked | AIState::Garrisoned)
+            || self.is_parked_at_airfield()
     }
 
     pub(crate) fn set_destination(

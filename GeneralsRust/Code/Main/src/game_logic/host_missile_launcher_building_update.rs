@@ -345,12 +345,13 @@ pub fn missile_launcher_ini_for_template(template_name: &str) -> Option<HostMiss
 }
 
 impl crate::game_logic::Object {
+    #[inline]
     pub(crate) fn missile_launcher_ini(&self) -> Option<HostMissileLauncherIni> {
         let tmpl = self.get_template();
-        if tmpl.has_missile_launcher_behavior == Some(false)
-            && tmpl.name == self.template_name
-        {
-            return residual_ini_for_power(self.residual_missile_launcher_power()?);
+        if tmpl.has_missile_launcher_behavior == Some(false) {
+            if let Some(traits) = tmpl.legacy_traits_for_name(&self.template_name) {
+                return residual_ini_for_power(traits.missile_launcher.clone()?);
+            }
         }
         leftover_missile_launcher_module_data(&self.template_name)
             .or_else(|| residual_ini_for_power(self.residual_missile_launcher_power()?))

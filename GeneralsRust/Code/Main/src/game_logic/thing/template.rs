@@ -986,14 +986,28 @@ pub(crate) struct LegacyTemplateTraits {
     pub(crate) oil_derrick: bool,
     pub(crate) supply_drop_zone: bool,
     pub(crate) missile_launcher: Option<crate::command_system::SpecialPowerType>,
+    pub(crate) bridge_span: bool,
+    pub(crate) height_die: Option<crate::game_logic::host_height_die::HeightDieIni>,
+    pub(crate) lifetime_msec_range: Option<(u32, u32)>,
+    pub(crate) gla_worker: bool,
+    pub(crate) auto_find_healing: bool,
+    pub(crate) mobile_name_fallback: bool,
+}
+
+fn contains_ascii_icase(haystack: &str, needle: &[u8]) -> bool {
+    let bytes = haystack.as_bytes();
+    bytes.len() >= needle.len()
+        && bytes
+            .windows(needle.len())
+            .any(|w| w.iter().zip(needle).all(|(a, b)| a.to_ascii_lowercase() == *b))
 }
 
 impl LegacyTemplateTraits {
     fn from_name(name: &str) -> Self {
         use crate::game_logic::{
-            host_black_market, host_ecm_jam, host_heal, host_microwave,
-            host_missile_launcher_building_update, host_oil_derrick, host_supply_drop_zone,
-            host_wave_guide,
+            host_black_market, host_ecm_jam, host_gla_worker, host_heal, host_height_die,
+            host_microwave, host_missile_launcher_building_update, host_oil_derrick,
+            host_supply_drop_zone, host_usa_pilot, host_wave_guide,
         };
 
         Self {
@@ -1007,6 +1021,14 @@ impl LegacyTemplateTraits {
             oil_derrick: host_oil_derrick::is_oil_derrick_template(name),
             supply_drop_zone: host_supply_drop_zone::is_supply_drop_zone_template(name),
             missile_launcher: host_missile_launcher_building_update::special_power_from_object_template(name),
+            bridge_span: generals_sim::bridge_behavior::is_bridge_span_template(name),
+            height_die: host_height_die::height_die_ini_for_template(name),
+            lifetime_msec_range: crate::game_logic::object::lifetime_msec_range_for_template(name),
+            gla_worker: host_gla_worker::is_gla_worker_template(name),
+            auto_find_healing: host_usa_pilot::is_auto_find_healing_template(name),
+            mobile_name_fallback: contains_ascii_icase(name, b"dozer")
+                || contains_ascii_icase(name, b"worker")
+                || contains_ascii_icase(name, b"construction"),
         }
     }
 }

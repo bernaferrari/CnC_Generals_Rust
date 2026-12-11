@@ -353,13 +353,26 @@ impl Object {
         self.ensure_height_die_with_ini(current_frame, self.legacy_height_die_ini());
     }
 
+    #[inline]
     pub(in crate::game_logic) fn legacy_height_die_ini(
         &self,
     ) -> Option<crate::game_logic::host_height_die::HeightDieIni> {
         (self.height_die.is_some()
             || (self.native_lifecycle.is_none()
                 && self.thing.template.native_lifecycle_definitions.is_none()))
-        .then(|| crate::game_logic::host_height_die::height_die_ini_for_template(&self.template_name))
+        .then(|| {
+            self.thing
+                .template
+                .legacy_traits_for_name(&self.template_name)
+                .map_or_else(
+                    || {
+                        crate::game_logic::host_height_die::height_die_ini_for_template(
+                            &self.template_name,
+                        )
+                    },
+                    |traits| traits.height_die,
+                )
+        })
         .flatten()
     }
 
@@ -753,7 +766,15 @@ impl Object {
         {
             return;
         }
-        if let Some(range) = lifetime_msec_range_for_template(&self.template_name) {
+        let range = self
+            .thing
+            .template
+            .legacy_traits_for_name(&self.template_name)
+            .map_or_else(
+                || lifetime_msec_range_for_template(&self.template_name),
+                |traits| traits.lifetime_msec_range,
+            );
+        if let Some(range) = range {
             let is_hulk = self.template_name.to_ascii_lowercase().contains("hulk");
             let hulk_override =
                 (is_hulk && hulk_override_frames >= 0).then_some(hulk_override_frames as u32);
@@ -1482,7 +1503,7 @@ impl Object {
 }
 
 /// Retail INI MinLifetime / MaxLifetime (msec) for common LifetimeUpdate users.
-fn lifetime_msec_range_for_template(name: &str) -> Option<(u32, u32)> {
+pub(in crate::game_logic) fn lifetime_msec_range_for_template(name: &str) -> Option<(u32, u32)> {
     let n = name.to_ascii_lowercase();
     if n.contains("sneakattack") && n.contains("start") {
         return Some((5_000, 5_000));

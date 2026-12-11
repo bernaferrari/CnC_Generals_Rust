@@ -60,6 +60,9 @@ impl GameLogic {
     }
 
     pub(super) fn apply_script_action_requests_with_effects(&mut self, interpreter: Option<crate::game_logic::ScriptExecution<'_>>, mut ui: crate::game_logic::ScriptPresentationEffects<'_>) -> generals_sim::GameLogicResult<()> {
+        if self.mission_scripts.try_skip_empty_action_requests() {
+            return Ok(());
+        }
         self.with_own_services_mut(|this| this.apply_script_action_requests_with_effects_bound(interpreter, ui))
     }
 
@@ -71,6 +74,7 @@ impl GameLogic {
                 })
                 .expect("script action delivery owns its receiving interpreter");
         };
+        self.mission_scripts.begin_action_request_flush();
         // This boundary can be reached without a HostScriptExecutionDriver.
         // Preserve the exact supplied interpreter through every nested effect.
         let mut receiving_ui = ui.reborrow();

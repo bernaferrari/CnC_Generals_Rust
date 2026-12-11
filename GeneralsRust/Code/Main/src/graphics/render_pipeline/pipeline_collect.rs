@@ -23,6 +23,9 @@ impl FailedModelResolutions {
     }
 
     fn contains(&self, model_name: &str) -> bool {
+        if self.keys.is_empty() {
+            return false;
+        }
         let canonical = Self::canonical_key(model_name);
         !canonical.is_empty() && self.keys.contains(&canonical)
     }

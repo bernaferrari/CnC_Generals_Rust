@@ -63,17 +63,44 @@ impl GameLogic {
         let frame = self.frame;
         shroud_mgr.process_pending_undo_shroud_reveals(frame);
 
-        let mut player_ids: Vec<u32> = self.players.keys().copied().collect();
-        player_ids.sort_unstable();
-        for &pid in &player_ids {
+        let mut player_ids_stack = [0u32; 16];
+        let mut player_ids_heap = Vec::new();
+        let player_ids: &[u32] = if self.players.len() <= player_ids_stack.len() {
+            let mut n = 0usize;
+            for &pid in self.players.keys() {
+                player_ids_stack[n] = pid;
+                n += 1;
+            }
+            player_ids_stack[..n].sort_unstable();
+            &player_ids_stack[..n]
+        } else {
+            player_ids_heap.extend(self.players.keys().copied());
+            player_ids_heap.sort_unstable();
+            &player_ids_heap
+        };
+        for &pid in player_ids {
             shroud_mgr.clear_host_object_visibility(pid);
         }
 
         // The same directed player relationships drive sighting masks and
         // the reverse viewer-to-controller relation used for object fog.
         let player_count = player_ids.len();
-        let mut stamp_masks = vec![VisionPlayerMasks::default(); player_count];
-        let mut neutral_relationships = vec![false; player_count * player_count];
+        let mut stamp_masks_stack = [VisionPlayerMasks::default(); 16];
+        let mut stamp_masks_heap = Vec::new();
+        let stamp_masks: &mut [VisionPlayerMasks] = if player_count <= stamp_masks_stack.len() {
+            &mut stamp_masks_stack[..player_count]
+        } else {
+            stamp_masks_heap.resize(player_count, VisionPlayerMasks::default());
+            &mut stamp_masks_heap
+        };
+        let mut neutral_stack = [false; 16 * 16];
+        let mut neutral_heap = Vec::new();
+        let neutral_relationships: &mut [bool] = if player_count <= 16 {
+            &mut neutral_stack[..player_count * player_count]
+        } else {
+            neutral_heap.resize(player_count * player_count, false);
+            &mut neutral_heap
+        };
         for (source_index, &source) in player_ids.iter().enumerate() {
             for (target_index, &target) in player_ids.iter().enumerate() {
                 let relationship = self.player_relationship(source, target);
@@ -197,8 +224,7 @@ impl GameLogic {
             for (viewer, &pid) in player_ids.iter().enumerate() {
                 let bit = 1u32.checked_shl(pid).unwrap_or(0);
                 if object.always_visible || object.contained {
-                    shroud_mgr.set_host_object_shroud_status(pid, id.0, ObjectShroudStatus::Clear);
-                    shroud_mgr.mark_host_object_seen(pid, id.0);
+                    shroud_mgr.set_host_object_vision_status(pid, id.0, ObjectShroudStatus::Clear);
                     seen |= bit;
                     continue;
                 }
@@ -240,16 +266,7 @@ impl GameLogic {
                 } else {
                     seen &= !bit;
                 }
-                shroud_mgr.set_host_object_shroud_status(pid, id.0, status);
-                match status {
-                    ObjectShroudStatus::Clear | ObjectShroudStatus::PartialClear => {
-                        shroud_mgr.mark_host_object_seen(pid, id.0);
-                    }
-                    ObjectShroudStatus::Fogged => {
-                        shroud_mgr.mark_host_object_explored(pid, id.0);
-                    }
-                    _ => {}
-                }
+                shroud_mgr.set_host_object_vision_status(pid, id.0, status);
             }
             if previous_seen != seen {
                 shroud_mgr.set_host_object_ever_seen_mask(id.0, seen);

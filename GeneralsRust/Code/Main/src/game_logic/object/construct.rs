@@ -1946,6 +1946,7 @@ impl Object {
         !self.status.under_construction && self.construction_percent >= 1.0
     }
 
+    #[inline]
     pub fn is_mobile(&self) -> bool {
         // C++-ish: infantry/vehicle/aircraft, plus Worker KindOf.
         // Do NOT call can_construct() here — that path can re-enter is_mobile.
@@ -1960,6 +1961,12 @@ impl Object {
         }
 
         if !self.is_kind_of(KindOf::Structure) {
+            if let Some(traits) = self
+                .get_template()
+                .legacy_traits_for_name(&self.template_name)
+            {
+                return traits.mobile_name_fallback;
+            }
             let bytes = self.template_name.as_bytes();
             let has_icase = |needle: &[u8]| {
                 bytes.len() >= needle.len()

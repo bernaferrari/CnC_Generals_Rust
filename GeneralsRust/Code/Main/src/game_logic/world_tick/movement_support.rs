@@ -339,12 +339,12 @@ impl GameLogic {
             .iter()
             .filter_map(|&id| {
                 let obj = self.objects.get(&id)?;
+                let cur = obj.requested_destination?;
+                let prev = obj.path_goal_position?;
                 if self.frame.saturating_sub(obj.path_timestamp) <= MIN_REPATH_TIME {
                     return None;
                 }
-                let cur = obj.requested_destination?;
-                let prev = obj.path_goal_position?;
-                if obj.is_disabled() || obj.host_skip_dead_locomotor() {
+                if obj.waiting_for_path || obj.queue_for_path_frame > 0 {
                     return None;
                 }
                 if !matches!(obj.ai_state(), crate::game_logic::AIState::Moving)
@@ -352,7 +352,7 @@ impl GameLogic {
                 {
                     return None;
                 }
-                if obj.waiting_for_path || obj.queue_for_path_frame > 0 {
+                if obj.is_disabled() || obj.host_skip_dead_locomotor() {
                     return None;
                 }
                 let surfaces = if obj.locomotor_surfaces != 0 {

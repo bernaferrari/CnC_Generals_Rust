@@ -614,7 +614,14 @@ impl GameLogic {
         let Some(obj) = self.objects.get_mut(&object_id) else {
             return;
         };
-        if !crate::game_logic::host_gla_worker::is_gla_worker_template(&obj.template_name) {
+        let is_worker = obj
+            .get_template()
+            .legacy_traits_for_name(&obj.template_name)
+            .map_or_else(
+                || crate::game_logic::host_gla_worker::is_gla_worker_template(&obj.template_name),
+                |traits| traits.gla_worker,
+            );
+        if !is_worker {
             return;
         }
         obj.set_weapon_condition_at_frame(8, true, self.frame);

@@ -25,12 +25,14 @@ impl RosterEntry for Object {
 impl std::ops::Index<&ObjectId> for HostObjectStore {
     type Output = Object;
 
+    #[inline]
     fn index(&self, id: &ObjectId) -> &Self::Output {
         &self.0[id]
     }
 }
 
 impl std::ops::IndexMut<&ObjectId> for HostObjectStore {
+    #[inline]
     fn index_mut(&mut self, id: &ObjectId) -> &mut Self::Output {
         &mut self.0[id]
     }
@@ -258,6 +260,7 @@ impl HostObjectStore {
     }
 
     /// Borrow the receiving roster without borrowing mutable simulation state.
+    #[inline]
     pub fn read(&self) -> HostObjectRead<'_> {
         HostObjectRead {
             store: &self.0,
@@ -266,19 +269,23 @@ impl HostObjectStore {
         }
     }
 
+    #[inline]
     pub(crate) fn get(&self, id: &ObjectId) -> Option<&Object> {
         self.0.get(id)
     }
 
+    #[inline]
     pub(in crate::game_logic) fn get_registered(&self, id: &ObjectId) -> Option<&Object> {
         self.0.get_registered(id)
     }
 
     /// Resolve an ID using the ordinary lookup visible to callbacks.
+    #[inline]
     pub fn lookup(&self, id: &ObjectId) -> Option<&Object> {
         self.0.lookup(id)
     }
 
+    #[inline]
     pub(crate) fn contains_key(&self, id: &ObjectId) -> bool {
         self.0.contains_key(id)
     }
@@ -287,36 +294,43 @@ impl HostObjectStore {
         self.0.suspend_ordinary_lookup_for_reset()
     }
 
+    #[inline]
     pub fn registered(
         &self,
     ) -> impl DoubleEndedIterator<Item = (&ObjectId, &Object)> + ExactSizeIterator {
         self.0.registered()
     }
 
+    #[inline]
     pub fn registered_values(
         &self,
     ) -> impl DoubleEndedIterator<Item = &Object> + ExactSizeIterator {
         self.0.registered_values()
     }
 
+    #[inline]
     pub fn registered_keys(
         &self,
     ) -> impl DoubleEndedIterator<Item = &ObjectId> + ExactSizeIterator {
         self.0.registered_keys()
     }
 
+    #[inline]
     pub fn registered_len(&self) -> usize {
         self.0.registered_len()
     }
 
+    #[inline]
     pub fn registered_is_empty(&self) -> bool {
         self.0.registered_is_empty()
     }
 
+    #[inline]
     pub fn registered_values_mut(&mut self) -> impl Iterator<Item = &mut Object> {
         self.0.registered_values_mut()
     }
 
+    #[inline]
     pub(in crate::game_logic) fn for_each_registered_mut(
         &mut self,
         visit: impl FnMut(&mut Object),
@@ -324,6 +338,7 @@ impl HostObjectStore {
         self.0.for_each_registered_mut(visit)
     }
 
+    #[inline]
     pub(in crate::game_logic) fn for_each_registered_entry_mut(
         &mut self,
         visit: impl FnMut(ObjectId, &mut Object),
@@ -332,6 +347,7 @@ impl HostObjectStore {
     }
 
     /// IDs in the original GameLogic linked-list order.
+    #[inline]
     pub fn ordered_ids(&self) -> &[ObjectId] {
         self.0.ordered_ids()
     }
@@ -366,15 +382,18 @@ impl HostObjectStore {
         self.0.retain_failed_retirement(object, reason)
     }
 
+    #[inline]
     pub(crate) fn get_mut(&mut self, id: &ObjectId) -> Option<&mut Object> {
         self.0.get_mut(id)
     }
 
+    #[inline]
     pub(crate) fn lookup_mut(&mut self, id: &ObjectId) -> Option<&mut Object> {
         self.0.lookup_mut(id)
     }
 
     /// Borrow distinct values. Duplicate keys panic as in `HashMap::get_disjoint_mut`.
+    #[inline]
     pub fn get_disjoint_mut<const N: usize>(
         &mut self,
         keys: [&ObjectId; N],
@@ -457,6 +476,7 @@ pub struct HostObjectRead<'a> {
 impl std::ops::Index<&ObjectId> for HostObjectRead<'_> {
     type Output = Object;
 
+    #[inline]
     fn index(&self, id: &ObjectId) -> &Self::Output {
         self.store.lookup(id).expect("Object ID is not visible")
     }
@@ -525,25 +545,30 @@ impl<'a> HostObjectRead<'a> {
         self.store.power_plant_rods(id)
     }
 
+    #[inline]
     pub fn lookup(self, id: &ObjectId) -> Option<&'a Object> {
         self.store.lookup(id)
     }
 
     /// Resolve an Object still on the receiving registration list, including
     /// the interval where C++ reset hides ordinary ObjectID lookup.
+    #[inline]
     pub(crate) fn lookup_registered(self, id: &ObjectId) -> Option<&'a Object> {
         self.store.get_registered(id)
     }
+    #[inline]
     pub fn registered(
         self,
     ) -> impl DoubleEndedIterator<Item = (&'a ObjectId, &'a Object)> + ExactSizeIterator + 'a {
         self.store.registered()
     }
+    #[inline]
     pub fn registered_values(
         self,
     ) -> impl DoubleEndedIterator<Item = &'a Object> + ExactSizeIterator + 'a {
         self.registered().map(|(_, object)| object)
     }
+    #[inline]
     pub fn registered_keys(
         self,
     ) -> impl DoubleEndedIterator<Item = &'a ObjectId> + ExactSizeIterator + 'a {
@@ -555,12 +580,15 @@ impl<'a> HostObjectRead<'a> {
         self.store.mutation_count()
     }
 
+    #[inline]
     pub(crate) fn registered_ids(self) -> &'a [ObjectId] {
         self.store.ordered_ids()
     }
+    #[inline]
     pub fn registered_is_empty(self) -> bool {
         self.store.registered_is_empty()
     }
+    #[inline]
     pub fn registered_len(self) -> usize {
         self.store.registered_len()
     }

@@ -88,6 +88,12 @@ pub(super) struct HostScriptExecutionDriver<'a> {
     world: &'a mut GameLogic,
     interpreter: Option<ScriptExecution<'a>>,
     ui: crate::game_logic::ScriptPresentationEffects<'a>,
+    cached_player_difficulty: std::cell::RefCell<
+        Option<(
+            String,
+            ScriptOwnerQuery<generals_sim::scripting::program_execution::ScriptDifficulty>,
+        )>,
+    >,
     #[cfg(test)]
     after_action_observer: Option<&'a mut dyn FnMut(&GameLogic)>,
 }
@@ -98,6 +104,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             world,
             interpreter: None,
             ui: Default::default(),
+            cached_player_difficulty: std::cell::RefCell::new(None),
             #[cfg(test)]
             after_action_observer: None,
         }
@@ -114,6 +121,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
                 script_events: Some(interpreter),
                 ..Default::default()
             },
+            cached_player_difficulty: std::cell::RefCell::new(None),
             #[cfg(test)]
             after_action_observer: None,
         }
@@ -136,6 +144,7 @@ impl<'a> HostScriptExecutionDriver<'a> {
             world,
             interpreter: Some(interpreter),
             ui,
+            cached_player_difficulty: std::cell::RefCell::new(None),
             #[cfg(test)]
             after_action_observer: None,
         }
@@ -383,11 +392,19 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     ) -> ScriptOwnerQuery<generals_sim::scripting::program_execution::ScriptDifficulty> {
         use generals_sim::scripting::program_execution::ScriptDifficulty;
 
+        if let Some((cached_name, cached_result)) = self.cached_player_difficulty.borrow().as_ref()
+        {
+            if cached_name == player {
+                return *cached_result;
+            }
+        }
         let difficulty = self.world.authored_script_player_id(player)
             .and_then(|id| self.world.ai_manager.ai_difficulty(id));
-        difficulty.map_or(ScriptOwnerQuery::Missing, |difficulty| {
+        let result = difficulty.map_or(ScriptOwnerQuery::Missing, |difficulty| {
             ScriptOwnerQuery::Present(ScriptDifficulty::from(difficulty))
-        })
+        });
+        *self.cached_player_difficulty.borrow_mut() = Some((player.to_owned(), result));
+        result
     }
 
     fn music_track_completed(
@@ -2877,6 +2894,7 @@ impl ScriptExecutionDriver for HostScriptExecutionDriver<'_> {
     }
 
     fn after_action(&mut self) -> generals_sim::GameLogicResult<()> {
+        *self.cached_player_difficulty.borrow_mut() = None;
         self.world
             .apply_script_action_requests_with_effects(self.interpreter, self.ui.reborrow())?;
         if let Some(ui) = self.ui.ui.as_deref_mut() {

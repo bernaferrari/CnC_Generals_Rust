@@ -461,6 +461,14 @@ impl TeamFactory {
         self.catalog.owned_team_prototypes_for_controller(controller)
     }
 
+    pub fn visit_owned_prototype_names(
+        &self,
+        controller: Option<u32>,
+        visit: impl FnMut(&str) -> bool,
+    ) {
+        self.catalog.visit_owned_prototype_names(controller, visit)
+    }
+
     /// Zero-allocation check matching `owned_team_prototypes_for_controller(controller)`
     /// membership for one exact prototype identity.
     pub fn controller_owns_prototype(&self, controller: u32, prototype: &Arc<TeamPrototype>) -> bool {

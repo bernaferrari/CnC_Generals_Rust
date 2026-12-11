@@ -335,6 +335,37 @@ impl TeamPrototypeCatalog {
             .collect()
     }
 
+    /// Zero-allocation visit of owned prototype names in exact admission order
+    /// for `controller` (or explicitly unowned prototypes when `controller` is `None`).
+    /// Stops early if `visit` returns `false`.
+    pub fn visit_owned_prototype_names(
+        &self,
+        controller: Option<u32>,
+        mut visit: impl FnMut(&str) -> bool,
+    ) {
+        match controller {
+            Some(player) => {
+                if let Some(order) = self.player_prototype_order.get(&player) {
+                    for name in order {
+                        if self.prototypes.contains_key(name) && !visit(name) {
+                            break;
+                        }
+                    }
+                }
+            }
+            None => {
+                for name in &self.prototype_order {
+                    if self.prototype_controllers.get(name) == Some(&None)
+                        && self.prototypes.contains_key(name)
+                        && !visit(name)
+                    {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
     /// Zero-allocation check matching `owned_team_prototypes_for_controller(controller)`
     /// membership for one exact prototype identity.
     pub fn controller_owns_prototype(&self, controller: u32, prototype: &Arc<TeamPrototype>) -> bool {

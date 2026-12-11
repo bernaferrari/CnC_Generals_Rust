@@ -1194,8 +1194,9 @@ impl PathfindingGrid {
                 ) {
                     return false;
                 }
-                let bits = self.raw_occupancy_bits(pos, actual_layer);
-                let goal_id = bits.goal_unit;
+                let (pos_unit, goal_id) = self
+                    .occupancy_unit_ids(pos, actual_layer)
+                    .unwrap_or((0, 0));
                 if goal_id == 0 || goal_id == seeker || goal_id == ignored {
                     continue;
                 }
@@ -1207,7 +1208,7 @@ impl PathfindingGrid {
                     return false;
                 };
                 let allied = relationship == game_engine::common::game_common::Relationship::Allies;
-                if allied || (bits.pos_unit == goal_id && !mover.can_crush_or_squish(goal, false)) {
+                if allied || (pos_unit == goal_id && !mover.can_crush_or_squish(goal, false)) {
                     return false;
                 }
             }

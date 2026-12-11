@@ -106,14 +106,17 @@ impl<'a> ReceivingScriptProgram<'a> {
 }
 
 impl ScriptProgramDriver for ReceivingScriptProgram<'_> {
+    #[inline]
     fn difficulty(&self) -> ScriptDifficulty {
         self.interpreter
-            .current_player()
-            .as_deref()
-            .and_then(|name| match self.world.current_player_ai_difficulty(name) {
-                ScriptOwnerQuery::Present(difficulty) => Some(difficulty),
-                ScriptOwnerQuery::Missing => None,
-                ScriptOwnerQuery::Unavailable => self.fallback.as_ref()?.player_difficulty(name),
+            .with_current_player(|player| {
+                player.and_then(|name| match self.world.current_player_ai_difficulty(name) {
+                    ScriptOwnerQuery::Present(difficulty) => Some(difficulty),
+                    ScriptOwnerQuery::Missing => None,
+                    ScriptOwnerQuery::Unavailable => {
+                        self.fallback.as_ref()?.player_difficulty(name)
+                    }
+                })
             })
             .unwrap_or_else(|| self.interpreter.frame().difficulty.into())
     }

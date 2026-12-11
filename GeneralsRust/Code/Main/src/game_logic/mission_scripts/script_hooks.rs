@@ -111,6 +111,10 @@ pub struct MissionScriptHooks {
     /// because two threads ever contend. One guard also makes a whole drain
     /// atomic against pushes instead of one mutex per queue.
     notifications: Mutex<ScriptNotificationQueues>,
+    /// Instance-local dirty bit set whenever any script action queues a host
+    /// notification. Lets `after_action` skip 50 mutex acquisitions and TLS
+    /// service scopes when a script action queued nothing (the 99% case).
+    pending_notifications: AtomicBool,
     camera_movement_finished: AtomicBool,
     /// Local player identity for synchronous ScriptAction callbacks in this world.
     /// Refreshed from the receiving GameLogic immediately before each script update.
@@ -125,6 +129,32 @@ impl MissionScriptHooks {
         if let Some(label) = speech_subtitle_label_if_displayable(name, localization::translate) {
             self.push_military_caption(label, SPEECH_SUBTITLE_DURATION_MS);
         }
+    }
+
+    #[inline]
+    fn lock_notifications_for_push(
+        &self,
+    ) -> std::sync::MutexGuard<'_, ScriptNotificationQueues> {
+        self.pending_notifications.store(true, Ordering::Relaxed);
+        self.notifications
+            .lock()
+            .unwrap_or_else(|e| self.recover_notifications(e))
+    }
+
+    #[inline]
+    pub(crate) fn try_skip_empty_action_requests(&self) -> bool {
+        if !self.pending_notifications.load(Ordering::Relaxed) && !self.notifications.is_poisoned()
+        {
+            #[cfg(test)]
+            self.view_drain_acquisitions.fetch_add(1, Ordering::Relaxed);
+            return true;
+        }
+        false
+    }
+
+    #[inline]
+    pub(crate) fn begin_action_request_flush(&self) {
+        self.pending_notifications.store(false, Ordering::Relaxed);
     }
 
     #[cfg(test)]
@@ -165,29 +195,26 @@ impl MissionScriptHooks {
         if name.is_empty() {
             return;
         }
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue
             .pending_warehouse_set_values
             .push((name.to_string(), cash));
     }
 
     pub fn drain_warehouse_set_values(&self) -> Vec<(String, i32)> {
-        let mut queue = self
+        let mut q = self
             .notifications
             .lock()
             .unwrap_or_else(|e| self.recover_notifications(e));
-        queue.pending_warehouse_set_values.drain(..).collect()
+        q.pending_warehouse_set_values.drain(..).collect()
     }
 
     pub fn clear_warehouse_set_values(&self) {
-        let mut queue = self
+        let mut q = self
             .notifications
             .lock()
             .unwrap_or_else(|e| self.recover_notifications(e));
-        queue.pending_warehouse_set_values.clear();
+        q.pending_warehouse_set_values.clear();
     }
 
     /// Presentation requests and completion state only. Script activation and
@@ -195,6 +222,7 @@ impl MissionScriptHooks {
     pub fn new() -> Arc<Self> {
         Arc::new(Self {
             notifications: Mutex::new(ScriptNotificationQueues::default()),
+            pending_notifications: AtomicBool::new(false),
             camera_movement_finished: AtomicBool::new(true),
             script_local_player_id: std::sync::atomic::AtomicI32::new(-1),
             #[cfg(test)]
@@ -219,10 +247,7 @@ impl MissionScriptHooks {
     }
 
     pub fn push_message(&self, text: String) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         // C++ InGameUI::message treats this string as a GameText label. Keep it
         // unwrapped here; the receiving client fetches it before display.
         queue.messages.push(text);
@@ -232,19 +257,16 @@ impl MissionScriptHooks {
     /// recipient. HostScriptExecutionDriver drains it after this action and at
     /// ScriptEngine's close-window timer boundary.
     pub(crate) fn queue_win_lose_window_action(&self, action: WinLoseWindowAction) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.win_lose_window_actions.push(action);
     }
 
     pub(crate) fn drain_win_lose_window_actions(&self) -> Vec<WinLoseWindowAction> {
-        let mut queue = self
+        let mut q = self
             .notifications
             .lock()
             .unwrap_or_else(|e| self.recover_notifications(e));
-        std::mem::take(&mut queue.win_lose_window_actions)
+        std::mem::take(&mut q.win_lose_window_actions)
     }
 
     pub(crate) fn deliver_win_lose_window_actions(
@@ -261,148 +283,97 @@ impl MissionScriptHooks {
     }
 
     pub fn push_sound(&self, name: String) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.sounds.push(name);
     }
 
     pub fn push_sound_event(&self, event: ScriptSoundEvent) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.sound_events.push(event);
     }
 
     pub fn push_camera_move(&self, position: Vec3) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_moves.push(position);
     }
 
     pub fn push_camera_tether(&self, request: CameraTetherRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_tethers.push(request);
     }
 
     pub fn push_camera_follow(&self, request: CameraFollowRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_follows.push(request);
     }
 
     pub fn push_camera_path_move(&self, request: CameraPathRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_path_moves.push(request);
     }
 
     pub fn push_camera_move_to(&self, request: CameraMoveToRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_move_to.push(request);
     }
 
     pub fn push_camera_move_to_selection(&self) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_move_to_selection_requests.push(());
     }
 
     pub fn push_camera_move_home(&self) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_move_home_requests.push(());
     }
 
     pub fn push_camera_reset(&self, request: CameraResetRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_resets.push(request);
     }
 
     pub fn push_camera_zoom(&self, request: CameraZoomRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_zoom_requests.push(request);
     }
 
     pub fn push_camera_pitch(&self, request: CameraPitchRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_pitch_requests.push(request);
     }
 
     pub fn push_camera_rotate(&self, request: CameraRotateRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_rotate_requests.push(request);
     }
 
     pub fn push_camera_mod_final_zoom(&self, request: CameraModFinalZoomRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_final_zoom_requests.push(request);
     }
 
     pub fn push_camera_mod_final_pitch(&self, request: CameraModFinalPitchRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_final_pitch_requests.push(request);
     }
 
     pub fn push_camera_mod_freeze_time(&self) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_freeze_time_requests.push(());
     }
 
     pub fn push_camera_mod_freeze_angle(&self) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_freeze_angle_requests.push(());
     }
 
@@ -410,128 +381,83 @@ impl MissionScriptHooks {
         &self,
         request: CameraModFinalSpeedMultiplierRequest,
     ) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue
             .camera_mod_final_speed_multiplier_requests
             .push(request);
     }
 
     pub fn push_camera_mod_rolling_average(&self, request: CameraModRollingAverageRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_rolling_average_requests.push(request);
     }
 
     pub fn push_visual_speed_multiplier(&self, request: VisualSpeedMultiplierRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.visual_speed_multiplier_requests.push(request);
     }
 
     pub fn push_script_freeze_time(&self, freeze: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.script_freeze_time_requests.push(freeze);
     }
 
     pub fn push_set_fps_limit(&self, request: SetFpsLimitRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.set_fps_limit_requests.push(request);
     }
 
     pub fn push_camera_setup(&self, request: CameraSetupRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_setup_requests.push(request);
     }
 
     pub fn push_camera_look_toward_object(&self, request: CameraLookTowardObjectRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_look_toward_object_requests.push(request);
     }
 
     pub fn push_camera_look_toward_waypoint(&self, request: CameraLookTowardWaypointRequest) {
         self.camera_movement_finished
             .store(false, Ordering::Relaxed);
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_look_toward_waypoint_requests.push(request);
     }
 
     pub fn push_camera_mod_look_toward(&self, request: CameraModLookTowardRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_look_toward_requests.push(request);
     }
 
     pub fn push_camera_mod_final_look_toward(&self, request: CameraModFinalLookTowardRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_mod_final_look_toward_requests.push(request);
     }
 
     pub fn push_camera_set_default(&self, request: CameraSetDefaultRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_set_default_requests.push(request);
     }
 
     pub fn push_camera_slave_mode_enable(&self, request: CameraSlaveModeRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_slave_mode_enable_requests.push(request);
     }
 
     pub fn push_camera_slave_mode_disable(&self) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_slave_mode_disable_requests.push(());
     }
 
     pub fn push_screen_shake(&self, request: ScreenShakeRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.screen_shake_requests.push(request);
     }
 
     pub fn push_camera_add_shaker(&self, request: CameraAddShakerRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_add_shaker_requests.push(request);
     }
 
@@ -545,85 +471,55 @@ impl MissionScriptHooks {
     }
 
     pub fn push_cinematic_text(&self, text: String, font: String, duration_seconds: i32) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.cinematic_text.push((text, font, duration_seconds));
     }
 
     pub fn push_military_caption(&self, text: String, duration_ms: i32) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue
             .military_captions
             .push(MilitaryCaptionRequest { text, duration_ms });
     }
 
     pub fn push_letterbox(&self, enabled: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.letterbox_events.push(enabled);
     }
 
     pub fn push_movie_request(&self, filename: String) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.movie_requests.push(filename);
     }
 
     pub fn push_radar_movie_request(&self, filename: String) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.radar_movie_requests.push(filename);
     }
 
     pub fn push_objective_update(&self, update: ObjectiveUpdate) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.objective_updates.push(update);
     }
 
     pub fn push_effect_request(&self, request: ScriptEffectRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.effect_requests.push(request);
     }
 
 
     pub fn push_radar_enabled(&self, enabled: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.radar_enabled_updates.push(enabled);
     }
 
     pub fn push_radar_forced(&self, forced: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.radar_forced_updates.push(forced);
     }
 
     pub fn push_weather_visible(&self, visible: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.weather_visibility_updates.push(visible);
     }
 
@@ -631,74 +527,47 @@ impl MissionScriptHooks {
         // Keep this opaque and monotonic rather than deriving authority from
         // popup text/layout fields. Acknowledge only the exact live instance.
         request.popup_generation = next_live_popup_generation();
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.popup_message_requests.push(request);
     }
 
     pub fn push_view_guardband(&self, request: ViewGuardbandRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.view_guardband_requests.push(request);
     }
 
     pub fn push_camera_bw_mode(&self, request: CameraBwModeRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_bw_mode_requests.push(request);
     }
 
     pub fn push_skybox_enabled(&self, enabled: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.skybox_enabled_updates.push(enabled);
     }
 
     pub fn push_camera_motion_blur(&self, request: CameraMotionBlurRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.camera_motion_blur_requests.push(request);
     }
 
     pub fn push_cameo_flash(&self, request: CameoFlashRequest) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.cameo_flash_requests.push(request);
     }
 
     pub fn push_named_timer_mutation(&self, request: NamedTimerMutation) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.named_timer_mutations.push(request);
     }
 
     pub fn push_named_timer_display(&self, show: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.named_timer_display_updates.push(show);
     }
 
     pub fn push_superweapon_display_enabled(&self, enabled: bool) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.superweapon_display_enabled_updates.push(enabled);
     }
 
@@ -706,10 +575,7 @@ impl MissionScriptHooks {
         &self,
         request: NamedSpecialPowerCountdownMutation,
     ) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.named_special_power_countdown_mutations.push(request);
     }
 
@@ -717,26 +583,17 @@ impl MissionScriptHooks {
         &self,
         request: SuperweaponObjectDisplayMutation,
     ) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.superweapon_object_display_mutations.push(request);
     }
 
     pub fn push_music_stop(&self) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.music_stop_requests.push(());
     }
 
     pub fn push_oversize_terrain(&self, amount: i32) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.oversize_terrain_requests.push(amount);
     }
 
@@ -1184,10 +1041,7 @@ impl MissionScriptHooks {
     }
 
     pub fn push_border_shroud_level(&self, level: u8) {
-        let mut queue = self
-            .notifications
-            .lock()
-            .unwrap_or_else(|e| self.recover_notifications(e));
+        let mut queue = self.lock_notifications_for_push();
         queue.border_shroud_levels.push(level);
     }
 
@@ -1295,6 +1149,7 @@ impl MissionScriptHooks {
     }
     pub(crate) fn admit_camera_continuation(&self, state: CameraHookContinuation) {
         // Candidate hooks are fresh and capture rejects poisoned source hooks.
+        self.pending_notifications.store(true, Ordering::Relaxed);
         let mut q = self
             .notifications
             .lock()
