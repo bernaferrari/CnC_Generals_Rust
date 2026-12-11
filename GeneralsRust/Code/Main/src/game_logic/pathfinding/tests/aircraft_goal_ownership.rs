@@ -417,6 +417,19 @@ Object HqOccupancyVehicle
   End
   Locomotor = SET_NORMAL HqOccupancyGround
 End
+Object WideCollector
+  KindOf = VEHICLE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 8
+  GeometryHeight = 12
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 220
+    InitialHealth = 220
+  End
+  Behavior = AIUpdateInterface ModuleTag_AI
+  End
+  Locomotor = SET_NORMAL HqOccupancyGround
+End
 "#
         .into(),
     )])
@@ -995,4 +1008,44 @@ fn check_ground_position_after_load(state: crate::game_logic::AIState) {
     }
     assert_eq!(peer.pathfinding_ground_position(peer_cell), Some(id));
     assert_eq!(peer.pathfinding_ground_position(pose_cell), None);
+}
+
+#[test]
+fn moving_ground_position_postload_uses_saved_cell_even_without_a_goal() {
+    if isolated("moving_ground_position_postload_uses_saved_cell_even_without_a_goal") {
+        return;
+    }
+    let mut world = admitted_aircraft_world();
+    world.override_world_size(600.0, 600.0);
+    world.pathfinding_system.map_ready = true;
+    let id = world.create_object("WideCollector", Team::USA, Vec3::new(70.0, 0.0, 70.0)).unwrap();
+    let frame = world.frame;
+    let actor = world.host_object_mut(id).unwrap();
+    actor.set_ai_state(
+        crate::game_logic::AIState::Gathering,
+        frame,
+        &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+    );
+    actor.set_status_moving(true);
+    actor.set_locomotor_goal_position_on_path();
+    let (x, y) = actor.pathfind_cur_cell;
+    assert!(x > 0 && y > 0);
+    for goal in [(-1, -1), (x + 5, y + 5)] {
+        world.host_object_mut(id).unwrap().pathfind_goal_cell = goal;
+        let mut grid = world.pathfinding_system.grid.clone();
+        grid.clear_dynamic_blocks();
+        assert_eq!(grid.ground_position_unit(GridPos::new(x, y)), 0);
+        grid.restore_path_goals(world.objects.read(), true);
+        for dx in [-1, 0] {
+            for dy in [-1, 0] {
+                assert_eq!(grid.ground_position_unit(GridPos::new(x + dx, y + dy)), id.0);
+            }
+        }
+        // AIUpdate.cpp:5238 adds half a cell, then AIPathfind.cpp:9752
+        // rounds to the nearest corner for this two-by-two footprint.
+        if goal.0 >= 0 {
+            assert_eq!(grid.ground_goal_unit(GridPos::new(goal.0 + 1, goal.1 + 1)), id.0);
+            assert_eq!(grid.ground_goal_unit(GridPos::new(goal.0 - 1, goal.1 - 1)), 0);
+        }
+    }
 }

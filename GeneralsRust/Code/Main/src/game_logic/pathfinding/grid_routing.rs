@@ -617,6 +617,22 @@ impl PathfindingGrid {
             }
             let radius = object.geometry_info().bounding_circle_radius();
             let moving = object.host_ai_is_moving();
+            // Object::xfer sets the pose before the active locomotor is known.
+            // Multi-set movers can only recover their ground footprint now.
+            // Do this even when a moving actor has no destination cell.
+            if moving && map_ready && !object.is_kind_of(KindOf::Immobile)
+                && Self::is_doing_ground_movement_full(object)
+                && object.ai_state() != crate::game_logic::AIState::Garrisoned
+                && object.contained_by.is_none()
+                && object.is_alive()
+            {
+                let (x, y) = object.pathfind_cur_cell;
+                let cell = GridPos::new(x, y);
+                if self.is_valid_pos(cell) {
+                    let footprint = self.path_position_footprint(object);
+                    self.stamp_path_position_cell(&footprint, cell);
+                }
+            }
             let position = if moving {
                 let (x, y) = object.pathfind_goal_cell;
                 if x < 0 || y < 0 {

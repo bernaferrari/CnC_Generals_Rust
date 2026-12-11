@@ -2923,7 +2923,11 @@ impl CnCGameEngine {
                 saved_map,
             )
         } else {
-            crate::game_logic::script_loader::find_map_file(saved_map)
+            // Logical worlds mount MapsZH.big on their own application.
+            // Resolve before staging without borrowing a different world's mounts.
+            template_catalog.source_world.with_own_services(|| {
+                crate::game_logic::script_loader::find_map_file(saved_map)
+            })
         }
         .ok_or_else(|| format!("saved map '{saved_map}' is unavailable"))?;
         let resolved_map = resolved_map.canonicalize().unwrap_or(resolved_map);

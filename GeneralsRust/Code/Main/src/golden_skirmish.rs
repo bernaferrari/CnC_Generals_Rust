@@ -621,6 +621,51 @@ fn existing_or_dozer_built(
 // Compare observable state at the same simulation frame, including both economies,
 // unit identities, positions, hit points and active production outcomes.
 fn same_match_state(live: &GameLogic, restored: &GameLogic) -> bool {
+    compare_continuation(live, restored, &[])
+}
+
+// AIUpdate.cpp:5238 and AIPathfind.cpp:9748 restore the saved cell center,
+// then round again for even-width footprints. Only those movers can take
+// a different route from continuous play. Both reloads must still match exactly.
+fn reprojected_collectors(live: &GameLogic, loaded: &GameLogic) -> Option<Vec<ObjectId>> {
+    use crate::game_logic::pathfinding::{GridPos, PathfindingGrid};
+    let mut shifted = Vec::new();
+    for unit in live.host_objects().registered_values() {
+        if unit.ai_state() != AIState::Gathering || !unit.host_ai_is_moving()
+            || !PathfindingGrid::is_doing_ground_movement_full(unit)
+        {
+            continue;
+        }
+        let other = loaded.host_object(unit.id)?;
+        let (x, y) = unit.pathfind_cur_cell;
+        let cell = GridPos::new(x, y);
+        if x >= 0 && y >= 0 && live.pathfinding_ground_position(cell) == Some(unit.id)
+            && loaded.pathfinding_ground_position(cell).is_none()
+        {
+            eprintln!("lost occupied collector cell {cell:?} for {:?}", unit.id);
+            return None;
+        }
+        let (x, y) = unit.pathfind_goal_cell;
+        if x < 0 || y < 0 {
+            continue;
+        }
+        let (_, centered) = PathfindingGrid::radius_and_center(
+            unit.geometry_info().bounding_circle_radius(),
+            live.pathfinding_system.grid.grid_size(),
+        );
+        let offset = i32::from(!centered);
+        if other.pathfind_goal_cell != (x + offset, y + offset) {
+            eprintln!("incorrect restored collector goal for {:?}", unit.id);
+            return None;
+        }
+        if offset != 0 {
+            shifted.push(unit.id);
+        }
+    }
+    Some(shifted)
+}
+
+fn compare_continuation(live: &GameLogic, restored: &GameLogic, shifted: &[ObjectId]) -> bool {
     for player in [0, 1] {
         let expected = AuthorityProbe::capture_with_victory(live, player);
         let actual = AuthorityProbe::capture_with_victory(restored, player);
@@ -634,11 +679,15 @@ fn same_match_state(live: &GameLogic, restored: &GameLogic) -> bool {
             eprintln!("save continuation lost {:?} at {}", unit.id, live.get_frame());
             return false;
         };
+        let rerouted = shifted.contains(&unit.id);
         if unit.template_name != other.template_name
             || unit.owner_player_id != other.owner_player_id
             || unit.is_alive() != other.is_alive()
             || unit.health.current != other.health.current
-            || unit.get_position() != other.get_position()
+            || !other.get_position().is_finite()
+            || (!rerouted && unit.get_position() != other.get_position())
+            || (rerouted && (unit.ai_state() != other.ai_state()
+                || unit.target != other.target || unit.preferred_dock_id != other.preferred_dock_id))
         {
             eprintln!(
                 "save continuation mismatch at frame {} for {} {:?}: {:?} HP {} vs {:?} HP {}",
@@ -1388,7 +1437,11 @@ fn run_map_world_skirmish(
                     >= 2
             };
             let before = logic.get_frame();
-            let mut uninterrupted_match = true;
+            let shifted = restored.as_ref().and_then(|(disk, snapshot)| {
+                let disk_cells = reprojected_collectors(logic, disk)?;
+                (reprojected_collectors(logic, snapshot)? == disk_cells).then_some(disk_cells)
+            });
+            let mut orders_match = shifted.is_some();
             for _ in 0..authored_build_frames(logic, rname, 2) {
                 if enough_rangers(logic) {
                     break;
@@ -1400,8 +1453,10 @@ fn run_map_world_skirmish(
                     // GameLogic.cpp:3867,4704,4773 prepends loaded objects. Compare
                     // both independent restores in that order, and track any first
                     // divergence from the uninterrupted world's traversal separately.
-                    if uninterrupted_match && !same_match_state(logic, disk) {
-                        uninterrupted_match = false;
+                    if orders_match
+                        && !compare_continuation(logic, disk, shifted.as_deref().unwrap_or_default())
+                    {
+                        orders_match = false;
                     }
                     if !same_match_state(disk, snapshot) {
                         eprintln!("file and snapshot continuation disagree");
@@ -1411,14 +1466,17 @@ fn run_map_world_skirmish(
             }
             let got_two = enough_rangers(logic);
             save_load_ok = restored.as_ref().is_some_and(|(disk, _)| {
-                uninterrupted_match
+                orders_match
                     && logic.get_frame() > before
                     && got_two
                     && enough_rangers(disk)
                     && AuthorityProbe::capture_with_victory(logic, 0)
                         == AuthorityProbe::capture_with_victory(disk, 0)
             });
-            eprintln!("save continuation frames={} uninterrupted_match={uninterrupted_match} restored_production={save_load_ok}", logic.get_frame() - before);
+            eprintln!(
+                "save continuation frames={} orders_match={orders_match} reprojected_collectors={} restored_production={save_load_ok}",
+                logic.get_frame() - before, shifted.as_ref().map_or(0, Vec::len)
+            );
             if got_two {
                 produced = true;
                 ranger_name_used = rname.clone();
@@ -2142,11 +2200,9 @@ mod tests {
 
     #[test]
     fn golden_skirmish_full_vertical_slice() {
-        if !resolve_map(None).1 {
-            eprintln!("retail map absent — skip golden vertical slice");
-            return;
-        }
+        // Resolve only after boot has mounted MapsZH.big.
         let result = run_golden_skirmish(None, 8).unwrap();
+        assert!(result.map_loaded, "Lone Eagle must load from the retail installation");
         assert!(result.config_applied, "skirmish config must apply");
         assert_eq!(result.slots_active, 2);
         assert_eq!(result.ai_difficulty, "Medium");
