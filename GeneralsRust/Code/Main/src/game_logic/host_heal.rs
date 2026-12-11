@@ -277,12 +277,25 @@ impl HostDefaultAutoHealData {
     }
 }
 
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    if n.is_empty() || h.len() < n.len() {
+        return false;
+    }
+    h.windows(n.len())
+        .any(|window| window.eq_ignore_ascii_case(n))
+}
+
 /// Whether template is a residual ambulance / medic healer unit.
 ///
 /// Fail-closed: name-based residual (not full INI AutoHealBehavior module matrix).
 pub fn is_ambulance_healer(template_name: &str) -> bool {
-    let n = template_name.to_ascii_lowercase();
-    n.contains("ambulance") || n.contains("vehiclemedic") || n.ends_with("medic")
+    let bytes = template_name.as_bytes();
+    contains_ascii_ci(template_name, "ambulance")
+        || contains_ascii_ci(template_name, "vehiclemedic")
+        || (bytes.len() >= 5 && bytes[bytes.len() - 5..].eq_ignore_ascii_case(b"medic"))
 }
 
 /// Whether residual target can receive ambulance infantry AutoHeal (ModuleTag_22).

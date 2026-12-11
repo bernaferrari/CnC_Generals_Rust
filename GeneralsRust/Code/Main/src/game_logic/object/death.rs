@@ -626,6 +626,17 @@ impl Object {
             return false;
         }
         self.mark_ai_dead();
+        // If `update_movement` previously stored horizontal marching velocity
+        // in host units/second, convert it to C++ units/frame and clear the
+        // stale march path so SlowDeathBehavior fling physics integrates a
+        // true parabolic arc instead of levitating vertically in place.
+        if self.horizontal_stepped_frame.take().is_some() {
+            self.movement.velocity.x /= 30.0;
+            self.movement.velocity.z /= 30.0;
+            self.movement.clear_path();
+            self.movement.target_position = None;
+            self.invalidate_velocity_magnitude();
+        }
         let mut sd = crate::game_logic::host_slow_death::HostSlowDeathData::from_ini_with_deadlines(
             current_frame, ini, deadlines,
         );

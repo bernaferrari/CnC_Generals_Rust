@@ -1737,22 +1737,19 @@ impl ChunkManager {
 
         let view_projection = projection * view;
         let fallback_camera_position = view.inverse().transform_point3(Vec3::ZERO);
-        let work_count = self
+        // Only fan out to Rayon when multiple chunks need expensive full
+        // geometry rebuilds (`chunk.dirty`). Dynamic-light-only passes mostly
+        // early-out on `ChunkLightMode` in nanoseconds; waking the Rayon pool
+        // every frame when a muzzle flash ticks costs far more than the serial
+        // loop itself.
+        let dirty_geometry_count = self
             .chunks
             .values()
-            .filter(|chunk| {
-                chunk.dirty
-                    || (chunk.baked_light_revision != light_revision
-                        && !chunk.vertices.is_empty()
-                        && (lights_active || chunk.dynamic_lit))
-            })
-            .take(2)
+            .filter(|chunk| chunk.dirty)
+            .take(4)
             .count();
 
-        // Steady frames usually have no chunk baking to do. Keep those on the
-        // original serial lane rather than paying fan-out/result allocation
-        // for a visibility-only pass.
-        if work_count < 2 {
+        if dirty_geometry_count < 4 {
             for chunk in self.chunks.values_mut() {
                 if view_changed || chunk.view_dirty {
                     let old_lod = chunk.lod_level;

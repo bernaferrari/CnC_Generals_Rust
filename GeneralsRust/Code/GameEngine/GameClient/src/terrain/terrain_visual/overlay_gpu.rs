@@ -1313,30 +1313,12 @@ impl TerrainVisualImpl {
         self.upload_flat_lod_meshes();
         self.overlay.overlays_dirty = false;
     }
-    /// C++ sort-order parity: the shoreline feather tiles belong to the terrain
-    /// render (BaseHeightMap shoreline blend, BaseHeightMap.cpp:2456), writing
-    /// ONLY to destination alpha (`ColorWrites::ALPHA`) — never RGB blue tiles
-    /// onto dry beach sand.
-    pub fn record_shoreline_draws(&self, pass: &mut RenderPass<'_>) {
-        let (Some(shoreline_pipeline), Some(camera_bg), Some(water_bg)) = (
-            self.shoreline_alpha_pipeline.as_ref(),
-            self.terrain_camera_bind_group.as_ref(),
-            self.water_texture_bind_group.as_ref(),
-        ) else {
-            return;
-        };
-        if self.shoreline_meshes.is_empty() {
-            return;
-        }
-        pass.set_pipeline(shoreline_pipeline);
-        pass.set_bind_group(0, camera_bg, &[]);
-        pass.set_bind_group(1, water_bg, &[]);
-        for mesh in &self.shoreline_meshes {
-            pass.set_vertex_buffer(0, mesh.vertex_slice());
-            pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..mesh.index_count, 0, 0..1);
-        }
-    }
+    /// C++ sort-order parity: shoreline feathering is already computed smoothly
+    /// from `height_map` inside `water_river.wgsl` / `water_sea.wgsl`. Writing
+    /// destination alpha < 1.0 onto the `Bgra8Unorm` main render target punches
+    /// black sawtooth triangles along the dry beach under Metal compositing and
+    /// PNG readback, so keep the terrain's opaque destination alpha intact.
+    pub fn record_shoreline_draws(&self, _pass: &mut RenderPass<'_>) {}
 
     /// C++ `WaterRenderObjClass::renderWater` + `renderWaterMesh`: river strips
     /// (drawRiverWater), standing-water trapezoids (drawTrapezoidWater) and the

@@ -1744,3 +1744,45 @@ fn hover_ship_coasting_or_waypoint_arrival_never_jumps_30x() {
         "coasting Hover ship must move v/30 (~1.33), not jump 40 units; dx={dx}"
     );
 }
+
+#[test]
+fn dead_marching_infantry_flung_moves_horizontally_and_never_jumps_30x() {
+    let mut logic = GameLogic::new();
+    let id = ObjectId(9712);
+    let mut tmpl = ThingTemplate::new("GLAInfantryRebel");
+    tmpl.add_kind_of(KindOf::Infantry);
+    let mut soldier = Object::new(tmpl, id, Team::GLA);
+    soldier.set_position(Vec3::new(100.0, 2.0, 100.0));
+    soldier.ground_height = 0.0;
+    soldier.loco_appearance = LocomotorAppearance::LegsTwo;
+    // Simulates a marching soldier killed by battleship fire while carrying
+    // per-second horizontal marching velocity and a remaining target/path.
+    soldier.movement.velocity = Vec3::new(15.0, 1.8, -9.0);
+    soldier.movement.target_position = Some(Vec3::new(200.0, 0.0, 100.0));
+    soldier.horizontal_stepped_frame = Some(logic.get_frame());
+    soldier.physics_motion.allow_to_fall = true;
+    soldier.health.current = 0.0;
+    soldier.status.destroyed = true;
+    logic.objects.insert(id, soldier);
+
+    let next_frame = logic.get_frame() + 1;
+    let _ = logic
+        .objects
+        .get_mut(&id)
+        .unwrap()
+        .step_motion_contact_with_effects(
+            crate::game_logic::object::MotionContact::Start(0.0),
+            false,
+            next_frame,
+            None,
+            None,
+            &mut Default::default(),
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+    let pos = logic.objects.get(&id).unwrap().get_position();
+    assert!(
+        (pos.x - 100.5).abs() < 0.05 && (pos.z - 99.7).abs() < 0.05,
+        "flung dead marching soldier must travel horizontally at converted per-frame speed (+0.5, -0.3) instead of levitating in place or jumping 30x; pos={pos:?}"
+    );
+    assert!(pos.y > 2.5, "vertical fling velocity must still lift the corpse; y={}", pos.y);
+}

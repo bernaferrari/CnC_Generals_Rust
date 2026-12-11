@@ -94,11 +94,23 @@ pub fn sentry_ms_to_frames(ms: u32) -> u32 {
     ((ms as f32) / (1000.0 / SENTRY_LOGIC_FPS)).round() as u32
 }
 
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    !n.is_empty()
+        && h.len() >= n.len()
+        && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
 /// Whether template is a residual Sentry Drone.
 ///
 /// Fail-closed: name residual (not full DeployStyleAIUpdate / DRONE kind matrix).
 /// Excludes hulk debris / death OCL / weapon-token names that are not the living drone.
 pub fn is_sentry_drone_template(template_name: &str) -> bool {
+    if !contains_ascii_ci(template_name, "sentry") {
+        return false;
+    }
     let n = template_name
         .chars()
         .filter(|c| c.is_ascii_alphanumeric())

@@ -1040,8 +1040,13 @@ impl W3DModel {
                     Some((hlod, lod, transforms, animation))
                 })
                 .as_ref()?;
-            let (_, bone_index) =
-                Self::find_rigid_hlod_child_for_mesh(hlod, lod, mesh, transforms.len())?;
+            let (_, bone_index) = Self::find_rigid_hlod_child_for_mesh_hint(
+                hlod,
+                lod,
+                mesh,
+                mesh_index,
+                transforms.len(),
+            )?;
             let visible = match animation {
                 Some(animation) => animation.visibility_for_pivot(bone_index, animation_frame)?,
                 None => true,
@@ -1533,10 +1538,11 @@ impl W3DModel {
     ) -> Option<(&W3dHlodSubObject, usize)> {
         let (hlod, lod, hierarchy) = self.rigid_hlod_static_lod_context()?;
 
-        let (child_index, bone_index) = Self::find_rigid_hlod_child_for_mesh(
+        let (child_index, bone_index) = Self::find_rigid_hlod_child_for_mesh_hint(
             hlod,
             lod,
             self.meshes.get(mesh_index)?,
+            mesh_index,
             hierarchy.pivots.len(),
         )?;
         Some((&lod.subobjects[child_index], bone_index))
@@ -1548,22 +1554,41 @@ impl W3DModel {
         mesh: &W3DMesh,
         bone_count: usize,
     ) -> Option<(usize, usize)> {
+        Self::find_rigid_hlod_child_for_mesh_hint(hlod, lod, mesh, usize::MAX, bone_count)
+    }
+
+    #[inline]
+    pub(super) fn find_rigid_hlod_child_for_mesh_hint(
+        hlod: &W3dHlod,
+        lod: &W3dHlodLod,
+        mesh: &W3DMesh,
+        mesh_index_hint: usize,
+        bone_count: usize,
+    ) -> Option<(usize, usize)> {
         let container = mesh.container_name.as_bytes();
         if container.is_empty()
             || !mesh.container_name.eq_ignore_ascii_case(hlod.name.as_str())
         {
             return None;
         }
-        let child_index = lod.subobjects.iter().position(|subobject| {
-            let Some((prefix, leaf)) = subobject.name.as_bytes().split_at_checked(container.len())
-            else {
-                return false;
-            };
-            prefix.eq_ignore_ascii_case(container)
-                && leaf
-                    .strip_prefix(b".")
-                    .is_some_and(|leaf| leaf.eq_ignore_ascii_case(mesh.name.as_bytes()))
-        })?;
+        let mesh_bytes = mesh.name.as_bytes();
+        let expected_len = container.len() + 1 + mesh_bytes.len();
+        let matches_subobject = |subobject: &W3dHlodSubObject| -> bool {
+            let bytes = subobject.name.as_bytes();
+            bytes.len() == expected_len
+                && bytes[container.len()] == b'.'
+                && bytes[..container.len()].eq_ignore_ascii_case(container)
+                && bytes[container.len() + 1..].eq_ignore_ascii_case(mesh_bytes)
+        };
+        let child_index = if lod
+            .subobjects
+            .get(mesh_index_hint)
+            .is_some_and(matches_subobject)
+        {
+            mesh_index_hint
+        } else {
+            lod.subobjects.iter().position(matches_subobject)?
+        };
 
         let bone_index = usize::try_from(lod.subobjects[child_index].bone_index).ok()?;
         (bone_index < bone_count).then_some((child_index, bone_index))

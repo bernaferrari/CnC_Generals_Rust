@@ -92,6 +92,10 @@ impl HostPhysicsVisualState {
         // eligible object and reuse that value for the rest of the frame. Keep
         // this lazy: frames with no visible physics drawable do not read it.
         let mut show_client_physics = None;
+        let mut visual_ini_cache: game_engine::common::fast_hash::FxHashMap<
+            *const crate::game_logic::ThingTemplate,
+            ObjectVisualIni,
+        > = Default::default();
         HostPhysicsVisualCapture {
             world_epoch: logic.host_visual_world_epoch(),
             frozen: script_frozen || camera_frozen,
@@ -108,7 +112,7 @@ impl HostPhysicsVisualState {
                     if object.drawable_hidden {
                         return None;
                     }
-                    let facts = collect_facts(
+                    let facts = collect_facts_cached(
                         object,
                         logic.host_objects(),
                         logic.frame,
@@ -117,6 +121,7 @@ impl HostPhysicsVisualState {
                         &mut show_client_physics,
                         || logic.lighting_rules_baseline().show_client_physics,
                         |pos| logic.terrain_height_at(pos),
+                        &mut visual_ini_cache,
                     )?;
                     Some((
                         *id,
@@ -310,6 +315,7 @@ impl HostPhysicsVisualState {
     }
 }
 
+#[cfg(test)]
 pub(super) fn collect_facts(
     obj: &Object,
     objects: crate::game_logic::HostObjectRead<'_>,
@@ -320,12 +326,46 @@ pub(super) fn collect_facts(
     read_show_client_physics: impl FnOnce() -> bool,
     sample_height: impl Fn(glam::Vec3) -> Option<f32>,
 ) -> Option<HostPhysicsVisualFacts> {
+    let mut cache = Default::default();
+    collect_facts_cached(
+        obj,
+        objects,
+        frame,
+        script_time_frozen,
+        script_camera_time_frozen,
+        show_client_physics,
+        read_show_client_physics,
+        sample_height,
+        &mut cache,
+    )
+}
+
+fn collect_facts_cached(
+    obj: &Object,
+    objects: crate::game_logic::HostObjectRead<'_>,
+    frame: u32,
+    script_time_frozen: bool,
+    script_camera_time_frozen: bool,
+    show_client_physics: &mut Option<bool>,
+    read_show_client_physics: impl FnOnce() -> bool,
+    sample_height: impl Fn(glam::Vec3) -> Option<f32>,
+    visual_ini_cache: &mut game_engine::common::fast_hash::FxHashMap<
+        *const crate::game_logic::ThingTemplate,
+        ObjectVisualIni,
+    >,
+) -> Option<HostPhysicsVisualFacts> {
     let appearance = map_appearance(obj.loco_appearance);
     if !appearance.has_physics_xform() {
         return None;
     }
     let params = params_for_object(obj);
-    let body = body_for_object(obj, objects, frame, sample_height, object_visual_ini);
+    let body = body_for_object(obj, objects, frame, sample_height, |target| {
+        let key = target.get_template() as *const crate::game_logic::ThingTemplate;
+        visual_ini_cache
+            .entry(key)
+            .or_insert_with(|| object_visual_ini(target))
+            .clone()
+    });
     let show_client_physics =
         cached_show_client_physics(show_client_physics, read_show_client_physics);
     Some(HostPhysicsVisualFacts {
@@ -404,7 +444,7 @@ pub(super) fn body_for_object(
     objects: crate::game_logic::HostObjectRead<'_>,
     frame: u32,
     sample_height: impl Fn(glam::Vec3) -> Option<f32>,
-    definition: impl Fn(&Object) -> ObjectVisualIni,
+    mut definition: impl FnMut(&Object) -> ObjectVisualIni,
 ) -> PhysicsVisualBody {
     let pos = obj.get_position();
     // The host integrates velocity in world units per second. Drawable.cpp

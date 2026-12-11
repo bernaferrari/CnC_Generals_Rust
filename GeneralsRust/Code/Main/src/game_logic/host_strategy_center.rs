@@ -1286,10 +1286,24 @@ impl HostBattlePlan {
     }
 }
 
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    !n.is_empty()
+        && h.len() >= n.len()
+        && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
 /// Whether template is a residual USA Strategy Center building.
 ///
 /// Fail-closed: name residual (not full BattlePlanUpdate module matrix).
 pub fn is_strategy_center_template(template_name: &str) -> bool {
+    // Fast zero-allocation prefilter: every strategy center name contains
+    // "strategy" (case-insensitively) even before stripping punctuation.
+    if !contains_ascii_ci(template_name, "strategy") {
+        return false;
+    }
     let n = alnum_lower(template_name);
     if n.is_empty() {
         return false;

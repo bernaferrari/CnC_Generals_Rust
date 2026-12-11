@@ -470,6 +470,14 @@ impl Object {
                 // Applying `old_pos + v` here treats per-second velocity as per-frame
                 // and ~25x retail speed. Only integrate leftover Y / shock here when
                 // the unit is not already path-marching this frame.
+                let already_stepped_horiz = self.horizontal_stepped_frame == Some(frame);
+                if !self.is_alive() && !already_stepped_horiz && self.horizontal_stepped_frame.take().is_some() {
+                    self.movement.velocity.x /= 30.0;
+                    self.movement.velocity.z /= 30.0;
+                    self.movement.clear_path();
+                    self.movement.target_position = None;
+                    self.invalidate_velocity_magnitude();
+                }
                 let v = self.movement.velocity;
                 let marching = match self
                     .artillery_barrage_transport
@@ -480,10 +488,11 @@ impl Object {
                     // movement for carriers with an authored wing locomotor.
                     Some(flight) => !flight.uses_wing_physics(),
                     None => {
-                        self.movement.target_position.is_some()
-                            || !self.movement.path.is_empty()
-                            || (self.locomotor_goal_type == LocoGoalType::Angle
-                                && self.min_speed > 0.0)
+                        self.is_alive()
+                            && (self.movement.target_position.is_some()
+                                || !self.movement.path.is_empty()
+                                || (self.locomotor_goal_type == LocoGoalType::Angle
+                                    && self.min_speed > 0.0))
                     }
                 };
                 let vertical = if self.loco_appearance == LocomotorAppearance::Thrust {
@@ -491,7 +500,6 @@ impl Object {
                 } else {
                     v.y
                 };
-                let already_stepped_horiz = self.horizontal_stepped_frame == Some(frame);
                 let mut new_pos = if self.is_braking && self.is_kind_of(KindOf::Projectile) {
                     old_pos
                 } else if self.is_braking {

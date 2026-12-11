@@ -236,6 +236,15 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return OclExecutionOutcome::success(Vec::new());
         };
+        let source_velocity = if object.horizontal_stepped_frame.is_some() {
+            Vec3::new(
+                object.movement.velocity.x * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
+                object.movement.velocity.y,
+                object.movement.velocity.z * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
+            )
+        } else {
+            object.movement.velocity
+        };
         self.execute_parsed_weapon_ocl_with_lifetime_and_births(
             ocl_name,
             OclPrimary::Object { pre_physics_pose },
@@ -243,7 +252,7 @@ impl GameLogic {
             object.team,
             object.experience.level,
             object.get_orientation(),
-            object.movement.velocity,
+            source_velocity,
             object.get_position(),
             secondary,
             0,
@@ -264,6 +273,15 @@ impl GameLogic {
         let Some(object) = self.objects.get(&id) else {
             return OclExecutionOutcome::success(Vec::new());
         };
+        let source_velocity = if object.horizontal_stepped_frame.is_some() {
+            Vec3::new(
+                object.movement.velocity.x * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
+                object.movement.velocity.y,
+                object.movement.velocity.z * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
+            )
+        } else {
+            object.movement.velocity
+        };
         self.execute_parsed_weapon_ocl_with_lifetime_and_births(
             ocl_name,
             OclPrimary::Position,
@@ -271,7 +289,7 @@ impl GameLogic {
             object.team,
             object.experience.level,
             0.0,
-            object.movement.velocity,
+            source_velocity,
             origin,
             None,
             0,
@@ -298,7 +316,15 @@ impl GameLogic {
         };
         let team = object.team;
         let veterancy = object.experience.level;
-        let velocity = object.movement.velocity;
+        let velocity = if object.horizontal_stepped_frame.is_some() {
+            Vec3::new(
+                object.movement.velocity.x * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
+                object.movement.velocity.y,
+                object.movement.velocity.z * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
+            )
+        } else {
+            object.movement.velocity
+        };
         self.execute_ocl_for_actor(
             ocl_name,
             OclPrimary::Position,

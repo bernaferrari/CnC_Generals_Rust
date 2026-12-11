@@ -217,17 +217,31 @@ impl HostListeningOutpostRegistry {
 
 }
 
+#[inline]
+fn contains_ascii_ci(haystack: &str, needle_lower: &str) -> bool {
+    let h = haystack.as_bytes();
+    let n = needle_lower.as_bytes();
+    !n.is_empty()
+        && h.len() >= n.len()
+        && h.windows(n.len()).any(|w| w.eq_ignore_ascii_case(n))
+}
+
 /// Whether template is a residual China Listening Outpost vehicle.
 ///
 /// Fail-closed: name residual (not full StealthUpdate / TransportContain matrix).
 /// Excludes debris / hulk / weapon tokens.
 pub fn is_listening_outpost_template(template_name: &str) -> bool {
-    // Cheap prefilter before normalized-name allocation.
-    let s = template_name.to_ascii_lowercase();
-    if !(s.contains("outpost") || s.contains("listening")) {
+    // Cheap zero-allocation prefilter before normalized-name allocation.
+    if !(contains_ascii_ci(template_name, "outpost")
+        || contains_ascii_ci(template_name, "listening"))
+    {
         return false;
     }
-    let n: String = s.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    let n: String = template_name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
     if n.is_empty() {
         return false;
     }
