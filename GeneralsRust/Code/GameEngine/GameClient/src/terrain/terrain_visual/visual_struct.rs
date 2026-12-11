@@ -132,6 +132,8 @@ pub struct TerrainVisualImpl {
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
     water_additive_pipeline: Option<wgpu::RenderPipeline>,
+    /// C++ BaseHeightMap.cpp:2456: destination-alpha-only shoreline pass.
+    shoreline_alpha_pipeline: Option<wgpu::RenderPipeline>,
     /// Bind group 1: standing-water albedo + wrap sampler (C++ TWWater01.tga).
     water_texture_bind_group_layout: Option<Arc<wgpu::BindGroupLayout>>,
     water_texture: Option<Texture>,

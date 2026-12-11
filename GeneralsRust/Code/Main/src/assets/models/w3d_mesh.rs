@@ -10,9 +10,10 @@ use super::w3d_model::*;
 use super::*;
 
 pub(super) const W3D_MESH_FLAG_NONE: u32 = 0;
-pub(super) const W3D_MESH_FLAG_HIDDEN: u32 = 0x00000001;
-pub(super) const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x00000002;
-pub(super) const W3D_MESH_FLAG_CAST_SHADOW: u32 = 0x00000004;
+// C++ w3d_file.h:1113-1117 — exact W3dMeshHeader3Struct::Attributes bit masks.
+pub(super) const W3D_MESH_FLAG_HIDDEN: u32 = 0x0000_1000;
+pub(super) const W3D_MESH_FLAG_TWO_SIDED: u32 = 0x0000_2000;
+pub(super) const W3D_MESH_FLAG_CAST_SHADOW: u32 = 0x0000_8000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_MASK: u32 = 0x00FF0000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_NORMAL: u32 = 0x00000000;
 pub(super) const W3D_MESH_FLAG_GEOMETRY_TYPE_CAMERA_ALIGNED: u32 = 0x00010000;
@@ -285,6 +286,8 @@ pub struct W3DMesh {
     pub vertex_mappers: Vec<VertexMapperConfig>,
     pub vertices_in_render_space: bool,
     pub has_explicit_vertex_colors: bool,
+    /// Raw `W3dMeshHeader3Struct::Attributes` flags (`W3D_MESH_FLAG_*`, w3d_file.h:1099-1135).
+    pub source_attributes: u32,
 }
 
 impl W3DMesh {
@@ -316,7 +319,16 @@ impl W3DMesh {
             vertex_mappers: Vec::new(),
             vertices_in_render_space: false,
             has_explicit_vertex_colors: false,
+            source_attributes: 0,
         }
+    }
+
+    pub fn is_source_hidden(&self) -> bool {
+        (self.source_attributes & W3D_MESH_FLAG_HIDDEN) != 0
+    }
+
+    pub fn is_source_two_sided(&self) -> bool {
+        (self.source_attributes & W3D_MESH_FLAG_TWO_SIDED) != 0
     }
 
     pub fn texture_name_from_library(&self, texture_id: u32) -> Option<&str> {

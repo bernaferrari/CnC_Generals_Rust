@@ -60,3 +60,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);
     return vec4<f32>(rgb, alpha);
 }
+
+// C++ BaseHeightMap.cpp:2456 (`renderShoreLines`): writes ONLY to destination
+// alpha (`D3DCOLORWRITEENABLE_ALPHA`) so shoreline tiles never paint blue RGB
+// squares onto dry beach sand.
+@fragment
+fn fs_shoreline_alpha(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0, 0.0, 0.0, clamp(in.alpha, 0.0, 1.0));
+}

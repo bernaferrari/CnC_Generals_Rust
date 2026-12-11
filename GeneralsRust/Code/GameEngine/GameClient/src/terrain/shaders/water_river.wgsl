@@ -76,7 +76,12 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
 // (-m_riverVOrigin + vScale*i + wobble, W3DWater.cpp:2834-2841), NOT here —
 // the vertex phase is recomputed every frame from river_v_origin.
 fn shade_water(in: VertexOutput) -> vec4<f32> {
-    let t0 = textureSample(river_texture, river_sampler, in.tex_coords);
+    let t0_a = textureSample(river_texture, river_sampler, in.tex_coords);
+    // Gentle counter-scrolling secondary wave sample breaks static texture repetition.
+    let wave_uv_b = in.tex_coords * 0.73 + vec2<f32>(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
+    let t0_b = textureSample(river_texture, river_sampler, wave_uv_b);
+    let t0 = mix(t0_a, t0_b, 0.30);
+
     let t1 = textureSample(sparkle_texture, river_sampler, in.tex_coords);
     // C++ stage 2: camera-space world XZ * NOISE_REPEAT_FACTOR + m_riverVOrigin
     // (setupJbaWaterShader texture transform, W3DWater.cpp:229-233).
@@ -86,10 +91,12 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
 
     var rgb = in.color * t0.rgb;
     var alpha = clamp(t0.a * in.alpha, 0.0, 1.0);
+    // Attenuate sparkle highlight to a clean sun-glint without harsh white streaks.
+    let sparkle = t1.rgb * t2.rgb * 0.35;
 
     if (river.is_trapezoid > 0.5) {
         // trapezoid: mad r0.rgb, t1, t2, r0
-        rgb = rgb + t1.rgb * t2.rgb;
+        rgb = rgb + sparkle;
     } else {
         // river: add r0.rgb, r0, t3 ; mul r0.a, r0, t3 ; add r0.rgb, r0, t1*t2
         // W3DWater.cpp:201,2843,2861: stage 3 uses u2 across the full width.
@@ -98,7 +105,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         let t3 = textureSample(alpha_edge_texture, river_sampler, edge_uv);
         rgb = rgb + t3.rgb;
         alpha = alpha * t3.a;
-        rgb = rgb + t1.rgb * t2.rgb;
+        rgb = rgb + sparkle;
     }
 
     return vec4<f32>(rgb, alpha);

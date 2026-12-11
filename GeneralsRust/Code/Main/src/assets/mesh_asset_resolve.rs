@@ -1181,6 +1181,7 @@ pub fn create_placeholder_mesh_model() -> W3DModel {
         vertex_mappers: Vec::new(),
         vertices_in_render_space: true,
         has_explicit_vertex_colors: true,
+        source_attributes: 0,
     };
 
     W3DModel {

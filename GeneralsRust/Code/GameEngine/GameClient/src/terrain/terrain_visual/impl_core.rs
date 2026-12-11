@@ -207,6 +207,7 @@ impl TerrainVisualImpl {
             terrain_depth_pipeline: None,
             water_pipeline: None,
             water_additive_pipeline: None,
+            shoreline_alpha_pipeline: None,
             water_texture_bind_group_layout: None,
             water_texture: None,
             water_sampler: None,

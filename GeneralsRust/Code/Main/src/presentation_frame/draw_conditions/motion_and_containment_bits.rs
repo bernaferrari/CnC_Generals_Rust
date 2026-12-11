@@ -183,7 +183,11 @@ impl DrawConditionFacts {
                     WeaponSlotType::Secondary => b,
                     WeaponSlotType::Tertiary => c,
                 };
-                let using_weapon = if self.is_firing_weapon {
+                let infantry_moving =
+                    matches!(self.object_type, PresentationObjectType::Infantry) && self.moving;
+                let using_weapon = if infantry_moving {
+                    false
+                } else if self.is_firing_weapon {
                     true
                 } else if !self.attacking {
                     false

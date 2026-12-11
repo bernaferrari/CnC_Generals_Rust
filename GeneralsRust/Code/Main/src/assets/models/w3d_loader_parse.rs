@@ -625,6 +625,7 @@ impl W3DLoader {
                     has_valid_mesh_header = true;
                     mesh.name = header.mesh_name;
                     mesh.container_name = header.container_name;
+                    mesh.source_attributes = header.flags;
                     // Preserve the existing short-header path and renderer flags.
                     let source_chunk = &data[offset..offset + 8 + chunk_size];
                     mesh.source_object_bounds =

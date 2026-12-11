@@ -873,12 +873,16 @@ impl RenderPipeline {
                                         mesh_idx,
                                         &authored_subobject_visibility,
                                     );
+                                let default_muzzle_hidden = {
+                                    let upper = mesh.name.to_ascii_uppercase();
+                                    upper.starts_with("MUZZLEFX") || upper.starts_with("BARRELFX")
+                                };
                                 if !w3d_model
                                     .muzzle_flash_visibility_override_for_mesh(
                                         mesh_idx,
                                         &weapon_controls,
                                     )
-                                    .unwrap_or(authored_visible)
+                                    .unwrap_or(authored_visible && !default_muzzle_hidden)
                                 {
                                     continue;
                                 }

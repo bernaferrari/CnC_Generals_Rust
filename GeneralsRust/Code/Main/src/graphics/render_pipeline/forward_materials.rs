@@ -478,6 +478,13 @@ impl ForwardPass {
         } else {
             pass.set_shader(Self::shader_for_material(&mesh.material));
         }
+        // C++ MeshModelClass::Load_W3D: W3D_MESH_FLAG_TWO_SIDED (0x2000)
+        // disables backface culling on flags, foliage, glass, and muzzle cones.
+        if mesh.is_source_two_sided() {
+            pass.shader.set_cull_mode(
+                ww3d_renderer_3d::rendering::shader_system::shader::CullModeType::Disable,
+            );
+        }
 
         if pass.shader.get_color_mask()
             == ww3d_renderer_3d::rendering::shader_system::shader::ColorMaskType::Disable

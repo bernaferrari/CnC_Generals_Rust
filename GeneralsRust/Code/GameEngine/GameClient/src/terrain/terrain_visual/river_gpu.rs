@@ -315,7 +315,7 @@ impl TerrainVisualImpl {
                 return;
             };
             let load_view = |name, rgba, fallback_label| {
-                self.load_first_available_named_texture(device, &[name], 1)
+                self.load_first_available_named_texture(device, &[name], 4)
                     .unwrap_or_else(|| {
                         Self::create_solid_rgba_texture(device, queue, rgba, fallback_label)
                     })

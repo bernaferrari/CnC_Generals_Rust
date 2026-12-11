@@ -461,7 +461,9 @@ impl TerrainVisualImpl {
         for tile in &self.overlay.shoreline_tiles {
             let base = vertices.len() as u32;
             for (i, corner) in tile.verts.iter().enumerate() {
-                let a = 1.0 - tile.t[i].clamp(0.0, 1.0);
+                // C++ BaseHeightMap.cpp:1150: t = depth / transparentWaterDepth
+                // (0.0 at dry beach, 1.0 at full transparent depth).
+                let a = tile.t[i].clamp(0.0, 1.0);
                 vertices.push(WaterGpuVertex {
                     position: *corner,
                     color: [1.0, 1.0, 1.0],
@@ -718,7 +720,17 @@ impl TerrainVisualImpl {
             let end = packed_vertices.len() as u64 * stride;
             vertex_ranges.push((start..end, topology));
         };
-        let layers = if feather > 0 { feather.min(5) } else { 1 };
+        // Retail C++ W3DWater.cpp:3270-3288 comments out FEATHER_WATER and draws
+        // a single flat water surface feathered smoothly at the shoreline via
+        // transparent water depth (no 5-layer vertical ghost stack).
+        let transparent_depth = if self.water_rules.show_soft_water_edge
+            && self.water_presentation.transparent_water_depth > 0.0
+        {
+            self.water_presentation.transparent_water_depth
+        } else {
+            0.0
+        };
+        let height_map = self.height_map.as_ref();
         for area in &self.overlay.water_areas {
             if area.points.len() < 3 {
                 continue;
@@ -744,16 +756,22 @@ impl TerrainVisualImpl {
                     area.points[k + 1]
                 };
                 let quad = [pt0, pt1, pt2, pt3];
-                for layer in 0..layers {
-                    let z_off = if feather > 0 {
-                        layer as f32 * (FEATHER_THICKNESS / feather as f32)
-                    } else {
-                        0.0
-                    };
-                    let (vertices, topology) =
-                        bake_trapezoid_water(&quad, z_off, river_v, diffuse, feather);
-                    append_shape(&vertices, topology);
+                let (mut vertices, topology) =
+                    bake_trapezoid_water(&quad, 0.0, river_v, diffuse, 0);
+                if transparent_depth > 0.0
+                    && let Some(hm) = height_map
+                {
+                    let base_alpha = ((diffuse >> 24) & 0xff) as f32 / 255.0;
+                    for v in &mut vertices {
+                        let depth = (v.y - hm.get_height_at(v.x, v.z)).max(0.0);
+                        let t = (depth / transparent_depth).clamp(0.0, 1.0);
+                        let smooth = t * t * (3.0 - 2.0 * t);
+                        let feather_alpha = smooth * base_alpha;
+                        let a_byte = (feather_alpha.clamp(0.0, 1.0) * 255.0).round() as u32;
+                        v.c = (v.c & 0x00ff_ffff) | (a_byte << 24);
+                    }
                 }
+                append_shape(&vertices, topology);
                 k += 2;
             }
         }
@@ -1296,10 +1314,12 @@ impl TerrainVisualImpl {
         self.overlay.overlays_dirty = false;
     }
     /// C++ sort-order parity: the shoreline feather tiles belong to the terrain
-    /// render (BaseHeightMap shoreline blend), drawn before scene objects.
+    /// render (BaseHeightMap shoreline blend, BaseHeightMap.cpp:2456), writing
+    /// ONLY to destination alpha (`ColorWrites::ALPHA`) — never RGB blue tiles
+    /// onto dry beach sand.
     pub fn record_shoreline_draws(&self, pass: &mut RenderPass<'_>) {
-        let (Some(water_pipeline), Some(camera_bg), Some(water_bg)) = (
-            self.water_pipeline.as_ref(),
+        let (Some(shoreline_pipeline), Some(camera_bg), Some(water_bg)) = (
+            self.shoreline_alpha_pipeline.as_ref(),
             self.terrain_camera_bind_group.as_ref(),
             self.water_texture_bind_group.as_ref(),
         ) else {
@@ -1308,7 +1328,7 @@ impl TerrainVisualImpl {
         if self.shoreline_meshes.is_empty() {
             return;
         }
-        pass.set_pipeline(water_pipeline);
+        pass.set_pipeline(shoreline_pipeline);
         pass.set_bind_group(0, camera_bg, &[]);
         pass.set_bind_group(1, water_bg, &[]);
         for mesh in &self.shoreline_meshes {
@@ -1451,9 +1471,9 @@ fn bake_trapezoid_water(
     feather: i32,
 ) -> (Vec<crate::terrain::SeaPatchVertex>, PolygonWaterTopology) {
     let origin = Vec3::new(points[0][0], points[0][1] + z_off, points[0][2]);
-    let p1 = Vec3::new(points[1][0], points[1][1], points[1][2]);
-    let p2 = Vec3::new(points[2][0], points[2][1], points[2][2]);
-    let p3 = Vec3::new(points[3][0], points[3][1], points[3][2]);
+    let p1 = Vec3::new(points[1][0], points[1][1] + z_off, points[1][2]);
+    let p2 = Vec3::new(points[2][0], points[2][1] + z_off, points[2][2]);
+    let p3 = Vec3::new(points[3][0], points[3][1] + z_off, points[3][2]);
     let u_vec1 = p1 - origin;
     let v_vec1 = p3 - origin;
     let u_vec2 = p2 - p3;

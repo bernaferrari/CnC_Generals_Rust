@@ -1377,23 +1377,30 @@ impl W3DModel {
         mesh_index: usize,
         directives: &[AuthoredDrawSubobjectVisibility],
     ) -> bool {
+        // C++ MeshClass::Init_From_Model: meshes marked W3D_MESH_FLAG_HIDDEN
+        // (0x1000) start hidden unless an authored ShowSubObject directive
+        // (or active muzzle-flash override) explicitly reveals them.
+        let default_visible = !self
+            .meshes
+            .get(mesh_index)
+            .is_some_and(W3DMesh::is_source_hidden);
         if directives.is_empty() || self.hlod_parse_failed || self.hlods.is_empty() {
-            return true;
+            return default_visible;
         }
 
         let Some((mesh_subobject, mesh_bone_index)) =
             self.rigid_hlod_subobject_for_mesh(mesh_index)
         else {
-            return true;
+            return default_visible;
         };
         let Some((hlod, lod, hierarchy)) = self.rigid_hlod_static_lod_context() else {
-            return true;
+            return default_visible;
         };
 
         // `ModelConditionInfo::m_hideShowVec` is iterated in its retained
         // declaration order.  A later directive affecting the same child or
         // an ancestor intentionally wins.
-        let mut visible = true;
+        let mut visible = default_visible;
         for directive in directives {
             let Some(target_subobject) =
                 Self::rigid_hlod_subobject_for_authored_directive(hlod, lod, &directive.name)

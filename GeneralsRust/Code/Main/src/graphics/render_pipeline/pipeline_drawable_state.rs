@@ -141,15 +141,35 @@ pub(super) fn frozen_visual_identity_for_draw_model(
     }
     let animation = match draw_model.animations.as_slice() {
         [] => None,
-        // C++ selects among several clips with GameClientRandomValue.  Main
-        // has no durable random selector, so every (object, state) plays the
-        // first authored clip; the pick is deterministic, so the resulting
-        // clip identity stays save-restorable instead of freezing the state
-        // in a bind pose.
-        [animation, ..] => Some(FrozenVisualAnimationIdentity {
-            hierarchy_animation: animation.name.clone(),
-            mode: client_animation_mode(&draw_model.animation_mode)?,
-        }),
+        // C++ selects among several clips with GameClientRandomValue. Main
+        // has no durable random selector, so every (object, state) picks
+        // deterministically so the clip identity stays save-restorable.
+        // For multi-clip locomotion states (authored with DistanceCovered,
+        // e.g. GLAInfantryTunnelDefender's WKA/WKB/WKC/RNA/RNB), prefer the
+        // first running clip (`_RNA`/`_RNB`/`_RUN`) over a slow aimed walk
+        // (`_WKA`) so sprinting missile infantry carry their launcher naturally.
+        [first, rest @ ..] => {
+            let has_locomotion_distance = first.distance_covered_token.is_some()
+                || rest.iter().any(|a| a.distance_covered_token.is_some());
+            let selected = if has_locomotion_distance && !rest.is_empty() {
+                draw_model
+                    .animations
+                    .iter()
+                    .find(|anim| {
+                        let upper = anim.name.to_ascii_uppercase();
+                        upper.ends_with("_RNA")
+                            || upper.ends_with("_RNB")
+                            || upper.ends_with("_RUN")
+                    })
+                    .unwrap_or(first)
+            } else {
+                first
+            };
+            Some(FrozenVisualAnimationIdentity {
+                hierarchy_animation: selected.name.clone(),
+                mode: client_animation_mode(&draw_model.animation_mode)?,
+            })
+        }
     };
     Some(FrozenVisualDrawIdentity {
         source_template_name: source_template_name.to_string(),
@@ -490,6 +510,28 @@ fn evolve_recoil_and_build_controls(
     controls
 }
 
+fn hidden_muzzle_controls_for_topology(
+    topology: Option<&crate::assets::W3dWeaponBarrelTopology>,
+) -> Vec<crate::assets::W3dWeaponVisualControl> {
+    let Some(topology) = topology else {
+        return Vec::new();
+    };
+    let mut controls = Vec::new();
+    for barrels in &topology.slots {
+        for barrel in barrels {
+            if barrel.muzzle_flash_pivot_index.is_some() {
+                controls.push(crate::assets::W3dWeaponVisualControl {
+                    recoil_pivot_index: None,
+                    recoil_shift: 0.0,
+                    muzzle_flash_pivot_index: barrel.muzzle_flash_pivot_index,
+                    muzzle_flash_visible: false,
+                });
+            }
+        }
+    }
+    controls
+}
+
 fn recoil_controls_for_topology(
     visual_state: &mut ObjectVisualState,
     topology: Option<&crate::assets::W3dWeaponBarrelTopology>,
@@ -502,10 +544,11 @@ fn recoil_controls_for_topology(
     };
     if topology_has_visual_recoil(topology) && !kinematics.is_visual_usable() {
         // Retain the concrete slot layout only as an idle baseline.  Bad
-        // parsed kinematics must not move a bone or briefly reveal a muzzle.
+        // parsed kinematics must not move a bone or briefly reveal a muzzle,
+        // and idle muzzle-flash meshes must still stay explicitly hidden.
         visual_state.recoil_slots = recoil_layout_for_topology(topology);
         discard_unvisualizable_discharges(visual_state, discharges);
-        return Vec::new();
+        return hidden_muzzle_controls_for_topology(Some(topology));
     }
     evolve_recoil_and_build_controls(visual_state, topology, kinematics, discharges)
 }
@@ -838,26 +881,64 @@ impl RenderPipeline {
             );
             return (None, 0.0, controls);
         };
-        let Some(animation_binding) =
-            Self::cached_draw_animation_binding(self.forward_pass.application_assets.as_deref(), model, expected.hierarchy_animation.as_str())
-        else {
-            discard_unvisualizable_discharges(state, &discharges);
-            Self::notify_unplayable_transition_complete(
-                &mut self.native_draw_world.live_draw_playback,
-                completion_target,
-                draw_model,
-            );
-            return (None, 0.0, Vec::new());
+        let animation_binding = match Self::cached_draw_animation_binding(
+            self.forward_pass.application_assets.as_deref(),
+            model,
+            expected.hierarchy_animation.as_str(),
+        ) {
+            Some(binding) => binding,
+            None => {
+                // On a first-ever miss (e.g. a multi-clip running variant not
+                // warmed by index-0 prewarm or a newly spawned unit's DYING
+                // clip), load once from the mounted archive and memoize so
+                // units never pop into raw bind pose with detached bones.
+                if let Some(assets) = self.forward_pass.application_assets.as_ref()
+                    && let Ok(mut guard) = assets.lock()
+                {
+                    let canonical = crate::assets::mesh_asset_resolve::canonical_model_key(
+                        &draw_model.model_key,
+                    );
+                    guard.try_load_w3d_companion_for_cached_geometry(
+                        &canonical,
+                        expected.hierarchy_animation.as_str(),
+                    );
+                }
+                match Self::cached_draw_animation_binding(
+                    self.forward_pass.application_assets.as_deref(),
+                    model,
+                    expected.hierarchy_animation.as_str(),
+                ) {
+                    Some(binding) => binding,
+                    None => {
+                        discard_unvisualizable_discharges(state, &discharges);
+                        let topology = model.weapon_barrel_topology_for_authored_bindings(
+                            &draw_model.weapon_bone_bindings,
+                        );
+                        Self::notify_unplayable_transition_complete(
+                            &mut self.native_draw_world.live_draw_playback,
+                            completion_target,
+                            draw_model,
+                        );
+                        return (
+                            None,
+                            0.0,
+                            hidden_muzzle_controls_for_topology(topology.as_ref()),
+                        );
+                    }
+                }
+            }
         };
         let Some((num_frames, frame_rate)) = model.animation_binding_metadata(&animation_binding)
         else {
             discard_unvisualizable_discharges(state, &discharges);
+            let topology = model
+                .weapon_barrel_topology_for_authored_bindings(&draw_model.weapon_bone_bindings);
             Self::notify_unplayable_transition_complete(
                 &mut self.native_draw_world.live_draw_playback,
                 completion_target,
                 draw_model,
             );
-            return (None, 0.0, Vec::new());
+            return (None, 0.0, hidden_muzzle_controls_for_topology(topology.as_ref()));
         };
         let animation_binding_key = animation_binding.state_key();
         let start_frame = authored_animation_start_frame(draw_model, num_frames);
