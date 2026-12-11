@@ -662,6 +662,7 @@ impl GameLogic {
                     state.1 = state.1.saturating_add(1);
                 }
                 if public && structure {
+                    object.authored_public_timer_hidden_by_science.remove(&index);
                     object.authored_public_timer_registered.insert(index);
                 }
                 object.refresh_special_power_aggregate_cooldown();

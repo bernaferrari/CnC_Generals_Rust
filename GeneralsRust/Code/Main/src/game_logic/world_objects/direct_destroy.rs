@@ -553,13 +553,14 @@ impl GameLogic {
     pub(in super::super) fn finish_direct_object_removal(&mut self, id: ObjectId) -> bool {
         self.finish_direct_object_removal_checked(id, &mut Default::default())
             .expect("native physical Drawable retirement must complete")
+            .is_some_and(|object| object.is_kind_of(KindOf::Structure))
     }
 
     pub(in super::super) fn finish_direct_object_removal_checked(
         &mut self,
         id: ObjectId,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
+    ) -> generals_sim::GameLogicResult<Option<Box<Object>>> {
         if let Some(error) = self.object_retirement_error() {
             return Err(error);
         }
@@ -568,11 +569,11 @@ impl GameLogic {
             .retain(|_, ability| ability.target_id() != id);
         self.finish_building_sound(id);
         let Some(object) = self.take_object_for_physical_retirement(id, effects)? else {
-            return Ok(false);
+            return Ok(None);
         };
         self.remove_host_dock_approach_queue(id, object.dock_active_docker);
         self.clear_removed_object_references(id);
-        Ok(object.is_kind_of(KindOf::Structure))
+        Ok(Some(object))
     }
 
     pub(in super::super) fn clear_removed_object_references(&mut self, id: ObjectId) {

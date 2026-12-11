@@ -72,12 +72,22 @@ impl GameLogic {
         if let Some(error) = self.object_retirement_error() {
             return Err(error);
         }
-        let mut destroyed_structure = false;
+        let mut retired_path_blockers: Vec<Box<Object>> = Vec::new();
+        let mut destroyed_bridge = false;
         let mut rubble_stamps: Vec<(glam::Vec3, i32)> = Vec::new();
         while let Some(event) = self.objects_to_destroy.pop_front() {
             if !event.needs_death_effects() {
                 match self.finish_direct_object_removal_checked(event.id, presentation_effects) {
-                    Ok(structure) => destroyed_structure |= structure,
+                    Ok(Some(obj)) => {
+                        if obj.is_kind_of(KindOf::Bridge) || obj.is_kind_of(KindOf::BridgeTower) {
+                            destroyed_bridge = true;
+                        } else if obj.is_kind_of(KindOf::Structure)
+                            || obj.thing().template.fence_width > 0.0
+                        {
+                            retired_path_blockers.push(obj);
+                        }
+                    }
+                    Ok(None) => {}
                     Err(error) => {
                         // Terminal failure retains the event for diagnostics,
                         // never replays callbacks or restores a live lookup.
@@ -217,8 +227,12 @@ impl GameLogic {
                 // PresentationFrame / client can observe systems after the kill.
                 let death_pos = obj.get_position();
                 let is_structure = obj.is_kind_of(KindOf::Structure);
-                if is_structure {
-                    destroyed_structure = true;
+                let is_bridge =
+                    obj.is_kind_of(KindOf::Bridge) || obj.is_kind_of(KindOf::BridgeTower);
+                let is_fence = obj.thing().template.fence_width > 0.0;
+                if is_bridge {
+                    destroyed_bridge = true;
+                } else if is_structure {
                     let gs = self.pathfinding_system.grid.grid_size();
                     let r = ((obj.selection_radius / gs.max(1.0)).ceil() as i32)
                         .max(1)
@@ -299,12 +313,41 @@ impl GameLogic {
                 );
 
                 self.clear_removed_object_references(event.id);
+                if !is_bridge && (is_structure || is_fence) {
+                    retired_path_blockers.push(obj);
+                }
             }
         }
 
-        if destroyed_structure {
-            // Rebuild static path/LOS mask without the destroyed footprint.
+        if destroyed_bridge {
+            // Bridge span retirement can alter reserved bridge layers; rebuild
+            // the static path/LOS mask while preserving reserved bridge slots.
             self.sync_structure_path_blocks();
+            for (pos, radius) in rubble_stamps {
+                self.pathfinding_system.stamp_rubble_at_world(pos, radius);
+            }
+        } else if !retired_path_blockers.is_empty() {
+            // C++ Pathfinder::removeObjectFromPathfindMap: incrementally clear
+            // only each retired structure's own footprint cells (O(footprint))
+            // rather than re-sampling every terrain/water cell on the map.
+            let ground_owner = self.world_services.terrain();
+            let ground_loan = ground_owner
+                .read()
+                .unwrap_or_else(|error| error.into_inner());
+            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                ground_loan.geometry(),
+                self.map_loaded,
+                self.terrain.as_ref(),
+                &self.pathfinding_system.grid,
+            );
+            for obj in &retired_path_blockers {
+                self.pathfinding_system
+                    .unclassify_and_pinch_object(obj, &ground_source);
+                if obj.is_kind_of(KindOf::DefensiveWall) {
+                    self.pathfinding_system.remove_wall_from_object(obj);
+                }
+            }
+            drop(ground_loan);
             for (pos, radius) in rubble_stamps {
                 self.pathfinding_system.stamp_rubble_at_world(pos, radius);
             }
