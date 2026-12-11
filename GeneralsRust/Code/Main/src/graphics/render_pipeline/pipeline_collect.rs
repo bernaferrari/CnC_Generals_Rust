@@ -2391,10 +2391,16 @@ impl RenderPipeline {
             }
         }
         // C++ W3DModelDraw submits authored volumes only while 3D shadows are enabled.
+        // Mixed opaque+glass hulls (e.g. AVComancheAG.CHASSIS) can classify into
+        // ForwardTransparent; `queue_mesh_with_shadow` filters pure-alpha sub-meshes
+        // via `MeshClass::has_opaque_shadow_geometry`.
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
         for item in &mut self.render_items {
             item.casts_volume_shadow = use_shadow_volumes
-                && item.render_pass == RenderPass::ForwardOpaque
+                && matches!(
+                    item.render_pass,
+                    RenderPass::ForwardOpaque | RenderPass::ForwardTransparent
+                )
                 && volume_shadow_casters.contains(&item.object_id);
         }
     }

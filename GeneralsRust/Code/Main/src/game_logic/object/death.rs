@@ -1325,9 +1325,31 @@ impl Object {
     }
 
     pub(crate) fn presentation_shadows_enabled_for(&self, bits: u32) -> bool {
-        // SlowDeathBehavior::beginSlowDeath disables the shadow at death admission.
+        // SlowDeathBehavior::beginSlowDeath disables the shadow for sinking
+        // ground infantry so a decal does not float over a sinking corpse.
+        // Keep the shadow active while an explosion-flung soldier is flying
+        // through the air and bouncing/landing back until sinking actually begins.
+        let airborne_or_landing_fling = self
+            .native_die_runtime
+            .slow_death
+            .is_some_and(|sd| {
+                matches!(
+                    sd.flight,
+                    crate::game_logic::native_die_definition::SlowDeathFlight::Flailing
+                        | crate::game_logic::native_die_definition::SlowDeathFlight::Bouncing
+                        | crate::game_logic::native_die_definition::SlowDeathFlight::BouncingWithParachute
+                )
+            })
+            || self.get_position().y > self.ground_height + 0.25;
         if self.slow_death.as_ref().is_some_and(|death| {
-            (death.is_active() || death.is_done()) && self.slow_death_hides_shadow(death.sink_rate_per_frame)
+            let sinking = matches!(
+                death.phase,
+                crate::game_logic::host_slow_death::HostSlowDeathPhase::Sinking
+                    | crate::game_logic::host_slow_death::HostSlowDeathPhase::Done
+            ) || death.sink_offset < 0.0;
+            (death.is_active() || death.is_done())
+                && self.slow_death_hides_shadow(death.sink_rate_per_frame)
+                && (sinking || !airborne_or_landing_fling)
         }) {
             return false;
         }

@@ -102,6 +102,14 @@ pub(super) fn authored_animation_start_frame(
     draw: &crate::assets::AuthoredDrawModel,
     frames: u32,
 ) -> f32 {
+    authored_animation_start_frame_for_object(draw, frames, 0)
+}
+
+pub(super) fn authored_animation_start_frame_for_object(
+    draw: &crate::assets::AuthoredDrawModel,
+    frames: u32,
+    object_seed: u32,
+) -> f32 {
     use crate::assets::AuthoredDrawAnimationMode;
 
     let backwards = matches!(
@@ -110,7 +118,12 @@ pub(super) fn authored_animation_start_frame(
     );
     let last = frames.saturating_sub(1) as f32;
     if draw.flags & (1 << 0) != 0 {
-        // The narrow renderer has no matching GameClient RNG draw here.
+        // C++ RANDOMIZE_START_FRAME: stagger locomotion cycles across units
+        // deterministically by object ID so squads do not march in lockstep.
+        if object_seed != 0 && frames > 1 {
+            let phase = object_seed.wrapping_mul(2_654_435_761) % frames;
+            return phase as f32;
+        }
         return if backwards { last } else { 0. };
     }
     if draw.flags & (1 << 1) != 0 {
@@ -120,6 +133,53 @@ pub(super) fn authored_animation_start_frame(
     } else {
         0.
     }
+}
+
+/// C++ `W3DModelDraw::adjustAnimSpeedToMovementSpeed` (`W3DModelDraw.cpp:1943-1968`):
+/// scale a locomotion clip's playback multiplier so stride cadence matches the
+/// unit's actual ground speed instead of foot-sliding at fixed HAnim FPS.
+pub(super) fn movement_synced_animation_multiplier(
+    draw_model: &crate::assets::AuthoredDrawModel,
+    animation_name: &str,
+    num_frames: u32,
+    frame_rate: f32,
+    animation_object: Option<&crate::presentation_frame::RenderableObject>,
+) -> Option<f32> {
+    let obj = animation_object?;
+    let speed_per_sec = Vec2::new(obj.velocity.x, obj.velocity.z).length();
+    movement_synced_animation_multiplier_for_speed(
+        draw_model,
+        animation_name,
+        num_frames,
+        frame_rate,
+        speed_per_sec,
+    )
+}
+
+pub(super) fn movement_synced_animation_multiplier_for_speed(
+    draw_model: &crate::assets::AuthoredDrawModel,
+    animation_name: &str,
+    num_frames: u32,
+    frame_rate: f32,
+    speed_per_sec: f32,
+) -> Option<f32> {
+    if num_frames == 0 || !frame_rate.is_finite() || frame_rate <= 0.0 || !speed_per_sec.is_finite()
+    {
+        return None;
+    }
+    let distance_covered: f32 = draw_model
+        .animations
+        .iter()
+        .find(|anim| anim.name.eq_ignore_ascii_case(animation_name))
+        .and_then(|anim| anim.distance_covered_token.as_deref())
+        .and_then(|token| token.trim().parse::<f32>().ok())
+        .filter(|dist| dist.is_finite() && *dist > 0.0)?;
+    if speed_per_sec <= 0.5 {
+        return Some(0.0);
+    }
+    let natural_duration_sec = (num_frames as f32) / frame_rate;
+    let multiplier = (natural_duration_sec * speed_per_sec / distance_covered).clamp(0.15, 3.0);
+    Some(multiplier)
 }
 
 pub(super) fn deterministic_authored_animation_rate(
@@ -941,7 +1001,8 @@ impl RenderPipeline {
             return (None, 0.0, hidden_muzzle_controls_for_topology(topology.as_ref()));
         };
         let animation_binding_key = animation_binding.state_key();
-        let start_frame = authored_animation_start_frame(draw_model, num_frames);
+        let start_frame =
+            authored_animation_start_frame_for_object(draw_model, num_frames, object_id.0);
         let reset_animation = state.animation.as_ref().is_none_or(|animation| {
             animation.animation_binding_key != Some(animation_binding_key.clone())
                 || !animation
@@ -982,6 +1043,15 @@ impl RenderPipeline {
             .animation
             .as_mut()
             .expect("initialized animation state");
+        if let Some(multiplier) = movement_synced_animation_multiplier(
+            draw_model,
+            &animation.animation_identity,
+            animation.num_frames,
+            animation.frame_rate,
+            animation_object,
+        ) {
+            animation.set_frame_rate_multiplier(multiplier);
+        }
         match &animation.playback_mode {
             crate::assets::AuthoredDrawAnimationMode::Once
                 if animation.num_frames > 0
@@ -1187,6 +1257,72 @@ End
         assert!(Arc::ptr_eq(&fresh, &absent));
         assert_eq!(playback[&reborn.playback_key(0)].current_index, 0);
         assert_ne!(reborn.playback_key(0), key);
+    }
+
+    #[test]
+    fn movement_synced_animation_scales_with_ground_speed_and_staggers_random_start() {
+        let mut draw = crate::assets::AuthoredDrawModel {
+            animations: vec![crate::assets::AuthoredDrawAnimation {
+                name: "UIRGrd_SKL.UIRGrd_RNA".into(),
+                distance_covered_token: Some("15".into()),
+                is_idle: false,
+            }],
+            flags: 1 << 0, // RANDOMSTART
+            ..Default::default()
+        };
+        // Staggered start frames across distinct object IDs.
+        let s1 = authored_animation_start_frame_for_object(&draw, 20, 51);
+        let s2 = authored_animation_start_frame_for_object(&draw, 20, 52);
+        assert_ne!(s1, s2);
+        assert!((0.0..20.0).contains(&s1));
+        assert!((0.0..20.0).contains(&s2));
+
+        // Stopped unit does not moonwalk in place.
+        assert_eq!(
+            movement_synced_animation_multiplier_for_speed(
+                &draw,
+                "UIRGrd_SKL.UIRGrd_RNA",
+                20,
+                30.0,
+                0.0,
+            ),
+            Some(0.0)
+        );
+        // Full walk speed 20 u/s with DistanceCovered = 15, natural duration = 20/30 s:
+        // multiplier = (20/30) * (20/15) = 8/9 ≈ 0.8889.
+        let full = movement_synced_animation_multiplier_for_speed(
+            &draw,
+            "UIRGrd_SKL.UIRGrd_RNA",
+            20,
+            30.0,
+            20.0,
+        )
+        .unwrap();
+        assert!((full - (8.0 / 9.0)).abs() < 1e-4, "got {full}");
+
+        // Slow cornering speed 5 u/s scales down 4x cleanly.
+        let slow = movement_synced_animation_multiplier_for_speed(
+            &draw,
+            "UIRGrd_SKL.UIRGrd_RNA",
+            20,
+            30.0,
+            5.0,
+        )
+        .unwrap();
+        assert!((slow - (2.0 / 9.0)).abs() < 1e-4, "got {slow}");
+
+        // Clips without DistanceCovered leave authored multiplier untouched.
+        draw.animations[0].distance_covered_token = None;
+        assert_eq!(
+            movement_synced_animation_multiplier_for_speed(
+                &draw,
+                "UIRGrd_SKL.UIRGrd_RNA",
+                20,
+                30.0,
+                20.0,
+            ),
+            None
+        );
     }
 
     #[test]

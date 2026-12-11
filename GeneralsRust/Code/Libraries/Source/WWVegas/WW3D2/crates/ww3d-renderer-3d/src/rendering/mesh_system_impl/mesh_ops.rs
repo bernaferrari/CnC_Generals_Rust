@@ -354,6 +354,45 @@ impl MeshClass {
         false
     }
 
+    /// True when this mesh has at least one opaque material batch/pass eligible
+    /// to cast a stencil shadow volume. Mixed opaque-hull + alpha-glass meshes
+    /// (e.g. `AVComancheAG.CHASSIS`) still cast shadows, while pure alpha rotor
+    /// blur planes (`PROPS01`, `AVCOMANCHE_PROP`) are excluded.
+    pub fn has_opaque_shadow_geometry(&self) -> bool {
+        if self.is_decal_instance || self.presentation_opacity < 0.999 {
+            return false;
+        }
+        let Some(model) = &self.model else {
+            return false;
+        };
+        if model.triangles.is_empty() {
+            return false;
+        }
+        let pass_is_opaque = |pass: &MaterialPassClass| {
+            let blend = pass.shader.blend_mode();
+            let blend_opaque = !matches!(
+                blend,
+                MaterialBlendMode::Alpha | MaterialBlendMode::Additive | MaterialBlendMode::Decal
+            );
+            let mat_opaque = pass
+                .vertex_material
+                .as_ref()
+                .map(|material| material.opacity >= 1.0 && material.translucency <= 0.0)
+                .unwrap_or(true);
+            blend_opaque && mat_opaque
+        };
+        if !model.material_batches.is_empty() {
+            return model
+                .material_batches
+                .iter()
+                .any(|batch| pass_is_opaque(&batch.material_pass));
+        }
+        if !model.material_passes.is_empty() {
+            return model.material_passes.iter().any(pass_is_opaque);
+        }
+        true
+    }
+
     /// Check if mesh is hidden - equivalent to C++ Is_Hidden
     pub fn is_hidden(&self) -> bool {
         self.is_hidden

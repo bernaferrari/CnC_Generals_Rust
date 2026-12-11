@@ -12,8 +12,7 @@ fn live_shadow_object<'a>(
     world: &'a crate::game_logic::GameLogic,
     unit: &RenderableObject,
 ) -> Option<&'a Object> {
-    if unit.destroyed
-        || !unit.shadows_enabled
+    if !unit.shadows_enabled
         || !crate::graphics::selection_renderer::shadow_visible_through_shroud(
             unit.drawable_shroud,
             unit.fow_visibility,
@@ -22,6 +21,9 @@ fn live_shadow_object<'a>(
         return None;
     }
     let object = world.host_object(unit.id)?;
+    if unit.destroyed && object.slow_death.is_none() {
+        return None;
+    }
     let identity = unit.draw_playback_identity.as_ref()?;
     world
         .matches_live_draw_playback_identity(object, identity)

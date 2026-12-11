@@ -479,6 +479,69 @@ fn retail_shell_battleship_keeps_hull_orientation_while_bombarding() {
     );
 }
 
+#[test]
+#[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
+    use crate::game_logic::{GameLogic, GameMode, KindOf};
+    use crate::parallel_harness::RetailWorldDefinitions;
+
+    let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+    let mut world = definitions.boot_skirmish_world().expect("retail world");
+    world.with_own_services_mut(|world| {
+        world.start_new_game(GameMode::Shell).expect("start shell");
+        assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+    });
+
+    let mut saw_airborne_flung_with_shadow = 0usize;
+    let mut saw_landed_flung_with_shadow = 0usize;
+    for _ in 0..450 {
+        world.with_own_services_mut(GameLogic::update);
+        for (_, obj) in world.host_objects().registered() {
+            if !obj.is_kind_of(KindOf::Infantry) || obj.is_alive() {
+                continue;
+            }
+            let Some(death) = obj.slow_death.as_ref() else {
+                continue;
+            };
+            let is_flung = obj.native_die_runtime.slow_death.is_some_and(|sd| {
+                matches!(
+                    sd.flight,
+                    crate::game_logic::native_die_definition::SlowDeathFlight::Flailing
+                        | crate::game_logic::native_die_definition::SlowDeathFlight::Bouncing
+                )
+            });
+            if !is_flung || death.sink_offset < 0.0 {
+                continue;
+            }
+            let sinking = matches!(
+                death.phase,
+                crate::game_logic::host_slow_death::HostSlowDeathPhase::Sinking
+                    | crate::game_logic::host_slow_death::HostSlowDeathPhase::Done
+            );
+            if !sinking {
+                assert!(
+                    obj.presentation_shadows_enabled(),
+                    "flung infantry {:?} must keep shadow while flying/landing before sinking",
+                    obj.id
+                );
+                if obj.get_position().y > obj.ground_height + 1.0 {
+                    saw_airborne_flung_with_shadow += 1;
+                } else {
+                    saw_landed_flung_with_shadow += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        saw_airborne_flung_with_shadow > 0,
+        "expected ShellMapMD bombardment to fling at least one infantryman with shadow intact"
+    );
+    assert!(
+        saw_landed_flung_with_shadow > 0,
+        "expected flung infantryman to land back on the sand with shadow intact before sinking"
+    );
+}
+
 fn test_object(id: u32, template: &str) -> Object {
     Object::new(ThingTemplate::new(template), ObjectId(id), Team::USA)
 }

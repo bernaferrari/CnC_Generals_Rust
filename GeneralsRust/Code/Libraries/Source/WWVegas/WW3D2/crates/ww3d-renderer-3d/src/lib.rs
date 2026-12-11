@@ -788,10 +788,7 @@ impl Renderer {
         } else {
             FrameGraphQueue::Opaque
         };
-        let should_queue_shadow = casts_volume_shadow
-            && !mesh.is_decal_instance
-            && !mesh.is_alpha()
-            && mesh.model.as_ref().is_some_and(|model| !model.triangles.is_empty());
+        let should_queue_shadow = casts_volume_shadow && mesh.has_opaque_shadow_geometry();
 
         let deferred = self.renderer_3d.as_ref().is_some_and(|runtime| {
             rendering::mesh_system::StaticSortManager::try_add_mesh(runtime, &mesh)
