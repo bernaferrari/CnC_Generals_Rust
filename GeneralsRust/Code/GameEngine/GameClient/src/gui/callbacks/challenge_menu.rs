@@ -585,6 +585,12 @@ pub fn challenge_menu_update(
     _user_data: Option<&dyn std::any::Any>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
+    // Shell::hideShell keeps the layout on the stack. Its immediate shutdown
+    // already detached the movie and hid the roster. After a map reset the
+    // session's menu state is new, so this is not another roster entry.
+    if layout.is_hidden() && !effects.challenge().is_shutting_down {
+        return;
+    }
     let begin_transition = {
         let state = effects.challenge_mut();
         if state.just_entered {
@@ -606,7 +612,8 @@ pub fn challenge_menu_update(
         });
     }
     update_bio(effects.challenge_mut(), 2);
-    if !effects.challenge().has_played_intro_audio
+    if effects.has_menu_audio()
+        && !effects.challenge().has_played_intro_audio
         && effects.with_manager(|manager, _| manager.transitions_finished())
     {
         let play_intro = {
@@ -1225,6 +1232,26 @@ mod tests {
             }
         });
     }
+    #[test]
+    fn hidden_challenge_does_not_restart_the_announcer_during_gameplay() {
+        crate::test_support::ensure_ambient_host();
+        let mut client = client();
+        let layout = WindowLayout::new("ChallengeMenu.wnd".to_string());
+        receiving(&mut client, |effects| {
+            challenge_menu_shutdown(&layout, Some(&true), effects);
+        });
+        client.with_window_event_effects(None, |effects| {
+            let state = effects.challenge_mut();
+            state.intro_audio_magic_number = 9;
+            state.has_played_intro_audio = false;
+            for _ in 0..12 {
+                challenge_menu_update(&layout, None, effects);
+            }
+            assert_eq!(effects.challenge().intro_audio_magic_number, 9);
+            assert!(!effects.challenge().has_played_intro_audio);
+        });
+    }
+
     #[test]
     fn shutdown_clears_selected_general_before_pop_branch_like_cpp() {
         crate::test_support::ensure_ambient_host();

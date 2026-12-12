@@ -190,7 +190,10 @@ impl SubsystemInterface for HeaderTemplateManagerSubsystem {
     }
 
     fn reset(&mut self) -> Result<(), Box<dyn std::error::Error>> {
-        crate::gui::header_template::HeaderTemplateManager::load_ini_unlocked()
+        // GameClient.cpp:313-315 loads HeaderTemplate.ini at client startup.
+        // GameClient::reset (426-457) keeps those templates across maps. A
+        // match transition can already be using a different INI parser set.
+        Ok(())
     }
 
     /// C++ HeaderTemplateManager has no per-frame work; TheAudio is updated
@@ -1689,6 +1692,29 @@ pub fn create_mouse() -> crate::input::Mouse {
 mod tests {
     use super::*;
     use game_engine::common::message_stream::CommandType;
+
+    #[test]
+    fn match_reset_preserves_startup_header_templates() {
+        use crate::gui::header_template::{get_header_template_manager, register_parser};
+        use game_engine::common::ini::{INI, INILoadType};
+
+        crate::test_support::ensure_ambient_host();
+        let fixture = tempfile::tempdir().unwrap();
+        let path = fixture.path().join("HeaderTemplate.ini");
+        std::fs::write(&path, "HeaderTemplate ChallengeFixture\n  Point = 17\nEnd\n").unwrap();
+        register_parser();
+        INI::new().load(&path, INILoadType::Overwrite).unwrap();
+        drop(fixture);
+
+        let mut headers = HeaderTemplateManagerSubsystem::new();
+        for _ in 0..2 {
+            headers.reset().unwrap();
+            let manager = get_header_template_manager();
+            let manager = manager.lock().unwrap();
+            let header = manager.find_header_template("ChallengeFixture").unwrap();
+            assert_eq!(header.point, 17);
+        }
+    }
 
     #[test]
     fn terrain_visual_bridge_fallback_normal_is_z_up_like_cpp_world() {
