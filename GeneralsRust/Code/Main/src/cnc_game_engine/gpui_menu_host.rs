@@ -84,6 +84,32 @@ fn write_menu_artwork(
     image.save(destination).is_ok()
 }
 
+/// The original MapUtil uses a sibling TGA, including maps mounted in BIGs.
+/// Preserve the virtual path from the list instead of guessing from translated labels.
+fn export_map_thumbnail(
+    map_path: &str,
+    world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+    assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+    destination: PathBuf,
+) -> Option<PathBuf> {
+    let preview = PathBuf::from(map_path.replace('\\', "/")).with_extension("tga");
+    let filename = preview.to_str()?;
+    let bytes = assets.lock().ok()?.archive_file_system_mut().open_file_sync(filename).ok();
+    let image = bytes.as_deref()
+        .and_then(|data| image::load_from_memory_with_format(data, image::ImageFormat::Tga).ok())
+        .or_else(|| gamelogic::system::engine_stores::with_world_services(world, || {
+            game_client::display::image::load_image_from_engine_filesystem(filename).ok()
+        }))?;
+    // Retail maps use 128px images. Bound the exported size of custom artwork.
+    let thumbnail = if image.width().max(image.height()) > 384 {
+        image.thumbnail(384, 384)
+    } else {
+        image
+    };
+    thumbnail.save(&destination).ok()?;
+    Some(destination)
+}
+
 fn compose_button_strip(
     prefix: &str,
     directory: &Path,
@@ -245,6 +271,23 @@ impl GpuiMenuHost {
             });
         }
         let Some(MenuArtCache { directory, images, buttons }) = &mut self.menu_artwork else { return };
+        if screen.layout == "skirmishmapselectmenu.wnd" && !self.classic_buttons {
+            // Populate the first rows immediately, then more with each projection.
+            // Cache misses as well as successes so missing custom artwork costs one lookup.
+            let mut remaining = 6;
+            for control in &mut screen.controls {
+                let MenuControl::MapTile { map_path, image, .. } = control else { continue };
+                let key = (map_path.clone(), false);
+                if let Some(cached) = images.get(&key) {
+                    image.clone_from(cached);
+                } else if remaining > 0 {
+                    remaining -= 1;
+                    let path = directory.path().join(format!("{}.png", images.len()));
+                    *image = export_map_thumbnail(map_path, world, assets, path);
+                    images.insert(key, image.clone());
+                }
+            }
+        }
         let mut export = |name: &str, use_legacy_images: bool| {
             let index = images.len();
             images
@@ -390,7 +433,7 @@ impl GpuiMenuHost {
             let root = manager.find_window_by_name(descriptor_for_kind(kind).root)?;
             let layout = root.borrow().get_layout()?;
             let layout = layout.borrow();
-            project_screen(&layout, None, GameState::Loading, manager)
+            project_screen(&layout, None, GameState::Loading, manager, false)
         });
         if let Some(mut screen) = screen {
             screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
@@ -594,6 +637,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     ) {
         return MenuProjection::Close;
     }
+    let gallery = engine.gpui_menu.as_ref().is_some_and(|host| !host.classic_buttons);
     let result = engine
         .game_client
         .window_manager_owner_ref()
@@ -603,7 +647,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 let Some(layout) = modal.get_layout() else {
                     return MenuProjection::Close;
                 };
-                return match project_screen(&layout.borrow(), Some(&modal), state, manager) {
+                return match project_screen(&layout.borrow(), Some(&modal), state, manager, gallery) {
                     Some(screen) => MenuProjection::Active(screen),
                     None => MenuProjection::Close,
                 };
@@ -627,7 +671,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return match project_screen(&layout, None, state, manager) {
+                    return match project_screen(&layout, None, state, manager, gallery) {
                         Some(screen) => MenuProjection::Active(screen),
                         None => MenuProjection::Close,
                     };
@@ -652,6 +696,7 @@ fn project_screen(
     modal: Option<&GameWindow>,
     state: GameState,
     manager: &WindowManager,
+    gallery: bool,
 ) -> Option<MenuScreen> {
     if layout.is_hidden() {
         return None;
@@ -708,6 +753,7 @@ fn project_screen(
         None
     };
     let mut projection = ControlProjection {
+        gallery: gallery && name == "skirmishmapselectmenu.wnd",
         score: score.is_some(),
         controls: score.into_iter().map(MenuControl::ScoreSummary).collect(),
         options: (name == "optionsmenu.wnd").then(Vec::new),
@@ -836,6 +882,7 @@ struct OptionPlacement {
 }
 
 struct ControlProjection {
+    gallery: bool,
     score: bool,
     controls: Vec<MenuControl>,
     options: Option<Vec<OptionPlacement>>,
@@ -1157,17 +1204,22 @@ fn collect_controls(
                     }
                     continue;
                 }
-                projection.push(window, area, MenuControl::Action {
-                    action: MenuAction::Select {
-                        name: name.to_owned(),
-                        index: row,
-                    },
-                    alternate: None,
-                    text,
-                    enabled: enabled && item.enabled,
-                    selected: Some(list.selected_indices().contains(&row)),
-                    checkbox: false,
-                });
+                let action = MenuAction::Select { name: name.to_owned(), index: row };
+                let enabled = enabled && item.enabled;
+                let selected = list.selected_indices().contains(&row);
+                let control = if projection.gallery
+                    && name.eq_ignore_ascii_case("SkirmishMapSelectMenu.wnd:ListboxMap")
+                    && let Some(ListBoxItemData::Text(path)) = item.data.as_ref()
+                {
+                    MenuControl::MapTile {
+                        action, text, enabled, selected, map_path: path.clone(), image: None,
+                    }
+                } else {
+                    MenuControl::Action {
+                        action, alternate: None, text, enabled, selected: Some(selected), checkbox: false,
+                    }
+                };
+                projection.push(window, area, control);
             }
             // GPUI owns scrolling. WND-only scrollbar buttons belong to this widget.
             return Some(());

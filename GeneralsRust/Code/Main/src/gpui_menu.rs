@@ -159,6 +159,15 @@ pub(crate) enum MenuControl {
     Text(MenuText),
     Credits(Vec<CreditLine>),
     MapPreview(MapPreview),
+    MapTile {
+        action: MenuAction,
+        text: String,
+        enabled: bool,
+        selected: bool,
+        #[serde(skip)]
+        map_path: String,
+        image: Option<PathBuf>,
+    },
     BattleHonors(Vec<skirmish::BattleHonor>),
     CareerStats(Vec<(String, String)>),
     Progress {
@@ -180,6 +189,7 @@ impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
+            (Self::MapTile { action, enabled: true, .. }, _) => action == requested,
             (
                 Self::MapPreview(MapPreview { positions, .. }),
                 MenuAction::Press(name) | MenuAction::RightPress(name),
@@ -912,6 +922,26 @@ impl Render for MenuView {
                 MenuControl::ScoreSummary(score) => return score.render(&colors),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(honors),
                 MenuControl::CareerStats(stats) => return skirmish::render_stats(stats, &colors),
+                MenuControl::MapTile { action, text, selected, enabled, image, .. } => {
+                    let event = action.clone();
+                    let tile = skirmish::map_tile(text, image.as_deref(), *selected)
+                        .id(event.element_id())
+                        .role(gpui::accesskit::Role::ListBoxOption)
+                        .aria_label(text.clone())
+                        .aria_selected(*selected);
+                    return if *enabled {
+                        tile.tab_index(index as isize)
+                            .cursor_pointer()
+                            .focus_visible(|s| s.border_color(rgb(0xffffff)))
+                            .hover(|s| s.border_color(rgb(0xffdd9a)).bg(rgb(0x1d3449)))
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                activate(cx, revision, event.clone(), view.text_edits(cx));
+                            }))
+                            .into_any_element()
+                    } else {
+                        tile.opacity(0.5).into_any_element()
+                    };
+                }
                 MenuControl::MapPreview(preview) => {
                     let sidebar = skirmish::sidebar_width(
                         skirmish_viewport.width.into(),
@@ -1090,6 +1120,8 @@ impl Render for MenuView {
                     "SkirmishGameOptionsMenu.wnd:ButtonStart"
                     | "SkirmishGameOptionsMenu.wnd:ButtonBack"
                     | "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
+                    | "SkirmishMapSelectMenu.wnd:ButtonOK"
+                    | "SkirmishMapSelectMenu.wnd:ButtonBack"
                 ));
             let button_art = (self.classic && selected.is_none() && matches!(event, MenuAction::Press(_)))
                 .then_some(self.frame.screen.button_art.as_ref())
@@ -1981,8 +2013,8 @@ fn render_map_preview(
         .child(canvas)
         .children(has_interactive_pins.then(|| {
             div()
-                .text_xs()
-                .text_color(colors.muted_foreground)
+                .text_size(px(13.))
+                .text_color(rgb(0xc5d4e3))
                 .text_center()
                 .child("Click to assign · Right-click to clear")
         }))
@@ -2467,7 +2499,7 @@ fn render_slider(
                 .flex()
                 .items_center()
                 // Tick positions share the same endpoints as pointer input.
-                .children((0..=20).map(|tick| {
+                .children((1..20).map(|tick| {
                     let major = tick % 5 == 0;
                     div()
                         .absolute()

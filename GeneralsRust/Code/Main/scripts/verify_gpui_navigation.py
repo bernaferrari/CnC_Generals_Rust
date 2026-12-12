@@ -103,6 +103,15 @@ def exercise(child):
         send_keys(child.pid, ESC)
         expect({"Escape": revision})
 
+    maps = "SkirmishMapSelectMenu.wnd:ListboxMap"
+    def tile(index, enabled):
+        return {"MapTile": {"action": {"Select": {"name": maps, "index": index}},
+                            "text": f"Map {index} (4)", "enabled": enabled,
+                            "selected": False, "image": None}}
+
+    present(11, "skirmishmapselectmenu.wnd", [tile(0, False), tile(1, True)])
+    activate(11, {"Select": {"name": maps, "index": 1}}, TAB, ENTER)
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -72,7 +72,7 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
         .flex()
         .flex_col()
         .flex_shrink_0()
-        .gap_1()
+        .gap_2()
         .w_full()
         .child(
             div()
@@ -97,18 +97,13 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
                         ))),
                 ),
         )
-        .child(
+        .children(honors.chunks(6).enumerate().map(|(row, medals)| {
             div()
-                .grid()
-                .grid_cols(6)
-                .gap_1()
+                .flex()
                 .w_full()
-                .p_2()
-                .rounded_sm()
-                .border_1()
-                .border_color(rgba(0x6287a755))
-                .bg(rgba(0x091323cc))
-                .children(honors.iter().enumerate().map(|(index, honor)| {
+                .justify_between()
+                .children(medals.iter().enumerate().map(|(column, honor)| {
+                    let index = row * 6 + column;
                     let label = SharedString::from(honor.label.clone());
                     let earned = honor.earned;
                     let cell = div()
@@ -145,8 +140,8 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
                             .truncate()
                             .child(SharedString::from(honor.label.clone()))
                     }
-                })),
-        )
+                }))
+        }))
         .into_any_element()
 }
 
@@ -187,6 +182,63 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
         .into_any_element()
 }
 
+// Keep localized names intact when the player suffix is absent or nonnumeric.
+fn map_label(text: &str) -> (&str, Option<u8>) {
+    if let Some((name, suffix)) = text.rsplit_once(" (")
+        && let Some(players) = suffix.strip_suffix(')').and_then(|s| s.parse().ok())
+        && (1..=8).contains(&players)
+    {
+        return (name, Some(players));
+    }
+    (text, None)
+}
+
+pub(super) fn map_tile(text: &str, image: Option<&std::path::Path>, selected: bool) -> gpui_kit::Div {
+    use gpui_kit::{component::Icon, linear_color_stop, linear_gradient};
+    let (name, players) = map_label(text);
+    div()
+        .min_w(px(0.))
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .rounded_sm()
+        .border_1()
+        .border_color(if selected { rgba(0xf4cd83ff) } else { rgba(0x40576fff) })
+        .bg(if selected { rgba(0x28394aff) } else { rgba(0x0e1d30ff) })
+        .child(
+            div()
+                .relative()
+                .w_full()
+                .h(px(110.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .overflow_hidden()
+                .bg(rgba(0x13283aff))
+                .children(image.map(|path| img(path).size_full().object_fit(ObjectFit::Cover)))
+                .children(image.is_none().then(|| Icon::default().path("icons/map.svg").size(px(28.))))
+                .child(div().absolute().inset_0().bg(linear_gradient(
+                    180., linear_color_stop(rgba(0x00000000), 0.52),
+                    linear_color_stop(rgba(0x0311228f), 1.),
+                )))
+                .children(players.map(|count| {
+                    div().absolute().bottom_2().right_2().flex().gap_1().items_center()
+                        .rounded_sm().px_2().py(px(3.)).bg(rgba(0x071421eb))
+                        .text_xs().font_weight(FontWeight::SEMIBOLD)
+                        .child(Icon::default().path("icons/users.svg").size(px(14.)))
+                        .child(SharedString::from(count.to_string()))
+                }))
+                .children(selected.then(|| {
+                    div().absolute().top_2().left_2().p_1().rounded_sm()
+                        .bg(rgba(0xf4cd83ff)).text_color(rgba(0x071421ff))
+                        .child(Icon::default().path("icons/check.svg").size(px(16.)))
+                })),
+        )
+        .child(div().px_3().py_2().truncate().text_sm().font_weight(FontWeight::SEMIBOLD)
+            .text_color(if selected { rgba(0xffdc99ff) } else { rgba(0xe5eff9ff) })
+            .child(SharedString::from(name.to_owned())))
+}
+
 pub(super) fn sidebar_width(width: f32, map_browser: bool) -> f32 {
     if map_browser {
         (width * 0.34).clamp(268., 344.)
@@ -205,6 +257,7 @@ pub(super) fn render(
     let map_browser = screen.layout == "skirmishmapselectmenu.wnd";
     let mut title = None;
     let mut main = Vec::new();
+    let mut tiles = Vec::new();
     let mut captions = Vec::new();
     let mut map = Vec::new();
     let mut map_actions = Vec::new();
@@ -221,6 +274,14 @@ pub(super) fn render(
             MenuRow::Control(MenuControl::ScreenTitle(text)) => {
                 title.get_or_insert_with(|| SharedString::from(text.clone()));
                 continue;
+            }
+            MenuRow::Control(MenuControl::MapTile { text, selected, .. }) => {
+                if *selected {
+                    captions.push(div().w_full().py_2().text_center().text_lg()
+                        .font_weight(FontWeight::SEMIBOLD).text_color(rgba(0xffda91ff))
+                        .child(SharedString::from(text.clone())).into_any_element());
+                }
+                &mut tiles
             }
             MenuRow::Control(MenuControl::MapCaption(_)) => &mut captions,
             MenuRow::Control(MenuControl::MapPreview(_)) => &mut map,
@@ -256,6 +317,16 @@ pub(super) fn render(
             _ => &mut main,
         };
         entries.push(control(index, row));
+    }
+    let tile_count = tiles.len();
+    if tile_count > 0 {
+        let columns = if width >= 1060. { 3 } else { 2 };
+        main.push(div().grid().grid_cols(columns).gap_3().w_full()
+            .id("map-gallery").role(gpui_kit::accesskit::Role::ListBox)
+            .children(tiles).into_any_element());
+    } else if map_browser && main.is_empty() {
+        main.push(div().p_5().text_sm().text_color(colors.muted_foreground)
+            .child("No maps in this category.").into_any_element());
     }
     let filters: Vec<_> = official.into_iter().chain(unofficial).collect();
     let show_sidebar =
@@ -336,7 +407,7 @@ pub(super) fn render(
                         .flex_1()
                         .w_full()
                         .min_h(px(0.))
-                        .max_w(px(if map_browser { 920. } else { 1240. }))
+                        .max_w(px(1240.))
                         .flex_col()
                         .border_1()
                         .border_t_2()
@@ -382,7 +453,11 @@ pub(super) fn render(
                                                 .gap_2()
                                                 .border_b_1()
                                                 .border_color(rgba(0x6287a750))
+                                                .items_center()
                                                 .children(filters)
+                                                .children((tile_count > 0).then(|| div().flex_1().text_right()
+                                                    .text_sm().text_color(colors.muted_foreground)
+                                                    .child(SharedString::from(format!("{tile_count} maps")))))
                                         }))
                                         .child(
                                             // Outer non-scrolling wrapper holds border/bg/rounded so borders never scroll off.
@@ -392,12 +467,6 @@ pub(super) fn render(
                                                 .min_h(px(0.))
                                                 .flex_col()
                                                 .overflow_hidden()
-                                                .when(map_browser, |list| {
-                                                    list.border_1()
-                                                        .border_color(rgba(0x6287a75e))
-                                                        .bg(rgba(0x081120cc))
-                                                        .rounded_sm()
-                                                })
                                                 .child(
                                                     div()
                                                         .flex()
@@ -408,7 +477,7 @@ pub(super) fn render(
                                                         .overflow_scrollbar()
                                                         .id((
                                                             "skirmish-settings",
-                                                            usize::from(map_browser),
+                                                            if map_browser { tile_count + 1 } else { 0 },
                                                         ))
                                                         .children(main.into_iter().map(|item| {
                                                             div().flex_shrink_0().child(item)
@@ -453,4 +522,16 @@ pub(super) fn render(
                         .child(actions),
                 ),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn only_numeric_player_suffixes_become_capacity_badges() {
+        assert_eq!(super::map_label("Lone Eagle (4)"), ("Lone Eagle", Some(4)));
+        assert_eq!(super::map_label("Bay (Night) (2)"), ("Bay (Night)", Some(2)));
+        for name in ["Bay (Night)", "Bay (12)", "Bay"] {
+            assert_eq!(super::map_label(name), (name, None));
+        }
+    }
 }
