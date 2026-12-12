@@ -920,7 +920,9 @@ impl Render for MenuView {
                         .into_any_element();
                 }
                 MenuControl::ScoreSummary(score) => return score.render(&colors),
-                MenuControl::BattleHonors(honors) => return skirmish::render_honors(honors),
+                MenuControl::BattleHonors(honors) => return skirmish::render_honors(
+                    honors, skirmish_viewport.width.into(),
+                ),
                 MenuControl::CareerStats(stats) => return skirmish::render_stats(stats, &colors),
                 MenuControl::MapTile { action, text, selected, enabled, image, .. } => {
                     let event = action.clone();

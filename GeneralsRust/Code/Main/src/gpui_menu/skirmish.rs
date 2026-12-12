@@ -66,79 +66,72 @@ impl gpui_kit::Render for HonorTooltip {
     }
 }
 
-pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
+fn medal_layout(width: f32) -> (usize, f32) {
+    // Reserve the map column, frame, gutters and rack padding.
+    let space = width.min(1312.) - sidebar_width(width, false) - if width < 1024. { 80. } else { 136. };
+    let columns = if space >= 528. { 12 } else { 6 };
+    (columns, (space / columns as f32 - 4.).floor().clamp(28., 52.))
+}
+
+pub(super) fn render_honors(honors: &[BattleHonor], width: f32) -> AnyElement {
     let earned_count = honors.iter().filter(|honor| honor.earned).count();
+    let (columns, size) = medal_layout(width);
     div()
         .flex()
         .flex_col()
-        .flex_shrink_0()
         .gap_2()
         .w_full()
+        .px_3()
+        .py_2()
+        .rounded_sm()
+        .border_1()
+        .border_color(rgba(0x6287a75e))
+        .bg(gpui_kit::linear_gradient(
+            180.,
+            gpui_kit::linear_color_stop(rgba(0x162b40ff), 0.),
+            gpui_kit::linear_color_stop(rgba(0x081222ff), 1.),
+        ))
         .child(
             div()
                 .flex()
                 .items_center()
-                .justify_between()
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(0x93a4baff))
-                        .child("BATTLE HONORS"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(0xe0b86cff))
-                        .child(SharedString::from(format!(
-                            "{earned_count}/{}",
-                            honors.len()
-                        ))),
-                ),
+                .gap_3()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba(0xe9bb6aff))
+                .child("BATTLE HONORS")
+                .child(div().flex_1().h(px(1.)).bg(rgba(0x7998b54a)))
+                .child(div().text_color(rgba(0xbacbdcff))
+                    .child(SharedString::from(format!("{earned_count} of {} earned", honors.len())))),
         )
-        .children(honors.chunks(6).enumerate().map(|(row, medals)| {
+        .children(honors.chunks(columns).enumerate().map(|(row, medals)| {
             div()
                 .flex()
                 .w_full()
                 .justify_between()
                 .children(medals.iter().enumerate().map(|(column, honor)| {
-                    let index = row * 6 + column;
                     let label = SharedString::from(honor.label.clone());
                     let earned = honor.earned;
                     let cell = div()
-                        .id(("battle-honor", index))
+                        .id(("battle-honor", row * columns + column))
+                        .aria_label(honor.label.clone())
                         .flex()
                         .justify_center()
                         .items_center()
-                        .size(px(34.))
-                        .rounded_sm()
+                        .size(px(size))
+                        .rounded_full()
                         .border_1()
-                        .border_color(if earned {
-                            rgba(0xe0b86c88)
-                        } else {
-                            rgba(0x6287a728)
-                        })
-                        .bg(if earned {
-                            rgba(0x1a273bcc)
-                        } else {
-                            rgba(0x09111f88)
-                        })
-                        .hover(|style| style.border_color(rgba(0x7acef5cc)))
+                        .border_color(if earned { rgba(0xffce78ff) } else { rgba(0x63819b77) })
+                        .bg(rgba(0x040c17ff))
+                        .opacity(if earned { 1. } else { 0.59 })
+                        .hover(|style| style.opacity(1.).border_color(rgba(0xaadfffff)))
                         .tooltip(move |_, cx| {
                             cx.new(|_| HonorTooltip(label.clone(), earned)).into()
                         });
                     if let Some(path) = honor.image.as_deref() {
-                        cell.child(
-                            img(path)
-                                .size(px(28.))
-                                .object_fit(ObjectFit::Contain)
-                                .opacity(if earned { 1. } else { 0.35 }),
-                        )
+                        cell.child(img(path).size(px(size - 6.)).object_fit(ObjectFit::Contain))
                     } else {
-                        cell.text_xs()
-                            .truncate()
-                            .child(SharedString::from(honor.label.clone()))
+                        cell.text_xs().child(SharedString::from(format!("{}", row * columns + column + 1)))
                     }
                 }))
         }))
@@ -151,32 +144,30 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
         .grid_cols(2)
         .gap_2()
         .w_full()
-        .p_2()
-        .rounded_sm()
-        .border_1()
-        .border_color(rgba(0x6287a75e))
-        .bg(rgba(0x091323b8))
-        .children(stats.iter().map(|(label, value)| {
+        .flex_shrink_0()
+        .pt_2()
+        .children(stats.iter().enumerate().map(|(i, (label, value))| {
             div()
                 .flex()
+                .flex_col()
                 .items_center()
-                .justify_between()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .border_b_1()
-                .border_color(rgba(0x6287a728))
-                .text_sm()
+                .border_t_1()
+                .border_color(rgba(0x6287a750))
+                .pt_1()
+                .when(i % 2 == 1, |cell| cell.border_l_1())
                 .child(
                     div()
-                        .text_color(colors.muted_foreground)
-                        .child(SharedString::from(label.clone())),
-                )
-                .child(
-                    div()
+                        .text_lg()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.foreground)
                         .child(SharedString::from(value.clone())),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_center()
+                        .text_color(colors.muted_foreground)
+                        .child(SharedString::from(label.clone())),
                 )
         }))
         .into_any_element()
@@ -261,7 +252,7 @@ pub(super) fn render(
     let mut captions = Vec::new();
     let mut map = Vec::new();
     let mut map_actions = Vec::new();
-    let mut honors = Vec::new();
+    let mut stats = Vec::new();
     let mut speed = Vec::new();
     let mut funds = Vec::new();
     let mut limits = Vec::new();
@@ -285,7 +276,7 @@ pub(super) fn render(
             }
             MenuRow::Control(MenuControl::MapCaption(_)) => &mut captions,
             MenuRow::Control(MenuControl::MapPreview(_)) => &mut map,
-            MenuRow::Control(MenuControl::BattleHonors(_)) => &mut honors,
+            MenuRow::Control(MenuControl::CareerStats(_)) => &mut stats,
             MenuRow::Control(MenuControl::Slider(slider))
                 if slider.name.ends_with(":SliderGameSpeed") =>
             {
@@ -306,7 +297,7 @@ pub(super) fn render(
                 ..
             }) => match name.rsplit(':').next() {
                 Some("ButtonSelectMap") => &mut map_actions,
-                Some("ButtonReset") => &mut honors,
+                Some("ButtonReset") => &mut stats,
                 Some("CheckboxLimitSuperweapons") => &mut limits,
                 Some("RadioButtonSystemMaps") => &mut official,
                 Some("RadioButtonUserMaps") => &mut unofficial,
@@ -330,7 +321,7 @@ pub(super) fn render(
     }
     let filters: Vec<_> = official.into_iter().chain(unofficial).collect();
     let show_sidebar =
-        !map.is_empty() || !map_actions.is_empty() || !captions.is_empty() || !honors.is_empty();
+        !map.is_empty() || !map_actions.is_empty() || !captions.is_empty() || !stats.is_empty();
     let border = rgba(0x6287a7b8);
     let compact = width < 1024. || height < 740.;
     let narrow = width < 920.;
@@ -367,8 +358,8 @@ pub(super) fn render(
             .bg(rgba(0x0d1d30ed))
             .border_t_1()
             .border_color(rgba(0x48688388))
-            .children((!speed.is_empty()).then(|| column(1.4).children(speed)))
-            .children((!funds.is_empty()).then(|| column(0.87).children(funds)))
+            .children((!speed.is_empty()).then(|| column(1.0).children(speed)))
+            .children((!funds.is_empty()).then(|| column(1.0).children(funds)))
             .children((!limits.is_empty()).then(|| column(1.03).children(limits)))
     });
     let base = div().relative().size_full();
@@ -514,7 +505,7 @@ pub(super) fn render(
                                                 .children(map_actions.into_iter().map(|action| {
                                                     div().w_full().flex().flex_col().child(action)
                                                 }))
-                                                .children(honors),
+                                                .children(stats),
                                         )
                                 })),
                         )
@@ -526,6 +517,16 @@ pub(super) fn render(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn medals_fit_beside_the_map_at_common_window_sizes() {
+        for width in [800., 920., 1024., 1152., 1280., 1600.] {
+            let (columns, size) = super::medal_layout(width);
+            let gutters = if width < 1024. { 80. } else { 136. };
+            assert!(columns as f32 * size + gutters + super::sidebar_width(width, false) <= width.min(1312.));
+            assert_eq!(12 % columns, 0);
+        }
+    }
+
     #[test]
     fn only_numeric_player_suffixes_become_capacity_badges() {
         assert_eq!(super::map_label("Lone Eagle (4)"), ("Lone Eagle", Some(4)));
