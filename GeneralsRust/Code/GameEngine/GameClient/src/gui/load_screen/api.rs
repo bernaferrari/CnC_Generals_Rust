@@ -264,6 +264,10 @@ pub fn advance_load_screen_prelude_with_pump(
                             runtime,
                         )
                     });
+                    // LoadScreen.cpp updates the portrait and VS streams after
+                    // activating their windows, before drawing this frame. The
+                    // prelude owns the background and holds it paused here.
+                    with_window_video_manager(runtime.videos(), |manager| manager.update());
                     with_challenge_load_screen_state(
                         |state| state.current_frame = frame_index,
                         runtime,

@@ -28,6 +28,20 @@ use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::MouseScrollDelta;
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
+fn activation_event(window_id: winit::window::WindowId, active: bool) -> winit::event::Event<()> {
+    winit::event::Event::WindowEvent {
+        window_id,
+        event: winit::event::WindowEvent::Focused(active),
+    }
+}
+
+fn forward_activation(engine: &mut CnCGameEngine, active: bool) {
+    // Use the same input, audio and movie focus path as the winit host.
+    if let Err(error) = engine.process_platform_event(&activation_event(engine.window.id(), active)) {
+        warn!("GPUI activation failed: {error}");
+    }
+}
+
 struct GeneralsGpuiHostView {
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
     engine: Option<Box<CnCGameEngine>>,
@@ -115,11 +129,14 @@ impl GeneralsGpuiHostView {
         let game_focus = cx.focus_handle();
         game_focus.focus(window, cx);
 
+        // GPUI owns the NSWindow, so no winit focus event will arrive.
+        // Seed activation too, since the window may already be key at boot.
+        forward_activation(&mut engine, window.is_window_active());
         let activation_sub = cx.observe_window_activation(window, |view, window, _cx| {
             let active = window.is_window_active();
             view.last_modifiers = gpui::Modifiers::default();
             if let Some(engine) = view.engine.as_mut() {
-                engine.notify_window_focus(active);
+                forward_activation(engine, active);
             }
             if !active {
                 view.cancel_mouse_capture();
@@ -337,6 +354,12 @@ impl GeneralsGpuiHostView {
 
         let started = Instant::now();
         let projection = if let Some(engine) = self.engine.as_mut() {
+            let hud_world = (engine.current_state == super::GameState::InGame
+                && engine.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled))
+                .then_some(engine.host_direct_visual_world_epoch);
+            if let Some(renderer) = engine.game_client.ui_renderer_mut() {
+                renderer.set_screen_hud_projection(hud_world);
+            }
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::FrameTiming| -> Result<(), String> { Ok(()) };
             if engine.begin_window_frame(started, true)
@@ -727,9 +750,7 @@ impl Render for GeneralsGpuiHostView {
             .size_full()
             .relative()
             .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
-                .and_then(|host| host.surface.render(window)))
-            .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
-                .and_then(|host| host.hud.render(window)))
+                .and_then(|host| host.surface.render_with_hud(window, Some(&host.hud))))
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
             .on_mouse_move(cx.listener(|view, ev: &gpui::MouseMoveEvent, _, _| {
@@ -1036,6 +1057,17 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpui_activation_controls_movie_focus_from_startup_through_reactivation() {
+        use crate::platform::{WindowMessageProcessor, create_platform_message_handler};
+        let mut processor = WindowMessageProcessor::new(create_platform_message_handler());
+        let id = winit::window::WindowId::dummy();
+        for active in [true, true, false, true] {
+            processor.process_event(&activation_event(id, active)).unwrap();
+            assert_eq!(processor.is_active(), active);
+        }
+    }
 
     #[test]
     fn shifted_control_groups_keep_the_same_slot_when_shift_is_released_first() {

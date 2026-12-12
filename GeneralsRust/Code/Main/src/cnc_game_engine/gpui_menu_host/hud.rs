@@ -19,8 +19,10 @@ pub(super) struct HudArt {
 
 pub(super) fn gpui_image(image: image::DynamicImage) -> Artwork {
     let mut bgra = image.into_rgba8();
-    for pixel in bgra.pixels_mut() {
-        pixel.0.swap(0, 2);
+    let (pixels, _) = bgra.as_chunks_mut::<4>();
+    for pixel in pixels {
+        let [r, g, b, a] = *pixel;
+        *pixel = [b, g, r, a];
     }
     Arc::new(RenderImage::new([image::Frame::new(bgra)]))
 }
@@ -66,9 +68,9 @@ pub(crate) struct Hud {
     pub(crate) delegated: Vec<i32>,
     size: (i32, i32),
     icons: Vec<Icon>,
-    production: Option<(Rect, u8)>,
-    cash: Option<(Rect, String)>,
-    status: Vec<(Rect, String)>,
+    production: Option<(Rect, u8, i32)>,
+    cash: Option<(Rect, String, i32)>,
+    status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
 }
 
@@ -92,6 +94,7 @@ impl Rect {
 
 #[derive(PartialEq)]
 struct Icon {
+    id: i32,
     bounds: Rect,
     image: Artwork,
     offset: (i32, i32),
@@ -198,6 +201,7 @@ impl IconClock {
 
 #[derive(Default, PartialEq)]
 struct Tip {
+    id: i32,
     x: i32,
     width: i32,
     bottom_edge: i32,
@@ -278,6 +282,7 @@ impl Hud {
                 tip.read(win);
                 if !tip.name.is_empty() || !tip.body.is_empty() {
                     let Rect(x, y, width, h) = Rect::from_window(win);
+                    tip.id = win.get_id();
                     tip.x = x;
                     tip.width = width;
                     tip.bottom_edge = y + h;
@@ -287,14 +292,21 @@ impl Hud {
                 }
             }
             "ControlBar.wnd:MoneyDisplay" if !win.get_text().is_empty() => {
-                self.cash = Some((Rect::from_window(win), win.get_text().to_owned()));
+                self.cash = Some((
+                    Rect::from_window(win),
+                    win.get_text().to_owned(),
+                    win.get_id(),
+                ));
                 self.delegated.push(win.get_id());
             }
             "ControlBar.wnd:UnderConstructionDesc" | "ControlBar.wnd:OCLTimerStaticText"
                 if !win.get_text().trim().is_empty() =>
             {
-                self.status
-                    .push((Rect::from_window(win), win.get_text().to_owned()));
+                self.status.push((
+                    Rect::from_window(win),
+                    win.get_text().to_owned(),
+                    win.get_id(),
+                ));
                 self.delegated.push(win.get_id());
             }
             name if name.starts_with("ControlBar.wnd:")
@@ -397,10 +409,10 @@ impl Hud {
             None
         };
 
-        // W3DPushButton.cpp:394-412 clears drawClock only when drawn. All
-        // fallbacks above must leave it armed for the WND draw.
+        // Snapshot only. The delegated WND callback consumes drawClock at
+        // the same point as W3DPushButton.cpp:394-412, even if a frame skips.
         let clock = button
-            .consume_clock_request()
+            .clock_request()
             .map(|(mode, percent, color)| IconClock {
                 mode,
                 percent,
@@ -409,12 +421,17 @@ impl Hud {
         if win.get_name() == "ControlBar.wnd:ButtonQueue01"
             && style.clock_mode == ClockMode::Inverse
         {
-            self.production = Some((Rect::from_window(win), style.clock_progress.min(100)));
+            self.production = Some((
+                Rect::from_window(win),
+                style.clock_progress.min(100),
+                win.get_id(),
+            ));
         }
         let disabled = overlays && !enabled && !status.contains(WindowStatus::NOT_READY);
         let keep_color = status.contains(WindowStatus::ALWAYS_COLOR);
         let color = style.border_color;
         self.icons.push(Icon {
+            id: win.get_id(),
             bounds: Rect::from_window(win),
             image,
             offset: (data.image_offset.x, data.image_offset.y),
@@ -437,16 +454,12 @@ impl Hud {
         self.delegated.push(win.get_id());
     }
 
-    pub(crate) fn render(&self, window: &Window) -> Option<Div> {
-        if self.delegated.is_empty() && self.production.is_none() {
-            return None;
-        }
+    pub(super) fn paint_control(&self, mut layer: Div, window: &Window, id: i32) -> Div {
         let w: f32 = window.viewport_size().width.into();
         let h: f32 = window.viewport_size().height.into();
         let sx = w / self.size.0 as f32;
         let sy = h / self.size.1 as f32;
-        let mut layer = div().absolute().inset_0().overflow_hidden();
-        for icon in &self.icons {
+        if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
             let full_overlay = |art: &Artwork| {
                 img(art.clone())
                     .absolute()
@@ -524,7 +537,7 @@ impl Hud {
                     }),
             );
         }
-        if let Some((bounds, percent)) = &self.production {
+        if let Some((bounds, percent, _)) = self.production.as_ref().filter(|p| p.2 == id) {
             layer = layer.child(
                 bounds.layer(sx, sy).child(
                     div()
@@ -542,7 +555,7 @@ impl Hud {
                 ),
             );
         }
-        for (bounds, text) in &self.status {
+        if let Some((bounds, text, _)) = self.status.iter().find(|label| label.2 == id) {
             layer = layer.child(
                 bounds
                     .layer(sx, sy)
@@ -557,7 +570,7 @@ impl Hud {
                     .child(text.clone()),
             );
         }
-        if let Some((bounds, text)) = &self.cash {
+        if let Some((bounds, text, _)) = self.cash.as_ref().filter(|label| label.2 == id) {
             layer = layer.child(
                 bounds
                     .layer(sx, sy)
@@ -570,7 +583,7 @@ impl Hud {
                     .child(text.clone()),
             );
         }
-        if let Some(tip) = &self.tip {
+        if let Some(tip) = self.tip.as_ref().filter(|tip| tip.id == id) {
             let bottom = (h - tip.bottom_edge as f32 * sy).clamp(12., (h - 90.).max(12.));
             let width = (w - 24.).clamp(1., 328.);
             let left = tip.left(sx, width).min((w - width - 12.).max(0.));
@@ -619,7 +632,7 @@ impl Hud {
                     }),
             );
         }
-        Some(layer)
+        layer
     }
 }
 
@@ -680,7 +693,7 @@ mod tests {
     }
 
     #[test]
-    fn queue_progress_consumes_one_shot_only_after_art_is_ready() {
+    fn interrupted_snapshot_preserves_queue_clock_until_delegated_draw() {
         let mut win = queue_slot();
         if let Some(WindowWidget::PushButton(button)) = win.widget_mut() {
             button.set_inverse_clock(37, game_client::gui::gadgets::Color::rgba(0, 0, 0, 128));
@@ -696,10 +709,11 @@ mod tests {
         assert_eq!(hud.delegated, [91]);
         assert_eq!(hud.production.unwrap().1, 37);
         assert_eq!(hud.icons[0].clock.unwrap().color, 128);
-        assert_eq!(button.clock_request(), None);
+        assert_eq!(button.clock_request().unwrap().1, 37);
         let mut next = Hud::default();
         next.visit(&win, &mut sample_art);
-        assert!(next.icons[0].clock.is_none());
+        assert_eq!(next.icons[0].clock.unwrap().percent, 37);
+        assert_eq!(next.icons[0].id, 91);
     }
 
     #[test]

@@ -91,6 +91,7 @@ pub struct GameClient {
     asset_id_counter: std::sync::atomic::AtomicU64,
     supply_and_tech_images: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::TechAndSupplyImages>>>,
     map_cache_manager: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>>,
+    movie_install_root: Option<std::path::PathBuf>,
     video_player_slot: Option<crate::video_player::VideoPlayerHandle>,
     startup_shell_image_reported: std::collections::HashSet<String>,
     /// DrawIconUI admitted from the driving Main session before native draw.

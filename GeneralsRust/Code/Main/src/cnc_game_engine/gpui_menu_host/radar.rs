@@ -116,12 +116,12 @@ impl Radar {
         let radar = frame.presentation().filter(|r| r.is_radar_shown())?;
         let left = windows.find_window_by_name("ControlBar.wnd:LeftHUD")?;
         let left = left.borrow();
-        // A movie takes priority. A custom callback or visible child needs its
-        // normal draw order. Delegation would also suppress its whole subtree.
+        // The LeftHUD draw callback checks for a readable movie before
+        // emitting the radar marker. A handle can exist between decoded frames.
+        // A custom callback or visible child needs the normal WND subtree.
         if !left.has_radar_draw_callback()
             || left.is_hidden()
             || left.get_status().contains(WindowStatus::SEE_THRU)
-            || left.instance_data().video_buffer.is_some()
             || left
                 .children()
                 .iter()
@@ -399,8 +399,18 @@ mod tests {
             delegated_windows: &ids,
             ..Default::default()
         };
+        use game_client::video_buffer::{SoftwareVideoBuffer, VideoBufferHandle, VideoBufferType};
+        let movie = VideoBufferHandle::new(SoftwareVideoBuffer::new(VideoBufferType::X8R8G8B8));
+        left.borrow_mut().set_video_buffer(Some(movie.clone()));
+        assert!(movie.lock().allocate(2, 2));
+        assert_eq!(radar.update(&frame, &windows), Some(id));
+        frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
+        assert!(ui.take_radar_acknowledgments().is_empty());
+        movie.lock().free();
+        assert_eq!(radar.update(&frame, &windows), Some(id));
         frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
         assert_eq!(ui.take_radar_acknowledgments().len(), 1);
+        left.borrow_mut().set_video_buffer(None);
         assert_eq!(radar.update(&frame, &windows), Some(id));
         frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
         assert!(ui.take_radar_acknowledgments().is_empty());

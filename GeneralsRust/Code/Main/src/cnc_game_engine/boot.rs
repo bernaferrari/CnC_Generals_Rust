@@ -1649,6 +1649,20 @@ impl CnCGameEngine {
                 });
             let game_client_display_timer =
                 BootStageTimer::start("boot.game_client_display_init");
+            // Retail movies are loose siblings of the mounted archives. The
+            // standalone client already handles explicit asset overrides.
+            let movie_root = if std::env::var_os("GENERALS_ASSETS_DIR").is_none()
+                && std::env::var_os("GENERALS_RETAIL_DIR").is_none()
+            {
+                engine.application_assets.lock().ok().and_then(|mut assets| {
+                    let files = assets.archive_file_system_mut();
+                    files.get_archive_filename_for_file("Data/INI/Video.ini")
+                        .and_then(|owner| movie_install_root(&owner))
+                        .or_else(|| files.get_loaded_archives().iter().find_map(|p| movie_install_root(p)))
+                })
+            } else {
+                None
+            };
             let video_catalog = game_client::video_player::VideoIniCatalogSources::read_from(|path| {
                 match super::startup_definition_source::read_optional_bytes(
                     engine.application_assets.as_ref(),
@@ -1663,7 +1677,11 @@ impl CnCGameEngine {
             });
             if let Err(e) = engine
                 .game_client
-                .init_display_subsystems_with_startup_content(Some(replay_menu_inputs), &video_catalog)
+                .init_display_subsystems_with_startup_content(
+                    Some(replay_menu_inputs),
+                    &video_catalog,
+                    movie_root,
+                )
             {
                 warn!("GameClient display subsystems init failed: {}", e);
             }
@@ -2624,3 +2642,23 @@ mod loose_ini_authority_tests {
 #[path = "boot/armor_content.rs"]
 mod armor_content;
 pub(crate) use armor_content::armor_definitions_from_texts;
+
+#[cfg(feature = "game_client")]
+fn movie_install_root(archive: &str) -> Option<std::path::PathBuf> {
+    let path = std::path::Path::new(archive);
+    if !path.file_name()?.eq_ignore_ascii_case("INIZH.big") {
+        return None;
+    }
+    path.parent().filter(|p| !p.as_os_str().is_empty()).map(std::path::Path::to_owned)
+}
+
+#[cfg(all(test, feature = "game_client"))]
+#[test]
+fn movie_install_root_uses_the_receiving_zero_hour_archive() {
+    assert_eq!(
+        movie_install_root("Game Install/iniZH.BIG"),
+        Some(std::path::PathBuf::from("Game Install"))
+    );
+    assert_eq!(movie_install_root("Mods/Video.big"), None);
+    assert_eq!(movie_install_root("INIZH.big"), None);
+}

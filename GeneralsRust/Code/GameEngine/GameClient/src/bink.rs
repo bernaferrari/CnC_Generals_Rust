@@ -381,6 +381,18 @@ impl VideoStreamInterface for BinkVideoStream {
         if pitch != 0 && bpp != 0 {
             let copy_width = copy_width.min(pitch / bpp);
             for (y, row) in dst.chunks_exact_mut(pitch).take(copy_height).enumerate() {
+                // The window player uses 32-bit pixels. Keep format dispatch,
+                // pitch handling and bounds checks outside the pixel loop.
+                if format == VideoBufferType::X8R8G8B8 {
+                    let start = y * width * 4;
+                    let bytes = copy_width * 4;
+                    let (source, _) = self.current_rgba[start..start + bytes].as_chunks::<4>();
+                    let (target, _) = row[..bytes].as_chunks_mut::<4>();
+                    for (pixel, &[r, g, b, a]) in target.iter_mut().zip(source) {
+                        *pixel = [b, g, r, a];
+                    }
+                    continue;
+                }
                 for (x, pixel) in row.chunks_exact_mut(bpp).take(copy_width).enumerate() {
                     let src_index = (y * width + x) * 4;
                     let rgba = &self.current_rgba[src_index..src_index + 4];

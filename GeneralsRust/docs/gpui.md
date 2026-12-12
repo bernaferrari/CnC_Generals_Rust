@@ -26,16 +26,29 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
 | Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, flashes and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Mission overlays | Military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
 
-WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
+WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
 Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. Older saves use the map preview when available. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
 
 When the campaign or Challenge player provides a visible video buffer, GPUI projects the loading window repaint with its timed labels and portraits. A missing movie keeps the static briefing. The synchronous map load can hold the last frame until control returns to the window. Skirmish start markers use the visible WND button centers and the map rectangle excluding letterboxing. An empty assignment never reveals a player number.
 
 Unsupported textures or blend modes stay with WGPU. A missing portrait leaves the original command button in charge until the GPUI artwork is ready. The live 3D view and these fallbacks are separate from menu navigation.
+
+## Campaign data and playback
+
+The movie player looks for loose movies under the installation containing the mounted INIZH.big. An explicit `GENERALS_ASSETS_DIR` or `GENERALS_RETAIL_DIR` takes precedence. Mod movies take priority over localized and shared movies. GPUI sends initial focus and subsequent activation changes to the engine. As in LoadScreen.cpp, losing focus skips a campaign prelude and advances Challenge playback offscreen.
+
+To inventory the installed English Zero Hour missions, run the following from `GeneralsRust`.
+
+```sh
+python3 -B Code/Main/scripts/inventory_mission_ui.py "$GENERALS_RETAIL_DIR" --check-retail
+```
+
+Add `--json` to inspect map names, script branches, action parameters and unresolved labels. The inventory includes dormant scripts. It checks the installed data independently of whether a player reaches a branch. Verify playback in the focused game window by watching a campaign introduction and both general portraits in Challenge, then check that the map starts.
 
 ## Checking a build
 

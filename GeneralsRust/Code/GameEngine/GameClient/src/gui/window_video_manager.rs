@@ -1076,6 +1076,25 @@ pub(crate) mod load_movie_tests {
     }
 
     #[test]
+    fn challenge_portraits_advance_without_advancing_the_held_background_twice() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = WindowVideoManager::new();
+        let (_, background) = insert(&mut manager, 1, "Challenge");
+        let (_, portrait) = insert(&mut manager, 2, "Portrait");
+        let windows = [GameWindow::new(), GameWindow::new()].map(|window| Rc::new(RefCell::new(window)));
+        for (i, window) in windows.iter().enumerate() {
+            window.borrow_mut().clear_status(crate::gui::WindowStatus::HIDDEN);
+            manager.playing_videos.get_mut(&(i + 1)).unwrap().window = Some(Rc::downgrade(window));
+        }
+        manager.hold_load_movie("Challenge");
+        manager.advance_load_movie("Challenge", LoadMovieAction::Present);
+        manager.update();
+        let expected = [("decompress", 0), ("render", 0), ("next", 0)];
+        assert_eq!(*background.lock().unwrap(), expected);
+        assert_eq!(*portrait.lock().unwrap(), expected);
+    }
+
+    #[test]
     fn load_movie_challenge_preserves_inactive_decoder_order_and_final_frame_boundary() {
         crate::test_support::ensure_ambient_host();
         let manager = &mut WindowVideoManager::new();

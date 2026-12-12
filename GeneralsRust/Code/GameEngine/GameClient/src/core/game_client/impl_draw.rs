@@ -412,51 +412,53 @@ client_random: &mut self.client_random,
                 screen_h as f32
             };
 
-            // C++ InGameUI::postDraw messages (InGameUI.cpp:3429-3458).
-            let mut y = 10.0;
-            for (text, color) in &messages {
-                // C++ dropColor=black with fill alpha; W3DDisplayString::draw uses +1,+1.
-                let drop = [0.0, 0.0, 0.0, color[3]];
-                let _ = renderer.draw_text_simple(text, Vec2::new(11.0, y + 1.0), 10.0, drop);
-                let _ = renderer.draw_text_simple(text, Vec2::new(10.0, y), 10.0, *color);
-                y += 14.0;
-            }
+            renderer.paint_screen_hud(|renderer| {
+                // C++ InGameUI::postDraw messages (InGameUI.cpp:3429-3458).
+                let mut y = 10.0;
+                for (text, color) in &messages {
+                    // C++ dropColor=black with fill alpha; W3DDisplayString::draw uses +1,+1.
+                    let drop = [0.0, 0.0, 0.0, color[3]];
+                    let _ = renderer.draw_text_simple(text, Vec2::new(11.0, y + 1.0), 10.0, drop);
+                    let _ = renderer.draw_text_simple(text, Vec2::new(10.0, y), 10.0, *color);
+                    y += 14.0;
+                }
 
-            // C++ military subtitle (InGameUI.cpp:3461-3484).
-            if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
-                crate::gui::ingame_ui::paint_live_military_subtitle(
-                    &mut ui.live_hud,
-                    renderer,
-                    (screen_w, screen_h),
-                );
-            }
+                // C++ military subtitle (InGameUI.cpp:3461-3484).
+                if let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() {
+                    crate::gui::ingame_ui::paint_live_military_subtitle(
+                        &mut ui.live_hud,
+                        renderer,
+                        (screen_w, screen_h),
+                    );
+                }
 
-            // Named timers (C++ InGameUI.cpp:3699-3784) at admitted InGameUI.ini pos/sizes.
-            let mut nt_y = countdown_style.named_timer_position.1 * screen_h;
-            let nt_x = countdown_style.named_timer_position.0 * screen_w;
-            for (text, color, ready) in &named {
-                let a = ((color >> 24) & 0xFF) as f32 / 255.0;
-                let r = ((color >> 16) & 0xFF) as f32 / 255.0;
-                let g = ((color >> 8) & 0xFF) as f32 / 255.0;
-                let b = (color & 0xFF) as f32 / 255.0;
-                let size = if *ready {
-                    countdown_style.named_timer_ready_point_size
-                } else {
-                    countdown_style.named_timer_normal_point_size
-                };
-                let _ = renderer.draw_text_simple(text, Vec2::new(nt_x, nt_y), size, [r, g, b, a]);
-                nt_y -= 12.0;
-            }
+                // Named timers (C++ InGameUI.cpp:3699-3784) at admitted InGameUI.ini pos/sizes.
+                let mut nt_y = countdown_style.named_timer_position.1 * screen_h;
+                let nt_x = countdown_style.named_timer_position.0 * screen_w;
+                for (text, color, ready) in &named {
+                    let a = ((color >> 24) & 0xFF) as f32 / 255.0;
+                    let r = ((color >> 16) & 0xFF) as f32 / 255.0;
+                    let g = ((color >> 8) & 0xFF) as f32 / 255.0;
+                    let b = (color & 0xFF) as f32 / 255.0;
+                    let size = if *ready {
+                        countdown_style.named_timer_ready_point_size
+                    } else {
+                        countdown_style.named_timer_normal_point_size
+                    };
+                    let _ = renderer.draw_text_simple(text, Vec2::new(nt_x, nt_y), size, [r, g, b, a]);
+                    nt_y -= 12.0;
+                }
 
-            // C++ superweapon timers (InGameUI.cpp:3487-3678) at admitted InGameUI.ini pos/sizes.
-            // READY blinks flash color vs default (color 0) and uses ready font size.
-            let mut sw_y = countdown_style.superweapon_position.1 * screen_h;
-            let sw_x = countdown_style.superweapon_position.0 * screen_w;
-            for ((name, countdown, _), (color, size)) in timers.iter().zip(timer_styles) {
-                let line = format!("{name} {countdown}");
-                let _ = renderer.draw_text_simple(&line, Vec2::new(sw_x, sw_y), size, color);
-                sw_y += 16.0;
-            }
+                // C++ superweapon timers (InGameUI.cpp:3487-3678) at admitted InGameUI.ini pos/sizes.
+                // READY blinks flash color vs default (color 0) and uses ready font size.
+                let mut sw_y = countdown_style.superweapon_position.1 * screen_h;
+                let sw_x = countdown_style.superweapon_position.0 * screen_w;
+                for ((name, countdown, _), (color, size)) in timers.iter().zip(timer_styles) {
+                    let line = format!("{name} {countdown}");
+                    let _ = renderer.draw_text_simple(&line, Vec2::new(sw_x, sw_y), size, color);
+                    sw_y += 16.0;
+                }
+            });
 
             // C++ InGameUI::drawFloatingText (InGameUI.cpp:5082-5115).
             for ((text, pos, color, spawn_frame, timeout), clear) in

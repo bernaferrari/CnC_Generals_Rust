@@ -262,12 +262,27 @@ pub struct WindowPaint<'a> {
     pub clip: Option<UIRect>,
 }
 
+/// A delegated callback occupies the same position as its WND paint would.
+pub enum WindowOutput<'a> {
+    Paint(WindowPaint<'a>),
+    Control(i32),
+}
+
 #[derive(Default)]
 struct WindowProjection {
     start: Option<usize>,
-    radar_index: Option<usize>,
+    controls: Vec<(usize, i32)>,
     labels: Vec<(usize, TextLayout, bool)>,
     video: HashMap<TextureView, (u32, u32, Vec<u8>)>,
+}
+
+/// Screen-space InGameUI::postDraw output belongs to the last client update.
+/// Retain it between faster host repaints without rerunning the HUD clock.
+#[derive(Default)]
+struct ScreenHud {
+    world_epoch: u64,
+    buffers: UIFrameBuffers,
+    projection: WindowProjection,
 }
 
 /// Per-frame CPU-side UI command state.
@@ -561,6 +576,7 @@ pub struct UIRenderer {
     // Command batching
     frame_buffers: UIFrameBuffers,
     projection: WindowProjection,
+    screen_hud: Option<Box<ScreenHud>>,
     diagnostics: UiDiagnosticsState,
 
     // Performance statistics
@@ -1279,6 +1295,7 @@ impl UIRenderer {
             current_time: 0.0,
             frame_buffers: UIFrameBuffers::default(),
             projection: WindowProjection::default(),
+            screen_hud: None,
             diagnostics: UiDiagnosticsState::default(),
             last_frame_stats: RenderStats::default(),
         })
@@ -1370,31 +1387,78 @@ impl UIRenderer {
         self.frame_buffers.begin_overlay();
     }
 
-    /// Only the subsequent winRepaint commands belong to the UI host.
-    /// Earlier scene annotations and world-space effects stay on WGPU.
-    pub fn begin_window_projection(&mut self) {
-        self.projection.start = Some(self.frame_buffers.queued_draws.len());
-        self.projection.radar_index = None;
-    }
-
-    /// LeftHUD is painted outside the GPU command stream. Record its callback
-    /// boundary relative to winRepaint, excluding prior world annotations.
-    pub(crate) fn mark_projected_radar(&mut self) {
-        if let Some(start) = self.projection.start {
-            self.projection.radar_index = self.frame_buffers.queued_draws.len().checked_sub(start);
+    /// Enable projection for exactly this host and world. The default path
+    /// queues the same calls on the normal WGPU frame.
+    pub fn set_screen_hud_projection(&mut self, world_epoch: Option<u64>) {
+        if self.screen_hud.as_ref().map(|hud| hud.world_epoch) != world_epoch {
+            self.screen_hud = world_epoch.map(|world_epoch| Box::new(ScreenHud {
+                world_epoch,
+                ..Default::default()
+            }));
         }
     }
 
-    pub fn projected_radar_index(&self) -> Option<usize> {
-        self.projection.radar_index
+    /// Use the regular clipped text and quad paths, but isolate the HUD from
+    /// adjacent world-space selection, floating text and animation commands.
+    pub(crate) fn paint_screen_hud(&mut self, paint: impl FnOnce(&mut Self)) {
+        let Some(mut hud) = self.screen_hud.take() else {
+            return paint(self);
+        };
+        hud.buffers.clear_all();
+        hud.projection.labels.clear();
+        hud.projection.video.clear();
+        std::mem::swap(&mut self.frame_buffers, &mut hud.buffers);
+        std::mem::swap(&mut self.projection, &mut hud.projection);
+        self.begin_window_projection();
+        paint(self);
+        std::mem::swap(&mut self.projection, &mut hud.projection);
+        std::mem::swap(&mut self.frame_buffers, &mut hud.buffers);
+        self.screen_hud = Some(hud);
+    }
+
+    /// Begin the subsequent winRepaint commands for the UI host.
+    /// Earlier scene annotations and world-space effects stay on WGPU.
+    pub fn begin_window_projection(&mut self) {
+        self.projection.start = Some(self.frame_buffers.queued_draws.len());
+        self.projection.controls.clear();
+    }
+
+    /// Consecutive controls can share a GPU command boundary. Keep their
+    /// callback order, including controls before or after all ordinary draws.
+    pub(crate) fn mark_projected_control(&mut self, id: i32) -> bool {
+        if self.projection.start.is_none() {
+            return false;
+        }
+        self.projection.controls.push((self.frame_buffers.queued_draws.len(), id));
+        true
     }
 
     /// Deliver callback output in repaint order, retaining unsupported GPU
     /// resources in the original pass. Text is always owned by the host.
-    pub fn project_windows(&mut self, mut accept: impl FnMut(WindowPaint<'_>) -> bool) {
+    pub fn project_windows(&mut self, mut accept: impl FnMut(WindowOutput<'_>) -> bool) {
         let Some(start) = self.projection.start.take() else { return };
+        if let Some(hud) = &self.screen_hud {
+            // Only text and the blinking military subtitle cursor are emitted
+            // in the screen-space portion of postDraw. Keep their exact order.
+            let mut labels = hud.projection.labels.iter().peekable();
+            for (i, draw) in hud.buffers.queued_draws.iter().enumerate() {
+                let offset = draw.index_start as usize;
+                let text = labels.next_if(|(key, _, _)| *key == i)
+                    .map(|(_, layout, bold)| (layout, *bold));
+                accept(WindowOutput::Paint(WindowPaint {
+                    vertices: &hud.buffers.queued_vertices,
+                    indices: &hud.buffers.queued_indices[offset..offset + draw.index_count as usize],
+                    texture: draw.texture.as_deref(),
+                    video: None,
+                    text,
+                    blend: draw.blend_mode,
+                    clip: draw.scissor_rect,
+                }));
+            }
+        }
         let buffers = &mut self.frame_buffers;
         let mut labels = self.projection.labels.iter().peekable();
+        let mut controls = self.projection.controls.iter().copied().peekable();
         let mut index = 0;
         buffers.queued_draws.retain(|draw| {
             let i = index;
@@ -1402,13 +1466,16 @@ impl UIRenderer {
             if i < start {
                 return true;
             }
+            while let Some((_, id)) = controls.next_if(|(key, _)| *key == i) {
+                accept(WindowOutput::Control(id));
+            }
             let text = labels.next_if(|(key, _, _)| *key == i)
                 .map(|(_, layout, bold)| (layout, *bold));
             let texture = draw.texture.as_deref().filter(|view| *view != self.default_texture.as_ref());
             let video = texture.and_then(|view| self.projection.video.get(view))
                 .map(|(w, h, data)| (*w, *h, data.as_slice()));
             let offset = draw.index_start as usize;
-            !accept(WindowPaint {
+            !accept(WindowOutput::Paint(WindowPaint {
                 vertices: &buffers.queued_vertices,
                 indices: &buffers.queued_indices[offset..offset + draw.index_count as usize],
                 texture,
@@ -1416,8 +1483,11 @@ impl UIRenderer {
                 text,
                 blend: draw.blend_mode,
                 clip: draw.scissor_rect,
-            }) && text.is_none()
+            })) && text.is_none()
         });
+        for (_, id) in controls {
+            accept(WindowOutput::Control(id));
+        }
     }
 
     /// Bound empty-frame diagnostics independently for each renderer.
@@ -2192,7 +2262,7 @@ impl UIRenderer {
     /// End the current frame
     pub fn end_frame(&mut self) {
         self.projection.start = None;
-        self.projection.radar_index = None;
+        self.projection.controls.clear();
         self.projection.labels.clear();
         self.projection.video.clear();
         self.frame_buffers.end();
@@ -2869,6 +2939,64 @@ mod video_texture_reuse_tests {
     }
 
     #[test]
+    fn screen_hud_keeps_clipped_text_and_cursor_across_repaints_until_update_or_world_change() {
+        crate::test_support::ensure_ambient_host();
+        let Some((device, queue)) = test_device_and_queue() else { return };
+        let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
+        let rect = UIRect::new(10., 20., 60., 30.);
+        let paint = |renderer: &mut UIRenderer| {
+            renderer.draw_text_simple_named_with_scissor(
+                "Objective", Vec2::ZERO, 12., [1.; 4], "Arial", true, rect,
+            ).unwrap();
+            renderer.draw_rect(rect, [0.5; 4], 0.);
+            renderer.draw_text_simple("01:05", Vec2::ZERO, 10., [1.; 4]).unwrap();
+        };
+        ui.set_screen_hud_projection(Some(2));
+        ui.draw_rect(rect, [1.; 4], 0.);
+        ui.paint_screen_hud(paint);
+        ui.draw_rect(rect, [1.; 4], 0.);
+        for expected_world_draws in [2, 0] {
+            ui.set_screen_hud_projection(Some(2));
+            ui.begin_overlay_frame();
+            ui.begin_window_projection();
+            assert!(ui.mark_projected_control(31));
+            let mut sequence = Vec::new();
+            ui.project_windows(|output| {
+                match output {
+                    WindowOutput::Paint(draw) => {
+                        if let Some((layout, bold)) = draw.text {
+                            assert_eq!(bold, layout.text == "Objective");
+                            assert_eq!(draw.clip, bold.then_some(rect));
+                            sequence.push(layout.text.clone());
+                        } else {
+                            assert_eq!(draw.vertices[draw.indices[0] as usize].color, [0.5; 4]);
+                            sequence.push("cursor".into());
+                        }
+                    }
+                    WindowOutput::Control(id) => sequence.push(id.to_string()),
+                }
+                true
+            });
+            assert_eq!(sequence, ["Objective", "cursor", "01:05", "31"]);
+            assert_eq!(ui.queued_draw_command_count(), expected_world_draws);
+            ui.end_frame();
+        }
+        ui.paint_screen_hud(|_| {});
+        ui.begin_window_projection();
+        ui.project_windows(|_| panic!("expired HUD still visible"));
+        ui.paint_screen_hud(paint);
+        ui.set_screen_hud_projection(Some(3));
+        ui.begin_window_projection();
+        ui.project_windows(|_| panic!("old world HUD still visible"));
+        ui.set_screen_hud_projection(None);
+        ui.paint_screen_hud(|renderer| renderer.draw_rect(rect, [1.; 4], 0.));
+        ui.begin_window_projection();
+        ui.project_windows(|_| panic!("classic HUD should stay on WGPU"));
+        assert_eq!(ui.queued_draw_command_count(), 1);
+        ui.end_frame();
+    }
+
+    #[test]
     fn projection_keeps_world_annotations_and_only_consumes_accepted_window_draws() {
         crate::test_support::ensure_ambient_host();
         let Some((device, queue)) = test_device_and_queue() else { return };
@@ -2882,7 +3010,18 @@ mod video_texture_reuse_tests {
         let mut windows = crate::gui::window_manager::WindowManager::new();
         let left = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
         left.borrow_mut().set_radar_draw_callback();
-        let ids = [left.borrow().get_id()];
+        let command = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
+        let above = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
+        above.borrow_mut().set_status(crate::gui::game_window::WindowStatus::ABOVE);
+        left.borrow_mut().set_status(crate::gui::game_window::WindowStatus::BELOW);
+        let ids = [left.borrow().get_id(), command.borrow().get_id(), above.borrow().get_id()];
+        let mut button = crate::gui::gadgets::button::PushButton::new(ids[1] as u32, 0, 0, 100, 100);
+        button.set_inverse_clock(37, crate::gui::gadgets::Color::RED);
+        command.borrow_mut().set_widget(crate::gui::game_window::WindowWidget::PushButton(button));
+        let clock_armed = || {
+            matches!(command.borrow().widget(), Some(crate::gui::game_window::WindowWidget::PushButton(button)) if button.clock_request().is_some())
+        };
+        assert!(clock_armed());
         windows.draw_all(&mut crate::gui::window_draw_context::WindowDrawContext {
             delegated_windows: &ids,
             renderer: Some(&mut ui),
@@ -2892,9 +3031,18 @@ mod video_texture_reuse_tests {
             "Build", Vec2::ZERO, 12., [1.; 4], "Arial", true, rect,
         ).unwrap();
         ui.draw_rect(rect, [0.7; 4], 0.);
-        assert_eq!(ui.projected_radar_index(), Some(1));
+        assert!(!clock_armed());
+        assert!(ui.mark_projected_control(99));
+        let mut positions = Vec::new();
         let mut count = 0;
-        ui.project_windows(|draw| {
+        ui.project_windows(|output| {
+            let draw = match output {
+                WindowOutput::Control(id) => {
+                    positions.push((count, id));
+                    return true;
+                }
+                WindowOutput::Paint(draw) => draw,
+            };
             count += 1;
             if count == 2 {
                 let (label, bold) = draw.text.unwrap();
@@ -2905,10 +3053,11 @@ mod video_texture_reuse_tests {
             count != 3
         });
         assert_eq!(count, 3);
+        assert_eq!(positions, [(1, ids[0]), (1, ids[1]), (1, ids[2]), (3, 99)]);
         assert_eq!(ui.queued_draw_command_count(), 2);
         ui.end_frame();
         ui.begin_overlay_frame();
-        assert_eq!(ui.projected_radar_index(), None);
+        ui.begin_window_projection();
         ui.project_windows(|_| panic!("prior frame leaked"));
         ui.end_frame();
     }

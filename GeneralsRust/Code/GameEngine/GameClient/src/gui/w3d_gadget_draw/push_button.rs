@@ -1,13 +1,13 @@
 use super::*;
 
-pub(super) fn draw_video_buffer(
+pub(crate) fn draw_video_buffer(
     window: &GameWindow,
     inst_data: &WindowInstanceData,
     draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-) {
+) -> bool {
     let frame = inst_data.video_buffer.as_ref().and_then(read_video_frame);
     let Some(frame) = frame else {
-        return;
+        return false;
     };
     let rect = authored_window_rect(window);
     let offset = inst_data.image_offset;
@@ -26,6 +26,7 @@ pub(super) fn draw_video_buffer(
         );
         renderer.draw_textured_rect(rect, texture, [1.0, 1.0, 1.0, 1.0], None, 0.0);
     });
+    true
 }
 
 /// Optional overlay for a WND USER window using the authored push-button draw.

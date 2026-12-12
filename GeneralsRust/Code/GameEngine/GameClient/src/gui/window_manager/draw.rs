@@ -301,18 +301,31 @@ impl WindowManager {
             return;
         }
         if draw_context.delegated_windows.contains(&window_borrow.get_id()) {
-            // Preserve the W3DLeftHUDDraw position and event timing. A radar
-            // prepared by the host may never reach this callback, e.g. when
-            // its parent was hidden or this draw was interrupted.
-            if !see_thru && window_borrow.has_radar_draw_callback() {
-                if let Some(renderer) = draw_context.renderer.as_deref_mut() {
-                    renderer.mark_projected_radar();
-                }
+            if see_thru {
+                return;
+            }
+            // W3DLeftHUDDraw gives a readable movie priority. An allocated
+            // handle alone does not imply that a decoded frame is ready.
+            let radar_draw = window_borrow.has_radar_draw_callback();
+            if radar_draw && crate::gui::w3d_gadget_draw::draw_video_buffer(
+                &window_borrow,
+                window_borrow.instance_data(),
+                draw_context,
+            ) {
+                return;
+            }
+            let projected = draw_context.renderer.as_deref_mut()
+                .is_some_and(|renderer| renderer.mark_projected_control(window_borrow.get_id()));
+            if radar_draw {
                 if let Some(context) = context
                     && let Some(radar) = context.radar.filter(|radar| radar.is_radar_shown())
                 {
                     (context.admit)(radar);
                 }
+            } else if projected && let Some(WindowWidget::PushButton(button)) = window_borrow.widget() {
+                // W3DPushButton.cpp clears drawClock at draw, never during
+                // layout, asset resolution or an interrupted frame's snapshot.
+                let _ = button.consume_clock_request();
             }
             return;
         }

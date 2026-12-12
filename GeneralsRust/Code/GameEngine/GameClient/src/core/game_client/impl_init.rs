@@ -161,6 +161,7 @@ impl GameClient {
             asset_id_counter: std::sync::atomic::AtomicU64::new(1),
             supply_and_tech_images: None,
             map_cache_manager: None,
+            movie_install_root: None,
             video_player_slot: None,
             startup_shell_image_reported: std::collections::HashSet::new(),
             receiving_draw_icon_ui: true,
@@ -812,7 +813,7 @@ impl GameClient {
 
     pub fn init_display_subsystems(&mut self) -> GameClientResult<()> {
         let video_catalog = crate::video_player::VideoIniCatalogSources::from_game_file_system();
-        self.init_display_subsystems_with_startup_content(None, &video_catalog)
+        self.init_display_subsystems_with_startup_content(None, &video_catalog, None)
     }
 
     /// Bind a host-owned texture resolver to this client's actual Display
@@ -831,8 +832,9 @@ impl GameClient {
     }
 
     fn video_search_paths(&self) -> crate::video_player::VideoSearchPaths {
-        let game_root = self.subsystem_manager.asset_manager.as_ref()
-            .map(|assets| assets.base_path().to_path_buf())
+        let game_root = self.movie_install_root.clone()
+            .or_else(|| self.subsystem_manager.asset_manager.as_ref()
+                .map(|assets| assets.base_path().to_path_buf()))
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         let game_root = if game_root.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Data")) {
             game_root.parent().map(PathBuf::from).unwrap_or(game_root)
@@ -855,9 +857,12 @@ impl GameClient {
         &mut self,
         replay_menu: Option<crate::gui::shell::replay_menu::ReplayMenuInputs>,
         video_catalog: &crate::video_player::VideoIniCatalogSources,
+        movie_install_root: Option<PathBuf>,
     ) -> GameClientResult<()> {
         log::info!("init_display_subsystems: starting");
         // C++ initializes TheVideoPlayer before Shell can request menu movies.
+        // Game subsystem registration reuses these paths after display startup.
+        self.movie_install_root = movie_install_root;
         let video_player_slot = self.ensure_video_player_slot();
         let video_search_paths = self.video_search_paths();
         crate::video_player::init_video_player_slot(

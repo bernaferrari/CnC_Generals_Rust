@@ -1,6 +1,9 @@
 //! GPUI backend for winRepaint. Let the original callbacks advance once, then
 //! submit their ordered geometry, atlas crops and text to the host window.
-use super::{hud::gpui_image, radar::Radar};
+use super::{
+    hud::{Hud, gpui_image},
+    radar::Radar,
+};
 use crate::graphics::ui_radar::NativeRadarFrame;
 use game_client::{
     core::subsystems::InGameUISubsystem,
@@ -8,7 +11,7 @@ use game_client::{
     gui::{
         ui_renderer::{
             TextAlignment, TextLayout, UIBlendMode, UIRect, UIRenderer, VerticalAlignment,
-            WindowPaint,
+            WindowOutput, WindowPaint,
         },
         window_manager::WindowManager,
     },
@@ -31,6 +34,7 @@ type SpriteKey = (TextureView, [u32; 4], bool, [u8; 3]);
 #[derive(PartialEq)]
 enum Paint {
     Radar,
+    Control(i32),
     Rect(UIRect, u32),
     Triangle([[f32; 2]; 3], u32),
     Image(UIRect, Art, bool, f32),
@@ -41,6 +45,7 @@ enum Paint {
 pub(crate) struct Surface {
     pub(crate) radar: Radar,
     ids: Vec<i32>,
+    radar_id: Option<i32>,
     size: (u32, u32),
     // Never keep the previous world's image collection alive between draws.
     images: Option<Weak<Images>>,
@@ -135,6 +140,7 @@ impl Surface {
         }
         self.images = next;
         self.ids.clear();
+        self.radar_id = None;
         self.ids.extend_from_slice(ids);
         self.prepared = true;
     }
@@ -151,6 +157,7 @@ impl Surface {
         self.current.clear();
         self.next.clear();
         self.ids.clear();
+        self.radar_id = None;
         self.images = None;
         self.retired.append(&mut self.video);
         self.retire_sprites();
@@ -166,6 +173,7 @@ impl Surface {
     ) -> &[i32] {
         if let (Some(frame), Some(_)) = (frame, ui) {
             if let Some(id) = self.radar.update(frame, windows) {
+                self.radar_id = Some(id);
                 self.ids.push(id);
             }
         } else {
@@ -282,6 +290,15 @@ impl Surface {
         Some(())
     }
 
+    fn push_control(&mut self, id: i32) {
+        let paint = if Some(id) == self.radar_id {
+            Paint::Radar
+        } else {
+            Paint::Control(id)
+        };
+        self.next.push((None, paint));
+    }
+
     pub(crate) fn collect(&mut self, renderer: &mut UIRenderer) {
         self.dirty |= self.size != renderer.screen_size();
         self.size = renderer.screen_size();
@@ -291,15 +308,14 @@ impl Surface {
         }
         let mut indexed = false;
         let mut missed = 0;
-        // One GPU command can expand to many images or stay entirely on WGPU.
-        // Count source commands to locate the LeftHUD callback precisely.
-        let radar_index = renderer.projected_radar_index();
-        let mut command = 0;
-        renderer.project_windows(|draw| {
-            if radar_index == Some(command) {
-                self.next.push((None, Paint::Radar));
-            }
-            command += 1;
+        renderer.project_windows(|output| {
+            let draw = match output {
+                WindowOutput::Control(id) => {
+                    self.push_control(id);
+                    return true;
+                }
+                WindowOutput::Paint(draw) => draw,
+            };
             let checkpoint = self.next.len();
             if self.push(&draw, &mut indexed).is_some() {
                 return true;
@@ -315,9 +331,6 @@ impl Surface {
             missed += 1;
             false
         });
-        if radar_index == Some(command) {
-            self.next.push((None, Paint::Radar));
-        }
         if log::log_enabled!(log::Level::Trace) {
             log::trace!(
                 "GPUI winRepaint {} primitives, {missed} GPU-only draws",
@@ -359,6 +372,10 @@ impl Surface {
     }
 
     pub(crate) fn render(&self, window: &Window) -> Option<Div> {
+        self.render_with_hud(window, None)
+    }
+
+    pub(crate) fn render_with_hud(&self, window: &Window, hud: Option<&Hud>) -> Option<Div> {
         if self.current.is_empty() || self.size.0 == 0 || self.size.1 == 0 {
             return None;
         }
@@ -385,6 +402,12 @@ impl Surface {
             };
             let (x, y) = mask.map_or((0., 0.), |r| (r.x, r.y));
             let child = match paint {
+                Paint::Control(id) => {
+                    if let Some(hud) = hud {
+                        layer = hud.paint_control(layer, window, *id);
+                    }
+                    continue;
+                }
                 Paint::Radar => {
                     layer = self.radar.paint(layer, sx, sy);
                     continue;
@@ -604,6 +627,38 @@ mod tests {
         assert_eq!(surface.next[0].0, Some(clip));
         assert!(surface.next[0].1 == Paint::Rect(UIRect::new(2., 4., 10., 5.), 0xff8000ff));
         assert!(surface.next[1].1 == Paint::Triangle([[12., 9.], [12., 4.], [2., 4.]], 0xff8000ff));
+    }
+
+    #[test]
+    fn foreground_stays_above_delegated_cameos_and_below_later_controls() {
+        let mut surface = Surface::default();
+        surface.start_frame(&[17, 19], None);
+        surface.radar_id = Some(18);
+        let rect = UIRect::new(0., 0., 128., 128.);
+        surface.next.push((None, Paint::Rect(rect, 0x101010ff)));
+        surface.push_control(17);
+        surface.push_control(18);
+        surface.next.push((None, Paint::Rect(rect, 0xffffff40)));
+        surface.push_control(19);
+        surface.publish();
+        assert!(matches!(
+            surface.current.as_slice(),
+            [
+                (_, Paint::Rect(_, 0x101010ff)),
+                (_, Paint::Control(17)),
+                (_, Paint::Radar),
+                (_, Paint::Rect(_, 0xffffff40)),
+                (_, Paint::Control(19))
+            ]
+        ));
+        // A restored window tree may reuse the old radar ID for a button.
+        surface.start_frame(&[18], None);
+        surface.push_control(18);
+        surface.publish();
+        assert!(matches!(
+            surface.current.as_slice(),
+            [(_, Paint::Control(18))]
+        ));
     }
 
     #[test]
