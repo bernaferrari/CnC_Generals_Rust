@@ -722,6 +722,10 @@ impl MenuView {
             s.options.as_ref().and_then(|layout| layout.sections.first()).map(|s| s.area)
         };
         self.current_layout() != screen.layout || areas(&self.frame.screen) != areas(screen)
+            // Save description and confirmation overlays replace the focused
+            // button inside the same layout. Restore keyboard focus immediately.
+            || (matches!(screen.layout.as_str(), "saveload.wnd" | "popupsaveload.wnd")
+                && self.frame.screen.escape_action() != screen.escape_action())
     }
 
     pub(crate) fn update_screen(&mut self, screen: MenuScreen, cx: &mut Context<Self>) {
@@ -795,6 +799,10 @@ impl Render for MenuView {
         let pause_menu = self.frame.screen.is_pause_menu();
         let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
             "saveload.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "replaymenu.wnd");
+        let save_browser = file_browser && self.frame.screen.layout.ends_with("saveload.wnd");
+        let naming_save = save_browser && self.frame.screen.controls.iter().any(|control| {
+            matches!(control, MenuControl::Text(field) if field.name.ends_with(":EntryDesc"))
+        });
         let loading_screen = self.frame.screen.is_loading_screen();
         let credits_screen = self.frame.screen.layout == "creditsmenu.wnd";
         let load_available = file_browser && self.frame.screen.controls.iter().any(|item| {
@@ -1176,6 +1184,7 @@ impl Render for MenuView {
                     }
                 };
                 let replay = self.frame.screen.layout.contains("replay");
+                let clock = self.frame.screen.elapsed_seconds.filter(|_| new_save);
                 div()
                     .flex().w_full().min_w(px(0.)).items_center().gap_3()
                     .child(gpui_kit::component::Icon::default()
@@ -1184,13 +1193,21 @@ impl Render for MenuView {
                             rgba(0xffd489ff).into()
                         } else { colors.muted_foreground }))
                     .child(div().flex().flex_1().min_w(px(0.)).flex_col()
-                        .child(div().font_weight(FontWeight::SEMIBOLD)
+                        .child(div().truncate().font_weight(FontWeight::SEMIBOLD)
+                            .when(new_save, |label| label.text_color(rgb(0xffda94)))
                             .child(SharedString::from(title.to_owned())))
-                        .children((!detail.is_empty()).then(|| div().text_xs()
+                        .children((!detail.is_empty() && (new_save || replay || compact)).then(|| div().truncate().text_xs()
                             .text_color(colors.muted_foreground)
                             .child(SharedString::from(detail.to_owned())))))
-                    .children((*selected == Some(true)).then(|| gpui_kit::component::Icon::default()
-                        .path("icons/check.svg").size(px(16.))))
+                    .children(clock.map(|seconds| div().flex().items_center().gap_2().text_sm()
+                        .text_color(rgb(0xffda94))
+                        .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
+                        .child(SharedString::from(match_clock(seconds)))))
+                    .children((save_browser && !new_save && !compact).then(|| div().text_sm()
+                        .text_color(colors.muted_foreground).child(SharedString::from(detail.to_owned()))))
+                    .child(div().w(px(16.)).flex_shrink_0()
+                        .children((*selected == Some(true)).then(|| gpui_kit::component::Icon::default()
+                            .path("icons/check.svg").size(px(16.)))))
             } else if back {
                 div()
                     .flex()
@@ -1299,7 +1316,7 @@ impl Render for MenuView {
                         .border_color(if destructive_cta { rgba(0xc8717199) } else { rgba(0x6287a7aa) })
                         .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
                 })
-                .when(!self.classic && primary_cta && (skirmish_action || options.is_some()
+                .when(*enabled && !self.classic && primary_cta && (skirmish_action || options.is_some()
                     || file_browser || alert_dialog), |button| {
                     button.bg(gpui::linear_gradient(
                         180.,
@@ -1353,6 +1370,13 @@ impl Render for MenuView {
                         } else {
                             rgba(0x0b152540)
                         })
+                })
+                .when(save_browser && list_row, |row| {
+                    let new_save = matches!(control, MenuControl::SaveRow { new_save: true, .. });
+                    row.flex_shrink_0().min_h(px(if new_save { 64. } else { 48. }))
+                        .when(new_save, |row| row.border_1().border_l_2()
+                            .border_color(rgba(0xd4ac6977))
+                            .bg(if *selected == Some(true) { rgba(0x303139ff) } else { rgba(0x1b2230ff) }))
                 })
                 .when(shell_command, |button| {
                     button
@@ -1782,6 +1806,10 @@ impl Render for MenuView {
                 let is_back = file_browser && matches!(&row,
                     MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
                     if name.ends_with("Back") || name.ends_with("Cancel"));
+                if naming_save && matches!(&row, MenuRow::Control(MenuControl::Text(_))) {
+                    content_items.push(div().text_sm().font_weight(FontWeight::SEMIBOLD)
+                        .text_color(colors.muted_foreground).child("Save name").into_any_element());
+                }
                 let el = render_row(index, row);
                 if is_back {
                     back_actions.push(el);
@@ -1795,6 +1823,11 @@ impl Render for MenuView {
             let library = file_browser && (file_count > 0 || self.frame.screen.controls.iter()
                 .any(|control| matches!(control, MenuControl::SaveRow { .. })));
             let replay = self.frame.screen.layout.contains("replay");
+            if save_browser && library && header_title.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("Select Game")) {
+                header_title = Some(if self.frame.screen.elapsed_seconds.is_some() { "SAVE / LOAD" } else { "LOAD GAME" }.into());
+            } else if naming_save && header_title.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("Enter game description")) {
+                header_title = Some("SAVE GAME".into());
+            }
             pane.child(
                 shell_style::stage(backdrop, &colors).child(
                     div()
@@ -1810,8 +1843,8 @@ impl Render for MenuView {
                             div()
                                 .flex()
                                 .flex_col()
-                                .w(px(if file_browser && !library { 540. } else { 820. }))
-                                .when(library, |d| d.h(px((240. + 60. * file_count as f32).min(540.))))
+                                .w(px(if file_browser && !library { 500. } else if save_browser { 680. } else { 820. }))
+                                .when(library, |d| d.h(px((if save_browser { 235. + 56. * file_count as f32 } else { 240. + 60. * file_count as f32 }).min(540.))))
                                 .max_w_full()
                                 .max_h_full()
                                 .border_1()
@@ -1832,7 +1865,7 @@ impl Render for MenuView {
                                         .border_color(border)
                                         .gap_3()
                                         .children(file_browser.then(|| gpui_kit::component::Icon::default()
-                                            .path(if replay { "icons/play.svg" } else { "icons/folder-open.svg" })
+                                            .path(if replay { "icons/play.svg" } else if naming_save { "icons/save.svg" } else { "icons/folder-open.svg" })
                                             .size(px(20.)).text_color(rgb(0xeac37c))))
                                         .child(
                                             div()
@@ -1842,6 +1875,10 @@ impl Render for MenuView {
                                                 .text_color(colors.foreground)
                                                 .child(title),
                                         )
+                                        .children(self.frame.screen.elapsed_seconds.filter(|_| naming_save).map(|seconds|
+                                            div().flex().items_center().gap_2().text_sm().text_color(colors.muted_foreground)
+                                                .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
+                                                .child(SharedString::from(match_clock(seconds)))))
                                         .children(library.then(|| div().text_sm().text_color(colors.muted_foreground)
                                             .child(SharedString::from(format!("{} {}", file_count,
                                                 if file_count == 1 { "file" } else { "files" })))))

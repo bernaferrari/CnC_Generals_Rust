@@ -521,6 +521,8 @@ impl CnCGameEngine {
         edits: Vec<MenuTextEdit>,
     ) -> Result<(), String> {
         let services = std::sync::Arc::clone(&self.game_logic.world_services);
+        let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
+            && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
         let mut pending_rate = None;
         let handled = gamelogic::system::engine_stores::with_world_services(&services, || {
             let mut options_click = None;
@@ -598,7 +600,28 @@ impl CnCGameEngine {
         if handled && let Some(rate) = pending_rate {
             self.render_limit.pending = rate;
         }
-        if matches!(active_menu(self), MenuProjection::Close) {
+        let projection = active_menu(self);
+        // The WND callback can leave its design-time "Entry" value when
+        // no campaign manager is attached. Seed the actual edit gadget once
+        // on opening so accepting without typing saves the displayed name.
+        if opening_save && let MenuProjection::Active(screen) = &projection
+            && let Some(field) = screen.controls.iter().find_map(|control| match control {
+                MenuControl::Text(field) if field.name.ends_with(":EntryDesc")
+                    && field.value == "Entry" => Some(field),
+                _ => None,
+            })
+        {
+            let description = save_map_label(&self.presentation_or_boot_map_name());
+            let value = if description.is_empty() || description.len() > field.max_bytes {
+                "Saved Game"
+            } else {
+                description.as_str()
+            };
+            self.with_receiving_menu_effects(|effects| {
+                game_client::gui::game_window::set_named_menu_text(&field.name, value, effects)
+            })?;
+        }
+        if matches!(projection, MenuProjection::Close) {
             if let Some(menu) = self.gpui_menu.as_mut() {
                 menu.close(&self.window);
             }
@@ -711,8 +734,13 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         });
     let mut result = result;
     if let MenuProjection::Active(screen) = &mut result
-        && matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd")
+        && matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd" | "popupsaveload.wnd")
     {
+        for control in &mut screen.controls {
+            if let MenuControl::SaveRow { new_save: true, detail, .. } = control {
+                *detail = save_map_label(&engine.presentation_or_boot_map_name());
+            }
+        }
         screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
     }
     if let MenuProjection::Active(screen) = &mut result
@@ -908,6 +936,15 @@ fn project_screen(
         elapsed_seconds: None,
         options,
     })
+}
+
+fn save_map_label(map: &str) -> String {
+    let file = map.rsplit(['/', '\\']).next().unwrap_or_default();
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    stem.split_whitespace().map(|word| {
+        let mut chars = word.chars();
+        chars.next().unwrap().to_uppercase().chain(chars).collect::<String>()
+    }).collect::<Vec<_>>().join(" ")
 }
 
 fn visible_credits(window: &GameWindow, display_height: i32) -> Option<Vec<CreditLine>> {
@@ -1272,8 +1309,21 @@ fn collect_controls(
                 let control = if name.ends_with(":ListboxGames")
                     && matches!(name.split(':').next(), Some("PopupSaveLoad.wnd" | "SaveLoad.wnd"))
                 {
+                    let label = if item.id == -1 {
+                        let localized = manager.fetch_game_text("GUI:NewSaveGame");
+                        // The retail list decorates its virtual row with stars.
+                        // GPUI already identifies the action with a plus icon.
+                        let label = localized.trim_matches(|ch: char| ch == '*' || ch.is_whitespace());
+                        if label.is_empty() || label.starts_with("MISSING:") || label.eq_ignore_ascii_case("New Game") {
+                            "New Save Game".to_owned()
+                        } else {
+                            label.to_owned()
+                        }
+                    } else {
+                        item.text.trim().to_owned()
+                    };
                     MenuControl::SaveRow {
-                        action, text: item.text.trim().to_owned(),
+                        action, text: label,
                         detail: columns.join(" · "),
                         new_save: item.id == -1,
                         enabled, selected: Some(selected),
