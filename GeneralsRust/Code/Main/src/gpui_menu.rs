@@ -151,8 +151,56 @@ pub(crate) struct MapPreview {
     pub positions: Vec<StartPosition>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LoadImage {
+    #[serde(skip)]
+    pub name: Option<String>,
+    pub path: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LoadPersona {
+    pub portrait: LoadImage,
+    pub name: String,
+    pub rank: String,
+    pub strategy: String,
+}
+
+/// One row per original slot. AI rows have no progress bar by design.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LoadSlot {
+    pub name: String,
+    pub side: String,
+    pub team: String,
+    pub percent: Option<u8>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LoadingBriefing {
+    pub background: LoadImage,
+    pub map: LoadImage,
+    pub commanders: [LoadPersona; 2],
+    pub slots: BTreeMap<u8, LoadSlot>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct ChallengeCard {
+    pub name: String,
+    pub enabled: bool,
+    pub selected: bool,
+    pub title: String,
+    pub strategy: String,
+    pub branch: String,
+    pub rank: String,
+    #[serde(skip)]
+    pub portraits: Vec<String>,
+    pub image: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
+    LoadingBriefing(Box<LoadingBriefing>),
+    ChallengeRoster(Vec<ChallengeCard>),
     Label(String),
     ScreenTitle(String),
     MapCaption(String),
@@ -203,6 +251,9 @@ impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
+            (Self::ChallengeRoster(cards), MenuAction::Press(name)) => {
+                cards.iter().any(|card| card.enabled && card.name == *name)
+            }
             (Self::SaveRow { action: MenuAction::Select { index, .. }, new_save: false,
                 enabled: true, selected: Some(true), .. }, MenuAction::RenameSave { index: requested, value }) =>
                 index == requested && save_gallery::valid_name(value),
@@ -262,6 +313,8 @@ pub(crate) struct MenuScreen {
     #[serde(default)]
     pub shell_logo: Option<PathBuf>,
     #[serde(default)]
+    pub campaign_emblems: BTreeMap<String, PathBuf>,
+    #[serde(default)]
     pub frame_art: Option<PathBuf>,
     #[serde(default)]
     pub button_art: Option<menu_button::ButtonArtwork>,
@@ -316,7 +369,7 @@ impl MenuScreen {
     }
 
     fn is_alert_dialog(&self) -> bool {
-        matches!(self.layout.as_str(), "quitmessagebox.wnd" | "messagebox.wnd")
+        matches!(self.layout.as_str(), "quitmessagebox.wnd" | "messagebox.wnd" | "ingamepopupmessage.wnd")
     }
 
     fn is_pause_menu(&self) -> bool {
@@ -327,10 +380,31 @@ impl MenuScreen {
         matches!(
             self.layout.as_str(),
             "challengeloadscreen.wnd"
+                | "legalpage.wnd"
                 | "multiplayerloadscreen.wnd"
                 | "shellgameloadscreen.wnd"
                 | "singleplayerloadscreen.wnd"
         )
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    fn restore_caption(&self) -> String {
+        let save = if self.layout == "mainmenu.wnd" {
+            self.continue_save.as_ref()
+        } else {
+            self.controls.iter().find_map(|control| match control {
+                MenuControl::SaveRow { preview, selected: Some(true), new_save: false, .. } => Some(preview),
+                _ => None,
+            }).or(self.current_save.as_ref())
+        };
+        let Some(save) = save.filter(|save| !save.map.trim().is_empty()) else {
+            return "Restoring saved game…".into();
+        };
+        if let Some(elapsed) = save.elapsed {
+            format!("{}  ·  {}", save.map, match_clock(elapsed))
+        } else {
+            save.map.clone()
+        }
     }
 
     fn shell_backdrop_is_ready(&self) -> bool {
@@ -417,6 +491,7 @@ impl MenuScreen {
                 "MessageBox.wnd:ButtonNo",
                 "MessageBox.wnd:ButtonOk",
             ],
+            "ingamepopupmessage.wnd" => &["InGamePopupMessage.wnd:ButtonOk"],
             "quitmessagebox.wnd" => &[
                 "QuitMessageBox.wnd:ButtonCancel",
                 "QuitMessageBox.wnd:ButtonNo",
@@ -782,6 +857,11 @@ impl MenuView {
         cx.notify();
     }
 
+    #[cfg(target_os = "macos")]
+    pub(crate) fn restore_caption(&self) -> String {
+        self.frame.screen.restore_caption()
+    }
+
     pub(crate) fn current_layout(&self) -> &str {
         &self.frame.screen.layout
     }
@@ -832,6 +912,7 @@ impl Render for MenuView {
         let compact = window.viewport_size().height < px(700.);
         let alert_dialog = self.frame.screen.is_alert_dialog();
         let pause_menu = self.frame.screen.is_pause_menu();
+        let challenge = self.frame.screen.layout == "challengemenu.wnd";
         let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
             "saveload.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "replaymenu.wnd");
         let save_browser = file_browser && self.frame.screen.layout.ends_with("saveload.wnd");
@@ -857,6 +938,7 @@ impl Render for MenuView {
             || file_browser
             || alert_dialog
             || pause_menu
+            || challenge
             || loading_screen
             || credits_screen;
         let colors = Theme::global(cx).tokens.colors;
@@ -899,7 +981,16 @@ impl Render for MenuView {
                     return;
                 }
                 let screen = &view.frame.screen;
-                if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog())
+                if key == "enter" && screen.layout == "ingamepopupmessage.wnd"
+                    && view.focus.is_focused(window)
+                    && let Some(action) = screen.escape_action()
+                {
+                    if !event.is_held {
+                        activate(cx, view.frame.revision, action, Vec::new());
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog())
                     && view.open_picker.is_none()
                     && view.text_fields.is_empty()
                     && matches!(key, "up" | "down")
@@ -999,6 +1090,12 @@ impl Render for MenuView {
                         .text_color(colors.foreground)
                         .child(SharedString::from(text.clone()))
                         .into_any_element();
+                }
+                MenuControl::LoadingBriefing(briefing) => {
+                    return render_briefing(briefing, &colors, compact);
+                }
+                MenuControl::ChallengeRoster(cards) => {
+                    return render_challenge_roster(cards, revision, skirmish_viewport.width.into(), compact, cx);
                 }
                 MenuControl::ScoreSummary(score) => return score.render(&colors),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(
@@ -1188,6 +1285,7 @@ impl Render for MenuView {
             let primary_cta = !(load_available && button_short_name == "ButtonSave") && matches!(
                 button_short_name,
                 "ButtonStart"
+                    | "ButtonPlay"
                     | "ButtonOK"
                     | "ButtonOk"
                     | "ButtonAccept"
@@ -1224,7 +1322,10 @@ impl Render for MenuView {
                 || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                     matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
             let label_content = if shell_command {
-                shell_style::command_label(button_short_name, text, *enabled, self.frame.screen.continue_save.as_ref())
+                shell_style::command_label(
+                    button_short_name, text, *enabled, self.frame.screen.continue_save.as_ref(),
+                    self.frame.screen.campaign_emblems.get(button_short_name).map(PathBuf::as_path),
+                )
             } else if file_browser && list_row {
                 let (title, detail, new_save) = match control {
                     MenuControl::SaveRow { detail, new_save, .. } => (text.as_str(), detail.as_str(), *new_save),
@@ -1513,9 +1614,12 @@ impl Render for MenuView {
                     .into_any_element()
             }
         };
-        let backdrop = if pause_menu && !self.classic && self.shell_backdrop_ready
+        let backdrop = if (loading_screen || (pause_menu && !self.classic)) && self.shell_backdrop_ready
             && let Some(path) = self.frame.screen.shell_backdrop.as_deref() {
             shell_style::StageBackdrop::Image(path)
+        } else if loading_screen {
+            // During synchronous startup Metal still holds the previous WND scene.
+            shell_style::StageBackdrop::Solid
         } else if self.live_3d_backdrop {
             shell_style::StageBackdrop::Live3D
         } else if let Some(path) = self
@@ -1577,52 +1681,39 @@ impl Render for MenuView {
             ))
             .into_any_element()
         } else if loading_screen {
-            let mut titles = Vec::new();
-            let mut progress_items = Vec::new();
+            let mut body = Vec::new();
+            let mut progress = Vec::new();
             for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
+                if matches!(&row, MenuRow::Control(MenuControl::LoadingBriefing(info))
+                    if info.slots.is_empty() && info.map.path.is_none()
+                        && info.commanders.iter().all(|c| c == &LoadPersona::default())) {
+                    continue;
+                }
                 let is_progress = matches!(&row, MenuRow::Control(MenuControl::Progress { .. }));
                 let el = render_row(index, row);
-                if is_progress {
-                    progress_items.push(el);
-                } else {
-                    titles.push(el);
-                }
+                if is_progress { progress.push(el); } else { body.push(el); }
             }
-            pane.child(
-                shell_style::stage(backdrop, &colors).child(
-                    div()
-                        .relative()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .p_8()
-                        .child(
-                            div()
-                                .w(px(560.))
-                                .max_w_full()
-                                .p_6()
-                                .border_1()
-                                .border_t_2()
-                                .border_color(rgba(0x6287a7bb))
-                                .bg(rgba(0x07101ef2))
-                                .shadow_lg()
-                                .flex()
-                                .flex_col()
-                                .gap_4()
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .font_weight(FontWeight::BOLD)
-                                        .text_color(rgba(0xe0b86cff))
-                                        .child("DEPLOYING MISSION"),
-                                )
-                                .children(titles)
-                                .children(progress_items),
-                        ),
-                ),
-            )
-            .into_any_element()
+            let shell = matches!(self.frame.screen.layout.as_str(), "shellgameloadscreen.wnd" | "legalpage.wnd");
+            let logo = self.frame.screen.shell_logo.as_deref()
+                .filter(|_| matches!(backdrop, shell_style::StageBackdrop::Solid));
+            pane.child(shell_style::stage(backdrop, &colors).bg(rgb(0x081524)).child(
+                div().relative().size_full().flex().flex_col().items_center().justify_end()
+                    .children(logo.map(|path| {
+                        div().flex_1().min_h(px(0.)).w_full().flex().items_center().justify_center()
+                            .overflow_hidden().child(img(path).w(px(if compact { 300. } else { 394. }))
+                                .max_w_full().h(px(142.)).max_h_full().object_fit(ObjectFit::Contain))
+                    }))
+                    .p(px(if compact { 18. } else { 36. }))
+                    .child(div().w(px(660.)).max_w_full().max_h_full().flex().flex_col()
+                        .gap_3().bg(rgba(0x081524f5)).border_1().border_color(rgb(0x42627d))
+                        .p(px(if compact { 16. } else { 22. })).shadow_lg()
+                        .when(!shell, |card| card.child(div().text_xs().font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xffd68c)).child("DEPLOYING MISSION")))
+                        .when(!body.is_empty(), |card| card.child(
+                            div().min_h(px(0.)).flex().flex_col().gap_2()
+                                .overflow_y_scrollbar().id("loading-briefing").children(body)))
+                        .children(progress))
+            )).into_any_element()
         } else if alert_dialog {
             let mut body_items = Vec::new();
             let mut action_items = Vec::new();
@@ -1856,7 +1947,7 @@ impl Render for MenuView {
                     | MenuControl::SaveRow { new_save: false, .. })) {
                     file_count += 1;
                 }
-                let is_back = file_browser && matches!(&row,
+                let is_back = (file_browser || challenge) && matches!(&row,
                     MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
                     if name.ends_with("Back") || name.ends_with("Cancel"));
                 if naming_save && matches!(&row, MenuRow::Control(MenuControl::Text(_))) {
@@ -1873,6 +1964,9 @@ impl Render for MenuView {
                 }
             }
             let border = rgba(0x6287a7a0);
+            if challenge && header_title.is_none() {
+                header_title = Some("Generals’ Challenge".into());
+            }
             let library = file_browser && (file_count > 0 || self.frame.screen.controls.iter()
                 .any(|control| matches!(control, MenuControl::SaveRow { .. })));
             let replay = self.frame.screen.layout.contains("replay");
@@ -1889,7 +1983,7 @@ impl Render for MenuView {
                         .flex()
                         .justify_center()
                         .items_center()
-                        .when(file_browser, |d| d.bg(rgba(0x04091299)))
+                        .when(file_browser || challenge, |d| d.bg(rgba(0x04091299)))
                         .px(px(24.))
                         .py(px(28.))
                         .child(
@@ -1897,6 +1991,7 @@ impl Render for MenuView {
                                 .flex()
                                 .flex_col()
                                 .w(px(if file_browser && !library { 500. } else if save_browser { 680. } else { 820. }))
+                                .when(challenge, |d| d.w(px(1020.)).h(px(if compact { 498. } else { 572. })))
                                 .when(library, |d| d.h(px((if save_browser { 235. + 56. * file_count as f32 } else { 240. + 60. * file_count as f32 }).min(540.))))
                                 .max_w_full()
                                 .max_h_full()
@@ -1964,7 +2059,7 @@ impl Render for MenuView {
                                         .justify_end()
                                         .gap_2()
                                         .children(back_actions)
-                                        .children(file_browser.then(|| div().flex_1()))
+                                        .children((file_browser || challenge).then(|| div().flex_1()))
                                         .children(footer_actions)
                                 })),
                         ),
@@ -1973,6 +2068,125 @@ impl Render for MenuView {
             .into_any_element()
         }
     }
+}
+
+fn has_bio_detail(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty() && !["Unknown", "Not Applicable", "N/A"].iter()
+        .any(|placeholder| value.eq_ignore_ascii_case(placeholder))
+}
+
+fn render_briefing(info: &LoadingBriefing, colors: &ColorTokens, compact: bool) -> gpui::AnyElement {
+    let portraits = info.commanders.iter().filter(|p| **p != LoadPersona::default());
+    let height = if compact { 56. } else { 78. };
+    div().flex().flex_col().gap_3().w_full().flex_shrink_0()
+        .child(div().flex().w_full().gap_3().items_center()
+            .children(portraits.map(|general| {
+                div().flex().flex_1().min_w(px(0.)).items_center().gap_3()
+                    .children(general.portrait.path.clone().map(|path| {
+                        img(path).size(px(height)).object_fit(ObjectFit::Cover).flex_shrink_0()
+                    }))
+                    .child(div().flex().flex_1().min_w(px(0.)).flex_col().gap_1()
+                        .child(div().text_base().font_weight(FontWeight::BOLD)
+                            .text_color(colors.foreground).child(general.name.clone()))
+                        .when(has_bio_detail(&general.rank), |d| d.child(div().text_xs()
+                            .text_color(colors.muted_foreground).child(general.rank.clone())))
+                        .child(div().text_sm().text_color(rgb(0xffd68c)).child(general.strategy.clone())))
+            }))
+            .children(info.map.path.clone().map(|path| {
+                img(path).size(px(height + 18.)).object_fit(ObjectFit::Contain)
+            })))
+        .children(info.slots.values().map(|slot| {
+            let label = [&slot.name, &slot.side, &slot.team].into_iter()
+                .filter(|s| !s.is_empty()).map(String::as_str).collect::<Vec<_>>().join("  ·  ");
+            if let Some(percent) = slot.percent {
+                render_progress(&label, percent, colors)
+            } else {
+                div().text_sm().text_color(colors.muted_foreground).child(label).into_any_element()
+            }
+        }))
+        .into_any_element()
+}
+
+fn render_challenge_roster(
+    cards: &[ChallengeCard],
+    revision: u64,
+    viewport_width: f32,
+    compact: bool,
+    cx: &mut Context<MenuView>,
+) -> gpui::AnyElement {
+    let columns = if viewport_width >= 884. { 3 } else if viewport_width >= 580. { 2 } else { 1 };
+    let height = if compact { 100. } else { 120. };
+    div()
+        .grid()
+        .grid_cols(columns)
+        .gap_3()
+        .w_full()
+        .flex_shrink_0()
+        .children(cards.iter().enumerate().map(|(i, card)| {
+            let event = MenuAction::Press(card.name.clone());
+            let details = [card.branch.as_str(), card.rank.as_str()].into_iter()
+                .filter(|s| has_bio_detail(s))
+                .collect::<Vec<_>>();
+            let portrait = div()
+                .relative()
+                .h_full()
+                .w(px(if compact { 78. } else { 92. }))
+                .flex_shrink_0()
+                .overflow_hidden()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(rgb(0x102237))
+                .children(card.image.as_ref().map(|path| {
+                    img(path.clone()).size_full().object_fit(ObjectFit::Cover)
+                }))
+                .children(card.image.is_none().then(|| {
+                    div().text_xl().font_weight(FontWeight::BOLD).text_color(rgb(0xb2ccdf))
+                        .child(card.title.split_whitespace().filter_map(|s| s.chars().next()).take(3).collect::<String>())
+                }))
+                .children(card.selected.then(|| {
+                    div().absolute().bottom_0().right_0().size(px(24.))
+                        .flex().items_center().justify_center()
+                        .bg(rgb(0xffd68c)).text_color(rgb(0x112238))
+                        .child(gpui_kit::component::Icon::default().path("icons/check.svg").size(px(16.)))
+                }));
+            let tile = div()
+                .id(event.element_id())
+                .role(gpui::accesskit::Role::RadioButton)
+                .aria_label([card.title.as_str(), card.strategy.as_str()].into_iter().chain(details.iter().copied()).collect::<Vec<_>>().join(", "))
+                .aria_selected(card.selected)
+                .min_w(px(0.))
+                .h(px(height))
+                .border_1()
+                .border_color(if card.selected { rgb(0xf8ca7c) } else { rgb(0x35516c) })
+                .bg(if card.selected { rgb(0x23364c) } else { rgb(0x0e1e31) })
+                .flex()
+                .items_center()
+                .child(portrait)
+                .child(div()
+                    .flex().flex_col().flex_1().min_w(px(0.)).px_3().gap_1()
+                    .child(div().truncate().text_xs().font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgb(0xffd68c)).child(card.strategy.clone()))
+                    .child(div().truncate().text_base().font_weight(FontWeight::BOLD)
+                        .text_color(rgb(0xf2f6fc)).child(card.title.clone()))
+                    .children(details.into_iter().map(|text| div().truncate().text_xs()
+                        .text_color(rgb(0xb1c6dd)).child(text.to_owned()))));
+            if card.enabled {
+                tile.tab_index(i as isize)
+                    .cursor_pointer()
+                    .focus_visible(|s| s.border_color(rgb(0xffffff)))
+                    .hover(|s| s.border_color(rgb(0xffdc99)).bg(rgb(0x203b56)))
+                    .active(|s| s.bg(rgb(0x2a465d)))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        activate(cx, revision, event.clone(), view.text_edits(cx));
+                    }))
+                    .into_any_element()
+            } else {
+                tile.opacity(0.5).into_any_element()
+            }
+        }))
+        .into_any_element()
 }
 
 fn match_clock(seconds: u32) -> String {
@@ -3143,6 +3357,7 @@ mod tests {
             controls: Vec::new(),
             shell_backdrop: None,
             shell_logo: None,
+            campaign_emblems: BTreeMap::new(),
             frame_art: None,
             button_art: None,
             elapsed_seconds: None,
@@ -3191,6 +3406,60 @@ mod tests {
         assert!(empty_screen("difficultyselect.wnd").uses_shell_scene());
         assert!(empty_screen("skirmishgameoptionsmenu.wnd").uses_skirmish_layout());
         assert!(empty_screen("skirmishmapselectmenu.wnd").uses_skirmish_layout());
+    }
+
+    #[test]
+    fn mission_notice_can_only_dismiss_through_its_visible_ok_button() {
+        let mut screen = empty_screen("ingamepopupmessage.wnd");
+        assert!(screen.is_alert_dialog());
+        let action = MenuAction::Press("InGamePopupMessage.wnd:ButtonOk".into());
+        for enabled in [false, true] {
+            screen.controls = vec![MenuControl::Action {
+                action: action.clone(), alternate: None, text: "OK".into(),
+                enabled, selected: None, checkbox: false,
+            }];
+            assert_eq!(screen.escape_action(), enabled.then(|| action.clone()));
+        }
+    }
+
+    #[test]
+    fn challenge_roster_dispatches_only_visible_enabled_personas() {
+        let card = |i, enabled| ChallengeCard {
+            name: format!("ChallengeMenu.wnd:GeneralPosition{i}"),
+            enabled,
+            selected: false,
+            title: String::new(),
+            strategy: String::new(),
+            rank: String::new(),
+            branch: String::new(),
+            image: None,
+            portraits: Vec::new(),
+        };
+        let control = MenuControl::ChallengeRoster(vec![card(1, false), card(7, true)]);
+        assert!(control.permits(&MenuAction::Press(card(7, true).name)));
+        assert!(!control.permits(&MenuAction::Press(card(1, true).name)));
+        assert!(!control.permits(&MenuAction::Press(card(6, true).name)));
+        assert!(!control.permits(&MenuAction::RightPress(card(7, true).name)));
+    }
+
+    #[test]
+    fn restore_caption_tracks_continue_and_selected_slot_before_current_match() {
+        let mut screen = empty_screen("mainmenu.wnd");
+        let save = |map: &str| SavePreview {
+            map: map.to_owned(), elapsed: Some(95), ..Default::default()
+        };
+        screen.current_save = Some(save("Current"));
+        screen.continue_save = Some(save("Latest"));
+        assert_eq!(screen.restore_caption(), "Latest  ·  01:35");
+        screen.layout = "saveload.wnd".into();
+        screen.controls.push(MenuControl::SaveRow {
+            action: MenuAction::Select { name: "Load".into(), index: 1 },
+            text: "Save".into(), detail: String::new(), enabled: true,
+            selected: Some(true), new_save: false, preview: save("Selected"),
+        });
+        assert_eq!(screen.restore_caption(), "Selected  ·  01:35");
+        screen.controls.clear();
+        assert_eq!(screen.restore_caption(), "Current  ·  01:35");
     }
 
     #[test]

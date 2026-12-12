@@ -1,12 +1,16 @@
 //! Projects the active offline menu into the native GPUI renderer.
 #[cfg(target_os = "macos")]
 mod hud;
+#[cfg(target_os = "macos")]
+mod radar;
+#[cfg(target_os = "macos")]
+pub(crate) mod surface;
 mod save_browser;
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
-    CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
+    ChallengeCard, CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
     MenuTextEdit, MenuWindow, StartPosition,
 };
 use game_client::gui::gadgets::{ListBoxItemData, SelectionMode};
@@ -230,6 +234,8 @@ pub(super) struct GpuiMenuHost {
     #[cfg(target_os = "macos")]
     pub(crate) hud: hud::Hud,
     #[cfg(target_os = "macos")]
+    pub(crate) surface: surface::Surface,
+    #[cfg(target_os = "macos")]
     pub(super) hud_enabled: bool,
     #[cfg(target_os = "macos")]
     hud_art: hud::HudArt,
@@ -339,13 +345,19 @@ impl GpuiMenuHost {
         world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
-        // Native controls need no WND strip decoding or temporary PNG exports.
+        let campaigns = !self.classic_buttons && screen.controls.iter().any(|control| {
+            matches!(control, MenuControl::Action { action: MenuAction::Press(name), .. }
+                if campaign_side(name).is_some())
+        });
+        // Only export the faction insignia when their rows are visible.
         let styled_buttons = self.classic_buttons && (screen.uses_shell_scene()
             || screen.uses_skirmish_layout() || screen.layout == "scorescreen.wnd");
-        if !styled_buttons && screen.save_mode.is_none() && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
+        if !campaigns && !styled_buttons && screen.save_mode.is_none() && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
             matches!(
                 control,
                 MenuControl::ScoreSummary(_)
+                    | MenuControl::LoadingBriefing(_)
+                    | MenuControl::ChallengeRoster(_)
                     | MenuControl::MapPreview(_)
                     | MenuControl::BattleHonors(_)
             ) || matches!(
@@ -405,6 +417,16 @@ impl GpuiMenuHost {
         let mut export = |name: &str, legacy: bool| {
             export_image(directory, images, client, world, assets, self.user_data_root.as_deref(), name, legacy)
         };
+        if campaigns {
+            for control in &screen.controls {
+                if let MenuControl::Action { action: MenuAction::Press(name), .. } = control
+                    && let Some((button, side)) = campaign_side(name)
+                    && let Some(path) = save_browser::emblem(side).and_then(|icon| export(icon, false))
+                {
+                    screen.campaign_emblems.insert(button.to_owned(), path);
+                }
+            }
+        }
         if let Some(preview) = screen.current_save.as_mut() {
             preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
         }
@@ -429,6 +451,21 @@ impl GpuiMenuHost {
             match control {
                 MenuControl::SaveRow { preview, .. } => {
                     preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
+                }
+                MenuControl::LoadingBriefing(briefing) => {
+                    for art in [&mut briefing.background, &mut briefing.map].into_iter()
+                        .chain(briefing.commanders.iter_mut().map(|persona| &mut persona.portrait))
+                    {
+                        art.path = art.name.as_deref().and_then(|name| export(name, false));
+                    }
+                    if let Some(path) = &briefing.background.path {
+                        screen.shell_backdrop = Some(path.clone());
+                    }
+                }
+                MenuControl::ChallengeRoster(cards) => {
+                    for card in cards {
+                        card.image = card.portraits.iter().find_map(|name| export(name, false));
+                    }
                 }
                 MenuControl::ScoreSummary(score) => score.resolve_artwork(|name| export(name, false)),
                 MenuControl::BattleHonors(honors) => {
@@ -508,7 +545,7 @@ impl GpuiMenuHost {
             let root = manager.find_window_by_name(descriptor_for_kind(kind).root)?;
             let layout = root.borrow().get_layout()?;
             let layout = layout.borrow();
-            project_screen(&layout, None, GameState::Loading, manager, false)
+            project_screen(&layout, None, GameState::Loading, manager, false, None)
         });
         if let Some(mut screen) = screen {
             screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
@@ -765,6 +802,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         return MenuProjection::Close;
     }
     let gallery = engine.gpui_menu.as_ref().is_some_and(|host| !host.classic_buttons);
+    let catalog = engine.game_client.challenge_generals();
     let result = engine
         .game_client
         .window_manager_owner_ref()
@@ -774,7 +812,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 let Some(layout) = modal.get_layout() else {
                     return MenuProjection::Close;
                 };
-                return match project_screen(&layout.borrow(), Some(&modal), state, manager, gallery) {
+                return match project_screen(&layout.borrow(), Some(&modal), state, manager, gallery, Some(catalog)) {
                     Some(screen) => MenuProjection::Active(screen),
                     None => MenuProjection::Close,
                 };
@@ -798,8 +836,12 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                         .nth(1)
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
-                    return match project_screen(&layout, None, state, manager, gallery) {
+                    return match project_screen(&layout, None, state, manager, gallery, Some(catalog)) {
                         Some(screen) => MenuProjection::Active(screen),
+                        // ChallengeMenu.cpp hides GadgetParent for the first two
+                        // ticks. Keep the outgoing frame until its cards are ready.
+                        None if state == GameState::Menu && layout.get_filename()
+                            .to_ascii_lowercase().ends_with("challengemenu.wnd") => MenuProjection::Transitioning,
                         None => MenuProjection::Close,
                     };
                 }
@@ -814,6 +856,29 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             }
         });
     let mut result = result;
+    if let MenuProjection::Active(screen) = &mut result
+        && screen.layout == "challengeloadscreen.wnd"
+        && let Some(pending) = &engine.pending_match_start
+        && let Some(briefing) = screen.controls.iter_mut().find_map(|control| match control {
+            MenuControl::LoadingBriefing(info) => Some(info),
+            _ => None,
+        })
+    {
+        let campaign = engine.game_client.campaign_manager();
+        let current = campaign.get_current_campaign().filter(|c| c.is_challenge_campaign());
+        if pending.request.is_challenge_session || current.is_some() {
+            engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                fill_challenge_briefing(
+                    briefing,
+                    manager,
+                    catalog,
+                    current.map(|c| c.name.as_str()),
+                    pending.request.player_template.as_ref().map(|template| template.template_name.as_str()),
+                    current.and_then(|_| campaign.get_current_mission()).map(|m| m.general_name.as_str()),
+                );
+            });
+        }
+    }
     if let MenuProjection::Active(screen) = &mut result
         && matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd" | "popupsaveload.wnd")
     {
@@ -867,6 +932,7 @@ fn project_screen(
     state: GameState,
     manager: &WindowManager,
     gallery: bool,
+    catalog: Option<&game_client::gui::challenge_generals::ChallengeGenerals>,
 ) -> Option<MenuScreen> {
     if layout.is_hidden() {
         return None;
@@ -888,6 +954,7 @@ fn project_screen(
             controls: vec![MenuControl::Credits(credits)],
             shell_backdrop: None,
             shell_logo: None,
+            campaign_emblems: BTreeMap::new(),
             frame_art: None,
             button_art: None,
             elapsed_seconds: None,
@@ -901,6 +968,7 @@ fn project_screen(
     let loading = matches!(
         name.as_str(),
         "challengeloadscreen.wnd"
+            | "legalpage.wnd"
             | "multiplayerloadscreen.wnd"
             | "shellgameloadscreen.wnd"
             | "singleplayerloadscreen.wnd"
@@ -917,6 +985,9 @@ fn project_screen(
         | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
         "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
         | "messagebox.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "scorescreen.wnd" => true,
+        // Non-pausing script notices remain part of the battlefield. Only a
+        // modal popup owns keyboard focus and may intercept gameplay clicks.
+        "ingamepopupmessage.wnd" => modal.is_some(),
         _ => loading && state == GameState::Loading,
     };
     if !supported {
@@ -929,6 +1000,7 @@ fn project_screen(
     };
     let mut projection = ControlProjection {
         gallery: gallery && name == "skirmishmapselectmenu.wnd",
+        briefing: loading.then(Box::default),
         score: score.is_some(),
         controls: score.into_iter().map(MenuControl::ScoreSummary).collect(),
         options: (name == "optionsmenu.wnd").then(Vec::new),
@@ -991,6 +1063,9 @@ fn project_screen(
     }
     let options = projection.finish_options(manager);
     let mut controls = projection.controls;
+    if name == "challengemenu.wnd" {
+        project_challenge_roster(&mut controls, manager, catalog?);
+    }
     if projection.score {
         controls.sort_by_key(|control| match control {
             MenuControl::Action { action: MenuAction::Press(name), .. } => manager
@@ -1006,10 +1081,15 @@ fn project_screen(
                 MenuControl::Label(_) | MenuControl::Progress { .. }
             )
         });
+        if let Some(briefing) = projection.briefing {
+            controls.insert(0, MenuControl::LoadingBriefing(briefing));
+        }
     }
     let usable = controls.iter().any(|control| {
         if loading {
-            matches!(control, MenuControl::Progress { .. })
+            matches!(control, MenuControl::Progress { .. } | MenuControl::Label(_))
+                || matches!(control, MenuControl::LoadingBriefing(info)
+                    if !info.slots.is_empty() || info.background.name.is_some())
         } else {
             matches!(control, MenuControl::Action { .. })
         }
@@ -1019,6 +1099,7 @@ fn project_screen(
         controls,
         shell_backdrop: None,
         shell_logo: None,
+        campaign_emblems: BTreeMap::new(),
         frame_art: None,
         button_art: None,
         elapsed_seconds: None,
@@ -1028,6 +1109,113 @@ fn project_screen(
         save_error: None,
         options,
     })
+}
+
+fn challenge_text(manager: &WindowManager, key: &str) -> String {
+    if key.is_empty() {
+        return String::new();
+    }
+    let text = manager.fetch_game_text(key);
+    if !text.starts_with("MISSING:") {
+        text
+    } else if key.contains(':') {
+        String::new()
+    } else {
+        key.to_owned()
+    }
+}
+
+/// LoadScreen.cpp:909–913 binds the player to the campaign and opponent to
+/// the mission's GeneralName. The parked frame precedes the WND movie reveal.
+/// Supply missing card content without starting a movie or changing its clock.
+fn fill_challenge_briefing(
+    briefing: &mut crate::gpui_menu::LoadingBriefing,
+    manager: &WindowManager,
+    catalog: &game_client::gui::challenge_generals::ChallengeGenerals,
+    campaign: Option<&str>,
+    template: Option<&str>,
+    opponent_key: Option<&str>,
+) {
+    let player = campaign.filter(|key| !key.is_empty())
+        .and_then(|key| catalog.player_general_by_campaign_name(key))
+        .or_else(|| template.filter(|key| !key.is_empty())
+            .and_then(|key| catalog.general_by_template_name(key)));
+    let opponent = opponent_key.filter(|key| !key.is_empty())
+        .and_then(|key| catalog.general_by_general_name(key));
+    for (card, general) in briefing.commanders.iter_mut().zip([player, opponent]) {
+        let Some(general) = general else { continue };
+        if card.portrait.name.is_none() {
+            // Use the same cached portrait as the roster. The first loading
+            // frame can stay on screen while the map loads synchronously.
+            card.portrait.name = general.bio_portrait_small().filter(|s| !s.is_empty())
+                .or_else(|| general.bio_portrait_large()).map(str::to_owned);
+        }
+        if card.name.is_empty() && card.rank.is_empty() && card.strategy.is_empty() {
+            card.name = challenge_text(manager, general.bio_name());
+            card.rank = challenge_text(manager, general.bio_rank());
+            card.strategy = challenge_text(manager, general.bio_strategy());
+        }
+    }
+}
+
+const GENERAL_POSITION: &str = "ChallengeMenu.wnd:GeneralPosition";
+
+/// ChallengeMenu.cpp assigns personas by the numeric WND suffix, not by
+/// visible order. The template can hide any subset of the twelve positions.
+fn project_challenge_roster(
+    controls: &mut Vec<MenuControl>,
+    manager: &WindowManager,
+    catalog: &game_client::gui::challenge_generals::ChallengeGenerals,
+) {
+    let playing = controls.iter().any(|control| matches!(control,
+        MenuControl::Action { action: MenuAction::Press(name), .. }
+            if name == "ChallengeMenu.wnd:ButtonPlay"));
+    let selected = playing.then(|| {
+        manager.find_window_by_name("ChallengeMenu.wnd:BioPortrait")?
+            .borrow().get_enabled_draw_data(0)?.image.map(|art| art.name)
+    }).flatten();
+    let mut cards = Vec::new();
+    controls.retain(|control| {
+        let MenuControl::Action { action: MenuAction::Press(name), enabled, .. } = control else {
+            return true;
+        };
+        let Some(index) = name.strip_prefix(GENERAL_POSITION).and_then(|n| n.parse::<usize>().ok()) else {
+            return true;
+        };
+        let Some(general) = catalog.challenge_generals().get(index) else { return true };
+        let localize = |key: &str| challenge_text(manager, key);
+        let title = localize(general.bio_name());
+        let title = if title.trim().is_empty() { format!("General {}", index + 1) } else { title };
+        let portraits = [general.bio_portrait_small(), general.bio_portrait_large()]
+            .into_iter().flatten().filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        cards.push((index, ChallengeCard {
+            name: name.clone(),
+            enabled: *enabled,
+            selected: selected.as_deref().is_some_and(|art| general.bio_portrait_small() == Some(art)),
+            title,
+            strategy: localize(general.bio_strategy()),
+            branch: localize(general.bio_branch()),
+            rank: localize(general.bio_rank()),
+            portraits,
+            image: None,
+        }));
+        false
+    });
+    if !cards.is_empty() {
+        cards.sort_by_key(|(index, _)| *index);
+        controls.push(MenuControl::ChallengeRoster(cards.into_iter().map(|(_, card)| card).collect()));
+    }
+}
+
+fn campaign_side(name: &str) -> Option<(&str, &'static str)> {
+    let (layout, button) = name.split_once(':')?;
+    if !matches!(layout, "MainMenu.wnd" | "SinglePlayerMenu.wnd") { return None; }
+    Some((button, match button {
+        "ButtonUSA" => "USA",
+        "ButtonGLA" => "GLA",
+        "ButtonChina" => "China",
+        _ => return None,
+    }))
 }
 
 fn save_map_label(map: &str) -> String {
@@ -1071,6 +1259,7 @@ struct OptionPlacement {
 }
 
 struct ControlProjection {
+    briefing: Option<Box<crate::gpui_menu::LoadingBriefing>>,
     gallery: bool,
     score: bool,
     controls: Vec<MenuControl>,
@@ -1192,6 +1381,64 @@ fn label_target(label: &str) -> Option<&'static str> {
     }
 }
 
+fn capture_loading_window(briefing: &mut crate::gpui_menu::LoadingBriefing, window: &GameWindow) {
+    let image = || window.get_enabled_draw_data(0)?.image.map(|image| image.name)
+        .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NoImage"));
+    let Some((layout, suffix)) = window.get_name().split_once(':') else { return };
+    let text = window.get_text();
+    match layout {
+        "LegalPage.wnd" | "SinglePlayerLoadScreen.wnd" | "ShellGameLoadScreen.wnd" => {
+            if suffix.starts_with("Parent") || suffix.is_empty() {
+                if let Some(name) = image() { briefing.background.name.get_or_insert(name); }
+            }
+        }
+        "ChallengeLoadScreen.wnd" => {
+            let (side, field) = if let Some(field) = suffix.strip_suffix("Left") {
+                (0, field)
+            } else if let Some(field) = suffix.strip_suffix("Right") {
+                (1, field)
+            } else {
+                return;
+            };
+            let persona = &mut briefing.commanders[side];
+            match field {
+                "Portrait" => persona.portrait.name = image(),
+                "BioNameEntry" => persona.name = text.to_owned(),
+                "BigNameEntry" if persona.name.is_empty() => persona.name = text.to_owned(),
+                "BioBirthplaceEntry" => persona.rank = text.to_owned(),
+                "BioStrategyEntry" => persona.strategy = text.to_owned(),
+                _ => {}
+            }
+        }
+        "MultiplayerLoadScreen.wnd" => match suffix {
+            "ParentMultiplayerLoadScreen" => briefing.background.name = image(),
+            "WinMapPreview" if window.get_status().contains(WindowStatus::IMAGE) => {
+                briefing.map.name = image();
+            }
+            "LocalGeneralPortrait" => briefing.commanders[0].portrait.name = image(),
+            "LocalGeneralName" => briefing.commanders[0].name = text.to_owned(),
+            "LocalGeneralFeatures" => briefing.commanders[0].strategy = text.to_owned(),
+            _ => {
+                let Some(slot) = suffix.chars().last().and_then(|ch| ch.to_digit(10))
+                    .filter(|&slot| slot < 8).map(|slot| slot as u8) else { return };
+                match &suffix[..suffix.len() - 1] {
+                    "StaticTextPlayer" => briefing.slots.entry(slot).or_default().name = text.to_owned(),
+                    "StaticTextSide" => briefing.slots.entry(slot).or_default().side = text.to_owned(),
+                    "StaticTextTeam" => briefing.slots.entry(slot).or_default().team = text.to_owned(),
+                    "ProgressLoad" => {
+                        if let Some(WindowWidget::ProgressBar(bar)) = window.widget() {
+                            briefing.slots.entry(slot).or_default().percent =
+                                Some(bar.percentage().clamp(0., 100.).round() as u8);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        },
+        _ => {}
+    }
+}
+
 fn collect_controls(
     window: &GameWindow,
     parent_enabled: bool,
@@ -1205,6 +1452,27 @@ fn collect_controls(
     let enabled = parent_enabled && window.is_enabled();
     let name = window.get_name();
     let text = window.get_text();
+    if let Some(briefing) = &mut projection.briefing {
+        // The loading screens place all teams, names, sides and bars in
+        // separate WND groups. Assemble them by slot, not traversal order.
+        capture_loading_window(briefing, window);
+        if !name.starts_with("MultiplayerLoadScreen.wnd:")
+            && !(name.starts_with("ChallengeLoadScreen.wnd:") && !name.ends_with(":ProgressLoad"))
+            && matches!(window.widget(), Some(WindowWidget::StaticText(_) | WindowWidget::ProgressBar(_)))
+        {
+            // Use the ordinary localized text and progress projection below.
+        } else {
+            for child in window.children() {
+                collect_controls(&child.borrow(), enabled, manager, projection, area)?;
+            }
+            return Some(());
+        }
+    }
+    // All four live biography fields are displayed together on each card.
+    // Do not stream the animated readout as new revisions while selecting.
+    if name == "ChallengeMenu.wnd:GeneralsBioParent" {
+        return Some(());
+    }
     if name.starts_with("SkirmishGameOptionsMenu.wnd:")
         && (matches!(name, "SkirmishGameOptionsMenu.wnd:StaticTextGameSpeed"
             | "SkirmishGameOptionsMenu.wnd:StaticTextBattleHonors1")
@@ -1318,7 +1586,13 @@ fn collect_controls(
         }
         Some(WindowWidget::CheckBox(button)) => Some((button.label(), Some(button.is_checked()))),
         Some(WindowWidget::StaticText(label)) => {
-            let text = if text.is_empty() { label.text() } else { text };
+            // InGamePopupMessageInit writes the widget directly, leaving
+            // the authored "Static Text" in the instance data.
+            let text = if text.is_empty() || name == "InGamePopupMessage.wnd:StaticTextMessage" {
+                label.text()
+            } else {
+                text
+            };
             if name == "SkirmishGameOptionsMenu.wnd:"
                 && text == manager.fetch_game_text("GUI:StartingMoney")
             {
@@ -1505,7 +1779,7 @@ fn collect_controls(
     };
     if let Some((label, selected)) = action {
         let label = if text.is_empty() { label } else { text };
-        if !name.is_empty() && !label.is_empty() {
+        if !name.is_empty() && (!label.is_empty() || name.starts_with(GENERAL_POSITION)) {
             projection.push(window, area, MenuControl::Action {
                 action: MenuAction::Press(name.to_owned()),
                 alternate: window
@@ -1528,4 +1802,101 @@ fn collect_controls(
 fn position_thousandths(origin: i32, button_size: i32, container_size: i32) -> u16 {
     let center = i64::from(origin) + i64::from(button_size) / 2;
     (center * 1_000 / i64::from(container_size)).clamp(0, 1_000) as u16
+}
+
+#[cfg(test)]
+mod challenge_tests {
+    use super::*;
+    use game_client::gui::challenge_generals::ChallengeGenerals;
+
+    #[test]
+    fn load_screen_groups_players_by_authored_slot_and_keeps_challenge_sides_distinct() {
+        let mut briefing = crate::gpui_menu::LoadingBriefing::default();
+        let mut window = GameWindow::new();
+        for (name, text) in [
+            ("MultiplayerLoadScreen.wnd:StaticTextPlayer2", "Taylor"),
+            ("MultiplayerLoadScreen.wnd:StaticTextSide0", "USA"),
+            ("MultiplayerLoadScreen.wnd:StaticTextTeam2", "Team 1"),
+            ("MultiplayerLoadScreen.wnd:StaticTextSide2", "GLA"),
+            ("ChallengeLoadScreen.wnd:BioNameEntryLeft", "Left"),
+            ("ChallengeLoadScreen.wnd:BioNameEntryRight", "Right"),
+            ("ChallengeLoadScreen.wnd:BioStrategyEntryRight", "Strategy"),
+        ] {
+            window.set_name(name);
+            window.instance_data_mut().text = text.into();
+            capture_loading_window(&mut briefing, &window);
+        }
+        assert_eq!(briefing.slots.len(), 2);
+        assert_eq!(briefing.slots[&2].name, "Taylor");
+        assert_eq!(briefing.slots[&2].side, "GLA");
+        assert_eq!(briefing.slots[&2].team, "Team 1");
+        assert_eq!(briefing.slots[&2].percent, None);
+        assert_eq!(briefing.commanders[0].name, "Left");
+        assert_eq!(briefing.commanders[1].name, "Right");
+        assert_eq!(briefing.commanders[1].strategy, "Strategy");
+    }
+
+    #[test]
+    fn pending_challenge_uses_campaign_and_mission_without_overwriting_live_readout() {
+        let manager = WindowManager::new();
+        let mut catalog = ChallengeGenerals::new();
+        let player = &mut catalog.challenge_generals_mut()[4];
+        player.set_campaign("Challenge_4".into());
+        player.set_player_template_name("FactionA".into());
+        player.set_bio_name("Commander A".into());
+        player.set_bio_portrait_large(Some("FullA".into()));
+        player.set_bio_portrait_small(Some("PortraitA".into()));
+        let opponent = &mut catalog.challenge_generals_mut()[1];
+        opponent.set_bio_name("Commander B".into());
+        opponent.set_bio_rank("Rank B".into());
+        opponent.set_bio_strategy("Strategy B".into());
+        opponent.set_bio_portrait_small(Some("PortraitB".into()));
+        let mut briefing = crate::gpui_menu::LoadingBriefing::default();
+        fill_challenge_briefing(
+            &mut briefing, &manager, &catalog, Some("CHALLENGE_4"), None, Some("commander b"),
+        );
+        assert_eq!(briefing.commanders[0].name, "Commander A");
+        assert_eq!(briefing.commanders[0].portrait.name.as_deref(), Some("PortraitA"));
+        assert_eq!(briefing.commanders[1].name, "Commander B");
+        assert_eq!(briefing.commanders[1].rank, "Rank B");
+        assert_eq!(briefing.commanders[1].strategy, "Strategy B");
+        assert_eq!(briefing.commanders[1].portrait.name.as_deref(), Some("PortraitB"));
+
+        let mut briefing = crate::gpui_menu::LoadingBriefing::default();
+        briefing.commanders[1].name = "Com".into();
+        fill_challenge_briefing(
+            &mut briefing, &manager, &catalog, None, Some("FactionA"), Some("Commander B"),
+        );
+        assert_eq!(briefing.commanders[0].name, "Commander A");
+        assert_eq!(briefing.commanders[1].name, "Com");
+        assert!(briefing.commanders[1].strategy.is_empty());
+    }
+
+    #[test]
+    fn roster_uses_authored_slots_even_when_earlier_buttons_are_hidden() {
+        let mut catalog = ChallengeGenerals::new();
+        let persona = &mut catalog.challenge_generals_mut()[10];
+        persona.set_bio_name("General Ten".into());
+        persona.set_bio_portrait_small(Some("PortraitTen".into()));
+        persona.set_bio_strategy("Strategy Ten".into());
+        let position = |slot: usize, enabled| MenuControl::Action {
+            action: MenuAction::Press(format!("{GENERAL_POSITION}{slot}")),
+            alternate: None,
+            text: String::new(),
+            enabled,
+            selected: None,
+            checkbox: false,
+        };
+        let mut controls = vec![position(10, true), position(2, false)];
+        project_challenge_roster(&mut controls, &WindowManager::new(), &catalog);
+        let [MenuControl::ChallengeRoster(cards)] = controls.as_slice() else {
+            panic!("expected a roster");
+        };
+        assert_eq!(cards.len(), 2);
+        assert!(!cards[0].enabled);
+        assert_eq!(cards[1].name, "ChallengeMenu.wnd:GeneralPosition10");
+        assert_eq!(cards[1].title, "General Ten");
+        assert_eq!(cards[1].strategy, "Strategy Ten");
+        assert_eq!(cards[1].portraits, ["PortraitTen"]);
+    }
 }

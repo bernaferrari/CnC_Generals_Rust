@@ -39,6 +39,29 @@ impl NativeRadarFrame {
     pub(crate) fn project_hint(&self, position: glam::Vec3) -> Option<glam::Vec2> {
         self.camera.project_world(position)
     }
+    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    pub(crate) fn presentation(&self) -> Option<&RadarPresentation> {
+        self.radar.as_deref()
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn view_box(&self) -> Option<RadarViewCorners> {
+        let z_up = |v: glam::Vec3| Coord3D::new(v.x, v.z, v.y);
+        self.camera.corners().map(|corners| RadarViewCorners {
+            origin_world: z_up(corners[0]),
+            corners: corners.map(z_up),
+        })
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn admit(radar: &RadarPresentation, ui: Option<&mut InGameUISubsystem>) {
+        if let Some(ui) = ui {
+            for _ in 0..ui.admit_radar_draw(radar) {
+                game_engine::common::system::radar::play_radar_event_chirp();
+            }
+        }
+    }
+
     #[cfg(feature = "game_client")]
     pub(crate) fn draw_windows(
         &self,
@@ -46,22 +69,11 @@ impl NativeRadarFrame {
         draw: &mut game_client::gui::window_draw_context::WindowDrawContext<'_>,
         mut ui: Option<&mut InGameUISubsystem>,
     ) {
-        let z_up = |v: glam::Vec3| Coord3D::new(v.x, v.z, v.y);
-        let view_box = self.camera.corners().map(|corners| RadarViewCorners {
-            origin_world: z_up(corners[0]),
-            corners: corners.map(z_up),
-        });
-        let mut admit = |radar: &RadarPresentation| {
-            if let Some(ui) = ui.as_deref_mut() {
-                for _ in 0..ui.admit_radar_draw(radar) {
-                    game_engine::common::system::radar::play_radar_event_chirp();
-                }
-            }
-        };
+        let mut admit = |radar: &RadarPresentation| Self::admit(radar, ui.as_deref_mut());
         windows.draw_all_with_radar(
             &mut RadarDrawContext {
                 radar: self.radar.as_deref(),
-                view_box,
+                view_box: self.view_box(),
                 admit: &mut admit,
             },
             draw,

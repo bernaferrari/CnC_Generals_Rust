@@ -1,0 +1,528 @@
+//! GPUI backend for winRepaint. Let the original callbacks advance once, then
+//! submit their ordered geometry, atlas crops and text to the host window.
+use super::{hud::gpui_image, radar::Radar};
+use crate::graphics::ui_radar::NativeRadarFrame;
+use game_client::{
+    core::subsystems::InGameUISubsystem,
+    display::image::ImageCollection,
+    gui::{
+        ui_renderer::{
+            TextAlignment, TextLayout, UIBlendMode, UIRect, UIRenderer, VerticalAlignment,
+            WindowPaint,
+        },
+        window_manager::WindowManager,
+    },
+};
+use gpui_kit::{
+    Div, FontWeight, ObjectFit, PathBuilder, RenderImage, Window, canvas, div, img, point,
+    prelude::*, px, rgba,
+};
+use parking_lot::RwLock;
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
+use wgpu::TextureView;
+
+type Art = Arc<RenderImage>;
+type Images = RwLock<ImageCollection>;
+type SpriteKey = (TextureView, [u32; 4], bool, [u8; 3]);
+
+#[derive(PartialEq)]
+enum Paint {
+    Rect(UIRect, u32),
+    Triangle([[f32; 2]; 3], u32),
+    Image(UIRect, Art, bool, f32),
+    Label(TextLayout, bool),
+}
+
+#[derive(Default)]
+pub(crate) struct Surface {
+    pub(crate) radar: Radar,
+    ids: Vec<i32>,
+    size: (u32, u32),
+    // Never keep the previous world's image collection alive between draws.
+    images: Option<Weak<Images>>,
+    prepared: bool,
+    names: HashMap<TextureView, String>,
+    sprites: HashMap<SpriteKey, Art>,
+    current: Vec<(Option<UIRect>, Paint)>,
+    next: Vec<(Option<UIRect>, Paint)>,
+    video: Vec<Art>,
+    retired: Vec<Art>,
+    dirty: bool,
+}
+
+fn color(c: [f32; 4]) -> u32 {
+    u32::from_be_bytes(c.map(|v| (v.clamp(0., 1.) * 255.).round() as u8))
+}
+
+fn bounds(points: impl Iterator<Item = [f32; 2]>) -> UIRect {
+    let (mut x, mut y, mut r, mut b) = (
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    );
+    for [u, v] in points {
+        x = x.min(u);
+        y = y.min(v);
+        r = r.max(u);
+        b = b.max(v);
+    }
+    UIRect::new(x, y, r - x, b - y)
+}
+
+fn crop(page: &image::DynamicImage, uv: UIRect, rotated: bool, tint: [u8; 3]) -> Option<Art> {
+    let coord = |n: f32, size: u32| (n.clamp(0., 1.) * size as f32).round() as u32;
+    let x = coord(uv.x, page.width());
+    let y = coord(uv.y, page.height());
+    let w = coord(uv.x + uv.width, page.width()).checked_sub(x)?;
+    let h = coord(uv.y + uv.height, page.height()).checked_sub(y)?;
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let mut image = page.crop_imm(x, y, w, h);
+    if rotated {
+        image = image.rotate270();
+    }
+    if tint != [255; 3] {
+        let mut pixels = image.into_rgba8();
+        for p in pixels.pixels_mut() {
+            for (v, c) in p.0.iter_mut().zip(tint) {
+                *v = ((u16::from(*v) * u16::from(c) + 127) / 255) as u8;
+            }
+        }
+        image = image::DynamicImage::ImageRgba8(pixels);
+    }
+    Some(gpui_image(image))
+}
+
+impl Surface {
+    pub(crate) fn prepare(&mut self, ids: &[i32]) {
+        // Use the same mapped atlas as win_find_image for this WND repaint.
+        self.start_frame(
+            ids,
+            Some(&game_client::display::image::get_mapped_image_collection()),
+        );
+    }
+
+    fn start_frame(&mut self, ids: &[i32], images: Option<&Arc<Images>>) {
+        let next = images.map(Arc::downgrade);
+        if let Some(previous) = &self.images
+            && !next.as_ref().is_some_and(|next| previous.ptr_eq(next))
+        {
+            self.reset();
+        }
+        self.images = next;
+        self.ids.clear();
+        self.ids.extend_from_slice(ids);
+        self.prepared = true;
+    }
+
+    fn retire_sprites(&mut self) {
+        // Both caches have strong GPU view keys, even after their atlas is gone.
+        self.names.clear();
+        self.retired
+            .extend(self.sprites.drain().map(|(_, image)| image));
+    }
+
+    fn reset(&mut self) {
+        self.dirty |= !self.current.is_empty();
+        self.current.clear();
+        self.next.clear();
+        self.ids.clear();
+        self.images = None;
+        self.retired.append(&mut self.video);
+        self.retire_sprites();
+        self.radar.reset();
+        self.prepared = false;
+    }
+
+    pub(crate) fn begin(
+        &mut self,
+        frame: Option<&NativeRadarFrame>,
+        windows: &WindowManager,
+        ui: Option<&mut InGameUISubsystem>,
+    ) -> &[i32] {
+        if let Some(frame) = frame {
+            if let Some(id) = self.radar.update(frame, windows, ui) {
+                self.ids.push(id);
+            }
+        } else {
+            self.radar.clear();
+        }
+        &self.ids
+    }
+
+    fn sprite(
+        &mut self,
+        texture: &TextureView,
+        uv: UIRect,
+        rotated: bool,
+        tint: [u8; 3],
+        indexed: &mut bool,
+    ) -> Option<Art> {
+        let key = (
+            texture.clone(),
+            [uv.x, uv.y, uv.width, uv.height].map(f32::to_bits),
+            rotated,
+            tint,
+        );
+        if let Some(image) = self.sprites.get(&key) {
+            return Some(image.clone());
+        }
+        let owner = self.images.as_ref()?.upgrade()?;
+        let images = owner.read();
+        // Match by the GPU view that this instance actually used. An atlas can
+        // be shared by multiple art definitions with distinct texture regions.
+        if !*indexed && !self.names.contains_key(texture) {
+            *indexed = true;
+            self.names.clear();
+            for name in images.get_image_names() {
+                if let Some(gpu) = images
+                    .find_image_by_name(name)
+                    .and_then(|i| i.get_gpu_texture())
+                {
+                    self.names.insert(gpu.view().clone(), name.clone());
+                }
+            }
+        }
+        let page = images
+            .find_image_by_name(self.names.get(texture)?)?
+            .get_image_data()?;
+        let art = crop(page, uv, rotated, tint)?;
+        self.sprites.insert(key, art.clone());
+        Some(art)
+    }
+
+    fn push(&mut self, draw: &WindowPaint<'_>, indexed: &mut bool) -> Option<()> {
+        let clip = draw.clip;
+        if let Some((label, bold)) = draw.text {
+            self.next.push((clip, Paint::Label(label.clone(), bold)));
+            return Some(());
+        }
+        let vertex = |i: u32| &draw.vertices[i as usize];
+        let pos = |i: u32| {
+            let [x, y, _] = vertex(i).position;
+            [x, y]
+        };
+        if let Some(texture) = draw.texture {
+            if draw.indices.len() % 6 != 0 {
+                return None;
+            }
+            for group in draw.indices.chunks_exact(6) {
+                let first = vertex(group[0]);
+                let box_ = bounds(group.iter().copied().map(pos));
+                let uv = bounds(group.iter().map(|i| vertex(*i).tex_coord));
+                let rotated = first.tex_coord[0] > vertex(group[1]).tex_coord[0];
+                let art = if let Some((w, h, bytes)) = draw.video {
+                    let image = image::RgbaImage::from_raw(w, h, bytes.to_vec())?;
+                    let art = gpui_image(image::DynamicImage::ImageRgba8(image));
+                    self.video.push(art.clone());
+                    art
+                } else {
+                    let [r, g, b, _] = color(first.color).to_be_bytes();
+                    self.sprite(texture, uv, rotated, [r, g, b], indexed)?
+                };
+                self.next.push((
+                    clip,
+                    Paint::Image(
+                        box_,
+                        art,
+                        draw.blend == UIBlendMode::Grayscale,
+                        first.color[3],
+                    ),
+                ));
+            }
+        } else {
+            for quad in draw.indices.chunks(6) {
+                let c = color(vertex(quad[0]).color);
+                if quad.len() == 6 {
+                    let [a, b, d, e] = [quad[0], quad[1], quad[2], quad[5]].map(pos);
+                    if (a[0] == b[0] && b[1] == d[1] && d[0] == e[0] && e[1] == a[1])
+                        || (a[1] == b[1] && b[0] == d[0] && d[1] == e[1] && e[0] == a[0])
+                    {
+                        self.next
+                            .push((clip, Paint::Rect(bounds([a, b, d, e].into_iter()), c)));
+                        continue;
+                    }
+                }
+                for tri in quad.chunks_exact(3) {
+                    self.next.push((
+                        clip,
+                        Paint::Triangle([pos(tri[0]), pos(tri[1]), pos(tri[2])], c),
+                    ));
+                }
+            }
+        }
+        Some(())
+    }
+
+    pub(crate) fn collect(&mut self, renderer: &mut UIRenderer) {
+        self.dirty |= self.size != renderer.screen_size();
+        self.size = renderer.screen_size();
+        self.retired.append(&mut self.video);
+        if self.sprites.len() > 512 {
+            self.retire_sprites();
+        }
+        let mut indexed = false;
+        let mut missed = 0;
+        renderer.project_windows(|draw| {
+            let checkpoint = self.next.len();
+            if self.push(&draw, &mut indexed).is_some() {
+                return true;
+            }
+            self.next.truncate(checkpoint);
+            log::trace!(
+                "GPU resource retained {:?}, {} indices, first {:?}, mapped {:?}",
+                draw.texture.map(|t| t.texture().size()),
+                draw.indices.len(),
+                draw.indices.first().map(|i| draw.vertices[*i as usize]),
+                draw.texture.and_then(|t| self.names.get(t))
+            );
+            missed += 1;
+            false
+        });
+        if log::log_enabled!(log::Level::Trace) {
+            log::trace!(
+                "GPUI winRepaint {} primitives, {missed} GPU-only draws",
+                self.next.len()
+            );
+        }
+        self.publish();
+    }
+
+    fn publish(&mut self) {
+        self.prepared = false;
+        if self.next != self.current {
+            self.dirty = true;
+            std::mem::swap(&mut self.current, &mut self.next);
+        }
+        self.next.clear();
+        if self.current.is_empty() {
+            self.retired.append(&mut self.video);
+            self.retire_sprites();
+        }
+    }
+
+    fn finish_frame(&mut self, enabled: bool) -> bool {
+        // A rate-limited tick never prepared a frame. Keep the displayed UI.
+        // A prepared draw without a collection was interrupted. Discard it.
+        if !enabled || self.prepared {
+            self.reset();
+        }
+        self.radar.take_dirty() | std::mem::take(&mut self.dirty)
+    }
+
+    pub(crate) fn finish(&mut self, window: &mut Window, enabled: bool) -> bool {
+        let changed = self.finish_frame(enabled);
+        self.radar.release_retired(window);
+        for art in self.retired.drain(..) {
+            let _ = window.drop_image(art);
+        }
+        changed
+    }
+
+    pub(crate) fn render(&self, window: &Window) -> Option<Div> {
+        if (self.current.is_empty() && self.radar.is_empty())
+            || self.size.0 == 0
+            || self.size.1 == 0
+        {
+            return None;
+        }
+        let sx = f32::from(window.viewport_size().width) / self.size.0 as f32;
+        let sy = f32::from(window.viewport_size().height) / self.size.1 as f32;
+        let mut layer = div().absolute().inset_0().overflow_hidden();
+        let rect = |r: UIRect, x: f32, y: f32| {
+            div()
+                .absolute()
+                .left(px((r.x - x) * sx))
+                .top(px((r.y - y) * sy))
+                .w(px(r.width * sx))
+                .h(px(r.height * sy))
+        };
+        for (mask, paint) in &self.current {
+            let (x, y) = mask.map_or((0., 0.), |r| (r.x, r.y));
+            let child = match paint {
+                Paint::Rect(r, c) => rect(*r, x, y).bg(rgba(*c)),
+                Paint::Image(r, art, gray, alpha) => {
+                    rect(*r, x, y).opacity(alpha.clamp(0., 1.)).child(
+                        img(art.clone())
+                            .size_full()
+                            .object_fit(ObjectFit::Fill)
+                            .grayscale(*gray),
+                    )
+                }
+                Paint::Triangle(v, c) => {
+                    let points = v.map(|[a, b]| point(px((a - x) * sx), px((b - y) * sy)));
+                    let c = *c;
+                    div().absolute().inset_0().child(
+                        canvas(
+                            |_, _, _| (),
+                            move |b, _, w, _| {
+                                let mut path = PathBuilder::fill();
+                                path.move_to(b.origin + points[0]);
+                                path.line_to(b.origin + points[1]);
+                                path.line_to(b.origin + points[2]);
+                                path.close();
+                                if let Ok(path) = path.build() {
+                                    w.paint_path(path, rgba(c));
+                                }
+                            },
+                        )
+                        .size_full(),
+                    )
+                }
+                Paint::Label(label, bold) => {
+                    let font = label.font_size * sy;
+                    let mut el = rect(label.bounds, x, y)
+                        .flex()
+                        .text_size(px(font))
+                        .line_height(px(font * 1.2))
+                        .text_color(rgba(color(label.color)));
+                    if *bold {
+                        el = el.font_weight(FontWeight::BOLD);
+                    }
+                    if label.single_line || !label.word_wrap {
+                        el = el.whitespace_nowrap();
+                    }
+                    el = match label.alignment {
+                        TextAlignment::Center => el.justify_center().text_center(),
+                        TextAlignment::Right => el.justify_end().text_right(),
+                        _ => el,
+                    };
+                    el = match label.vertical_alignment {
+                        VerticalAlignment::Top => el,
+                        VerticalAlignment::Middle => el.items_center(),
+                        VerticalAlignment::Bottom => el.items_end(),
+                    };
+                    el.child(label.text.clone())
+                }
+            };
+            layer = layer.child(if let Some(r) = mask {
+                rect(*r, 0., 0.).overflow_hidden().child(child)
+            } else {
+                child
+            });
+        }
+        Some(self.radar.paint(layer, sx, sy))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_client::gui::ui_renderer::UIVertex;
+
+    fn sample_video_frame(surface: &mut Surface, images: &Arc<Images>) {
+        surface.start_frame(&[21], Some(images));
+        let image = gpui_image(image::DynamicImage::new_rgba8(2, 2));
+        surface.video.push(image.clone());
+        surface.next.push((
+            None,
+            Paint::Image(UIRect::new(0., 0., 2., 2.), image, false, 1.),
+        ));
+        surface.publish();
+        assert!(surface.finish_frame(true));
+    }
+
+    #[test]
+    fn image_collection_change_retires_old_world_even_after_owner_drops() {
+        let mut surface = Surface::default();
+        let old = Arc::new(Images::default());
+        sample_video_frame(&mut surface, &old);
+        let previous = Arc::downgrade(&old);
+        drop(old);
+        assert!(previous.upgrade().is_none());
+        let new = Arc::new(Images::default());
+        surface.start_frame(&[42], Some(&new));
+        assert_eq!(surface.ids, [42]);
+        assert!(surface.video.is_empty() && surface.current.is_empty());
+        assert_eq!(surface.retired.len(), 1);
+        surface.publish();
+        assert!(surface.finish_frame(true));
+    }
+
+    #[test]
+    fn empty_repaint_discards_previous_video_exactly_once() {
+        let mut surface = Surface::default();
+        let images = Arc::new(Images::default());
+        sample_video_frame(&mut surface, &images);
+        for changed in [true, false] {
+            surface.start_frame(&[], Some(&images));
+            surface.publish();
+            assert_eq!(surface.finish_frame(true), changed);
+            assert!(surface.current.is_empty() && surface.video.is_empty());
+            assert_eq!(surface.retired.len(), 1);
+        }
+    }
+
+    #[test]
+    fn skipped_ticks_preserve_paint_but_abandoned_and_disabled_frames_do_not() {
+        let mut surface = Surface::default();
+        let images = Arc::new(Images::default());
+        for enabled in [true, false] {
+            sample_video_frame(&mut surface, &images);
+            assert!(!surface.finish_frame(true));
+            assert_eq!(surface.current.len(), 1);
+            if enabled {
+                surface.start_frame(&[21], Some(&images));
+            }
+            assert!(surface.finish_frame(enabled));
+            assert!(surface.current.is_empty() && surface.video.is_empty());
+            assert!(surface.images.is_none() && surface.ids.is_empty());
+            assert_eq!(surface.retired.len(), 1);
+            surface.retired.clear();
+            assert!(!surface.finish_frame(enabled));
+        }
+    }
+
+    #[test]
+    fn clipped_quads_keep_their_extent_and_paths_keep_triangle_order() {
+        let vertex = |x, y| UIVertex {
+            position: [x, y, 0.],
+            tex_coord: [0.; 2],
+            color: [1., 0.5, 0., 1.],
+        };
+        let vertices = [
+            vertex(2., 4.),
+            vertex(12., 4.),
+            vertex(12., 9.),
+            vertex(2., 9.),
+        ];
+        let clip = UIRect::new(3., 4., 7., 5.);
+        let paint = |indices| WindowPaint {
+            vertices: &vertices,
+            indices,
+            texture: None,
+            video: None,
+            text: None,
+            blend: UIBlendMode::Alpha,
+            clip: Some(clip),
+        };
+        let mut surface = Surface::default();
+        surface
+            .push(&paint(&[0, 1, 2, 0, 2, 3]), &mut false)
+            .unwrap();
+        surface.push(&paint(&[2, 1, 0]), &mut false).unwrap();
+        assert_eq!(surface.next.len(), 2);
+        assert_eq!(surface.next[0].0, Some(clip));
+        assert!(surface.next[0].1 == Paint::Rect(UIRect::new(2., 4., 10., 5.), 0xff8000ff));
+        assert!(surface.next[1].1 == Paint::Triangle([[12., 9.], [12., 4.], [2., 4.]], 0xff8000ff));
+    }
+
+    #[test]
+    fn projected_atlas_honors_crop_rotation_tint_and_bgra() {
+        let mut sheet = image::RgbaImage::new(4, 1);
+        sheet.put_pixel(1, 0, image::Rgba([200, 40, 20, 255]));
+        sheet.put_pixel(2, 0, image::Rgba([10, 80, 90, 100]));
+        let page = image::DynamicImage::ImageRgba8(sheet);
+        let image = crop(&page, UIRect::new(0.25, 0., 0.5, 1.), true, [128, 255, 255]).unwrap();
+        assert_eq!(
+            image.as_bytes(0).unwrap(),
+            &[90, 80, 5, 100, 20, 40, 100, 255]
+        );
+        assert!(crop(&page, UIRect::new(1., 0., 0., 1.), false, [255; 3]).is_none());
+    }
+}

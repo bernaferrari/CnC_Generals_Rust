@@ -1718,6 +1718,11 @@ impl GameWindow {
         self.callbacks.owned_radar_draw = true;
     }
 
+    /// Alternate renderers must leave replaced LeftHUD callbacks with WND.
+    pub fn has_radar_draw_callback(&self) -> bool {
+        self.callbacks.owned_radar_draw
+    }
+
     pub(crate) fn draw_with_radar(
         &self,
         mut context: Option<&mut crate::gui::w3d_gadget_draw::RadarDrawContext<'_>>,

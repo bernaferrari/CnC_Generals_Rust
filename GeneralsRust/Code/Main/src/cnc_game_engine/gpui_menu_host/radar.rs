@@ -1,0 +1,411 @@
+//! W3DLeftHUDDraw / W3DRadar::draw for the GPUI host. Input stays with LeftHUD.
+//! Use the final render camera and the receiving UI's event receipt sink.
+use crate::graphics::ui_radar::NativeRadarFrame;
+use game_client::{
+    core::subsystems::InGameUISubsystem,
+    gui::{WindowStatus, window_manager::WindowManager},
+};
+use game_engine::common::system::radar::{
+    ICoord2D, RADAR_CELL_HEIGHT, RADAR_CELL_WIDTH, RGBAColorInt, RadarEventMarkerKind,
+    RadarEventType, RadarHeroReticleRect, RadarViewBoxLine, Region3D, clip_line_to_rect,
+    radar_draw_positions, radar_event_marker, should_refresh_w3d_object_overlay,
+};
+use gpui_kit::{
+    Div, ObjectFit, PathBuilder, RenderImage, Window, canvas, div, img, linear_color_stop,
+    linear_gradient, point, prelude::*, px, rgb, rgba,
+};
+use std::sync::Arc;
+
+type Image = Arc<RenderImage>;
+
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Rect(i32, i32, i32, i32);
+
+impl Rect {
+    fn layer(self, sx: f32, sy: f32) -> Div {
+        div()
+            .absolute()
+            .left(px(self.0 as f32 * sx))
+            .top(px(self.1 as f32 * sy))
+            .w(px(self.2 as f32 * sx))
+            .h(px(self.3 as f32 * sy))
+    }
+}
+
+/// The radar stores its southern row first. GPUI stores its northern row first
+/// and consumes BGRA. Do both conversions only when a texture changes.
+fn texture(bytes: &[u8]) -> Option<Image> {
+    let mut pixels =
+        image::RgbaImage::from_raw(RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT, bytes.to_vec())?;
+    image::imageops::flip_vertical_in_place(&mut pixels);
+    for pixel in pixels.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Some(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
+}
+
+#[derive(Default)]
+pub(crate) struct Radar {
+    pub(crate) hero_reticle: Option<Image>,
+    owner: Option<Arc<()>>,
+    extent: Region3D,
+    bounds: Rect,
+    map: Rect,
+    layers: [Option<Image>; 3],
+    terrain_generation: u64,
+    shroud_revision: u64,
+    overlay_frame: u32,
+    heroes: Vec<u32>,
+    reticles: Vec<RadarHeroReticleRect>,
+    lines: Vec<RadarViewBoxLine>,
+    retired: Vec<Image>,
+    dirty: bool,
+}
+
+impl Radar {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.owner.is_none()
+    }
+
+    pub(crate) fn take_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.dirty)
+    }
+
+    pub(crate) fn release_retired(&mut self, window: &mut Window) {
+        for image in self.retired.drain(..) {
+            let _ = window.drop_image(image);
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.dirty |= self.owner.take().is_some();
+        self.retired
+            .extend(self.layers.iter_mut().filter_map(Option::take));
+        self.heroes.clear();
+        self.reticles.clear();
+        self.lines.clear();
+    }
+
+    /// A hidden radar can reuse the hero artwork. A detached host cannot.
+    pub(crate) fn reset(&mut self) {
+        self.clear();
+        if let Some(icon) = self.hero_reticle.take() {
+            self.retired.push(icon);
+        }
+    }
+
+    pub(crate) fn update(
+        &mut self,
+        frame: &NativeRadarFrame,
+        windows: &WindowManager,
+        ui: Option<&mut InGameUISubsystem>,
+    ) -> Option<i32> {
+        let result = self.capture(frame, windows, ui);
+        if result.is_none() {
+            self.clear();
+        }
+        result
+    }
+
+    fn replace(&mut self, index: usize, data: &[u8]) -> Option<()> {
+        let next = texture(data)?;
+        if let Some(previous) = self.layers[index].replace(next) {
+            self.retired.push(previous);
+        }
+        self.dirty = true;
+        Some(())
+    }
+
+    fn capture(
+        &mut self,
+        frame: &NativeRadarFrame,
+        windows: &WindowManager,
+        ui: Option<&mut InGameUISubsystem>,
+    ) -> Option<i32> {
+        let radar = frame.presentation().filter(|r| r.is_radar_shown())?;
+        let left = windows.find_window_by_name("ControlBar.wnd:LeftHUD")?;
+        let left = left.borrow();
+        // A movie takes priority. A custom callback or visible child needs its
+        // normal draw order. Delegation would also suppress its whole subtree.
+        if !left.has_radar_draw_callback()
+            || left.is_hidden()
+            || left.get_status().contains(WindowStatus::SEE_THRU)
+            || left.instance_data().video_buffer.is_some()
+            || left
+                .children()
+                .iter()
+                .any(|child| !child.borrow().is_hidden())
+        {
+            return None;
+        }
+        let mut parent = left.get_parent();
+        while let Some(node) = parent {
+            let node = node.borrow();
+            if node.is_hidden() {
+                return None;
+            }
+            parent = node.get_parent();
+        }
+        let (x, y) = left.get_screen_position();
+        let (w, h) = left.get_size();
+        if w <= 2 || h <= 2 {
+            return None;
+        }
+        let bounds = Rect(x + 1, y + 1, w - 2, h - 2);
+        let extent = radar.map_extent();
+        let (ul, lr) = radar_draw_positions(bounds.0, bounds.1, bounds.2, bounds.3, extent);
+        let (mw, mh) = (lr.x - ul.x, lr.y - ul.y);
+        if mw <= 0 || mh <= 0 {
+            return None;
+        }
+        let map = Rect(ul.x, ul.y, mw, mh);
+        self.dirty |= self.bounds != bounds || self.map != map;
+        self.bounds = bounds;
+        self.map = map;
+        let fresh = self.extent != extent
+            || !self
+                .owner
+                .as_ref()
+                .is_some_and(|owner| Arc::ptr_eq(owner, radar.identity()));
+        if fresh || self.terrain_generation != radar.terrain_generation() {
+            self.replace(0, radar.get_terrain_texture())?;
+            self.terrain_generation = radar.terrain_generation();
+        }
+        let tick = radar.current_frame();
+        if fresh || (self.overlay_frame != tick && should_refresh_w3d_object_overlay(tick)) {
+            self.replace(1, radar.build_object_overlay_texture_rgba())?;
+            self.overlay_frame = tick;
+            self.heroes = radar.build_hero_reticle_object_ids();
+        }
+        if fresh || self.shroud_revision != radar.shroud_revision() {
+            self.replace(2, radar.build_shroud_texture_rgba())?;
+            self.shroud_revision = radar.shroud_revision();
+        }
+        self.extent = extent;
+        self.owner = Some(radar.identity().clone());
+
+        let reticles = if self.heroes.is_empty() {
+            Vec::new()
+        } else {
+            let size = self.hero_reticle.as_ref()?.size(0);
+            radar.build_hero_reticle_rects_for_objects(
+                &self.heroes,
+                ul.x,
+                ul.y,
+                mw,
+                mh,
+                size.width.into(),
+                size.height.into(),
+            )
+        };
+        self.dirty |= self.reticles != reticles;
+        self.reticles = reticles;
+
+        let mut lines = Vec::with_capacity(radar.draw_events().len() * 3 + 4);
+        for event in radar.draw_events() {
+            let kind = if event.event_type == RadarEventType::BeaconPulse {
+                RadarEventMarkerKind::Beacon
+            } else {
+                RadarEventMarkerKind::Generic
+            };
+            let marker = radar_event_marker(event, tick, ul.x, ul.y, mw, mh, kind);
+            let [a, b, c] = marker.points;
+            for (p, q) in [(a, b), (b, c), (c, a)] {
+                if let Some((start, end)) = clip_line_to_rect(p, q, ul.x, ul.y, mw, mh) {
+                    lines.push(RadarViewBoxLine {
+                        start,
+                        end,
+                        start_color: marker.color1,
+                        end_color: marker.color2,
+                    });
+                }
+            }
+        }
+        if let Some(view) = frame.view_box() {
+            lines.extend(radar.build_view_box_lines(
+                view.origin_world,
+                view.corners,
+                ul.x,
+                ul.y,
+                mw,
+                mh,
+                x,
+                y,
+                w,
+                h,
+            ));
+        }
+        lines.retain(|line| line.start != line.end);
+        self.dirty |= self.lines != lines;
+        self.lines = lines;
+        // Do not consume events when the original callback must still run.
+        NativeRadarFrame::admit(radar, ui);
+        Some(left.get_id())
+    }
+
+    pub(crate) fn paint(&self, mut layer: Div, sx: f32, sy: f32) -> Div {
+        if self.is_empty() {
+            return layer;
+        }
+        let Rect(x, y, w, h) = self.bounds;
+        let Rect(mx, my, mw, mh) = self.map;
+        layer = layer.child(self.bounds.layer(sx, sy).bg(rgb(0)));
+        for edge in [
+            (mx > x, Rect(mx, y, 1, h)),
+            (mx + mw < x + w, Rect(mx + mw + 1, y, 1, h)),
+            (my > y, Rect(x, my, w, 1)),
+            (my + mh < y + h, Rect(x, my + mh + 1, w, 1)),
+        ] {
+            if edge.0 {
+                layer = layer.child(edge.1.layer(sx, sy).bg(rgb(0x323232)));
+            }
+        }
+        let picture = |image: &Image| img(image.clone()).size_full().object_fit(ObjectFit::Fill);
+        for image in self.layers.iter().flatten() {
+            layer = layer.child(self.map.layer(sx, sy).child(picture(image)));
+        }
+        if let Some(icon) = &self.hero_reticle {
+            for r in &self.reticles {
+                layer = layer.child(
+                    Rect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1)
+                        .layer(sx, sy)
+                        .child(picture(icon)),
+                );
+            }
+        }
+        if self.lines.is_empty() {
+            return layer;
+        }
+        let lines = self.lines.clone();
+        layer.child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    let pos = |p: ICoord2D| {
+                        point(
+                            bounds.origin.x + px(p.x as f32 * sx),
+                            bounds.origin.y + px(p.y as f32 * sy),
+                        )
+                    };
+                    let color = |c: RGBAColorInt| rgba(u32::from_be_bytes([c.r, c.g, c.b, c.a]));
+                    for line in lines {
+                        let mut path = PathBuilder::stroke(px(sx.min(sy).max(0.5)));
+                        path.move_to(pos(line.start));
+                        path.line_to(pos(line.end));
+                        let dx = (line.end.x - line.start.x) as f32 * sx;
+                        let dy = (line.end.y - line.start.y) as f32 * sy;
+                        if let Ok(path) = path.build() {
+                            window.paint_path(
+                                path,
+                                linear_gradient(
+                                    dx.atan2(-dy).to_degrees(),
+                                    linear_color_stop(color(line.start_color), 0.),
+                                    linear_color_stop(color(line.end_color), 1.),
+                                ),
+                            );
+                        }
+                    }
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graphics::radar_view::RadarCamera;
+    use game_client::gui::game_window::WindowEventEffects;
+    use game_engine::common::system::radar::{Coord3D, RadarSystem};
+
+    #[test]
+    fn map_bottom_is_first_source_row_and_channels_keep_alpha() {
+        let mut rgba = vec![0; (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT * 4) as usize];
+        rgba[..4].copy_from_slice(&[255, 192, 16, 123]);
+        let image = texture(&rgba).unwrap();
+        let offset = ((RADAR_CELL_HEIGHT - 1) * RADAR_CELL_WIDTH * 4) as usize;
+        assert_eq!(
+            &image.as_bytes(0).unwrap()[offset..offset + 4],
+            &[16, 192, 255, 123]
+        );
+        assert_eq!(&image.as_bytes(0).unwrap()[..4], &[0; 4]);
+        assert!(texture(&[]).is_none());
+    }
+
+    #[test]
+    fn only_teardown_retires_the_shared_hero_icon_once() {
+        let mut radar = Radar::default();
+        radar.hero_reticle = texture(&vec![
+            0;
+            (RADAR_CELL_WIDTH * RADAR_CELL_HEIGHT * 4) as usize
+        ]);
+        radar.clear();
+        assert!(radar.hero_reticle.is_some());
+        radar.reset();
+        radar.reset();
+        assert!(radar.hero_reticle.is_none());
+        assert_eq!(radar.retired.len(), 1);
+    }
+
+    #[test]
+    fn only_visible_owned_radar_admits_events_and_reuses_unchanged_textures() {
+        let mut owner = RadarSystem::new();
+        owner.new_map_owned(Coord3D::new(0., 0., 0.), Coord3D::new(256., 128., 0.), &[]);
+        owner.force_on(true);
+        owner.create_event(
+            &Coord3D::new(128., 64., 0.),
+            RadarEventType::BeaconPulse,
+            1.,
+        );
+        let mut ui = InGameUISubsystem::default();
+        ui.set_radar_presentation(Arc::new(owner.presentation()));
+        let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
+        let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
+        let mut windows = WindowManager::new();
+        let (parent, left) = WindowEventEffects::with_standalone(|effects| {
+            let parent = windows
+                .create_window(None, 0, 0, 200, 200, effects)
+                .unwrap();
+            let left = windows
+                .create_window(Some(&parent), 0, 0, 130, 130, effects)
+                .unwrap();
+            (parent, left)
+        });
+        parent.borrow_mut().set_status(WindowStatus::HIDDEN);
+        left.borrow_mut().set_name("ControlBar.wnd:LeftHUD");
+        left.borrow_mut().set_radar_draw_callback();
+        let mut radar = Radar::default();
+        assert_eq!(radar.update(&frame, &windows, Some(&mut ui)), None);
+        assert!(ui.take_radar_acknowledgments().is_empty());
+        parent.borrow_mut().clear_status(WindowStatus::HIDDEN);
+        let id = left.borrow().get_id();
+        assert_eq!(radar.update(&frame, &windows, Some(&mut ui)), Some(id));
+        assert_eq!(radar.map.2, 128);
+        assert_eq!(radar.map.3, 64);
+        assert!(radar.take_dirty());
+        assert_eq!(ui.take_radar_acknowledgments().len(), 1);
+        assert_eq!(radar.update(&frame, &windows, Some(&mut ui)), Some(id));
+        assert!(ui.take_radar_acknowledgments().is_empty());
+        assert!(!radar.take_dirty());
+        assert!(radar.retired.is_empty());
+        let original = radar.layers.clone();
+        owner.clear_terrain_texture_rgba();
+        ui.set_radar_presentation(Arc::new(owner.presentation()));
+        let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
+        assert_eq!(radar.update(&frame, &windows, Some(&mut ui)), Some(id));
+        assert!(radar.take_dirty());
+        assert!(radar.layers[0] != original[0]);
+        assert!(radar.layers[1..] == original[1..]);
+        assert_eq!(radar.retired.len(), 1);
+        left.borrow_mut().set_draw_callback(|_, _, _| {});
+        assert_eq!(radar.update(&frame, &windows, Some(&mut ui)), None);
+        assert!(radar.is_empty());
+        assert_eq!(radar.retired.len(), 4);
+        assert!(radar.take_dirty());
+        radar.clear();
+        assert!(!radar.take_dirty());
+    }
+}

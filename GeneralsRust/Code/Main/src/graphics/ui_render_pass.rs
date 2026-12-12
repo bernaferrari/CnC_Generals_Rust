@@ -17,7 +17,8 @@ pub(crate) type NativeUiOverlay<'a> = dyn FnMut(
 /// This receiver cannot outlive the driving GameClient's renderer loan.
 #[cfg(feature = "game_client")]
 pub(crate) struct NativeUiDraw<'a> {
-    delegated_windows: &'a [i32],
+    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    surface: Option<(&'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface, &'a [i32])>,
     renderer: &'a mut UIRenderer,
     windows: &'a WindowManagerOwner,
     display: DisplayDrawFacts,
@@ -39,7 +40,8 @@ impl<'a> NativeUiDraw<'a> {
         ime: &'a game_client::gui::ime_manager::ImeManager,
     ) -> Self {
         Self {
-            delegated_windows: &[],
+            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            surface: None,
             renderer,
             windows,
             display,
@@ -55,8 +57,12 @@ impl<'a> NativeUiDraw<'a> {
         }
     }
     #[cfg(all(gpui_menu_native, target_os = "macos"))]
-    pub(crate) fn with_delegated_windows(mut self, ids: &'a [i32]) -> Self {
-        self.delegated_windows = ids;
+    pub(crate) fn with_gpui_surface(
+        mut self,
+        surface: &'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface,
+        ids: &'a [i32],
+    ) -> Self {
+        self.surface = Some((surface, ids));
         self
     }
     pub(crate) fn with_receiving_ui(
@@ -154,7 +160,7 @@ impl<'a> NativeUiDraw<'a> {
             .with_shell_ref(|shell| {
                 let mut context =
                     WindowDrawContext::new(Some(&mut *renderer), self.display.clone());
-                context.delegated_windows = self.delegated_windows;
+
                 context.ime = Some(self.ime);
                 context.receiving_power = Some(self.receiving_power);
                 context.shell_scheme = shell
@@ -163,6 +169,14 @@ impl<'a> NativeUiDraw<'a> {
                 self.windows.with_manager(|windows| {
                     if width > 0 && height > 0 {
                         windows.set_screen_size(width as i32, height as i32);
+                    }
+                    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                    if let Some((surface, ids)) = self.surface.as_mut() {
+                        surface.prepare(ids);
+                        context.delegated_windows = surface.begin(
+                            radar, windows, self.ui.as_deref_mut(),
+                        );
+                        context.renderer.as_deref_mut().unwrap().begin_window_projection();
                     }
                     if let Some(radar) = radar {
                         radar.draw_windows(windows, &mut context, self.ui.as_deref_mut());
@@ -185,6 +199,10 @@ impl<'a> NativeUiDraw<'a> {
                 game_client::gui::ui_globals::tick_cursor_tooltip_from_mouse(mouse);
             }
             game_client::gui::ui_globals::submit_cursor_tooltip_from_mouse(renderer, mouse);
+        }
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if let Some((surface, _)) = self.surface.as_mut() {
+            surface.collect(renderer);
         }
         if renderer.queued_draw_command_count() > 0 {
             let color = frame.color_view_arc();

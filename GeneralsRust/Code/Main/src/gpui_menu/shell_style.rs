@@ -189,7 +189,7 @@ pub(super) fn command_rail(
         )
 }
 
-pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Option<&super::SavePreview>) -> gpui_kit::Div {
+pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Option<&super::SavePreview>, emblem: Option<&Path>) -> gpui_kit::Div {
     use gpui_kit::{SharedString, component::Icon};
     let resume = resume.filter(|_| name == "ButtonContinue");
     let (icon, onward) = match name {
@@ -205,6 +205,7 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Optio
         "ButtonExit" | "ButtonQuit" | "ButtonExitGame" => ("icons/close.svg", false),
         "ButtonBack" | "ButtonCancel" | "ButtonDiffBack" | "ButtonLoadReplayBack"
         | "ButtonSingleBack" | "ButtonMultiBack" => ("icons/arrow-left.svg", false),
+        "ButtonUSA" | "ButtonChina" | "ButtonGLA" => ("icons/flag.svg", true),
         "ButtonCampaign" => ("icons/flag.svg", true),
         "ButtonTRAINING" => ("icons/play.svg", false),
         "ButtonOnline" | "ButtonNetwork" => ("icons/globe.svg", true),
@@ -220,7 +221,9 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Optio
         .justify_start()
         .text_left()
         .gap_3()
-        .child(Icon::default().path(icon).size(px(18.)))
+        .child(div().w(px(20.)).flex_none().flex().items_center().justify_center()
+            .children(emblem.map(|path| img(path).flex_none().size(px(32.)).object_fit(ObjectFit::Contain)))
+            .children(emblem.is_none().then(|| Icon::default().path(icon).size(px(18.)))))
         .child(
             div()
                 .flex_1()

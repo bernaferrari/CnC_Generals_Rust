@@ -143,7 +143,7 @@ pub use host_window::{HostWindow, IntoHostWindow};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod multi_instance;
 #[cfg(gpui_menu_native)]
-mod gpui_menu_host;
+pub(crate) mod gpui_menu_host;
 #[cfg(all(gpui_menu_native, target_os = "macos"))]
 mod gpui_single_host;
 mod run_loop;

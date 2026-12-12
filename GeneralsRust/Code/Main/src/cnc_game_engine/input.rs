@@ -2692,6 +2692,9 @@ impl CnCGameEngine {
                 receiving_ui,
                 mouse,
             ) = game_client.split_render_bridge_drawables_and_ui_renderer();
+            #[cfg(gpui_menu_native)]
+            let menu_projected = capture_shell_backdrop.is_some()
+                || self.gpui_menu.as_ref().is_some_and(|menu| menu.renders_in_process_overlay());
             let mut ui_draw = ui_renderer.map(|renderer| {
                 let draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
                     renderer,
@@ -2704,8 +2707,12 @@ impl CnCGameEngine {
                 .with_receiving_power_observation(receiving_power)
                 .with_receiving_ui(receiving_ui);
                 #[cfg(all(gpui_menu_native, target_os = "macos"))]
-                let draw = draw.with_delegated_windows(self.gpui_menu.as_ref()
-                    .map_or(&[][..], |host| host.hud.delegated.as_slice()));
+                let draw = match self.gpui_menu.as_mut() {
+                    Some(host) if host.hud_enabled && !menu_projected => draw.with_gpui_surface(
+                        &mut host.surface, &host.hud.delegated,
+                    ),
+                    _ => draw,
+                };
                 draw
             });
             let mut ui_overlay =
@@ -2721,12 +2728,7 @@ impl CnCGameEngine {
                     // controls. Skip duplicate WND menu buttons when GPUI is
                     // rendering the active menu overlay (or capturing a frame).
                     #[cfg(gpui_menu_native)]
-                    if capture_shell_backdrop.is_some()
-                        || self
-                            .gpui_menu
-                            .as_ref()
-                            .is_some_and(|menu| menu.renders_in_process_overlay())
-                    {
+                    if menu_projected {
                         return Ok(());
                     }
                     if let Some(ui) = ui_draw.as_mut() {

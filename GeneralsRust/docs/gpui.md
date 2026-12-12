@@ -18,8 +18,23 @@ During a match with GPUI menus, press **Control + Shift + H** to switch the HUD 
 
 WND is the default menu backend. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the macOS single-window host.
 
-## What each renderer owns
+## Offline presentation coverage
 
-- WGPU renders the battlefield. GPUI composites menus and the supported HUD controls over it.
-- The original WND controls supply geometry, localized labels, prices, callbacks and hit targets. GPUI draws command and queue portraits, cash, construction and countdown text, descriptions and a production progress strip.
-- The radar, frame, original production clock and special button states still draw through the game renderer. A control stays with WND if its artwork is unavailable. This lets you compare individual controls without duplicating gameplay logic.
+| Area | GPUI presentation | Original behavior retained |
+| --- | --- | --- |
+| Shell | Main menu, Solo Play with campaign insignias, difficulty, general roster, skirmish, map selection, options, honors and credits | WND actions, order, availability and selection |
+| Match transitions | Startup, deployment, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
+| Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
+| Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, flashes and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
+| Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
+
+WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
+
+The synchronous restore pump can draw its native progress display under a GPUI caption while the main thread is busy. Unsupported textures or blend modes stay with WGPU. A missing portrait leaves the original command button in charge until the GPUI artwork is ready. The live 3D view and these fallbacks are separate from menu navigation.
+
+## Checking a build
+
+Run the Main library tests with the same features and filter on `gpui_menu::`, `gpui_menu_host::`, `gpui_single_host::` and `graphics::ui_radar::`. In GameClient, `video_texture_reuse_tests::` checks that projection leaves scene annotations and unclaimed draws intact. The Challenge callback tests exercise the hidden roster after a game reset.
+
+For a live audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives and retained GPU draws. Compare the same scene with both HUD settings. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.

@@ -289,6 +289,13 @@ impl GeneralsGpuiHostView {
 
         if let Err(err) = self.drain_and_apply_menu_events(cx) {
             error!("GPUI menu action failed: {err}");
+            // A failed retirement can invalidate the old world. Never keep
+            // ticking or forwarding input into a partially dismantled session.
+            if self.engine.as_ref().is_some_and(|engine| engine.current_state == super::GameState::Exiting) {
+                self.init_error = Some(err);
+                cx.notify();
+                return false;
+            }
         }
 
         if self.pending_restore.is_some() {
@@ -356,7 +363,7 @@ impl GeneralsGpuiHostView {
 
         if let Some(engine) = self.engine.as_mut() {
             let present = engine.render_limit.due(started) && engine.should_present_w3d_frame();
-            if present && engine.update_gpui_hud(!self.menu_visible) {
+            if present && engine.update_gpui_hud(!self.menu_visible, window) {
                 cx.notify();
             }
             if present
@@ -374,6 +381,11 @@ impl GeneralsGpuiHostView {
                     }
                     _ => {}
                 }
+            }
+            if let Some(host) = engine.gpui_menu.as_mut()
+                && host.surface.finish(window, !self.menu_visible && host.hud_enabled)
+            {
+                cx.notify();
             }
             if engine.is_quit_requested() {
                 self.shutdown();
@@ -567,8 +579,19 @@ impl Render for GeneralsGpuiHostView {
                 .items_center()
                 .justify_center()
                 .p_8()
-                .text_color(rgba(0xff8888ff))
-                .child(SharedString::from(format!("Engine error: {err}")))
+                .child(div().w(px(500.)).max_w_full().flex().flex_col().gap_4()
+                    .p_6().bg(rgba(0x101f32ff)).border_1().border_color(rgba(0x37516cff))
+                    .child(div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xffd38aff)).child("Unable to continue"))
+                    .child(div().text_sm().text_color(rgba(0xd0dceaff))
+                        .child(SharedString::from(err.clone())))
+                    .child(div().id("exit-failed-session").cursor_pointer().px_4().py_2()
+                        .bg(rgba(0xffd38aff)).text_color(rgba(0x09111dff)).text_center()
+                        .hover(|s| s.bg(rgba(0xffe2acff))).child("Exit game")
+                        .on_click(cx.listener(|view, _, _, cx| {
+                            view.shutdown();
+                            cx.quit();
+                        }))))
                 .into_any_element();
         }
 
@@ -613,7 +636,15 @@ impl Render for GeneralsGpuiHostView {
 
         if self.pending_restore.is_some() {
             self.restore_clear_requested = None;
-            return div().size_full().into_any_element();
+            // The native load pump advances synchronously on this same thread.
+            // Keep the GPUI save identity above it without obscuring its live bar.
+            let caption = self.menu_view.as_ref().map(|menu| menu.read(cx).restore_caption());
+            return div().size_full().p_5().flex().items_start()
+                .children(caption.map(|text| div().max_w_full().truncate()
+                    .px_4().py_2().bg(rgba(0x081524ee))
+                    .border_l_2().border_color(rgba(0xffcf84ff))
+                    .text_sm().text_color(rgba(0xffdfa0ff)).child(text)))
+                .into_any_element();
         }
 
         if self.menu_visible
@@ -628,6 +659,8 @@ impl Render for GeneralsGpuiHostView {
             .id("generals-live-3d-viewport")
             .size_full()
             .relative()
+            .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
+                .and_then(|host| host.surface.render(window)))
             .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
                 .and_then(|host| host.hud.render(window)))
             .cursor(self.last_cursor)

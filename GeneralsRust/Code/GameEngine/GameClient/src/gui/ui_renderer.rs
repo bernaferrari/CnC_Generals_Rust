@@ -158,10 +158,10 @@ fn prepare_text_canvas(
 /// Vertex data for UI rendering
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
-struct UIVertex {
-    position: [f32; 3],  // xyz
-    tex_coord: [f32; 2], // uv
-    color: [f32; 4],     // rgba
+pub struct UIVertex {
+    pub position: [f32; 3],  // xyz
+    pub tex_coord: [f32; 2], // uv
+    pub color: [f32; 4],     // rgba
 }
 
 /// Instance data for batched rendering
@@ -237,7 +237,7 @@ impl UIRect {
 }
 
 /// Text layout information
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TextLayout {
     pub text: String,
     /// Pixel em height (C++ GDI: MulDiv(point, 96, 72)).
@@ -248,6 +248,25 @@ pub struct TextLayout {
     pub vertical_alignment: VerticalAlignment,
     pub word_wrap: bool,
     pub single_line: bool,
+}
+
+/// Draws produced by the original WND callbacks during a host overlay pass.
+/// Vertex indices refer to the borrowed frame buffer, never a prior frame.
+pub struct WindowPaint<'a> {
+    pub vertices: &'a [UIVertex],
+    pub indices: &'a [u32],
+    pub texture: Option<&'a TextureView>,
+    pub video: Option<(u32, u32, &'a [u8])>,
+    pub text: Option<(&'a TextLayout, bool)>,
+    pub blend: UIBlendMode,
+    pub clip: Option<UIRect>,
+}
+
+#[derive(Default)]
+struct WindowProjection {
+    start: Option<usize>,
+    labels: Vec<(usize, TextLayout, bool)>,
+    video: HashMap<TextureView, (u32, u32, Vec<u8>)>,
 }
 
 /// Per-frame CPU-side UI command state.
@@ -540,6 +559,7 @@ pub struct UIRenderer {
 
     // Command batching
     frame_buffers: UIFrameBuffers,
+    projection: WindowProjection,
     diagnostics: UiDiagnosticsState,
 
     // Performance statistics
@@ -1257,6 +1277,7 @@ impl UIRenderer {
             view_projection: Mat4::IDENTITY,
             current_time: 0.0,
             frame_buffers: UIFrameBuffers::default(),
+            projection: WindowProjection::default(),
             diagnostics: UiDiagnosticsState::default(),
             last_frame_stats: RenderStats::default(),
         })
@@ -1346,6 +1367,43 @@ impl UIRenderer {
     /// drawable UI before the post-scene WND traversal happens.
     pub fn begin_overlay_frame(&mut self) {
         self.frame_buffers.begin_overlay();
+    }
+
+    /// Only the subsequent winRepaint commands belong to the UI host.
+    /// Earlier scene annotations and world-space effects stay on WGPU.
+    pub fn begin_window_projection(&mut self) {
+        self.projection.start = Some(self.frame_buffers.queued_draws.len());
+    }
+
+    /// Deliver callback output in repaint order, retaining unsupported GPU
+    /// resources in the original pass. Text is always owned by the host.
+    pub fn project_windows(&mut self, mut accept: impl FnMut(WindowPaint<'_>) -> bool) {
+        let Some(start) = self.projection.start.take() else { return };
+        let buffers = &mut self.frame_buffers;
+        let mut labels = self.projection.labels.iter().peekable();
+        let mut index = 0;
+        buffers.queued_draws.retain(|draw| {
+            let i = index;
+            index += 1;
+            if i < start {
+                return true;
+            }
+            let text = labels.next_if(|(key, _, _)| *key == i)
+                .map(|(_, layout, bold)| (layout, *bold));
+            let texture = draw.texture.as_deref().filter(|view| *view != self.default_texture.as_ref());
+            let video = texture.and_then(|view| self.projection.video.get(view))
+                .map(|(w, h, data)| (*w, *h, data.as_slice()));
+            let offset = draw.index_start as usize;
+            !accept(WindowPaint {
+                vertices: &buffers.queued_vertices,
+                indices: &buffers.queued_indices[offset..offset + draw.index_count as usize],
+                texture,
+                video,
+                text,
+                blend: draw.blend_mode,
+                clip: draw.scissor_rect,
+            }) && text.is_none()
+        });
     }
 
     /// Bound empty-frame diagnostics independently for each renderer.
@@ -1532,6 +1590,9 @@ impl UIRenderer {
         };
         let mut slot = self.video_textures.remove(&slot_key);
         let view = upload.update_or_create_rgba(&mut slot, width, height, data);
+        if self.projection.start.is_some() {
+            self.projection.video.insert((*view).clone(), (width, height, data.to_vec()));
+        }
         if let Some(cached) = slot {
             self.video_textures.insert(slot_key, cached);
         }
@@ -1712,6 +1773,16 @@ impl UIRenderer {
         if layout.text.is_empty() || layout.bounds.width <= 0.0 || layout.bounds.height <= 0.0
             || layout.color[3].clamp(0.0, 1.0) == 0.0
         {
+            return Ok(());
+        }
+        if self.projection.start.is_some() {
+            // Keep the command index so subsequent scissor writes and label
+            // ordering work without rasterizing a second copy into the atlas.
+            let index = self.frame_buffers.queued_draws.len();
+            self.draw_rect(layout.bounds, [0.; 4], z_order);
+            if self.frame_buffers.queued_draws.len() > index {
+                self.projection.labels.push((index, layout.clone(), bold));
+            }
             return Ok(());
         }
         let cache_key = Self::text_layout_cache_key(layout, font_name, bold);
@@ -2106,6 +2177,9 @@ impl UIRenderer {
 
     /// End the current frame
     pub fn end_frame(&mut self) {
+        self.projection.start = None;
+        self.projection.labels.clear();
+        self.projection.video.clear();
         self.frame_buffers.end();
         self.text_atlas.end_frame();
     }
@@ -2777,6 +2851,39 @@ mod video_texture_reuse_tests {
         ))
         .ok()?;
         Some((Arc::new(device), Arc::new(queue)))
+    }
+
+    #[test]
+    fn projection_keeps_world_annotations_and_only_consumes_accepted_window_draws() {
+        crate::test_support::ensure_ambient_host();
+        let Some((device, queue)) = test_device_and_queue() else { return };
+        let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
+        ui.begin_overlay_frame();
+        let rect = UIRect::new(10., 20., 60., 30.);
+        ui.draw_rect(rect, [1.; 4], 0.);
+        ui.begin_window_projection();
+        ui.draw_rect(rect, [0.5; 4], 0.);
+        ui.draw_text_simple_named_with_scissor(
+            "Build", Vec2::ZERO, 12., [1.; 4], "Arial", true, rect,
+        ).unwrap();
+        ui.draw_rect(rect, [0.7; 4], 0.);
+        let mut count = 0;
+        ui.project_windows(|draw| {
+            count += 1;
+            if count == 2 {
+                let (label, bold) = draw.text.unwrap();
+                assert_eq!(label.text, "Build");
+                assert!(bold);
+                assert_eq!(draw.clip, Some(rect));
+            }
+            count != 3
+        });
+        assert_eq!(count, 3);
+        assert_eq!(ui.queued_draw_command_count(), 2);
+        ui.end_frame();
+        ui.begin_overlay_frame();
+        ui.project_windows(|_| panic!("prior frame leaked"));
+        ui.end_frame();
     }
 
     #[test]
