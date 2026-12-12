@@ -1255,12 +1255,8 @@ impl PresentationFrame {
         control_bar.apply_presentation_cameo_flashes(&self.cameo_flash);
         control_bar.apply_receiving_shortcuts(self.receiving_shortcuts.clone(), manager, effects);
         control_bar.apply_presentation_power(self.local_power_produced, self.local_power_consumed);
-        control_bar.apply_presentation_can_make(
-            &self
-                .can_make_cameos
-                .iter()
-                .map(|c| (c.template_name.clone(), c.can_make))
-                .collect::<Vec<_>>(),
+        control_bar.apply_production_quotes(
+            self.can_make_cameos.iter().map(|c| (c.template_name.as_str(), c.can_make, c.build_cost)),
         );
         control_bar.apply_presentation_buildable_hidden(
             self.can_make_cameos

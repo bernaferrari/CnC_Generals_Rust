@@ -38,6 +38,7 @@ struct GeneralsGpuiHostView {
     // Restoring a snapshot presents WND loading frames synchronously. Give
     // the transparent GPUI layer one paint to retire the previous menu first.
     pending_restore: Option<MenuEvent>,
+    restore_clear_requested: Option<Instant>,
     game_focus: FocusHandle,
     last_physical_size: (u32, u32),
     last_frame_start: Option<Instant>,
@@ -133,6 +134,7 @@ impl GeneralsGpuiHostView {
             menu_view: None,
             menu_visible: false,
             pending_restore: None,
+            restore_clear_requested: None,
             menu_events,
             game_focus,
             last_physical_size: (phys_w, phys_h),
@@ -159,6 +161,12 @@ impl GeneralsGpuiHostView {
             self.menu_events.try_iter().for_each(drop);
             return Ok(());
         };
+        // Inactive windows can paint more slowly than the engine ticks. Wait
+        // for Render to retire the old layer, bounded if macOS occludes it.
+        if self.restore_clear_requested.is_some_and(|start| start.elapsed() < Duration::from_millis(150)) {
+            return Ok(());
+        }
+        self.restore_clear_requested = None;
         if let Some(MenuEvent::Activate { revision, action, edits }) = self.pending_restore.take() {
             self.menu_events.try_iter().for_each(drop);
             cx.notify();
@@ -210,8 +218,11 @@ impl GeneralsGpuiHostView {
                     MenuAction::Press(_) | MenuAction::SubmitText(_) | MenuAction::DismissCredits
                 );
                 if matches!(&action, MenuAction::Press(name)
-                    if name == "MainMenu.wnd:ButtonContinue" || name.ends_with(":ButtonLoadConfirm"))
+                    if name == "MainMenu.wnd:ButtonContinue"
+                        || name.ends_with(":ButtonLoadConfirm")
+                        || (current_layout == "saveload.wnd" && name.ends_with(":ButtonLoad")))
                 {
+                    self.restore_clear_requested = Some(Instant::now());
                     self.pending_restore = Some(MenuEvent::Activate { revision, action, edits });
                     cx.notify();
                     break;
@@ -341,11 +352,11 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_mut() {
-            if engine.update_gpui_hud(!self.menu_visible) {
+            let present = engine.render_limit.due(started) && engine.should_present_w3d_frame();
+            if present && engine.update_gpui_hud(!self.menu_visible) {
                 cx.notify();
             }
-            if engine.render_limit.due(started)
-                && engine.should_present_w3d_frame()
+            if present
                 && let Err(err) = engine.render()
             {
                 warn!("Engine render failed: {err:#}");
@@ -582,6 +593,7 @@ impl Render for GeneralsGpuiHostView {
         }
 
         if self.pending_restore.is_some() {
+            self.restore_clear_requested = None;
             return div().size_full().into_any_element();
         }
 
@@ -820,6 +832,7 @@ pub fn run_cnc_game_in_gpui(
                                     menu_view: None,
                                     menu_visible: false,
                                     pending_restore: None,
+                                    restore_clear_requested: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
                                     last_physical_size: (width, height),

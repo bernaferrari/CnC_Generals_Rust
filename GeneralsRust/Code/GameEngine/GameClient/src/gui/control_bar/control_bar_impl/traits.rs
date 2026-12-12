@@ -83,6 +83,7 @@ impl ControlBar {
         self.presentation_money = None;
         self.presentation_power = (0, 0);
         self.presentation_can_make.clear();
+        self.presentation_build_costs.clear();
         self.presentation_buildable_hidden.clear();
         self.presentation_command_overrides.clear();
         self.presentation_unlocked_sciences.clear();

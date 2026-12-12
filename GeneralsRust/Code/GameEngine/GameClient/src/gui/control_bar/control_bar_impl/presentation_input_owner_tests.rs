@@ -80,7 +80,7 @@ fn presentation_input_owner_constructor_and_reset_are_isolated() {
     owner.with_manager(|wm| second.reset(wm).unwrap());
     assert!(second.presentation_can_make.is_empty());
     assert!(second.presentation_unlocked_sciences.is_empty());
-    assert_eq!(first.presentation_can_make_status("firsttank"), Some(2));
+    assert_eq!(first.presentation_quote("firsttank").0, Some(2));
     assert_eq!(first.presentation_unlocked_sciences, ["FirstScience"]);
 }
 
@@ -117,7 +117,7 @@ fn presentation_input_owner_availability_tick_refreshes_bound_tooltip_without_re
             bar.bind_command_definitions(Some(
                 game_engine::common::ini::command_definitions::CommandDefinitions::from_common(&services),
             ));
-            bar.apply_presentation_can_make(&[(command.object.clone(), 2)]);
+            bar.apply_production_quotes(std::iter::once((command.object.as_str(), 2, Some(1000))));
             owner.with_manager(|wm| bar.set_control_command(&window, &command, wm));
             let initial = presentation_input_owner_tooltip_text(&window.borrow(), bar.command_definitions());
             let command_string_pointer = window
@@ -126,12 +126,15 @@ fn presentation_input_owner_availability_tick_refreshes_bound_tooltip_without_re
                 .unwrap()
                 .command_name
                 .as_ptr();
-            bar.apply_presentation_can_make(&[(command.object.clone(), 4)]);
+            let bound_cost = || window.borrow().get_user_data::<CommandButton>().unwrap().presentation_build_cost;
+            assert_eq!(bound_cost(), Some(1000));
+            bar.apply_production_quotes(std::iter::once((command.object.as_str(), 4, Some(875))));
             let availability = HashMap::from([(
                 command.command_name.clone(),
                 (CommandAvailability::Restricted, None),
             )]);
             owner.with_manager(|wm| bar.apply_command_availability_to_windows(std::slice::from_ref(&command), &availability, wm));
+            assert_eq!(bound_cost(), Some(875));
             assert_ne!(
                 presentation_input_owner_tooltip_text(&window.borrow(), bar.command_definitions()),
                 initial
@@ -156,6 +159,7 @@ fn presentation_input_owner_availability_tick_refreshes_bound_tooltip_without_re
             );
             bar.apply_presentation_can_make(&[]);
             owner.with_manager(|wm| bar.apply_command_availability_to_windows(std::slice::from_ref(&command), &availability, wm));
+            assert_eq!(bound_cost(), None);
             assert!(
                 presentation_input_owner_tooltip_text(&window.borrow(), bar.command_definitions()).is_empty(),
                 "missing frozen status must not reuse the previous denial"

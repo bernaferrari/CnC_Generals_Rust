@@ -81,7 +81,7 @@ fn receiving_upgrade_tooltip_uses_own_purchased_conflicting_and_cost_observation
             &layout,
             &command,
             status,
-            &mut TooltipState::default(),
+            None,
             &mut manager,
             source,
         effects));
@@ -117,7 +117,7 @@ fn receiving_upgrade_tooltip_uses_own_purchased_conflicting_and_cost_observation
         &layout,
         &command,
         status,
-        &mut TooltipState::default(),
+        None,
         &mut manager,
         source,
     effects));

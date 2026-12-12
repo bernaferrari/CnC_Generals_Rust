@@ -6,6 +6,9 @@ pub struct PresentationCanMakeCameo {
     pub template_name: String,
     /// C++ CanMakeType ordinal residual (CANMAKE_*).
     pub can_make: u32,
+    /// Local player's current quote, including production modifiers and handicap.
+    #[serde(default)]
+    pub build_cost: Option<u32>,
     /// True when CANMAKE_OK residual.
     pub available: bool,
     /// Optional HelpBox status message residual (None when OK / silent statuses).

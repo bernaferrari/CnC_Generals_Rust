@@ -97,7 +97,7 @@ pub(super) fn stage(backdrop: StageBackdrop<'_>, colors: &ColorTokens) -> gpui_k
     let base = div().relative().size_full().overflow_hidden();
     let base = match backdrop {
         StageBackdrop::Solid => base.bg(colors.background),
-        StageBackdrop::Image(path) => base.bg(colors.background).child(
+        StageBackdrop::Image(path) => base.child(
             img(path)
                 .absolute()
                 .inset_0()
@@ -189,8 +189,9 @@ pub(super) fn command_rail(
         )
 }
 
-pub(super) fn command_label(name: &str, text: &str, enabled: bool, continue_map: Option<&str>) -> gpui_kit::Div {
+pub(super) fn command_label(name: &str, text: &str, enabled: bool, resume: Option<&super::SavePreview>) -> gpui_kit::Div {
     use gpui_kit::{SharedString, component::Icon};
+    let resume = resume.filter(|_| name == "ButtonContinue");
     let (icon, onward) = match name {
         "ButtonSinglePlayer" => ("icons/play.svg", true),
         "ButtonSave" => ("icons/save.svg", true),
@@ -228,12 +229,22 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool, continue_map:
                 .font_weight(FontWeight::SEMIBOLD)
                 .flex().flex_col()
                 .child(SharedString::from(text.to_owned()))
-                .when_some(continue_map.filter(|map| name == "ButtonContinue" && !map.is_empty()), |label, map| {
-                    label.child(div().truncate().text_size(px(12.)).line_height(px(16.))
+                .when_some(resume, |label, save| {
+                    label.child(div().flex().items_center().gap(px(6.)).min_w(px(0.))
+                        .text_size(px(12.)).line_height(px(17.))
                         .font_weight(FontWeight::MEDIUM).text_color(rgba(0xc0d1e2ff))
-                        .child(SharedString::from(map.to_owned())))
+                        .child(div().min_w(px(0.)).truncate().child(SharedString::from(save.map.clone())))
+                        .children(save.elapsed.map(|elapsed| {
+                            div().flex_none().text_color(rgba(0x9fb4caff))
+                                .child(SharedString::from(super::match_clock(elapsed)))
+                        })))
                 }),
         )
+        .children(resume.and_then(|save| save.image.as_deref()).map(|path| {
+            div().flex_none().relative().w(px(68.)).h(px(40.)).rounded(px(3.))
+                .overflow_hidden().border_1().border_color(rgba(0xead09a80))
+                .child(img(path).size_full().object_fit(ObjectFit::Cover))
+        }))
         .children((onward && enabled).then(|| {
             Icon::default()
                 .path("icons/chevron-right.svg")

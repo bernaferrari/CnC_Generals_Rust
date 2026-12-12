@@ -1555,6 +1555,13 @@ impl PresentationFrame {
                 });
             if let Some(pid) = producer {
                 can_make_producer_id = Some(pid.0);
+                // ControlBarPopupDescription.cpp uses calcCostToBuild(player), even
+                // when a full queue or insufficient funds disables the command.
+                let build_cost = |name: &str| {
+                    let player = local?;
+                    let base = logic.templates.get(name)?.build_cost.supplies;
+                    Some(logic.modified_build_cost_supplies(player.id, name, base))
+                };
                 // Sample residual templates by factory kind.
                 let samples: &[&str] = {
                     let o = logic.host_object(pid);
@@ -1611,6 +1618,7 @@ impl PresentationFrame {
                             == crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK,
                         help_status: help,
                         buildable_hidden: logic.human_control_bar_buildable_hidden(*name),
+                        build_cost: build_cost(*name),
                     });
                 }
                 if let Some(o) = logic.host_object(pid) {
@@ -1638,6 +1646,7 @@ impl PresentationFrame {
                                     == crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK,
                                 help_status: help,
                                 buildable_hidden: logic.human_control_bar_buildable_hidden(*producible),
+                                build_cost: build_cost(*producible),
                             });
                         }
                     }
@@ -1660,6 +1669,7 @@ impl PresentationFrame {
                                 available: status == crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK,
                                 help_status: can_make_type_help_box_message_residual(status,is_struct).map(str::to_string),
                                 buildable_hidden: logic.human_control_bar_buildable_hidden(&target),
+                                build_cost: build_cost(&target),
                             });
                         }
                     }

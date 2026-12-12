@@ -33,35 +33,48 @@ fn write_menu_artwork(
     destination: &Path,
     resolve_image: impl FnOnce(&str) -> Option<image::DynamicImage>,
 ) -> bool {
-    use game_client::display::image::ImageStatus;
-    use image::{GenericImageView, ImageFormat};
-
     let decoded;
     let page = if let Some(image) = source.get_image_data() {
         image
     } else {
-        decoded = resolve_image(source.get_filename()).or_else(|| {
-            let filename = source.get_filename().replace('\\', "/");
-            let stem = Path::new(&filename).file_stem()?.to_str()?;
-            let mut assets = assets.lock().ok()?;
-            // Localized Zero Hour textures (e.g. Zero Hour logo and lobby icons
-            // in EnglishZH.big) live under Data/English/Art/Textures/ and must
-            // win over base-game Art/Textures/ fallbacks.
-            [
-                (format!("Data/English/Art/Textures/{stem}.tga"), ImageFormat::Tga),
-                (format!("Data/English/Art/Textures/{stem}.dds"), ImageFormat::Dds),
-                (format!("Art/Textures/{stem}.dds"), ImageFormat::Dds),
-                (format!("Art/Textures/{stem}.tga"), ImageFormat::Tga),
-            ]
-            .into_iter()
-            .find_map(|(path, format)| {
-                let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
-                image::load_from_memory_with_format(&bytes, format).ok()
-            })
-        });
-        let Some(image) = decoded.as_ref() else { return false };
-        image
+        let Some(image) = resolve_image(source.get_filename())
+            .or_else(|| decode_menu_page(source.get_filename(), assets)) else { return false };
+        decoded = image;
+        &decoded
     };
+    crop_menu_artwork(source, page).is_some_and(|image| image.save(destination).is_ok())
+}
+
+fn decode_menu_page(
+    filename: &str,
+    assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+) -> Option<image::DynamicImage> {
+    use image::ImageFormat;
+    let filename = filename.replace('\\', "/");
+    let stem = Path::new(&filename).file_stem()?.to_str()?;
+    let mut assets = assets.lock().ok()?;
+    // Localized Zero Hour textures (e.g. Zero Hour logo and lobby icons
+    // in EnglishZH.big) live under Data/English/Art/Textures/ and must
+    // win over base-game Art/Textures/ fallbacks.
+    [
+        (format!("Data/English/Art/Textures/{stem}.tga"), ImageFormat::Tga),
+        (format!("Data/English/Art/Textures/{stem}.dds"), ImageFormat::Dds),
+        (format!("Art/Textures/{stem}.dds"), ImageFormat::Dds),
+        (format!("Art/Textures/{stem}.tga"), ImageFormat::Tga),
+    ]
+    .into_iter()
+    .find_map(|(path, format)| {
+        let bytes = assets.archive_file_system_mut().open_file_sync(&path).ok()?;
+        image::load_from_memory_with_format(&bytes, format).ok()
+    })
+}
+
+fn crop_menu_artwork(
+    source: &game_client::display::image::Image,
+    page: &image::DynamicImage,
+) -> Option<image::DynamicImage> {
+    use game_client::display::image::ImageStatus;
+    use image::GenericImageView;
     let (width, height) = page.dimensions();
     let uv = source.get_uv();
     if !(0.0..=1.0).contains(&uv.min.x)
@@ -69,14 +82,14 @@ fn write_menu_artwork(
         || !(0.0..=1.0).contains(&uv.min.y)
         || !(uv.min.y..=1.0).contains(&uv.max.y)
     {
-        return false;
+        return None;
     }
     let left = (uv.min.x * width as f32).round() as u32;
     let right = (uv.max.x * width as f32).round() as u32;
     let top = (uv.min.y * height as f32).round() as u32;
     let bottom = (uv.max.y * height as f32).round() as u32;
     if left >= right || top >= bottom {
-        return false;
+        return None;
     }
     let image = page.crop_imm(left, top, right - left, bottom - top);
     let image = if source.has_status(ImageStatus::ROTATED_90_CLOCKWISE) {
@@ -84,7 +97,7 @@ fn write_menu_artwork(
     } else {
         image
     };
-    image.save(destination).is_ok()
+    Some(image)
 }
 
 /// The original MapUtil uses a sibling TGA, including maps mounted in BIGs.
@@ -216,6 +229,8 @@ pub(super) struct GpuiMenuHost {
     browser: save_browser::SaveBrowser,
     #[cfg(target_os = "macos")]
     pub(crate) hud: hud::Hud,
+    #[cfg(target_os = "macos")]
+    hud_art: hud::HudArt,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
     in_process_mode: bool,
@@ -873,7 +888,7 @@ fn project_screen(
             button_art: None,
             elapsed_seconds: None,
             save_mode: None,
-            continue_map: None,
+            continue_save: None,
             current_save: None,
             save_error: None,
             options: None,
@@ -1004,7 +1019,7 @@ fn project_screen(
         button_art: None,
         elapsed_seconds: None,
         save_mode: None,
-        continue_map: None,
+        continue_save: None,
         current_save: None,
         save_error: None,
         options,

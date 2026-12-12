@@ -151,14 +151,28 @@ pub fn production_cost_factor_for_kindof(
     list: &[KindOfProductionCostChange],
     kind_names: &[&str],
 ) -> f32 {
-    let mut start = 1.0_f32;
-    for e in list {
-        let matches = kind_names.iter().any(|k| e.kind_of.eq_ignore_ascii_case(k));
-        if matches {
-            start *= 1.0 + e.percent;
+    // Player snapshot restore canonicalizes symbolic entries into retail masks.
+    // A template without a receiving INI definition still supplies kind names.
+    // Match both representations in list order, including mixed post-load rows.
+    let mut template_bits = None;
+    let mut factor = 1.0_f32;
+    for entry in list {
+        let applies = if entry.kind_of_bits != 0 {
+            let bits = *template_bits.get_or_insert_with(|| {
+                use game_engine::common::system::kind_of::KindOfMask;
+                kind_names.iter().filter_map(|name| KindOfMask::from_string(name))
+                    .fold(0, |mask, flag| mask | flag.bits())
+            });
+            bits & entry.kind_of_bits == entry.kind_of_bits
+        } else {
+            entry.kind_of.eq_ignore_ascii_case("NONE")
+                || kind_names.iter().any(|kind| entry.kind_of.eq_ignore_ascii_case(kind))
+        };
+        if applies {
+            factor *= 1.0 + entry.percent;
         }
     }
-    start
+    factor
 }
 
 /// Map KindOf bits used for residual cost peels into name tokens.
@@ -1117,6 +1131,19 @@ mod tests {
         let f = production_cost_factor_for_kindof(&list, &["VEHICLE"]);
         assert!((f - 0.9).abs() < 1e-5);
         assert_eq!(apply_production_cost_factor(1000, f), 900);
+    }
+
+    #[test]
+    fn fallback_quote_matches_all_restored_bits_and_new_symbolic_changes_once() {
+        use game_engine::common::system::kind_of::KindOfMask;
+        let mut list = Vec::new();
+        let mask = (KindOfMask::VEHICLE | KindOfMask::AIRCRAFT).bits();
+        add_authored_kind_of_production_cost_change(&mut list, mask, -0.25);
+        add_authored_kind_of_production_cost_change(&mut list, mask, -0.25);
+        add_kind_of_production_cost_change(&mut list, "VEHICLE", -0.5);
+        assert_eq!(production_cost_factor_for_kindof(&list, &["VEHICLE"]), 0.5);
+        assert_eq!(production_cost_factor_for_kindof(&list, &["VEHICLE", "AIRCRAFT"]), 0.375);
+        assert_eq!(production_cost_factor_for_kindof(&list, &["INFANTRY"]), 1.0);
     }
 
     #[test]

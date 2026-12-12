@@ -2365,6 +2365,7 @@ fn presentation_freezes_can_make_cameos_residual() {
         .unwrap_or_else(|| panic!("Burton cameo missing in {:?}", frame.can_make_cameos));
     assert!(burton_c.available, "burton={burton_c:?}");
     assert_eq!(burton_c.can_make, CANMAKE_OK);
+    assert_eq!(burton_c.build_cost, Some(1500));
 
     // Max out Burton residual.
     assert!(logic.enqueue_production(bid, "AmericaInfantryColonelBurton".into()));
@@ -2651,4 +2652,42 @@ fn presentation_applies_superweapon_timers_to_game_hud_residual() {
     assert!((timers[0].remaining - 12.5).abs() < 0.01);
     assert!(!timers[0].ready);
     assert!(timers[0].unlocked);
+}
+
+#[test]
+fn restored_command_center_quotes_the_dozer_price_charged_by_production() {
+    use crate::game_logic::{BuildingData, BuildingType, GameLogic, KindOf, Player, Team, ThingTemplate};
+    use crate::presentation_frame::PresentationFrame;
+    use crate::save_load::snapshot::SnapshotBuilder;
+
+    let mut source = GameLogic::new();
+    let mut owner = Player::new(0, Team::USA, "USA", true);
+    owner.resources.supplies = 10_000;
+    owner.add_kind_of_production_cost_change("VEHICLE", -0.25);
+    source.add_player(owner);
+    let builder = SnapshotBuilder::new();
+    let saved = builder.create_world_snapshot(&source).unwrap();
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "USA", true));
+    builder.restore_from_snapshot(&saved, &mut logic).unwrap();
+
+    let mut center = ThingTemplate::new("AmericaCommandCenter");
+    center.add_kind_of(KindOf::Structure).set_health(1000.);
+    logic.templates.insert("AmericaCommandCenter".into(), center);
+    let mut dozer = ThingTemplate::new("AmericaVehicleDozer");
+    dozer.add_kind_of(KindOf::Vehicle).add_kind_of(KindOf::Dozer)
+        .set_health(100.).set_cost(1000, 0);
+    logic.templates.insert("AmericaVehicleDozer".into(), dozer);
+    let id = logic.create_object_for_player("AmericaCommandCenter", 0, glam::Vec3::ZERO).unwrap();
+    logic.host_object_mut(id).unwrap().building_data = Some(BuildingData::new(BuildingType::CommandCenter));
+    logic.get_player_mut(0).unwrap().selected_objects = vec![id];
+
+    let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    let price = frame.can_make_cameos.iter()
+        .find(|entry| entry.template_name == "AmericaVehicleDozer")
+        .and_then(|entry| entry.build_cost).unwrap();
+    assert_eq!(price, 750);
+    let before = logic.get_player(0).unwrap().effective_supplies();
+    assert!(logic.enqueue_production(id, "AmericaVehicleDozer".into()));
+    assert_eq!(before - logic.get_player(0).unwrap().effective_supplies(), price);
 }

@@ -372,6 +372,8 @@ pub struct ControlBar {
     last_displayed_money: i32,
     /// Presentation CanMake residual (template → CANMAKE_* ordinal).
     presentation_can_make: Vec<(String, u32)>,
+    // Same slot order as presentation_can_make. No duplicate template strings.
+    presentation_build_costs: Vec<Option<u32>>,
     presentation_buildable_hidden: Vec<String>,
     /// Frozen science ownership used when the live host has no crate Player.
     presentation_unlocked_sciences: Vec<String>,

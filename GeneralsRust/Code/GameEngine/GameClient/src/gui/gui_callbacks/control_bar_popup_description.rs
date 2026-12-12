@@ -463,11 +463,19 @@ fn leftover_upgrade_cost(upgrade_name: &str) -> i32 {
     })
 }
 
+fn bound_build_cost(window: &GameWindow, command: &IniCommandButton) -> Option<u32> {
+    let button = window.get_user_data::<LiveCommandButton>()?;
+    if !button.object.eq_ignore_ascii_case(&command.object) {
+        return None;
+    }
+    button.presentation_build_cost
+}
+
 fn populate_layout_for_command(
     layout: &Rc<RefCell<WindowLayout>>,
     command_button: &IniCommandButton,
     presentation_can_make_status: Option<u32>,
-    _state: &mut TooltipState,
+    presentation_build_cost: Option<u32>,
     manager: &mut WindowManager,
     upgrade_source: UpgradeTooltipSource<'_>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -555,39 +563,42 @@ fn populate_layout_for_command(
             }
         }
     } else if !command_button.object.is_empty() && !is_purchase_science {
-        if let Ok(factory_guard) = get_thing_factory() {
-            if let Some(factory) = factory_guard.as_ref() {
-                if let Some(template) = factory.find_template(&command_button.object, true) {
-                    cost_value = match player_guard.as_ref() {
-                        Some(guard) => template.calc_cost_to_build(Some(&**guard as &dyn Thing)),
-                        None => 0,
-                    };
-                    if cost_value > 0 {
-                        let template_text = GameText::fetch("TOOLTIP:Cost");
-                        cost = format_template(&template_text, &[cost_value.to_string()]);
+        // The driving world already quoted this template for its local player.
+        // A zero quote is authoritative. Only standalone fixtures need the
+        // legacy player/template cost calculation.
+        cost_value = presentation_build_cost.unwrap_or(0).min(i32::MAX as u32) as i32;
+        if let Some(player_guard) = player_guard.as_ref() {
+            if let Ok(factory_guard) = get_thing_factory() {
+                if let Some(template) = factory_guard.as_ref()
+                    .and_then(|factory| factory.find_template(&command_button.object, true))
+                {
+                    if presentation_build_cost.is_none() && matches!(upgrade_source, UpgradeTooltipSource::Standalone) {
+                        cost_value = template.calc_cost_to_build(Some(&**player_guard as &dyn Thing));
                     }
                     let mut requires = String::new();
-                    if let Some(player_guard) = player_guard.as_ref() {
-                        for prereq in template.get_prereqs() {
-                            let list = leftover_requires_list(prereq, player_guard);
-                            if list.is_empty() {
-                                continue;
-                            }
-                            if !requires.is_empty() {
-                                requires.push_str(", ");
-                            }
-                            requires.push_str(&list);
+                    for prereq in template.get_prereqs() {
+                        let list = leftover_requires_list(prereq, player_guard);
+                        if list.is_empty() {
+                            continue;
                         }
                         if !requires.is_empty() {
-                            let req_template = GameText::fetch("CONTROLBAR:Requirements");
-                            leftover_append_line(
-                                &mut description,
-                                &format_template(&req_template, &[requires]),
-                            );
+                            requires.push_str(", ");
                         }
+                        requires.push_str(&list);
+                    }
+                    if !requires.is_empty() {
+                        let req_template = GameText::fetch("CONTROLBAR:Requirements");
+                        leftover_append_line(
+                            &mut description,
+                            &format_template(&req_template, &[requires]),
+                        );
                     }
                 }
             }
+        }
+        if cost_value > 0 {
+            let template_text = GameText::fetch("TOOLTIP:Cost");
+            cost = format_template(&template_text, &[cost_value.to_string()]);
         }
     } else if !command_button.upgrade.is_empty() {
         // Receiving observation is selected before any formatter/GUI callback.
@@ -698,6 +709,41 @@ fn populate_layout_for_command(
     update_description_window(layout, &description, manager, effects);
 }
 
+// ControlBarPopupDescription.cpp:551–565 uses the same local or observed
+// player's Energy as the bar. Keep that pair on its owning WND so a tooltip
+// never has to parse localized text or consult a different game instance.
+#[derive(Clone, Copy)]
+struct PowerTooltip {
+    produced: i32,
+    consumed: i32,
+}
+
+pub(crate) fn bind_power_tooltip(window: &mut GameWindow, produced: i32, consumed: i32) {
+    let snapshot = PowerTooltip { produced, consumed };
+    if let Some(current) = window.get_user_data_mut::<PowerTooltip>() {
+        *current = snapshot;
+    } else {
+        window.set_user_data(snapshot);
+    }
+}
+
+pub(crate) fn power_tooltip_description(window: &GameWindow, template: &str) -> String {
+    let (produced, consumed) = if let Some(power) = window.get_user_data::<PowerTooltip>() {
+        (power.produced, power.consumed)
+    } else {
+        // Standalone WND callbacks may run before the first bar update.
+        resolve_local_player()
+            .as_ref()
+            .and_then(|player| player.read().ok())
+            .map(|guard| {
+                let energy = guard.get_energy();
+                (energy.production(), energy.consumption())
+            })
+            .unwrap_or((0, 0))
+    };
+    format_template(template, &[produced.to_string(), consumed.to_string()])
+}
+
 fn populate_layout_for_window(
     layout: &Rc<RefCell<WindowLayout>>,
     tooltip_window: &GameWindow,
@@ -717,18 +763,13 @@ fn populate_layout_for_window(
         description = GameText::fetch("CONTROLBAR:MoneyDescription");
     } else if tooltip_window.get_id() == power_id {
         name = GameText::fetch("CONTROLBAR:Power");
-        description = GameText::fetch("CONTROLBAR:PowerDescription");
-        let player = resolve_local_player();
-        let (prod, cons) = player
-            .as_ref()
-            .and_then(|player| player.read().ok())
-            .map(|guard| {
-                let energy = guard.get_energy();
-                (energy.production(), energy.consumption())
-            })
-            .unwrap_or((0, 0));
-        description = format_template(&description, &[prod.to_string(), cons.to_string()]);
-    } else if tooltip_window.get_id() == exp_id {
+        description = power_tooltip_description(
+            tooltip_window,
+            &GameText::fetch("CONTROLBAR:PowerDescription"),
+        );
+    } else if tooltip_window.get_id() == exp_id
+        || tooltip_window.get_name() == "ControlBar.wnd:ExpBarForeground"
+    {
         name = GameText::fetch("CONTROLBAR:GeneralsExp");
         description = GameText::fetch("CONTROLBAR:GeneralsExpDescription");
     } else {
@@ -851,7 +892,7 @@ pub(crate) fn show_build_tooltip_layout_with_upgrade_source(
                 &layout,
                 &command_button,
                 status,
-                state,
+                bound_build_cost(&cmd_button.borrow(), &command_button),
                 manager,
                 upgrade_source,
                 effects,
@@ -904,7 +945,7 @@ pub fn repopulate_build_tooltip_layout(
                 &layout,
                 &command_button,
                 status,
-                state,
+                bound_build_cost(&prev_window.borrow(), &command_button),
                 manager,
                 UpgradeTooltipSource::Standalone,
                 effects,
@@ -1063,9 +1104,13 @@ use crate::gui::game_window::WindowEventEffects;
                         .set_id(NameKeyGenerator::name_to_key(
                             "ControlBarPopupDescription.wnd:StaticTextDescription",
                         ) as i32);
-                    owned_windows = Some((parent, description));
+                    let cost = wm.test_create_window(Some(&parent), 0, 0, 80, 20).unwrap();
+                    cost.borrow_mut().set_id(NameKeyGenerator::name_to_key(
+                        "ControlBarPopupDescription.wnd:StaticTextCost",
+                    ) as i32);
+                    owned_windows = Some((parent, description, cost));
                 });
-                let (parent, description) = owned_windows.unwrap();
+                let (parent, description, cost) = owned_windows.unwrap();
                 assert_ne!(parent.borrow().get_id(), description.borrow().get_id());
                 let layout = Rc::new(RefCell::new(WindowLayout::new(
                     "OwnedPopupFixture".to_owned(),
@@ -1106,6 +1151,7 @@ use crate::gui::game_window::WindowEventEffects;
                         object: object.to_owned(),
                         descriptive_text: "OwnerHostPopupBaseDescription".to_owned(),
                         presentation_can_make_status: status,
+                        presentation_build_cost: status.map(|_| 875),
                         ..LiveCommandButton::default()
                     });
                     let (command, frozen_status) = resolve_command_button(&command_window, None).unwrap();
@@ -1114,11 +1160,18 @@ use crate::gui::game_window::WindowEventEffects;
                             &layout,
                             &command,
                             frozen_status,
-                            &mut TooltipState::default(),
+                            bound_build_cost(&command_window, &command),
                             manager,
                             UpgradeTooltipSource::Standalone,
                         effects))
                     });
+                    if status.is_some() {
+                        assert!(!cost.borrow().is_hidden());
+                        assert_eq!(cost.borrow().get_text(),
+                            format_template(&GameText::fetch("TOOLTIP:Cost"), &["875".into()]));
+                    } else {
+                        assert!(cost.borrow().is_hidden());
+                    }
                     let text = description.borrow().get_text().to_owned();
                     if let Some(key) = key {
                         assert!(

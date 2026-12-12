@@ -1,14 +1,71 @@
 //! Paint live WND controls without replacing their hit targets or command callbacks.
 use super::{CnCGameEngine, GameState, GameWindow, WindowStatus, WindowWidget};
+use game_client::gui::gadgets::button::ClockMode;
 use game_client::gui::{control_bar::CommandButton, game_window::WindowState};
 use gpui_kit::{Div, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb, rgba};
-use std::path::PathBuf;
+use gpui_kit::{RenderImage, relative};
+use std::{collections::HashMap, sync::Arc};
+
+type Artwork = Arc<RenderImage>;
+
+/// Reuse the last decoded atlas across adjacent cameos. Only the small cropped
+/// images survive page changes, and the render path never writes temporary PNGs.
+#[derive(Default)]
+pub(super) struct HudArt {
+    page: Option<(String, image::DynamicImage)>,
+    images: HashMap<String, Option<Artwork>>,
+}
+
+fn gpui_image(image: image::DynamicImage) -> Artwork {
+    let mut bgra = image.into_rgba8();
+    for pixel in bgra.pixels_mut() {
+        pixel.0.swap(0, 2);
+    }
+    Arc::new(RenderImage::new([image::Frame::new(bgra)]))
+}
+
+impl HudArt {
+    fn resolve(
+        &mut self,
+        name: &str,
+        client: &game_client::core::GameClient,
+        can_decode: &mut bool,
+        decode: impl FnOnce(&str) -> Option<image::DynamicImage>,
+    ) -> Option<Artwork> {
+        if let Some(hit) = self.images.get(name) {
+            return hit.clone();
+        }
+        let source = client.receiving_ui_image(name)?;
+        let page = if let Some(loaded) = source.get_image_data() {
+            loaded
+        } else {
+            let filename = source.get_filename();
+            if self.page.as_ref().is_none_or(|(file, _)| file != filename) {
+                // Leave unfamiliar controls with WND while warming one atlas per frame.
+                if !*can_decode {
+                    return None;
+                }
+                *can_decode = false;
+                let Some(page) = decode(filename) else {
+                    self.images.insert(name.to_owned(), None);
+                    return None;
+                };
+                self.page = Some((filename.to_owned(), page));
+            }
+            &self.page.as_ref()?.1
+        };
+        let image = super::crop_menu_artwork(source, page).map(gpui_image);
+        self.images.insert(name.to_owned(), image.clone());
+        image
+    }
+}
 
 #[derive(Default, PartialEq)]
 pub(crate) struct Hud {
     pub(crate) delegated: Vec<i32>,
     size: (i32, i32),
     icons: Vec<Icon>,
+    production: Option<(Rect, u8)>,
     cash: Option<(Rect, String)>,
     tip: Option<Tip>,
 }
@@ -34,15 +91,17 @@ impl Rect {
 #[derive(PartialEq)]
 struct Icon {
     bounds: Rect,
-    image: PathBuf,
+    image: Artwork,
+    overlay: Option<Artwork>,
     border: u32,
     hot: bool,
     pressed: bool,
-    disabled: bool,
 }
 
 #[derive(Default, PartialEq)]
 struct Tip {
+    x: i32,
+    width: i32,
     bottom_edge: i32,
     name: String,
     cost: String,
@@ -56,7 +115,7 @@ impl CnCGameEngine {
         };
         let mut hud = Hud::default();
         if visible && self.current_state == GameState::InGame && !host.classic_buttons {
-            host.ensure_art_cache();
+            let mut can_decode = true;
             let client = &self.game_client;
             client
                 .window_manager_owner_ref()
@@ -69,17 +128,11 @@ impl CnCGameEngine {
                         return;
                     }
                     let mut resolve = |name: &str| {
-                        let cache = host.menu_artwork.as_mut()?;
-                        super::export_image(
-                            &cache.directory,
-                            &mut cache.images,
-                            client,
-                            &self.game_logic.world_services,
-                            &self.application_assets,
-                            host.user_data_root.as_deref(),
-                            name,
-                            false,
-                        )
+                        host.hud_art.resolve(name,client,&mut can_decode,|filename| {
+                            gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
+                                game_client::display::image::load_image_from_engine_filesystem(filename).ok()
+                            }).or_else(||super::decode_menu_page(filename,&self.application_assets))
+                        })
                     };
                     for root in manager.get_window_list() {
                         hud.visit(&root.borrow(), &mut resolve);
@@ -95,7 +148,7 @@ impl CnCGameEngine {
 }
 
 impl Hud {
-    fn visit(&mut self, win: &GameWindow, resolve: &mut impl FnMut(&str) -> Option<PathBuf>) {
+    fn visit(&mut self, win: &GameWindow, resolve: &mut impl FnMut(&str) -> Option<Artwork>) {
         if win.is_hidden() {
             return;
         }
@@ -104,7 +157,9 @@ impl Hud {
                 let mut tip = Tip::default();
                 tip.read(win);
                 if !tip.name.is_empty() || !tip.body.is_empty() {
-                    let Rect(_, y, _, h) = Rect::from_window(win);
+                    let Rect(x, y, width, h) = Rect::from_window(win);
+                    tip.x = x;
+                    tip.width = width;
                     tip.bottom_edge = y + h;
                     self.tip = Some(tip);
                     self.delegated.push(win.get_id());
@@ -115,33 +170,10 @@ impl Hud {
                 self.cash = Some((Rect::from_window(win), win.get_text().to_owned()));
                 self.delegated.push(win.get_id());
             }
-            name if name.starts_with("ControlBar.wnd:ButtonCommand") => {
-                // Timers, flashing hints and composite upgrades still need W3D's custom draw.
-                if let Some(cmd) = win.get_user_data::<CommandButton>()
-                    && !cmd.button_image.is_empty()
-                    && cmd.flash_count <= 0
-                    && let Some(WindowWidget::PushButton(button)) = win.widget()
-                    && button.clock_request().is_none()
-                    && button.style().overlay_image.is_none()
-                    && !win.get_status().contains(WindowStatus::NOT_READY)
-                    && let Some(image) = resolve(&cmd.button_image)
-                {
-                    let state = win.instance_data().state;
-                    let color = button.style().border_color;
-                    self.icons.push(Icon {
-                        bounds: Rect::from_window(win),
-                        image,
-                        border: if button.style().draw_border {
-                            u32::from_be_bytes([0, color.r, color.g, color.b])
-                        } else {
-                            0x758797
-                        },
-                        hot: state.contains(WindowState::HILITED),
-                        pressed: button.is_pressed() || state.contains(WindowState::SELECTED),
-                        disabled: !win.is_enabled() || state.contains(WindowState::DISABLED),
-                    });
-                    self.delegated.push(win.get_id());
-                }
+            name if name.starts_with("ControlBar.wnd:ButtonCommand")
+                || name.starts_with("ControlBar.wnd:ButtonQueue") =>
+            {
+                self.project_button(win, resolve);
             }
             _ => {}
         }
@@ -150,8 +182,81 @@ impl Hud {
         }
     }
 
+    fn project_button(
+        &mut self,
+        win: &GameWindow,
+        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+    ) {
+        let Some(cmd) = win.get_user_data::<CommandButton>() else {
+            return;
+        };
+        let Some(WindowWidget::PushButton(button)) = win.widget() else {
+            return;
+        };
+        let state = win.instance_data().state;
+        let status = win.get_status();
+        // W3DPushButton.cpp distinguishes disabled grayscale, ALWAYS_COLOR,
+        // NOT_READY, flashes and individual state banks. Keep those draws native.
+        if cmd.flash_count > 0
+            || !win.is_enabled()
+            || state.contains(WindowState::DISABLED)
+            || !status.contains(WindowStatus::USE_OVERLAY_STATES)
+            || status.intersects(
+                WindowStatus::FLASHING | WindowStatus::SEE_THRU | WindowStatus::NOT_READY,
+            )
+            || win
+                .children()
+                .iter()
+                .any(|child| !child.borrow().is_hidden())
+        {
+            return;
+        }
+        let style = button.style();
+        if style.clock_mode != ClockMode::None {
+            // ControlBarCommand.cpp:771. The WND draw must consume the one-shot
+            // clock. Mirror its actual percentage on the queue's lower edge.
+            if win.get_name() == "ControlBar.wnd:ButtonQueue01"
+                && style.clock_mode == ClockMode::Inverse
+            {
+                self.production = Some((Rect::from_window(win), style.clock_progress.min(100)));
+            }
+            return;
+        }
+        let image_name = win.instance_data().enabled_draw_data[0]
+            .image
+            .as_ref()
+            .map(|image| image.name.as_str())
+            .unwrap_or(&cmd.button_image);
+        if image_name.is_empty() {
+            return;
+        }
+        let Some(image) = resolve(image_name) else {
+            return;
+        };
+        let overlay = if let Some(name) = style.overlay_image.as_deref() {
+            let Some(image) = resolve(name) else { return };
+            Some(image)
+        } else {
+            None
+        };
+        let color = style.border_color;
+        self.icons.push(Icon {
+            bounds: Rect::from_window(win),
+            image,
+            overlay,
+            border: if style.draw_border {
+                u32::from_be_bytes([0, color.r, color.g, color.b])
+            } else {
+                0x758797
+            },
+            hot: state.contains(WindowState::HILITED),
+            pressed: button.is_pressed() || state.contains(WindowState::SELECTED),
+        });
+        self.delegated.push(win.get_id());
+    }
+
     pub(crate) fn render(&self, window: &Window) -> Option<Div> {
-        if self.delegated.is_empty() {
+        if self.delegated.is_empty() && self.production.is_none() {
             return None;
         }
         let w: f32 = window.viewport_size().width.into();
@@ -160,10 +265,8 @@ impl Hud {
         let sy = h / self.size.1 as f32;
         let mut layer = div().absolute().inset_0().overflow_hidden();
         for icon in &self.icons {
-            let focus = icon.hot && !icon.disabled;
-            let wash = if icon.disabled {
-                0x08111ccc
-            } else if icon.pressed {
+            let focus = icon.hot;
+            let wash = if icon.pressed {
                 0x07142180
             } else if focus {
                 0xffd89c20
@@ -182,6 +285,13 @@ impl Hud {
                             .size_full()
                             .object_fit(ObjectFit::Fill),
                     )
+                    .children(icon.overlay.iter().map(|art| {
+                        img(art.clone())
+                            .absolute()
+                            .inset_0()
+                            .size_full()
+                            .object_fit(ObjectFit::Fill)
+                    }))
                     .child(div().absolute().inset_0().bg(rgba(wash)))
                     .when(focus, |el| {
                         el.child(
@@ -193,6 +303,24 @@ impl Hud {
                                 .bg(rgb(0xffd38a)),
                         )
                     }),
+            );
+        }
+        if let Some((bounds, percent)) = &self.production {
+            layer = layer.child(
+                bounds.layer(sx, sy).child(
+                    div()
+                        .absolute()
+                        .bottom_0()
+                        .w_full()
+                        .h(px(3.))
+                        .bg(rgba(0x07121df0))
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative(f32::from(*percent) / 100.))
+                                .bg(rgb(0xffd38a)),
+                        ),
+                ),
             );
         }
         if let Some((bounds, text)) = &self.cash {
@@ -209,13 +337,15 @@ impl Hud {
             );
         }
         if let Some(tip) = &self.tip {
-            let bottom = (h - tip.bottom_edge as f32 * sy).clamp(12., (h * 0.48).max(12.));
+            let bottom = (h - tip.bottom_edge as f32 * sy).clamp(12., (h - 90.).max(12.));
+            let width = (w - 24.).clamp(1., 328.);
+            let left = tip.left(sx, width).min((w - width - 12.).max(0.));
             layer = layer.child(
                 div()
                     .absolute()
-                    .left(px(12.))
+                    .left(px(left))
                     .bottom(px(bottom))
-                    .w(px((w - 24.).clamp(1., 328.)))
+                    .w(px(width))
                     .flex()
                     .flex_col()
                     .gap(px(6.))
@@ -236,7 +366,7 @@ impl Hud {
                             .line_height(px(19.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(0xf4f7fa))
-                            .child(tip.name.clone())
+                            .child(div().min_w(px(0.)).child(tip.name.clone()))
                             .child(
                                 div()
                                     .flex_none()
@@ -260,13 +390,26 @@ impl Hud {
 }
 
 impl Tip {
+    fn left(&self, scale: f32, width: f32) -> f32 {
+        if self.x < 0 && self.width > 0 {
+            12. + (width + 12.) * self.x as f32 / self.width as f32
+        } else {
+            12. + self.x as f32 * scale
+        }
+    }
     fn read(&mut self, win: &GameWindow) {
         if win.is_hidden() {
             return;
         }
         let text = win.get_text().trim();
         match win.get_name() {
-            "ControlBarPopupDescription.wnd:StaticTextName" => self.name = text.replace('&', ""),
+            "ControlBarPopupDescription.wnd:StaticTextName" => {
+                self.name = text
+                    .split("&&")
+                    .map(|part| part.replace('&', ""))
+                    .collect::<Vec<_>>()
+                    .join("&")
+            }
             "ControlBarPopupDescription.wnd:StaticTextCost" => self.cost = text.to_owned(),
             "ControlBarPopupDescription.wnd:StaticTextDescription" => self.body = text.to_owned(),
             _ => {}
@@ -281,6 +424,87 @@ impl Tip {
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    fn queue_slot() -> GameWindow {
+        let mut win = GameWindow::new();
+        win.set_name("ControlBar.wnd:ButtonQueue01");
+        win.set_id(91);
+        win.set_status(WindowStatus::ENABLED | WindowStatus::USE_OVERLAY_STATES);
+        let mut command = CommandButton::default();
+        command.button_image = "Dozer".into();
+        win.set_user_data(command);
+        win.set_widget(WindowWidget::PushButton(
+            game_client::gui::gadgets::button::PushButton::new(91, 0, 0, 44, 33),
+        ));
+        win
+    }
+
+    #[test]
+    fn queue_progress_keeps_the_native_clock_and_never_consumes_it() {
+        let mut win = queue_slot();
+        if let Some(WindowWidget::PushButton(button)) = win.widget_mut() {
+            button.set_inverse_clock(37, game_client::gui::gadgets::Color::rgba(0, 0, 0, 128));
+        }
+        let mut hud = Hud::default();
+        hud.visit(&win, &mut |_| panic!("clock must stay native"));
+        assert_eq!(hud.production.unwrap().1, 37);
+        assert!(hud.delegated.is_empty());
+        let Some(WindowWidget::PushButton(button)) = win.widget() else {
+            panic!()
+        };
+        assert_eq!(button.clock_request().unwrap().1, 37);
+    }
+
+    #[test]
+    fn queue_uses_live_art_and_leaves_special_draw_states_to_wnd() {
+        let mut win = queue_slot();
+        let mut hud = Hud::default();
+        for flag in [
+            WindowStatus::FLASHING,
+            WindowStatus::NOT_READY,
+            WindowStatus::SEE_THRU,
+        ] {
+            win.set_status(flag);
+            hud.visit(&win, &mut |_| panic!("special draw must stay native"));
+            win.clear_status(flag);
+        }
+        win.clear_status(WindowStatus::ENABLED);
+        hud.visit(&win, &mut |_| panic!("disabled draw must stay native"));
+        win.set_status(WindowStatus::ENABLED);
+        hud.visit(&win, &mut |_| None);
+        assert!(hud.delegated.is_empty());
+        win.instance_data_mut().enabled_draw_data[0].image =
+            Some(game_client::gui::game_window::Image {
+                name: "Updated".into(),
+                width: 1,
+                height: 1,
+            });
+        hud.visit(&win, &mut |name| {
+            assert_eq!(name, "Updated");
+            Some(gpui_image(image::DynamicImage::ImageRgba8(
+                image::RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 4])),
+            )))
+        });
+        assert_eq!(hud.delegated, [91]);
+        assert_eq!(hud.icons[0].image.as_bytes(0).unwrap(), &[3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn popup_tracks_authored_slide_and_literal_ampersands() {
+        let mut tip = Tip {
+            x: -100,
+            width: 100,
+            ..Default::default()
+        };
+        assert_eq!(tip.left(0.5, 328.), -328.);
+        tip.x = 20;
+        assert_eq!(tip.left(0.5, 328.), 22.);
+        let mut label = GameWindow::new();
+        label.set_name("ControlBarPopupDescription.wnd:StaticTextName");
+        label.instance_data_mut().text = "&Search && Destroy".into();
+        tip.read(&label);
+        assert_eq!(tip.name, "Search & Destroy");
+    }
 
     #[test]
     fn popup_delegates_only_visible_content_and_keeps_its_wnd_anchor() {

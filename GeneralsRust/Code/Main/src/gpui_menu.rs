@@ -272,7 +272,7 @@ pub(crate) struct MenuScreen {
     #[serde(default)]
     pub save_mode: Option<bool>,
     #[serde(default)]
-    pub continue_map: Option<String>,
+    pub continue_save: Option<SavePreview>,
     #[serde(default)]
     pub current_save: Option<SavePreview>,
     #[serde(default)]
@@ -893,7 +893,7 @@ impl Render for MenuView {
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
                 if !view.classic && view.frame.screen.save_mode.is_some()
-                    && save_gallery::handle_key(view, key, window, cx) {
+                    && ((key == "enter" && event.is_held) || save_gallery::handle_key(view, key, window, cx)) {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
@@ -1224,7 +1224,7 @@ impl Render for MenuView {
                 || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                     matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
             let label_content = if shell_command {
-                shell_style::command_label(button_short_name, text, *enabled, self.frame.screen.continue_map.as_deref())
+                shell_style::command_label(button_short_name, text, *enabled, self.frame.screen.continue_save.as_ref())
             } else if file_browser && list_row {
                 let (title, detail, new_save) = match control {
                     MenuControl::SaveRow { detail, new_save, .. } => (text.as_str(), detail.as_str(), *new_save),
@@ -3147,7 +3147,7 @@ mod tests {
             button_art: None,
             elapsed_seconds: None,
             save_mode: None,
-            continue_map: None,
+            continue_save: None,
             current_save: None,
             save_error: None,
             options: None,

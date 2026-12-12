@@ -245,6 +245,14 @@ pub(super) fn handle_key(
         return false;
     }
     let screen = &view.frame.screen;
+    // A separate key press confirms the load. Repeats are filtered by the
+    // parent so holding Enter cannot dismiss the unsaved progress warning.
+    if key == "enter" && view.focus.is_focused(window)
+        && let Some(action) = button(screen, "ButtonLoadConfirm")
+    {
+        activate(cx, view.frame.revision, action, Vec::new());
+        return true;
+    }
     let rows = slots(screen);
     let Some(pos) = rows.iter().position(|s| s.selected) else {
         return false;

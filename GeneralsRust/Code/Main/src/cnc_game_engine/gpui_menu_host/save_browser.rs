@@ -246,7 +246,7 @@ impl CnCGameEngine {
                 host.browser.showing_main = true;
             }
             if let Some(card) = &host.browser.latest {
-                screen.continue_map = Some(card.preview.map.clone());
+                screen.continue_save = Some(card.preview.clone());
                 screen
                     .controls
                     .insert(index, command(CONTINUE, "CONTINUE", true));

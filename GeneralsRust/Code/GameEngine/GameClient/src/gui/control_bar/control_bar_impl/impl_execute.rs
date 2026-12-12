@@ -636,8 +636,8 @@ impl ControlBar {
             .as_mut()
             .and_then(|data| data.downcast_mut::<CommandButton>())
         {
-            command.presentation_can_make_status =
-                self.presentation_can_make_status(&command.object);
+            (command.presentation_can_make_status, command.presentation_build_cost) =
+                self.presentation_quote(&command.object);
         }
     }
 
@@ -688,8 +688,8 @@ impl ControlBar {
                 button.set_overlay_image(None::<String>);
             }
             let mut bound_command = cmd.clone();
-            bound_command.presentation_can_make_status =
-                self.presentation_can_make_status(&cmd.object);
+            (bound_command.presentation_can_make_status, bound_command.presentation_build_cost) =
+                self.presentation_quote(&cmd.object);
             bound_command.flash_count = self
                 .command_button_flash_counts
                 .get(&bound_command.command_name)

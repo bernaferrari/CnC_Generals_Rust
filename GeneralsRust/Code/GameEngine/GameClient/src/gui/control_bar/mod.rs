@@ -283,6 +283,8 @@ pub struct CommandButton {
     /// Host CanMake ordinal captured from the bar that bound this window.
     /// None preserves the authored-only and crate Player/Object paths.
     pub presentation_can_make_status: Option<u32>,
+    /// Current receiving player's production price, separate from science costs.
+    pub presentation_build_cost: Option<u32>,
     /// C++ `CommandButton::m_flashCount`; scripted cameo flashes mutate the
     /// bound button data and ControlBar::update consumes it.
     pub flash_count: i32,
@@ -346,6 +348,7 @@ impl Default for CommandButton {
             button_enabled: true,
             button_hidden: false,
             presentation_can_make_status: None,
+            presentation_build_cost: None,
             flash_count: 0,
         }
     }

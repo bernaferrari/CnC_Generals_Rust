@@ -251,6 +251,7 @@ impl ControlBar {
             presentation_power: (0, 0),
             last_displayed_money: -1,
             presentation_can_make: Vec::new(),
+            presentation_build_costs: Vec::new(),
             presentation_buildable_hidden: Vec::new(),
             presentation_unlocked_sciences: Vec::new(),
             presentation_science_ids: None,
@@ -496,6 +497,23 @@ impl ControlBar {
         self.apply_upgrade_cameos_to_windows(receiving_manager);
         Ok(())
     }
+    // ControlBar.cpp::init registers commandButtonTooltip on these three
+    // non-command windows once the actual ControlBar.wnd hierarchy is present.
+    fn bind_status_tooltips(manager: &crate::gui::window_manager::WindowManager) {
+        for name in [
+            "ControlBar.wnd:PowerWindow",
+            "ControlBar.wnd:MoneyDisplay",
+            "ControlBar.wnd:GeneralsExp",
+            // Zero Hour layers an input-blocking image over the experience
+            // meter. Give both surfaces the same help without changing clicks.
+            "ControlBar.wnd:ExpBarForeground",
+        ] {
+            if let Some(window) = manager.find_window_by_name(name) {
+                window.borrow_mut().mark_control_bar_tooltip();
+            }
+        }
+    }
+
     fn update_body(
         &mut self,
         delta_time: Duration,
@@ -524,6 +542,7 @@ impl ControlBar {
         if !self.ingame_entry_context_applied
             && leftover_find_window(CONTROL_BAR_PARENT, receiving_manager).is_some()
         {
+            Self::bind_status_tooltips(receiving_manager);
             super::control_bar_observer::init_observer_controls(receiving_manager);
             self.ingame_entry_context_applied = true;
             // C++ initControlBarObserver (ControlBar.cpp:2741) puts observer
@@ -841,8 +860,12 @@ impl ControlBar {
                     _ => presentation,
                 };
                 let text = Self::format_control_bar_power_display(produced, consumed);
-                let _ = win.borrow_mut().set_text(&text);
-                let _ = win.borrow_mut().hide(money.is_none(), receiving_manager);
+                let mut power_window = win.borrow_mut();
+                crate::gui::gui_callbacks::control_bar_popup_description::bind_power_tooltip(
+                    &mut power_window, produced, consumed,
+                );
+                let _ = power_window.set_text(&text);
+                let _ = power_window.hide(money.is_none(), receiving_manager);
             }
         })(receiving_manager);
     }
@@ -867,7 +890,19 @@ impl ControlBar {
     /// all become COMMAND_RESTRICTED (gray). Live host has no OBJECT_REGISTRY
     /// so get_command_availability looks this map up by command.object.
     pub fn apply_presentation_can_make(&mut self, cameos: &[(String, u32)]) {
-        self.presentation_can_make = cameos.to_vec();
+        self.apply_production_quotes(cameos.iter().map(|(name, status)| (name.as_str(), *status, None)));
+    }
+
+    pub fn apply_production_quotes<'a>(
+        &mut self,
+        cameos: impl Iterator<Item = (&'a str, u32, Option<u32>)>,
+    ) {
+        self.presentation_can_make.clear();
+        self.presentation_build_costs.clear();
+        for (name, status, cost) in cameos {
+            self.presentation_can_make.push((name.to_owned(), status));
+            self.presentation_build_costs.push(cost);
+        }
     }
 
     pub fn apply_presentation_buildable_hidden(&mut self, names: Vec<String>) {
@@ -902,11 +937,13 @@ impl ControlBar {
     }
 
     /// Frozen host CanMake input, copied into the bound window command payload.
-    fn presentation_can_make_status(&self, template: &str) -> Option<u32> {
+    fn presentation_quote(&self, template: &str) -> (Option<u32>, Option<u32>) {
         self.presentation_can_make
             .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(template))
-            .map(|(_, status)| *status)
+            .enumerate()
+            .find(|(_, (name, _))| name.eq_ignore_ascii_case(template))
+            .map(|(i, (_, status))| (Some(*status), self.presentation_build_costs[i]))
+            .unwrap_or_default()
     }
 
     /// Supply this bar's frozen player Energy for its next PowerWindow update.

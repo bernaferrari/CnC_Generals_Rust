@@ -700,6 +700,8 @@ mod tests {
                 manager.test_destroy_all_windows();
                 let power = manager.test_create_window(None, 0, 0, 80, 24).unwrap();
                 power.borrow_mut().set_name("ControlBar.wnd:PowerWindow");
+                ControlBar::bind_status_tooltips(manager);
+                assert!(power.borrow().has_owned_control_bar_tooltip());
                 power
             });
             let check = |bar: &mut ControlBar, produced, consumed| {
@@ -707,6 +709,12 @@ mod tests {
                 assert_eq!(
                     power.borrow().get_text(),
                     ControlBar::format_control_bar_power_display(produced, consumed)
+                );
+                assert_eq!(
+                    crate::gui::gui_callbacks::control_bar_popup_description::power_tooltip_description(
+                        &power.borrow(), "Produced %d, consumed %d"
+                    ),
+                    format!("Produced {produced}, consumed {consumed}")
                 );
             };
             let mut a = ControlBar::new();

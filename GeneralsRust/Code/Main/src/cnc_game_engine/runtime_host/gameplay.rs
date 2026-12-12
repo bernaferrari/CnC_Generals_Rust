@@ -185,6 +185,16 @@ impl CnCGameEngine {
                     self.set_runtime_host_ui_screen_override(None);
                     match self.load_game_from_ui(slot) {
                         Ok(()) => {
+                            // PopupSaveLoad.cpp::doLoadGame retires the in-match
+                            // QuitMenu. Wait for staged load success so a rejected
+                            // archive keeps the source match and its pause intact.
+                            // The following quit-menu bridge tick releases its pause.
+                            if self.game_client.quit_menu_visible() {
+                                self.game_client.with_window_event_effects(
+                                    None,
+                                    game_client::gui::callbacks::quit_menu::destroy_quit_menu,
+                                );
+                            }
                             if !matches!(self.current_state, GameState::InGame | GameState::Paused)
                             {
                                 self.request_state_change(GameState::InGame);
