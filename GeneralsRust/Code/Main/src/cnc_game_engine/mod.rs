@@ -97,6 +97,7 @@ mod dispatch;
 mod display_clock;
 mod eva_delivery;
 mod fps_limiter;
+mod render_limit;
 mod golden_capture;
 mod host_authority;
 pub(crate) mod runtime_world_stage;

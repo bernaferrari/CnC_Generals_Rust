@@ -317,6 +317,7 @@ impl GeneralsGpuiHostView {
 
         if let Some(engine) = self.engine.as_mut() {
             if engine.should_present_w3d_frame()
+                && engine.render_limit.due(Instant::now())
                 && let Err(err) = engine.render()
             {
                 warn!("Engine render failed: {err:#}");

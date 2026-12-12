@@ -1446,6 +1446,7 @@ impl CnCGameEngine {
             resource_manager,
             save_file_manager,
             look_at_modes: super::mouse::LookAtHostModes::default(),
+            render_limit: super::render_limit::RenderLimit::load(application_paths.root()),
             fps_limiter: super::fps_limiter::FpsLimiterState::new(
                 fps_configured_rate,
                 fps_configured_enabled,

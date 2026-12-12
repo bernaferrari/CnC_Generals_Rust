@@ -266,7 +266,8 @@ pub async fn run_cnc_game_with_archive_images(
             }
 
             let render_started = Instant::now();
-            let render_frame = render_frame && engine.should_present_w3d_frame();
+            let render_frame = render_frame && engine.should_present_w3d_frame()
+                && (runtime_headless_mode || engine.render_limit.due(Instant::now()));
             if render_frame {
                 if dfn < 15 || (dfn < 50 && matches!(engine.get_state(), GameState::Menu)) {
                     info!("drive_frame #{} calling render()", dfn);
@@ -1266,6 +1267,20 @@ impl CnCGameEngine {
         self.native_display.should_present()
     }
 
+    // In a live skirmish the selected rate paces updates. Each update offers
+    // exactly one original 1/30 s step, independent of the GPU submission cap.
+    pub(super) fn live_skirmish_interval(&self) -> Option<Duration> {
+        if self.runtime_host_headless || self.fixed_logic_step.is_some()
+            || self.get_state() != GameState::InGame
+            || self.presentation_or_live_game_mode() != GameMode::Skirmish
+            || self.presentation_or_boot_in_replay_game()
+            || self.presentation_or_boot_visual_speed() > 1.0
+        {
+            return None;
+        }
+        self.fps_limiter.skirmish_interval()
+    }
+
     /// Windowed submission rate from the receiving engine's FPS policy.
     /// `None` = unlocked (m_useFpsLimit false) or time-fast / TiVO replay.
     pub(super) fn live_present_interval(&self) -> Option<Duration> {
@@ -1278,7 +1293,7 @@ impl CnCGameEngine {
             self.replay_fast_forward,
             self.presentation_or_boot_in_replay_game(),
         )?;
-        windowed_present_interval(max_fps)
+        self.live_skirmish_interval().or_else(|| windowed_present_interval(max_fps))
     }
 
     /// C++ `W3DDisplay::updateAverageFPS` + `findDynamicLODLevel` / force VERY_HIGH.

@@ -1102,6 +1102,7 @@ pub struct CnCGameEngine {
     /// The engine's own limiter. Its configured rate is captured after config,
     /// command-line and GameLOD admission; scripts and NewGame may only change
     /// this receiving engine's current rate and enabled bit.
+    pub(super) render_limit: super::render_limit::RenderLimit,
     pub(crate) fps_limiter: super::fps_limiter::FpsLimiterState,
     pub(crate) fps_limiter_last_tick: Option<Instant>,
     pub(crate) startup_fps_rollback: Option<super::fps_limiter::FpsLimiterState>,

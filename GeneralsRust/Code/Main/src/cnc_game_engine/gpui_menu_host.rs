@@ -521,7 +521,8 @@ impl CnCGameEngine {
         edits: Vec<MenuTextEdit>,
     ) -> Result<(), String> {
         let services = std::sync::Arc::clone(&self.game_logic.world_services);
-        gamelogic::system::engine_stores::with_world_services(&services, || {
+        let mut pending_rate = None;
+        let handled = gamelogic::system::engine_stores::with_world_services(&services, || {
             let mut options_click = None;
             let handled = self.with_receiving_menu_effects(|effects| {
                 for edit in edits {
@@ -565,16 +566,38 @@ impl CnCGameEngine {
                     MenuAction::SetSlider { name, value } => {
                         game_client::gui::game_window::set_named_menu_slider(&name, value, effects)
                     }
+                    MenuAction::Select { name, index } if name == RENDER_LIMIT && layout == "optionsmenu.wnd" => {
+                        pending_rate = super::render_limit::RATES.get(index).copied();
+                        pending_rate.is_some()
+                    }
                     MenuAction::Select { name, index } => {
                         game_client::gui::game_window::select_named_menu_item(&name, index, effects)
                     }
                 }
             })?;
             match options_click {
-                Some(name) => self.press_gpui_options_gadget(&name),
+                Some(name) => {
+                    let used = self.press_gpui_options_gadget(&name)?;
+                    if used {
+                        match name.as_str() {
+                            "OptionsMenu.wnd:ButtonAccept" => self.render_limit.accept()
+                                .map_err(|err| format!("Cannot save frame rate limit: {err}"))?,
+                            "OptionsMenu.wnd:ButtonDefaults" => self.render_limit.pending = 0,
+                            "OptionsMenu.wnd:ButtonBack" | "MainMenu.wnd:ButtonOptions"
+                            | "QuitMenu.wnd:ButtonOptions" | "QuitNoSave.wnd:ButtonOptions" => {
+                                self.render_limit.cancel();
+                            }
+                            _ => {}
+                        }
+                    }
+                    Ok::<bool, String>(used)
+                }
                 None => Ok(handled),
             }
         })?;
+        if handled && let Some(rate) = pending_rate {
+            self.render_limit.pending = rate;
+        }
         if matches!(active_menu(self), MenuProjection::Close) {
             if let Some(menu) = self.gpui_menu.as_mut() {
                 menu.close(&self.window);
@@ -686,9 +709,39 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 MenuProjection::Close
             }
         });
+    let mut result = result;
+    if let MenuProjection::Active(screen) = &mut result
+        && let Some(display) = screen.options.as_mut().and_then(|layout| {
+            layout.sections.iter_mut().find(|section| section.area == OptionsArea::Display)
+        })
+    {
+        let rates = super::render_limit::RATES;
+        let selected = rates.iter().position(|&rate| rate == engine.render_limit.pending).unwrap_or(0);
+        let items: Vec<_> = rates.iter().map(|&rate| MenuChoice {
+            text: if rate == 0 { "Unlimited".into() } else { format!("{rate} FPS") },
+            enabled: true,
+            swatch_rgb: None,
+            icon_name: None,
+            icon: None,
+        }).collect();
+        display.rows.push(OptionsRow {
+            index: screen.controls.len(),
+            caption: Some("Frame rate limit".into()),
+            compact: false,
+        });
+        screen.controls.push(MenuControl::Choices(MenuChoices {
+            name: RENDER_LIMIT.into(),
+            current_text: items[selected].text.clone(),
+            caption: None,
+            selected: Some(selected),
+            enabled: true,
+            items,
+        }));
+    }
     result
 }
 
+const RENDER_LIMIT: &str = "GPUI:RenderLimit";
 const CAREER_STATS: [&str; 4] = ["BestStreak", "Streak", "Wins", "Losses"];
 
 fn project_screen(

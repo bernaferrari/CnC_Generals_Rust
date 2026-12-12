@@ -32,6 +32,13 @@ impl FpsLimiterState {
         self.configured_rate
     }
 
+    /// NewGame maps the original slider's unlimited position to 1000.
+    /// Leave other rates (including high-refresh startup overrides) alone.
+    pub(super) fn skirmish_interval(self) -> Option<std::time::Duration> {
+        (self.enabled && matches!(self.rate, 15..=60 | 1000))
+            .then(|| std::time::Duration::from_secs_f64(1. / f64::from(self.rate)))
+    }
+
     /// ScriptActions.cpp: SET_FPS_LIMIT uses configured rate only for zero.
     pub(crate) fn apply_script(&mut self, requested: i32) {
         self.rate = if requested == 0 {
@@ -77,6 +84,20 @@ impl FpsLimiterState {
 #[cfg(test)]
 mod tests {
     use super::{FpsLimiterState, StartupFpsLimitRequest};
+
+    #[test]
+    fn skirmish_rates_schedule_one_original_step_per_update() {
+        use std::time::Duration;
+        let mut limiter = FpsLimiterState::new(30, false);
+        assert_eq!(limiter.skirmish_interval(), None);
+        for rate in [15, 30, 45, 60, 1000] {
+            limiter.apply_new_game(rate);
+            let interval = limiter.skirmish_interval().unwrap();
+            assert!(interval.mul_f64(rate as f64).abs_diff(Duration::from_secs(1)) < Duration::from_micros(1));
+        }
+        limiter.apply_new_game(120);
+        assert_eq!(limiter.skirmish_interval(), None);
+    }
 
     #[test]
     fn engines_isolate_script_reset_and_new_game_rates() {

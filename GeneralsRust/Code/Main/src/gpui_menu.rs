@@ -2383,6 +2383,18 @@ fn render_choices(
         .into_any_element()
 }
 
+// The WND and saved Skirmish preferences still use ticks per second.
+fn game_speed_label(rate: i32) -> String {
+    match rate {
+        15 => "Slow (0.5×)".into(),
+        30 => "Normal (1×)".into(),
+        45 => "Fast (1.5×)".into(),
+        60 => "Very Fast (2×)".into(),
+        61.. => "Unlimited".into(),
+        _ => format!("{:.2}×", rate as f64 / 30.),
+    }
+}
+
 fn render_slider(
     slider: &MenuSlider,
     index: usize,
@@ -2441,6 +2453,7 @@ fn render_slider(
         .id(SharedString::from(format!("{name}/track")))
         .role(gpui::accesskit::Role::Slider)
         .aria_label(slider.text.clone())
+        .when(game_speed, |track| track.aria_value(game_speed_label(display_value)))
         .aria_numeric_value(f64::from(display_value))
         .aria_min_numeric_value(f64::from(min))
         .aria_max_numeric_value(f64::from(max))
@@ -2462,6 +2475,8 @@ fn render_slider(
                     let next = match key.keystroke.key.as_str() {
                         "left" => display_value.saturating_sub(step_size),
                         "right" => display_value.saturating_add(step_size),
+                        "pageup" if game_speed => (display_value / 15 + 1) * 15,
+                        "pagedown" if game_speed => (display_value - 1) / 15 * 15,
                         "pageup" => display_value.saturating_add(step_size * 5),
                         "pagedown" => display_value.saturating_sub(step_size * 5),
                         "home" => min,
@@ -2501,11 +2516,17 @@ fn render_slider(
                 .flex()
                 .items_center()
                 // Tick positions share the same endpoints as pointer input.
-                .children((1..20).map(|tick| {
+                .children((1..if game_speed { 15 } else { 20 }).map(|tick| {
+                    // Every five minor ticks is half the original game speed.
+                    let position = if game_speed {
+                        3. * tick as f32 / span.max(1.) as f32
+                    } else {
+                        tick as f32 / 20.
+                    };
                     let major = tick % 5 == 0;
                     div()
                         .absolute()
-                        .left(gpui::relative(tick as f32 / 20.))
+                        .left(gpui::relative(position))
                         .w(px(1.))
                         .h(px(if major { 22. } else { 14. }))
                         .bg(if major { rgba(0x85a2baa0) } else { rgba(0x70899e77) })
@@ -2688,11 +2709,7 @@ fn render_slider(
                 ),
         );
     let value = if game_speed {
-        if display_value > 60 {
-            "Unlimited".to_owned()
-        } else {
-            format!("{display_value} FPS")
-        }
+        game_speed_label(display_value)
     } else if min == 0 && max == 100 {
         format!("{display_value}%")
     } else {
@@ -2935,6 +2952,16 @@ mod tests {
         assert!(empty_screen("difficultyselect.wnd").uses_shell_scene());
         assert!(empty_screen("skirmishgameoptionsmenu.wnd").uses_skirmish_layout());
         assert!(empty_screen("skirmishmapselectmenu.wnd").uses_skirmish_layout());
+    }
+
+    #[test]
+    fn skirmish_speed_labels_keep_original_tick_values() {
+        for (rate, label) in [
+            (15, "Slow (0.5×)"), (25, "0.83×"), (30, "Normal (1×)"),
+            (45, "Fast (1.5×)"), (60, "Very Fast (2×)"), (61, "Unlimited"),
+        ] {
+            assert_eq!(game_speed_label(rate), label);
+        }
     }
 
     #[test]
