@@ -2,9 +2,13 @@
 #[cfg(target_os = "macos")]
 mod hud;
 #[cfg(target_os = "macos")]
+mod loading_video;
+#[cfg(target_os = "macos")]
 mod radar;
 #[cfg(target_os = "macos")]
 pub(crate) mod surface;
+#[cfg(target_os = "macos")]
+mod restore;
 mod save_browser;
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
@@ -112,6 +116,29 @@ fn export_map_thumbnail(
     assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     destination: PathBuf,
 ) -> Option<PathBuf> {
+    map_thumbnail(map_path, world, assets)?.save(&destination).ok()?;
+    Some(destination)
+}
+
+fn save_map_path(source: &str) -> Option<String> {
+    let path = source.replace('\\', "/");
+    let path = if !path.contains('/') {
+        let stem = path.strip_suffix(".map").unwrap_or(&path);
+        format!("Maps/{stem}/{stem}.map")
+    } else {
+        path
+    };
+    let mut parts = path.split('/');
+    (parts.next()?.eq_ignore_ascii_case("Maps")
+        && parts.all(|s| !matches!(s, "" | "." | ".."))
+        && path.to_ascii_lowercase().ends_with(".map")).then_some(path)
+}
+
+fn map_thumbnail(
+    map_path: &str,
+    world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+    assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+) -> Option<image::DynamicImage> {
     let preview = PathBuf::from(map_path.replace('\\', "/")).with_extension("tga");
     let filename = preview.to_str()?;
     let bytes = assets.lock().ok()?.archive_file_system_mut().open_file_sync(filename).ok();
@@ -126,8 +153,7 @@ fn export_map_thumbnail(
     } else {
         image
     };
-    thumbnail.save(&destination).ok()?;
-    Some(destination)
+    Some(thumbnail)
 }
 
 fn compose_button_strip(
@@ -231,6 +257,10 @@ pub(super) struct GpuiMenuHost {
     menu_artwork: Option<MenuArtCache>,
     user_data_root: Option<PathBuf>,
     browser: save_browser::SaveBrowser,
+    #[cfg(target_os = "macos")]
+    pub(super) restore: Option<restore::Restore>,
+    #[cfg(target_os = "macos")]
+    pub(super) loading_video: loading_video::LoadingVideo,
     #[cfg(target_os = "macos")]
     pub(crate) hud: hud::Hud,
     #[cfg(target_os = "macos")]
@@ -395,14 +425,7 @@ impl GpuiMenuHost {
                 if let MenuControl::SaveRow { preview, .. } = c { Some(preview) } else { None }
             })) {
                 if preview.image.is_some() { continue; }
-                let map = preview.map_source.as_str();
-                if map.is_empty() { continue; }
-                let path = if map.contains(['/', '\\']) {
-                    map.to_owned()
-                } else {
-                    let stem = map.strip_suffix(".map").unwrap_or(map);
-                    format!("Maps/{stem}/{stem}.map")
-                };
+                let Some(path) = save_map_path(&preview.map_source) else { continue; };
                 let key = (path.clone(), false);
                 if let Some(cached) = images.get(&key) {
                     preview.image.clone_from(cached);
@@ -453,7 +476,8 @@ impl GpuiMenuHost {
                     preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
                 }
                 MenuControl::LoadingBriefing(briefing) => {
-                    for art in [&mut briefing.background, &mut briefing.map].into_iter()
+                    briefing.map.image = briefing.map.image_name.as_deref().and_then(|name| export(name, false));
+                    for art in std::iter::once(&mut briefing.background)
                         .chain(briefing.commanders.iter_mut().map(|persona| &mut persona.portrait))
                     {
                         art.path = art.name.as_deref().and_then(|name| export(name, false));
@@ -893,6 +917,12 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
     }
     if let MenuProjection::Active(screen) = &mut result
+        && gallery && (state == GameState::Paused || engine.game_client.quit_menu_visible())
+        && matches!(screen.layout.as_str(), "messagebox.wnd" | "quitmessagebox.wnd")
+    {
+        screen.shell_backdrop = engine.save_preview_backdrop();
+    }
+    if let MenuProjection::Active(screen) = &mut result
         && let Some(display) = screen.options.as_mut().and_then(|layout| {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Display)
         })
@@ -1089,7 +1119,8 @@ fn project_screen(
         if loading {
             matches!(control, MenuControl::Progress { .. } | MenuControl::Label(_))
                 || matches!(control, MenuControl::LoadingBriefing(info)
-                    if !info.slots.is_empty() || info.background.name.is_some())
+                    if !info.slots.is_empty() || info.background.name.is_some()
+                        || info.map.image_name.is_some() || !info.map.positions.is_empty())
         } else {
             matches!(control, MenuControl::Action { .. })
         }
@@ -1381,6 +1412,44 @@ fn label_target(label: &str) -> Option<&'static str> {
     }
 }
 
+// LoadScreen.cpp calls positionStartSpots and updateMapStartSpots(TRUE).
+// Read the resulting buttons, preserving blank slots and concealed random
+// positions. The position index is not necessarily the player number.
+fn loading_map_preview(
+    window: &GameWindow,
+    (left, top, width, height): (i32, i32, i32, i32),
+) -> MapPreview {
+    if width <= 0 || height <= 0 {
+        return MapPreview::default();
+    }
+    let positions = window.children().iter().filter_map(|child| {
+        let child = child.borrow();
+        let name = child.get_name();
+        let suffix = name.strip_prefix("MultiplayerLoadScreen.wnd:ButtonMapStartPosition")?;
+        if !matches!(suffix.as_bytes(), [b'0'..=b'7']) || child.is_hidden() {
+            return None;
+        }
+        let (x, y) = child.get_position();
+        let (w, h) = child.get_size();
+        let text = child.get_text().trim();
+        // A missing CSF number still encodes the assigned player, unlike
+        // an intentionally empty button for an unknown or unused position.
+        let text = text.strip_prefix("MISSING: 'NUMBER:")
+            .and_then(|number| number.strip_suffix('\''))
+            .filter(|number| matches!(number.as_bytes(), [b'1'..=b'8']))
+            .unwrap_or(text);
+        Some(StartPosition {
+            name: name.to_owned(),
+            text: text.to_owned(),
+            x_thousandths: position_thousandths(x - left, w, width),
+            y_thousandths: position_thousandths(y - top, h, height),
+            enabled: false,
+            occupied: !text.is_empty(),
+        })
+    }).collect();
+    MapPreview { width: width as u32, height: height as u32, positions, ..Default::default() }
+}
+
 fn capture_loading_window(briefing: &mut crate::gpui_menu::LoadingBriefing, window: &GameWindow) {
     let image = || window.get_enabled_draw_data(0)?.image.map(|image| image.name)
         .filter(|name| !name.is_empty() && !name.eq_ignore_ascii_case("NoImage"));
@@ -1412,8 +1481,14 @@ fn capture_loading_window(briefing: &mut crate::gpui_menu::LoadingBriefing, wind
         }
         "MultiplayerLoadScreen.wnd" => match suffix {
             "ParentMultiplayerLoadScreen" => briefing.background.name = image(),
-            "WinMapPreview" if window.get_status().contains(WindowStatus::IMAGE) => {
-                briefing.map.name = image();
+            "WinMapPreview" => {
+                let (w, h) = window.get_size();
+                let rect = game_client::gui::w3d_gadget_draw::load_screen_map_rect(window)
+                    .unwrap_or((0, 0, w, h));
+                briefing.map = loading_map_preview(window, rect);
+                if window.get_status().contains(WindowStatus::IMAGE) {
+                    briefing.map.image_name = image();
+                }
             }
             "LocalGeneralPortrait" => briefing.commanders[0].portrait.name = image(),
             "LocalGeneralName" => briefing.commanders[0].name = text.to_owned(),
@@ -1815,6 +1890,50 @@ fn position_thousandths(origin: i32, button_size: i32, container_size: i32) -> u
 mod challenge_tests {
     use super::*;
     use game_client::gui::challenge_generals::ChallengeGenerals;
+
+    #[test]
+    fn load_map_reads_wnd_button_centers_and_keeps_unknown_starts_unassigned() {
+        use game_client::gui::game_window::WindowEventEffects;
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut messages = Vec::new();
+        let mut effects = WindowEventEffects::new(&mut messages);
+        let mut preview = GameWindow::new();
+        preview.set_name("MultiplayerLoadScreen.wnd:WinMapPreview");
+        preview.set_size(200, 200, &mut effects).unwrap();
+        for (slot, x, y, text, hidden) in [
+            (0, 45, 70, "MISSING: 'NUMBER:3'", false),
+            (1, 20, 50, "2", true),
+            (7, 145, 120, "", false),
+            (8, 10, 10, "9", false),
+        ] {
+            let mut pin = GameWindow::new();
+            pin.set_name(&format!("MultiplayerLoadScreen.wnd:ButtonMapStartPosition{slot}"));
+            pin.set_size(10, 10, &mut effects).unwrap();
+            pin.set_position(x, y).unwrap();
+            pin.instance_data_mut().text = text.into();
+            if hidden {
+                pin.set_status(WindowStatus::HIDDEN);
+            }
+            preview.add_child(Rc::new(RefCell::new(pin)));
+        }
+        // A 2:1 map in a square WND has 50px of letterboxing above and below.
+        let map = loading_map_preview(&preview, (0, 50, 200, 100));
+        assert_eq!(map.positions.len(), 2);
+        assert!(map.positions.iter().all(|pin| !pin.enabled));
+        let taken = map.positions.iter().find(|pin| pin.occupied).unwrap();
+        assert_eq!(taken.text, "3");
+        assert_eq!((taken.x_thousandths, taken.y_thousandths), (250, 250));
+        let unknown = map.positions.iter().find(|pin| !pin.occupied).unwrap();
+        assert!(unknown.text.is_empty());
+        assert_eq!((unknown.x_thousandths, unknown.y_thousandths), (750, 750));
+        assert!(loading_map_preview(&preview, (0, 0, 0, 0)).positions.is_empty());
+
+        let mut briefing = crate::gpui_menu::LoadingBriefing::default();
+        capture_loading_window(&mut briefing, &preview);
+        assert_eq!(briefing.map.positions.len(), 2);
+        assert_eq!((briefing.map.width, briefing.map.height), (200, 200));
+    }
 
     #[test]
     fn load_screen_groups_players_by_authored_slot_and_keeps_challenge_sides_distinct() {

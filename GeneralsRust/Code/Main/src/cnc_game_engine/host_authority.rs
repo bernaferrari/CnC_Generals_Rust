@@ -3400,6 +3400,12 @@ impl CnCGameEngine {
     fn surface_load_game_ui_feedback(&mut self, save_path: &std::path::Path) {
         #[cfg(feature = "game_client")]
         {
+            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            let save_path = if self.gpui_menu.as_ref().is_some_and(|host| host.restore.is_some()) {
+                save_path.file_name().map(std::path::Path::new).unwrap_or(save_path)
+            } else {
+                save_path
+            };
             let filepath = save_path.display().to_string();
             let (title, body) = crate::save_load::format_error_loading_game(&filepath, |key| {
                 self.receiving_game_text(key).0
@@ -3654,6 +3660,10 @@ impl CnCGameEngine {
         }
 
         info!("{} requested quick load from slot 'quicksave'", source);
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if self.queue_gpui_restore("quicksave", None) {
+            return;
+        }
         let _ = self.load_game_from_ui("quicksave");
     }
 
@@ -3712,7 +3722,6 @@ impl CnCGameEngine {
 
     /// Wave 611: via `host_load_game_from_ui`.
     pub(super) fn load_game_from_ui(&mut self, slot: &str) -> Result<(), String> {
-        // Wave 611: thin wrapper — residual via host helper.
         self.host_load_game_from_ui(slot)
     }
 

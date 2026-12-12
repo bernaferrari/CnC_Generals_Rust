@@ -195,6 +195,12 @@ impl CnCGameEngine {
         };
         self.initialize_shell_loading_overlay(kind, &context)?;
         let result = self.update_shell_loading_progress(1.0, Some("Restoring saved game"));
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if result.is_ok()
+            && let Some(restore) = self.gpui_menu.as_mut().and_then(|host| host.restore.as_mut())
+        {
+            restore.accept(&context);
+        }
         self.hide_shell_loading_overlay();
         result
     }

@@ -297,7 +297,23 @@ impl WindowManager {
         let effectively_hidden = ancestor_hidden || window_borrow.is_hidden();
 
         // Match C++ hierarchy semantics: a hidden parent suppresses its entire subtree.
-        if effectively_hidden || draw_context.delegated_windows.contains(&window_borrow.get_id()) {
+        if effectively_hidden {
+            return;
+        }
+        if draw_context.delegated_windows.contains(&window_borrow.get_id()) {
+            // Preserve the W3DLeftHUDDraw position and event timing. A radar
+            // prepared by the host may never reach this callback, e.g. when
+            // its parent was hidden or this draw was interrupted.
+            if !see_thru && window_borrow.has_radar_draw_callback() {
+                if let Some(renderer) = draw_context.renderer.as_deref_mut() {
+                    renderer.mark_projected_radar();
+                }
+                if let Some(context) = context
+                    && let Some(radar) = context.radar.filter(|radar| radar.is_radar_shown())
+                {
+                    (context.admit)(radar);
+                }
+            }
             return;
         }
 

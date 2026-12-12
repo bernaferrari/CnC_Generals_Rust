@@ -141,7 +141,7 @@ pub(crate) struct StartPosition {
     pub occupied: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MapPreview {
     #[serde(skip)]
     pub image_name: Option<String>,
@@ -178,7 +178,7 @@ pub(crate) struct LoadSlot {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LoadingBriefing {
     pub background: LoadImage,
-    pub map: LoadImage,
+    pub map: MapPreview,
     pub commanders: [LoadPersona; 2],
     pub slots: BTreeMap<u8, LoadSlot>,
 }
@@ -385,26 +385,6 @@ impl MenuScreen {
                 | "shellgameloadscreen.wnd"
                 | "singleplayerloadscreen.wnd"
         )
-    }
-
-    #[cfg(any(target_os = "macos", test))]
-    fn restore_caption(&self) -> String {
-        let save = if self.layout == "mainmenu.wnd" {
-            self.continue_save.as_ref()
-        } else {
-            self.controls.iter().find_map(|control| match control {
-                MenuControl::SaveRow { preview, selected: Some(true), new_save: false, .. } => Some(preview),
-                _ => None,
-            }).or(self.current_save.as_ref())
-        };
-        let Some(save) = save.filter(|save| !save.map.trim().is_empty()) else {
-            return "Restoring saved game…".into();
-        };
-        if let Some(elapsed) = save.elapsed {
-            format!("{}  ·  {}", save.map, match_clock(elapsed))
-        } else {
-            save.map.clone()
-        }
     }
 
     fn shell_backdrop_is_ready(&self) -> bool {
@@ -855,11 +835,6 @@ impl MenuView {
         }
         self.sync_text_fields(cx);
         cx.notify();
-    }
-
-    #[cfg(target_os = "macos")]
-    pub(crate) fn restore_caption(&self) -> String {
-        self.frame.screen.restore_caption()
     }
 
     pub(crate) fn current_layout(&self) -> &str {
@@ -1614,7 +1589,7 @@ impl Render for MenuView {
                     .into_any_element()
             }
         };
-        let backdrop = if (loading_screen || (pause_menu && !self.classic)) && self.shell_backdrop_ready
+        let backdrop = if (loading_screen || ((pause_menu || alert_dialog) && !self.classic)) && self.shell_backdrop_ready
             && let Some(path) = self.frame.screen.shell_backdrop.as_deref() {
             shell_style::StageBackdrop::Image(path)
         } else if loading_screen {
@@ -1685,7 +1660,7 @@ impl Render for MenuView {
             let mut progress = Vec::new();
             for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
                 if matches!(&row, MenuRow::Control(MenuControl::LoadingBriefing(info))
-                    if info.slots.is_empty() && info.map.path.is_none()
+                    if info.slots.is_empty() && info.map.image.is_none() && info.map.positions.is_empty()
                         && info.commanders.iter().all(|c| c == &LoadPersona::default())) {
                     continue;
                 }
@@ -2076,6 +2051,32 @@ fn has_bio_detail(value: &str) -> bool {
         .any(|placeholder| value.eq_ignore_ascii_case(placeholder))
 }
 
+fn render_loading_map(map: &MapPreview, compact: bool) -> Option<gpui::AnyElement> {
+    if (map.image.is_none() && map.positions.is_empty()) || map.width == 0 || map.height == 0 {
+        return None;
+    }
+    let edge = if compact { 112. } else { 156. };
+    let scale = edge / map.width.max(map.height) as f32;
+    Some(div().relative().flex_shrink_0()
+        .w(px(map.width as f32 * scale)).h(px(map.height as f32 * scale))
+        .bg(rgb(0x0d2032)).border_1().border_color(rgb(0x54748c))
+        .children(map.image.as_deref().map(|path| {
+            img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Fill)
+        }))
+        .children(map.positions.iter().map(|pin| {
+            let diameter = if pin.occupied { if compact { 16. } else { 20. } } else { 8. };
+            div().absolute()
+                .left(gpui::relative(f32::from(pin.x_thousandths) / 1000.))
+                .top(gpui::relative(f32::from(pin.y_thousandths) / 1000.))
+                .ml(px(-diameter / 2.)).mt(px(-diameter / 2.)).size(px(diameter))
+                .flex().items_center().justify_center().rounded_full()
+                .bg(if pin.occupied { rgb(0xffd68c) } else { rgb(0x102338) })
+                .border_1().border_color(if pin.occupied { rgb(0x101923) } else { rgb(0xc0dbed) })
+                .text_color(rgb(0x101923)).font_weight(FontWeight::BOLD).text_xs()
+                .shadow_sm().child(pin.text.clone())
+        })).into_any_element())
+}
+
 fn render_briefing(info: &LoadingBriefing, colors: &ColorTokens, compact: bool) -> gpui::AnyElement {
     let portraits = info.commanders.iter().filter(|p| **p != LoadPersona::default());
     let height = if compact { 56. } else { 78. };
@@ -2093,9 +2094,7 @@ fn render_briefing(info: &LoadingBriefing, colors: &ColorTokens, compact: bool) 
                             .text_color(colors.muted_foreground).child(general.rank.clone())))
                         .child(div().text_sm().text_color(rgb(0xffd68c)).child(general.strategy.clone())))
             }))
-            .children(info.map.path.clone().map(|path| {
-                img(path).size(px(height + 18.)).object_fit(ObjectFit::Contain)
-            })))
+            .children(render_loading_map(&info.map, compact)))
         .children(info.slots.values().map(|slot| {
             let label = [&slot.name, &slot.side, &slot.team].into_iter()
                 .filter(|s| !s.is_empty()).map(String::as_str).collect::<Vec<_>>().join("  ·  ");
@@ -2189,7 +2188,7 @@ fn render_challenge_roster(
         .into_any_element()
 }
 
-fn match_clock(seconds: u32) -> String {
+pub(crate) fn match_clock(seconds: u32) -> String {
     let hours = seconds / 3600;
     let minutes = seconds / 60 % 60;
     let seconds = seconds % 60;
@@ -3440,26 +3439,6 @@ mod tests {
         assert!(!control.permits(&MenuAction::Press(card(1, true).name)));
         assert!(!control.permits(&MenuAction::Press(card(6, true).name)));
         assert!(!control.permits(&MenuAction::RightPress(card(7, true).name)));
-    }
-
-    #[test]
-    fn restore_caption_tracks_continue_and_selected_slot_before_current_match() {
-        let mut screen = empty_screen("mainmenu.wnd");
-        let save = |map: &str| SavePreview {
-            map: map.to_owned(), elapsed: Some(95), ..Default::default()
-        };
-        screen.current_save = Some(save("Current"));
-        screen.continue_save = Some(save("Latest"));
-        assert_eq!(screen.restore_caption(), "Latest  ·  01:35");
-        screen.layout = "saveload.wnd".into();
-        screen.controls.push(MenuControl::SaveRow {
-            action: MenuAction::Select { name: "Load".into(), index: 1 },
-            text: "Save".into(), detail: String::new(), enabled: true,
-            selected: Some(true), new_save: false, preview: save("Selected"),
-        });
-        assert_eq!(screen.restore_caption(), "Selected  ·  01:35");
-        screen.controls.clear();
-        assert_eq!(screen.restore_caption(), "Current  ·  01:35");
     }
 
     #[test]

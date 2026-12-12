@@ -10,6 +10,20 @@ pub(crate) struct LoadScreenMapPreview {
     pub(crate) images: Option<Arc<RwLock<ImageCollection>>>,
 }
 
+/// The image rectangle in preview-local pixels, excluding the WND letterbox.
+/// Keep alternate renderers aligned with the exact map extent retained by
+/// the loading layout, even when a different world is already being admitted.
+pub fn load_screen_map_rect(window: &GameWindow) -> Option<(i32, i32, i32, i32)> {
+    let (width, height) = window.get_size();
+    let metadata = window.get_user_data::<LoadScreenMapPreview>()?.metadata.as_ref()?;
+    let extent = metadata.extent;
+    if width <= 0 || height <= 0 || extent.hi.x <= extent.lo.x || extent.hi.y <= extent.lo.y {
+        return None;
+    }
+    let (ul, lr) = find_draw_positions(0, 0, width, height, extent);
+    (lr.x > ul.x && lr.y > ul.y).then_some((ul.x, ul.y, lr.x - ul.x, lr.y - ul.y))
+}
+
 pub(super) fn draw_skinny_border(
     pixel_x: i32,
     pixel_y: i32,

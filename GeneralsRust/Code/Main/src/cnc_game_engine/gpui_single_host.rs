@@ -35,10 +35,6 @@ struct GeneralsGpuiHostView {
     menu_view: Option<Entity<MenuView>>,
     menu_visible: bool,
     menu_events: Receiver<MenuEvent>,
-    // Restoring a snapshot presents WND loading frames synchronously. Give
-    // the transparent GPUI layer one paint to retire the previous menu first.
-    pending_restore: Option<MenuEvent>,
-    restore_clear_requested: Option<Instant>,
     game_focus: FocusHandle,
     last_physical_size: (u32, u32),
     last_frame_start: Option<Instant>,
@@ -136,8 +132,6 @@ impl GeneralsGpuiHostView {
             services: Some(services),
             menu_view: None,
             menu_visible: false,
-            pending_restore: None,
-            restore_clear_requested: None,
             menu_events,
             game_focus,
             last_physical_size: (phys_w, phys_h),
@@ -164,21 +158,6 @@ impl GeneralsGpuiHostView {
             self.menu_events.try_iter().for_each(drop);
             return Ok(());
         };
-        // Inactive windows can paint more slowly than the engine ticks. Wait
-        // for Render to retire the old layer, bounded if macOS occludes it.
-        if self.restore_clear_requested.is_some_and(|start| start.elapsed() < Duration::from_millis(150)) {
-            return Ok(());
-        }
-        self.restore_clear_requested = None;
-        if let Some(MenuEvent::Activate { revision, action, edits }) = self.pending_restore.take() {
-            self.menu_events.try_iter().for_each(drop);
-            cx.notify();
-            let view = menu.read(cx);
-            if view.revision() == revision && let Some(engine) = self.engine.as_mut() {
-                engine.apply_gpui_menu_action(view.current_layout(), action, edits)?;
-            }
-            return Ok(());
-        }
         let view = menu.read(cx);
         let current_layout = view.current_layout();
         let revision = view.revision();
@@ -220,16 +199,6 @@ impl GeneralsGpuiHostView {
                     action,
                     MenuAction::Press(_) | MenuAction::SubmitText(_) | MenuAction::DismissCredits
                 );
-                if matches!(&action, MenuAction::Press(name)
-                    if name == "MainMenu.wnd:ButtonContinue"
-                        || name.ends_with(":ButtonLoadConfirm")
-                        || (current_layout == "saveload.wnd" && name.ends_with(":ButtonLoad")))
-                {
-                    self.restore_clear_requested = Some(Instant::now());
-                    self.pending_restore = Some(MenuEvent::Activate { revision, action, edits });
-                    cx.notify();
-                    break;
-                }
                 engine.apply_gpui_menu_action(current_layout, action, edits)?;
                 if may_navigate {
                     break;
@@ -287,7 +256,47 @@ impl GeneralsGpuiHostView {
             return true;
         }
 
-        if let Err(err) = self.drain_and_apply_menu_events(cx) {
+        // The chosen file is fixed by the original handler, including Ctrl+L.
+        // Let GPUI present its preview before entering synchronous map admission.
+        let mut restoring = false;
+        if let Some(engine) = self.engine.as_mut()
+            && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.as_mut())
+        {
+            self.menu_events.try_iter().for_each(drop);
+            restoring = true;
+            if restore.waiting() {
+                let Some(slot) = restore.begin(Instant::now()) else {
+                    cx.notify();
+                    return true;
+                };
+                let popup = restore.popup_confirmation;
+                let result = engine.load_game_from_ui(&slot);
+                // Time spent decoding a save is not elapsed simulation time.
+                self.last_frame_start = None;
+                if let Some(eligible) = popup {
+                    engine.finish_popup_restore(&slot, eligible, result.clone());
+                }
+                let host = engine.gpui_menu.as_mut();
+                if let Err(error) = &result {
+                    error!("GPUI restore failed: {error}");
+                    if engine.current_state == super::GameState::Exiting {
+                        self.init_error = Some(error.clone());
+                        cx.notify();
+                        return false;
+                    }
+                }
+                cx.notify();
+                if let Some(host) = host {
+                    if result.is_ok() && host.restore.as_ref().is_some_and(|r| r.accepted()) {
+                        // Publish the admitted roster before the first new world frame.
+                        return true;
+                    }
+                    // Rejection or a campaign checkpoint that queued a fresh start.
+                    if let Some(restore) = host.restore.take() { restore.retire(window); }
+                }
+            }
+        }
+        if !restoring && let Err(err) = self.drain_and_apply_menu_events(cx) {
             error!("GPUI menu action failed: {err}");
             // A failed retirement can invalidate the old world. Never keep
             // ticking or forwarding input into a partially dismantled session.
@@ -298,7 +307,8 @@ impl GeneralsGpuiHostView {
             }
         }
 
-        if self.pending_restore.is_some() {
+        if self.restore_waiting() {
+            cx.notify();
             return true;
         }
 
@@ -314,7 +324,19 @@ impl GeneralsGpuiHostView {
                 cx.notify();
                 return false;
             }
-            Some(engine.project_in_process_gpui_menu())
+            if engine.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
+                .is_some_and(|r| r.waiting())
+            {
+                cx.notify();
+                return true;
+            }
+            let projection = engine.project_in_process_gpui_menu();
+            if let Some(host) = engine.gpui_menu.as_mut()
+                && host.loading_video.finish(window, &projection)
+            {
+                cx.notify();
+            }
+            Some(projection)
         } else {
             return false;
         };
@@ -366,21 +388,30 @@ impl GeneralsGpuiHostView {
             if present && engine.update_gpui_hud(!self.menu_visible, window) {
                 cx.notify();
             }
-            if present
-                && let Err(err) = engine.render()
-            {
-                warn!("Engine render failed: {err:#}");
-                match err.downcast_ref::<ww3d_gpu::GpuError>() {
-                    Some(ww3d_gpu::GpuError::SurfaceLost) => {
-                        engine.resize(PhysicalSize::new(phys_w, phys_h));
+            let mut presented = false;
+            if present {
+                if let Err(err) = engine.render() {
+                    warn!("Engine render failed: {err:#}");
+                    match err.downcast_ref::<ww3d_gpu::GpuError>() {
+                        Some(ww3d_gpu::GpuError::SurfaceLost) => {
+                            engine.resize(PhysicalSize::new(phys_w, phys_h));
+                        }
+                        Some(ww3d_gpu::GpuError::OutOfMemory) => {
+                            self.init_error = Some(format!("{err:#}"));
+                            cx.notify();
+                            return false;
+                        }
+                        _ => {}
                     }
-                    Some(ww3d_gpu::GpuError::OutOfMemory) => {
-                        self.init_error = Some(format!("{err:#}"));
-                        cx.notify();
-                        return false;
-                    }
-                    _ => {}
+                } else {
+                    presented = true;
                 }
+            }
+            if presented && restoring
+                && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.take())
+            {
+                restore.retire(window);
+                cx.notify();
             }
             if let Some(host) = engine.gpui_menu.as_mut()
                 && host.surface.finish(window, !self.menu_visible && host.hud_enabled)
@@ -403,6 +434,11 @@ impl GeneralsGpuiHostView {
             }
         }
         true
+    }
+
+    fn restore_waiting(&self) -> bool {
+        self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
+            .and_then(|host| host.restore.as_ref()).is_some_and(|r| r.waiting())
     }
 
     fn forward_cursor(&mut self, position: gpui::Point<gpui::Pixels>) {
@@ -634,22 +670,23 @@ impl Render for GeneralsGpuiHostView {
                 .into_any_element();
         }
 
-        if self.pending_restore.is_some() {
-            self.restore_clear_requested = None;
-            // The native load pump advances synchronously on this same thread.
-            // Keep the GPUI save identity above it without obscuring its live bar.
-            let caption = self.menu_view.as_ref().map(|menu| menu.read(cx).restore_caption());
-            return div().size_full().p_5().flex().items_start()
-                .children(caption.map(|text| div().max_w_full().truncate()
-                    .px_4().py_2().bg(rgba(0x081524ee))
-                    .border_l_2().border_color(rgba(0xffcf84ff))
-                    .text_sm().text_color(rgba(0xffdfa0ff)).child(text)))
-                .into_any_element();
+        if let Some(restore) = self.engine.as_mut()
+            .and_then(|engine| engine.gpui_menu.as_mut())
+            .and_then(|host| host.restore.as_mut())
+        {
+            return restore.render(window);
         }
 
         if self.menu_visible
             && let Some(menu) = &self.menu_view
         {
+            if let Some(movie) = self.engine.as_ref()
+                .and_then(|engine| engine.gpui_menu.as_ref())
+                .and_then(|host| host.loading_video.render(window))
+            {
+                // The original prelude includes its own text, progress and portraits.
+                return div().relative().size_full().child(movie).into_any_element();
+            }
             return div().size_full().child(menu.clone()).into_any_element();
         }
 
@@ -883,8 +920,6 @@ pub fn run_cnc_game_in_gpui(
                                     services: None,
                                     menu_view: None,
                                     menu_visible: false,
-                                    pending_restore: None,
-                                    restore_clear_requested: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
                                     last_physical_size: (width, height),

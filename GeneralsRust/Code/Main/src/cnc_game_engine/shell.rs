@@ -381,7 +381,16 @@ impl CnCGameEngine {
             return Err("native load screen has no receiving UI renderer".into());
         }
         let mut surface = self.render_pipeline.borrow_native_load_surface();
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        let gpui_restore = self.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
+            .is_some_and(|restore| restore.loading());
         let mut present = |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
+            // The pump completed callbacks before this presentation boundary.
+            // GPUI already owns the restore frame, including the saved artwork.
+            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            if gpui_restore {
+                return Ok(());
+            }
             let renderer = services
                 .renderer
                 .ok_or_else(|| "native load screen has no receiving UI renderer".to_owned())?;
@@ -394,6 +403,12 @@ impl CnCGameEngine {
                 services.ime,
             )
             .for_load_screen();
+            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            if let Some(video) = self.gpui_menu.as_mut().and_then(|host| {
+                host.loading_video_surface(self.active_load_screen, services.windows)
+            }) {
+                draw = draw.with_gpui_surface(video, &[]);
+            }
             surface.present(&mut |frame, radar| draw.flush(frame, radar))
         };
         let mut pump =

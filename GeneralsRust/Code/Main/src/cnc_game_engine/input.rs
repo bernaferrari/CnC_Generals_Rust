@@ -3023,6 +3023,10 @@ impl CnCGameEngine {
                     if slot == "quicksave" {
                         self.quick_load_from_hotkey("UI quick-load");
                     } else {
+                        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                        if self.queue_gpui_restore(&slot, None) {
+                            break;
+                        }
                         let _ = self.load_game_from_ui(&slot);
                     }
                 }

@@ -25,9 +25,9 @@ pub(super) struct SaveBrowser {
     selected: Option<usize>,
 }
 
-struct SaveCard {
+pub(super) struct SaveCard {
     slot: String,
-    preview: SavePreview,
+    pub(super) preview: SavePreview,
 }
 
 fn press(control: &MenuControl) -> Option<&str> {
@@ -74,7 +74,7 @@ pub(super) fn emblem(faction: &str) -> Option<&'static str> {
 }
 
 impl SaveCard {
-    fn new(save: AvailableGameInfo, path: PathBuf) -> Self {
+    pub(super) fn new(save: AvailableGameInfo, path: PathBuf) -> Self {
         let info = save.save_info;
         let capture = super::super::save_preview::read(&path, &info);
         let side = capture
@@ -197,6 +197,10 @@ impl CnCGameEngine {
                     && host.browser.showing_main
                     && let Some(slot) = host.browser.latest.as_ref().map(|card| card.slot.clone())
                 {
+                    #[cfg(target_os = "macos")]
+                    if self.queue_gpui_restore(&slot, None) {
+                        return Ok(true);
+                    }
                     self.load_game_from_ui(&slot)?;
                 }
                 Ok(true)

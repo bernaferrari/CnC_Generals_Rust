@@ -183,34 +183,12 @@ impl CnCGameEngine {
                         continue;
                     }
                     self.set_runtime_host_ui_screen_override(None);
-                    match self.load_game_from_ui(slot) {
-                        Ok(()) => {
-                            // PopupSaveLoad.cpp::doLoadGame retires the in-match
-                            // QuitMenu. Wait for staged load success so a rejected
-                            // archive keeps the source match and its pause intact.
-                            // The following quit-menu bridge tick releases its pause.
-                            if self.game_client.quit_menu_visible() {
-                                self.game_client.with_window_event_effects(
-                                    None,
-                                    game_client::gui::callbacks::quit_menu::destroy_quit_menu,
-                                );
-                            }
-                            if !matches!(self.current_state, GameState::InGame | GameState::Paused)
-                            {
-                                self.request_state_change(GameState::InGame);
-                            }
-                            self.runtime_host_last_gameplay_cmd =
-                                format!("load_ok:wnd_popup:{slot}");
-                            self.interactive_playability
-                                .note_popup_load_confirmation_succeeded(physical_evidence_eligible);
-                            self.host_publish_popup_save_load_inventory();
-                        }
-                        Err(err) => {
-                            warn!("PopupSaveLoad load failed for '{slot}': {err}");
-                            self.runtime_host_last_gameplay_cmd =
-                                format!("load_fail:wnd_popup:{slot}:{err}");
-                        }
+                    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                    if self.queue_gpui_restore(slot, Some(physical_evidence_eligible)) {
+                        continue;
                     }
+                    let result = self.load_game_from_ui(slot);
+                    self.finish_popup_restore(slot, physical_evidence_eligible, result);
                 }
                 PopupSaveLoadRequest::Delete { filename } => {
                     match delete_popup_save(&self.save_file_manager, &mut self.game_client, &filename) {
@@ -225,6 +203,41 @@ impl CnCGameEngine {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(in crate::cnc_game_engine) fn finish_popup_restore(
+        &mut self,
+        slot: &str,
+        physical_evidence_eligible: bool,
+        result: Result<(), String>,
+    ) {
+        match result {
+            Ok(()) => {
+                // PopupSaveLoad.cpp::doLoadGame retires the in-match
+                // QuitMenu. Wait for staged load success so a rejected
+                // archive keeps the source match and its pause intact.
+                // The following quit-menu bridge tick releases its pause.
+                if self.game_client.quit_menu_visible() {
+                    self.game_client.with_window_event_effects(
+                        None,
+                        game_client::gui::callbacks::quit_menu::destroy_quit_menu,
+                    );
+                }
+                if !matches!(self.current_state, GameState::InGame | GameState::Paused) {
+                    self.request_state_change(GameState::InGame);
+                }
+                self.runtime_host_last_gameplay_cmd = format!("load_ok:wnd_popup:{slot}");
+                self.interactive_playability
+                    .note_popup_load_confirmation_succeeded(physical_evidence_eligible);
+                self.host_publish_popup_save_load_inventory();
+            }
+            Err(err) => {
+                warn!("PopupSaveLoad load failed for '{slot}': {err}");
+                self.runtime_host_last_gameplay_cmd =
+                    format!("load_fail:wnd_popup:{slot}:{err}");
             }
         }
     }

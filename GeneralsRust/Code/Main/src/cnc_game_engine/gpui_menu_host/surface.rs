@@ -30,6 +30,7 @@ type SpriteKey = (TextureView, [u32; 4], bool, [u8; 3]);
 
 #[derive(PartialEq)]
 enum Paint {
+    Radar,
     Rect(UIRect, u32),
     Triangle([[f32; 2]; 3], u32),
     Image(UIRect, Art, bool, f32),
@@ -55,6 +56,24 @@ pub(crate) struct Surface {
 
 fn color(c: [f32; 4]) -> u32 {
     u32::from_be_bytes(c.map(|v| (v.clamp(0., 1.) * 255.).round() as u8))
+}
+
+// Match UIRenderer::render_with_target_size. Round outwards in backing pixels,
+// then return logical coordinates so the cropped child's origin stays put.
+fn scissor(rect: UIRect, size: (u32, u32), sx: f32, sy: f32) -> Option<UIRect> {
+    fn axis(start: f32, length: f32, limit: u32, scale: f32) -> Option<(f32, f32)> {
+        let lo = start.max(0.);
+        let hi = (start + length).min(limit as f32);
+        if !start.is_finite() || !length.is_finite() || hi <= lo || scale <= 0. {
+            return None;
+        }
+        let left = (lo * scale).floor();
+        let right = (hi * scale).ceil();
+        Some((left / scale, (right - left) / scale))
+    }
+    let (x, w) = axis(rect.x, rect.width, size.0, sx)?;
+    let (y, h) = axis(rect.y, rect.height, size.1, sy)?;
+    Some(UIRect::new(x, y, w, h))
 }
 
 fn bounds(points: impl Iterator<Item = [f32; 2]>) -> UIRect {
@@ -145,8 +164,8 @@ impl Surface {
         windows: &WindowManager,
         ui: Option<&mut InGameUISubsystem>,
     ) -> &[i32] {
-        if let Some(frame) = frame {
-            if let Some(id) = self.radar.update(frame, windows, ui) {
+        if let (Some(frame), Some(_)) = (frame, ui) {
+            if let Some(id) = self.radar.update(frame, windows) {
                 self.ids.push(id);
             }
         } else {
@@ -199,7 +218,11 @@ impl Surface {
     fn push(&mut self, draw: &WindowPaint<'_>, indexed: &mut bool) -> Option<()> {
         let clip = draw.clip;
         if let Some((label, bold)) = draw.text {
-            self.next.push((clip, Paint::Label(label.clone(), bold)));
+            let mut label = label.clone();
+            if label.single_line && label.text.contains(['\r', '\n']) {
+                label.text = label.text.replace('\r', "").replace('\n', " ");
+            }
+            self.next.push((clip, Paint::Label(label, bold)));
             return Some(());
         }
         let vertex = |i: u32| &draw.vertices[i as usize];
@@ -268,7 +291,15 @@ impl Surface {
         }
         let mut indexed = false;
         let mut missed = 0;
+        // One GPU command can expand to many images or stay entirely on WGPU.
+        // Count source commands to locate the LeftHUD callback precisely.
+        let radar_index = renderer.projected_radar_index();
+        let mut command = 0;
         renderer.project_windows(|draw| {
+            if radar_index == Some(command) {
+                self.next.push((None, Paint::Radar));
+            }
+            command += 1;
             let checkpoint = self.next.len();
             if self.push(&draw, &mut indexed).is_some() {
                 return true;
@@ -284,6 +315,9 @@ impl Surface {
             missed += 1;
             false
         });
+        if radar_index == Some(command) {
+            self.next.push((None, Paint::Radar));
+        }
         if log::log_enabled!(log::Level::Trace) {
             log::trace!(
                 "GPUI winRepaint {} primitives, {missed} GPU-only draws",
@@ -325,10 +359,7 @@ impl Surface {
     }
 
     pub(crate) fn render(&self, window: &Window) -> Option<Div> {
-        if (self.current.is_empty() && self.radar.is_empty())
-            || self.size.0 == 0
-            || self.size.1 == 0
-        {
+        if self.current.is_empty() || self.size.0 == 0 || self.size.1 == 0 {
             return None;
         }
         let sx = f32::from(window.viewport_size().width) / self.size.0 as f32;
@@ -342,9 +373,22 @@ impl Surface {
                 .w(px(r.width * sx))
                 .h(px(r.height * sy))
         };
+        let scale = window.scale_factor();
         for (mask, paint) in &self.current {
+            let mask = if let Some(mask) = mask {
+                let Some(clip) = scissor(*mask, self.size, sx * scale, sy * scale) else {
+                    continue;
+                };
+                Some(clip)
+            } else {
+                None
+            };
             let (x, y) = mask.map_or((0., 0.), |r| (r.x, r.y));
             let child = match paint {
+                Paint::Radar => {
+                    layer = self.radar.paint(layer, sx, sy);
+                    continue;
+                }
                 Paint::Rect(r, c) => rect(*r, x, y).bg(rgba(*c)),
                 Paint::Image(r, art, gray, alpha) => {
                     rect(*r, x, y).opacity(alpha.clamp(0., 1.)).child(
@@ -386,6 +430,9 @@ impl Surface {
                     }
                     if label.single_line || !label.word_wrap {
                         el = el.whitespace_nowrap();
+                    } else {
+                        // WND wrapped text is limited to the authored canvas.
+                        el = el.overflow_hidden();
                     }
                     el = match label.alignment {
                         TextAlignment::Center => el.justify_center().text_center(),
@@ -401,12 +448,12 @@ impl Surface {
                 }
             };
             layer = layer.child(if let Some(r) = mask {
-                rect(*r, 0., 0.).overflow_hidden().child(child)
+                rect(r, 0., 0.).overflow_hidden().child(child)
             } else {
                 child
             });
         }
-        Some(self.radar.paint(layer, sx, sy))
+        Some(layer)
     }
 }
 
@@ -476,6 +523,53 @@ mod tests {
             surface.retired.clear();
             assert!(!surface.finish_frame(enabled));
         }
+    }
+
+    #[test]
+    fn single_line_labels_cannot_escape_their_row_through_line_breaks() {
+        let label = TextLayout {
+            text: "Cold Fusion\r\nReactor".into(),
+            font_size: 12.,
+            color: [1.; 4],
+            bounds: UIRect::new(10., 20., 140., 16.),
+            alignment: TextAlignment::Center,
+            vertical_alignment: VerticalAlignment::Middle,
+            word_wrap: false,
+            single_line: true,
+        };
+        let mut surface = Surface::default();
+        let draw = WindowPaint {
+            vertices: &[],
+            indices: &[],
+            texture: None,
+            video: None,
+            text: Some((&label, true)),
+            blend: UIBlendMode::Alpha,
+            clip: Some(label.bounds),
+        };
+        surface.push(&draw, &mut false).unwrap();
+        let (clip, Paint::Label(projected, true)) = &surface.next[0] else {
+            panic!("expected bold label")
+        };
+        assert_eq!(*clip, Some(label.bounds));
+        assert_eq!(projected.text, "Cold Fusion Reactor");
+        assert_eq!(label.text, "Cold Fusion\r\nReactor");
+    }
+
+    #[test]
+    fn scissors_round_in_attachment_pixels_and_reject_empty_regions() {
+        let clip = |r| scissor(r, (200, 150), 2., 1.25);
+        assert_eq!(
+            clip(UIRect::new(-4.25, 4.1, 12.5, 2.)),
+            Some(UIRect::new(0., 4., 8.5, 2.4))
+        );
+        assert_eq!(
+            clip(UIRect::new(199.8, 0., 12., 8.)),
+            Some(UIRect::new(199.5, 0., 0.5, 8.))
+        );
+        assert!(clip(UIRect::new(2.2, 2., 0., 1.)).is_none());
+        assert!(clip(UIRect::new(200., 10., 12., 1.)).is_none());
+        assert!(clip(UIRect::new(-20., 0., 10., 1.)).is_none());
     }
 
     #[test]

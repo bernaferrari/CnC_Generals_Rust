@@ -265,6 +265,7 @@ pub struct WindowPaint<'a> {
 #[derive(Default)]
 struct WindowProjection {
     start: Option<usize>,
+    radar_index: Option<usize>,
     labels: Vec<(usize, TextLayout, bool)>,
     video: HashMap<TextureView, (u32, u32, Vec<u8>)>,
 }
@@ -1373,6 +1374,19 @@ impl UIRenderer {
     /// Earlier scene annotations and world-space effects stay on WGPU.
     pub fn begin_window_projection(&mut self) {
         self.projection.start = Some(self.frame_buffers.queued_draws.len());
+        self.projection.radar_index = None;
+    }
+
+    /// LeftHUD is painted outside the GPU command stream. Record its callback
+    /// boundary relative to winRepaint, excluding prior world annotations.
+    pub(crate) fn mark_projected_radar(&mut self) {
+        if let Some(start) = self.projection.start {
+            self.projection.radar_index = self.frame_buffers.queued_draws.len().checked_sub(start);
+        }
+    }
+
+    pub fn projected_radar_index(&self) -> Option<usize> {
+        self.projection.radar_index
     }
 
     /// Deliver callback output in repaint order, retaining unsupported GPU
@@ -2178,6 +2192,7 @@ impl UIRenderer {
     /// End the current frame
     pub fn end_frame(&mut self) {
         self.projection.start = None;
+        self.projection.radar_index = None;
         self.projection.labels.clear();
         self.projection.video.clear();
         self.frame_buffers.end();
@@ -2863,10 +2878,21 @@ mod video_texture_reuse_tests {
         ui.draw_rect(rect, [1.; 4], 0.);
         ui.begin_window_projection();
         ui.draw_rect(rect, [0.5; 4], 0.);
+        // Background art precedes LeftHUD, foreground art and labels follow.
+        let mut windows = crate::gui::window_manager::WindowManager::new();
+        let left = windows.test_create_window(None, 0, 0, 100, 100).unwrap();
+        left.borrow_mut().set_radar_draw_callback();
+        let ids = [left.borrow().get_id()];
+        windows.draw_all(&mut crate::gui::window_draw_context::WindowDrawContext {
+            delegated_windows: &ids,
+            renderer: Some(&mut ui),
+            ..Default::default()
+        });
         ui.draw_text_simple_named_with_scissor(
             "Build", Vec2::ZERO, 12., [1.; 4], "Arial", true, rect,
         ).unwrap();
         ui.draw_rect(rect, [0.7; 4], 0.);
+        assert_eq!(ui.projected_radar_index(), Some(1));
         let mut count = 0;
         ui.project_windows(|draw| {
             count += 1;
@@ -2882,6 +2908,7 @@ mod video_texture_reuse_tests {
         assert_eq!(ui.queued_draw_command_count(), 2);
         ui.end_frame();
         ui.begin_overlay_frame();
+        assert_eq!(ui.projected_radar_index(), None);
         ui.project_windows(|_| panic!("prior frame leaked"));
         ui.end_frame();
     }
