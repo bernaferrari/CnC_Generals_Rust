@@ -17,6 +17,7 @@ pub(crate) type NativeUiOverlay<'a> = dyn FnMut(
 /// This receiver cannot outlive the driving GameClient's renderer loan.
 #[cfg(feature = "game_client")]
 pub(crate) struct NativeUiDraw<'a> {
+    delegated_windows: &'a [i32],
     renderer: &'a mut UIRenderer,
     windows: &'a WindowManagerOwner,
     display: DisplayDrawFacts,
@@ -38,6 +39,7 @@ impl<'a> NativeUiDraw<'a> {
         ime: &'a game_client::gui::ime_manager::ImeManager,
     ) -> Self {
         Self {
+            delegated_windows: &[],
             renderer,
             windows,
             display,
@@ -51,6 +53,11 @@ impl<'a> NativeUiDraw<'a> {
             // player rather than a license to inspect the Core singleton.
             receiving_power: None,
         }
+    }
+    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    pub(crate) fn with_delegated_windows(mut self, ids: &'a [i32]) -> Self {
+        self.delegated_windows = ids;
+        self
     }
     pub(crate) fn with_receiving_ui(
         mut self,
@@ -147,6 +154,7 @@ impl<'a> NativeUiDraw<'a> {
             .with_shell_ref(|shell| {
                 let mut context =
                     WindowDrawContext::new(Some(&mut *renderer), self.display.clone());
+                context.delegated_windows = self.delegated_windows;
                 context.ime = Some(self.ime);
                 context.receiving_power = Some(self.receiving_power);
                 context.shell_scheme = shell

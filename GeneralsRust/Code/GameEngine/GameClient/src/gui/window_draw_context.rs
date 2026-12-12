@@ -10,6 +10,9 @@ pub struct WindowDrawContext<'a> {
     pub renderer: Option<&'a mut UIRenderer>,
     pub display: DisplayDrawFacts,
     pub ime: Option<&'a crate::gui::ime_manager::ImeManager>,
+    /// Subtrees painted by a native overlay for this frame only. The WND tree
+    /// retains visibility, focus, hit testing and all gadget callbacks.
+    pub delegated_windows: &'a [i32],
     pub manager: Option<&'a WindowManager>,
     /// Mutable texture cache owned by the receiving client for this draw.
     pub receiving_images: Option<&'a mut crate::display::image::ImageCollection>,
@@ -39,6 +42,7 @@ impl<'a> WindowDrawContext<'a> {
             renderer,
             display,
             manager: None,
+            delegated_windows: &[],
             receiving_images: None,
             ime: None,
             receiving_power: None,

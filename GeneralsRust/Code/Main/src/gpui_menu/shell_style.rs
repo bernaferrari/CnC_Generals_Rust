@@ -189,7 +189,7 @@ pub(super) fn command_rail(
         )
 }
 
-pub(super) fn command_label(name: &str, text: &str, enabled: bool) -> gpui_kit::Div {
+pub(super) fn command_label(name: &str, text: &str, enabled: bool, continue_map: Option<&str>) -> gpui_kit::Div {
     use gpui_kit::{SharedString, component::Icon};
     let (icon, onward) = match name {
         "ButtonSinglePlayer" => ("icons/play.svg", true),
@@ -226,7 +226,13 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool) -> gpui_kit::
                 .min_w(px(0.))
                 .text_size(px(15.))
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(SharedString::from(text.to_owned())),
+                .flex().flex_col()
+                .child(SharedString::from(text.to_owned()))
+                .when_some(continue_map.filter(|map| name == "ButtonContinue" && !map.is_empty()), |label, map| {
+                    label.child(div().truncate().text_size(px(12.)).line_height(px(16.))
+                        .font_weight(FontWeight::MEDIUM).text_color(rgba(0xc0d1e2ff))
+                        .child(SharedString::from(map.to_owned())))
+                }),
         )
         .children((onward && enabled).then(|| {
             Icon::default()

@@ -9,6 +9,12 @@ impl ControlBar {
         self.receiving_cameo_images = Some(images.clone());
     }
 
+    /// Rebuild the replacement world's WND image table without sharing GPU resources.
+    pub fn fresh_ui_image_collection(&self) -> Option<crate::display::image::ImageCollection> {
+        self.receiving_cameo_images.as_ref()
+            .map(crate::display::image::ImageCollection::from_owned_mapped_images)
+    }
+
     /// Admit immutable UI definitions from the driving match before its input/
     /// frame operation. Cloned templates retain identity; no live game state
     /// is mirrored or discovered through a singleton.

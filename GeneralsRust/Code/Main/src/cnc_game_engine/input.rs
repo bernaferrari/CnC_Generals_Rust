@@ -2693,7 +2693,7 @@ impl CnCGameEngine {
                 mouse,
             ) = game_client.split_render_bridge_drawables_and_ui_renderer();
             let mut ui_draw = ui_renderer.map(|renderer| {
-                crate::graphics::ui_render_pass::NativeUiDraw::new(
+                let draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
                     renderer,
                     window_owner,
                     display_facts,
@@ -2702,7 +2702,11 @@ impl CnCGameEngine {
                 )
                 .with_command_hints(command_hints, client_frame)
                 .with_receiving_power_observation(receiving_power)
-                .with_receiving_ui(receiving_ui)
+                .with_receiving_ui(receiving_ui);
+                #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                let draw = draw.with_delegated_windows(self.gpui_menu.as_ref()
+                    .map_or(&[][..], |host| host.hud.delegated.as_slice()));
+                draw
             });
             let mut ui_overlay =
                 |frame: &mut ww3d_engine::RenderFrame,

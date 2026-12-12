@@ -35,6 +35,9 @@ struct GeneralsGpuiHostView {
     menu_view: Option<Entity<MenuView>>,
     menu_visible: bool,
     menu_events: Receiver<MenuEvent>,
+    // Restoring a snapshot presents WND loading frames synchronously. Give
+    // the transparent GPUI layer one paint to retire the previous menu first.
+    pending_restore: Option<MenuEvent>,
     game_focus: FocusHandle,
     last_physical_size: (u32, u32),
     last_frame_start: Option<Instant>,
@@ -129,6 +132,7 @@ impl GeneralsGpuiHostView {
             services: Some(services),
             menu_view: None,
             menu_visible: false,
+            pending_restore: None,
             menu_events,
             game_focus,
             last_physical_size: (phys_w, phys_h),
@@ -155,6 +159,15 @@ impl GeneralsGpuiHostView {
             self.menu_events.try_iter().for_each(drop);
             return Ok(());
         };
+        if let Some(MenuEvent::Activate { revision, action, edits }) = self.pending_restore.take() {
+            self.menu_events.try_iter().for_each(drop);
+            cx.notify();
+            let view = menu.read(cx);
+            if view.revision() == revision && let Some(engine) = self.engine.as_mut() {
+                engine.apply_gpui_menu_action(view.current_layout(), action, edits)?;
+            }
+            return Ok(());
+        }
         let view = menu.read(cx);
         let current_layout = view.current_layout();
         let revision = view.revision();
@@ -196,6 +209,13 @@ impl GeneralsGpuiHostView {
                     action,
                     MenuAction::Press(_) | MenuAction::SubmitText(_) | MenuAction::DismissCredits
                 );
+                if matches!(&action, MenuAction::Press(name)
+                    if name == "MainMenu.wnd:ButtonContinue" || name.ends_with(":ButtonLoadConfirm"))
+                {
+                    self.pending_restore = Some(MenuEvent::Activate { revision, action, edits });
+                    cx.notify();
+                    break;
+                }
                 engine.apply_gpui_menu_action(current_layout, action, edits)?;
                 if may_navigate {
                     break;
@@ -255,6 +275,10 @@ impl GeneralsGpuiHostView {
 
         if let Err(err) = self.drain_and_apply_menu_events(cx) {
             error!("GPUI menu action failed: {err}");
+        }
+
+        if self.pending_restore.is_some() {
+            return true;
         }
 
         let started = Instant::now();
@@ -317,6 +341,9 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_mut() {
+            if engine.update_gpui_hud(!self.menu_visible) {
+                cx.notify();
+            }
             if engine.render_limit.due(started)
                 && engine.should_present_w3d_frame()
                 && let Err(err) = engine.render()
@@ -501,7 +528,7 @@ impl GeneralsGpuiHostView {
 }
 
 impl Render for GeneralsGpuiHostView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(err) = &self.init_error {
             return div()
                 .size_full()
@@ -554,6 +581,10 @@ impl Render for GeneralsGpuiHostView {
                 .into_any_element();
         }
 
+        if self.pending_restore.is_some() {
+            return div().size_full().into_any_element();
+        }
+
         if self.menu_visible
             && let Some(menu) = &self.menu_view
         {
@@ -565,6 +596,9 @@ impl Render for GeneralsGpuiHostView {
         let mut viewport = div()
             .id("generals-live-3d-viewport")
             .size_full()
+            .relative()
+            .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
+                .and_then(|host| host.hud.render(window)))
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
             .on_mouse_move(cx.listener(|view, ev: &gpui::MouseMoveEvent, _, _| {
@@ -785,6 +819,7 @@ pub fn run_cnc_game_in_gpui(
                                     services: None,
                                     menu_view: None,
                                     menu_visible: false,
+                                    pending_restore: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
                                     last_physical_size: (width, height),

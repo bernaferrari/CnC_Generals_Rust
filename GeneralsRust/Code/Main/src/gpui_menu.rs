@@ -272,6 +272,8 @@ pub(crate) struct MenuScreen {
     #[serde(default)]
     pub save_mode: Option<bool>,
     #[serde(default)]
+    pub continue_map: Option<String>,
+    #[serde(default)]
     pub current_save: Option<SavePreview>,
     #[serde(default)]
     pub save_error: Option<String>,
@@ -1222,7 +1224,7 @@ impl Render for MenuView {
                 || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                     matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
             let label_content = if shell_command {
-                shell_style::command_label(button_short_name, text, *enabled)
+                shell_style::command_label(button_short_name, text, *enabled, self.frame.screen.continue_map.as_deref())
             } else if file_browser && list_row {
                 let (title, detail, new_save) = match control {
                     MenuControl::SaveRow { detail, new_save, .. } => (text.as_str(), detail.as_str(), *new_save),
@@ -1428,7 +1430,7 @@ impl Render for MenuView {
                 })
                 .when(shell_command, |button| {
                     button
-                        .min_h(px(if compact { 44. } else { 52. }))
+                        .min_h(px(if button_short_name == "ButtonContinue" { 62. } else if compact { 44. } else { 52. }))
                         .flex_shrink_0()
                         .border_1()
                         .border_l_2()
@@ -3145,6 +3147,7 @@ mod tests {
             button_art: None,
             elapsed_seconds: None,
             save_mode: None,
+            continue_map: None,
             current_save: None,
             save_error: None,
             options: None,

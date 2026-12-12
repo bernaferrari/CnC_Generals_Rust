@@ -1771,6 +1771,11 @@ impl CnCGameEngine {
         {
             let common = logic.world_services.common();
             *common.ini.control_bar_scheme.write() = control_bar_scheme;
+            if let Some(images) = self.control_bar.fresh_ui_image_collection() {
+                let mut slot = logic.world_services.client_image_collection()
+                    .lock().unwrap_or_else(|p| p.into_inner());
+                *slot = Some(std::sync::Arc::new(parking_lot::RwLock::new(images)));
+            }
             let language = *receiving_ui
                 .system
                 .language_current

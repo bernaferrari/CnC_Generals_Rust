@@ -19,7 +19,7 @@ const FULL: &str = "saveload.wnd";
 pub(super) struct SaveBrowser {
     saving: bool,
     showing_main: bool,
-    latest: Option<String>,
+    latest: Option<SaveCard>,
     files: Vec<SaveCard>,
     error: Option<String>,
     selected: Option<usize>,
@@ -195,7 +195,7 @@ impl CnCGameEngine {
             MenuAction::Press(name) if layout == "mainmenu.wnd" && name == CONTINUE => {
                 if self.get_state() == GameState::Menu
                     && host.browser.showing_main
-                    && let Some(slot) = host.browser.latest.clone()
+                    && let Some(slot) = host.browser.latest.as_ref().map(|card| card.slot.clone())
                 {
                     self.load_game_from_ui(&slot)?;
                 }
@@ -239,13 +239,17 @@ impl CnCGameEngine {
                     .list_saves()
                     .ok()
                     .and_then(|saves| saves.into_iter().next())
-                    .map(|save| save.filename);
+                    .map(|save| {
+                        let path = self.save_file_manager.get_save_path(&save.filename);
+                        SaveCard::new(save, path)
+                    });
                 host.browser.showing_main = true;
             }
-            if host.browser.latest.is_some() {
+            if let Some(card) = &host.browser.latest {
+                screen.continue_map = Some(card.preview.map.clone());
                 screen
                     .controls
-                    .insert(index, command(CONTINUE, "Continue", true));
+                    .insert(index, command(CONTINUE, "CONTINUE", true));
             }
             return;
         }
@@ -259,8 +263,8 @@ impl CnCGameEngine {
                 screen.controls.splice(
                     i..=i,
                     [
-                        command(SAVE, "Save Game", enabled),
-                        command(LOAD, "Load Game", enabled),
+                        command(SAVE, "SAVE GAME", enabled),
+                        command(LOAD, "LOAD GAME", enabled),
                     ],
                 );
             }

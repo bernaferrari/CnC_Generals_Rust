@@ -77,6 +77,7 @@ impl WindowManager {
             renderer: draw_context.renderer.as_deref_mut(),
             display: draw_context.display.clone(),
             manager: Some(self),
+            delegated_windows: draw_context.delegated_windows,
             receiving_images: draw_context.receiving_images.as_deref_mut(),
             ime: draw_context.ime,
             shell_scheme: draw_context.shell_scheme,
@@ -296,7 +297,7 @@ impl WindowManager {
         let effectively_hidden = ancestor_hidden || window_borrow.is_hidden();
 
         // Match C++ hierarchy semantics: a hidden parent suppresses its entire subtree.
-        if effectively_hidden {
+        if effectively_hidden || draw_context.delegated_windows.contains(&window_borrow.get_id()) {
             return;
         }
 

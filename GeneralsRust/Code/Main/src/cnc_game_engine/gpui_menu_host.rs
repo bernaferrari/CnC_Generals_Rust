@@ -1,4 +1,6 @@
 //! Projects the active offline menu into the native GPUI renderer.
+#[cfg(target_os = "macos")]
+mod hud;
 mod save_browser;
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
@@ -144,6 +146,64 @@ struct MenuArtCache {
     buttons: Option<ButtonArtwork>,
 }
 
+fn export_image(
+    directory: &tempfile::TempDir,
+    images: &mut BTreeMap<(String, bool), Option<PathBuf>>,
+    client: &game_client::core::GameClient,
+    world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
+    assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
+    user_data_root: Option<&Path>,
+    name: &str,
+    use_legacy_images: bool,
+) -> Option<PathBuf> {
+    let index = images.len();
+    images
+        .entry((name.to_owned(), use_legacy_images))
+        .or_insert_with(|| {
+            let path = directory.path().join(format!("{index}.png"));
+            let write = |image: &game_client::display::image::Image| {
+                write_menu_artwork(image, assets, &path, |filename| {
+                    gamelogic::system::engine_stores::with_world_services(world, || {
+                        game_client::display::image::load_image_from_engine_filesystem(filename)
+                            .ok()
+                    })
+                })
+            };
+            if !use_legacy_images
+                && let Some(image) = client.receiving_ui_image(name)
+                && write(image)
+            {
+                return Some(path);
+            }
+            let collection = world.client_image_collection().lock().ok()
+                .and_then(|slot| slot.clone());
+            if let Some(collection) = collection.as_ref().and_then(|collection| {
+                collection.downcast_ref::<parking_lot::RwLock<
+                    game_client::display::image::ImageCollection,
+                >>()
+            }) && let Some(image) = collection.read().find_image_by_name(name)
+                && write(image)
+            {
+                return Some(path);
+            }
+            if use_legacy_images
+                && let Some(image) = client.receiving_ui_image(name)
+                && write(image)
+            {
+                return Some(path);
+            }
+            // Map previews are copied into the receiving profile by MapUtil.
+            if name.contains(['/', '\\', ':']) {
+                return None;
+            }
+            let preview = user_data_root?.join("MapPreviews")
+                .join(format!("{name}.tga"));
+            image::open(preview).ok()?.save(&path).ok()?;
+            Some(path)
+        })
+        .clone()
+}
+
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
     window: Option<MenuWindow>,
@@ -154,6 +214,8 @@ pub(super) struct GpuiMenuHost {
     menu_artwork: Option<MenuArtCache>,
     user_data_root: Option<PathBuf>,
     browser: save_browser::SaveBrowser,
+    #[cfg(target_os = "macos")]
+    pub(crate) hud: hud::Hud,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
     in_process_mode: bool,
@@ -239,6 +301,18 @@ impl GpuiMenuHost {
         screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
     }
 
+    fn ensure_art_cache(&mut self) {
+        if self.menu_artwork.is_none()
+            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-art-").tempdir()
+        {
+            self.menu_artwork = Some(MenuArtCache {
+                directory,
+                images: BTreeMap::new(),
+                buttons: None,
+            });
+        }
+    }
+
     fn add_menu_artwork(
         &mut self,
         screen: &mut MenuScreen,
@@ -263,15 +337,7 @@ impl GpuiMenuHost {
         }) {
             return;
         }
-        if self.menu_artwork.is_none()
-            && let Ok(directory) = tempfile::Builder::new().prefix("generals-gpui-art-").tempdir()
-        {
-            self.menu_artwork = Some(MenuArtCache {
-                directory,
-                images: BTreeMap::new(),
-                buttons: None,
-            });
-        }
+        self.ensure_art_cache();
         let Some(MenuArtCache { directory, images, buttons }) = &mut self.menu_artwork else { return };
         if screen.layout == "skirmishmapselectmenu.wnd" && !self.classic_buttons {
             // Populate the first rows immediately, then more with each projection.
@@ -317,53 +383,8 @@ impl GpuiMenuHost {
                 }
             }
         }
-        let mut export = |name: &str, use_legacy_images: bool| {
-            let index = images.len();
-            images
-                .entry((name.to_owned(), use_legacy_images))
-                .or_insert_with(|| {
-                    let path = directory.path().join(format!("{index}.png"));
-                    let write = |image: &game_client::display::image::Image| {
-                        write_menu_artwork(image, assets, &path, |filename| {
-                            gamelogic::system::engine_stores::with_world_services(world, || {
-                                game_client::display::image::load_image_from_engine_filesystem(filename)
-                                    .ok()
-                            })
-                        })
-                    };
-                    if !use_legacy_images
-                        && let Some(image) = client.receiving_ui_image(name)
-                        && write(image)
-                    {
-                        return Some(path);
-                    }
-                    let collection = world.client_image_collection().lock().ok()
-                        .and_then(|slot| slot.clone());
-                    if let Some(collection) = collection.as_ref().and_then(|collection| {
-                        collection.downcast_ref::<parking_lot::RwLock<
-                            game_client::display::image::ImageCollection,
-                        >>()
-                    }) && let Some(image) = collection.read().find_image_by_name(name)
-                        && write(image)
-                    {
-                        return Some(path);
-                    }
-                    if use_legacy_images
-                        && let Some(image) = client.receiving_ui_image(name)
-                        && write(image)
-                    {
-                        return Some(path);
-                    }
-                    // Map previews are copied into the receiving profile by MapUtil.
-                    if name.contains(['/', '\\', ':']) {
-                        return None;
-                    }
-                    let preview = self.user_data_root.as_ref()?.join("MapPreviews")
-                        .join(format!("{name}.tga"));
-                    image::open(preview).ok()?.save(&path).ok()?;
-                    Some(path)
-                })
-                .clone()
+        let mut export = |name: &str, legacy: bool| {
+            export_image(directory, images, client, world, assets, self.user_data_root.as_deref(), name, legacy)
         };
         if let Some(preview) = screen.current_save.as_mut() {
             preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
@@ -852,6 +873,7 @@ fn project_screen(
             button_art: None,
             elapsed_seconds: None,
             save_mode: None,
+            continue_map: None,
             current_save: None,
             save_error: None,
             options: None,
@@ -982,6 +1004,7 @@ fn project_screen(
         button_art: None,
         elapsed_seconds: None,
         save_mode: None,
+        continue_map: None,
         current_save: None,
         save_error: None,
         options,
