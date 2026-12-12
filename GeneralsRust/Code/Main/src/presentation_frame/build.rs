@@ -1506,74 +1506,80 @@ impl PresentationFrame {
         // the Object-side `selected` flags for the player selection list.
         let mut can_make_cameos: Vec<PresentationCanMakeCameo> = Vec::new();
         let mut can_make_producer_id: Option<u32> = None;
-        let can_make_scope = local
-            .map(|p| (p.team, p.selected_objects.clone()))
-            .or_else(|| {
-                let ownerless = logic
-                    .host_objects()
-                    .registered()
-                    .all(|(_, o)| o.owner_player_id.is_none());
-                ownerless.then(|| {
-                    (
-                        local_team,
-                        logic
-                            .host_objects()
-                            .registered()
-                            .filter(|(_, o)| o.status.selected)
-                            .map(|(id, _)| *id)
-                            .collect::<Vec<ObjectId>>(),
-                    )
-                })
-            });
-        if let Some((scope_team, scope_selection)) = can_make_scope {
+        let scope_team = local.map(|p| p.team).or_else(|| {
+            logic
+                .host_objects()
+                .registered()
+                .all(|(_, o)| o.owner_player_id.is_none())
+                .then_some(local_team)
+        });
+        if let Some(scope_team) = scope_team {
+            use crate::game_logic::KindOf;
+            use crate::game_logic::host_production_buildable_command_residual::{
+                CANMAKE_OK, factory_command_set_for_producer,
+            };
             use crate::game_logic::host_ui_presentation_residual::can_make_type_help_box_message_residual;
+            let is_builder = |o: &crate::game_logic::Object| {
+                o.is_kind_of(KindOf::Dozer) || o.is_kind_of(KindOf::Worker)
+            };
             let is_producer = |o: &crate::game_logic::Object| {
-                let under = logic
-                    .host_authoritative_construction(o.id)
-                    .map(|(_, uc)| uc)
-                    .unwrap_or(o.status.under_construction);
-                let is_factory = o.building_data.is_some();
-                let is_dozer = o.is_kind_of(crate::game_logic::KindOf::Dozer)
-                    || o.is_kind_of(crate::game_logic::KindOf::Worker);
                 o.team == scope_team
                     && o.is_alive()
                     && !o.status.destroyed
-                    && (is_factory || is_dozer)
-                    && !under
+                    && (o.building_data.is_some() || is_builder(o))
+                    && !logic
+                        .host_authoritative_construction(o.id)
+                        .map(|(_, uc)| uc)
+                        .unwrap_or(o.status.under_construction)
             };
-            // Prefer first selected producer residual; fall back to any local factory.
-            let producer = scope_selection
-                .iter()
-                .copied()
-                .find(|&id| logic.host_object(id).is_some_and(is_producer))
-                .or_else(|| {
-                    logic
-                        .host_objects()
-                        .registered()
-                        .find(|(_, o)| is_producer(o))
-                        .map(|(id, _)| *id)
-                });
-            if let Some(pid) = producer {
+            // Walk selection in its original order without copying it every frame.
+            let selected_producer = |id: ObjectId| logic.host_object(id).is_some_and(is_producer);
+            let selected_id = if let Some(player) = local {
+                player
+                    .selected_objects
+                    .iter()
+                    .copied()
+                    .find(|&id| selected_producer(id))
+            } else {
+                logic.host_objects().registered().find_map(|(id, o)| {
+                    (o.status.selected && selected_producer(*id)).then_some(*id)
+                })
+            };
+            if let Some(pid) = selected_id.or_else(|| {
+                logic
+                    .host_objects()
+                    .registered()
+                    .find_map(|(id, o)| is_producer(o).then_some(*id))
+            }) {
                 can_make_producer_id = Some(pid.0);
-                // ControlBarPopupDescription.cpp uses calcCostToBuild(player), even
-                // when a full queue or insufficient funds disables the command.
-                let build_cost = |name: &str| {
-                    let player = local?;
-                    let base = logic.templates.get(name)?.build_cost.supplies;
-                    Some(logic.modified_build_cost_supplies(player.id, name, base))
+                let producer = logic.host_object(pid);
+                let quote = |name: String| {
+                    // Missing templates still need the NO_PREREQ result.
+                    let status = logic.can_make_unit(pid, &name);
+                    let template = logic.templates.get(&name);
+                    let is_struct = template.is_some_and(|t| t.is_kind_of(KindOf::Structure));
+                    // ControlBarPopupDescription.cpp quotes calcCostToBuild(player)
+                    // even when the queue is full or the player lacks funds.
+                    let build_cost = local.zip(template).map(|(player, t)| {
+                        logic.modified_build_cost_supplies(player.id, &name, t.build_cost.supplies)
+                    });
+                    PresentationCanMakeCameo {
+                        can_make: status,
+                        available: status == CANMAKE_OK,
+                        help_status: can_make_type_help_box_message_residual(status, is_struct)
+                            .map(str::to_owned),
+                        buildable_hidden: logic.human_control_bar_buildable_hidden(&name),
+                        build_cost,
+                        template_name: name,
+                    }
                 };
                 // Sample residual templates by factory kind.
                 let samples: &[&str] = {
-                    let o = logic.host_object(pid);
-                    let is_dozer = o.is_some_and(|o| {
-                        o.is_kind_of(crate::game_logic::KindOf::Dozer)
-                            || o.is_kind_of(crate::game_logic::KindOf::Worker)
-                    });
-                    if is_dozer {
+                    if producer.is_some_and(is_builder) {
                         // CommandSet construct slots are appended below.
                         &[]
                     } else {
-                        let bt = o
+                        let bt = producer
                             .and_then(|o| o.building_data.as_ref())
                             .map(|b| b.building_type);
                         use crate::game_logic::buildings::BuildingType;
@@ -1599,84 +1605,44 @@ impl PresentationFrame {
                         }
                     }
                 };
-                for name in samples {
-                    if !logic.templates.contains_key(*name) {
-                        // Still query residual — can_make returns NO_PREREQ without template.
-                    }
-                    let status = logic.can_make_unit(pid, name);
-                    let is_struct = logic
-                        .templates
-                        .get(*name)
-                        .map(|t| t.is_kind_of(crate::game_logic::KindOf::Structure))
-                        .unwrap_or(false);
-                    let help = can_make_type_help_box_message_residual(status, is_struct)
-                        .map(|s| s.to_string());
-                    can_make_cameos.push(PresentationCanMakeCameo {
-                        template_name: (*name).to_string(),
-                        can_make: status,
-                        available: status
-                            == crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK,
-                        help_status: help,
-                        buildable_hidden: logic.human_control_bar_buildable_hidden(*name),
-                        build_cost: build_cost(*name),
-                    });
-                }
-                if let Some(o) = logic.host_object(pid) {
-                    use crate::game_logic::host_production_buildable_command_residual::factory_command_set_for_producer;
-                    if let Some(pack) = factory_command_set_for_producer(&o.template_name) {
-                        for (_, producible) in pack.slots {
-                            if can_make_cameos
-                                .iter()
-                                .any(|c| c.template_name.eq_ignore_ascii_case(producible))
-                            {
-                                continue;
-                            }
-                            let status = logic.can_make_unit(pid, producible);
-                            let is_struct = logic
-                                .templates
-                                .get(*producible)
-                                .map(|t| t.is_kind_of(crate::game_logic::KindOf::Structure))
-                                .unwrap_or(false);
-                            let help = can_make_type_help_box_message_residual(status, is_struct)
-                                .map(|s| s.to_string());
-                            can_make_cameos.push(PresentationCanMakeCameo {
-                                template_name: (*producible).to_string(),
-                                can_make: status,
-                                available: status
-                                    == crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK,
-                                help_status: help,
-                                buildable_hidden: logic.human_control_bar_buildable_hidden(*producible),
-                                build_cost: build_cost(*producible),
-                            });
+                const MAX_CAMEOS: usize = 32;
+                can_make_cameos.extend(
+                    samples
+                        .iter()
+                        .take(MAX_CAMEOS)
+                        .map(|&name| quote(name.to_owned())),
+                );
+                if let Some(pack) =
+                    producer.and_then(|o| factory_command_set_for_producer(&o.template_name))
+                {
+                    for &(_, name) in pack.slots {
+                        if can_make_cameos.len() == MAX_CAMEOS {
+                            break;
+                        }
+                        if !can_make_cameos
+                            .iter()
+                            .any(|c| c.template_name.eq_ignore_ascii_case(name))
+                        {
+                            can_make_cameos.push(quote(name.to_owned()));
                         }
                     }
                 }
-                if let Some(producer) = logic.host_object(pid) {
-                    if let Some(targets) = logic.build_command_targets(producer) {
+                // Parsed CommandSet names use exact identity, unlike fallback slots.
+                if can_make_cameos.len() < MAX_CAMEOS {
+                    if let Some(targets) = producer.and_then(|o| logic.build_command_targets(o)) {
                         for (_, target) in targets {
-                            if can_make_cameos
-                                .iter()
-                                .any(|cameo| cameo.template_name == target)
-                            {
-                                continue;
+                            if !can_make_cameos.iter().any(|c| c.template_name == target) {
+                                can_make_cameos.push(quote(target));
+                                if can_make_cameos.len() == MAX_CAMEOS {
+                                    break;
+                                }
                             }
-                            let status = logic.can_make_unit(pid, &target);
-                            let is_struct = logic.templates.get(&target).is_some_and(|template| {
-                                template.is_kind_of(crate::game_logic::KindOf::Structure)
-                            });
-                            can_make_cameos.push(PresentationCanMakeCameo {
-                                template_name: target.clone(), can_make: status,
-                                available: status == crate::game_logic::host_production_buildable_command_residual::CANMAKE_OK,
-                                help_status: can_make_type_help_box_message_residual(status,is_struct).map(str::to_string),
-                                buildable_hidden: logic.human_control_bar_buildable_hidden(&target),
-                                build_cost: build_cost(&target),
-                            });
                         }
                     }
                 }
-                can_make_cameos.truncate(32);
             }
         }
+
         let selected: Vec<ObjectId> = local
             .map(|p| {
                 p.selected_objects

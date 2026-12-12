@@ -298,7 +298,7 @@ impl CommandLineArgs {
                             &value,
                         );
                     }
-                    "userdata" | "menu_backend" | "menu-backend" => {}
+                    "userdata" | "menu_backend" | "menu-backend" | "hud_backend" | "hud-backend" => {}
                     "runtime_host" | "runtime-host" | "gpui_control" | "gpui-control"
                     | "gpui_status" | "gpui-status" | "gpui_frame" | "gpui-frame"
                     | "gpui_capture_interval_ms" | "gpui-capture-interval-ms"
@@ -405,6 +405,7 @@ impl CommandLineArgs {
                 | "shellmap"
                 | "jumptoframe"
                 | "menu_backend"
+                | "hud_backend"
                 // Runtime host / GPUI bridge control paths (value-taking).
                 | "runtime_host"
                 | "gpui_control"
@@ -523,6 +524,22 @@ impl CommandLineArgs {
                 Some("gpui") if cfg!(gpui_menu_native) => {}
                 Some("gpui") => anyhow::bail!("The GPUI menu requires an offline desktop build with the gpui-menu feature (Linux, macOS, or Windows)"),
                 _ => anyhow::bail!("-menu_backend requires wnd or gpui"),
+            }
+        }
+
+        if let Some(backend) = self.options.get("hud_backend") {
+            match backend.as_deref() {
+                Some("wnd") => {}
+                Some("gpui")
+                    if cfg!(all(gpui_menu_native, target_os = "macos"))
+                        && self.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
+                        && !self.get_option_value("runtime_host").is_some_and(|mode| {
+                            mode.trim().eq_ignore_ascii_case("headless")
+                        }) => {}
+                Some("gpui") => anyhow::bail!(
+                    "The GPUI HUD requires a windowed macOS host with -menu_backend gpui"
+                ),
+                _ => anyhow::bail!("-hud_backend requires wnd or gpui"),
             }
         }
 
@@ -665,6 +682,7 @@ impl CommandLineArgs {
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
         #[cfg(gpui_menu_native)]
+        println!("    -hud_backend <wnd|gpui>   Select the match HUD (macOS GPUI, Ctrl+Shift+H toggles)");
         println!("    -menu_backend <wnd|gpui>  Select the offline menu renderer");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
@@ -759,6 +777,24 @@ mod tests {
     use std::fs;
     use std::path::Path;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn hud_backend_requires_a_compatible_host() {
+        let parse = |args: &str| {
+            CommandLineArgs::parse_from_args(args.split_whitespace().map(String::from).collect())
+        };
+        let args = parse("generals --hud-backend wnd -win").unwrap();
+        assert!(args.positional_args.is_empty());
+        assert_eq!(args.get_option_value("hud_backend").unwrap(), "wnd");
+        assert!(parse("generals -hud_backend").is_err());
+        assert!(parse("generals -hud_backend=other").is_err());
+        assert!(parse("generals -menu_backend wnd -hud_backend gpui").is_err());
+        assert!(parse("generals -menu_backend gpui -hud_backend gpui -runtime_host headless").is_err());
+        assert_eq!(
+            parse("generals -menu_backend=gpui --hud-backend=gpui").is_ok(),
+            cfg!(all(gpui_menu_native, target_os = "macos"))
+        );
+    }
 
     fn create_temp_test_dir(prefix: &str) -> std::path::PathBuf {
         let nonce = SystemTime::now()

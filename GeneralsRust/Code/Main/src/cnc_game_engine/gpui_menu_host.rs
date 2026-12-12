@@ -230,7 +230,11 @@ pub(super) struct GpuiMenuHost {
     #[cfg(target_os = "macos")]
     pub(crate) hud: hud::Hud,
     #[cfg(target_os = "macos")]
+    pub(super) hud_enabled: bool,
+    #[cfg(target_os = "macos")]
     hud_art: hud::HudArt,
+    #[cfg(target_os = "macos")]
+    hud_scratch: hud::Hud,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
     in_process_mode: bool,
@@ -248,11 +252,11 @@ impl GpuiMenuHost {
     }
 
     #[cfg(target_os = "macos")]
-    pub(super) fn new_in_process(user_data_root: Option<&Path>) -> Self {
-        Self {
-            in_process_mode: true,
-            ..Self::new(user_data_root)
-        }
+    pub(super) fn new_in_process(user_data_root: Option<&Path>, hud: Option<&str>) -> Self {
+        let mut host = Self::new(user_data_root);
+        host.in_process_mode = true;
+        host.hud_enabled = hud.map_or(!host.classic_buttons, |backend| backend == "gpui");
+        host
     }
 
     pub fn is_open(&self) -> bool {

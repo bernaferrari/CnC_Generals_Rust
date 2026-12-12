@@ -100,7 +100,7 @@ impl GeneralsGpuiHostView {
         let mut engine = Box::new(
             pollster::block_on(CnCGameEngine::new_for_application(
                 host_window,
-                cmd_args,
+                Arc::clone(&cmd_args),
                 startup_sources,
                 paths,
                 &mut services,
@@ -109,7 +109,10 @@ impl GeneralsGpuiHostView {
             ))
             .map_err(|err| format!("{err:?}"))?,
         );
-        engine.gpui_menu = Some(GpuiMenuHost::new_in_process(services.user_data_root()));
+        engine.gpui_menu = Some(GpuiMenuHost::new_in_process(
+            services.user_data_root(),
+            cmd_args.get_option_value("hud_backend").map(String::as_str),
+        ));
 
         let game_focus = cx.focus_handle();
         game_focus.focus(window, cx);
@@ -490,9 +493,25 @@ impl GeneralsGpuiHostView {
         if pressed && keystroke.modifiers.platform {
             return;
         }
-        if let Some((physical, logical)) = map_gpui_keystroke(keystroke)
-            && let Some(engine) = self.engine.as_mut()
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        // Switch presentation only. WND continues to own input and simulation state.
+        let mods = keystroke.modifiers;
+        if pressed
+            && mods.control
+            && mods.shift
+            && !mods.alt
+            && keystroke.key.eq_ignore_ascii_case("h")
+            && engine.current_state == super::GameState::InGame
+            && let Some(host) = engine.gpui_menu.as_mut()
         {
+            if !repeat {
+                host.hud_enabled = !host.hud_enabled;
+            }
+            return;
+        }
+        if let Some((physical, logical)) = map_gpui_keystroke(keystroke) {
             // Enter/Escape can dismiss a menu before the physical key
             // comes up. Only gameplay presses own repeats and releases.
             if (repeat || !pressed) && !engine.keys_pressed.contains(&logical) {

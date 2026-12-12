@@ -38,6 +38,30 @@ pub struct KindOfProductionCostChange {
 }
 
 impl KindOfProductionCostChange {
+    // Old host snapshots store names, while Player Xfer restores retail masks.
+    // Unknown names must never alias NONE, which discounts every template.
+    fn symbolic_mask(name: &str) -> Option<u128> {
+        use game_engine::common::system::kind_of::KindOfMask;
+
+        let name = name.trim();
+        if name.eq_ignore_ascii_case("NONE") {
+            return Some(0);
+        }
+        // An unknown qualifier must not widen a discount to every base unit.
+        let bits = name.split_whitespace().try_fold(0, |mask, token| {
+            KindOfMask::from_string(token).map(|flag| mask | flag.bits())
+        })?;
+        (bits != 0).then_some(bits)
+    }
+
+    fn mask(&self) -> Option<u128> {
+        if self.kind_of_bits != 0 {
+            Some(self.kind_of_bits)
+        } else {
+            Self::symbolic_mask(&self.kind_of)
+        }
+    }
+
     pub fn new(kind_of: impl Into<String>, percent: f32) -> Self {
         Self {
             kind_of_bits: 0,
@@ -57,7 +81,7 @@ pub fn add_authored_kind_of_production_cost_change(
 ) {
     if let Some(entry) = list
         .iter_mut()
-        .find(|entry| entry.kind_of_bits == kind_of_bits && entry.percent == percent)
+        .find(|entry| entry.percent == percent && entry.mask() == Some(kind_of_bits))
     {
         entry.ref_count = entry.ref_count.wrapping_add(1);
     } else {
@@ -82,7 +106,7 @@ pub fn remove_authored_kind_of_production_cost_change(
 ) {
     let Some(index) = list
         .iter()
-        .position(|entry| entry.kind_of_bits == kind_of_bits && entry.percent == percent)
+        .position(|entry| entry.percent == percent && entry.mask() == Some(kind_of_bits))
     else {
         return;
     };
@@ -99,8 +123,9 @@ pub fn production_cost_factor_for_mask(
     template_kind_of_bits: u128,
 ) -> f32 {
     list.iter().fold(1.0, |factor, entry| {
-        if (entry.kind_of_bits != 0 || entry.kind_of.eq_ignore_ascii_case("NONE"))
-            && template_kind_of_bits & entry.kind_of_bits == entry.kind_of_bits
+        if entry
+            .mask()
+            .is_some_and(|mask| template_kind_of_bits & mask == mask)
         {
             factor * (1.0 + entry.percent)
         } else {
@@ -115,13 +140,18 @@ pub fn add_kind_of_production_cost_change(
     kind_of: &str,
     percent: f32,
 ) {
-    for e in list.iter_mut() {
-        if e.kind_of.eq_ignore_ascii_case(kind_of) && (e.percent - percent).abs() < 1e-6 {
-            e.ref_count = e.ref_count.saturating_add(1);
-            return;
-        }
+    if let Some(bits) = KindOfProductionCostChange::symbolic_mask(kind_of) {
+        return add_authored_kind_of_production_cost_change(list, bits, percent);
     }
-    list.push(KindOfProductionCostChange::new(kind_of, percent));
+    if let Some(entry) = list.iter_mut().find(|entry| {
+        entry.kind_of_bits == 0
+            && entry.percent == percent
+            && entry.kind_of.eq_ignore_ascii_case(kind_of)
+    }) {
+        entry.ref_count = entry.ref_count.wrapping_add(1);
+    } else {
+        list.push(KindOfProductionCostChange::new(kind_of, percent));
+    }
 }
 
 /// C++ Player::removeKindOfProductionCostChange residual.
@@ -130,18 +160,18 @@ pub fn remove_kind_of_production_cost_change(
     kind_of: &str,
     percent: f32,
 ) {
-    let mut remove_at = None;
-    for (i, e) in list.iter_mut().enumerate() {
-        if e.kind_of.eq_ignore_ascii_case(kind_of) && (e.percent - percent).abs() < 1e-6 {
-            e.ref_count = e.ref_count.saturating_sub(1);
-            if e.ref_count == 0 {
-                remove_at = Some(i);
-            }
-            break;
-        }
+    if let Some(bits) = KindOfProductionCostChange::symbolic_mask(kind_of) {
+        return remove_authored_kind_of_production_cost_change(list, bits, percent);
     }
-    if let Some(i) = remove_at {
-        list.remove(i);
+    if let Some(index) = list.iter().position(|entry| {
+        entry.kind_of_bits == 0
+            && entry.percent == percent
+            && entry.kind_of.eq_ignore_ascii_case(kind_of)
+    }) {
+        list[index].ref_count = list[index].ref_count.wrapping_sub(1);
+        if list[index].ref_count == 0 {
+            list.remove(index);
+        }
     }
 }
 
@@ -157,16 +187,21 @@ pub fn production_cost_factor_for_kindof(
     let mut template_bits = None;
     let mut factor = 1.0_f32;
     for entry in list {
-        let applies = if entry.kind_of_bits != 0 {
-            let bits = *template_bits.get_or_insert_with(|| {
-                use game_engine::common::system::kind_of::KindOfMask;
-                kind_names.iter().filter_map(|name| KindOfMask::from_string(name))
-                    .fold(0, |mask, flag| mask | flag.bits())
-            });
-            bits & entry.kind_of_bits == entry.kind_of_bits
-        } else {
-            entry.kind_of.eq_ignore_ascii_case("NONE")
-                || kind_names.iter().any(|kind| entry.kind_of.eq_ignore_ascii_case(kind))
+        let applies = match entry.mask() {
+            Some(0) => true,
+            Some(mask) => {
+                let bits = *template_bits.get_or_insert_with(|| {
+                    use game_engine::common::system::kind_of::KindOfMask;
+                    kind_names
+                        .iter()
+                        .filter_map(|name| KindOfMask::from_string(name))
+                        .fold(0, |mask, flag| mask | flag.bits())
+                });
+                bits & mask == mask
+            }
+            None => kind_names
+                .iter()
+                .any(|kind| entry.kind_of.eq_ignore_ascii_case(kind)),
         };
         if applies {
             factor *= 1.0 + entry.percent;
@@ -1140,10 +1175,51 @@ mod tests {
         let mask = (KindOfMask::VEHICLE | KindOfMask::AIRCRAFT).bits();
         add_authored_kind_of_production_cost_change(&mut list, mask, -0.25);
         add_authored_kind_of_production_cost_change(&mut list, mask, -0.25);
-        add_kind_of_production_cost_change(&mut list, "VEHICLE", -0.5);
+        list.push(KindOfProductionCostChange::new("VEHICLE", -0.5));
         assert_eq!(production_cost_factor_for_kindof(&list, &["VEHICLE"]), 0.5);
         assert_eq!(production_cost_factor_for_kindof(&list, &["VEHICLE", "AIRCRAFT"]), 0.375);
         assert_eq!(production_cost_factor_for_kindof(&list, &["INFANTRY"]), 1.0);
+    }
+
+    #[test]
+    fn symbolic_change_reuses_and_removes_restored_mask() {
+        use game_engine::common::system::kind_of::KindOfMask;
+        let mask = (KindOfMask::VEHICLE | KindOfMask::AIRCRAFT).bits();
+        let mut list = Vec::new();
+        add_authored_kind_of_production_cost_change(&mut list, mask, -0.25);
+        add_kind_of_production_cost_change(&mut list, "aircraft VEHICLE", -0.25);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].ref_count, 2);
+        assert_eq!(production_cost_factor_for_mask(&list, mask), 0.75);
+        remove_kind_of_production_cost_change(&mut list, "VEHICLE AIRCRAFT", -0.2500001);
+        assert_eq!(list[0].ref_count, 2);
+        remove_kind_of_production_cost_change(&mut list, "VEHICLE AIRCRAFT", -0.25);
+        remove_authored_kind_of_production_cost_change(&mut list, mask, -0.25);
+        assert!(list.is_empty());
+    }
+
+    #[test]
+    fn legacy_names_are_distinct_from_universal_discount() {
+        use game_engine::common::system::kind_of::KindOfMask;
+        let mixed = KindOfProductionCostChange::new("VEHICLE MOD_CUSTOM", -0.5);
+        assert_eq!(production_cost_factor_for_mask(&[mixed], KindOfMask::VEHICLE.bits()), 1.0);
+        let mut list = vec![
+            KindOfProductionCostChange::new("MOD_CUSTOM", -0.5),
+            KindOfProductionCostChange::new("VEHICLE", -0.5),
+        ];
+        add_authored_kind_of_production_cost_change(&mut list, 0, -0.5);
+        assert_eq!(
+            production_cost_factor_for_mask(&list, KindOfMask::VEHICLE.bits()),
+            0.25
+        );
+        remove_authored_kind_of_production_cost_change(&mut list, 0, -0.5);
+        remove_authored_kind_of_production_cost_change(&mut list, KindOfMask::VEHICLE.bits(), -0.5);
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            production_cost_factor_for_kindof(&list, &["MOD_CUSTOM"]),
+            0.5
+        );
+        assert_eq!(production_cost_factor_for_mask(&list, 0), 1.0);
     }
 
     #[test]

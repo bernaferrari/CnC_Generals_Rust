@@ -67,6 +67,7 @@ pub(crate) struct Hud {
     icons: Vec<Icon>,
     production: Option<(Rect, u8)>,
     cash: Option<(Rect, String)>,
+    status: Vec<(Rect, String)>,
     tip: Option<Tip>,
 }
 
@@ -113,8 +114,9 @@ impl CnCGameEngine {
         let Some(host) = self.gpui_menu.as_mut() else {
             return false;
         };
-        let mut hud = Hud::default();
-        if visible && self.current_state == GameState::InGame && !host.classic_buttons {
+        // Keep two sets of buffers so unchanged frames need no new icon or ID arrays.
+        let mut hud = std::mem::take(&mut host.hud_scratch);
+        if visible && self.current_state == GameState::InGame && host.hud_enabled {
             let mut can_decode = true;
             let client = &self.game_client;
             client
@@ -139,11 +141,20 @@ impl CnCGameEngine {
                     }
                 });
         }
-        if host.hud == hud {
-            return false;
+        let changed = host.hud != hud;
+        if changed {
+            std::mem::swap(&mut host.hud, &mut hud);
         }
-        host.hud = hud;
-        true
+        hud.icons.clear();
+        hud.delegated.clear();
+        hud.status.clear();
+        host.hud_scratch = Hud {
+            icons: hud.icons,
+            delegated: hud.delegated,
+            status: hud.status,
+            ..Hud::default()
+        };
+        changed
     }
 }
 
@@ -168,6 +179,13 @@ impl Hud {
             }
             "ControlBar.wnd:MoneyDisplay" if !win.get_text().is_empty() => {
                 self.cash = Some((Rect::from_window(win), win.get_text().to_owned()));
+                self.delegated.push(win.get_id());
+            }
+            "ControlBar.wnd:UnderConstructionDesc" | "ControlBar.wnd:OCLTimerStaticText"
+                if !win.get_text().trim().is_empty() =>
+            {
+                self.status
+                    .push((Rect::from_window(win), win.get_text().to_owned()));
                 self.delegated.push(win.get_id());
             }
             name if name.starts_with("ControlBar.wnd:ButtonCommand")
@@ -321,6 +339,21 @@ impl Hud {
                                 .bg(rgb(0xffd38a)),
                         ),
                 ),
+            );
+        }
+        for (bounds, text) in &self.status {
+            layer = layer.child(
+                bounds
+                    .layer(sx, sy)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .overflow_hidden()
+                    .text_center()
+                    .text_size(px((bounds.3 as f32 * sy * 0.65).clamp(10., 14.)))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgb(0xe5f3fc))
+                    .child(text.clone()),
             );
         }
         if let Some((bounds, text)) = &self.cash {
@@ -541,6 +574,25 @@ mod tests {
             tip.bottom_edge,
             popup.get_screen_position().1 + popup.get_size().1
         );
+    }
+
+    #[test]
+    fn construction_and_timer_follow_localized_wnd_text() {
+        for name in [
+            "ControlBar.wnd:UnderConstructionDesc",
+            "ControlBar.wnd:OCLTimerStaticText",
+        ] {
+            let mut label = GameWindow::new();
+            label.set_name(name);
+            label.set_id(23);
+            let mut hud = Hud::default();
+            hud.visit(&label, &mut |_| None);
+            assert!(hud.delegated.is_empty());
+            label.instance_data_mut().text = "Construção 42%".into();
+            hud.visit(&label, &mut |_| None);
+            assert_eq!(hud.delegated, [23]);
+            assert_eq!(hud.status[0].1, "Construção 42%");
+        }
     }
 
     #[test]

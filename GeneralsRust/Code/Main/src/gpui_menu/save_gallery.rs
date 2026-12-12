@@ -201,13 +201,22 @@ fn grid(w: f32, h: f32) -> Grid {
 
 fn target(key: &str, pos: usize, len: usize, grid: Grid) -> Option<usize> {
     let last = len.checked_sub(1)?;
+    // At a row or page boundary, keep the selection in place. Clamp to
+    // the last slot only when entering a shorter final row or page.
+    let forward = |step: usize| {
+        if pos / step == last / step {
+            pos
+        } else {
+            (pos + step).min(last)
+        }
+    };
     Some(match key {
         "left" => pos.saturating_sub(1),
         "right" => (pos + 1).min(last),
-        "up" => pos.saturating_sub(grid.cols),
-        "down" => (pos + grid.cols).min(last),
-        "pageup" => pos.saturating_sub(grid.count),
-        "pagedown" => (pos + grid.count).min(last),
+        "up" => pos.checked_sub(grid.cols).unwrap_or(pos),
+        "down" => forward(grid.cols),
+        "pageup" => pos.checked_sub(grid.count).unwrap_or(pos),
+        "pagedown" => forward(grid.count),
         "home" => 0,
         "end" => last,
         _ => return None,
@@ -261,6 +270,9 @@ pub(super) fn handle_key(
     let grid = grid(viewport.width.into(), viewport.height.into());
     let action = if let Some(to) = target(key, pos, rows.len(), grid) {
         view.focus.focus(window, cx);
+        if to == pos {
+            return true;
+        }
         Some(rows[to].action.clone())
     } else if key == "enter" && view.focus.is_focused(window) {
         primary(screen)
@@ -1055,6 +1067,18 @@ mod tests {
         assert_eq!(target("left", 0, 8, grid), Some(0));
         assert_eq!(target("down", 0, 0, grid), None);
     }
+
+    #[test]
+    fn navigation_stops_at_edges_without_moving_sideways() {
+        let grid = grid(1024., 720.);
+        assert_eq!(target("up", 2, 8, grid), Some(2));
+        assert_eq!(target("down", 5, 8, grid), Some(7));
+        assert_eq!(target("down", 6, 8, grid), Some(6));
+        assert_eq!(target("pageup", 4, 8, grid), Some(4));
+        assert_eq!(target("pagedown", 6, 8, grid), Some(6));
+        assert_eq!(target("pageup", 7, 8, grid), Some(1));
+    }
+
     #[test]
     fn rename_requires_a_selected_existing_slot() {
         let row = |new_save, selected| MenuControl::SaveRow {
