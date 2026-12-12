@@ -168,6 +168,14 @@ pub(crate) enum MenuControl {
         map_path: String,
         image: Option<PathBuf>,
     },
+    SaveRow {
+        action: MenuAction,
+        text: String,
+        detail: String,
+        new_save: bool,
+        enabled: bool,
+        selected: Option<bool>,
+    },
     BattleHonors(Vec<skirmish::BattleHonor>),
     CareerStats(Vec<(String, String)>),
     Progress {
@@ -189,7 +197,7 @@ impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
-            (Self::MapTile { action, enabled: true, .. }, _) => action == requested,
+            (Self::MapTile { action, enabled: true, .. } | Self::SaveRow { action, enabled: true, .. }, _) => action == requested,
             (
                 Self::MapPreview(MapPreview { positions, .. }),
                 MenuAction::Press(name) | MenuAction::RightPress(name),
@@ -235,6 +243,8 @@ pub(crate) struct MenuScreen {
     pub button_art: Option<menu_button::ButtonArtwork>,
     #[serde(default)]
     pub options: Option<options_style::OptionsLayout>,
+    #[serde(default)]
+    pub elapsed_seconds: Option<u32>,
 }
 
 enum MenuRow<'a> {
@@ -352,10 +362,18 @@ impl MenuScreen {
             "challengemenu.wnd" => &["ChallengeMenu.wnd:ButtonBack"],
             "replaymenu.wnd" => &["ReplayMenu.wnd:ButtonBack"],
             "saveload.wnd" => &[
+                "SaveLoad.wnd:ButtonSaveDescCancel",
+                "SaveLoad.wnd:ButtonLoadCancel",
+                "SaveLoad.wnd:ButtonOverwriteCancel",
+                "SaveLoad.wnd:ButtonDeleteCancel",
                 "SaveLoad.wnd:ButtonCancel",
                 "SaveLoad.wnd:ButtonBack",
             ],
             "popupsaveload.wnd" => &[
+                "PopupSaveLoad.wnd:ButtonSaveDescCancel",
+                "PopupSaveLoad.wnd:ButtonLoadCancel",
+                "PopupSaveLoad.wnd:ButtonOverwriteCancel",
+                "PopupSaveLoad.wnd:ButtonDeleteCancel",
                 "PopupSaveLoad.wnd:ButtonCancel",
                 "PopupSaveLoad.wnd:ButtonBack",
             ],
@@ -775,8 +793,14 @@ impl Render for MenuView {
         let compact = window.viewport_size().height < px(700.);
         let alert_dialog = self.frame.screen.is_alert_dialog();
         let pause_menu = self.frame.screen.is_pause_menu();
+        let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
+            "saveload.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "replaymenu.wnd");
         let loading_screen = self.frame.screen.is_loading_screen();
         let credits_screen = self.frame.screen.layout == "creditsmenu.wnd";
+        let load_available = file_browser && self.frame.screen.controls.iter().any(|item| {
+            matches!(item, MenuControl::Action { action: MenuAction::Press(name), enabled: true, .. }
+                if name.ends_with(":ButtonLoad"))
+        });
         let score = self.frame.screen.controls.iter().find_map(|control| match control {
             MenuControl::ScoreSummary(score) => Some(score),
             _ => None,
@@ -787,6 +811,7 @@ impl Render for MenuView {
             || options.is_some()
             || score.is_some()
             || skirmish_screen
+            || file_browser
             || alert_dialog
             || pause_menu
             || loading_screen
@@ -889,8 +914,7 @@ impl Render for MenuView {
             let (event, alternate, text, enabled, selected, checkbox) = match control {
                 MenuControl::ScreenTitle(text) => {
                     return div()
-                        .px_2()
-                        .py_1()
+                        .when(!loading_screen, |d| d.px_2().py_1())
                         .text_lg()
                         .font_weight(FontWeight::BOLD)
                         .text_color(colors.foreground)
@@ -912,9 +936,10 @@ impl Render for MenuView {
                 }
                 MenuControl::Label(text) | MenuControl::LobbyHeading { text, .. } => {
                     return div()
-                        .px_2()
-                        .py_1()
+                        .when(!loading_screen && !alert_dialog, |d| d.px_2().py_1())
                         .text_sm()
+                        .when(loading_screen, |d| d.text_lg().font_weight(FontWeight::SEMIBOLD))
+                        .when(alert_dialog, |d| d.text_base())
                         .text_color(colors.foreground)
                         .child(SharedString::from(text.clone()))
                         .into_any_element();
@@ -996,6 +1021,8 @@ impl Render for MenuView {
                         cx,
                     );
                 }
+                MenuControl::SaveRow { action, text, enabled, selected, .. } =>
+                    (action, &None, text, enabled, selected, false),
                 MenuControl::Action {
                     action,
                     alternate,
@@ -1102,7 +1129,7 @@ impl Render for MenuView {
                 MenuAction::Press(name) => name.rsplit(':').next().unwrap_or(name.as_str()),
                 _ => "",
             };
-            let primary_cta = matches!(
+            let primary_cta = !(load_available && button_short_name == "ButtonSave") && matches!(
                 button_short_name,
                 "ButtonStart"
                     | "ButtonOK"
@@ -1112,10 +1139,14 @@ impl Render for MenuView {
                     | "ButtonLoad"
                     | "ButtonSave"
                     | "ButtonYes"
+                    | "ButtonSaveDescConfirm"
+                    | "ButtonLoadConfirm"
+                    | "ButtonLoadReplay"
             );
             let destructive_cta = matches!(
                 button_short_name,
                 "ButtonExit" | "ButtonQuit" | "ButtonDelete" | "ButtonExitGame"
+                    | "ButtonDeleteReplay" | "ButtonDeleteConfirm" | "ButtonOverwriteConfirm"
             );
             let skirmish_action = matches!(&event, MenuAction::Press(name)
                 if matches!(name.as_str(),
@@ -1131,10 +1162,35 @@ impl Render for MenuView {
 
             let shell_command = (command_rail || (pause_menu && !self.classic)) && !radio_button && !list_row;
             let back = !self.classic && (button_short_name.ends_with("Back")
-                || button_short_name == "ButtonCancel");
+                || button_short_name.ends_with("Cancel"));
+            let modern_pause = pause_menu && !self.classic;
             let lead = matches!(button_short_name, "ButtonSinglePlayer" | "ButtonReturn");
             let label_content = if shell_command {
                 shell_style::command_label(button_short_name, text, *enabled)
+            } else if file_browser && list_row {
+                let (title, detail, new_save) = match control {
+                    MenuControl::SaveRow { detail, new_save, .. } => (text.as_str(), detail.as_str(), *new_save),
+                    _ => {
+                        let (title, detail) = text.split_once(" · ").unwrap_or((text.as_str(), ""));
+                        (title, detail, false)
+                    }
+                };
+                let replay = self.frame.screen.layout.contains("replay");
+                div()
+                    .flex().w_full().min_w(px(0.)).items_center().gap_3()
+                    .child(gpui_kit::component::Icon::default()
+                        .path(if new_save { "icons/plus.svg" } else if replay { "icons/play.svg" } else { "icons/save.svg" })
+                        .size(px(18.)).text_color(if *selected == Some(true) {
+                            rgba(0xffd489ff).into()
+                        } else { colors.muted_foreground }))
+                    .child(div().flex().flex_1().min_w(px(0.)).flex_col()
+                        .child(div().font_weight(FontWeight::SEMIBOLD)
+                            .child(SharedString::from(title.to_owned())))
+                        .children((!detail.is_empty()).then(|| div().text_xs()
+                            .text_color(colors.muted_foreground)
+                            .child(SharedString::from(detail.to_owned())))))
+                    .children((*selected == Some(true)).then(|| gpui_kit::component::Icon::default()
+                        .path("icons/check.svg").size(px(16.))))
             } else if back {
                 div()
                     .flex()
@@ -1180,7 +1236,10 @@ impl Render for MenuView {
                 } else {
                     gpui::accesskit::Role::Button
                 })
-                .aria_label(text.clone())
+                .aria_label(match control {
+                    MenuControl::SaveRow { detail, .. } if !detail.is_empty() => format!("{text}, {detail}"),
+                    _ => text.clone(),
+                })
                 .when_some(*selected, |item, active| item.aria_selected(active))
                 .flex()
                 .items_center()
@@ -1235,7 +1294,13 @@ impl Render for MenuView {
                         .text_sm()
                 })
                 .when(skirmish_action, |button| button.min_w(px(152.)))
-                .when((skirmish_action || options.is_some()) && !self.classic && primary_cta, |button| {
+                .when((file_browser || alert_dialog) && !self.classic && !list_row, |button| {
+                    button.min_w(px(104.)).min_h(px(42.)).rounded_none()
+                        .border_color(if destructive_cta { rgba(0xc8717199) } else { rgba(0x6287a7aa) })
+                        .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
+                })
+                .when(!self.classic && primary_cta && (skirmish_action || options.is_some()
+                    || file_browser || alert_dialog), |button| {
                     button.bg(gpui::linear_gradient(
                         180.,
                         gpui::linear_color_stop(rgb(0xffda92), 0.),
@@ -1284,7 +1349,7 @@ impl Render for MenuView {
                             rgba(0x00000000)
                         })
                         .bg(if *selected == Some(true) {
-                            rgba(0x1d3b63cc)
+                            rgba(0x1c384fff)
                         } else {
                             rgba(0x0b152540)
                         })
@@ -1299,6 +1364,16 @@ impl Render for MenuView {
                         .text_left()
                         .text_color(if lead { rgb(0xffdfa0) } else { rgb(0xe5eff9) })
                         .bg(if lead { rgba(0x25364bff) } else { rgba(0x13263bc9) })
+                })
+                .when(pause_menu && !self.classic, |button| {
+                    button.rounded_none()
+                        .when(lead, |button| button.bg(gpui::linear_gradient(
+                            180., gpui::linear_color_stop(rgb(0xffda92), 0.),
+                            gpui::linear_color_stop(rgb(0xdba553), 1.),
+                        )).border_color(rgb(0xffdfa0)).text_color(rgb(0x101d2c)))
+                        .when(!lead, |button| button.bg(rgba(0x13263b80))
+                            .border_color(rgba(0x6083a145)))
+                        .when(destructive_cta, |button| button.text_color(rgb(0xffb4a8)))
                 })
                 .when_some(button_art, |button, artwork| {
                     button
@@ -1319,7 +1394,9 @@ impl Render for MenuView {
                         button
                             .focus(|style| style.bg(colors.accent).text_color(rgb(0xffffff)).border_color(rgb(0xf5f8ff)))
                             .hover(|style| {
-                                if destructive_cta {
+                                if modern_pause && lead {
+                                    style.bg(rgb(0xffdf9e)).text_color(rgb(0x101d2c)).border_color(rgb(0xffebc5))
+                                } else if destructive_cta {
                                     style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
                                 } else if primary_cta {
                                     style.bg(rgba(0x1e4a7aee)).text_color(rgb(0xffffff)).border_color(rgba(0xf2cd85ff))
@@ -1450,7 +1527,7 @@ impl Render for MenuView {
                                 .p_6()
                                 .border_1()
                                 .border_t_2()
-                                .border_color(rgba(0x5268d8cc))
+                                .border_color(rgba(0x6287a7bb))
                                 .bg(rgba(0x07101ef2))
                                 .shadow_lg()
                                 .flex()
@@ -1472,6 +1549,7 @@ impl Render for MenuView {
         } else if alert_dialog {
             let mut body_items = Vec::new();
             let mut action_items = Vec::new();
+            let mut dismiss = Vec::new();
             for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
                 let is_action = matches!(
                     &row,
@@ -1481,8 +1559,13 @@ impl Render for MenuView {
                         ..
                     })
                 );
+                let is_dismiss = !self.classic && matches!(&row,
+                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                    if name.ends_with(":ButtonNo") || name.ends_with(":ButtonCancel"));
                 let el = render_row(index, row);
-                if is_action {
+                if is_dismiss {
+                    dismiss.push(el);
+                } else if is_action {
                     action_items.push(el);
                 } else {
                     body_items.push(el);
@@ -1493,7 +1576,7 @@ impl Render for MenuView {
                     div()
                         .relative()
                         .size_full()
-                        .bg(rgba(0x040912c8))
+                        .bg(rgba(0x040912aa))
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1506,7 +1589,7 @@ impl Render for MenuView {
                                 .overflow_hidden()
                                 .border_1()
                                 .border_t_2()
-                                .border_color(rgba(0x5268d8cc))
+                                .border_color(rgba(0x6287a7bb))
                                 .bg(rgba(0x081324f7))
                                 .shadow_lg()
                                 .flex()
@@ -1529,16 +1612,17 @@ impl Render for MenuView {
                                 .child(
                                     div()
                                         .flex_shrink_0()
-                                        .px_5()
-                                        .py_3()
+                                        .p_3()
                                         .bg(rgba(0x0b172bea))
                                         .border_t_1()
-                                        .border_color(rgba(0x5268d866))
+                                        .border_color(rgba(0x6287a766))
                                         .flex()
                                         .flex_wrap()
                                         .items_center()
                                         .justify_end()
                                         .gap_2()
+                                        .children(dismiss)
+                                        .children((!self.classic && !action_items.is_empty()).then(|| div().flex_1()))
                                         .children(action_items),
                                 ),
                         ),
@@ -1548,16 +1632,26 @@ impl Render for MenuView {
         } else if pause_menu {
             let mut items = Vec::new();
             let mut rows = self.frame.screen.rows();
+            let mut separated = false;
             if !self.classic {
                 rows.sort_by_key(|row| match row {
                     MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
                         if name.ends_with(":ButtonReturn") => 0,
                     MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
-                        if name.ends_with(":ButtonExit") => 2,
+                        if name.ends_with(":ButtonRestart") => 2,
+                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                        if name.ends_with(":ButtonExit") => 3,
                     _ => 1,
                 });
             }
             for (index, row) in rows.into_iter().enumerate() {
+                if !self.classic && !separated && matches!(&row,
+                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                    if name.ends_with(":ButtonRestart") || name.ends_with(":ButtonExit"))
+                {
+                    separated = true;
+                    items.push(div().flex_shrink_0().my_1().h(px(1.)).bg(rgba(0x6287a760)).into_any_element());
+                }
                 items.push(render_row(index, row));
             }
             pane.child(
@@ -1565,21 +1659,21 @@ impl Render for MenuView {
                     div()
                         .relative()
                         .size_full()
-                        .bg(rgba(0x040912c8))
+                        .bg(rgba(0x04091299))
                         .flex()
                         .items_center()
                         .justify_center()
                         .p_6()
                         .child(
                             div()
-                                .w(px(360.))
+                                .w(px(384.))
                                 .max_w_full()
                                 .max_h_full()
                                 .overflow_hidden()
                                 .border_1()
                                 .border_t_2()
-                                .border_color(rgba(0x5268d8cc))
-                                .bg(rgba(0x081324f7))
+                                .border_color(rgba(0x6287a7cc))
+                                .bg(rgba(0x081324fa))
                                 .shadow_lg()
                                 .flex()
                                 .flex_col()
@@ -1593,20 +1687,29 @@ impl Render for MenuView {
                                         .py_3()
                                         .bg(rgba(0x0d1b31ea))
                                         .border_b_1()
-                                        .border_color(rgba(0x5268d888))
+                                        .border_color(rgba(0x6287a788))
                                         .child(
                                             div()
+                                                .flex().items_center().gap_2()
+                                                .children((!self.classic).then(|| gpui_kit::component::Icon::default()
+                                                    .path("icons/pause.svg").size(px(18.))))
                                                 .text_base()
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(rgba(0xe0b86cff))
                                                 .child("GAME PAUSED"),
-                                        ),
+                                        )
+                                        .children(self.frame.screen.elapsed_seconds.filter(|_| !self.classic).map(|seconds| {
+                                            div().flex().items_center().gap_2().text_sm()
+                                                .text_color(colors.muted_foreground)
+                                                .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
+                                                .child(SharedString::from(match_clock(seconds)))
+                                        })),
                                 )
                                 .child(
                                     div()
                                         .flex_1()
                                         .min_h(px(0.))
-                                        .p_4()
+                                        .p_3()
                                         .flex()
                                         .flex_col()
                                         .gap_2()
@@ -1651,6 +1754,8 @@ impl Render for MenuView {
             let mut header_title: Option<SharedString> = None;
             let mut content_items = Vec::new();
             let mut footer_actions = Vec::new();
+            let mut back_actions = Vec::new();
+            let mut file_count = 0usize;
             for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
                 if header_title.is_none() {
                     if let MenuRow::Control(
@@ -1670,14 +1775,26 @@ impl Render for MenuView {
                         ..
                     })
                 );
+                if matches!(&row, MenuRow::Control(MenuControl::Action { action: MenuAction::Select { .. }, .. }
+                    | MenuControl::SaveRow { new_save: false, .. })) {
+                    file_count += 1;
+                }
+                let is_back = file_browser && matches!(&row,
+                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                    if name.ends_with("Back") || name.ends_with("Cancel"));
                 let el = render_row(index, row);
-                if is_footer_button {
+                if is_back {
+                    back_actions.push(el);
+                } else if is_footer_button {
                     footer_actions.push(el);
                 } else {
                     content_items.push(el);
                 }
             }
-            let border = rgba(0x5268d8b8);
+            let border = rgba(0x6287a7a0);
+            let library = file_browser && (file_count > 0 || self.frame.screen.controls.iter()
+                .any(|control| matches!(control, MenuControl::SaveRow { .. })));
+            let replay = self.frame.screen.layout.contains("replay");
             pane.child(
                 shell_style::stage(backdrop, &colors).child(
                     div()
@@ -1686,13 +1803,15 @@ impl Render for MenuView {
                         .flex()
                         .justify_center()
                         .items_center()
-                        .px(px(42.))
+                        .when(file_browser, |d| d.bg(rgba(0x04091299)))
+                        .px(px(24.))
                         .py(px(28.))
                         .child(
                             div()
                                 .flex()
                                 .flex_col()
-                                .w(px(820.))
+                                .w(px(if file_browser && !library { 540. } else { 820. }))
+                                .when(library, |d| d.h(px((240. + 60. * file_count as f32).min(540.))))
                                 .max_w_full()
                                 .max_h_full()
                                 .border_1()
@@ -1711,13 +1830,21 @@ impl Render for MenuView {
                                         .bg(rgba(0x0d1b31ea))
                                         .border_b_1()
                                         .border_color(border)
+                                        .gap_3()
+                                        .children(file_browser.then(|| gpui_kit::component::Icon::default()
+                                            .path(if replay { "icons/play.svg" } else { "icons/folder-open.svg" })
+                                            .size(px(20.)).text_color(rgb(0xeac37c))))
                                         .child(
                                             div()
+                                                .flex_1()
                                                 .text_xl()
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(colors.foreground)
                                                 .child(title),
                                         )
+                                        .children(library.then(|| div().text_sm().text_color(colors.muted_foreground)
+                                            .child(SharedString::from(format!("{} {}", file_count,
+                                                if file_count == 1 { "file" } else { "files" })))))
                                 }))
                                 .child(
                                     div()
@@ -1734,11 +1861,10 @@ impl Render for MenuView {
                                         )))
                                         .children(content_items),
                                 )
-                                .children((!footer_actions.is_empty()).then(|| {
+                                .children((!footer_actions.is_empty() || !back_actions.is_empty()).then(|| {
                                     div()
                                         .flex_shrink_0()
-                                        .px_5()
-                                        .py_3()
+                                        .p_3()
                                         .bg(rgba(0x0a1527eb))
                                         .border_t_1()
                                         .border_color(border)
@@ -1747,6 +1873,8 @@ impl Render for MenuView {
                                         .items_center()
                                         .justify_end()
                                         .gap_2()
+                                        .children(back_actions)
+                                        .children(file_browser.then(|| div().flex_1()))
                                         .children(footer_actions)
                                 })),
                         ),
@@ -1754,6 +1882,17 @@ impl Render for MenuView {
             )
             .into_any_element()
         }
+    }
+}
+
+fn match_clock(seconds: u32) -> String {
+    let hours = seconds / 3600;
+    let minutes = seconds / 60 % 60;
+    let seconds = seconds % 60;
+    if hours == 0 {
+        format!("{minutes:02}:{seconds:02}")
+    } else {
+        format!("{hours}:{minutes:02}:{seconds:02}")
     }
 }
 
@@ -1785,18 +1924,18 @@ pub(crate) fn render_progress(label: &str, percent: u8, colors: &ColorTokens) ->
                     div()
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
-                        .text_color(colors.primary)
+                        .text_color(rgb(0xffd18b))
                         .child(SharedString::from(format!("{clamped}%"))),
                 ),
         )
         .child(
             div()
-                .h(px(14.))
+                .h(px(10.))
                 .w_full()
                 .overflow_hidden()
                 .rounded_sm()
                 .border_1()
-                .border_color(rgba(0x5268d899))
+                .border_color(rgba(0x6287a799))
                 .bg(rgba(0x0b1628ff))
                 .p(px(2.))
                 .child(
@@ -1804,7 +1943,10 @@ pub(crate) fn render_progress(label: &str, percent: u8, colors: &ColorTokens) ->
                         .h_full()
                         .w(gpui::relative(f32::from(clamped) / 100.0))
                         .rounded_sm()
-                        .bg(colors.primary),
+                        .bg(gpui::linear_gradient(
+                            180., gpui::linear_color_stop(rgb(0xffda92), 0.),
+                            gpui::linear_color_stop(rgb(0xdba553), 1.),
+                        )),
                 ),
         )
         .into_any_element()
@@ -2911,6 +3053,7 @@ mod tests {
             shell_logo: None,
             frame_art: None,
             button_art: None,
+            elapsed_seconds: None,
             options: None,
         }
     }
@@ -2952,6 +3095,20 @@ mod tests {
         assert!(empty_screen("difficultyselect.wnd").uses_shell_scene());
         assert!(empty_screen("skirmishgameoptionsmenu.wnd").uses_skirmish_layout());
         assert!(empty_screen("skirmishmapselectmenu.wnd").uses_skirmish_layout());
+    }
+
+    #[test]
+    fn pause_clock_and_file_dialog_cancel() {
+        assert_eq!(match_clock(0), "00:00");
+        assert_eq!(match_clock(3599), "59:59");
+        assert_eq!(match_clock(3601), "1:00:01");
+        let mut screen = empty_screen("popupsaveload.wnd");
+        let action = MenuAction::Press("PopupSaveLoad.wnd:ButtonDeleteCancel".into());
+        screen.controls.push(MenuControl::Action {
+            action: action.clone(), alternate: None, text: "Cancel".into(),
+            enabled: true, selected: None, checkbox: false,
+        });
+        assert_eq!(screen.escape_action(), Some(action));
     }
 
     #[test]

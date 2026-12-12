@@ -582,7 +582,7 @@ impl CnCGameEngine {
                         match name.as_str() {
                             "OptionsMenu.wnd:ButtonAccept" => self.render_limit.accept()
                                 .map_err(|err| format!("Cannot save frame rate limit: {err}"))?,
-                            "OptionsMenu.wnd:ButtonDefaults" => self.render_limit.pending = 0,
+                            "OptionsMenu.wnd:ButtonDefaults" => self.render_limit.pending = super::render_limit::DEFAULT_RATE,
                             "OptionsMenu.wnd:ButtonBack" | "MainMenu.wnd:ButtonOptions"
                             | "QuitMenu.wnd:ButtonOptions" | "QuitNoSave.wnd:ButtonOptions" => {
                                 self.render_limit.cancel();
@@ -711,6 +711,11 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         });
     let mut result = result;
     if let MenuProjection::Active(screen) = &mut result
+        && matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd")
+    {
+        screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
+    }
+    if let MenuProjection::Active(screen) = &mut result
         && let Some(display) = screen.options.as_mut().and_then(|layout| {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Display)
         })
@@ -773,6 +778,7 @@ fn project_screen(
             shell_logo: None,
             frame_art: None,
             button_art: None,
+            elapsed_seconds: None,
             options: None,
         });
     }
@@ -899,6 +905,7 @@ fn project_screen(
         shell_logo: None,
         frame_art: None,
         button_art: None,
+        elapsed_seconds: None,
         options,
     })
 }
@@ -1260,7 +1267,18 @@ fn collect_controls(
                 let action = MenuAction::Select { name: name.to_owned(), index: row };
                 let enabled = enabled && item.enabled;
                 let selected = list.selected_indices().contains(&row);
-                let control = if projection.gallery
+                // PopupSaveLoad stores the description separately from columns
+                // 1 and 2. Keep the authored row index, including New Save Game.
+                let control = if name.ends_with(":ListboxGames")
+                    && matches!(name.split(':').next(), Some("PopupSaveLoad.wnd" | "SaveLoad.wnd"))
+                {
+                    MenuControl::SaveRow {
+                        action, text: item.text.trim().to_owned(),
+                        detail: columns.join(" · "),
+                        new_save: item.id == -1,
+                        enabled, selected: Some(selected),
+                    }
+                } else if projection.gallery
                     && name.eq_ignore_ascii_case("SkirmishMapSelectMenu.wnd:ListboxMap")
                     && let Some(ListBoxItemData::Text(path)) = item.data.as_ref()
                 {
