@@ -1942,7 +1942,9 @@ impl CnCGameEngine {
         // would cap each instance at the C++ 30 fps limit (~31 f/s) whatever
         // cadence the grid asked for. The limiter state itself is untouched
         // (scripts still read and save it); only the sleeping is host-owned.
-        if self.fixed_logic_step.is_some() {
+        // Windowed play uses absolute update deadlines. A second wait
+        // here would stall intermediate GPU submissions.
+        if self.fixed_logic_step.is_some() || self.render_limit.paced() {
             self.fps_limiter_last_tick = None;
             return;
         }

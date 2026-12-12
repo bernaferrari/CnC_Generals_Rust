@@ -2277,10 +2277,9 @@ impl CnCGameEngine {
         let render_time_delta = if time_frozen {
             0.0
         } else {
-            self.last_frame_timing
-                .map(|t| t.delta_seconds())
-                .unwrap_or(0.0)
-                * visual_speed.max(0.0)
+            self.render_limit.draw_delta().map(|dt| dt.as_secs_f32())
+                .or_else(|| self.last_frame_timing.map(|t| t.delta_seconds()))
+                .unwrap_or(0.0) * visual_speed.max(0.0)
         };
         let startup_frame = self.shell_start_frame();
         let current_startup_logic_frame = self.current_startup_logic_frame();
@@ -2421,10 +2420,13 @@ impl CnCGameEngine {
             .unwrap_or_default();
         self.render_pipeline
             .set_presentation_frame(self.last_presentation_frame.clone());
-        // Opt-in render interpolation: blend object roots from the previous
-        // logic frame toward the current one by the fixed-step leftover.
-        // Any frozen/paused/stepped clock presents the current frame instead.
-        let interpolation_alpha = if self.render_interpolation
+        // Use the presentation deadline between fixed ticks. Legacy hosts
+        // retain the explicit -interpolate accumulator path.
+        let phase = self.render_limit.alpha();
+        self.render_pipeline.set_render_interpolation_enabled(
+            phase.is_some() || self.render_interpolation,
+        );
+        let interpolation_alpha = if (phase.is_some() || self.render_interpolation)
             && matches!(self.current_state, GameState::InGame)
             && !self.game_logic.is_paused()
             && !self.presentation_or_boot_time_frozen()
@@ -2434,7 +2436,7 @@ impl CnCGameEngine {
                 .as_ref()
                 .is_none_or(|golden| !golden.logic_frozen())
         {
-            Some(self.game_logic.logic_interpolation_alpha())
+            Some(phase.unwrap_or_else(|| self.game_logic.logic_interpolation_alpha()))
         } else {
             None
         };

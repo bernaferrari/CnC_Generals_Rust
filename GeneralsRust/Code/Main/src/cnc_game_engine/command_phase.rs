@@ -120,7 +120,7 @@ impl CnCGameEngine {
         if self.game_logic.is_paused() {
             self.game_logic.set_paused(false);
         }
-        let paced_skirmish = !shell && self.live_skirmish_interval().is_some();
+        let paced_match = !shell && self.render_limit.paced();
         let gather_eligible = self.host_physical_gather_evidence_eligible();
         let local_player_id = self.local_player_id_for_ui();
         let pending_gather_attempts = &mut self.pending_physical_gather_attempts;
@@ -230,8 +230,8 @@ impl CnCGameEngine {
         };
         // The command phase normally prefers the host timestamp over dt.
         // For a paced match that would discard updates above 30 Hz.
-        let dt = if paced_skirmish { generals_sim::time::LOGIC_FRAME_TIMESTEP } else { dt };
-        let timing = if shell || paced_skirmish {
+        let dt = if paced_match { generals_sim::time::LOGIC_FRAME_TIMESTEP } else { dt };
+        let timing = if shell || paced_match {
             None
         } else {
             self.last_frame_timing.as_ref()

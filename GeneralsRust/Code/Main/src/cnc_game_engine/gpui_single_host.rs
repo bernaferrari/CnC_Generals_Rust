@@ -257,11 +257,12 @@ impl GeneralsGpuiHostView {
             error!("GPUI menu action failed: {err}");
         }
 
+        let started = Instant::now();
         let projection = if let Some(engine) = self.engine.as_mut() {
             let mut before_logic =
                 |_: &mut CnCGameEngine, _: &super::FrameTiming| -> Result<(), String> { Ok(()) };
-            if let Err(err) =
-                engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
+            if engine.begin_window_frame(started, true)
+                && let Err(err) = engine.drive_frame_update(&mut self.last_frame_start, &mut before_logic)
             {
                 error!("Engine update failed: {err}");
                 self.init_error = Some(err);
@@ -316,8 +317,8 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_mut() {
-            if engine.should_present_w3d_frame()
-                && engine.render_limit.due(Instant::now())
+            if engine.render_limit.due(started)
+                && engine.should_present_w3d_frame()
                 && let Err(err) = engine.render()
             {
                 warn!("Engine render failed: {err:#}");
@@ -835,21 +836,17 @@ pub fn run_cnc_game_in_gpui(
                                     return None;
                                 }
                                 let engine = view.engine.as_ref()?;
-                                let period = if matches!(
+                                let deadline = if matches!(
                                     engine.startup_load_state,
                                     StartupLoadState::InProgress { .. }
                                 ) {
-                                    Duration::from_millis(16)
+                                    started + Duration::from_millis(16)
                                 } else {
-                                    engine.live_present_interval().unwrap_or_default()
+                                    engine.window_deadline(started)
                                 };
-                                // GameEngine::execute paces the entire update
-                                // and draw. Yield to AppKit even when overdue.
-                                Some(
-                                    period
-                                        .saturating_sub(started.elapsed())
-                                        .max(Duration::from_millis(1)),
-                                )
+                                // Yield to AppKit even if GPU work ran late.
+                                Some(deadline.saturating_duration_since(Instant::now())
+                                    .max(Duration::from_millis(1)))
                             })
                         })
                         .ok()

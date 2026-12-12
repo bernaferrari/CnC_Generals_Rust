@@ -1,12 +1,12 @@
-//! Opt-in render interpolation (`-interpolate`).
+//! Windowed single-player render interpolation and legacy `-interpolate` mode.
 //!
 //! Logic advances in fixed 30 Hz steps while windowed presents may run much
-//! faster (`-fps=240 -novsync`). When enabled, object/projectile root
+//! faster. When enabled, object/projectile root
 //! transforms from the previous and current presentation logic frames are
-//! blended by `alpha = accumulated_time / LOGIC_FRAME_TIMESTEP` and the
+//! blended by the fractional progress toward the next logic tick and the
 //! resulting root correction is applied to every render item owned by that
 //! root, plus the object-anchored overlays (health bars, blob shadows,
-//! order lines, radius decals). Disabled (flag absent) the collector is
+//! order lines, radius decals). When disabled the collector is
 //! untouched.
 //!
 //! Out of scope by design: already-emitted world-space particles and
@@ -198,12 +198,12 @@ fn roots_blendable(prev: &Mat4, curr: &Mat4) -> bool {
 }
 
 impl super::RenderPipeline {
-    /// `-interpolate` boot flag. Absent keeps collection byte-identical.
+    /// Enable between-tick rendering or the legacy accumulator path.
     pub(crate) fn set_render_interpolation_enabled(&mut self, enabled: bool) {
         self.interpolation.enabled = enabled;
     }
 
-    /// Per-render alpha from `GameLogic::logic_interpolation_alpha`; `None`
+    /// Per-render alpha from the window scheduler or logic accumulator. `None`
     /// (or >= 1.0) presents the current logic frame with no blend.
     pub(crate) fn set_interpolation_alpha(&mut self, alpha: Option<f32>) {
         self.interpolation.alpha = alpha;
