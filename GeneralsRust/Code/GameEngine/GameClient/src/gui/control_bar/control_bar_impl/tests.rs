@@ -793,6 +793,9 @@ if let Ok(mut list) = __arc_bind.write() {
             }
 
             let mut bar = ControlBar::new();
+            let mut ui = crate::core::subsystems::InGameUISubsystem::default();
+            ui.admit_native_control_bar_transport();
+            let mut diplomacy = crate::gui::callbacks::diplomacy::DiplomacyCallbacks::default();
             bar.apply_presentation_money(50_000);
             owner.with_manager(|manager| manager.test_destroy_all_windows());
             owner.with_manager(|wm| bar.update_money_and_power_windows(wm)); // Host snapshot arrived before its WND.
@@ -800,15 +803,27 @@ if let Ok(mut list) = __arc_bind.write() {
                 let win = owner.with_manager(|manager| {
                     manager.test_destroy_all_windows();
                     let win = manager.test_create_window(None, 0, 0, 80, 24).unwrap();
-                    win.borrow_mut().set_name("ControlBar.wnd:MoneyDisplay");
+                    let name = "ControlBar.wnd:MoneyDisplay";
+                    let id = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key(name);
+                    win.borrow_mut().set_name(name);
+                    win.borrow_mut().set_id(id as i32);
                     win.borrow_mut().set_text("$$$").unwrap();
                     win
                 });
                 owner.with_manager(|wm| bar.update_money_and_power_windows(wm));
+                // The later InGameUI phase must leave the hosted balance intact.
+                owner.with_manager(|wm| ui.update_receiving(wm, &mut diplomacy)).unwrap();
                 assert_eq!(
                     win.borrow().get_text(),
                     ControlBar::format_control_bar_money_display(50_000),
                     "first update and recreated WND must show receiving cash instead of boot credits"
+                );
+                let mut standalone = crate::core::subsystems::InGameUISubsystem::default();
+                owner.with_manager(|wm| standalone.update_receiving(wm, &mut diplomacy)).unwrap();
+                assert_eq!(
+                    win.borrow().get_text(),
+                    ControlBar::format_control_bar_money_display(10_000),
+                    "standalone still reads the Core roster"
                 );
             }
             gamelogic::player::player_list().write().unwrap().clear();

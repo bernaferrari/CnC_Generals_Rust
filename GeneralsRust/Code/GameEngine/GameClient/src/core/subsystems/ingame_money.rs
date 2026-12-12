@@ -40,6 +40,12 @@ impl InGameUISubsystem {
         &mut self,
         manager: &mut crate::gui::window_manager::WindowManager,
     ) {
+        // The host ControlBar already wrote the receiving player's money and
+        // power (including observer targets). The standalone roster may still
+        // hold boot credits. Never overwrite the host's WND in this later pass.
+        if crate::gui::control_bar::host_control_bar_bridge_enabled(self) {
+            return;
+        }
         let money_player = if let Some(index) = self.control_bar_observer_look_at {
             gamelogic::player::player_list()
                 .read()
