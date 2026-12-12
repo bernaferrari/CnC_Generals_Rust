@@ -1096,7 +1096,11 @@ impl CnCGameEngine {
             }
             if let Some(prev_start) = *last_drive_frame_start {
                 let true_elapsed = frame_started.duration_since(prev_start);
-                if timing.delta_time.abs_diff(true_elapsed) > Duration::from_millis(2) {
+                if self.render_limit.paced() {
+                    // WW3D may stamp multiple interpolated draws per tick.
+                    // Client timing spans updates, never just the last draw.
+                    timing.delta_time = true_elapsed;
+                } else if timing.delta_time.abs_diff(true_elapsed) > Duration::from_millis(2) {
                     warn!(
                         "WW3D timing dt {:?} diverged from full-frame elapsed {:?}; using full-frame elapsed",
                         timing.delta_time, true_elapsed
