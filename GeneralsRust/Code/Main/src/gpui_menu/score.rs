@@ -91,7 +91,13 @@ impl ScoreSummary {
                 let row = index.to_string();
                 let player = visible(&format!("ScoreScreen.wnd:StaticTextPlayer{row}"))?;
                 let color = player.borrow().instance_data().enabled_text.color;
-                let cells = CELLS.map(|field| text(field, &row));
+                let mut cells = CELLS.map(|field| text(field, &row));
+                if matches!(cells[0].as_str(), "GUI:EasyAI" | "GUI:MediumAI" | "GUI:HardAI") {
+                    let label = manager.fetch_game_text(&cells[0]);
+                    if !label.is_empty() && !label.starts_with("MISSING:") {
+                        cells[0] = label;
+                    }
+                }
                 (!cells[0].is_empty()).then(|| ScoreRow {
                     cells,
                     color,

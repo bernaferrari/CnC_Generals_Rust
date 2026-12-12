@@ -2121,6 +2121,11 @@ impl CnCGameEngine {
             }
         }
 
+        // A ClearGameData or NewGame command can leave gameplay mid-tick.
+        // The destination screen owns input and UI from that point on.
+        if matches!(self.current_state, GameState::Menu | GameState::Loading | GameState::Exiting) {
+            return Ok(());
+        }
         let hud_started = self.runtime_host_update_timings.is_some().then(Instant::now);
         // Wave 598: InGame HUD presentation residual via host helper.
         self.host_apply_ingame_hud_from_presentation(dt);

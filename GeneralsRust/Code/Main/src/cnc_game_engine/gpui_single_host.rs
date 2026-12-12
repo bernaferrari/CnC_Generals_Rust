@@ -34,6 +34,8 @@ struct GeneralsGpuiHostView {
     services: Option<crate::subsystem_manager::ApplicationServices>,
     menu_view: Option<Entity<MenuView>>,
     menu_visible: bool,
+    awaiting_main_menu: bool,
+    deployment_paint: Option<Instant>,
     menu_events: Receiver<MenuEvent>,
     game_focus: FocusHandle,
     last_physical_size: (u32, u32),
@@ -132,6 +134,8 @@ impl GeneralsGpuiHostView {
             services: Some(services),
             menu_view: None,
             menu_visible: false,
+            awaiting_main_menu: true,
+            deployment_paint: None,
             menu_events,
             game_focus,
             last_physical_size: (phys_w, phys_h),
@@ -296,7 +300,26 @@ impl GeneralsGpuiHostView {
                 }
             }
         }
-        if !restoring && let Err(err) = self.drain_and_apply_menu_events(cx) {
+        // Let GPUI resolve the image paths requested by the first paint.
+        // Bound this wait even when AppKit stops painting a hidden window.
+        if let Some(queued) = self.deployment_paint {
+            if queued.elapsed() < Duration::from_millis(80) {
+                cx.notify();
+                return true;
+            }
+            self.deployment_paint = None;
+        }
+        if let Some(engine) = self.engine.as_mut()
+            && let Some(prepared) = engine.gpui_menu.as_mut().and_then(|host| host.prepared_map.take())
+        {
+            self.menu_events.try_iter().for_each(drop);
+            if let Err(error) = engine.load_prepared_map(prepared) {
+                self.init_error = Some(error);
+                cx.notify();
+                return false;
+            }
+            self.last_frame_start = None;
+        } else if !restoring && let Err(err) = self.drain_and_apply_menu_events(cx) {
             error!("GPUI menu action failed: {err}");
             // A failed retirement can invalidate the old world. Never keep
             // ticking or forwarding input into a partially dismantled session.
@@ -345,6 +368,9 @@ impl GeneralsGpuiHostView {
             let was_visible = self.menu_visible;
             match projection {
                 MenuProjection::Active(screen) => {
+                    if screen.layout == "mainmenu.wnd" {
+                        self.awaiting_main_menu = false;
+                    }
                     if let Some(menu) = &self.menu_view {
                         menu.update(cx, |view, cx| {
                             let changed = view.replaces_controls(&screen);
@@ -384,6 +410,11 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_mut() {
+            if engine.gpui_menu.as_ref().is_some_and(|host| host.prepared_map.is_some()) {
+                self.deployment_paint = Some(Instant::now());
+                cx.notify();
+                return true;
+            }
             let present = engine.render_limit.due(started) && engine.should_present_w3d_frame();
             if present && engine.update_gpui_hud(!self.menu_visible, window) {
                 cx.notify();
@@ -632,10 +663,9 @@ impl Render for GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_ref()
-            && matches!(
-                engine.startup_load_state,
-                StartupLoadState::InProgress { .. }
-            )
+            && (matches!(engine.startup_load_state, StartupLoadState::InProgress { .. })
+                || (self.awaiting_main_menu && !self.menu_visible
+                    && engine.current_state == super::GameState::Menu))
         {
             return div()
                 .size_full()
@@ -920,6 +950,8 @@ pub fn run_cnc_game_in_gpui(
                                     services: None,
                                     menu_view: None,
                                     menu_visible: false,
+                                    awaiting_main_menu: true,
+                                    deployment_paint: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
                                     last_physical_size: (width, height),

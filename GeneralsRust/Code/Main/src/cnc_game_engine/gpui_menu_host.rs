@@ -273,7 +273,9 @@ pub(super) struct GpuiMenuHost {
     hud_scratch: hud::Hud,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
-    in_process_mode: bool,
+    pub(super) in_process_mode: bool,
+    #[cfg(target_os = "macos")]
+    pub(super) prepared_map: Option<super::start_game::PreparedMap>,
     /// True while an in-process GPUI menu overlay is currently visible.
     in_process_overlay_active: bool,
 }
@@ -601,9 +603,22 @@ impl CnCGameEngine {
     /// host without spawning a child process or capturing static screenshots.
     #[cfg(target_os = "macos")]
     pub(super) fn project_in_process_gpui_menu(&mut self) -> MenuProjection {
-        let mut screen = match active_menu(self) {
+        // Before the synchronous map load the old lobby can still appear
+        // first in the root list. Project the newly initialized layout directly.
+        let deployment = self.gpui_menu.as_ref().and_then(|host| host.prepared_map.as_ref())
+            .and_then(|_| self.active_load_screen)
+            .and_then(|kind| self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                let root = game_client::gui::load_screen::descriptor_for_kind(kind).root;
+                let layout = manager.find_window_by_name(root)?.borrow().get_layout()?;
+                project_screen(&layout.borrow(), None, GameState::Loading, manager, false, None)
+            }));
+        let mut screen = match deployment.map(MenuProjection::Active).unwrap_or_else(|| active_menu(self)) {
             MenuProjection::Active(screen) => screen,
             MenuProjection::Transitioning => return MenuProjection::Transitioning,
+            // The lobby is retired one tick before the resolved map exists.
+            // Keep its last frame instead of exposing the cleared Metal view.
+            MenuProjection::Close if self.pending_match_start.is_some()
+                && self.get_state() == GameState::Loading => return MenuProjection::Transitioning,
             MenuProjection::Close => {
                 if let Some(menu) = self.gpui_menu.as_mut() {
                     menu.set_in_process_overlay_active(false);
@@ -626,6 +641,25 @@ impl CnCGameEngine {
                 &self.game_logic.world_services,
                 &self.application_assets,
             );
+            if let Some(prepared) = &menu.prepared_map
+                && let Some(MenuControl::LoadingBriefing(info)) = screen.controls.iter_mut()
+                    .find(|control| matches!(control, MenuControl::LoadingBriefing(_)))
+            {
+                // The retail backdrop has baked-in empty frames at the WND
+                // coordinates. Use the shell logo above the GPUI map card.
+                screen.shell_backdrop = None;
+                info.battlefield = save_map_label(&prepared.map_name);
+                if info.map.image.is_none()
+                    && let Some(path) = save_map_path(&prepared.map_name)
+                    && let Some(cache) = menu.menu_artwork.as_mut()
+                {
+                    let dest = cache.directory.path().join(format!("{}.png", cache.images.len()));
+                    info.map.image = cache.images.entry((path.clone(), false)).or_insert_with(|| {
+                        export_map_thumbnail(&path, &self.game_logic.world_services,
+                            &self.application_assets, dest)
+                    }).clone();
+                }
+            }
             menu.set_in_process_overlay_active(true);
         }
         MenuProjection::Active(screen)
@@ -660,11 +694,16 @@ impl CnCGameEngine {
         if self.handle_save_action(layout, &mut action)? {
             return Ok(());
         }
-        let services = std::sync::Arc::clone(&self.game_logic.world_services);
+        // Shell layouts survive world changes. Reinitializing a returning
+        // layout (e.g. ScoreScreen -> Skirmish) must use the same name keys
+        // as the shell tick that created its controls. Only live match
+        // overlays need the simulation services for their callbacks.
+        let services = (self.get_state() != GameState::Menu)
+            .then(|| std::sync::Arc::clone(&self.game_logic.world_services));
         let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
             && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
         let mut pending_rate = None;
-        let handled = gamelogic::system::engine_stores::with_world_services(&services, || {
+        let dispatch = || {
             let mut options_click = None;
             let handled = self.with_receiving_menu_effects(|effects| {
                 for edit in edits {
@@ -737,7 +776,11 @@ impl CnCGameEngine {
                 }
                 None => Ok(handled),
             }
-        })?;
+        };
+        let handled = match services {
+            Some(services) => gamelogic::system::engine_stores::with_world_services(&services, dispatch),
+            None => dispatch(),
+        }?;
         if handled && let Some(rate) = pending_rate {
             self.render_limit.pending = rate;
         }
@@ -864,8 +907,11 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                         Some(screen) => MenuProjection::Active(screen),
                         // ChallengeMenu.cpp hides GadgetParent for the first two
                         // ticks. Keep the outgoing frame until its cards are ready.
-                        None if state == GameState::Menu && layout.get_filename()
-                            .to_ascii_lowercase().ends_with("challengemenu.wnd") => MenuProjection::Transitioning,
+                        None if state == GameState::Menu && matches!(
+                            layout.get_filename().rsplit(['/', '\\']).next()
+                                .unwrap_or_default().to_ascii_lowercase().as_str(),
+                            "challengemenu.wnd" | "mainmenu.wnd" | "singleplayermenu.wnd"
+                        ) => MenuProjection::Transitioning,
                         None => MenuProjection::Close,
                     };
                 }

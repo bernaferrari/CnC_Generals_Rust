@@ -516,7 +516,12 @@ impl CnCGameEngine {
         {
             timings.fixed_logic = started.elapsed();
         }
-        result?;
+        // ClearGameData retired the outgoing presentation. Rebuilding it
+        // here would stamp host_match_in_shell=false over the reset and
+        // prevent the next menu launch from reaching the command phase.
+        if result? {
+            return Ok(());
+        }
         // Script FPS applied from presentation residual after snapshot build (below).
         // Live take remains for boot path when no frame is produced this tick.
 

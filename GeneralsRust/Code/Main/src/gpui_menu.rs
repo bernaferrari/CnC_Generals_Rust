@@ -177,6 +177,8 @@ pub(crate) struct LoadSlot {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LoadingBriefing {
+    #[serde(default)]
+    pub battlefield: String,
     pub background: LoadImage,
     pub map: MapPreview,
     pub commanders: [LoadPersona; 2],
@@ -1683,7 +1685,9 @@ impl Render for MenuView {
                         .gap_3().bg(rgba(0x081524f5)).border_1().border_color(rgb(0x42627d))
                         .p(px(if compact { 16. } else { 22. })).shadow_lg()
                         .when(!shell, |card| card.child(div().text_xs().font_weight(FontWeight::BOLD)
-                            .text_color(rgb(0xffd68c)).child("DEPLOYING MISSION")))
+                            .text_color(rgb(0xffd68c)).child(if self.frame.screen.layout == "multiplayerloadscreen.wnd" {
+                                "LOADING BATTLEFIELD"
+                            } else { "DEPLOYING MISSION" })))
                         .when(!body.is_empty(), |card| card.child(
                             div().min_h(px(0.)).flex().flex_col().gap_2()
                                 .overflow_y_scrollbar().id("loading-briefing").children(body)))
@@ -2078,6 +2082,42 @@ fn render_loading_map(map: &MapPreview, compact: bool) -> Option<gpui::AnyElemen
 }
 
 fn render_briefing(info: &LoadingBriefing, colors: &ColorTokens, compact: bool) -> gpui::AnyElement {
+    if !info.battlefield.is_empty() {
+        // Offline map admission is synchronous. The network transfer bar
+        // would stay at zero for the entire briefing.
+        let general = &info.commanders[0];
+        let features: Vec<_> = general.strategy.lines().map(str::trim)
+            .filter(|s| !s.is_empty()).map(str::to_owned).collect();
+        return div().flex().flex_col().w_full().gap_4()
+            .child(div().flex().items_center().gap_5().w_full()
+                .children(render_loading_map(&info.map, compact))
+                .child(div().flex().flex_col().min_w(px(0.)).flex_1().gap_2()
+                    .child(div().text_xl().font_weight(FontWeight::BOLD)
+                        .text_color(colors.foreground).truncate().child(info.battlefield.clone()))
+                    .children(info.slots.values().filter(|slot| !slot.name.is_empty()).map(|slot| {
+                        let mut side = slot.side.clone();
+                        if !slot.team.is_empty() && !slot.team.eq_ignore_ascii_case("none") {
+                            if !side.is_empty() { side.push_str("  ·  "); }
+                            side.push_str(&slot.team);
+                        }
+                        div().flex().items_center().justify_between().gap_2().w_full()
+                            .border_t_1().border_color(rgb(0x284057)).pt_2().text_sm()
+                            .child(div().min_w(px(0.)).truncate().text_color(colors.foreground).child(slot.name.clone()))
+                            .child(div().truncate().text_color(rgb(0xb2c9df)).child(side))
+                    }))))
+            .when(!features.is_empty(), |card| card.child(
+                div().flex().items_center().gap_3().pt_3().border_t_1().border_color(rgb(0x284057))
+                    .children(general.portrait.path.clone().map(|path| {
+                        img(path).size(px(46.)).flex_shrink_0().object_fit(ObjectFit::Contain)
+                    }))
+                    .child(div().flex().flex_col().flex_1().min_w(px(0.)).gap_1()
+                        .child(div().text_xs().font_weight(FontWeight::BOLD)
+                            .text_color(rgb(0xffd68c)).child(general.name.clone()))
+                        .child(div().w_full().flex().flex_wrap().gap_x_3().gap_y_1()
+                            .text_sm().text_color(rgb(0xb2c9df))
+                            .children(features.into_iter().map(|feature| div().child(feature)))))))
+            .into_any_element();
+    }
     let portraits = info.commanders.iter().filter(|p| **p != LoadPersona::default());
     let height = if compact { 56. } else { 78. };
     div().flex().flex_col().gap_3().w_full().flex_shrink_0()

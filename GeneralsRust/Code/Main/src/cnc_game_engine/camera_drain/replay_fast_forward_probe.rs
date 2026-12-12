@@ -403,6 +403,11 @@ fn source_command_phase_engine_witness(engine: &mut CnCGameEngine) {
     assert!(engine.game_logic.host_object(ObjectId(1)).is_none());
     assert!(engine.last_presentation_frame.as_ref().is_none_or(|frame| frame.objects.is_empty()));
 
+    assert!(
+        engine.presentation_affirms_shell_or_boot(),
+        "a score screen must still process the next lobby's ordered launch commands"
+    );
+
     // Shell.cpp448–472 legitimately admits [CLEAR, NEW_GAME(SHELL)]. It
     // must survive subsystem reset and park exact Shell map loading.
     install_replay_factory(engine);

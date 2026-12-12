@@ -405,16 +405,16 @@ impl CnCGameEngine {
         dt: f32,
         ff_steps: usize,
         headless_step_budget: Option<usize>,
-    ) -> std::result::Result<(), String> {
+    ) -> std::result::Result<bool, String> {
         for _ in 0..ff_steps {
             let (_, interrupted) =
                 self.drive_native_command_phase(dt, headless_step_budget, false)?;
             self.dispatch_game_logic_audio_events();
             if interrupted {
-                break;
+                return Ok(true);
             }
         }
-        Ok(())
+        Ok(false)
     }
 
     /// Publish the completed simulation step and dispatch its client events.

@@ -14,6 +14,21 @@ type SpawnedChunkyMapPreload = (
     std::thread::JoinHandle<crate::game_logic::script_loader::OwnedChunkyMapPreload>,
 );
 
+/// Admission inputs after the original roster, recorder and RNG work. The
+/// single-window host can paint the resolved skirmish before joining the map
+/// worker. No lobby data is read or randomized again on resume.
+pub(super) struct PreparedMap {
+    mode: GameMode,
+    pub(super) map_name: String,
+    map_preload: Option<SpawnedChunkyMapPreload>,
+    initial_rank: i32,
+    is_challenge_session: bool,
+    interactive_start_from_menu: bool,
+    completion_started: Instant,
+    reset_elapsed: std::time::Duration,
+    roster_setup_elapsed: std::time::Duration,
+}
+
 fn archive_snapshot_reader(
     snapshot: crate::assets::archive::ArchiveReadSnapshot,
 ) -> impl Fn(&str) -> Option<Vec<u8>> + Send + Sync {
@@ -783,7 +798,6 @@ impl CnCGameEngine {
             recorder_dispatch,
         } = pending.request;
         let interactive_start_from_menu = pending.interactive_start_from_menu;
-        let offline_mode = matches!(mode, GameMode::SinglePlayer | GameMode::Skirmish);
         let faction_team = Self::team_from_faction(&faction);
         // Capture playback's retained header before subsystem reset can reset
         // the application Recorder. It is input to this match, not a global
@@ -1157,7 +1171,33 @@ impl CnCGameEngine {
             self.show_new_skirmish_load_screen(&map_name)?;
         }
         info!("host_start_game_from_ui: new game started, loading requested map={map_name}");
-        let roster_setup_elapsed = roster_setup_started.elapsed();
+        let prepared = PreparedMap {
+            mode,
+            map_name,
+            map_preload,
+            initial_rank: recorder_dispatch.map_or(0, |dispatch| dispatch.rank_points),
+            is_challenge_session,
+            interactive_start_from_menu,
+            completion_started,
+            reset_elapsed,
+            roster_setup_elapsed: roster_setup_started.elapsed(),
+        };
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if mode == GameMode::Skirmish && self.loading_overlay_active
+            && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode)
+        {
+            host.prepared_map = Some(prepared);
+            return Ok(());
+        }
+        self.load_prepared_map(prepared)
+    }
+
+    pub(super) fn load_prepared_map(&mut self, prepared: PreparedMap) -> Result<(), String> {
+        let PreparedMap {
+            mode, map_name, map_preload, initial_rank, is_challenge_session,
+            interactive_start_from_menu, completion_started, reset_elapsed, roster_setup_elapsed,
+        } = prepared;
+        let offline_mode = matches!(mode, GameMode::SinglePlayer | GameMode::Skirmish);
 
         // A selected map may be absent or corrupt. Only continue when either
         // that map or the explicit default reached GameLogic's successful load
@@ -1207,7 +1247,6 @@ impl CnCGameEngine {
         // Main's equivalent camera bootstrap below.
         #[cfg(feature = "game_client")]
         self.initialize_receiving_replay_controls();
-        let initial_rank = recorder_dispatch.map_or(0, |dispatch| dispatch.rank_points);
         self.game_logic
             .set_rank_points_to_add_at_game_start(initial_rank);
         if mode == GameMode::SinglePlayer {
