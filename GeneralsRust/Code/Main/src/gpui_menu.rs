@@ -1061,7 +1061,7 @@ impl Render for MenuView {
             let (event, alternate, text, enabled, selected, checkbox) = match control {
                 MenuControl::ScreenTitle(text) => {
                     return div()
-                        .when(!loading_screen, |d| d.px_2().py_1())
+                        .when(!loading_screen && !alert_dialog, |d| d.px_2().py_1())
                         .text_lg()
                         .font_weight(FontWeight::BOLD)
                         .text_color(colors.foreground)

@@ -1593,6 +1593,13 @@ fn collect_controls(
             } else {
                 text
             };
+            if !text.is_empty() && matches!(name,
+                "MessageBox.wnd:StaticTextTitle" | "QuitMessageBox.wnd:StaticTextTitle")
+            {
+                // The WND puts the body first in sibling order.
+                projection.controls.insert(0, MenuControl::ScreenTitle(text.to_owned()));
+                return Some(());
+            }
             if name == "SkirmishGameOptionsMenu.wnd:"
                 && text == manager.fetch_game_text("GUI:StartingMoney")
             {

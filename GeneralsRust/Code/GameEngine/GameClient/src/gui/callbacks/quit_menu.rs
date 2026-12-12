@@ -735,8 +735,23 @@ fn queue_quit_confirmation(
     // Creating a modal rewires root siblings. Wait until input finishes
     // borrowing the QuitMenu root.
     effects.queue_window_operation(move |manager, effects| {
-        let title = GameText::fetch(title);
-        let body = GameText::fetch(body);
+        // The match owns the same localized text store the WND loader used.
+        // The standalone GameText store can be empty after a map reset.
+        let localized = |key: &str| {
+            let text = manager.fetch_game_text(key);
+            if !text.starts_with("MISSING:") {
+                return text;
+            }
+            match key {
+                "GUI:QuitPopupTitle" => "Exit mission?".to_owned(),
+                "GUI:QuitPopupMessage" => "You’ll lose any unsaved progress.".to_owned(),
+                "GUI:RestartConfirmationTitle" => "Restart mission?".to_owned(),
+                "GUI:RestartConfirmation" => "You’ll lose your progress in this mission.".to_owned(),
+                _ => GameText::fetch(key),
+            }
+        };
+        let title = localized(title);
+        let body = localized(body);
         let yes: MessageBoxFunc = Box::new(on_confirm);
         let no: MessageBoxFunc = Box::new(no_exit_quit_menu);
         let confirmation = if use_quit_layout {
