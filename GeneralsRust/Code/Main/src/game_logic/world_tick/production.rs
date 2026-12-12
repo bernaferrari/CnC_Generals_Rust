@@ -1707,6 +1707,12 @@ impl GameLogic {
                 continue;
             }
 
+            // GameLogic.cpp:1916–1972 places starters only for occupied
+            // GameInfo slots. The opponent already owns an authored base.
+            if self.is_challenge_session() && player.script_identity() != Some("player0") {
+                continue;
+            }
+
             // C++ GameLogic uses the Player's exact PlayerTemplate for both
             // StartingBuilding and StartingUnit0..9.  A selected General must
             // never degrade to the base-side residual table merely because a

@@ -999,6 +999,24 @@ impl CnCGameEngine {
             // TheChallengeGameInfo takes part in GameLogic's random color and
             // start selection before map sides and starting units are loaded.
             let manager = self.game_client.campaign_manager_mut();
+            // The shell can release TheChallengeGameInfo before the queued
+            // NewGame is drained. Rebuild the one human slot from the exact
+            // template and cash carried by this launch, never a prior match.
+            if manager.challenge_local_slot_index().is_none() {
+                let index = self.game_logic.player_template_identity(self.current_player_id)
+                    .and_then(|identity| identity.template_index)
+                    .ok_or("Challenge launch lost its selected template index")?;
+                let template = self.game_logic.resolved_player_template(self.current_player_id)
+                    .ok_or("Challenge launch lost its selected template")?;
+                manager.init_challenge_game_info();
+                manager.set_xfer_challenge_generals_player_template_num(index);
+                manager.set_challenge_slot0_and_map(
+                    map_name.clone(), template.get_display_name().to_string(), index,
+                );
+                if let (Some(info), Some(cash)) = (manager.challenge_game_info_mut(), game_info_starting_cash) {
+                    info.starting_cash = cash;
+                }
+            }
             let local_slot = manager.challenge_local_slot_index()
                 .ok_or("Challenge GameInfo has no local slot")?;
             let info = manager.challenge_game_info_mut()
@@ -1176,6 +1194,13 @@ impl CnCGameEngine {
             return Ok(());
         };
         let map_load_elapsed = map_load_started.elapsed();
+        // PlayerList::newGame reserves zero for neutral and reassigns the
+        // human after the authored sides. Retire the temporary bootstrap ID.
+        if mode == GameMode::SinglePlayer && let Some(local) = self.game_logic.local_player_id() {
+            self.current_player_id = local;
+            #[cfg(feature = "game_client")]
+            self.game_client.set_local_player_id(local as i32);
+        }
         // C++ GameLogic.cpp:2009-2010 initializes replay controls after map
         // admission/preload and before resetting the tactical startup camera.
         // Apply the effect to this engine's receiving Recorder and UI before

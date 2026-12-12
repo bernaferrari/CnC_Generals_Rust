@@ -842,6 +842,8 @@ impl CnCGameEngine {
             None => HostStartRequest::without_player_template(mode, faction, map, skirmish),
         };
         request.game_info_starting_cash = game_info_starting_cash;
+        request.is_campaign_session = is_campaign_session;
+        request.is_challenge_session = is_challenge_session;
         request.difficulty_code = Some(dispatch.difficulty_code);
         request.recorder_dispatch = Some(dispatch);
         self.record_last_new_game_identity(LastNewGameIdentity {

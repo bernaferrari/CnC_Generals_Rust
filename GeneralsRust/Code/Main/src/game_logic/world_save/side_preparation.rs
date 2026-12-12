@@ -113,6 +113,25 @@ impl GameLogic {
             });
             self.add_host_players_as_sides(&mut sides);
             sides.validate_sides(&mut key);
+        } else if self.is_challenge_session() && !self.is_loading_saved_snapshot()
+            && let Some(player) = self.get_player(0)
+            && let Some(identity) = self.player_template_identity(0)
+        {
+            // GameLogic.cpp:1291–1425 appends the occupied GameInfo slot
+            // without removing authored owners (including dummy ThePlayer).
+            // CampaignManager::initChallengeGameInfo creates only slot zero.
+            let pack = |(r, g, b)| i32::from_be_bytes([0, r, g, b]);
+            let mut slot = Dict::new();
+            slot.set_ascii_string(key_player_name(), "player0");
+            slot.set_ascii_string(key_player_faction(), identity.template_name.as_str());
+            slot.set_unicode_string(key_player_display_name(), player.name.clone());
+            slot.set_bool(key_player_is_human(), true);
+            slot.set_bool(key("multiplayerIsLocal"), true);
+            slot.set_int(key_multiplayer_start_index(), player.start_position);
+            slot.set_int(key_player_color(), pack(player.color_rgb));
+            slot.set_int(key_player_night_color(), pack(player.color_night_rgb));
+            sides.add_side(&slot);
+            sides.validate_sides(&mut key);
         }
         sides
     }
@@ -524,5 +543,47 @@ mod tests {
             load(&first, first_side, "FirstAppGroup")
         });
         assert_eq!((group_count(&first), group_count(&second)), (2, 1));
+    }
+}
+
+#[cfg(test)]
+mod challenge_tests {
+    use super::*;
+
+    #[test]
+    fn challenge_slot_retains_identity_after_authored_players_are_admitted() {
+        crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+            module_path!(),
+            "challenge_slot_retains_identity_after_authored_players_are_admitted",
+            || {
+                crate::skirmish_config::lobby_definition_tests::admit_slot_definitions();
+                let mut world = GameLogic::new();
+                world.admit_campaign_session(true, true);
+                world.set_session_starting_cash(10_000);
+                world.add_player(Player::new(0, Team::USA, "Commander", true));
+                let template = world.player_template_identity_from_name("FactionAmerica").unwrap();
+                assert!(world.bind_player_template_identity(0, template));
+                let slot = world.get_player_mut(0).unwrap();
+                slot.color_rgb = (12, 34, 56);
+                slot.color_night_rgb = (7, 8, 9);
+                slot.start_position = 2;
+
+                let mut authored = Dict::new();
+                authored.set_ascii_string(key_player_name(), "ThePlayer");
+                authored.set_ascii_string(key_player_faction(), "FactionAmerica");
+                authored.set_bool(key_player_is_human(), false);
+                world.prepared_map_sides = world.prepare_map_sides(&[authored], &[], &[], &[]);
+                world.admit_direct_map_players_from_prepared_sides(None).unwrap();
+                assert_eq!(world.get_player(1).unwrap().script_identity(), Some("ThePlayer"));
+                assert_eq!(world.local_player_id(), Some(2));
+                let local = world.get_player(2).unwrap();
+                assert_eq!(local.script_identity(), Some("player0"));
+                assert!(local.is_human);
+                assert_eq!(local.start_position, 2);
+                assert_eq!(local.color_rgb, (12, 34, 56));
+                assert_eq!(local.color_night_rgb, (7, 8, 9));
+                assert_eq!(local.resources.supplies, 10_000);
+            },
+        );
     }
 }
