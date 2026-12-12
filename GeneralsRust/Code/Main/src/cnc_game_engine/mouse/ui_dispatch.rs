@@ -456,6 +456,9 @@ impl CnCGameEngine {
 
     #[cfg(feature = "game_client")]
     pub(in crate::cnc_game_engine) fn receiving_tooltips_disabled(&self) -> bool {
+        if self.quit_menu_host_active || self.popup_host_pause_owned {
+            return true;
+        }
         self.game_client
             .in_game_ui_subsystem()
             .map(|ui| ui.tooltips_disabled_at(self.game_logic.frame))

@@ -121,11 +121,7 @@ impl CnCGameEngine {
             crate::game_logic::GameMode::Replay
         );
         let game_ending = self.game_logic.owned_script_game_ending();
-        let tooltips_disabled = self
-            .game_client
-            .in_game_ui_subsystem()
-            .map(|ui| ui.tooltips_disabled_at(self.game_logic.frame))
-            .unwrap_or(true);
+        let tooltips_disabled = self.receiving_tooltips_disabled();
         let (x, y) = self.mouse_position;
         let upgrade_tooltip = self.game_logic.receiving_upgrade_tooltip_observer();
         let menu_world = self.receiving_menu_world_facts();

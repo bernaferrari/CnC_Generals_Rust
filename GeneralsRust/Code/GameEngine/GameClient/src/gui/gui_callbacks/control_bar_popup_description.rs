@@ -42,8 +42,6 @@ pub(crate) struct TooltipState {
     wait_initialized: bool,
     show_layout: bool,
     use_animation: bool,
-    last_marker_offset: (i32, i32),
-    base_marker_pos: Option<(i32, i32)>,
 }
 
 fn format_template(template: &str, values: &[String]) -> String {
@@ -160,7 +158,6 @@ fn update_animation(state: &mut TooltipState, manager: &mut WindowManager) {
 fn update_description_window(
     layout: &Rc<RefCell<WindowLayout>>,
     description: &str,
-    state: &mut TooltipState,
     manager: &mut WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
@@ -198,40 +195,24 @@ fn update_description_window(
         return;
     };
 
-    let (parent_width, parent_height, parent_x, parent_y) = {
-        let parent_ref = parent.borrow();
-        let (w, h) = parent_ref.get_size();
-        let (x, y) = parent_ref.get_position();
-        (w, h, x, y)
-    };
-    let mut adjusted_diff = diff;
-    if parent_height + adjusted_diff < 102 {
-        adjusted_diff = 102 - parent_height;
-    }
-    parent
-        .borrow_mut()
-        .set_size(parent_width, parent_height + adjusted_diff, effects)
-        .ok();
-
-    let marker_id = NameKeyGenerator::name_to_key("ControlBar.wnd:BackgroundMarker") as i32;
-    if let Some(marker) = manager.get_window_by_id(marker_id) {
-        let (cur_x, cur_y) = marker.borrow().get_screen_position();
-        let base = state.base_marker_pos.get_or_insert((cur_x, cur_y));
-        let offset = (cur_x - base.0, cur_y - base.1);
-        parent
-            .borrow_mut()
-            .set_position(
-                parent_x,
-                (parent_y - adjusted_diff) + (offset.1 - state.last_marker_offset.1),
-            )
-            .ok();
-        state.last_marker_offset = offset;
-    } else {
-        parent
-            .borrow_mut()
-            .set_position(parent_x, parent_y - adjusted_diff)
-            .ok();
-    }
+    // Retail WND coordinates put the popup bottom at 401 and the bar top
+    // at 416 on a 600-high screen. Resolve that gap from the current bar
+    // each time, even if the bar moved while a parent was lent to dispatch.
+    let (screen_w, screen_h) = manager.screen_size();
+    let bar_top = manager
+        .find_window_by_name("ControlBar.wnd:ControlBarParent")
+        .and_then(|bar| bar.try_borrow().ok().map(|bar| bar.get_screen_position().1))
+        .filter(|&y| y > 0)
+        .unwrap_or(screen_h * 416 / 600);
+    let (parent_width, parent_height) = parent.borrow().get_size();
+    let bottom = (bar_top - screen_h * 15 / 600).clamp(0, screen_h);
+    let popup_height = (parent_height + diff).max(102).min(screen_h);
+    let adjusted_diff = popup_height - parent_height;
+    let x = parent.borrow().get_position().0.clamp(0, (screen_w - parent_width).max(0));
+    let mut popup = parent.borrow_mut();
+    let _ = popup.set_size(parent_width, popup_height, effects);
+    let _ = popup.set_position(x, (bottom - popup_height).max(0));
+    drop(popup);
 
     let (desc_width, desc_height) = win.borrow().get_size();
     {
@@ -486,7 +467,7 @@ fn populate_layout_for_command(
     layout: &Rc<RefCell<WindowLayout>>,
     command_button: &IniCommandButton,
     presentation_can_make_status: Option<u32>,
-    state: &mut TooltipState,
+    _state: &mut TooltipState,
     manager: &mut WindowManager,
     upgrade_source: UpgradeTooltipSource<'_>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
@@ -714,13 +695,13 @@ fn populate_layout_for_command(
         }
     }
 
-    update_description_window(layout, &description, state, manager, effects);
+    update_description_window(layout, &description, manager, effects);
 }
 
 fn populate_layout_for_window(
     layout: &Rc<RefCell<WindowLayout>>,
     tooltip_window: &GameWindow,
-    state: &mut TooltipState,
+    _state: &mut TooltipState,
     manager: &mut WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
@@ -769,7 +750,7 @@ fn populate_layout_for_window(
         }
     }
 
-    update_description_window(layout, &description, state, manager, effects);
+    update_description_window(layout, &description, manager, effects);
 }
 
 pub fn show_build_tooltip_layout(

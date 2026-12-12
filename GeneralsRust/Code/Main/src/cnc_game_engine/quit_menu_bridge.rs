@@ -63,6 +63,11 @@ impl CnCGameEngine {
         // Adopting any live WND here keeps Main authoritative without making
         // that callback depend on an out-of-band pause command.
         if self.game_client.quit_menu_visible() {
+            if !self.quit_menu_host_active {
+                self.game_client.window_manager_owner_ref().with_manager(|manager| {
+                    self.control_bar.delete_build_tooltip_layout_owned(manager);
+                });
+            }
             self.quit_menu_host_active = true;
             self.host_set_paused(true);
             return Ok(());

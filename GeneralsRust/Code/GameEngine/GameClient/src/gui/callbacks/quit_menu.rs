@@ -584,6 +584,18 @@ fn toggle_quit_menu_with_selected(
             return QuitMenuToggleResult::LayoutUnavailable;
         };
 
+        // Reverse hides the whole layout. The forward transition only restores
+        // its roots, so also restore the retained layout on subsequent opens.
+        if layout.borrow().is_hidden() {
+            effects.with_manager(|manager, effects| {
+                layout.borrow().hide_with_manager_and_lent(
+                    manager,
+                    false,
+                    selected.as_deref_mut(),
+                    &mut effects.lent_windows,
+                )
+            });
+        }
         layout.borrow().run_init(None);
         let (save_button, options_button, restart_button, exit_button) =
             effects.with_quit_menu(|state| {
@@ -1464,6 +1476,17 @@ mod os_wnd_tests {
                 "the retail Return button must dispatch through QuitMenuSystem"
             );
             assert!(!is_quit_menu_visible(effects));
+            assert!(!TheGameLogic::is_game_paused());
+
+            assert_eq!(
+                toggle_quit_menu_with_result(effects, None),
+                QuitMenuToggleResult::ToggledQuitMenu
+            );
+            assert!(effects.with_quit_menu(|state| state.quit_menu_layout
+                .as_ref().is_some_and(|layout| !layout.borrow().is_hidden())));
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "QuitMenu.wnd:ButtonReturn", effects,
+            ));
             assert!(!TheGameLogic::is_game_paused());
 
             effects.with_quit_menu(|state| *state = QuitMenuState::default());
