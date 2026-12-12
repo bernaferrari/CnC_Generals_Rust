@@ -447,6 +447,8 @@ fn supply_center_spawns_free_collector_then_ai_pays_for_next_collector() {
         .front()
         .and_then(|team| team.work_orders.first())
         .expect("one paid follow-up collector work order");
+    let default_team = logic.host_default_team_id(1).expect("AI default team");
+    assert_eq!(ai.team_queue.front().unwrap().team_id, Some(default_team));
     assert!(paid_order.is_resource_gatherer);
     assert_eq!(paid_order.supply_center_id, Some(center_id));
     assert_eq!(paid_order.factory_id, Some(center_id));

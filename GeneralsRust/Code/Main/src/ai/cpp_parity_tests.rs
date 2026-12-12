@@ -2811,6 +2811,15 @@ fn evaluate_attack_opportunities_moves_scriptless_ready_team_on_known_enemy() {
     ai.team_ready_queue
         .push_back(AITeamQueue::new("Ai4Rangers".into(), vec![order], false, 0));
 
+    // The same armed template can serve as a paid gatherer or a soldier.
+    // The work assignment determines which orders the fallback may issue.
+    ai.team_ready_queue[0].work_orders[0].is_resource_gatherer = true;
+    ai.evaluate_attack_opportunities(&mut logic, 1.0 + AIPlayer::ATTACK_RECHECK_SECONDS);
+    assert_eq!(logic.host_object(usa_unit).unwrap().ai_state(), AIState::Idle);
+    assert!(!ai.attack_in_progress);
+    assert_eq!(ai.last_attack_time, 0.0);
+    ai.team_ready_queue[0].work_orders[0].is_resource_gatherer = false;
+
     let count_before = ai.activity_count;
     ai.evaluate_attack_opportunities(&mut logic, 1.0 + AIPlayer::ATTACK_RECHECK_SECONDS);
     assert!(

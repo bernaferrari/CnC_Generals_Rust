@@ -640,7 +640,7 @@ fn reprojected_collectors(live: &GameLogic, loaded: &GameLogic) -> Option<Vec<Ob
         let (x, y) = unit.pathfind_cur_cell;
         let cell = GridPos::new(x, y);
         if x >= 0 && y >= 0 && live.pathfinding_ground_position(cell) == Some(unit.id)
-            && loaded.pathfinding_ground_position(cell).is_none()
+            && loaded.pathfinding_ground_position(cell) != Some(unit.id)
         {
             eprintln!("lost occupied collector cell {cell:?} for {:?}", unit.id);
             return None;
@@ -1292,6 +1292,7 @@ fn run_map_world_skirmish(
     logic: &mut GameLogic,
     map_identity: &str,
     frames: u32,
+    continuation: SkirmishContinuation,
     definitions: &RetailWorldDefinitions,
 ) -> generals_sim::GameLogicResult<VerticalSliceOutcome> {
     // The report counts every logic frame this slice simulated, not only the
@@ -1477,6 +1478,14 @@ fn run_map_world_skirmish(
                 "save continuation frames={} orders_match={orders_match} reprojected_collectors={} restored_production={save_load_ok}",
                 logic.get_frame() - before, shifted.as_ref().map_or(0, Vec::len)
             );
+            if save_load_ok && continuation == SkirmishContinuation::ResumeFile {
+                // Carry the real decoded world through delivery, upgrades and combat.
+                // Drop the uninterrupted world only after comparing both restorations.
+                let (mut disk, _) = restored.take().expect("validated saved world");
+                disk.take_supply_dropoff_events();
+                *logic = disk;
+                eprintln!("continuing from save file at frame {}", logic.get_frame());
+            }
             if got_two {
                 produced = true;
                 ranger_name_used = rname.clone();
@@ -1785,19 +1794,42 @@ pub(crate) fn boot_definitions_world(
         .map_err(generals_sim::GameLogicError::Configuration)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SkirmishContinuation {
+    Uninterrupted,
+    ResumeFile,
+}
+
 pub fn run_golden_skirmish(
     map_override: Option<&str>,
     frames: u32,
 ) -> generals_sim::GameLogicResult<GoldenSkirmishResult> {
+    run_skirmish_continuation(map_override, frames, SkirmishContinuation::Uninterrupted)
+}
+
+pub fn run_skirmish_continuation(
+    map_override: Option<&str>,
+    frames: u32,
+    continuation: SkirmishContinuation,
+) -> generals_sim::GameLogicResult<GoldenSkirmishResult> {
     let definitions = RetailWorldDefinitions::load_for_verification()
         .map_err(|error| generals_sim::GameLogicError::Configuration(error.to_string()))?;
-    run_golden_skirmish_with_definitions(map_override, frames, &definitions)
+    run_with_continuation(map_override, frames, &definitions, continuation)
 }
 
 pub(crate) fn run_golden_skirmish_with_definitions(
     map_override: Option<&str>,
     frames: u32,
     definitions: &RetailWorldDefinitions,
+) -> generals_sim::GameLogicResult<GoldenSkirmishResult> {
+    run_with_continuation(map_override, frames, definitions, SkirmishContinuation::Uninterrupted)
+}
+
+fn run_with_continuation(
+    map_override: Option<&str>,
+    frames: u32,
+    definitions: &RetailWorldDefinitions,
+    continuation: SkirmishContinuation,
 ) -> generals_sim::GameLogicResult<GoldenSkirmishResult> {
     let mut logic = boot_definitions_world(definitions)?;
     let (map_identity, map_exists) = logic.with_own_services(|| resolve_map(map_override));
@@ -1855,7 +1887,7 @@ pub(crate) fn run_golden_skirmish_with_definitions(
         .and_then(|s| s.ai_difficulty.clone())
         .unwrap_or_else(|| "unknown".into());
     let outcome = if map_loaded {
-        run_map_world_skirmish(&mut logic, &map_identity, frames, definitions)?
+        run_map_world_skirmish(&mut logic, &map_identity, frames, continuation, definitions)?
     } else {
         // C++ GameLogic::startNewGame always loads a map; there is no
         // map-less skirmish to simulate.
@@ -1911,20 +1943,8 @@ pub(crate) fn run_golden_skirmish_with_definitions(
     // Always fail-closed for full playability (shell_smoke parity).
     let playable_claim = false;
 
-    let map_combat_required_ok = !map_loaded || map_fight_ok;
-    let map_players_required_ok = !map_loaded || players_preserved_on_load;
-    let map_same_world_prod_required_ok = !map_loaded || outcome.same_world_production_ok;
-    let map_same_world_victory_required_ok = !map_loaded || outcome.same_world_victory_ok;
-
-    // Wave 451: full map wipe victory is not required when mop-up destroy is off.
-    // Success = config + economy/build/produce + proven combat (+ save/load).
-    // Victory remains an honesty signal, not a mop-up-assisted gate.
-    let combat_path_ok = outcome.fought
-        && map_combat_required_ok
-        && map_same_world_prod_required_ok
-        // Either honest combat without mop-up, or mop-up-opted full wipe.
-        && (outcome.combat_no_mopup_ok
-            || (outcome.victory && map_same_world_victory_required_ok));
+    // A two-sided fight can prove combat even when the scripted squad loses.
+    // A completed golden match additionally requires a simulation-reported win.
     let status = if !map_loaded {
         "no_map".into()
     } else if config_applied
@@ -1934,11 +1954,14 @@ pub(crate) fn run_golden_skirmish_with_definitions(
         && outcome.constructed
         && outcome.produced
         && outcome.upgraded
-        && combat_path_ok
+        && map_host_playable_ok
+        && outcome.victory
+        && outcome.same_world_victory_ok
+        && outcome.combat_store_damage_ok
         && outcome.save_load_ok
+        && outcome.retail_production_chain_ok
+        && outcome.retail_gather_ok
         && ha == hb
-        && ai_structure_templates_retained
-        && map_players_required_ok
     {
         "success".into()
     } else {
@@ -2037,6 +2060,34 @@ pub fn format_golden_report(r: &GoldenSkirmishResult) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn collector_position_cannot_be_replaced_by_another_unit() {
+        use crate::game_logic::{Object, ObjectAudio, ThingTemplate};
+        use crate::game_logic::pathfinding::PathPositionFootprint;
+        let make = |occupant: u32| {
+            let mut world = GameLogic::new();
+            let pos = Vec3::new(45.0, 0.0, 55.0);
+            let mut mover = Object::new(ThingTemplate::new("Collector"), ObjectId(1), Team::GLA);
+            mover.cur_locomotor_name = Some("Walker".into());
+            mover.set_ai_state(AIState::Gathering, 0, &mut ObjectAudio::record(&mut Vec::new()));
+            mover.set_locomotor_goal_position_on_path();
+            mover.set_status_moving(true);
+            let footprint = PathPositionFootprint {
+                unit_id: occupant,
+                radius: 3.0,
+                layer: generals_sim::pathfinding::PathfindLayerEnum::Ground as u8,
+                on_ground: true,
+            };
+            mover.pathfind_cur_cell = world.pathfinding_system.grid
+                .update_path_position_cell(&footprint, (-1, -1), pos);
+            world.objects.insert(mover.id, mover);
+            world
+        };
+        let live = make(1);
+        assert!(reprojected_collectors(&live, &make(1)).is_some());
+        assert!(reprojected_collectors(&live, &make(2)).is_none());
+    }
 
     #[test]
     fn mine_disarming_worker_does_not_pull_focus_from_ground_defenders() {
@@ -2198,6 +2249,21 @@ mod tests {
         );
     }
 
+    fn assert_retail_economy_and_combat(result: &GoldenSkirmishResult) {
+        assert!(
+            result.retail_production_chain_ok && result.retail_gather_ok && result.gathered,
+            "expected retail production and supply delivery: {}",
+            format_golden_report(result)
+        );
+        assert!(
+            result.combat_no_teleport_ok
+                && result.combat_realistic_speed_ok
+                && result.combat_store_damage_ok,
+            "expected unaided movement and damage from the retail definitions: {}",
+            format_golden_report(result)
+        );
+    }
+
     #[test]
     fn golden_skirmish_full_vertical_slice() {
         // Resolve only after boot has mounted MapsZH.big.
@@ -2213,7 +2279,7 @@ mod tests {
         assert!(result.produced, "QueueUnitCreate path");
         assert!(result.upgraded, "QueueUpgrade path");
         assert!(result.fought, "AttackObject path");
-        // Wave 451: full wipe victory is optional when mop-up destroy is off.
+        assert!(result.victory && result.same_world_victory_ok);
         assert!(result.save_load_ok, "save/load round-trip");
         assert_eq!(
             result.status,
@@ -2267,54 +2333,7 @@ mod tests {
                 "map-loaded path must DozerConstruct→produce on same world: {}",
                 format_golden_report(&result)
             );
-            // Primary map-enemy kill is preferred; leftovers may remain without mop-up.
-            if !result.same_world_victory_ok {
-                eprintln!(
-                    "same_world_victory_ok=false (primary map enemy not fully cleared without mop-up): {}",
-                    format_golden_report(&result)
-                );
-            }
-            if !result.victory {
-                eprintln!(
-                    "victory=false (honest leftovers without mop-up destroy): {}",
-                    format_golden_report(&result)
-                );
-            }
-            // Prefer retail USA chain when templates exist; do not fail the slice
-            // if a retail step failed — honesty is the retail_prod flag.
-            if !result.retail_production_chain_ok {
-                eprintln!(
-                    "retail_production_chain_ok=false (a retail production step failed): {}",
-                    format_golden_report(&result)
-                );
-            }
-            // Prefer map/retail SupplyDock gather.
-            if !result.retail_gather_ok {
-                eprintln!(
-                    "retail_gather_ok=false (no retail supply target gathered): {}",
-                    format_golden_report(&result)
-                );
-            }
-            // Prefer pure march combat; set_position range pull is residual only.
-            // Does not fail playable_claim — honesty is combat_no_teleport_ok.
-            if !result.combat_no_teleport_ok {
-                eprintln!(
-                    "WARNING: combat_no_teleport_ok=false (set_position range pull residual used): {}",
-                    format_golden_report(&result)
-                );
-            }
-            if !result.combat_realistic_speed_ok {
-                eprintln!(
-                    "WARNING: combat_realistic_speed_ok=false (a ranger's bound locomotor speed is 0 or above retail 20): {}",
-                    format_golden_report(&result)
-                );
-            }
-            if !result.combat_store_damage_ok {
-                eprintln!(
-                    "WARNING: combat_store_damage_ok=false (slice damage floor above WeaponStore): {}",
-                    format_golden_report(&result)
-                );
-            }
+            assert_retail_economy_and_combat(&result);
         }
         assert_eq!(
             result.checkpoint_hashes[0], result.checkpoint_hashes[1],
@@ -2359,83 +2378,14 @@ mod tests {
             "the AI must fight back (hits_on_us > 0): {}",
             format_golden_report(&result)
         );
-        if !result.victory {
-            eprintln!(
-                "victory=false under mop-up-off honesty (leftover enemies allowed): {}",
-                format_golden_report(&result)
-            );
-        }
         assert!(
-            result.same_world_production_ok,
-            "same-world production on loaded map: {}",
+            result.victory && result.same_world_victory_ok && result.same_world_production_ok,
+            "expected production and victory in the loaded map world: {}",
             format_golden_report(&result)
         );
-        // Wave 829: under mop-up-off honesty, primary map enemy kill is preferred
-        // but leftovers may keep same_world_victory_ok=false while map_host_playable_ok
-        // still proves same-world AttackObject combat + production.
-        if !result.same_world_victory_ok {
-            eprintln!(
-                "same_world_victory_ok=false (primary map enemy not fully cleared without mop-up): {}",
-                format_golden_report(&result)
-            );
-        }
-        assert!(
-            result.map_host_playable_ok
-                || result.same_world_victory_ok
-                || (result.fought
-                    && (result.map_combat_ok || result.map_engaged)
-                    && result.same_world_production_ok),
-            "map combat/production honesty without requiring full wipe: {}",
-            format_golden_report(&result)
-        );
+        assert_retail_economy_and_combat(&result);
         assert!(result.save_load_ok, "save/load round-trip");
-        assert_eq!(
-            result.status,
-            "success",
-            "{}",
-            format_golden_report(&result)
-        );
-        // Host USA catalog is installed before the map path; retail chain should
-        // succeed (PowerPlant + Barracks + Ranger). Soft residual if it does not.
-        if !result.retail_production_chain_ok {
-            eprintln!(
-                "WARNING: retail USA production chain did not complete (playable_claim stays false): {}",
-                format_golden_report(&result)
-            );
-        }
-        // Map SupplyDock / seeded retail dock should gather; soft residual if golden.
-        if !result.retail_gather_ok {
-            eprintln!(
-                "WARNING: retail/map gather did not complete (playable_claim stays false): {}",
-                format_golden_report(&result)
-            );
-        } else {
-            assert!(
-                result.gathered,
-                "retail_gather_ok implies Gather succeeded: {}",
-                format_golden_report(&result)
-            );
-        }
-        // Pure march into weapon range preferred; soft residual if set_position
-        // pull was required. playable_claim stays true when victory still works.
-        if !result.combat_no_teleport_ok {
-            eprintln!(
-                "WARNING: combat used set_position range pull residual (pathfinding incomplete); honesty residual only (playable_claim stays false): {}",
-                format_golden_report(&result)
-            );
-        }
-        if !result.combat_realistic_speed_ok {
-            eprintln!(
-                "WARNING: combat_realistic_speed_ok=false (a ranger's bound locomotor speed is 0 or above retail 20); honesty residual only (playable_claim stays false): {}",
-                format_golden_report(&result)
-            );
-        }
-        if !result.combat_store_damage_ok {
-            eprintln!(
-                "WARNING: combat_store_damage_ok=false (slice damage floor used); honesty residual only (playable_claim stays false): {}",
-                format_golden_report(&result)
-            );
-        }
+        assert_eq!(result.status, "success", "{}", format_golden_report(&result));
     }
 
     #[test]

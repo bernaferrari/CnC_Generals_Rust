@@ -1638,12 +1638,11 @@ impl AIPlayer {
             } else {
                 (current_time * LOGIC_FRAMES_PER_SECOND) as u32
             };
-            self.team_queue.push_front(AITeamQueue::new(
-                "Supply truck".to_string(),
-                vec![order],
-                true,
-                started,
-            ));
+            // AIPlayer.cpp:379–390 puts paid gatherers on the default team.
+            // checkReadyTeams needs that identity to retire the work order.
+            let mut team = AITeamQueue::new("Supply truck".into(), vec![order], true, started);
+            team.team_id = game_logic.host_default_team_id(self.player_id);
+            self.team_queue.push_front(team);
             // C++ sets m_teamDelay=0 and proceeds through queueUnits in this
             // same pass, so process_team_queue will enqueue it immediately.
             // Do not return: retail keeps walking completed centers and may

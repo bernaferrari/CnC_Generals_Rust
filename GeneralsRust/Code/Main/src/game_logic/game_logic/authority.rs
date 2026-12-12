@@ -123,7 +123,6 @@ impl GameLogic {
 impl GameLogic {
     pub(super) fn load_campaign_objectives(
         &self,
-        _map_name: &str,
         campaign_context: &crate::save_load::CampaignMapContext,
     ) -> Vec<ObjectiveDisplay> {
         let Some(mission) = campaign_context.mission.as_ref() else {

@@ -9,6 +9,11 @@ pub struct SoundEffectsTable {
 
 impl SoundEffectsTable {
     pub fn load_default() -> Option<Self> {
+        // A running application owns its mounted loose files and BIG members.
+        // Only standalone tools need discovery outside that application.
+        if let Some(table) = read_published_filesystem() {
+            return Some(table);
+        }
         // C++ AudioManager::init (GameAudio.cpp:192-193) loads Default then
         // Data\\INI\\SoundEffects.ini. Search cwd plus extracted INIZH trees so
         // cargo-test / live-boot cwd still finds the retail file.
@@ -70,9 +75,6 @@ impl SoundEffectsTable {
             if let Some(table) = read_archived(&mut files) {
                 return Some(table);
             }
-        }
-        if let Some(table) = read_published_filesystem() {
-            return Some(table);
         }
         let mut files = crate::assets::ArchiveFileSystem::new();
         if files.init().is_ok() {
@@ -174,33 +176,37 @@ impl SoundEffectsTable {
 /// constructing and indexing a second archive system solely for one INI member.
 fn read_published_filesystem() -> Option<SoundEffectsTable> {
     let services = game_engine::common::common_services::try_common_services()?;
-    let mut files = services
-        .application
-        .file_system
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    for name in [
-        "Data/INI/SoundEffects.ini",
-        "Data/INI/Default/SoundEffects.ini",
-    ] {
-        let Some(mut file) = files.open_file(
-            name,
-            game_engine::common::system::file::FileAccess::READ,
-        ) else {
-            continue;
-        };
-        let Ok(bytes) = file.read_entire_and_close() else {
-            continue;
-        };
-        let Ok(text) = String::from_utf8(bytes) else {
-            continue;
-        };
-        let table = SoundEffectsTable::from_text(&text);
-        if !table.events.is_empty() {
-            return Some(table);
+    SoundEffectsTable::from_file_system(&services.application.file_system)
+}
+
+impl SoundEffectsTable {
+    /// GameAudio.cpp loads default events first, then overrides by name.
+    pub(crate) fn from_file_system(
+        files: &std::sync::Mutex<game_engine::common::system::file_system::FileSystem>,
+    ) -> Option<Self> {
+        let mut files = files.lock().unwrap_or_else(|error| error.into_inner());
+        let mut combined = Self::default();
+        for name in [
+            "Data/INI/Default/SoundEffects.ini",
+            "Data/INI/SoundEffects.ini",
+        ] {
+            let Some(mut file) = files.open_file(
+                name,
+                game_engine::common::system::file::FileAccess::READ,
+            ) else {
+                continue;
+            };
+            let Ok(bytes) = file.read_entire_and_close() else {
+                continue;
+            };
+            let Ok(text) = String::from_utf8(bytes) else {
+                continue;
+            };
+            let table = SoundEffectsTable::from_text(&text);
+            combined.events.extend(table.events);
         }
+        (!combined.is_empty()).then_some(combined)
     }
-    None
 }
 
 #[cfg(test)]
@@ -253,6 +259,24 @@ mod tests {
             table.resolve_sound_path("SharedArchiveProbe", &mut Default::default()),
             Some("Data/Audio/Sounds/sharedprobe01.wav".to_string())
         );
+    }
+
+    #[test]
+    fn identical_event_names_resolve_in_their_own_application() {
+        let make = |name| {
+            let mut files = game_engine::common::system::file_system::FileSystem::new();
+            let mut backend = game_engine::common::system::big_file_system::BigArchiveBackend::new();
+            backend.mount_archive_bytes("Audio.big", sound_effects_big_image("GUIClick", name)).unwrap();
+            files.register_backend(Box::new(backend));
+            std::sync::Mutex::new(files)
+        };
+        let first = make("first");
+        let second = make("second");
+        for (files, expected) in [(&first, "first"), (&second, "second"), (&first, "first")] {
+            let table = SoundEffectsTable::from_file_system(files).unwrap();
+            assert_eq!(table.resolve_sound_path("GUIClick", &mut Default::default()),
+                Some(format!("Data/Audio/Sounds/{expected}.wav")));
+        }
     }
 
     #[test]

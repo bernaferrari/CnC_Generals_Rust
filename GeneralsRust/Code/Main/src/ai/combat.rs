@@ -88,6 +88,9 @@ impl AIPlayer {
             .flat_map(|team| {
                 team.work_orders
                     .iter()
+                    // AIPlayer.cpp:1068 assigns these to a depot, even if the
+                    // worker has an attack and the team has no OnCreate script.
+                    .filter(|order| !order.is_resource_gatherer)
                     .flat_map(|order| order.observed_unit_ids.iter().copied())
             })
             .filter(|&unit_id| {

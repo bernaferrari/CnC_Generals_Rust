@@ -473,6 +473,35 @@ fn refresh_radar_script_action_targets_only_the_receiving_world() {
 }
 
 #[test]
+fn detached_mission_outcome_requires_a_victory_action_and_active_end_timer() {
+    use crate::golden_campaign::scripted_campaign_win;
+    use gamelogic::scripting::engine::ScriptEngine;
+    use generals_sim::scripting::context::ScriptContext;
+
+    for (action, expected) in [
+        (ScriptActionType::Victory, true),
+        (ScriptActionType::Quickvictory, true),
+        (ScriptActionType::Defeat, false),
+    ] {
+        let mut owner = GameLogic::new();
+        let engine = ScriptEngine::new_with_services(&owner.world_services).unwrap();
+        engine.set_campaign_victorious(true);
+        assert!(!scripted_campaign_win(engine.interpreter()));
+        engine.set_campaign_victorious(!expected);
+        engine
+            .friend_execute_action_with_driver_checked(
+                &ScriptAction::new(action),
+                None,
+                ScriptContext::at_frame(0),
+                &mut HostScriptExecutionDriver::with_interpreter(&mut owner, &engine),
+            )
+            .unwrap();
+        assert!(engine.is_game_ending());
+        assert_eq!(scripted_campaign_win(engine.interpreter()), expected);
+    }
+}
+
+#[test]
 fn mission_end_timer_enqueues_one_clear_for_the_receiving_world() {
     use game_engine::common::common_services::ApplicationChannels;
     use game_engine::common::message_stream::GameMessageType;

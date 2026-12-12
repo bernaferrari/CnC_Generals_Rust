@@ -12,7 +12,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!(
-            "Usage: golden_campaign_gate [--map NAME_OR_PATH] [--frames N] [--require-victory]"
+            "Usage: golden_campaign_gate [--map NAME_OR_PATH] [--frames N] [--require-victory] [--require-caption]"
         );
         println!("Verify campaign startup. --require-victory also requires an observed local win.");
         println!("Default prefers retail MD_*/GC_* load; GEN_CAMPAIGN_HOST_SAFE=1 for host-safe.");
@@ -22,9 +22,14 @@ fn main() -> generals_sim::GameLogicResult<()> {
     let mut map: Option<String> = None;
     let mut frames = DEFAULT_CAMPAIGN_FRAME_ADVANCE;
     let mut require_victory = false;
+    let mut require_caption = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--require-caption" => {
+                require_caption = true;
+                i += 1;
+            }
             "--require-victory" => {
                 require_victory = true;
                 i += 1;
@@ -51,8 +56,8 @@ fn main() -> generals_sim::GameLogicResult<()> {
     }
 
     let require_retail = prefer_retail_campaign_load();
-    if require_victory && !require_retail {
-        eprintln!("--require-victory requires retail campaign mode");
+    if (require_caption || require_victory) && !require_retail {
+        eprintln!("Caption and victory checks require retail campaign mode");
         std::process::exit(2);
     }
     let result = run_golden_campaign_ex(map.as_deref(), frames, require_retail)?;
@@ -65,6 +70,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
         result.campaign_playable_claim
             && result.status == "success"
             && retail_start_ok
+            && (!require_caption || result.first_caption_frame.is_some())
             && (!require_victory || result.local_victory_observed)
     } else {
         result.single_player && result.host_map_loaded && result.frames_advanced > 0
@@ -74,6 +80,8 @@ fn main() -> generals_sim::GameLogicResult<()> {
             "golden_campaign_gate: PASS mode={} retail_campaign_map_loaded={} scripts={} scripts_installed={} objectives={} from_campaign={} frames={}",
             if require_victory {
                 "retail-win"
+            } else if require_caption {
+                "retail-caption"
             } else if require_retail {
                 "retail-start"
             } else {

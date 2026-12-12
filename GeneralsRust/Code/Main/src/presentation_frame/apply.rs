@@ -196,17 +196,12 @@ impl PresentationFrame {
             }
             ui.last_radar_ping = last_ping;
         }
-        // Script / cinematic / radar residual from snapshot.
-        if !self.script_messages.is_empty() {
-            ui.script_messages = self.script_messages.clone();
-        }
+        // These are the active contents of this frame, including expiry.
+        // One-shot notifications are delivered separately via new_script_messages.
+        ui.script_messages.clone_from(&self.script_messages);
         ui.cinematic_letterbox = self.cinematic_letterbox;
-        if self.cinematic_text.is_some() {
-            ui.cinematic_text = self.cinematic_text.clone();
-        }
-        if self.military_caption.is_some() {
-            ui.military_caption = self.military_caption.clone();
-        }
+        ui.cinematic_text.clone_from(&self.cinematic_text);
+        ui.military_caption.clone_from(&self.military_caption);
         ui.radar_enabled = hud.radar_ui_enabled;
         ui.radar_forced = hud.radar_forced;
         // Script named-timer / cameo / superweapon residual from snapshot.

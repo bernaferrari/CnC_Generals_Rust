@@ -1499,6 +1499,167 @@ fn attack_chase_drops_when_victim_stops_fleeing() {
     assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
 }
 
+fn moving_pursuit_fixture() -> (GameLogic, crate::game_logic::ObjectId, crate::game_logic::ObjectId, f32) {
+    use crate::game_logic::{AttackSubState, KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
+    use glam::Vec3;
+
+    let mut logic = GameLogic::new();
+    let aid = ObjectId(1813);
+    let vid = ObjectId(1814);
+    let mut template = ThingTemplate::new("Pursuer");
+    template.add_kind_of(KindOf::Vehicle);
+    let mut attacker = Object::new(template, aid, Team::USA);
+    attacker.set_position(Vec3::ZERO);
+    attacker.cur_locomotor_name = Some("GattlingTankLocomotor".into());
+    attacker.movement.max_speed = 20.0;
+    attacker.movement.velocity = Vec3::X * 18.0;
+    attacker.turret_ai.turret_enabled = true;
+    attacker.turret_runtime.controlled_weapon_slots = 1;
+    crate::fixture_content::arm_with_stats(
+        &mut attacker,
+        Weapon {
+            damage: 10.0,
+            range: 120.0,
+            reload_time: 1.0,
+            can_target_ground: true,
+            ..Default::default()
+        },
+    );
+    attacker.set_attack_substate(AttackSubState::ChaseTarget);
+    let mut target_template = ThingTemplate::new("FleeingVehicle");
+    target_template.add_kind_of(KindOf::Vehicle);
+    let mut target = Object::new(target_template, vid, Team::GLA);
+    target.set_position(Vec3::X * 80.0);
+    target.set_orientation(0.0);
+    target.movement.velocity = Vec3::X * 10.0;
+    let radii = attacker.geometry_info().bounding_circle_radius()
+        + target.geometry_info().bounding_circle_radius();
+    logic.objects.insert(aid, attacker);
+    logic.objects.insert(vid, target);
+
+    (logic, aid, vid, radii)
+}
+
+#[test]
+fn attack_chase_recomputes_only_on_due_movement_or_missing_route() {
+    use crate::game_logic::AttackSubState;
+    use glam::Vec3;
+
+    let (mut logic, aid, vid, _) = moving_pursuit_fixture();
+    let unit = logic.objects.get_mut(&aid).unwrap();
+    unit.set_attack_substate(AttackSubState::AimAtTarget);
+    unit.set_prev_victim_pos(Some(Vec3::X * 190.0));
+    unit.set_approach_timestamp(99);
+    unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::X * 190.0]);
+    logic.set_fixture_object_position(vid, Vec3::X * 200.0);
+    let tick = |logic: &mut GameLogic, frame| {
+        logic.frame = frame;
+        assert_eq!(
+            logic.tick_attack_state_machine(aid, vid, 10.0, frame, 1.0),
+            AttackMachineResult::Continue
+        );
+    };
+    // Entry must bypass the inherited route's recent timestamp.
+    tick(&mut logic, 100);
+    assert_eq!(logic.objects[&aid].attack_substate(), AttackSubState::ChaseTarget);
+    assert_eq!(logic.objects[&aid].turret_ai.turret_target_id, Some(vid));
+    assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 200.0));
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 100);
+    let unit = logic.objects.get_mut(&aid).unwrap();
+    unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::X * 200.0]);
+    unit.path_timestamp = 100;
+    logic.set_fixture_object_position(vid, Vec3::X * 210.0);
+    for frame in 101..110 {
+        tick(&mut logic, frame);
+        assert_eq!(logic.objects[&aid].approach_timestamp(), 100);
+    }
+    // A ten-unit displacement at 210 is within the C++ distance/10 tolerance.
+    tick(&mut logic, 110);
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 110);
+    assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 200.0));
+    assert_eq!(logic.objects[&aid].path_timestamp, 100);
+    logic.set_fixture_object_position(vid, Vec3::X * 280.0);
+    tick(&mut logic, 119);
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 110);
+    tick(&mut logic, 120);
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 120);
+    assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 280.0));
+
+    let unit = logic.objects.get_mut(&aid).unwrap();
+    unit.movement.path.clear();
+    unit.waiting_for_path = true;
+    tick(&mut logic, 121);
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 120);
+    logic.objects.get_mut(&aid).unwrap().waiting_for_path = false;
+    tick(&mut logic, 122);
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 122);
+    let unit = logic.objects.get_mut(&aid).unwrap();
+    unit.waiting_for_path = true;
+    unit.is_blocked_and_stuck = true;
+    tick(&mut logic, 123);
+    assert_eq!(logic.objects[&aid].attack_substate(), AttackSubState::ApproachTarget);
+}
+
+#[test]
+fn attack_chase_retarget_and_stealth_bypass_recompute_delay() {
+    use crate::game_logic::{AttackSubState, ObjectId};
+    use glam::Vec3;
+
+    let (mut logic, aid, vid, _) = moving_pursuit_fixture();
+    let unit = logic.objects.get_mut(&aid).unwrap();
+    unit.target = Some(ObjectId(999));
+    unit.movement.set_path_coords(vec![Vec3::ZERO, Vec3::X * 300.0]);
+    unit.set_prev_victim_pos(Some(Vec3::X * 300.0));
+    unit.set_approach_timestamp(10);
+    logic.set_fixture_object_position(vid, Vec3::X * 200.0);
+    logic.frame = 11;
+    logic.tick_attack_state_machine(aid, vid, 10.0, 11, 1.0);
+    assert_eq!(logic.objects[&aid].turret_ai.turret_target_id, Some(vid));
+    assert_eq!(logic.objects[&aid].prev_victim_pos(), Some(Vec3::X * 200.0));
+    assert_eq!(logic.objects[&aid].approach_timestamp(), 11);
+
+    logic.objects.get_mut(&aid).unwrap().waiting_for_path = true;
+    logic.objects.get_mut(&vid).unwrap().status.stealthed = true;
+    logic.frame = 12;
+    let result = logic.tick_attack_state_machine(aid, vid, 10.0, 12, 1.0);
+    // A rejected target exits the machine in the outer tick. Otherwise the
+    // pursuit state itself must leave without waiting for another path check.
+    assert!(result == AttackMachineResult::Failure
+        || logic.objects[&aid].attack_substate() != AttackSubState::ChaseTarget);
+}
+
+#[test]
+fn attack_chase_tracks_moving_target_through_range_and_cover() {
+    use crate::game_logic::AttackSubState;
+    use glam::Vec3;
+    let (mut logic, aid, vid, radii) = moving_pursuit_fixture();
+    let wall = logic.pathfinding_system.grid.world_to_grid(Vec3::X * 40.0);
+    logic.set_pathfinding_static_block(wall.x, wall.y, true);
+    assert!(logic.attack_view_blocked(aid, Some(vid), Vec3::X * 80.0));
+    logic.tick_attack_state_machine(aid, vid, 10.0, 1, 1.0);
+    assert_eq!(logic.objects[&aid].desired_speed, 999_999.0);
+    assert_eq!(logic.objects[&aid].attack_substate(), AttackSubState::ChaseTarget);
+    logic.set_pathfinding_static_block(wall.x, wall.y, false);
+
+    // Weapon.cpp:2241-2287 deducts another quarter cell for the goal test.
+    // Only the inner position should be paced at 95% of the victim's speed.
+    let edge = generals_sim::weapon::attack_range_with_multiplier(120.0, 1.0) + radii - 1.0;
+    for (frame, distance, speed) in [(2, 80.0, 9.5), (3, edge, 10.0), (4, 200.0, 999_999.0)] {
+        logic.set_fixture_object_position(vid, Vec3::X * distance);
+        logic.frame = frame;
+        assert_eq!(
+            logic.tick_attack_state_machine(aid, vid, 10.0, frame, 1.0),
+            AttackMachineResult::Continue
+        );
+        let unit = &logic.objects[&aid];
+        assert_eq!(unit.attack_substate(), AttackSubState::ChaseTarget);
+        assert!(unit.status.moving);
+        assert_eq!(unit.turret_ai.turret_target_id, Some(vid));
+        assert_eq!(unit.desired_speed, speed);
+        assert_eq!(unit.movement.velocity, Vec3::X * 18.0);
+    }
+}
+
 #[test]
 fn attack_chase_crush_floors_to_fast_as_possible() {
     use crate::game_logic::{

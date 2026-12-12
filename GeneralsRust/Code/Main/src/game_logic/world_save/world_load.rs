@@ -474,7 +474,7 @@ impl GameLogic {
         self.script_superweapon_display_enabled = true;
         self.script_superweapon_hidden_objects.clear();
         self.eva_superweapon_science_hidden.clear();
-        self.mission_objectives = self.load_campaign_objectives(map_name, &campaign_context);
+        self.mission_objectives = self.load_campaign_objectives(&campaign_context);
         self.rebuild_objective_lookup();
 
         // Try to locate the real map file so scripts and future terrain loaders have a source.

@@ -1,15 +1,20 @@
-use generals_main::golden_skirmish::{format_golden_report, run_golden_skirmish};
+use generals_main::golden_skirmish::{SkirmishContinuation, format_golden_report, run_skirmish_continuation};
 
 fn main() -> generals_sim::GameLogicResult<()> {
     env_logger::init();
     // Gate default: GameWorld damage last-writer for HP (opt out DAMAGE_AUTHORITY=0).
 
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut continuation = SkirmishContinuation::Uninterrupted;
     let mut map = None;
     let mut frames = 30u32;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
+            "--resume" => {
+                continuation = SkirmishContinuation::ResumeFile;
+                i += 1;
+            }
             "--map" if i + 1 < args.len() => {
                 map = Some(args[i + 1].clone());
                 i += 2;
@@ -19,7 +24,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
                 i += 2;
             }
             "--help" | "-h" => {
-                println!("Usage: golden_skirmish_gate [--map PATH] [--frames N]");
+                println!("Usage: golden_skirmish_gate [--map PATH] [--frames N] [--resume]");
                 return Ok(());
             }
             other => {
@@ -28,7 +33,7 @@ fn main() -> generals_sim::GameLogicResult<()> {
             }
         }
     }
-    let result = run_golden_skirmish(map.as_deref(), frames)?;
+    let result = run_skirmish_continuation(map.as_deref(), frames, continuation)?;
     println!("{}", format_golden_report(&result));
     let pass = result.map_loaded
         && result.config_applied

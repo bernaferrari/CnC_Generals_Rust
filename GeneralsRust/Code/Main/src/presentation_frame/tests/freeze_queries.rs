@@ -1716,6 +1716,18 @@ fn presentation_feeds_script_and_cinematic_ui() {
     );
     assert!(ui.radar_forced);
     assert!(ui.radar_enabled);
+
+    // InGameUI.cpp:4039 removes the previous caption before replacement.
+    // Reusing the UI state must also clear expired messages and cinematic text.
+    logic.set_military_caption(None);
+    logic.set_cinematic_text(None);
+    let mut next = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    next.script_messages.clear();
+    next.apply_to_ui_state(&mut ui);
+    assert!(ui.script_messages.is_empty());
+    assert!(ui.cinematic_text.is_none());
+    assert!(ui.military_caption.is_none());
+    assert!(frame.military_caption.is_some());
 }
 
 #[test]

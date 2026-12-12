@@ -51,17 +51,15 @@ pub(super) fn read_asset(files: &Mutex<FileSystem>, path: &str) -> Result<Option
 
 // HotKey.cpp:157,166 selects a different authored sound for a disabled button.
 fn decode_menu_sounds(logic: &GameLogic) -> Result<usize, String> {
-    let sounds = SoundEffectsTable::load_default().ok_or("missing SoundEffects.ini")?;
+    let files = &logic.world_services.common().application.file_system;
+    let sounds = SoundEffectsTable::from_file_system(files).ok_or("missing SoundEffects.ini")?;
     let mut random = Default::default();
     let mut total = 0;
     for event in ["GUIClick", "GUIClickDisabled"] {
         let path = sounds
             .resolve_sound_path(event, &mut random)
             .ok_or_else(|| format!("no sound for {event}"))?;
-        let bytes = read_asset(
-            &logic.world_services.common().application.file_system,
-            &path,
-        )?
+        let bytes = read_asset(files, &path)?
         .ok_or_else(|| format!("missing {event} asset {path}"))?;
         let decoded =
             rodio::Decoder::new(Cursor::new(bytes)).map_err(|error| format!("{path}: {error}"))?;

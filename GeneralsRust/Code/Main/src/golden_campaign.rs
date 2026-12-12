@@ -69,6 +69,9 @@ pub struct GoldenCampaignResult {
     pub victory_rule_applied: bool,
     pub victory_eval_ok: bool,
     pub local_victory_observed: bool,
+    /// First script subtitle that reached the receiving HUD, in logic frames.
+    pub first_caption_frame: Option<u32>,
+    pub first_caption_label: Option<String>,
     /// Objectives present on the SP world after map configure.
     pub objectives_loaded: bool,
     pub objective_count: usize,
@@ -268,6 +271,15 @@ pub fn run_golden_campaign(
     Ok(run_golden_campaign_ex(map_name, frames, prefer_retail)?)
 }
 
+// ScriptActions.cpp:191–233. Single-player outcomes come from the mission
+// action paired with its end timer. Skirmish elimination is disabled here.
+pub(crate) fn scripted_campaign_win(
+    interpreter: &generals_sim::scripting::interpreter::ScriptInterpreter,
+) -> bool {
+    interpreter.frame().mission_timers.end_game_active()
+        && interpreter.presentation().campaign_victorious()
+}
+
 /// Same as [`run_golden_campaign`] with an explicit full-retail-load flag
 /// (avoids env races in unit tests).
 pub fn run_golden_campaign_ex(
@@ -412,6 +424,9 @@ pub fn run_golden_campaign_ex(
     } else {
         None
     };
+    let mut local_victory_observed = false;
+    let mut first_caption_frame = None;
+    let mut first_caption_label = None;
     let script_counter_before = logic.mission_script_counter;
     let frame_before = logic.get_frame();
     for _ in 0..frames {
@@ -425,7 +440,32 @@ pub fn run_golden_campaign_ex(
         } else {
             logic.update_with_script_effects(Default::default())?;
         }
+        // QuickVictory has a one-frame timer. Observe the action before
+        // advancing again, even when the requested run continues past it.
+        local_victory_observed |= logic.script_interpreter().is_some_and(scripted_campaign_win);
         logic.headless_camera_view_offer(33)?;
+        // ScriptActions.cpp:3828 and InGameUI.cpp:4039 use a distinct
+        // caption channel. A briefing label or objective cannot stand in for it.
+        if first_caption_frame.is_none()
+            && logic.military_caption_text().is_some_and(|s| !s.trim().is_empty())
+            && logic.military_caption_remaining_ms().is_some_and(|ms| ms > 0)
+            && let Some(player) = logic.local_player_id()
+        {
+            // Presentation resolves UI content through this world's services.
+            // The standalone gate does not install an application at startup.
+            let hud = logic.with_own_services_mut(|world| {
+                let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(
+                    world, player,
+                ).map_err(generals_sim::GameLogicError::Configuration)?;
+                let mut hud = crate::ui::GameUIState::default();
+                frame.apply_to_ui_state(&mut hud);
+                Ok::<_, generals_sim::GameLogicError>(hud)
+            })?;
+            if hud.military_caption.as_deref() == logic.military_caption_text() {
+                first_caption_frame = Some(logic.get_frame());
+                first_caption_label = hud.military_caption;
+            }
+        }
     }
     let frame_after = logic.get_frame();
     let frames_advanced = frame_after.saturating_sub(frame_before);
@@ -433,13 +473,7 @@ pub fn run_golden_campaign_ex(
     let scripts_tick_ok =
         scripts_installed && mission_script_counter > script_counter_before && frames_advanced > 0;
 
-    let outcome = logic.evaluate_victory_condition()?;
-    let victory_eval_ok = true;
-    let local_victory_observed = matches!(
-        outcome,
-        Some(crate::game_logic::victory::VictoryCondition::Winner(player))
-            if logic.local_player_id() == Some(player)
-    );
+    let victory_eval_ok = logic.script_interpreter().is_some();
 
     let objective_count = logic.mission_objectives().len();
     let objectives_loaded = objective_count > 0;
@@ -566,6 +600,8 @@ pub fn run_golden_campaign_ex(
         victory_rule_applied,
         victory_eval_ok,
         local_victory_observed,
+        first_caption_frame,
+        first_caption_label,
         objectives_loaded,
         objective_count,
         objectives_from_campaign,
@@ -604,7 +640,7 @@ pub fn campaign_start_from_ui_commands() -> &'static [&'static str] {
 
 pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
     format!(
-        "status={} mission={} briefing_objective_lines={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
+        "status={} mission={} briefing_objective_lines={} campaign_started={} single_player={} frames_advanced={} scripts_tick={} script_counter={} campaign_scripts={} script_count={} scripts_installed_count={} host_map_loaded={} host_map={} campaign_map={} victory_rule={} victory_eval={} local_victory_observed={} first_caption_frame={:?} first_caption_label={:?} objectives_loaded={} objective_count={} objectives_from_campaign={} retail_campaign_map_loaded={} campaign_startup_ok={} campaign_sit_through_ok={} named_units_visible={} mesh_asset={} mesh_scale={} script_engine={} client_campaign_catalog_ok={} usa_missions={} challenge_map={} challenge_campaigns={} challenge_generals={}",
         r.status,
         r.mission_id,
         r.briefing_objective_lines,
@@ -622,6 +658,8 @@ pub fn format_campaign_report(r: &GoldenCampaignResult) -> String {
         r.victory_rule_applied,
         r.victory_eval_ok,
         r.local_victory_observed,
+        r.first_caption_frame,
+        r.first_caption_label,
         r.objectives_loaded,
         r.objective_count,
         r.objectives_from_campaign,

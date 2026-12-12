@@ -29,6 +29,42 @@ fn nearer_bridge_attack_point(from: glam::Vec3, victim_pos: glam::Vec3, span: f3
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PursuitPathCheck {
+    Exit,
+    Wait,
+    Unchanged,
+    Repath,
+}
+
+// AIStates.cpp:2815-2854. Only a due check consumes the ten-frame interval.
+fn pursuit_path_check(
+    stuck: bool,
+    waiting: bool,
+    path_empty: bool,
+    frame: u32,
+    timestamp: u32,
+    source: glam::Vec3,
+    previous: Option<glam::Vec3>,
+    target: glam::Vec3,
+) -> PursuitPathCheck {
+    if stuck {
+        return PursuitPathCheck::Exit;
+    }
+    if waiting {
+        return PursuitPathCheck::Wait;
+    }
+    if !path_empty {
+        if frame.wrapping_sub(timestamp) < crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL {
+            return PursuitPathCheck::Wait;
+        }
+        if previous.is_some_and(|pos| crate::game_logic::is_same_position_residual(source, pos, target)) {
+            return PursuitPathCheck::Unchanged;
+        }
+    }
+    PursuitPathCheck::Repath
+}
+
 impl GameLogic {
     pub fn cannot_possibly_attack_object(
         &self,
@@ -182,6 +218,9 @@ impl GameLogic {
                 .is_none_or(|o| !o.is_alive() || o.status.destroyed)
         });
         if let Some(u) = self.objects.get_mut(&unit_id) {
+            if u.attack_substate() == crate::game_logic::AttackSubState::ChaseTarget {
+                u.desired_speed = 999_999.0;
+            }
             u.unit_ai_runtime.clear_attack_original_victim_pos();
             u.release_weapon_lock(WeaponLockType::LockedTemporarily);
             u.set_status_attacking(false);
@@ -473,6 +512,85 @@ impl GameLogic {
         self.computer_can_squish(u, v) || u.can_pursue_target(v)
     }
 
+    // AIStates.cpp:2945-2996. A fresh pursuit must not inherit the previous
+    // approach route's target sample or its recomputation deadline.
+    fn enter_attack_pursuit(&mut self, unit_id: ObjectId, victim_id: ObjectId, frame: u32) -> bool {
+        let Some(unit) = self.objects.get(&unit_id) else {
+            return false;
+        };
+        if unit.guard_retaliate_victim().is_none()
+            && unit.last_command_source == crate::game_logic::host_command_button_hunt::HUNT_CMD_FROM_AI
+            && unit.owner_player_id.and_then(|id| self.players.get(&id)).is_some_and(|p| p.is_human)
+        {
+            return false;
+        }
+        if !self.should_chase_attack_target(unit_id, victim_id) {
+            return false;
+        }
+        let force = unit.force_attack;
+        if let Some(unit) = self.objects.get_mut(&unit_id) {
+            unit.set_adjust_destinations(false);
+            unit.set_prev_victim_pos(Some(glam::Vec3::ZERO));
+            unit.set_approach_timestamp(0u32.wrapping_sub(crate::game_logic::MIN_RECOMPUTE_TIME_RESIDUAL));
+        }
+        self.set_turret_target_object(unit_id, Some(victim_id), force);
+        if !self.update_attack_pursuit_path(unit_id, victim_id, frame) {
+            return false;
+        }
+        if let Some(unit) = self.objects.get_mut(&unit_id) {
+            unit.set_attack_substate(crate::game_logic::AttackSubState::ChaseTarget);
+            unit.set_status_moving(true);
+        }
+        true
+    }
+
+    fn update_attack_pursuit_path(&mut self, unit_id: ObjectId, victim_id: ObjectId, frame: u32) -> bool {
+        let (Some(unit), Some(victim)) = (self.objects.get(&unit_id), self.objects.get(&victim_id)) else {
+            return false;
+        };
+        // Stealth and loss of a turret end pursuit even while waiting on a path.
+        if !unit.can_move()
+            || (victim.status.stealthed && !victim.status.detected && !victim.status.disguised)
+            || !unit.selected_weapon_slot().is_some_and(|slot| unit.is_weapon_slot_on_turret(slot))
+        {
+            return false;
+        }
+        let target = victim.get_position();
+        let check = pursuit_path_check(
+            unit.is_blocked_and_stuck,
+            unit.waiting_for_path,
+            unit.movement.path.is_empty(),
+            frame,
+            unit.approach_timestamp(),
+            unit.get_position(),
+            unit.prev_victim_pos(),
+            target,
+        );
+        match check {
+            PursuitPathCheck::Exit => return false,
+            PursuitPathCheck::Wait => return true,
+            PursuitPathCheck::Unchanged | PursuitPathCheck::Repath => {
+                if let Some(unit) = self.objects.get_mut(&unit_id) {
+                    unit.set_approach_timestamp(frame);
+                }
+            }
+        }
+        if check == PursuitPathCheck::Unchanged {
+            return true;
+        }
+        if !self.should_chase_attack_target(unit_id, victim_id) {
+            return false;
+        }
+        if let Some(unit) = self.objects.get_mut(&unit_id) {
+            unit.set_prev_victim_pos(Some(target));
+            unit.set_adjust_destinations(true);
+            unit.is_final_goal = false;
+            unit.is_attack_path = false;
+        }
+        self.request_object_path(unit_id, target);
+        true
+    }
+
     #[cfg(test)]
     pub fn tick_attack_state_machine(
         &mut self,
@@ -531,6 +649,8 @@ impl GameLogic {
         // Re-evaluate weapon choice every frame (C++ AIAttackState::update).
         let _ = self.choose_best_weapon_for_target(unit_id, Some(victim_id), current_time);
 
+        let retargeted = self.objects.get(&unit_id)
+            .is_some_and(|unit| unit.target.is_some_and(|id| id != victim_id));
         let mut entered_attack = false;
         if let Some(u) = self.objects.get_mut(&unit_id) {
             u.note_attack_target_with_operation(
@@ -584,17 +704,16 @@ impl GameLogic {
             AttackSubState::AimAtTarget => {
                 // C++ AIM conditions: outOfWeaponRangeObject OR wantToSquishTarget → CHASE.
                 if out_of_wr || self.want_to_squish_target(unit_id, victim_id) {
-                    let chase = self.should_chase_attack_target(unit_id, victim_id);
                     if let Some(u) = self.objects.get_mut(&unit_id) {
-                        u.set_attack_substate(if chase {
-                            AttackSubState::ChaseTarget
-                        } else {
-                            AttackSubState::ApproachTarget
-                        });
                         u.status.is_aiming_weapon = false;
                         u.sync_weapon_model_conditions_from_status();
                     }
-                    self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
+                    if !self.enter_attack_pursuit(unit_id, victim_id, logic_frame) {
+                        if let Some(u) = self.objects.get_mut(&unit_id) {
+                            u.set_attack_substate(AttackSubState::ApproachTarget);
+                        }
+                        self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
+                    }
                     return Ok(AttackMachineResult::Continue);
                 }
                 match self.attack_aim_at_target_update_with_effects(
@@ -629,17 +748,16 @@ impl GameLogic {
             AttackSubState::FireWeapon => {
                 // C++ FIRE conditions: outOfWeaponRangeObject OR wantToSquishTarget → CHASE.
                 if out_of_wr || self.want_to_squish_target(unit_id, victim_id) {
-                    let chase = self.should_chase_attack_target(unit_id, victim_id);
                     if let Some(u) = self.objects.get_mut(&unit_id) {
-                        u.set_attack_substate(if chase {
-                            AttackSubState::ChaseTarget
-                        } else {
-                            AttackSubState::ApproachTarget
-                        });
                         u.status.is_firing_weapon = false;
                         u.sync_weapon_model_conditions_from_status();
                     }
-                    self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
+                    if !self.enter_attack_pursuit(unit_id, victim_id, logic_frame) {
+                        if let Some(u) = self.objects.get_mut(&unit_id) {
+                            u.set_attack_substate(AttackSubState::ApproachTarget);
+                        }
+                        self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
+                    }
                     return Ok(AttackMachineResult::Continue);
                 }
                 let continuation = self.objects.get(&unit_id).and_then(|attacker| {
@@ -732,11 +850,8 @@ impl GameLogic {
                         .attack_aim_at_target_enter_with_effects(unit_id, presentation_effects)?;
                     return Ok(AttackMachineResult::Continue);
                 }
-                // Fleeing victim may upgrade Approach → Chase mid-path.
-                if self.should_chase_attack_target(unit_id, victim_id) {
-                    if let Some(u) = self.objects.get_mut(&unit_id) {
-                        u.set_attack_substate(AttackSubState::ChaseTarget);
-                    }
+                if self.enter_attack_pursuit(unit_id, victim_id, logic_frame) {
+                    return Ok(AttackMachineResult::Continue);
                 }
                 self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
                 if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -746,12 +861,16 @@ impl GameLogic {
                 AttackMachineResult::Continue
             }
             AttackSubState::ChaseTarget => {
-                if let Some(u) = self.objects.get_mut(&unit_id) {
-                    u.set_adjust_destinations(false);
-                }
+                let pursuing = if retargeted {
+                    self.enter_attack_pursuit(unit_id, victim_id, logic_frame)
+                } else {
+                    self.update_attack_pursuit_path(unit_id, victim_id, logic_frame)
+                };
                 // Both pursue exits enter approach (AIStates.cpp:333-344).
-                // Never install one final path to the victim after losing pursuit.
-                if !self.should_chase_attack_target(unit_id, victim_id) {
+                if !pursuing {
+                    if let Some(u) = self.objects.get_mut(&unit_id) {
+                        u.desired_speed = 999_999.0;
+                    }
                     if in_range && !out_of_wr {
                         // Approach::onEnter succeeds immediately with a clear shot.
                         if let Some(u) = self.objects.get_mut(&unit_id) {
@@ -771,7 +890,9 @@ impl GameLogic {
                     self.attack_approach_compute_path(unit_id, Some(victim_id), None)?;
                     return Ok(AttackMachineResult::Continue);
                 }
-                let (victim_spd, can_crush) = {
+                // AIStates.cpp:3039-3066. The turret aims independently while
+                // the locomotor follows the target at the requested speed.
+                let (can_crush, aim, force_attack, desired_speed) = {
                     use game_engine::common::game_common::Relationship;
                     let Some(victim) = self.objects.get(&victim_id) else {
                         return Ok(AttackMachineResult::Success);
@@ -781,28 +902,36 @@ impl GameLogic {
                     };
                     let is_ally =
                         self.object_relationship(attacker, victim) == Relationship::Allies;
-                    (
-                        victim.forward_speed_2d().abs(),
-                        attacker.can_crush_or_squish(victim, is_ally),
-                    )
+                    let can_crush = attacker.can_crush_or_squish(victim, is_ally);
+                    let blocked = crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(attacker)
+                        && !victim.is_significantly_above_terrain()
+                        && self.attack_view_blocked(unit_id, Some(victim_id), victim.get_position());
+                    let aim = in_range && !blocked;
+                    let speed = if aim && !can_crush {
+                        let Some((slot, weapon)) = attacker.selected_weapon_slot()
+                            .and_then(|slot| attacker.weapon_slot(slot).map(|weapon| (slot, weapon)))
+                        else {
+                            return Ok(AttackMachineResult::Failure);
+                        };
+                        let range = attacker.attack_range_for_slot_with_solo_set(
+                            slot, weapon.range, &self.solo_weapon_bonus_set,
+                        );
+                        let inside_goal = crate::game_logic::weapon_bootstrap::is_goal_pos_within_attack_range(
+                            attacker.get_position(),
+                            victim.get_position(),
+                            range,
+                            weapon.min_range,
+                            attacker.geometry_info().bounding_circle_radius(),
+                            victim.geometry_info().bounding_circle_radius(),
+                        );
+                        victim.forward_speed_2d() * if inside_goal { 0.95 } else { 1.0 }
+                    } else {
+                        999_999.0
+                    };
+                    (can_crush, aim, attacker.force_attack, speed)
                 };
-                if in_range && !can_crush {
-                    // Match speeds residual while goal still in range (victim * 0.95).
-                    if let Some(attacker) = self.objects.get_mut(&unit_id) {
-                        let desired = victim_spd * 0.95;
-                        let vel = attacker.movement.velocity;
-                        let speed = (vel.x * vel.x + vel.z * vel.z).sqrt();
-                        if speed > 1e-3 && desired > 0.0 {
-                            let scale = (desired / speed).min(1.0);
-                            attacker.movement.velocity.x *= scale;
-                            attacker.movement.velocity.z *= scale;
-                        }
-                        attacker.set_attack_substate(AttackSubState::AimAtTarget);
-                        attacker.set_status_moving(false);
-                    }
-                    let _ = self
-                        .attack_aim_at_target_enter_with_effects(unit_id, presentation_effects)?;
-                    return Ok(AttackMachineResult::Continue);
+                if aim {
+                    self.set_turret_target_object(unit_id, Some(victim_id), force_attack);
                 }
                 // C++ AIStates.cpp:3058-3060: canCrushOrSquish → FAST_AS_POSSIBLE
                 // so tanks run over fleeing infantry instead of pacing at victim*0.95.
@@ -812,17 +941,8 @@ impl GameLogic {
                         attacker.bump_speed_limit = 999_999.0;
                     }
                 }
-                let victim_pos = self.objects.get(&victim_id).map(|v| v.get_position());
-                if let Some(pos) = victim_pos {
-                    if let Some(u) = self.objects.get_mut(&unit_id) {
-                        // C++ requestPath(&goal, false): clears attack path, not final.
-                        u.is_final_goal = false;
-                        u.is_attack_path = false;
-                    }
-                    self.request_object_path(unit_id, pos);
-                }
                 if let Some(u) = self.objects.get_mut(&unit_id) {
-                    u.set_approach_timestamp(logic_frame);
+                    u.desired_speed = desired_speed;
                     u.set_status_moving(true);
                 }
                 AttackMachineResult::Continue
