@@ -2,6 +2,7 @@
 pub(crate) mod menu_button;
 pub(crate) mod options_style;
 pub(crate) mod score;
+mod save_gallery;
 mod shell_style;
 pub(crate) mod skirmish;
 mod text_input;
@@ -29,13 +30,15 @@ use std::time::Duration;
 
 const CHILD_ARGUMENT: &str = "--generals-gpui-menu-process";
 // A full eight-slot roster includes labels and artwork for each picker.
-const MAX_MESSAGE: usize = 128 * 1024;
+// A full save inventory includes thumbnail paths and metadata, never pixels.
+const MAX_MESSAGE: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuAction {
     Press(String),
     RightPress(String),
     EditText,
+    RenameSave { index: usize, value: String },
     SubmitText(String),
     DismissCredits,
     Select { name: String, index: usize },
@@ -46,6 +49,7 @@ impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
             Self::DismissCredits => SharedString::from("credits-back"),
+            Self::RenameSave { index, .. } => SharedString::from(format!("rename/{index}")),
             Self::EditText => SharedString::from("text-edit"),
             Self::Press(name) | Self::RightPress(name) | Self::SubmitText(name) => {
                 SharedString::from(name.clone())
@@ -173,6 +177,8 @@ pub(crate) enum MenuControl {
         text: String,
         detail: String,
         new_save: bool,
+        #[serde(default)]
+        preview: SavePreview,
         enabled: bool,
         selected: Option<bool>,
     },
@@ -197,6 +203,9 @@ impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
+            (Self::SaveRow { action: MenuAction::Select { index, .. }, new_save: false,
+                enabled: true, selected: Some(true), .. }, MenuAction::RenameSave { index: requested, value }) =>
+                index == requested && save_gallery::valid_name(value),
             (Self::MapTile { action, enabled: true, .. } | Self::SaveRow { action, enabled: true, .. }, _) => action == requested,
             (
                 Self::MapPreview(MapPreview { positions, .. }),
@@ -230,6 +239,21 @@ impl MenuControl {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct SavePreview {
+    // Retained by the host only for looking up legacy map artwork.
+    #[serde(skip)]
+    pub map_source: String,
+    pub image: Option<PathBuf>,
+    pub faction: String,
+    pub mode: String,
+    pub map: String,
+    pub elapsed: Option<u32>,
+    pub timestamp: Option<u64>,
+    pub emblem: Option<PathBuf>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MenuScreen {
     pub layout: String,
@@ -245,6 +269,12 @@ pub(crate) struct MenuScreen {
     pub options: Option<options_style::OptionsLayout>,
     #[serde(default)]
     pub elapsed_seconds: Option<u32>,
+    #[serde(default)]
+    pub save_mode: Option<bool>,
+    #[serde(default)]
+    pub current_save: Option<SavePreview>,
+    #[serde(default)]
+    pub save_error: Option<String>,
 }
 
 enum MenuRow<'a> {
@@ -666,6 +696,7 @@ pub(crate) struct MenuView {
     frame: MenuFrame,
     last_presented: Option<u64>,
     open_picker: Option<String>,
+    gallery: save_gallery::Gallery,
     /// Active slider drag: `(control_name, last_sent_optimistic_value)`.
     dragging_slider: Option<(String, i32)>,
     shell_backdrop_ready: bool,
@@ -707,6 +738,7 @@ impl MenuView {
             },
             last_presented: None,
             open_picker: None,
+            gallery: Default::default(),
             dragging_slider: None,
             focus,
             text_fields: BTreeMap::new(),
@@ -740,6 +772,7 @@ impl MenuView {
         self.shell_backdrop_ready = screen.shell_backdrop_is_ready();
         self.frame.screen = screen;
         if layout_changed {
+            self.gallery.reset_overlay();
             self.open_picker = None;
             self.dragging_slider = None;
         }
@@ -857,6 +890,12 @@ impl Render for MenuView {
             )
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+                if !view.classic && view.frame.screen.save_mode.is_some()
+                    && save_gallery::handle_key(view, key, window, cx) {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 let screen = &view.frame.screen;
                 if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog())
                     && view.open_picker.is_none()
@@ -895,8 +934,11 @@ impl Render for MenuView {
                     cx.stop_propagation();
                 }
             }))
-            .on_action(cx.listener(|view, _: &Cancel, _, cx| {
-                if view.open_picker.take().is_some() {
+            .on_action(cx.listener(|view, _: &Cancel, window, cx| {
+                if view.gallery.dismiss() {
+                    view.focus.focus(window, cx);
+                    cx.notify();
+                } else if view.open_picker.take().is_some() {
                     cx.notify();
                 } else if view.frame.screen.escape_action().is_some() {
                     emit_menu_event(cx, MenuEvent::Escape(view.frame.revision));
@@ -904,6 +946,10 @@ impl Render for MenuView {
                     cx.propagate();
                 }
             }));
+
+        if !self.classic && let Some(saving) = self.frame.screen.save_mode {
+            return pane.child(save_gallery::render(self, saving, window, cx)).into_any_element();
+        }
 
         let navigation = options.and_then(|layout| layout.navigation(self.options_area, cx));
         let skirmish_viewport = window.viewport_size();
@@ -1172,7 +1218,9 @@ impl Render for MenuView {
             let back = !self.classic && (button_short_name.ends_with("Back")
                 || button_short_name.ends_with("Cancel"));
             let modern_pause = pause_menu && !self.classic;
-            let lead = matches!(button_short_name, "ButtonSinglePlayer" | "ButtonReturn");
+            let lead = matches!(button_short_name, "ButtonContinue" | "ButtonReturn")
+                || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
+                    matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
             let label_content = if shell_command {
                 shell_style::command_label(button_short_name, text, *enabled)
             } else if file_browser && list_row {
@@ -1463,7 +1511,10 @@ impl Render for MenuView {
                     .into_any_element()
             }
         };
-        let backdrop = if self.live_3d_backdrop {
+        let backdrop = if pause_menu && !self.classic && self.shell_backdrop_ready
+            && let Some(path) = self.frame.screen.shell_backdrop.as_deref() {
+            shell_style::StageBackdrop::Image(path)
+        } else if self.live_3d_backdrop {
             shell_style::StageBackdrop::Live3D
         } else if let Some(path) = self
             .frame
@@ -2991,6 +3042,7 @@ pub fn run_child_if_requested() -> bool {
                         frame: initial,
                         last_presented: None,
                         open_picker: None,
+                        gallery: Default::default(),
                         dragging_slider: None,
                         focus,
                         text_fields: BTreeMap::new(),
@@ -3023,6 +3075,7 @@ pub fn run_child_if_requested() -> bool {
                                     if model.current_layout() != frame.screen.layout {
                                         model.options_area = options_style::OptionsArea::Display;
                                     }
+                                    model.gallery.reset_overlay();
                                     model.open_picker = None;
                                     model.dragging_slider = None;
                                     model.text_fields.clear();
@@ -3091,6 +3144,9 @@ mod tests {
             frame_art: None,
             button_art: None,
             elapsed_seconds: None,
+            save_mode: None,
+            current_save: None,
+            save_error: None,
             options: None,
         }
     }

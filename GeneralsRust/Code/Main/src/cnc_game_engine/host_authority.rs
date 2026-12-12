@@ -2212,6 +2212,10 @@ impl CnCGameEngine {
         // C++ GameState::saveGame (GameState.cpp:547-597): HUD
         // GUI:GameSaveComplete on success; MessageBoxOk(GUI:Error,
         // GUI:ErrorSavingGame) after a write failure.
+        #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+        if result.is_ok() {
+            self.publish_save_preview(&save_path, save_info);
+        }
         self.surface_save_game_ui_feedback(&save_path, &result);
         result
     }

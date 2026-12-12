@@ -1402,6 +1402,8 @@ impl CnCGameEngine {
             last_presentation_frame: None,
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
+            #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]
+            save_capture: Default::default(),
             rejected_native_worlds: Default::default(),
             host_match_game_mode: None,
             host_match_map_name: None,

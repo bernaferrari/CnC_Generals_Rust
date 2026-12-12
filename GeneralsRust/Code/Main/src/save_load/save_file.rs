@@ -155,7 +155,14 @@ pub(crate) fn rewrite_versioned_save_archive(
     let input = std::fs::read(path).expect("read archive to mutate");
     let mut archive = decode_versioned_save_archive(&input).expect("decode archive to mutate");
     change(&mut archive);
-    let encoded = encode_versioned_save_archive(&SaveArchiveRef {
+    let encoded = encode_existing_save(&archive).expect("encode mutated archive");
+    std::fs::write(path, encoded).expect("write mutated archive");
+}
+
+// Re-encode the detached archive as-is. Loading a world to change its label
+// would extract scratch maps and modify the running game's state.
+fn encode_existing_save(archive: &SaveArchive) -> SaveLoadResult<Vec<u8>> {
+    encode_versioned_save_archive(&SaveArchiveRef {
         save_info: &archive.save_info,
         snapshot: &archive.snapshot,
         campaign_state: archive.campaign_state.as_ref(),
@@ -166,8 +173,6 @@ pub(crate) fn rewrite_versioned_save_archive(
         particle_system_archive: archive.particle_system_archive.as_ref(),
         map: archive.map.as_ref(),
     })
-    .expect("encode mutated archive");
-    std::fs::write(path, encoded).expect("write mutated archive");
 }
 
 fn capture_save_map_archive(
@@ -519,7 +524,10 @@ impl SaveFileManager {
         for number in 0..=99_999_999 {
             *destination = self.get_save_path(&format!("{number:08}"));
             match staged.persist_noclobber(&*destination) {
-                Ok(_) => return Ok(()),
+                Ok(_) => {
+                    crate::cnc_game_engine::save_preview::remove(destination);
+                    return Ok(());
+                }
                 Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
                     staged = error.file;
                 }
@@ -856,8 +864,7 @@ impl SaveFileManager {
         }
     }
 
-    /// Delete a single save slot, reporting a missing file as a failure.
-    pub fn delete_existing_save(&self, filename: &str) -> SaveLoadResult<()> {
+    fn checked_slot_path(&self, filename: &str) -> SaveLoadResult<PathBuf> {
         use std::path::Component;
         let mut components = Path::new(filename).components();
         if filename.is_empty()
@@ -867,9 +874,41 @@ impl SaveFileManager {
         {
             return Err(SaveLoadError::InvalidFormat);
         }
-        let save_path = self.get_save_path(filename);
+        Ok(self.get_save_path(filename))
+    }
+
+    /// Rename the user-facing description in both the inventory metadata and
+    /// the playable archive. Never change the slot, save time or preview.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn rename_save(&self, filename: &str, description: &str) -> SaveLoadResult<()> {
+        let path = self.checked_slot_path(filename)?;
+        let description = description.trim();
+        // Match PopupSaveLoad.wnd:EntryDesc's input budget.
+        if description.is_empty()
+            || description.len() > 128
+            || description.chars().any(char::is_control)
+        {
+            return Err(SaveLoadError::InvalidFormat);
+        }
+        if !path.symlink_metadata()?.is_file() {
+            return Err(SaveLoadError::InvalidFormat);
+        }
+        let mut archive = Self::read_archive(&path)?;
+        archive.save_info.description = description.to_owned();
+        archive.save_info.display_name = description.to_owned();
+        let encoded = encode_existing_save(&archive)?;
+        super::replace_save_file(&path, &encoded)?;
+        Ok(())
+    }
+
+    /// Delete a single save slot, reporting a missing file as a failure.
+    pub fn delete_existing_save(&self, filename: &str) -> SaveLoadResult<()> {
+        let save_path = self.checked_slot_path(filename)?;
         #[cfg(not(target_arch = "wasm32"))]
-        std::fs::remove_file(&save_path)?;
+        {
+            std::fs::remove_file(&save_path)?;
+            crate::cnc_game_engine::save_preview::remove(&save_path);
+        }
         #[cfg(target_arch = "wasm32")]
         browser_slots::remove(&save_path)?;
         log::info!("Deleted save file: {}", save_path.display());
@@ -933,8 +972,12 @@ impl SaveFileManager {
             }
         }
 
-        // Sort by save date, newest first
-        saves.sort_by(|a, b| b.save_info.save_date.cmp(&a.save_info.save_date));
+        // Keep WND row indices stable across scans even when two saves share
+        // a timestamp and the filesystem changes its enumeration order.
+        saves.sort_by(|a, b| {
+            b.save_info.save_date.cmp(&a.save_info.save_date)
+                .then_with(|| a.filename.cmp(&b.filename))
+        });
 
         Ok(saves)
     }
@@ -1006,7 +1049,11 @@ impl SaveFileManager {
         };
         let encoded = encode_versioned_save_archive(&archive)?;
         #[cfg(not(target_arch = "wasm32"))]
-        super::replace_save_file(path, &encoded)?;
+        {
+            super::replace_save_file(path, &encoded)?;
+            // Only discard the previous preview after the new archive is durable.
+            crate::cnc_game_engine::save_preview::remove(path);
+        }
         #[cfg(target_arch = "wasm32")]
         browser_slots::write(path, &encoded)?;
         Ok(())

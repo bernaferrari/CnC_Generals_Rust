@@ -127,18 +127,7 @@ fn decode_versioned_archive(bytes: &[u8]) -> SaveArchive {
 }
 
 fn encode_versioned_archive(archive: &SaveArchive) -> Vec<u8> {
-    encode_versioned_save_archive(&SaveArchiveRef {
-        save_info: &archive.save_info,
-        snapshot: &archive.snapshot,
-        campaign_state: archive.campaign_state.as_ref(),
-        map_admission_intent: archive.map_admission_intent,
-        saved_game_mode: archive.saved_game_mode,
-        game_client_archive: archive.game_client_archive.as_ref(),
-        terrain_visual_archive: archive.terrain_visual_archive.as_ref(),
-        particle_system_archive: archive.particle_system_archive.as_ref(),
-        map: archive.map.as_ref(),
-    })
-    .expect("encode mutated versioned test archive")
+    encode_existing_save(archive).expect("encode mutated versioned test archive")
 }
 
 fn encode_snapshot_archive(snapshot: &WorldSnapshot, save_info: &SaveGameInfo) -> Vec<u8> {
@@ -193,6 +182,64 @@ fn save_slot_path_uses_the_saved_games_directory_and_extension() {
         Some(SAVE_EXTENSION)
     );
     assert_eq!(save_path.parent(), Some(manager.save_directory.as_path()));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn rename_updates_both_save_labels_and_keeps_the_slot_time_and_preview() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = SaveFileManager::with_save_directory(directory.path());
+    let path = manager.get_save_path("00000001");
+    let info = fixture_save_info();
+    let original = encode_snapshot_archive(&WorldSnapshot::default(), &info);
+    std::fs::write(&path, &original).unwrap();
+    let preview = crate::cnc_game_engine::save_preview::image_path(&path, info.save_date);
+    let metadata = path.with_extension("preview.json");
+    let payload = serde_json::to_vec(&serde_json::json!({
+        "save_date": info.save_date,
+        "preview": { "elapsed_seconds": 17, "mode": "Skirmish", "faction": "USA" }
+    })).unwrap();
+    std::fs::write(&preview, b"thumbnail").unwrap();
+    std::fs::write(&metadata, &payload).unwrap();
+
+    assert!(manager.rename_save("../00000001", "Outside").is_err());
+    for invalid in [" ", "two\nlines", &"é".repeat(65)] {
+        assert!(manager.rename_save("00000001", invalid).is_err());
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), original);
+
+    manager.rename_save("00000001", "  São Paulo  ").unwrap();
+    let rows = manager.list_saves().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].filename, "00000001");
+    assert_eq!(rows[0].save_info.description, "São Paulo");
+    assert_eq!(rows[0].save_info.save_date, info.save_date);
+    #[cfg(feature = "game_client")]
+    assert_eq!(popup_save_load_entries(&rows)[0].description, "São Paulo");
+    let mut archive = SaveFileManager::read_archive(&path).unwrap();
+    assert_eq!(archive.save_info.display_name, "São Paulo");
+    assert_eq!(archive.save_info.description, "São Paulo");
+    archive.save_info = info;
+    assert_eq!(encode_versioned_archive(&archive), original);
+    assert_eq!(std::fs::read(&preview).unwrap(), b"thumbnail");
+    assert_eq!(std::fs::read(&metadata).unwrap(), payload);
+    let capture = crate::cnc_game_engine::save_preview::read(&path, &rows[0].save_info).unwrap();
+    assert_eq!(capture.image.as_deref(), Some(preview.as_path()));
+    assert_eq!(capture.elapsed_seconds, 17);
+
+    manager.delete_existing_save("00000001").unwrap();
+    assert!(!path.exists() && !preview.exists() && !metadata.exists());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn failed_rename_leaves_a_damaged_slot_untouched() {
+    let directory = tempfile::tempdir().unwrap();
+    let manager = SaveFileManager::with_save_directory(directory.path());
+    let path = manager.get_save_path("damaged");
+    std::fs::write(&path, b"broken save").unwrap();
+    assert!(manager.rename_save("damaged", "New title").is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), b"broken save");
 }
 
 #[test]

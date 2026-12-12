@@ -2667,6 +2667,14 @@ impl CnCGameEngine {
                         rules: self.game_logic.power_bar_rules(),
                     },
                 );
+            #[cfg(not(target_arch = "wasm32"))]
+            let capture_preview = self.save_capture.prepare(
+                self.host_direct_visual_world_epoch,
+                self.current_state == GameState::InGame && !skip_world_scene,
+                self.quit_menu_host_active,
+            );
+            #[cfg(not(target_arch = "wasm32"))]
+            let viewport = self.render_pipeline.tactical_viewport();
             let (render_pipeline, graphics_system, game_client) = (
                 &mut self.render_pipeline,
                 &mut self.graphics_system,
@@ -2699,6 +2707,12 @@ impl CnCGameEngine {
             let mut ui_overlay =
                 |frame: &mut ww3d_engine::RenderFrame,
                  radar: Option<&crate::graphics::ui_radar::NativeRadarFrame>| {
+                    // Record the tactical scene before the control bar or WND overlays.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if capture_preview {
+                        let rect = viewport.attachment_rect(frame.size());
+                        self.save_capture.record(frame, rect);
+                    }
                     // The GPUI shell presents this scene underneath its own
                     // controls. Skip duplicate WND menu buttons when GPUI is
                     // rendering the active menu overlay (or capturing a frame).

@@ -193,7 +193,8 @@ pub(super) fn command_label(name: &str, text: &str, enabled: bool) -> gpui_kit::
     use gpui_kit::{SharedString, component::Icon};
     let (icon, onward) = match name {
         "ButtonSinglePlayer" => ("icons/play.svg", true),
-        "ButtonReturn" => ("icons/play.svg", false),
+        "ButtonSave" => ("icons/save.svg", true),
+        "ButtonContinue" | "ButtonReturn" => ("icons/play.svg", false),
         "ButtonRestart" => ("icons/rotate-cw.svg", false),
         "ButtonSaveLoad" => ("icons/folder-open.svg", true),
         "ButtonMultiplayer" | "ButtonMultiPlayer" => ("icons/globe.svg", true),

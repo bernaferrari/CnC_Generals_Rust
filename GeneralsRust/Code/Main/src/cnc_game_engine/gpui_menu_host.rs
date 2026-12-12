@@ -1,4 +1,5 @@
 //! Projects the active offline menu into the native GPUI renderer.
+mod save_browser;
 use super::{CnCGameEngine, GameState};
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
@@ -152,6 +153,7 @@ pub(super) struct GpuiMenuHost {
     shell_backdrop: Option<ShellBackdrop>,
     menu_artwork: Option<MenuArtCache>,
     user_data_root: Option<PathBuf>,
+    browser: save_browser::SaveBrowser,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
     in_process_mode: bool,
@@ -231,7 +233,7 @@ impl GpuiMenuHost {
         // In single-process GPUI mode the live 3D WGPU view renders directly
         // behind GPUI's transparent layer, so we skip the static shell.png
         // screenshot while still exporting the Zero Hour logo artwork.
-        if !self.in_process_mode {
+        if !self.in_process_mode && screen.shell_backdrop.is_none() {
             screen.shell_backdrop = self.shell_backdrop.as_ref().map(ShellBackdrop::path);
         }
         screen.shell_logo = self.shell_backdrop.as_ref().and_then(|scene| scene.logo.clone());
@@ -247,7 +249,7 @@ impl GpuiMenuHost {
         // Native controls need no WND strip decoding or temporary PNG exports.
         let styled_buttons = self.classic_buttons && (screen.uses_shell_scene()
             || screen.uses_skirmish_layout() || screen.layout == "scorescreen.wnd");
-        if !styled_buttons && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
+        if !styled_buttons && screen.save_mode.is_none() && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
             matches!(
                 control,
                 MenuControl::ScoreSummary(_)
@@ -285,6 +287,33 @@ impl GpuiMenuHost {
                     let path = directory.path().join(format!("{}.png", images.len()));
                     *image = export_map_thumbnail(map_path, world, assets, path);
                     images.insert(key, image.clone());
+                }
+            }
+        }
+        // Saves predating battlefield captures retain their original map preview.
+        // Use only paths from the receiving game's inventory, never UI text.
+        if screen.save_mode.is_some() {
+            let mut remaining = 6;
+            for preview in screen.current_save.iter_mut().chain(screen.controls.iter_mut().filter_map(|c| {
+                if let MenuControl::SaveRow { preview, .. } = c { Some(preview) } else { None }
+            })) {
+                if preview.image.is_some() { continue; }
+                let map = preview.map_source.as_str();
+                if map.is_empty() { continue; }
+                let path = if map.contains(['/', '\\']) {
+                    map.to_owned()
+                } else {
+                    let stem = map.strip_suffix(".map").unwrap_or(map);
+                    format!("Maps/{stem}/{stem}.map")
+                };
+                let key = (path.clone(), false);
+                if let Some(cached) = images.get(&key) {
+                    preview.image.clone_from(cached);
+                } else if remaining > 0 {
+                    remaining -= 1;
+                    let dest = directory.path().join(format!("{}.png", images.len()));
+                    preview.image = export_map_thumbnail(&path, world, assets, dest);
+                    images.insert(key, preview.image.clone());
                 }
             }
         }
@@ -336,6 +365,9 @@ impl GpuiMenuHost {
                 })
                 .clone()
         };
+        if let Some(preview) = screen.current_save.as_mut() {
+            preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
+        }
         if styled_buttons {
             let mut export_button = |name: &str| export(name, false);
             if buttons.is_none()
@@ -355,6 +387,9 @@ impl GpuiMenuHost {
         }
         for control in &mut screen.controls {
             match control {
+                MenuControl::SaveRow { preview, .. } => {
+                    preview.emblem = save_browser::emblem(&preview.faction).and_then(|name| export(name, false));
+                }
                 MenuControl::ScoreSummary(score) => score.resolve_artwork(|name| export(name, false)),
                 MenuControl::BattleHonors(honors) => {
                     for honor in honors {
@@ -475,6 +510,7 @@ impl CnCGameEngine {
                 return MenuProjection::Close;
             }
         };
+        self.project_save_browser(&mut screen);
         if let Some(menu) = self.gpui_menu.as_mut() {
             let logo = self.game_client.receiving_ui_image("GeneralsLogo");
             menu.add_shell_backdrop(
@@ -517,9 +553,12 @@ impl CnCGameEngine {
     pub(super) fn apply_gpui_menu_action(
         &mut self,
         layout: &str,
-        action: MenuAction,
+        mut action: MenuAction,
         edits: Vec<MenuTextEdit>,
     ) -> Result<(), String> {
+        if self.handle_save_action(layout, &mut action)? {
+            return Ok(());
+        }
         let services = std::sync::Arc::clone(&self.game_logic.world_services);
         let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
             && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
@@ -562,6 +601,7 @@ impl CnCGameEngine {
                         game_client::gui::dispatch_os_right_click_named_window(&name, effects)
                     }
                     MenuAction::EditText => true,
+                    MenuAction::RenameSave { .. } => false,
                     MenuAction::SubmitText(name) => {
                         game_client::gui::game_window::submit_named_menu_text(&name, effects)
                     }
@@ -646,6 +686,7 @@ impl CnCGameEngine {
                 return Ok(());
             }
         };
+        self.project_save_browser(&mut screen);
         let input = self
             .gpui_menu
             .as_mut()
@@ -741,6 +782,9 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 *detail = save_map_label(&engine.presentation_or_boot_map_name());
             }
         }
+        if gallery {
+            screen.shell_backdrop = engine.save_preview_backdrop();
+        }
         screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
     }
     if let MenuProjection::Active(screen) = &mut result
@@ -807,6 +851,9 @@ fn project_screen(
             frame_art: None,
             button_art: None,
             elapsed_seconds: None,
+            save_mode: None,
+            current_save: None,
+            save_error: None,
             options: None,
         });
     }
@@ -934,6 +981,9 @@ fn project_screen(
         frame_art: None,
         button_art: None,
         elapsed_seconds: None,
+        save_mode: None,
+        current_save: None,
+        save_error: None,
         options,
     })
 }
@@ -1326,6 +1376,7 @@ fn collect_controls(
                         action, text: label,
                         detail: columns.join(" · "),
                         new_save: item.id == -1,
+                        preview: Default::default(),
                         enabled, selected: Some(selected),
                     }
                 } else if projection.gallery

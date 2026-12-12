@@ -56,6 +56,17 @@ impl TextInput {
         cx.notify();
     }
 
+    pub(super) fn focus_and_select(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.focus.focus(window, cx);
+        self.anchor = 0;
+        self.cursor = self.value.len();
+        cx.notify();
+    }
+
+    pub(super) fn value(&self) -> &str {
+        &self.value
+    }
+
     pub fn can_submit(&self, window: &Window) -> bool {
         self.field.enabled && self.marked.is_none() && self.focus.is_focused(window)
     }
@@ -126,7 +137,12 @@ impl TextInput {
         self.value.replace_range(range, &accepted);
         self.marked = None;
         // Notify engine live so reactive WND dialogs (e.g. PopupReplay ButtonSave) enable immediately.
-        if let Some(edit) = self.edit() {
+        // Save names are committed with the confirmation, keeping cancel inert
+        // and preventing an echo from moving the caret during mid-name edits.
+        if self.field.name != super::save_gallery::RENAME_FIELD
+            && !matches!(self.field.name.as_str(), "PopupSaveLoad.wnd:EntryDesc" | "SaveLoad.wnd:EntryDesc")
+            && let Some(edit) = self.edit()
+        {
             super::notify_text_edit(cx, self.revision, edit);
         }
         cx.notify();

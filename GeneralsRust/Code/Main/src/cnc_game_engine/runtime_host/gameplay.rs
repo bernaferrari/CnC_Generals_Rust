@@ -5,23 +5,7 @@ use super::*;
 fn popup_save_load_inventory(
     manager: &crate::save_load::SaveFileManager,
 ) -> crate::save_load::SaveLoadResult<Vec<game_client::gui::callbacks::PopupSaveLoadEntry>> {
-    use game_client::gui::callbacks::PopupSaveLoadEntry;
-    Ok(manager.list_saves()?.into_iter().map(|save| {
-        let description = if save.save_info.description.trim().is_empty() {
-            save.save_info.display_name
-        } else {
-            save.save_info.description
-        };
-        let (display_time, display_date) =
-            game_engine::System::SaveGame::format_save_list_date_time(save.save_info.save_date);
-        PopupSaveLoadEntry {
-            filename: save.filename,
-            description,
-            display_time,
-            display_date,
-            is_mission: save.save_info.save_type == SaveFileType::Mission,
-        }
-    }).collect())
+    Ok(crate::save_load::popup_save_load_entries(&manager.list_saves()?))
 }
 
 #[cfg(feature = "game_client")]
