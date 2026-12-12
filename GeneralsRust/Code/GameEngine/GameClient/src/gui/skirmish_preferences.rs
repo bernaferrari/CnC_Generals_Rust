@@ -1,7 +1,7 @@
 //! Skirmish preference storage (Skirmish.ini).
 
 use super::skirmish_setup::{LobbyPreferences, PLAYERTEMPLATE_MIN, PLAYERTEMPLATE_RANDOM};
-use crate::map_util::{get_default_map, is_valid_map};
+use crate::map_util::{MapCache, get_map_cache_manager};
 use game_engine::common::ini::get_global_data;
 use game_engine::common::ini::ini_multiplayer::with_multiplayer_settings;
 use game_engine::common::rts::player_template::get_player_template_store;
@@ -157,16 +157,23 @@ impl SkirmishPreferences {
     }
 
     pub fn get_preferred_map(&self) -> String {
+        let cache = get_map_cache_manager();
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        self.preferred_map_in(&mut cache)
+    }
+
+    pub(crate) fn preferred_map_in(&self, cache: &mut MapCache) -> String {
+        cache.update_cache();
         let stored = self
             .data
             .get(MAP_KEY)
             .map(|value| quoted_printable_decode(value))
             .unwrap_or_default();
         let trimmed = stored.trim();
-        if !trimmed.is_empty() && is_valid_map(trimmed, true) {
+        if !trimmed.is_empty() && cache.find_map(trimmed).is_some_and(|meta| meta.is_multiplayer) {
             trimmed.to_string()
         } else {
-            get_default_map(true)
+            cache.default_map(true)
         }
     }
 
@@ -290,6 +297,7 @@ mod tests {
 
     #[test]
     fn typed_lobby_preferences_restore_slots_without_replacing_receiving_map_or_cash() {
+        crate::test_support::ensure_ambient_host();
         use crate::gui::skirmish_setup::{SkirmishLobby, SlotState};
 
         let mut source = SkirmishLobby::default();

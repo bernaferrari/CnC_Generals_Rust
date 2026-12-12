@@ -93,6 +93,7 @@ pub(crate) struct SkirmishGameOptionsState {
     static_text_game_speed: Option<Rc<RefCell<GameWindow>>>,
     listbox_info: Option<Rc<RefCell<GameWindow>>>,
     selected_map: Option<String>,
+    pub(crate) map_cache: Option<std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>>>,
     just_entered: bool,
     initial_gadget_delay: i32,
     still_needs_to_set_options: bool,
@@ -112,6 +113,14 @@ impl SkirmishGameOptionsState {
             setup,
             ..Self::default()
         }
+    }
+
+    fn map_cache(&self) -> std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>> {
+        self.map_cache.clone().unwrap_or_else(get_map_cache_manager)
+    }
+
+    fn map_metadata(&self, map: &str) -> Option<MapMetaData> {
+        self.map_cache().lock().unwrap_or_else(|e| e.into_inner()).find_map(map)
     }
 
     fn setup_handle(
@@ -322,9 +331,7 @@ fn update_map_preview(
         .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| UNKNOWN_MAP_PREVIEW_IMAGE.to_string());
     set_window_image(&state.map_window, &preview_name);
-    let cache = get_map_cache_manager();
-    let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let meta = cache_guard.find_map(&map_name);
+    let meta = state.map_metadata(&map_name);
     position_start_buttons(state, meta.as_ref(), receiving_manager);
     skirmish_map_preview::position_additional_images(
         meta.as_ref(),
@@ -725,15 +732,11 @@ fn populate_global_controls(
     }
 }
 
-fn sync_map_metadata(
-    setup: &std::sync::Mutex<crate::gui::skirmish_setup::SkirmishSetup>,
-    map_name: &str,
-) {
-    let cache = get_map_cache_manager();
-    let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let mut setup = setup.lock().unwrap_or_else(|e| e.into_inner());
+fn sync_map_metadata(state: &SkirmishGameOptionsState, map_name: &str) {
+    let meta = state.map_metadata(map_name);
+    let mut setup = state.setup.lock().unwrap_or_else(|e| e.into_inner());
     let info = setup.lobby_mut();
-    if let Some(meta) = cache_guard.find_map(map_name) {
+    if let Some(meta) = meta {
         info.set_map_crc(meta.crc);
         info.set_map_size(meta.filesize);
     } else {
@@ -752,7 +755,7 @@ fn sync_map_to_game_info(state: &SkirmishGameOptionsState) {
             info.set_map(map.clone());
             info.reset_start_spots();
         }
-        sync_map_metadata(&state.setup, map);
+        sync_map_metadata(state, map);
     }
 }
 
@@ -912,9 +915,7 @@ fn update_skirmish_game_options(
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         setup.lobby().get_map().to_string()
     });
-    let cache = get_map_cache_manager();
-    let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let meta = cache_guard.find_map(&map_name);
+    let meta = state.map_metadata(&map_name);
     let is_skirmish = meta
         .as_ref()
         .map(|meta| meta.is_multiplayer)
@@ -994,11 +995,7 @@ fn skirmish_update_slot_list(
         let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
         setup.lobby().get_map().to_string()
     };
-    let meta = {
-        let cache = get_map_cache_manager();
-        let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        cache_guard.find_map(&map_name)
-    };
+    let meta = state.map_metadata(&map_name);
     if let Some(text_entry) = state.text_entry_map_display.as_ref() {
         let label = map_display_name(&map_name, meta.as_ref());
         let _ = text_entry.borrow_mut().set_text(&label);
@@ -1250,7 +1247,7 @@ fn choose_default_map(state: &mut SkirmishGameOptionsState) {
     if state.selected_map.is_some() {
         return;
     }
-    let cache = get_map_cache_manager();
+    let cache = state.map_cache();
     let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     let mut candidates: Vec<_> = cache_guard
         .iter_maps()
@@ -1273,7 +1270,11 @@ fn choose_default_map(state: &mut SkirmishGameOptionsState) {
 
 fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
     let mut prefs = SkirmishPreferences::new();
-    let map_name = prefs.get_preferred_map();
+    let map_name = {
+        let cache = state.map_cache();
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        prefs.preferred_map_in(&mut cache)
+    };
     let uses_system_maps = prefs.uses_system_map_dir();
     let starting_cash = prefs.get_starting_cash();
     let superweapon_restricted = prefs.get_superweapon_restricted();
@@ -1329,7 +1330,7 @@ fn apply_skirmish_preferences(state: &mut SkirmishGameOptionsState) {
         setup.set_selected_map(map_name.clone());
         setup.set_use_system_maps(uses_system_maps);
     }
-    sync_map_metadata(&state.setup, &map_name);
+    sync_map_metadata(state, &map_name);
     state.selected_map = Some(map_name);
 }
 
@@ -1502,7 +1503,8 @@ fn parse_map_header_meta(map_name: &str, path: &std::path::Path) -> Option<MapMe
 
 enum SkirmishStartResult {
     Done,
-    Error(String),
+    MissingMap,
+    TooManyPlayers(i32),
     CheckCd,
 }
 
@@ -1531,9 +1533,28 @@ fn complete_skirmish_start(
     let result = with_state_on_owner(Some(owner), |state| start_skirmish_game(state, effects));
     match result {
         SkirmishStartResult::Done => {}
-        SkirmishStartResult::Error(body) => {
+        SkirmishStartResult::MissingMap | SkirmishStartResult::TooManyPlayers(_) => {
             effects.with_manager(|manager, effects| {
-                message_box_ok(&GameText::fetch("GUI:ErrorStartingGame"), &body, None, manager, effects)
+                let localized = |key: &str, fallback: &str| {
+                    let text = manager.fetch_game_text(key);
+                    if text.is_empty() || text.starts_with("MISSING:") {
+                        fallback.to_owned()
+                    } else {
+                        text
+                    }
+                };
+                let title = localized("GUI:ErrorStartingGame", "Couldn’t start the game");
+                let body = if let SkirmishStartResult::TooManyPlayers(limit) = result {
+                    let text = localized("GUI:TooManyPlayers", "This map supports up to %d players.");
+                    if text.contains("%d") {
+                        text.replace("%d", &limit.to_string())
+                    } else {
+                        format!("{text} {limit}")
+                    }
+                } else {
+                    localized("GUI:CantFindMap", "Map unavailable. Select another map and try again.")
+                };
+                message_box_ok(&title, &body, None, manager, effects)
             });
         }
         SkirmishStartResult::CheckCd => {
@@ -1606,25 +1627,16 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
     }
     log::info!("Skirmish Start map={map_name}");
 
-    // Residual: retail extract maps may be absent from MapCache.ini during headless
-    // boots. If the map file exists on disk, register a multiplayer meta so ButtonStart
-    // can post NewGame (C++ would already have TheMapCache populated from retail data).
-    {
-        let cache = get_map_cache_manager();
-        let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-        if cache_guard.find_map(&map_name).is_none() {
-            drop(cache_guard);
-            ensure_map_meta_registered(&map_name);
-        }
+    // Only headless fixtures lack a client cache. An archived retail map need
+    // not have an extracted file, and a live miss must follow the C++ error path.
+    if state.map_cache.is_none() {
+        ensure_map_meta_registered(&map_name);
     }
-    let cache = get_map_cache_manager();
-    let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(meta) = cache_guard.find_map(&map_name) else {
+    let Some(meta) = state.map_metadata(&map_name) else {
         log::warn!("Skirmish Start cache miss map={map_name}");
-        drop(cache_guard);
         state.button_pushed = false;
         set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), false);
-        return SkirmishStartResult::Error(GameText::fetch("GUI:CantFindMap"));
+        return SkirmishStartResult::MissingMap;
     };
 
     let player_count = {
@@ -1636,12 +1648,7 @@ fn start_skirmish_game(state: &mut SkirmishGameOptionsState, effects: &mut Windo
     if player_count > meta.num_players.max(0) as usize {
         state.button_pushed = false;
         set_skirmish_button_pushed(effects.window_manager_owner.expect("menu shell flags require WindowManagerOwner"), false);
-        let body = format!(
-            "{} {}",
-            GameText::fetch("GUI:TooManyPlayers"),
-            meta.num_players.max(0)
-        );
-        return SkirmishStartResult::Error(body);
+        return SkirmishStartResult::TooManyPlayers(meta.num_players.max(0));
     }
     if !is_first_cd_present() {
         state.button_pushed = false;

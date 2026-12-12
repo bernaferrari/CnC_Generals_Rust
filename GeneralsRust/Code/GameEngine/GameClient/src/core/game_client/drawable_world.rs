@@ -704,9 +704,13 @@ impl GameClient {
         &mut self,
         make_cache: impl FnOnce() -> crate::map_util::MapCache,
     ) -> std::sync::Arc<std::sync::Mutex<crate::map_util::MapCache>> {
-        self.map_cache_manager
-            .get_or_insert_with(|| std::sync::Arc::new(std::sync::Mutex::new(make_cache())))
-            .clone()
+        if let Some(cache) = &self.map_cache_manager {
+            return std::sync::Arc::clone(cache);
+        }
+        let cache = std::sync::Arc::new(std::sync::Mutex::new(make_cache()));
+        self.window_manager_owner.bind_skirmish_map_cache(&cache);
+        self.map_cache_manager = Some(std::sync::Arc::clone(&cache));
+        cache
     }
 
     pub fn ensure_video_player_slot(&mut self) -> crate::video_player::VideoPlayerHandle {

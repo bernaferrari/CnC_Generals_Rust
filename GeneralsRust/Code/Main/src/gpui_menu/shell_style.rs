@@ -36,18 +36,12 @@ pub(super) fn render(
                     .max_h_full()
                     .gap_3()
                     .children(logo.map(|path| {
-                        div()
-                            .w_full()
-                            .px_2()
-                            .py_1()
-                            .flex()
-                            .justify_center()
-                            .child(
-                                img(path)
-                                    .w_full()
-                                    .h(px(116.))
-                                    .object_fit(ObjectFit::Contain),
-                            )
+                        div().w_full().px_2().py_1().flex().justify_center().child(
+                            img(path)
+                                .w_full()
+                                .h(px(116.))
+                                .object_fit(ObjectFit::Contain),
+                        )
                     }))
                     .children(logo.is_none().then(|| {
                         div()
@@ -112,26 +106,130 @@ pub(super) fn stage(backdrop: StageBackdrop<'_>, colors: &ColorTokens) -> gpui_k
         ),
         StageBackdrop::Live3D => base,
     };
-    let dim = match backdrop {
-        StageBackdrop::Live3D => rgba(0x050b1614),
-        _ => rgba(0x050b1644),
+    base.child(div().absolute().inset_0().bg(rgba(0x050b1670)))
+}
+
+/// Compact mode keeps the navigation rail inside a 600-point window.
+/// Longer translated menus scroll independently of the logo.
+pub(super) fn command_rail(
+    controls: impl IntoElement,
+    backdrop: StageBackdrop<'_>,
+    logo: Option<&Path>,
+    colors: &ColorTokens,
+    compact: bool,
+) -> impl IntoElement {
+    use gpui_kit::{linear_color_stop, linear_gradient};
+    let logo_height = if compact { 86. } else { 124. };
+    let inset = if compact { 32. } else { 52. };
+    stage(backdrop, colors)
+        .child(div().absolute().inset_0().bg(linear_gradient(
+            90.,
+            linear_color_stop(rgba(0x030b1600), 0.36),
+            linear_color_stop(rgba(0x030b16b0), 1.),
+        )))
+        .child(
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_end()
+                .px(px(inset))
+                .py(px(inset))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .w(px(if compact { 304. } else { 350. }))
+                        .max_w_full()
+                        .max_h_full()
+                        .gap(px(if compact { 14. } else { 24. }))
+                        .children(logo.map(|path| {
+                            img(path)
+                                .flex_shrink_0()
+                                .w_full()
+                                .h(px(logo_height))
+                                .object_fit(ObjectFit::Contain)
+                        }))
+                        .children(logo.is_none().then(|| {
+                            div()
+                                .flex_shrink_0()
+                                .text_center()
+                                .text_color(colors.foreground)
+                                .font_weight(FontWeight::BOLD)
+                                .text_2xl()
+                                .child("GENERALS")
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .text_color(rgba(0xf2cd85ff))
+                                        .child("ZERO HOUR"),
+                                )
+                        }))
+                        .child(
+                            div()
+                                .min_h(px(0.))
+                                .overflow_hidden()
+                                .border_1()
+                                .border_color(rgba(0x6688a6bc))
+                                .bg(rgba(0x05101eea))
+                                .shadow_lg()
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .min_h(px(0.))
+                                        .p_2()
+                                        .overflow_y_scrollbar()
+                                        .id("shell-navigation")
+                                        .child(controls),
+                                ),
+                        ),
+                ),
+        )
+}
+
+pub(super) fn command_label(name: &str, text: &str, enabled: bool) -> gpui_kit::Div {
+    use gpui_kit::{SharedString, component::Icon};
+    let (icon, onward) = match name {
+        "ButtonSinglePlayer" => ("icons/play.svg", true),
+        "ButtonReturn" => ("icons/play.svg", false),
+        "ButtonRestart" => ("icons/rotate-cw.svg", false),
+        "ButtonSaveLoad" => ("icons/folder-open.svg", true),
+        "ButtonMultiplayer" | "ButtonMultiPlayer" => ("icons/globe.svg", true),
+        "ButtonLoad" | "ButtonLoadGame" | "ButtonLoadReplay" => ("icons/folder-open.svg", true),
+        "ButtonOptions" => ("icons/settings-2.svg", true),
+        "ButtonCredits" => ("icons/file-text.svg", false),
+        "ButtonExit" | "ButtonQuit" | "ButtonExitGame" => ("icons/close.svg", false),
+        "ButtonBack" | "ButtonCancel" | "ButtonDiffBack" | "ButtonLoadReplayBack"
+        | "ButtonSingleBack" | "ButtonMultiBack" => ("icons/arrow-left.svg", false),
+        "ButtonCampaign" => ("icons/flag.svg", true),
+        "ButtonTRAINING" => ("icons/play.svg", false),
+        "ButtonOnline" | "ButtonNetwork" => ("icons/globe.svg", true),
+        "ButtonReplay" | "ButtonReplays" => ("icons/rotate-cw.svg", true),
+        "ButtonSkirmish" | "ButtonChallenge" => ("icons/map.svg", true),
+        _ => ("icons/chevron-right.svg", false),
     };
-    base
-        // Subtle atmospheric vignette so foreground command panels always read crisply.
-        .child(div().absolute().inset_0().bg(dim))
-        // Iconic Generals gold ruler frame inset.
+    div()
+        .w_full()
+        .min_w(px(0.))
+        .flex()
+        .items_center()
+        .justify_start()
+        .text_left()
+        .gap_3()
+        .child(Icon::default().path(icon).size(px(18.)))
         .child(
             div()
-                .absolute()
-                .inset(px(20.))
-                .border_1()
-                .border_color(rgba(0xc29245aa)),
+                .flex_1()
+                .min_w(px(0.))
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(SharedString::from(text.to_owned())),
         )
-        .child(
-            div()
-                .absolute()
-                .inset(px(23.))
-                .border_1()
-                .border_color(rgba(0x5268d840)),
-        )
+        .children((onward && enabled).then(|| {
+            Icon::default()
+                .path("icons/chevron-right.svg")
+                .size(px(16.))
+        }))
 }

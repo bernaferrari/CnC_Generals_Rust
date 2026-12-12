@@ -2,11 +2,8 @@
 
 use gpui_kit::base::ColorTokens;
 use gpui_kit::component::scroll::ScrollableElement;
-use gpui_kit::{
-    AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgba,
-};
+use gpui_kit::{AnyElement, FontWeight, IntoElement, SharedString, div, prelude::*, px, rgba};
 use serde::{Deserialize, Serialize};
-use std::path::Path;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 pub(crate) enum OptionsArea {
@@ -53,31 +50,166 @@ pub(crate) struct OptionsLayout {
     pub version: Option<String>,
 }
 
+impl OptionsLayout {
+    fn active(&self, preferred: OptionsArea) -> Option<&OptionsSection> {
+        self.sections
+            .iter()
+            .find(|section| section.area == preferred)
+            .or_else(|| self.sections.first())
+    }
+
+    pub(super) fn navigation(
+        &self,
+        preferred: OptionsArea,
+        cx: &mut gpui_kit::Context<super::MenuView>,
+    ) -> Option<AnyElement> {
+        if self.sections.len() < 2 {
+            return None;
+        }
+        let active = self.active(preferred)?.area;
+        let tabs = self.sections.iter().enumerate().map(|(index, section)| {
+            let area = section.area;
+            let selected = area == active;
+            let label = section.heading.strip_suffix(" OPTIONS")
+                .or_else(|| section.heading.strip_suffix(" Options"))
+                .unwrap_or(&section.heading);
+            let label = match label {
+                "CONTROL" => "CONTROLS",
+                "Control" => "Controls",
+                _ => label,
+            };
+            let icon = match area {
+                OptionsArea::Display | OptionsArea::Advanced => "icons/monitor.svg",
+                OptionsArea::Audio => "icons/volume-2.svg",
+                OptionsArea::Controls => "icons/keyboard.svg",
+                OptionsArea::Network => "icons/globe.svg",
+                OptionsArea::Footer => "icons/ellipsis.svg",
+            };
+            div()
+                .id(("settings-category", index))
+                .role(gpui_kit::accesskit::Role::Tab)
+                .aria_selected(selected)
+                .aria_label(section.heading.clone())
+                .tab_index(index as isize)
+                .cursor_pointer()
+                .flex()
+                .flex_shrink_0()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .py_2()
+                .min_h(px(46.))
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .border_l_2()
+                .border_color(if selected {
+                    rgba(0xeac37cff)
+                } else {
+                    rgba(0x00000000)
+                })
+                .bg(if selected {
+                    rgba(0x19334dff)
+                } else {
+                    rgba(0x00000000)
+                })
+                .text_color(if selected {
+                    rgba(0xffdf9aff)
+                } else {
+                    rgba(0xc3d2e1ff)
+                })
+                .hover(|s| s.bg(rgba(0x203d57ff)))
+                .focus_visible(|s| s.border_color(rgba(0xffffffff)).bg(rgba(0x254867ff)))
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path(icon)
+                        .size(px(17.)),
+                )
+                .child(
+                    div()
+                        .min_w(px(0.))
+                        .flex_1()
+                        .child(SharedString::from(label.to_owned())),
+                )
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if view.options_area != area {
+                        view.options_area = area;
+                        view.open_picker = None;
+                        view.dragging_slider = None;
+                        cx.notify();
+                    }
+                }))
+        });
+        Some(
+            div()
+                .w(px(180.))
+                .flex_shrink_0()
+                .flex()
+                .flex_col()
+                .pt_3()
+                .tab_group()
+                .tab_index(0)
+                .tab_stop(false)
+                .bg(rgba(0x091626ff))
+                .border_r_1()
+                .border_color(rgba(0x49658388))
+                .children(tabs)
+                .into_any_element(),
+        )
+    }
+}
+
 pub(super) fn render(
     layout: &OptionsLayout,
+    preferred: OptionsArea,
+    navigation: Option<AnyElement>,
     backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
     mut control: impl FnMut(usize) -> Option<AnyElement>,
 ) -> impl IntoElement {
-    let border = rgba(0x5268d8b8);
-    let mut primary = div().flex().flex_wrap().gap_3();
-    let mut secondary = div().flex().flex_col().gap_3();
-    for section in &layout.sections {
+    let border = rgba(0x597ca2cc);
+    let section = layout.active(preferred);
+    let mut content = div()
+        .flex()
+        .flex_1()
+        .min_h(px(0.))
+        .min_w(px(0.))
+        .flex_col()
+        .tab_group()
+        .tab_index(1)
+        .tab_stop(false)
+        .gap_5()
+        .p_5()
+        .when(section.is_some_and(|s| s.area == OptionsArea::Audio), |panel| {
+            panel.gap_8().py_8()
+        })
+        .overflow_y_scrollbar()
+        .id((
+            "options-sections",
+            section.map_or(0, |section| section.area as usize),
+        ));
+    if let Some(section) = section {
         let mut full_rows = Vec::new();
         let mut compact_rows = Vec::new();
-        for row in &section.rows {
+        // Allocate tab indices in paint order, including interleaved WND checkboxes.
+        let rows = section.rows.iter();
+        for row in rows
+            .clone()
+            .filter(|row| !row.compact)
+            .chain(rows.filter(|row| row.compact))
+        {
             let Some(element) = control(row.index) else {
                 continue;
             };
             let cell = div()
+                .min_w(px(0.))
                 .flex()
                 .flex_col()
                 .gap_1()
                 .children(row.caption.as_ref().map(|caption| {
                     div()
-                        .text_xs()
+                        .text_sm()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(colors.muted_foreground)
+                        .text_color(colors.foreground)
                         .child(SharedString::from(caption.clone()))
                 }))
                 .child(element);
@@ -88,45 +220,29 @@ pub(super) fn render(
             }
         }
 
-        let panel = div()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .p_4()
-            .rounded_sm()
-            .border_1()
-            .border_color(rgba(0x5268d866))
-            .bg(rgba(0x0b1526e4))
-            .child(
+        if navigation.is_none() && !section.heading.is_empty() && section.heading != layout.title {
+            content = content.child(
                 div()
-                    .pb_1()
-                    .border_b_1()
-                    .border_color(rgba(0x5268d844))
-                    .text_xs()
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(rgba(0xe0b86cff))
-                    .child(SharedString::from(section.heading.to_uppercase())),
-            )
-            .children((!full_rows.is_empty()).then(|| {
-                div().flex().flex_col().gap_3().children(full_rows)
-            }))
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba(0xeac37cff))
+                    .child(SharedString::from(section.heading.clone())),
+            );
+        }
+        content = content
+            .children(full_rows.into_iter().map(|row| row.flex_shrink_0()))
             .children((!compact_rows.is_empty()).then(|| {
-                // True 2-column grid prevents awkward 48%-width wrap gaps.
                 div()
+                    .flex_shrink_0()
                     .grid()
                     .grid_cols(2)
                     .gap_2()
                     .children(compact_rows)
             }));
-
-        match section.area {
-            OptionsArea::Display | OptionsArea::Audio => {
-                primary = primary.child(panel.flex_1().min_w(px(280.)));
-            }
-            _ => secondary = secondary.child(panel),
-        }
     }
 
+    let mut footer = layout.footer.iter().filter_map(|index| control(*index));
+    let back = (layout.footer.len() > 1).then(|| footer.next()).flatten();
     super::shell_style::stage(backdrop, colors).child(
         div()
             .relative()
@@ -134,13 +250,14 @@ pub(super) fn render(
             .flex()
             .justify_center()
             .items_center()
-            .px(px(42.))
-            .py(px(30.))
+            .px(px(24.))
+            .py(px(20.))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .w(px(880.))
+                    .w(px(800.))
+                    .h(px(480.))
                     .max_w_full()
                     .max_h_full()
                     .bg(rgba(0x07101ef2))
@@ -165,34 +282,15 @@ pub(super) fn render(
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(colors.foreground)
                                     .child(SharedString::from(layout.title.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(colors.muted_foreground)
-                                    .child("ESC to go back"),
                             ),
                     )
                     .child(
                         div()
+                            .flex()
                             .flex_1()
                             .min_h(px(0.))
-                            .flex()
-                            .flex_col()
-                            .gap_3()
-                            .p_4()
-                            .overflow_y_scrollbar()
-                            .id((
-                                "options-sections",
-                                usize::from(
-                                    layout
-                                        .sections
-                                        .iter()
-                                        .any(|s| s.area == OptionsArea::Advanced),
-                                ),
-                            ))
-                            .child(primary)
-                            .child(secondary),
+                            .children(navigation)
+                            .child(content),
                     )
                     .child(
                         div()
@@ -202,27 +300,70 @@ pub(super) fn render(
                             .justify_between()
                             .gap_3()
                             .flex_wrap()
-                            .px_5()
-                            .py_3()
+                            .p(px(12.))
                             .bg(rgba(0x0b1628ea))
                             .border_t_1()
                             .border_color(border)
+                            .tab_group()
+                            .tab_index(2)
+                            .tab_stop(false)
+                            .children(back)
                             .child(
                                 div()
+                                    .flex_1()
                                     .text_xs()
                                     .text_color(colors.muted_foreground)
-                                    .children(layout.version.as_ref().map(|version| {
-                                        SharedString::from(version.clone())
-                                    })),
+                                    .children(
+                                        layout
+                                            .version
+                                            .as_ref()
+                                            .map(|version| SharedString::from(version.clone())),
+                                    ),
                             )
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
+                                    .flex_wrap()
+                                    .justify_end()
                                     .gap_2()
-                                    .children(layout.footer.iter().filter_map(|index| control(*index))),
+                                    .children(footer),
                             ),
                     ),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout(areas: &[OptionsArea]) -> OptionsLayout {
+        OptionsLayout {
+            title: "Options".into(),
+            sections: areas
+                .iter()
+                .map(|&area| OptionsSection {
+                    area,
+                    heading: area.heading_key().into(),
+                    rows: Vec::new(),
+                })
+                .collect(),
+            footer: Vec::new(),
+            version: None,
+        }
+    }
+
+    #[test]
+    fn settings_preserve_the_selected_category_across_advanced_display() {
+        use OptionsArea::*;
+        let options = layout(&[Display, Audio, Controls]);
+        let advanced = layout(&[Advanced]);
+        let selected = Audio;
+        assert_eq!(options.active(selected).map(|s| s.area), Some(Audio));
+        assert_eq!(advanced.active(selected).map(|s| s.area), Some(Advanced));
+        assert_eq!(options.active(selected).map(|s| s.area), Some(Audio));
+        assert_eq!(options.active(Network).map(|s| s.area), Some(Display));
+        assert!(layout(&[]).active(Display).is_none());
+    }
 }

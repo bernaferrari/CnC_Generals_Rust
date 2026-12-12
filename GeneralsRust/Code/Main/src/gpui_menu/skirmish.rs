@@ -7,7 +7,7 @@ use gpui_kit::{
     rgba,
 };
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct BattleHonor {
@@ -33,7 +33,7 @@ impl gpui_kit::Render for HonorTooltip {
             .border_color(if self.1 {
                 rgba(0xe0b86ccc)
             } else {
-                rgba(0x5268d899)
+                rgba(0x6287a799)
             })
             .px_3()
             .py_2()
@@ -51,7 +51,11 @@ impl gpui_kit::Render for HonorTooltip {
                     } else {
                         rgba(0x93a4baff)
                     })
-                    .child(if self.1 { "EARNED HONOR" } else { "LOCKED HONOR" }),
+                    .child(if self.1 {
+                        "EARNED HONOR"
+                    } else {
+                        "LOCKED HONOR"
+                    }),
             )
             .child(
                 div()
@@ -67,6 +71,7 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
     div()
         .flex()
         .flex_col()
+        .flex_shrink_0()
         .gap_1()
         .w_full()
         .child(
@@ -86,7 +91,10 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
                         .text_xs()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(rgba(0xe0b86cff))
-                        .child(SharedString::from(format!("{earned_count}/{}", honors.len()))),
+                        .child(SharedString::from(format!(
+                            "{earned_count}/{}",
+                            honors.len()
+                        ))),
                 ),
         )
         .child(
@@ -98,7 +106,7 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
                 .p_2()
                 .rounded_sm()
                 .border_1()
-                .border_color(rgba(0x5268d855))
+                .border_color(rgba(0x6287a755))
                 .bg(rgba(0x091323cc))
                 .children(honors.iter().enumerate().map(|(index, honor)| {
                     let label = SharedString::from(honor.label.clone());
@@ -114,7 +122,7 @@ pub(super) fn render_honors(honors: &[BattleHonor]) -> AnyElement {
                         .border_color(if earned {
                             rgba(0xe0b86c88)
                         } else {
-                            rgba(0x5268d828)
+                            rgba(0x6287a728)
                         })
                         .bg(if earned {
                             rgba(0x1a273bcc)
@@ -151,7 +159,7 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
         .p_2()
         .rounded_sm()
         .border_1()
-        .border_color(rgba(0x5268d844))
+        .border_color(rgba(0x6287a75e))
         .bg(rgba(0x091323b8))
         .children(stats.iter().map(|(label, value)| {
             div()
@@ -162,7 +170,7 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
                 .px_2()
                 .py_1()
                 .border_b_1()
-                .border_color(rgba(0x5268d828))
+                .border_color(rgba(0x6287a728))
                 .text_sm()
                 .child(
                     div()
@@ -179,10 +187,19 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
         .into_any_element()
 }
 
+pub(super) fn sidebar_width(width: f32, map_browser: bool) -> f32 {
+    if map_browser {
+        (width * 0.34).clamp(268., 344.)
+    } else {
+        (width * 0.29).clamp(248., 356.)
+    }
+}
+
 pub(super) fn render(
     screen: &MenuScreen,
     backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
+    (width, height): (f32, f32),
     mut control: impl FnMut(usize, MenuRow<'_>) -> AnyElement,
 ) -> impl IntoElement {
     let map_browser = screen.layout == "skirmishmapselectmenu.wnd";
@@ -190,8 +207,11 @@ pub(super) fn render(
     let mut main = Vec::new();
     let mut captions = Vec::new();
     let mut map = Vec::new();
+    let mut map_actions = Vec::new();
     let mut honors = Vec::new();
-    let mut settings = Vec::new();
+    let mut speed = Vec::new();
+    let mut funds = Vec::new();
+    let mut limits = Vec::new();
     let mut official = Vec::new();
     let mut unofficial = Vec::new();
     let mut primary = Vec::new();
@@ -208,12 +228,12 @@ pub(super) fn render(
             MenuRow::Control(MenuControl::Slider(slider))
                 if slider.name.ends_with(":SliderGameSpeed") =>
             {
-                &mut settings
+                &mut speed
             }
             MenuRow::Control(MenuControl::Choices(choice))
                 if choice.name.ends_with(":ComboBoxStartingCash") =>
             {
-                &mut settings
+                &mut funds
             }
             MenuRow::Control(MenuControl::Text(entry))
                 if entry.name.ends_with(":TextEntryMapDisplay") =>
@@ -224,9 +244,9 @@ pub(super) fn render(
                 action: MenuAction::Press(name),
                 ..
             }) => match name.rsplit(':').next() {
-                Some("ButtonSelectMap") => &mut map,
+                Some("ButtonSelectMap") => &mut map_actions,
                 Some("ButtonReset") => &mut honors,
-                Some("CheckboxLimitSuperweapons") => &mut settings,
+                Some("CheckboxLimitSuperweapons") => &mut limits,
                 Some("RadioButtonSystemMaps") => &mut official,
                 Some("RadioButtonUserMaps") => &mut unofficial,
                 Some("ButtonStart" | "ButtonOK") => &mut primary,
@@ -238,32 +258,48 @@ pub(super) fn render(
         entries.push(control(index, row));
     }
     let filters: Vec<_> = official.into_iter().chain(unofficial).collect();
-    let border = rgba(0x5268d8b8);
+    let show_sidebar =
+        !map.is_empty() || !map_actions.is_empty() || !captions.is_empty() || !honors.is_empty();
+    let border = rgba(0x6287a7b8);
+    let compact = width < 1024. || height < 740.;
+    let narrow = width < 920.;
     let actions = div()
         .flex()
         .flex_shrink_0()
         .items_center()
         .gap_3()
         .bg(rgba(0x0a1527eb))
-        .when(map_browser, |row| {
-            row.justify_end()
-                .px_5()
-                .py_3()
-                .border_t_1()
-                .border_color(border)
-        })
-        .when(!map_browser, |row| {
-            row.justify_between()
-                .px_5()
-                .py_3()
-                .border_t_1()
-                .border_color(border)
-        })
-        .children(if map_browser {
-            footer.into_iter().chain(primary).collect::<Vec<_>>()
-        } else {
-            primary.into_iter().chain(footer).collect::<Vec<_>>()
-        });
+        .justify_between()
+        .p(px(if compact { 8. } else { 12. }))
+        .border_t_1()
+        .border_color(border)
+        .children(footer)
+        .children(primary);
+    // Keep the three game settings together, independent of roster scrolling.
+    // The authored control order varies between WND files.
+    let rules = (!speed.is_empty() || !funds.is_empty() || !limits.is_empty()).then(|| {
+        let column = |weight: f32| {
+            div()
+                .flex()
+                .flex_col()
+                .min_w(px(0.))
+                .flex_basis(px(0.))
+                .flex_grow(weight)
+        };
+        div()
+            .flex()
+            .flex_shrink_0()
+            .items_end()
+            .gap(px(if narrow { 14. } else { 28. }))
+            .px_4()
+            .py(px(if compact { 10. } else { 16. }))
+            .bg(rgba(0x0d1d30ed))
+            .border_t_1()
+            .border_color(rgba(0x48688388))
+            .children((!speed.is_empty()).then(|| column(1.4).children(speed)))
+            .children((!funds.is_empty()).then(|| column(0.87).children(funds)))
+            .children((!limits.is_empty()).then(|| column(1.03).children(limits)))
+    });
     let base = div().relative().size_full();
     let base = match backdrop {
         super::shell_style::StageBackdrop::Solid => base.bg(colors.background),
@@ -292,15 +328,15 @@ pub(super) fn render(
                 .flex_col()
                 .items_center()
                 .gap_3()
-                .px(px(42.))
-                .py(px(28.))
+                .px(px(if compact { 14. } else { 36. }))
+                .py(px(if compact { 14. } else { 32. }))
                 .child(
                     div()
                         .flex()
                         .flex_1()
                         .w_full()
                         .min_h(px(0.))
-                        .when(map_browser, |pane| pane.max_w(px(860.)).my_4())
+                        .max_w(px(if map_browser { 920. } else { 1240. }))
                         .flex_col()
                         .border_1()
                         .border_t_2()
@@ -313,8 +349,8 @@ pub(super) fn render(
                                 .flex_shrink_0()
                                 .items_center()
                                 .justify_between()
-                                .px_5()
-                                .py_3()
+                                .px_4()
+                                .py(px(if compact { 6. } else { 12. }))
                                 .bg(rgba(0x0d1b31ea))
                                 .border_b_1()
                                 .border_color(border)
@@ -325,20 +361,14 @@ pub(super) fn render(
                                         .font_weight(FontWeight::BOLD)
                                         .child(title),
                                 )
-                                .child(
-                                    div()
-                                        .text_xs()
-                                        .text_color(colors.muted_foreground)
-                                        .child("ESC to go back"),
-                                )
                         }))
                         .child(
                             div()
                                 .flex()
                                 .flex_1()
                                 .min_h(px(0.))
-                                .gap_4()
-                                .p_4()
+                                .gap(px(if compact { 8. } else { 16. }))
+                                .p(px(if compact { 8. } else { 16. }))
                                 .child(
                                     div()
                                         .flex()
@@ -351,7 +381,7 @@ pub(super) fn render(
                                                 .flex()
                                                 .gap_2()
                                                 .border_b_1()
-                                                .border_color(rgba(0x5268d850))
+                                                .border_color(rgba(0x6287a750))
                                                 .children(filters)
                                         }))
                                         .child(
@@ -364,7 +394,7 @@ pub(super) fn render(
                                                 .overflow_hidden()
                                                 .when(map_browser, |list| {
                                                     list.border_1()
-                                                        .border_color(rgba(0x5268d844))
+                                                        .border_color(rgba(0x6287a75e))
                                                         .bg(rgba(0x081120cc))
                                                         .rounded_sm()
                                                 })
@@ -375,79 +405,51 @@ pub(super) fn render(
                                                         .min_h(px(0.))
                                                         .flex_col()
                                                         .when(!map_browser, |list| list.gap_2())
-                                                        .overflow_y_scrollbar()
-                                                        .id(("skirmish-settings", usize::from(map_browser)))
-                                                        .children(main),
+                                                        .overflow_scrollbar()
+                                                        .id((
+                                                            "skirmish-settings",
+                                                            usize::from(map_browser),
+                                                        ))
+                                                        .children(main.into_iter().map(|item| {
+                                                            div().flex_shrink_0().child(item)
+                                                        })),
                                                 ),
-                                        )
-                                        .children((!settings.is_empty()).then(|| {
-                                            div()
-                                                .flex()
-                                                .flex_shrink_0()
-                                                .flex_col()
-                                                .gap_2()
-                                                .p_3()
-                                                .rounded_sm()
-                                                .border_1()
-                                                .border_color(rgba(0x5268d855))
-                                                .bg(rgba(0x091323d8))
-                                                .child(
-                                                    div()
-                                                        .text_xs()
-                                                        .font_weight(FontWeight::BOLD)
-                                                        .text_color(rgba(0xe0b86cff))
-                                                        .child("MATCH RULES"),
-                                                )
-                                                .child(
-                                                    div()
-                                                        .flex()
-                                                        .flex_wrap()
-                                                        .items_end()
-                                                        .gap_3()
-                                                        .children(settings.into_iter().map(
-                                                            |control| {
-                                                                div()
-                                                                    .min_w(px(176.))
-                                                                    .flex_1()
-                                                                    .child(control)
-                                                            },
-                                                        )),
-                                                )
-                                        })),
+                                        ),
                                 )
-                                .children(
-                                    (!map.is_empty() || !captions.is_empty() || !honors.is_empty())
-                                        .then(|| {
-                                            // Outer non-scrolling card holds border/bg/rounded; inner child scrolls.
+                                .children(show_sidebar.then(|| {
+                                    // Outer non-scrolling card holds border/bg/rounded; inner child scrolls.
+                                    div()
+                                        .w(px(sidebar_width(width, map_browser)))
+                                        .min_h(px(0.))
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .flex_col()
+                                        .overflow_hidden()
+                                        .rounded_sm()
+                                        .border_1()
+                                        .border_color(rgba(0x6287a75e))
+                                        .bg(rgba(0x081222cc))
+                                        .child(
                                             div()
-                                                .w(px(278.))
-                                                .min_h(px(0.))
-                                                .flex_shrink_0()
                                                 .flex()
+                                                .flex_1()
+                                                .min_h(px(0.))
                                                 .flex_col()
-                                                .overflow_hidden()
-                                                .rounded_sm()
-                                                .border_1()
-                                                .border_color(rgba(0x5268d844))
-                                                .bg(rgba(0x081222cc))
-                                                .child(
-                                                    div()
-                                                        .flex()
-                                                        .flex_1()
-                                                        .min_h(px(0.))
-                                                        .flex_col()
-                                                        .items_center()
-                                                        .gap_2()
-                                                        .p_3()
-                                                        .overflow_y_scrollbar()
-                                                        .id(("skirmish-sidebar", usize::from(map_browser)))
-                                                        .children(captions)
-                                                        .children(map)
-                                                        .children(honors),
-                                                )
-                                        }),
-                                ),
+                                                .items_center()
+                                                .gap_2()
+                                                .p(px(if narrow { 4. } else { 12. }))
+                                                .overflow_y_scrollbar()
+                                                .id(("skirmish-sidebar", usize::from(map_browser)))
+                                                .children(captions)
+                                                .children(map)
+                                                .children(map_actions.into_iter().map(|action| {
+                                                    div().w_full().flex().flex_col().child(action)
+                                                }))
+                                                .children(honors),
+                                        )
+                                })),
                         )
+                        .children(rules)
                         .child(actions),
                 ),
         )

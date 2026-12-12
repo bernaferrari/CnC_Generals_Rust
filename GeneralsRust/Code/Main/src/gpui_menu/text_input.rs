@@ -148,8 +148,29 @@ impl TextInput {
 
     fn index_for_x(&self, x: Pixels) -> usize {
         self.display.as_ref().map_or(self.value.len(), |(origin, line)| {
-            line.closest_index_for_x(x - origin.x).min(self.value.len())
+            // The last shaped line may predate an IME commit.
+            self.value.floor_char_boundary(line.closest_index_for_x(x - origin.x))
         })
+    }
+
+    fn word_at(text: &str, index: usize) -> Range<usize> {
+        let Some((start, ch)) = text[index..].chars().next().map(|ch| (index, ch))
+            .or_else(|| text.char_indices().next_back())
+        else {
+            return 0..0;
+        };
+        let same_kind = |other: char| {
+            if ch.is_alphanumeric() {
+                other.is_alphanumeric()
+            } else if ch.is_whitespace() {
+                other.is_whitespace()
+            } else {
+                ch == other
+            }
+        };
+        let left = text[..start].trim_end_matches(same_kind).len();
+        let right = text.len() - text[start..].trim_start_matches(same_kind).len();
+        left..right
     }
 
     fn word_previous(&self) -> usize {
@@ -347,11 +368,8 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let (origin, line) = self.display.as_ref()?;
-        let index = line
-            .closest_index_for_x(position.x - origin.x)
-            .min(self.value.len());
-        Some(self.to_utf16(index))
+        self.display.as_ref()?;
+        Some(self.to_utf16(self.index_for_x(position.x)))
     }
 }
 
@@ -464,7 +482,7 @@ impl Render for TextInput {
                                     point(origin.x + left, bounds.top()),
                                     size(width, bounds.size.height),
                                 ),
-                                rgba(0x58a5fa66),
+                                rgba(0x426d99cc),
                             ));
                         }
                     }
@@ -516,11 +534,17 @@ impl Render for TextInput {
 
         let container = div()
             .id(SharedString::from(self.field.name.clone()))
+            .role(gpui::accesskit::Role::TextInput)
+            .aria_label(self.field.label.clone())
+            .aria_placeholder(self.field.placeholder.clone())
+            .aria_value(self.value.clone())
+            .min_w(px(0.))
+            .text_color(colors.foreground)
             .border_1()
             .border_color(if is_focused {
-                rgba(0xbaff0ccc).into()
+                rgba(0xe6be78ff).into()
             } else if is_roster_name {
-                rgba(0x5268d866).into()
+                rgba(0x547799b3).into()
             } else {
                 colors.border
             })
@@ -546,7 +570,7 @@ impl Render for TextInput {
                 .tab_index(0)
                 .hover(|style| {
                     if is_focused {
-                        style.border_color(rgba(0xbaff0cff))
+                        style.border_color(rgba(0xffd78cff))
                     } else {
                         style.border_color(colors.ring)
                     }
@@ -565,9 +589,9 @@ impl Render for TextInput {
                             input.cursor = input.value.len();
                             input.dragging = false;
                         } else if event.click_count == 2 {
-                            input.cursor = input.index_for_x(event.position.x);
-                            input.anchor = input.word_previous();
-                            input.cursor = input.word_next();
+                            let word = Self::word_at(&input.value, input.index_for_x(event.position.x));
+                            input.anchor = word.start;
+                            input.cursor = word.end;
                             input.dragging = false;
                         } else {
                             input.cursor = input.index_for_x(event.position.x);
@@ -582,5 +606,19 @@ impl Render for TextInput {
         } else {
             container.opacity(0.6)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TextInput;
+
+    #[test]
+    fn double_click_selects_only_the_clicked_run() {
+        let text = "Red  Équipe-二";
+        for (index, expected) in [(0, "Red"), (3, "  "), (5, "Équipe"), (12, "-"), (text.len(), "二")] {
+            assert_eq!(&text[TextInput::word_at(text, index)], expected);
+        }
+        assert_eq!(TextInput::word_at("", 0), 0..0);
     }
 }

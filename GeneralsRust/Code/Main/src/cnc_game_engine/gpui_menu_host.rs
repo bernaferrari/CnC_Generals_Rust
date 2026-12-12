@@ -120,6 +120,7 @@ struct MenuArtCache {
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
     window: Option<MenuWindow>,
+    classic_buttons: bool,
     game_window_hidden: bool,
     unavailable: bool,
     shell_backdrop: Option<ShellBackdrop>,
@@ -134,15 +135,18 @@ pub(super) struct GpuiMenuHost {
 
 impl GpuiMenuHost {
     pub(super) fn new(user_data_root: Option<&Path>) -> Self {
-        Self { user_data_root: user_data_root.map(Path::to_path_buf), ..Self::default() }
+        Self {
+            user_data_root: user_data_root.map(Path::to_path_buf),
+            classic_buttons: crate::gpui_menu::classic_style(),
+            ..Self::default()
+        }
     }
 
     #[cfg(target_os = "macos")]
     pub(super) fn new_in_process(user_data_root: Option<&Path>) -> Self {
         Self {
-            user_data_root: user_data_root.map(Path::to_path_buf),
             in_process_mode: true,
-            ..Self::default()
+            ..Self::new(user_data_root)
         }
     }
 
@@ -214,9 +218,10 @@ impl GpuiMenuHost {
         world: &std::sync::Arc<gamelogic::system::engine_stores::WorldServices>,
         assets: &std::sync::Mutex<crate::assets::manager::AssetManager>,
     ) {
-        let styled_buttons = screen.uses_shell_scene() || screen.uses_skirmish_layout()
-            || screen.layout == "scorescreen.wnd";
-        if !styled_buttons && !screen.controls.iter().any(|control| {
+        // Native controls need no WND strip decoding or temporary PNG exports.
+        let styled_buttons = self.classic_buttons && (screen.uses_shell_scene()
+            || screen.uses_skirmish_layout() || screen.layout == "scorescreen.wnd");
+        if !styled_buttons && !screen.uses_skirmish_layout() && !screen.controls.iter().any(|control| {
             matches!(
                 control,
                 MenuControl::ScoreSummary(_)
@@ -446,6 +451,26 @@ impl CnCGameEngine {
         MenuProjection::Active(screen)
     }
 
+    /// OptionsMenu.cpp reads the active game's preferences and applies terrain
+    /// detail immediately. Only native WM dispatch lends both to the callback.
+    /// Use the original gadget's coordinates without moving the gameplay cursor.
+    fn press_gpui_options_gadget(&mut self, name: &str) -> Result<bool, String> {
+        let Some((x, y)) = self.named_gadget_center_if_hittable(name) else {
+            return Ok(false);
+        };
+        let mut used = false;
+        for pressed in [true, false] {
+            used |= self.dispatch_os_mouse_to_window_manager(
+                winit::event::MouseButton::Left,
+                pressed,
+                x,
+                y,
+                super::input::MouseInputOrigin::Injected,
+            )?;
+        }
+        Ok(used)
+    }
+
     pub(super) fn apply_gpui_menu_action(
         &mut self,
         layout: &str,
@@ -454,7 +479,8 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         let services = std::sync::Arc::clone(&self.game_logic.world_services);
         gamelogic::system::engine_stores::with_world_services(&services, || {
-            self.with_receiving_menu_effects(|effects| {
+            let mut options_click = None;
+            let handled = self.with_receiving_menu_effects(|effects| {
                 for edit in edits {
                     if !game_client::gui::game_window::set_named_menu_text(
                         &edit.name,
@@ -472,6 +498,18 @@ impl CnCGameEngine {
                         if layout == "mainmenu.wnd" {
                             game_client::gui::reveal_main_menu_first_input_like_cpp(effects);
                         }
+                        // Release the edits' manager borrow before native dispatch.
+                        if name.starts_with("OptionsMenu.wnd:")
+                            || matches!(
+                                name.as_str(),
+                                "MainMenu.wnd:ButtonOptions"
+                                    | "QuitMenu.wnd:ButtonOptions"
+                                    | "QuitNoSave.wnd:ButtonOptions"
+                            )
+                        {
+                            options_click = Some(name);
+                            return true;
+                        }
                         game_client::gui::dispatch_os_click_named_window(&name, effects)
                     }
                     MenuAction::RightPress(name) => {
@@ -488,7 +526,11 @@ impl CnCGameEngine {
                         game_client::gui::game_window::select_named_menu_item(&name, index, effects)
                     }
                 }
-            })
+            })?;
+            match options_click {
+                Some(name) => self.press_gpui_options_gadget(&name),
+                None => Ok(handled),
+            }
         })?;
         if matches!(active_menu(self), MenuProjection::Close) {
             if let Some(menu) = self.gpui_menu.as_mut() {
@@ -842,7 +884,15 @@ impl ControlProjection {
             }
         }
 
-        footer.sort_by_key(|&index| placements[index].position.0);
+        footer.sort_by_key(|&index| match placements[index].name.as_str() {
+            "ButtonBack" | "ButtonAdvanceBack" => 0,
+            "ButtonDefaults" => 1,
+            _ => 2,
+        });
+        // The offline build has no IP providers or NAT refresh callback.
+        // Leave those WND controls intact for builds that implement networking.
+        #[cfg(not(feature = "network"))]
+        sections.remove(&OptionsArea::Network);
         let sections = sections.into_iter().map(|(area, mut indices)| {
             indices.sort_by_key(|&index| {
                 let (x, y) = placements[index].position;
@@ -1142,7 +1192,11 @@ fn collect_controls(
             projection.push(window, area, MenuControl::Text(MenuText {
                 name: name.to_owned(),
                 label: window.get_tooltip().to_owned(),
-                value: entry.text().to_owned(),
+                value: if area == OptionsArea::Network && entry.text() == "Entry" {
+                    String::new()
+                } else {
+                    entry.text().to_owned()
+                },
                 placeholder: entry.placeholder().to_owned(),
                 enabled,
                 max_bytes: entry.max_typed_len(),

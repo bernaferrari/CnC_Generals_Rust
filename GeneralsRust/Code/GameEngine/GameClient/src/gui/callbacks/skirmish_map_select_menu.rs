@@ -14,7 +14,7 @@ use crate::gui::{
 };
 use crate::map_util::{
     find_draw_positions, get_map_cache_manager, get_map_preview_image,
-    get_supply_and_tech_image_locations, populate_map_listbox, populate_map_listbox_no_reset,
+    get_supply_and_tech_image_locations, append_cached_maps,
 };
 use game_engine::common::ini::ini_map_cache::MapMetaData;
 use game_engine::common::name_key_generator::NameKeyGenerator;
@@ -43,7 +43,14 @@ pub(crate) struct SkirmishMapSelectState {
     listbox_map: Option<Rc<RefCell<GameWindow>>>,
     map_preview: Option<Rc<RefCell<GameWindow>>>,
     selected_map: Option<String>,
+    pub(crate) map_cache: Option<Arc<Mutex<crate::map_util::MapCache>>>,
     use_system_maps: bool,
+}
+
+impl SkirmishMapSelectState {
+    fn map_cache(&self) -> Arc<Mutex<crate::map_util::MapCache>> {
+        self.map_cache.clone().unwrap_or_else(get_map_cache_manager)
+    }
 }
 
 fn map_select_state_on_owner(
@@ -152,13 +159,16 @@ fn populate_map_list(state: &mut SkirmishMapSelectState) {
     let Some(widget) = listbox_guard.list_box_mut() else {
         return;
     };
+    let handle = state.map_cache();
+    let cache = handle.lock().unwrap_or_else(|e| e.into_inner());
+    widget.clear();
     let map_to_select = state.selected_map.as_deref();
     if state.use_system_maps {
-        populate_map_listbox(widget, true, true, map_to_select);
+        append_cached_maps(&cache, widget, true, true, map_to_select);
     } else {
         // C++ parity: user-map mode first appends single-player user maps, then multiplayer user maps.
-        populate_map_listbox(widget, false, false, map_to_select);
-        populate_map_listbox_no_reset(widget, false, true, map_to_select);
+        append_cached_maps(&cache, widget, false, false, map_to_select);
+        append_cached_maps(&cache, widget, false, true, map_to_select);
     }
     if widget.selected_item().is_none() && !widget.items().is_empty() {
         let _ = widget.select_index(0, KeyModifiers::none());
@@ -234,7 +244,7 @@ fn update_preview(
     };
     let preview_name = resolve_preview_image_name(get_map_preview_image(&map_name));
     set_window_image(&state.map_preview, &preview_name);
-    let cache = get_map_cache_manager();
+    let cache = state.map_cache();
     let cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     let meta = cache_guard.find_map(&map_name);
     if let Some(preview) = state.map_preview.as_ref() {
@@ -287,7 +297,7 @@ pub fn skirmish_map_select_menu_init(
         }
     }
 
-    if let Ok(mut cache) = get_map_cache_manager().lock() {
+    if let Ok(mut cache) = state.map_cache().lock() {
         cache.update_cache();
         if let Some(meta) = state.selected_map.as_deref().and_then(|map| cache.find_map(map)) {
             state.use_system_maps = meta.is_official;
@@ -357,7 +367,7 @@ fn commit_skirmish_map_selection(state: &SkirmishMapSelectState, effects: &Windo
     let Some(map_name) = state.selected_map.as_ref() else {
         return;
     };
-    let cache = get_map_cache_manager();
+    let cache = state.map_cache();
     let meta = cache.lock().ok().and_then(|cache| cache.find_map(map_name));
     {
         let setup_handle = get_skirmish_setup(effects.window_manager_owner);
@@ -1199,6 +1209,63 @@ mod tests {
             state.selected_map.as_deref(),
             Some("maps/map_two/map_two.map")
         );
+    }
+
+    #[test]
+    fn archive_map_picker_and_launch_share_only_the_receiving_clients_cache() {
+        use crate::core::game_client::{ClientInputAuthority, GameClient};
+        use crate::gui::callbacks::skirmish_game_options_menu::simulate_skirmish_start_button_gadget_selected;
+        use crate::map_util::MapCache;
+
+        crate::test_support::ensure_ambient_host();
+        // No extracted .map file. Two applications have different revisions
+        // of the same path, just as with different mounted BIG archives.
+        let path = "maps/archived valley/archived valley.map";
+        let make_client = |crc| {
+            let mut client =
+                GameClient::new_with_input_authority(ClientInputAuthority::NativeHosted).unwrap();
+            let cache = client.ensure_map_cache_manager_with(MapCache::new_owned);
+            let mut meta = MapMetaData::default();
+            meta.crc = crc;
+            meta.filesize = 1234;
+            meta.is_multiplayer = true;
+            meta.is_official = true;
+            meta.num_players = 4;
+            meta.display_name =
+                game_engine::common::ini::ini_map_cache::UnicodeString::from_string(
+                    "Archived Valley (4)".to_owned(),
+                );
+            cache.lock().unwrap().insert_map_metadata_for_tests(path.into(), meta);
+            client
+        };
+        let first = make_client(11);
+        let second = make_client(22);
+        for (client, crc) in [(&first, 11), (&second, 22)] {
+            let owner = client.window_manager_owner_ref();
+            let mut messages = Vec::new();
+            let mut effects = WindowEventEffects::new(&mut messages);
+            effects.window_manager_owner = Some(owner);
+            effects.menu_world = Some(Default::default());
+            {
+                let handle = owner.skirmish_map_select_state_handle();
+                let mut state = handle.lock().unwrap();
+                let list = crate::gui::gadgets::ListBox::new(9, 0, 0, 200, 80);
+                let mut window = GameWindow::new();
+                window.set_widget(crate::gui::WindowWidget::ListBox(list));
+                state.listbox_map = Some(Rc::new(RefCell::new(window)));
+                state.use_system_maps = true;
+                populate_map_list(&mut state);
+                assert_eq!(state.selected_map.as_deref(), Some(path));
+                commit_skirmish_map_selection(&state, &effects);
+            }
+            assert!(simulate_skirmish_start_button_gadget_selected(&mut effects));
+            let launch = effects.emitted_messages.iter()
+                .find_map(|message| message.skirmish_launch())
+                .expect("an archived map can launch without an extracted file");
+            assert_eq!(launch.map, path);
+            assert_eq!(launch.game_info.map_crc, crc);
+            assert_eq!(launch.game_info.map_size, 1234);
+        }
     }
 
     #[test]

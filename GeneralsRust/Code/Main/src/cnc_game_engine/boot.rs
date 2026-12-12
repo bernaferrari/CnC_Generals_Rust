@@ -1325,6 +1325,8 @@ impl CnCGameEngine {
                     game_client::core::game_client::ClientInputAuthority::NativeHosted,
                 )
                 .map_err(|e| anyhow::anyhow!("Failed to create GameClient: {e}"))?;
+            client.bind_options_preferences_path(&camera_options_path)
+                .map_err(anyhow::Error::msg)?;
             client.bind_native_audio_instance(
                 std::sync::Arc::clone(&native_audio_device),
                 audio_instance,

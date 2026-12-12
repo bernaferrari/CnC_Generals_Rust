@@ -39,6 +39,8 @@ struct GeneralsGpuiHostView {
     last_physical_size: (u32, u32),
     last_frame_start: Option<Instant>,
     last_modifiers: gpui::Modifiers,
+    held_buttons: Vec<winit::event::MouseButton>,
+    last_cursor: gpui::CursorStyle,
     init_error: Option<String>,
     _activation_sub: Option<gpui::Subscription>,
 }
@@ -109,8 +111,15 @@ impl GeneralsGpuiHostView {
         game_focus.focus(window, cx);
 
         let activation_sub = cx.observe_window_activation(window, |view, window, _cx| {
+            let active = window.is_window_active();
+            view.last_modifiers = gpui::Modifiers::default();
             if let Some(engine) = view.engine.as_mut() {
-                engine.notify_window_focus(window.is_window_active());
+                engine.notify_window_focus(active);
+            }
+            if !active {
+                view.cancel_mouse_capture();
+            } else if !view.menu_visible {
+                view.forward_modifiers(window.modifiers());
             }
         });
 
@@ -125,6 +134,8 @@ impl GeneralsGpuiHostView {
             last_physical_size: (phys_w, phys_h),
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
+            held_buttons: Vec::new(),
+            last_cursor: gpui::CursorStyle::Arrow,
             init_error: None,
             _activation_sub: Some(activation_sub),
         })
@@ -139,25 +150,30 @@ impl GeneralsGpuiHostView {
     fn drain_and_apply_menu_events(&mut self, cx: &mut Context<Self>) -> Result<(), String> {
         let mut pending_actions: Vec<(MenuAction, Vec<crate::gpui_menu::MenuTextEdit>)> =
             Vec::new();
-        let escape_action = self
-            .menu_view
-            .as_ref()
-            .and_then(|v| v.read(cx).escape_action());
-        let current_layout = self
-            .menu_view
-            .as_ref()
-            .map(|v| v.read(cx).current_layout().to_owned())
-            .unwrap_or_default();
-
+        let Some(menu) = self.menu_view.as_ref().filter(|_| self.menu_visible) else {
+            // Late menu events must never become gameplay input.
+            self.menu_events.try_iter().for_each(drop);
+            return Ok(());
+        };
+        let view = menu.read(cx);
+        let current_layout = view.current_layout();
+        let revision = view.revision();
+        // Credits advance every frame, including between paint and dispatch.
+        let credits = current_layout == "creditsmenu.wnd";
         while let Ok(event) = self.menu_events.try_recv() {
             match event {
-                MenuEvent::Presented(_) => {}
-                MenuEvent::Escape(_) => {
-                    if let Some(action) = escape_action.clone() {
+                MenuEvent::Escape(id) if id == revision || credits => {
+                    if let Some(action) = view.escape_action() {
                         pending_actions.push((action, Vec::new()));
                     }
                 }
-                MenuEvent::Activate { action, edits, .. } => {
+                MenuEvent::Activate {
+                    revision: id,
+                    action,
+                    edits,
+                } if id == revision
+                    || (credits && matches!(action, MenuAction::DismissCredits)) =>
+                {
                     // Coalesce consecutive SetSlider drags on the same slider.
                     if let MenuAction::SetSlider { ref name, .. } = action
                         && let Some((MenuAction::SetSlider { name: prev, .. }, _)) =
@@ -168,12 +184,22 @@ impl GeneralsGpuiHostView {
                     }
                     pending_actions.push((action, edits));
                 }
+                _ => continue,
             }
         }
 
         if let Some(engine) = self.engine.as_mut() {
             for (action, edits) in pending_actions {
-                engine.apply_gpui_menu_action(&current_layout, action, edits)?;
+                // Presses can replace the active WND or open a confirmation
+                // in-place. Do not replay a double-click into the new controls.
+                let may_navigate = matches!(
+                    action,
+                    MenuAction::Press(_) | MenuAction::SubmitText(_) | MenuAction::DismissCredits
+                );
+                engine.apply_gpui_menu_action(current_layout, action, edits)?;
+                if may_navigate {
+                    break;
+                }
             }
         }
         Ok(())
@@ -212,10 +238,16 @@ impl GeneralsGpuiHostView {
 
         // Advance background startup loading while keeping the window responsive.
         if let Some(engine) = self.engine.as_mut()
-            && matches!(engine.startup_load_state, StartupLoadState::InProgress { .. })
+            && matches!(
+                engine.startup_load_state,
+                StartupLoadState::InProgress { .. }
+            )
         {
             if let Err(err) = engine.update_startup_loading() {
-                warn!("GPUI single-host startup loading error: {err}");
+                error!("GPUI single-host startup loading error: {err:#}");
+                self.init_error = Some(format!("{err:#}"));
+                cx.notify();
+                return false;
             }
             cx.notify();
             return true;
@@ -233,6 +265,7 @@ impl GeneralsGpuiHostView {
             {
                 error!("Engine update failed: {err}");
                 self.init_error = Some(err);
+                cx.notify();
                 return false;
             }
             Some(engine.project_in_process_gpui_menu())
@@ -245,15 +278,26 @@ impl GeneralsGpuiHostView {
             match projection {
                 MenuProjection::Active(screen) => {
                     if let Some(menu) = &self.menu_view {
-                        menu.update(cx, |view, cx| view.update_screen(screen, cx));
+                        menu.update(cx, |view, cx| {
+                            let changed = view.replaces_controls(&screen);
+                            view.update_screen(screen, cx);
+                            if changed {
+                                view.focus_menu(window, cx);
+                            }
+                        });
                     } else {
                         let menu = cx.new(|cx| MenuView::new_in_process(screen, true, window, cx));
                         self.menu_view = Some(menu);
                     }
                     self.menu_visible = true;
                     if !was_visible {
-                        if let Some(menu) = &self.menu_view {
-                            menu.update(cx, |view, cx| view.focus_menu(window, cx));
+                        // Key-up events now go to the overlay. Clear the
+                        // gameplay keyboard without synthesizing HUD hotkeys.
+                        self.cancel_mouse_capture();
+                        self.last_modifiers = gpui::Modifiers::default();
+                        if let Some(engine) = self.engine.as_mut() {
+                            engine.keys_pressed.clear();
+                            engine.game_client.reset_keyboard_keys();
                         }
                         cx.notify();
                     }
@@ -262,7 +306,9 @@ impl GeneralsGpuiHostView {
                 MenuProjection::Close => {
                     if was_visible {
                         self.menu_visible = false;
+                        self.menu_view = None;
                         self.game_focus.focus(window, cx);
+                        self.forward_modifiers(window.modifiers());
                         cx.notify();
                     }
                 }
@@ -270,13 +316,35 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_mut() {
-            if let Err(err) = engine.render() {
-                warn!("Engine render failed: {err}");
+            if engine.should_present_w3d_frame()
+                && let Err(err) = engine.render()
+            {
+                warn!("Engine render failed: {err:#}");
+                match err.downcast_ref::<ww3d_gpu::GpuError>() {
+                    Some(ww3d_gpu::GpuError::SurfaceLost) => {
+                        engine.resize(PhysicalSize::new(phys_w, phys_h));
+                    }
+                    Some(ww3d_gpu::GpuError::OutOfMemory) => {
+                        self.init_error = Some(format!("{err:#}"));
+                        cx.notify();
+                        return false;
+                    }
+                    _ => {}
+                }
             }
             if engine.is_quit_requested() {
                 self.shutdown();
                 cx.quit();
                 return false;
+            }
+        }
+        if !self.menu_visible
+            && let Some(host) = &self.gpui_host
+        {
+            let current = map_winit_cursor(host.current_cursor());
+            if self.last_cursor != current {
+                self.last_cursor = current;
+                cx.notify();
             }
         }
         true
@@ -298,6 +366,40 @@ impl GeneralsGpuiHostView {
         }
     }
 
+    // Losing capture must stop scrolling and selection without issuing
+    // an order at the last in-bounds cursor position (LookAt/SelectionXlat).
+    fn cancel_mouse_capture(&mut self) {
+        if let Some(engine) = self.engine.as_mut() {
+            for button in self.held_buttons.drain(..) {
+                engine.inject_game_client_mouse_button(button, false);
+                // winProcessMouseEvent clears the grabbed widget's active
+                // state on LeftUp outside it, without activating the button.
+                if button == winit::event::MouseButton::Left
+                    && engine
+                        .game_client
+                        .window_manager_owner_ref()
+                        .with_manager_ref(|manager| {
+                            manager.get_grab_window().is_some() && manager.get_capture().is_none()
+                        })
+                {
+                    let _ = engine.dispatch_os_mouse_to_window_manager(
+                        button,
+                        false,
+                        -1,
+                        -1,
+                        MouseInputOrigin::Injected,
+                    );
+                }
+            }
+            if engine.is_dragging || engine.selection_start_screen.is_some() {
+                engine.cancel_area_select_from_control_bar();
+            }
+            if engine.is_rmb_scrolling || engine.is_mmb_rotating {
+                engine.apply_look_at_reset_modes();
+            }
+        }
+    }
+
     fn forward_mouse_button(
         &mut self,
         position: gpui::Point<gpui::Pixels>,
@@ -305,6 +407,15 @@ impl GeneralsGpuiHostView {
         pressed: bool,
     ) {
         if self.menu_visible {
+            return;
+        }
+        if pressed {
+            if !self.held_buttons.contains(&button) {
+                self.held_buttons.push(button);
+            }
+        } else if let Some(index) = self.held_buttons.iter().position(|held| *held == button) {
+            self.held_buttons.remove(index);
+        } else {
             return;
         }
         self.forward_cursor(position);
@@ -334,9 +445,19 @@ impl GeneralsGpuiHostView {
         if self.menu_visible {
             return;
         }
+        // Leave Command shortcuts to AppKit. A key already held by the
+        // battlefield still needs its release if Command was pressed later.
+        if pressed && keystroke.modifiers.platform {
+            return;
+        }
         if let Some((physical, logical)) = map_gpui_keystroke(keystroke)
             && let Some(engine) = self.engine.as_mut()
         {
+            // Enter/Escape can dismiss a menu before the physical key
+            // comes up. Only gameplay presses own repeats and releases.
+            if (repeat || !pressed) && !engine.keys_pressed.contains(&logical) {
+                return;
+            }
             let _ = engine.handle_keyboard_input(&logical, &physical, pressed, repeat);
         }
     }
@@ -392,10 +513,12 @@ impl Render for GeneralsGpuiHostView {
                 .into_any_element();
         }
 
-        let loading = self.engine.as_ref().is_some_and(|engine| {
-            matches!(engine.startup_load_state, StartupLoadState::InProgress { .. })
-        });
-        if loading {
+        if let Some(engine) = self.engine.as_ref()
+            && matches!(
+                engine.startup_load_state,
+                StartupLoadState::InProgress { .. }
+            )
+        {
             return div()
                 .size_full()
                 .bg(rgba(0x070f1cff))
@@ -417,10 +540,14 @@ impl Render for GeneralsGpuiHostView {
                         .child("GENERALS: ZERO HOUR"),
                 )
                 .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgba(0x94a6bdff))
-                        .child("Loading game assets..."),
+                    div().w(px(320.)).max_w_full().mt_3().child(
+                        crate::gpui_menu::render_progress(
+                            "Loading game assets…",
+                            (engine.startup_last_reported_progress.clamp(0.0, 1.0) * 100.0)
+                                .round() as u8,
+                            &gpui_kit::base::Theme::global(cx).tokens.colors,
+                        ),
+                    ),
                 )
                 .into_any_element();
         }
@@ -428,70 +555,49 @@ impl Render for GeneralsGpuiHostView {
         if self.menu_visible
             && let Some(menu) = &self.menu_view
         {
-            return div()
-                .size_full()
-                .child(menu.clone())
-                .into_any_element();
+            return div().size_full().child(menu.clone()).into_any_element();
         }
 
         // Active 3D gameplay: transparent overlay forwarding all mouse/key
         // input straight to the live WGPU game view right beneath GPUI.
-        let cursor_style = match self.gpui_host.as_ref() {
-            Some(host) => map_winit_cursor(host.current_cursor()),
-            None => gpui::CursorStyle::Arrow,
-        };
-
-        div()
+        let mut viewport = div()
             .id("generals-live-3d-viewport")
             .size_full()
-            .cursor(cursor_style)
+            .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
             .on_mouse_move(cx.listener(|view, ev: &gpui::MouseMoveEvent, _, _| {
                 view.forward_cursor(ev.position);
-            }))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|view, ev: &gpui::MouseDownEvent, window, cx| {
-                    view.game_focus.focus(window, cx);
-                    view.forward_mouse_button(ev.position, winit::event::MouseButton::Left, true);
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|view, ev: &gpui::MouseUpEvent, _, _| {
-                    view.forward_mouse_button(ev.position, winit::event::MouseButton::Left, false);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(|view, ev: &gpui::MouseDownEvent, window, cx| {
-                    view.game_focus.focus(window, cx);
-                    view.forward_mouse_button(ev.position, winit::event::MouseButton::Right, true);
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Right,
-                cx.listener(|view, ev: &gpui::MouseUpEvent, _, _| {
-                    view.forward_mouse_button(ev.position, winit::event::MouseButton::Right, false);
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Middle,
-                cx.listener(|view, ev: &gpui::MouseDownEvent, window, cx| {
-                    view.game_focus.focus(window, cx);
-                    view.forward_mouse_button(ev.position, winit::event::MouseButton::Middle, true);
-                }),
-            )
-            .on_mouse_up(
-                MouseButton::Middle,
-                cx.listener(|view, ev: &gpui::MouseUpEvent, _, _| {
-                    view.forward_mouse_button(
-                        ev.position,
-                        winit::event::MouseButton::Middle,
-                        false,
-                    );
-                }),
-            )
+            }));
+        for (button, native) in [
+            (MouseButton::Left, winit::event::MouseButton::Left),
+            (MouseButton::Right, winit::event::MouseButton::Right),
+            (MouseButton::Middle, winit::event::MouseButton::Middle),
+        ] {
+            viewport = viewport
+                .on_mouse_down(
+                    button,
+                    cx.listener(move |view, ev: &gpui::MouseDownEvent, window, cx| {
+                        view.game_focus.focus(window, cx);
+                        view.forward_modifiers(ev.modifiers);
+                        view.forward_mouse_button(ev.position, native, true);
+                    }),
+                )
+                .on_mouse_up(
+                    button,
+                    cx.listener(move |view, ev: &gpui::MouseUpEvent, _, _| {
+                        view.forward_mouse_button(ev.position, native, false);
+                    }),
+                )
+                .on_mouse_up_out(
+                    button,
+                    cx.listener(move |view, _: &gpui::MouseUpEvent, _, _| {
+                        if view.held_buttons.contains(&native) {
+                            view.cancel_mouse_capture();
+                        }
+                    }),
+                );
+        }
+        viewport
             .on_scroll_wheel(cx.listener(|view, ev: &gpui::ScrollEvent, _, _| {
                 view.forward_scroll(ev);
             }))
@@ -522,6 +628,8 @@ fn map_winit_cursor(icon: Option<winit::window::CursorIcon>) -> gpui::CursorStyl
 }
 
 fn map_gpui_keystroke(keystroke: &gpui::Keystroke) -> Option<(PhysicalKey, Key)> {
+    // AppKit reports shifted punctuation as the key itself. CommandMap
+    // addresses physical number-row keys for Shift+digit (ADD_TEAM).
     let k = keystroke.key.as_str();
     let mapped = match k {
         "escape" => (KeyCode::Escape, Key::Named(NamedKey::Escape)),
@@ -530,6 +638,7 @@ fn map_gpui_keystroke(keystroke: &gpui::Keystroke) -> Option<(PhysicalKey, Key)>
         "backspace" => (KeyCode::Backspace, Key::Named(NamedKey::Backspace)),
         "tab" => (KeyCode::Tab, Key::Named(NamedKey::Tab)),
         "delete" => (KeyCode::Delete, Key::Named(NamedKey::Delete)),
+        "insert" => (KeyCode::Insert, Key::Named(NamedKey::Insert)),
         "up" => (KeyCode::ArrowUp, Key::Named(NamedKey::ArrowUp)),
         "down" => (KeyCode::ArrowDown, Key::Named(NamedKey::ArrowDown)),
         "left" => (KeyCode::ArrowLeft, Key::Named(NamedKey::ArrowLeft)),
@@ -576,26 +685,27 @@ fn map_gpui_keystroke(keystroke: &gpui::Keystroke) -> Option<(PhysicalKey, Key)>
         "x" => (KeyCode::KeyX, Key::Character("x".into())),
         "y" => (KeyCode::KeyY, Key::Character("y".into())),
         "z" => (KeyCode::KeyZ, Key::Character("z".into())),
-        "0" => (KeyCode::Digit0, Key::Character("0".into())),
-        "1" => (KeyCode::Digit1, Key::Character("1".into())),
-        "2" => (KeyCode::Digit2, Key::Character("2".into())),
-        "3" => (KeyCode::Digit3, Key::Character("3".into())),
-        "4" => (KeyCode::Digit4, Key::Character("4".into())),
-        "5" => (KeyCode::Digit5, Key::Character("5".into())),
-        "6" => (KeyCode::Digit6, Key::Character("6".into())),
-        "7" => (KeyCode::Digit7, Key::Character("7".into())),
-        "8" => (KeyCode::Digit8, Key::Character("8".into())),
-        "9" => (KeyCode::Digit9, Key::Character("9".into())),
-        "-" => (KeyCode::Minus, Key::Character("-".into())),
-        "=" => (KeyCode::Equal, Key::Character("=".into())),
-        "[" => (KeyCode::BracketLeft, Key::Character("[".into())),
-        "]" => (KeyCode::BracketRight, Key::Character("]".into())),
-        ";" => (KeyCode::Semicolon, Key::Character(";".into())),
-        "'" => (KeyCode::Quote, Key::Character("'".into())),
-        "," => (KeyCode::Comma, Key::Character(",".into())),
-        "." => (KeyCode::Period, Key::Character(".".into())),
-        "/" => (KeyCode::Slash, Key::Character("/".into())),
-        "`" => (KeyCode::Backquote, Key::Character("`".into())),
+        "0" | ")" => (KeyCode::Digit0, Key::Character("0".into())),
+        "1" | "!" => (KeyCode::Digit1, Key::Character("1".into())),
+        "2" | "@" => (KeyCode::Digit2, Key::Character("2".into())),
+        "3" | "#" => (KeyCode::Digit3, Key::Character("3".into())),
+        "4" | "$" => (KeyCode::Digit4, Key::Character("4".into())),
+        "5" | "%" => (KeyCode::Digit5, Key::Character("5".into())),
+        "6" | "^" => (KeyCode::Digit6, Key::Character("6".into())),
+        "7" | "&" => (KeyCode::Digit7, Key::Character("7".into())),
+        "8" | "*" => (KeyCode::Digit8, Key::Character("8".into())),
+        "9" | "(" => (KeyCode::Digit9, Key::Character("9".into())),
+        "-" | "_" => (KeyCode::Minus, Key::Character("-".into())),
+        "=" | "+" => (KeyCode::Equal, Key::Character("=".into())),
+        "[" | "{" => (KeyCode::BracketLeft, Key::Character("[".into())),
+        "]" | "}" => (KeyCode::BracketRight, Key::Character("]".into())),
+        ";" | ":" => (KeyCode::Semicolon, Key::Character(";".into())),
+        "\\" | "|" => (KeyCode::Backslash, Key::Character("\\".into())),
+        "'" | "\"" => (KeyCode::Quote, Key::Character("'".into())),
+        "," | "<" => (KeyCode::Comma, Key::Character(",".into())),
+        "." | ">" => (KeyCode::Period, Key::Character(".".into())),
+        "/" | "?" => (KeyCode::Slash, Key::Character("/".into())),
+        "`" | "~" => (KeyCode::Backquote, Key::Character("`".into())),
         _ => return None,
     };
     Some((PhysicalKey::Code(mapped.0), mapped.1))
@@ -620,11 +730,15 @@ pub fn run_cnc_game_in_gpui(
     let startup_error_out = Arc::clone(&startup_error);
 
     gpui::application()
-        .with_assets(gpui_kit::assets::Assets)
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |app: &mut App| {
             gpui::init(app);
             crate::gpui_menu::configure_menu_theme(app);
-            app.bind_keys([gpui::KeyBinding::new("escape", Cancel, Some("GeneralsMenu"))]);
+            app.bind_keys([gpui::KeyBinding::new(
+                "escape",
+                Cancel,
+                Some("GeneralsMenu"),
+            )]);
             let (tx, rx) = std::sync::mpsc::sync_channel::<MenuEvent>(64);
             app.set_global(MenuEventDispatcher { tx });
 
@@ -646,13 +760,7 @@ pub fn run_cnc_game_in_gpui(
                 },
                 |window, cx| {
                     let host_view = cx.new(|cx| {
-                        match GeneralsGpuiHostView::new(
-                            window,
-                            cx,
-                            cmd_args,
-                            archive_images,
-                            rx,
-                        ) {
+                        match GeneralsGpuiHostView::new(window, cx, cmd_args, archive_images, rx) {
                             Ok(view) => {
                                 let entity = cx.entity().downgrade();
                                 window.on_window_should_close(cx, move |_window, cx| {
@@ -680,6 +788,8 @@ pub fn run_cnc_game_in_gpui(
                                     last_physical_size: (width, height),
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
+                                    held_buttons: Vec::new(),
+                                    last_cursor: gpui::CursorStyle::Arrow,
                                     init_error: Some(err),
                                     _activation_sub: None,
                                 }
@@ -716,15 +826,35 @@ pub fn run_cnc_game_in_gpui(
             let timer = app.background_executor().clone();
             app.spawn(async move |app| {
                 loop {
-                    let keep_going = app
+                    let started = Instant::now();
+                    let delay = app
                         .update_window(handle.into(), |_, window, app| {
-                            root_view.update(app, |view, cx| view.step_frame(window, cx))
+                            root_view.update(app, |view, cx| {
+                                if !view.step_frame(window, cx) {
+                                    return None;
+                                }
+                                let engine = view.engine.as_ref()?;
+                                let period = if matches!(
+                                    engine.startup_load_state,
+                                    StartupLoadState::InProgress { .. }
+                                ) {
+                                    Duration::from_millis(16)
+                                } else {
+                                    engine.live_present_interval().unwrap_or_default()
+                                };
+                                // GameEngine::execute paces the entire update
+                                // and draw. Yield to AppKit even when overdue.
+                                Some(
+                                    period
+                                        .saturating_sub(started.elapsed())
+                                        .max(Duration::from_millis(1)),
+                                )
+                            })
                         })
-                        .unwrap_or(false);
-                    if !keep_going {
-                        break;
-                    }
-                    timer.timer(Duration::from_millis(16)).await;
+                        .ok()
+                        .flatten();
+                    let Some(delay) = delay else { break };
+                    timer.timer(delay).await;
                 }
             })
             .detach();
@@ -736,4 +866,29 @@ pub fn run_cnc_game_in_gpui(
         anyhow::bail!("{err}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shifted_control_groups_keep_the_same_slot_when_shift_is_released_first() {
+        for (slot, symbol) in ")!@#$%^&*(".chars().enumerate() {
+            let key = |key: String| {
+                map_gpui_keystroke(&gpui::Keystroke {
+                    key,
+                    ..Default::default()
+                })
+                .unwrap()
+            };
+            let down = key(symbol.to_string());
+            let up = key(slot.to_string());
+            assert_eq!(down, up);
+            assert_eq!(
+                CnCGameEngine::control_group_from_physical_number_row(&down.0),
+                Some(slot as u8)
+            );
+        }
+    }
 }

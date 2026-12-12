@@ -386,6 +386,15 @@ impl MapCache {
         self.with_cache(|cache| cache.get(&map_name).cloned())
     }
 
+    pub(crate) fn default_map(&self, is_multiplayer: bool) -> String {
+        self.with_cache(|cache| {
+            cache.iter()
+                .find(|(_, meta)| meta.is_multiplayer == is_multiplayer)
+                .map(|(name, _)| name.clone())
+                .unwrap_or_default()
+        })
+    }
+
     pub fn iter_maps(&self) -> Vec<(String, MapMetaData)> {
         self.with_cache(|cache| {
             cache
@@ -795,13 +804,23 @@ pub fn populate_map_listbox_no_reset(
     is_multiplayer: bool,
     map_to_select: Option<&str>,
 ) -> i32 {
-    const EASY_AI: i32 = 2;
-    const MED_AI: i32 = 3;
-    const BRUTAL_AI: i32 = 4;
-
     let cache = get_map_cache_manager();
     let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     cache_guard.update_cache();
+    append_cached_maps(&cache_guard, listbox, use_system_maps, is_multiplayer, map_to_select)
+}
+
+/// Append one category from the receiving menu's already updated map catalog.
+pub(crate) fn append_cached_maps(
+    cache_guard: &MapCache,
+    listbox: &mut ListBox,
+    use_system_maps: bool,
+    is_multiplayer: bool,
+    map_to_select: Option<&str>,
+) -> i32 {
+    const EASY_AI: i32 = 2;
+    const MED_AI: i32 = 3;
+    const BRUTAL_AI: i32 = 4;
 
     let map_dir = if use_system_maps {
         cache_guard.get_map_dir().to_owned()
@@ -974,14 +993,7 @@ pub fn get_default_map(is_multiplayer: bool) -> String {
     let cache = get_map_cache_manager();
     let mut cache_guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     cache_guard.update_cache();
-    let mut names: Vec<_> = cache_guard
-        .iter_maps()
-        .into_iter()
-        .filter(|(_, meta)| meta.is_multiplayer == is_multiplayer)
-        .map(|(name, _)| name)
-        .collect();
-    names.sort();
-    names.first().cloned().unwrap_or_default()
+    cache_guard.default_map(is_multiplayer)
 }
 
 pub fn get_default_official_map() -> String {

@@ -1466,6 +1466,15 @@ impl GameClient {
             &mut self.menu_host,
         )
     }
+    pub fn bind_options_preferences_path(&mut self, path: &std::path::Path) -> Result<(), &'static str> {
+        if !path.is_absolute() {
+            return Err("Options path must be absolute");
+        }
+        let filename = path.to_str().ok_or("Options path is not UTF-8")?;
+        self.menu_manager.options_menu_mut().preferences_path = Some(filename.to_owned());
+        Ok(())
+    }
+
     pub fn take_host_options_requests(
         &mut self,
     ) -> Vec<crate::gui::options_host_bridge::HostOptionsRequest> {

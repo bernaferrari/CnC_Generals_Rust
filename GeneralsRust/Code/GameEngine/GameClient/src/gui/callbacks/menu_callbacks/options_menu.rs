@@ -70,6 +70,8 @@ pub(super) fn set_owned_options_scroll(layout: &WindowLayout, value: f32, range:
 }
 /// Options Menu implementation
 pub struct OptionsMenu {
+    // Keep WND callbacks on the same profile even when they run after native dispatch.
+    pub(crate) preferences_path: Option<String>,
     pub(super) residual_action: ResidualOptionsMenuAction,
     pub(super) pending_host_apply: Option<HostOptionsApply>,
     pub(super) initialized: bool,
@@ -124,6 +126,7 @@ pub struct OptionsMenu {
 impl OptionsMenu {
     pub fn new() -> Self {
         Self {
+            preferences_path: None,
             residual_action: ResidualOptionsMenuAction::None,
             pending_host_apply: None,
             initialized: false,
@@ -531,8 +534,7 @@ impl OptionsMenu {
     ) {
         self.load_resolution_modes();
 
-        let mut pref = UserPreferences::new();
-        let _ = pref.load("Options.ini");
+        let pref = self.load_preferences();
 
         let global = runtime_global_data::read();
 
@@ -1022,10 +1024,15 @@ impl OptionsMenu {
         Self::set_window_hidden(self.advanced_window_id, true, receiving_manager, effects);
     }
 
+    fn load_preferences(&self) -> UserPreferences {
+        let mut preferences = UserPreferences::new();
+        let _ = preferences.load(self.preferences_path.as_deref().unwrap_or("Options.ini"));
+        preferences
+    }
+
     pub(super) fn apply_options(&mut self, effects: &mut WindowEventEffects<'_>) -> bool {
         let host = self.pending_host_apply.take();
-        let mut preferences = UserPreferences::new();
-        let _ = preferences.load("Options.ini");
+        let mut preferences = self.load_preferences();
         self.apply_options_with_preferences(host, &mut preferences, None, None, effects)
     }
     pub(super) fn apply_options_with_preferences(
@@ -1362,7 +1369,9 @@ impl OptionsMenu {
         if let Some(firewall_behavior) = self.firewall_behavior_override {
             pref.set_string("FirewallBehavior", firewall_behavior.to_string());
         }
-        let _ = pref.write();
+        if !pref.write() {
+            log::warn!("Failed to save game options to {:?}", pref.configured_path());
+        }
         self.firewall_behavior_override = None;
 
         effects.ui_mut().set_draw_rmb_scroll_anchor(draw_anchor);
@@ -1925,5 +1934,23 @@ impl MenuCallbacks for OptionsMenu {
         }
 
         WindowMsgHandled::Handled
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn options_menu_reopens_only_its_own_file() {
+        let root = tempfile::tempdir().unwrap();
+        let mut menu = OptionsMenu::new();
+        let path = root.path().join("Options.ini");
+        menu.preferences_path = Some(path.to_str().unwrap().to_owned());
+        let mut preferences = menu.load_preferences();
+        assert_eq!(preferences.configured_path(), Some(path.as_path()));
+        preferences.set_int("MusicVolume", 45);
+        assert!(preferences.write());
+        assert_eq!(menu.load_preferences().get_int("MusicVolume"), Some(45));
     }
 }

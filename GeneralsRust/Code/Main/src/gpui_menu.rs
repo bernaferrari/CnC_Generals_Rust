@@ -324,6 +324,12 @@ impl MenuScreen {
                     .any(|control| control.permits(&action))
                     .then_some(action);
             }
+            "mainmenu.wnd" => &[
+                "MainMenu.wnd:ButtonDiffBack",
+                "MainMenu.wnd:ButtonLoadReplayBack",
+                "MainMenu.wnd:ButtonSingleBack",
+                "MainMenu.wnd:ButtonMultiBack",
+            ],
             "optionsmenu.wnd" => &[
                 "OptionsMenu.wnd:ButtonAdvanceBack",
                 "OptionsMenu.wnd:ButtonBack",
@@ -638,11 +644,22 @@ pub(crate) struct MenuView {
     /// True when GPUI renders directly over a live 3D `wgpu` subview in the
     /// same window; keeps shell/dialog backdrops transparent instead of opaque.
     live_3d_backdrop: bool,
+    classic: bool,
+    options_area: options_style::OptionsArea,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
 }
 
+// Read once per window. The child inherits the same preference as the host.
+pub(crate) fn classic_style() -> bool {
+    std::env::var("GENERALS_GPUI_STYLE").is_ok_and(|style| style.eq_ignore_ascii_case("classic"))
+}
+
 impl MenuView {
+    pub(crate) fn revision(&self) -> u64 {
+        self.frame.revision
+    }
+
     pub(crate) fn new_in_process(
         initial: MenuScreen,
         live_3d_backdrop: bool,
@@ -654,6 +671,8 @@ impl MenuView {
         let mut view = Self {
             shell_backdrop_ready: initial.shell_backdrop_is_ready(),
             live_3d_backdrop,
+            classic: classic_style(),
+            options_area: options_style::OptionsArea::Display,
             frame: MenuFrame {
                 revision: 1,
                 screen: initial,
@@ -668,11 +687,23 @@ impl MenuView {
         view
     }
 
+    /// Advanced Display replaces the controls inside the same Options WND.
+    /// Re-anchor focus when the old children disappear, not on slider updates.
+    pub(crate) fn replaces_controls(&self, screen: &MenuScreen) -> bool {
+        let areas = |s: &MenuScreen| {
+            s.options.as_ref().and_then(|layout| layout.sections.first()).map(|s| s.area)
+        };
+        self.current_layout() != screen.layout || areas(&self.frame.screen) != areas(screen)
+    }
+
     pub(crate) fn update_screen(&mut self, screen: MenuScreen, cx: &mut Context<Self>) {
         if self.frame.screen == screen {
             return;
         }
-        let layout_changed = self.frame.screen.layout != screen.layout;
+        let layout_changed = self.replaces_controls(&screen);
+        if self.current_layout() != screen.layout {
+            self.options_area = options_style::OptionsArea::Display;
+        }
         self.frame.revision = self.frame.revision.saturating_add(1);
         self.shell_backdrop_ready = screen.shell_backdrop_is_ready();
         self.frame.screen = screen;
@@ -730,11 +761,12 @@ impl Render for MenuView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let revision = self.frame.revision;
         let shell_screen = self.frame.screen.uses_shell_scene();
+        let command_rail = shell_screen && !self.classic;
+        let compact = window.viewport_size().height < px(700.);
         let alert_dialog = self.frame.screen.is_alert_dialog();
         let pause_menu = self.frame.screen.is_pause_menu();
         let loading_screen = self.frame.screen.is_loading_screen();
         let credits_screen = self.frame.screen.layout == "creditsmenu.wnd";
-        let has_escape = self.frame.screen.escape_action().is_some();
         let score = self.frame.screen.controls.iter().find_map(|control| match control {
             MenuControl::ScoreSummary(score) => Some(score),
             _ => None,
@@ -762,6 +794,7 @@ impl Render for MenuView {
             .flex_col()
             .gap_2()
             .w_full()
+            .when(command_rail, |body| body.gap(px(3.)))
             .when(!shell_screen, |body| body.h_full())
             .when(shell_screen, |body| body.min_h(px(0.)))
             .when(score.is_some(), |body| body.px(px(42.)).py(px(28.)))
@@ -780,7 +813,21 @@ impl Render for MenuView {
                 }),
             )
             .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "enter" {
+                let key = event.keystroke.key.as_str();
+                let screen = &view.frame.screen;
+                if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog())
+                    && view.open_picker.is_none()
+                    && view.text_fields.is_empty()
+                    && matches!(key, "up" | "down")
+                {
+                    if key == "up" {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if key == "enter" {
                     if let Some((name, _)) = view
                         .text_fields
                         .iter()
@@ -815,13 +862,17 @@ impl Render for MenuView {
                 }
             }));
 
+        let navigation = options.and_then(|layout| layout.navigation(self.options_area, cx));
+        let skirmish_viewport = window.viewport_size();
+        // GPUI sends Enter and Space through on_click on key release. A second
+        // activation on key down would submit twice or toggle a checkbox back.
         let mut render_row = |index: usize, row: MenuRow<'_>| {
             let control = match row {
                 MenuRow::Control(control) => control,
                 MenuRow::Lobby { headings, slots } => {
                     return render_lobby(
                         &headings, &slots, text_fields, index, revision,
-                        self.open_picker.as_deref(), &colors, cx,
+                        self.open_picker.as_deref(), &colors, skirmish_viewport.height.into(), cx,
                     );
                 }
             };
@@ -862,7 +913,11 @@ impl Render for MenuView {
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(honors),
                 MenuControl::CareerStats(stats) => return skirmish::render_stats(stats, &colors),
                 MenuControl::MapPreview(preview) => {
-                    return render_map_preview(preview, index, revision, &colors, cx);
+                    let sidebar = skirmish::sidebar_width(
+                        skirmish_viewport.width.into(),
+                        self.frame.screen.layout == "skirmishmapselectmenu.wnd",
+                    );
+                    return render_map_preview(preview, index, revision, &colors, sidebar, cx);
                 }
                 MenuControl::Credits(lines) => {
                     return render_credits(lines, revision, &colors);
@@ -921,7 +976,6 @@ impl Render for MenuView {
             let event = event.clone();
             if checkbox {
                 let checked = *selected == Some(true);
-                let key_event = event.clone();
                 let indicator = div()
                     .size(px(18.))
                     .flex_shrink_0()
@@ -948,6 +1002,13 @@ impl Render for MenuView {
                     .children(checked.then_some("✓"));
                 let toggle = div()
                     .id(event.element_id())
+                    .role(gpui::accesskit::Role::CheckBox)
+                    .aria_label(text.clone())
+                    .aria_toggled(if checked {
+                        gpui::accesskit::Toggled::True
+                    } else {
+                        gpui::accesskit::Toggled::False
+                    })
                     .flex()
                     .items_center()
                     .gap_3()
@@ -957,31 +1018,14 @@ impl Render for MenuView {
                     .py_2()
                     .rounded_sm()
                     .border_1()
-                    .border_color(if checked {
-                        rgba(0x7acef5cc)
-                    } else if *enabled {
-                        rgba(0x5268d888)
-                    } else {
-                        rgba(0x3a4d6855)
-                    })
-                    .bg(if checked {
-                        rgba(0x163457e6)
-                    } else if *enabled {
-                        rgba(0x0c182ce6)
-                    } else {
-                        rgba(0x0a132299)
-                    })
+                    .border_color(rgba(0x00000000))
                     .child(indicator)
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(0.))
                             .text_sm()
-                            .font_weight(if checked {
-                                FontWeight::SEMIBOLD
-                            } else {
-                                FontWeight::MEDIUM
-                            })
+                            .font_weight(FontWeight::MEDIUM)
                             .text_color(if *enabled {
                                 colors.foreground
                             } else {
@@ -1007,14 +1051,7 @@ impl Render for MenuView {
                                     rgba(0x142845ee)
                                 })
                         })
-                        .active(|style| style.bg(rgba(0x1a3f66ff)))
-                        .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
-                            if matches!(key.keystroke.key.as_str(), "enter" | "space") {
-                                activate(cx, revision, key_event.clone(), view.text_edits(cx));
-                                window.prevent_default();
-                                cx.stop_propagation();
-                            }
-                        }))
+                        .active(|style| style.bg(rgba(0x1a3f66ff)).text_color(rgb(0xffffff)))
                         .on_click(cx.listener(move |view, _, _, cx| {
                             activate(cx, revision, event.clone(), view.text_edits(cx));
                         }))
@@ -1054,11 +1091,25 @@ impl Render for MenuView {
                     | "SkirmishGameOptionsMenu.wnd:ButtonBack"
                     | "SkirmishGameOptionsMenu.wnd:ButtonSelectMap"
                 ));
-            let button_art = (selected.is_none() && matches!(event, MenuAction::Press(_)))
+            let button_art = (self.classic && selected.is_none() && matches!(event, MenuAction::Press(_)))
                 .then_some(self.frame.screen.button_art.as_ref())
                 .flatten();
 
-            let label_content = if radio_button && !map_filter {
+            let shell_command = (command_rail || (pause_menu && !self.classic)) && !radio_button && !list_row;
+            let back = !self.classic && (button_short_name.ends_with("Back")
+                || button_short_name == "ButtonCancel");
+            let lead = matches!(button_short_name, "ButtonSinglePlayer" | "ButtonReturn");
+            let label_content = if shell_command {
+                shell_style::command_label(button_short_name, text, *enabled)
+            } else if back {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(gpui_kit::component::Icon::default().path("icons/arrow-left.svg").size(px(18.)))
+                    .child(SharedString::from(text.clone()))
+            } else if radio_button && !map_filter {
                 let is_on = *selected == Some(true);
                 div()
                     .relative()
@@ -1088,12 +1139,22 @@ impl Render for MenuView {
 
             let action = div()
                 .id(event.element_id())
+                .role(if list_row {
+                    gpui::accesskit::Role::ListBoxOption
+                } else if radio_button {
+                    gpui::accesskit::Role::RadioButton
+                } else {
+                    gpui::accesskit::Role::Button
+                })
+                .aria_label(text.clone())
+                .when_some(*selected, |item, active| item.aria_selected(active))
                 .flex()
                 .items_center()
-                .when(!list_row && !radio_button, |d| d.justify_center())
+                .when(!list_row && !radio_button && !shell_command && !back, |d| d.justify_center())
+                .when(back || shell_command, |d| d.justify_start().text_left())
                 .px_4()
                 .py_2()
-                .min_h(if list_row || map_filter { px(30.) } else { px(38.) })
+                .min_h(if list_row || map_filter { px(34.) } else { px(40.) })
                 .rounded_sm()
                 .border_1()
                 .border_color(if primary_cta {
@@ -1139,7 +1200,17 @@ impl Render for MenuView {
                         })
                         .text_sm()
                 })
-                .when(skirmish_action, |button| button.min_w(px(176.)))
+                .when(skirmish_action, |button| button.min_w(px(152.)))
+                .when((skirmish_action || options.is_some()) && !self.classic && primary_cta, |button| {
+                    button.bg(gpui::linear_gradient(
+                        180.,
+                        gpui::linear_color_stop(rgb(0xffda92), 0.),
+                        gpui::linear_color_stop(rgb(0xdba553), 1.),
+                    )).border_color(rgb(0xffdfa0)).text_color(rgb(0x101d2c))
+                })
+                .when(skirmish_action && !self.classic && !primary_cta, |button| {
+                    button.bg(rgba(0x15293fe6)).border_color(rgba(0x6484a6bb))
+                })
                 .when(map_filter, |tab| {
                     tab.px_3()
                         .py_2()
@@ -1184,6 +1255,17 @@ impl Render for MenuView {
                             rgba(0x0b152540)
                         })
                 })
+                .when(shell_command, |button| {
+                    button
+                        .min_h(px(if compact { 44. } else { 52. }))
+                        .flex_shrink_0()
+                        .border_1()
+                        .border_l_2()
+                        .border_color(if lead { rgba(0xe6bd72ff) } else { rgba(0x506f8d4d) })
+                        .text_left()
+                        .text_color(if lead { rgb(0xffdfa0) } else { rgb(0xe5eff9) })
+                        .bg(if lead { rgba(0x25364bff) } else { rgba(0x13263bc9) })
+                })
                 .when_some(button_art, |button, artwork| {
                     button
                         .relative()
@@ -1196,23 +1278,22 @@ impl Render for MenuView {
 
             if *enabled {
                 let alternate = alternate.clone();
-                let key_event = event.clone();
                 action
                     .tab_index(index as isize)
                     .cursor_pointer()
                     .when(button_art.is_none(), |button| {
                         button
-                            .focus(|style| style.bg(colors.accent).border_color(colors.primary))
+                            .focus(|style| style.bg(colors.accent).text_color(rgb(0xffffff)).border_color(rgb(0xf5f8ff)))
                             .hover(|style| {
                                 if destructive_cta {
                                     style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
                                 } else if primary_cta {
-                                    style.bg(rgba(0x1e4a7aee)).border_color(rgba(0xbaff0cff))
+                                    style.bg(rgba(0x1e4a7aee)).text_color(rgb(0xffffff)).border_color(rgba(0xf2cd85ff))
                                 } else {
                                     style.bg(colors.accent).border_color(colors.primary)
                                 }
                             })
-                            .active(|style| style.bg(rgba(0x1a3f66ff)))
+                            .active(|style| style.bg(rgba(0x1a3f66ff)).text_color(rgb(0xffffff)))
                     })
                     .when(button_art.is_some(), |button| {
                         button
@@ -1224,13 +1305,6 @@ impl Render for MenuView {
                             .hover(|style| style.text_color(rgb(0xbaff0c)))
                             .active(|style| style.text_color(rgb(0xffffff)))
                     })
-                    .on_key_down(cx.listener(move |view, key_down: &gpui::KeyDownEvent, window, cx| {
-                        if matches!(key_down.keystroke.key.as_str(), "enter" | "space") {
-                            activate(cx, revision, key_event.clone(), view.text_edits(cx));
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    }))
                     .on_mouse_up(
                         gpui::MouseButton::Right,
                         cx.listener(move |view, _, _, cx| {
@@ -1269,7 +1343,7 @@ impl Render for MenuView {
         };
         if let Some(options) = options {
             let mut tab_index = 0;
-            pane.child(options_style::render(options, backdrop, &colors, |index| {
+            pane.child(options_style::render(options, self.options_area, navigation, backdrop, &colors, |index| {
                 let control = self.frame.screen.controls.get(index)?;
                 let element = render_row(tab_index, MenuRow::Control(control));
                 tab_index += 1;
@@ -1306,8 +1380,14 @@ impl Render for MenuView {
                 .child(pane.relative().children(content).child(footer.children(actions)))
                 .into_any_element()
         } else if skirmish_screen {
-            pane.child(skirmish::render(&self.frame.screen, backdrop, &colors, render_row))
-                .into_any_element()
+            pane.child(skirmish::render(
+                &self.frame.screen,
+                backdrop,
+                &colors,
+                (skirmish_viewport.width.into(), skirmish_viewport.height.into()),
+                render_row,
+            ))
+            .into_any_element()
         } else if loading_screen {
             let mut titles = Vec::new();
             let mut progress_items = Vec::new();
@@ -1433,7 +1513,17 @@ impl Render for MenuView {
             .into_any_element()
         } else if pause_menu {
             let mut items = Vec::new();
-            for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
+            let mut rows = self.frame.screen.rows();
+            if !self.classic {
+                rows.sort_by_key(|row| match row {
+                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                        if name.ends_with(":ButtonReturn") => 0,
+                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
+                        if name.ends_with(":ButtonExit") => 2,
+                    _ => 1,
+                });
+            }
+            for (index, row) in rows.into_iter().enumerate() {
                 items.push(render_row(index, row));
             }
             pane.child(
@@ -1476,13 +1566,7 @@ impl Render for MenuView {
                                                 .font_weight(FontWeight::BOLD)
                                                 .text_color(rgba(0xe0b86cff))
                                                 .child("GAME PAUSED"),
-                                        )
-                                        .children(has_escape.then(|| {
-                                            div()
-                                                .text_xs()
-                                                .text_color(colors.muted_foreground)
-                                                .child("ESC to resume")
-                                        })),
+                                        ),
                                 )
                                 .child(
                                     div()
@@ -1522,13 +1606,12 @@ impl Render for MenuView {
                     .enumerate()
                     .map(|(index, row)| render_row(index, row)),
             );
-            shell_style::render(
-                controls,
-                backdrop,
-                self.frame.screen.shell_logo.as_deref(),
-                &colors,
-            )
-            .into_any_element()
+            let logo = self.frame.screen.shell_logo.as_deref();
+            if self.classic {
+                shell_style::render(controls, backdrop, logo, &colors).into_any_element()
+            } else {
+                shell_style::command_rail(controls, backdrop, logo, &colors, compact).into_any_element()
+            }
         } else {
             // Structured Generals command frame for Replay, Challenge, Save/Load, and Map Select screens.
             let mut header_title: Option<SharedString> = None;
@@ -1601,12 +1684,6 @@ impl Render for MenuView {
                                                 .text_color(colors.foreground)
                                                 .child(title),
                                         )
-                                        .children(has_escape.then(|| {
-                                            div()
-                                                .text_xs()
-                                                .text_color(colors.muted_foreground)
-                                                .child("ESC to go back")
-                                        }))
                                 }))
                                 .child(
                                     div()
@@ -1646,7 +1723,7 @@ impl Render for MenuView {
     }
 }
 
-fn render_progress(label: &str, percent: u8, colors: &ColorTokens) -> gpui::AnyElement {
+pub(crate) fn render_progress(label: &str, percent: u8, colors: &ColorTokens) -> gpui::AnyElement {
     let clamped = percent.min(100);
     div()
         .flex()
@@ -1707,21 +1784,24 @@ fn render_lobby(
     revision: u64,
     open_picker: Option<&str>,
     colors: &ColorTokens,
+    height: f32,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
     let cell = |column: usize| {
         div()
             .min_w(px(0.))
             .flex_basis(px(0.))
-            .flex_grow([1.35, 0.8, 1.45, 0.65][column])
+            .flex_grow([1.28, 0.86, 1.55, 0.61][column])
     };
-    let row = || div().flex().items_center().gap_2().px_2().py_1();
+    let row = || div().flex().flex_shrink_0().items_center().gap_2().px_2().py_1();
     div()
         .flex()
         .flex_col()
+        .flex_shrink_0()
+        .min_w(px(480.))
         .rounded_sm()
         .border_1()
-        .border_color(rgba(0x5268d866))
+        .border_color(rgba(0x6287a766))
         .bg(rgba(0x081222b8))
         .tab_group()
         .tab_index(section as isize)
@@ -1729,12 +1809,13 @@ fn render_lobby(
         .child(
             row()
                 .py_2()
-                .bg(rgba(0x162742cc))
+                .bg(rgba(0x182e42ee))
                 .border_b_1()
-                .border_color(rgba(0x5268d866))
+                .border_color(rgba(0x6287a766))
                 .children(headings.iter().enumerate().map(|(column, label)| {
                     cell(column)
                         .px_1()
+                        .truncate()
                         .text_xs()
                         .font_weight(FontWeight::BOLD)
                         .text_color(rgba(0xe0b86cff))
@@ -1747,13 +1828,15 @@ fn render_lobby(
             let stripe = if index % 2 == 0 {
                 rgba(0x09132248)
             } else {
-                rgba(0x11223d40)
+                rgba(0x172e4666)
             };
             row()
+                // Leave the career summary visible below all eight slots at 800p.
+                .min_h(px(((height - 466.) / 8.).clamp(36., 54.)))
                 .bg(stripe)
                 .border_t_1()
-                .border_color(rgba(0x5268d82a))
-                .hover(|style| style.bg(rgba(0x19315466)))
+                .border_color(rgba(0x6287a72a))
+                .hover(|style| style.bg(rgba(0x24445dbb)))
                 .children(slot.iter().enumerate().map(|(column, control)| {
                     let cell = cell(column);
                     let tab_index = index * slot.len() + column;
@@ -1784,20 +1867,23 @@ fn render_map_preview(
     section: usize,
     revision: u64,
     colors: &ColorTokens,
+    sidebar: f32,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
     let width = preview.width as f32;
     let height = preview.height as f32;
-    let scale = (248.0 / width.max(1.0)).min(200.0 / height.max(1.0));
+    // Leave space for edge pins and preserve the native aspect ratio.
+    let scale = (sidebar - 54.) / width.max(height).max(1.);
     let has_interactive_pins = preview.positions.iter().any(|p| p.enabled);
     let canvas = div()
         .relative()
         .w(px(width * scale))
         .h(px(height * scale))
+        .flex_shrink_0()
         .max_w_full()
         .rounded_sm()
         .border_1()
-        .border_color(rgba(0x5268d8aa))
+        .border_color(rgba(0x6287a7aa))
         .bg(rgba(0x091426ff))
         .shadow_md()
         .tab_group()
@@ -1821,9 +1907,9 @@ fn render_map_preview(
         .children(preview.positions.iter().enumerate().map(|(index, position)| {
             let name = position.name.clone();
             let (bg_color, border_color, text_color) = if position.occupied {
-                (rgba(0x1d4d82f2), rgba(0xe0b86cff), rgb(0xffffff).into())
+                (rgba(0xe0b86cff), rgba(0xffe4a6ff), rgb(0x101c29).into())
             } else {
-                (rgba(0x0f1d32e6), rgba(0x7acef5cc), colors.foreground)
+                (rgba(0x071421ef), rgba(0xa2c8e3ef), colors.foreground)
             };
             let button = div()
                 .id(SharedString::from(name.clone()))
@@ -1847,32 +1933,21 @@ fn render_map_preview(
                 .child(SharedString::from(position.text.clone()));
             if position.enabled {
                 let context_name = name.clone();
-                let key_name = name.clone();
                 button
                     .tab_index(index as isize)
                     .cursor_pointer()
                     .focus(|style| {
                         style
-                            .bg(rgba(0x2864a8ff))
-                            .border_color(rgba(0xbaff0cff))
+                            .bg(rgba(0x215478ff))
+                            .text_color(rgb(0xffffff))
+                            .border_color(rgba(0xffdeb0ff))
                     })
                     .hover(|style| {
                         style
-                            .bg(rgba(0x2864a8ff))
-                            .border_color(rgba(0xbaff0cff))
+                            .bg(rgba(0x215478ff))
+                            .text_color(rgb(0xffffff))
+                            .border_color(rgba(0xffdeb0ff))
                     })
-                    .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
-                        if matches!(key.keystroke.key.as_str(), "enter" | "space") {
-                            activate(
-                                cx,
-                                revision,
-                                MenuAction::Press(key_name.clone()),
-                                view.text_edits(cx),
-                            );
-                            window.prevent_default();
-                            cx.stop_propagation();
-                        }
-                    }))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         activate(
                             cx,
@@ -1893,20 +1968,23 @@ fn render_map_preview(
                         }),
                     )
             } else {
-                button.opacity(0.6).text_color(colors.muted_foreground)
+                button.opacity(0.85)
             }
         }));
     div()
         .flex()
         .flex_col()
         .items_center()
-        .gap_1()
+        .flex_shrink_0()
+        .w_full()
+        .gap_2()
         .child(canvas)
         .children(has_interactive_pins.then(|| {
             div()
                 .text_xs()
                 .text_color(colors.muted_foreground)
-                .child("Click pin to assign • Right-click to clear")
+                .text_center()
+                .child("Click to assign · Right-click to clear")
         }))
         .into_any_element()
 }
@@ -1956,12 +2034,6 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
                 .border_color(rgba(0x5268d866))
                 .child(
                     div()
-                        .text_xs()
-                        .text_color(colors.muted_foreground)
-                        .child("ESC to return to main menu"),
-                )
-                .child(
-                    div()
                         .id(MenuAction::DismissCredits.element_id())
                         .tab_index(0)
                         .cursor_pointer()
@@ -1979,13 +2051,6 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
                         })
                         .hover(|style| {
                             style.bg(colors.accent).border_color(colors.primary)
-                        })
-                        .on_key_down(move |key: &gpui::KeyDownEvent, window, cx| {
-                            if matches!(key.keystroke.key.as_str(), "enter" | "space") {
-                                activate(cx, revision, MenuAction::DismissCredits, Vec::new());
-                                window.prevent_default();
-                                cx.stop_propagation();
-                            }
                         })
                         .child("Back")
                         .on_click(move |_, _, cx| {
@@ -2064,7 +2129,7 @@ fn render_choices(
     let is_open = open_picker == Some(choices.name.as_str());
     let current = choices.selected.and_then(|index| choices.items.get(index));
     let label = if choices.current_text.is_empty() {
-        "Choose…"
+        if enabled { "Choose…" } else { "Unavailable" }
     } else {
         &choices.current_text
     };
@@ -2074,9 +2139,13 @@ fn render_choices(
     let trigger = Button::new(SharedString::from(choices.name.clone()))
         .ghost()
         .with_size(Size::Small)
-        .when(roster, |button| button.compact())
+        .when(roster, |button| button.compact().min_h(px(30.)))
         .disabled(!enabled)
-        .dropdown_caret(true)
+        .dropdown_caret(enabled)
+        .tab_stop(enabled)
+        .aria_expanded(is_open)
+        .accessibility_label(label.to_owned())
+        .when(label.chars().count() > 16, |button| button.tooltip(label.to_owned()))
         .tab_index(index as isize)
         .w_full()
         .when(!roster, |button| button.min_h(px(36.)))
@@ -2085,7 +2154,7 @@ fn render_choices(
         .border_color(if is_open {
             colors.primary
         } else if enabled {
-            rgba(0x5268d888).into()
+            rgba(0x547799cc).into()
         } else {
             rgba(0x3a4d6855).into()
         })
@@ -2099,7 +2168,7 @@ fn render_choices(
         .when(enabled, |button| {
             button.cursor_pointer()
         })
-        .child(choice_label(label, current, reserve_marker));
+        .child(choice_label(label, current, reserve_marker && (!roster || enabled)));
     let picker = if enabled {
         let owner = cx.entity().downgrade();
         let name = choices.name.clone();
@@ -2136,18 +2205,63 @@ fn render_choices(
                 });
             })
             .trigger(trigger)
-            .content(move |_, _, cx| {
+            .content(move |_, window, cx| {
                 let list_id = SharedString::from(format!("choices/{name}"));
+                let handles: Vec<_> = items.iter().enumerate().map(|(row, _)| {
+                    window.use_keyed_state((list_id.clone(), row), cx, |_, cx| cx.focus_handle())
+                        .read(cx).clone()
+                }).collect();
+                let rows: Vec<_> = items.iter().enumerate()
+                    .filter(|(_, item)| item.enabled)
+                    .map(|(row, _)| (row, handles[row].clone()))
+                    .collect();
+                // Only move focus on opening. Preserve the highlighted row on redraw.
+                let popup = cx.entity().downgrade();
+                let scroll = window.use_keyed_state(list_id.clone(), cx, |window, _| {
+                    let scroll = gpui::ScrollHandle::default();
+                    if let Some((row, handle)) = rows.iter()
+                        .find(|(row, _)| Some(*row) == selected).or_else(|| rows.first())
+                    {
+                        scroll.scroll_to_item(*row);
+                        let handle = handle.clone();
+                        window.on_next_frame(move |window, cx| {
+                            if popup.upgrade().is_some_and(|popup| popup.read(cx).is_open()) {
+                                handle.focus(window, cx);
+                            }
+                        });
+                    }
+                    scroll
+                }).read(cx).clone();
+                let key_scroll = scroll.clone();
                 // Outer non-scrolling wrapper holds border/bg/shadow so borders never scroll off.
                 div()
+                    .relative()
                     .w(px(width))
-                    .max_h(px(268.))
+                    .max_w(window.viewport_size().width - px(16.))
+                    .max_h(px(268.).min(window.viewport_size().height - px(24.)))
+                    .on_key_down(move |event, window, cx| {
+                        let current = rows.iter().position(|(_, handle)| handle.is_focused(window));
+                        let last = rows.len().saturating_sub(1);
+                        let next = match event.keystroke.key.as_str() {
+                            "home" => 0,
+                            "end" => last,
+                            "up" => current.map_or(last, |i| i.saturating_sub(1)),
+                            "down" => current.map_or(0, |i| (i + 1).min(last)),
+                            _ => return,
+                        };
+                        if let Some((row, handle)) = rows.get(next) {
+                            key_scroll.scroll_to_item(*row);
+                            handle.focus(window, cx);
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
                     .flex()
                     .flex_col()
                     .overflow_hidden()
                     .rounded_sm()
                     .border_1()
-                    .border_color(rgba(0x5268d8cc))
+                    .border_color(rgba(0x6691b7ff))
                     .bg(rgba(0x0b1628fa))
                     .shadow_lg()
                     .child(
@@ -2158,8 +2272,9 @@ fn render_choices(
                             .flex_col()
                             .gap(px(2.))
                             .p_1()
-                            .overflow_y_scrollbar()
                             .id(list_id)
+                            .track_scroll(&scroll)
+                            .overflow_y_scroll()
                             .children(items.iter().enumerate().map(|(row, item)| {
                                 let event = MenuAction::Select {
                                     name: name.clone(),
@@ -2170,6 +2285,9 @@ fn render_choices(
                                 Button::new(event.element_id())
                                     .ghost()
                                     .with_size(Size::Small)
+                                    .track_focus(&handles[row])
+                                    .tab_stop(item.enabled)
+                                    .accessibility_label(item.text.clone())
                                     .selected(is_selected)
                                     .disabled(!item.enabled)
                                     .w_full()
@@ -2210,6 +2328,7 @@ fn render_choices(
                                     }))
                             })),
                     )
+                    .vertical_scrollbar(&scroll)
             })
             .into_any_element()
     } else {
@@ -2221,9 +2340,9 @@ fn render_choices(
         .gap_1()
         .children(choices.caption.as_ref().map(|caption| {
             div()
-                .text_xs()
+                .text_sm()
                 .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.muted_foreground)
+                .text_color(colors.foreground)
                 .child(SharedString::from(caption.clone()))
         }))
         .child(picker)
@@ -2240,7 +2359,7 @@ fn render_slider(
 ) -> gpui::AnyElement {
     let name = slider.name.clone();
     let min = slider.min;
-    let max = slider.max;
+    let max = slider.max.max(min);
     let span = f64::from(max) - f64::from(min);
     // Use optimistic local value while dragging to prevent rubber-banding and IPC spam.
     let display_value = dragging_slider
@@ -2266,13 +2385,36 @@ fn render_slider(
     let down_name = name.clone();
     let move_name = name.clone();
     let key_track_name = name.clone();
-    // Inset inner rail by 7px horizontally so the 14px thumb stays inside bounds and never overlaps steppers.
+    // Inset by the thumb radius so the endpoints stay inside the hit area.
+    let game_speed = name == "SkirmishGameOptionsMenu.wnd:SliderGameSpeed";
+    use gpui::{linear_color_stop, linear_gradient};
+    let accent = gpui::Hsla::from(rgb(0xf5ce86));
+    let icon = match name.rsplit(':').next().unwrap_or_default() {
+        "SliderMusicVolume" => Some("icons/music.svg"),
+        "SliderSFXVolume" => Some("icons/audio-lines.svg"),
+        "SliderVoiceVolume" => Some("icons/mic.svg"),
+        "SliderGamma" => Some("icons/sun.svg"),
+        "SliderScrollSpeed" => Some("icons/mouse.svg"),
+        "SliderGameSpeed" => Some("icons/gauge.svg"),
+        _ => None,
+    };
+    let metal = |top, bottom| linear_gradient(
+        180.,
+        linear_color_stop(rgba(top), 0.),
+        linear_color_stop(rgba(bottom), 1.),
+    );
     let track = div()
         .id(SharedString::from(format!("{name}/track")))
+        .role(gpui::accesskit::Role::Slider)
+        .aria_label(slider.text.clone())
+        .aria_numeric_value(f64::from(display_value))
+        .aria_min_numeric_value(f64::from(min))
+        .aria_max_numeric_value(f64::from(max))
+        .aria_numeric_value_step(f64::from(step_size))
         .relative()
         .flex_1()
-        .h(px(26.))
-        .px(px(7.))
+        .h(px(36.))
+        .px(px(10.))
         .flex()
         .items_center()
         .rounded_sm()
@@ -2281,18 +2423,27 @@ fn render_slider(
         .when(enabled, |d| {
             d.cursor_pointer()
                 .tab_index(1)
-                .focus(|style| style.border_color(colors.primary))
+                .focus_visible(|style| style.border_color(accent))
                 .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
-                    let delta = match key.keystroke.key.as_str() {
-                        "left" => -step_size,
-                        "right" => step_size,
-                        "pageup" => step_size * 5,
-                        "pagedown" => -(step_size * 5),
-                        "home" => min.saturating_sub(display_value),
-                        "end" => max.saturating_sub(display_value),
+                    let next = match key.keystroke.key.as_str() {
+                        "left" => display_value.saturating_sub(step_size),
+                        "right" => display_value.saturating_add(step_size),
+                        "pageup" => display_value.saturating_add(step_size * 5),
+                        "pagedown" => display_value.saturating_sub(step_size * 5),
+                        "home" => min,
+                        "end" => max,
+                        "up" | "down" => {
+                            if key.keystroke.key == "up" {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            window.prevent_default();
+                            cx.stop_propagation();
+                            return;
+                        }
                         _ => return,
-                    };
-                    let next = display_value.saturating_add(delta).clamp(min, max);
+                    }.clamp(min, max);
                     if next != display_value {
                         activate(
                             cx,
@@ -2312,45 +2463,63 @@ fn render_slider(
             div()
                 .relative()
                 .w_full()
-                .h(px(24.))
+                .h(px(32.))
                 .flex()
                 .items_center()
+                // Tick positions share the same endpoints as pointer input.
+                .children((0..=20).map(|tick| {
+                    let major = tick % 5 == 0;
+                    div()
+                        .absolute()
+                        .left(gpui::relative(tick as f32 / 20.))
+                        .w(px(1.))
+                        .h(px(if major { 22. } else { 14. }))
+                        .bg(if major { rgba(0x85a2baa0) } else { rgba(0x70899e77) })
+                }))
                 .child(
                     div()
                         .relative()
                         .w_full()
-                        .h(px(6.))
-                        .rounded_full()
+                        .h(px(10.))
+                        .rounded(px(2.))
                         .border_1()
-                        .border_color(rgba(0x5268d888))
-                        .bg(rgba(0x0c1728ff))
+                        .border_color(rgb(0x485d70))
+                        .bg(metal(0x010610ff, 0x233649ff))
+                        .p(px(2.))
                         .child(
                             div()
                                 .h_full()
                                 .w(gpui::relative(fraction))
-                                .rounded_full()
-                                .bg(if enabled {
-                                    colors.primary
-                                } else {
-                                    colors.muted_foreground
-                                }),
+                                .bg(metal(0xffdd91ff, 0xc48832ff)),
                         ),
                 )
                 .child(
                     div()
                         .absolute()
                         .left(gpui::relative(fraction))
-                        .ml(px(-7.))
-                        .size(px(14.))
-                        .rounded_full()
-                        .border_2()
-                        .border_color(if enabled {
-                            colors.primary
-                        } else {
-                            colors.border
-                        })
-                        .bg(rgb(0xe8edf4))
-                        .shadow_sm(),
+                        .ml(px(-10.))
+                        .w(px(20.))
+                        .h(px(22.))
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(rgb(0x030a12))
+                        .shadow_md()
+                        .child(
+                            div()
+                                .size_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(2.))
+                                .rounded(px(2.))
+                                .border_1()
+                                .border_color(rgb(0xffdc97))
+                                .bg(metal(0xffdc94ff, 0xb47b30ff))
+                                .children((0..3).map(|_| {
+                                    div().w(px(2.)).h(px(10.)).bg(rgb(0x745020))
+                                        .border_r_1().border_color(rgb(0xffde9b))
+                                })),
+                        ),
                 )
                 .child(
                     gpui::canvas(
@@ -2398,7 +2567,7 @@ fn render_slider(
                                             },
                                             edits,
                                         );
-                                        cx.stop_propagation();
+                                        // Bubble to the focusable track so arrow keys work after a click.
                                     }
                                 },
                             );
@@ -2465,11 +2634,13 @@ fn render_slider(
                                 },
                             );
                             let up_owner = up_owner.clone();
+                            let name = name.clone();
                             window.on_mouse_event(
                                 move |event: &gpui::MouseUpEvent, phase, _, cx| {
                                     if phase.bubble() && event.button == gpui::MouseButton::Left {
                                         let _ = up_owner.update(cx, |view, cx| {
-                                            if view.dragging_slider.take().is_some() {
+                                            if view.dragging_slider.as_ref().is_some_and(|(n, _)| n == &name) {
+                                                view.dragging_slider = None;
                                                 cx.notify();
                                             }
                                         });
@@ -2482,99 +2653,50 @@ fn render_slider(
                     .inset_0(),
                 ),
         );
-    let stepper = |suffix, label, offset: i32, tab| {
-        let name = slider.name.clone();
-        let value = display_value.saturating_add(offset).clamp(min, max);
-        let step = div()
-            .id(SharedString::from(format!("{name}/{suffix}")))
-            .size(px(26.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_sm()
-            .border_1()
-            .border_color(rgba(0x5268d888))
-            .bg(rgba(0x101d32e0))
-            .text_sm()
-            .font_weight(FontWeight::BOLD)
-            .child(label);
-        if enabled && display_value != value {
-            let key_name = name.clone();
-            step.tab_index(tab)
-                .cursor_pointer()
-                .focus(|style| style.bg(colors.accent).border_color(colors.primary))
-                .hover(|style| style.bg(colors.accent).border_color(colors.primary))
-                .on_key_down(cx.listener(move |view, key: &gpui::KeyDownEvent, window, cx| {
-                    if matches!(key.keystroke.key.as_str(), "enter" | "space") {
-                        activate(
-                            cx,
-                            view.frame.revision,
-                            MenuAction::SetSlider {
-                                name: key_name.clone(),
-                                value,
-                            },
-                            view.text_edits(cx),
-                        );
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    }
-                }))
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    activate(
-                        cx,
-                        view.frame.revision,
-                        MenuAction::SetSlider {
-                            name: name.clone(),
-                            value,
-                        },
-                        view.text_edits(cx),
-                    );
-                }))
+    let value = if game_speed {
+        if display_value > 60 {
+            "Unlimited".to_owned()
         } else {
-            step.opacity(0.45).text_color(colors.muted_foreground)
+            format!("{display_value} FPS")
         }
+    } else if min == 0 && max == 100 {
+        format!("{display_value}%")
+    } else {
+        display_value.to_string()
     };
-    let mut group = div()
+    div()
         .flex()
         .flex_col()
         .gap_1()
         .tab_group()
         .tab_index(index as isize)
-        .tab_stop(false);
-    if !slider.text.is_empty() {
-        group = group.child(
-            div()
-                .text_xs()
-                .font_weight(FontWeight::MEDIUM)
-                .text_color(colors.muted_foreground)
-                .child(SharedString::from(slider.text.clone())),
-        );
-    }
-    group
+        .tab_stop(false)
         .child(
             div()
                 .flex()
                 .items_center()
-                .min_h(px(36.))
-                .px_2()
-                .rounded_sm()
-                .border_1()
-                .border_color(rgba(0x5268d855))
-                .bg(rgba(0x0c182ce6))
+                .justify_between()
                 .gap_2()
-                .child(stepper("decrement", "−", -step_size, 0))
-                .child(track)
-                .child(stepper("increment", "+", step_size, 2))
+                .text_sm()
+                .children(icon.map(|path| {
+                    gpui_kit::component::Icon::default().path(path).size(px(16.)).text_color(accent)
+                }))
                 .child(
                     div()
-                        .w(px(44.))
-                        .text_right()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .flex_1()
                         .text_color(colors.foreground)
-                        .child(SharedString::from(display_value.to_string())),
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(SharedString::from(slider.text.clone())),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(if enabled { accent } else { colors.muted_foreground })
+                        .child(SharedString::from(value)),
                 ),
         )
+        .child(div().flex().items_center().when(!enabled, |d| d.opacity(0.45)).child(track))
         .into_any_element()
 }
 
@@ -2591,7 +2713,7 @@ pub(crate) fn configure_menu_theme(app: &mut App) {
         theme.secondary = rgb(0x283b56).into();
         theme.accent = rgb(0x21456e).into();
         theme.accent_foreground = theme.foreground;
-        theme.muted_foreground = rgb(0x94a6bd).into();
+        theme.muted_foreground = rgb(0xb0c2d7).into();
         theme.input = rgb(0x3f5b85).into();
         theme.ring = rgb(0x7acef5).into();
         theme.selection = rgb(0x3b659e).into();
@@ -2609,7 +2731,7 @@ pub fn run_child_if_requested() -> bool {
     let Ok(initial) = frames.recv() else {
         return true;
     };
-    gpui::application().with_assets(gpui_kit::assets::Assets).run(move |app: &mut App| {
+    gpui::application().with_assets(gpui_kit::assets::AllAssets).run(move |app: &mut App| {
         gpui::init(app);
         configure_menu_theme(app);
         app.bind_keys([gpui::KeyBinding::new("escape", Cancel, Some("GeneralsMenu"))]);
@@ -2634,6 +2756,8 @@ pub fn run_child_if_requested() -> bool {
                     let mut view = MenuView {
                         shell_backdrop_ready: initial.screen.shell_backdrop_is_ready(),
                         live_3d_backdrop: false,
+                        classic: classic_style(),
+                        options_area: options_style::OptionsArea::Display,
                         frame: initial,
                         last_presented: None,
                         open_picker: None,
@@ -2665,7 +2789,10 @@ pub fn run_child_if_requested() -> bool {
                         waiting_for_backdrop = backdrop_pending;
                         if handle
                             .update(app, |_, window, app| menu.update(app, |model, cx| {
-                                if model.frame.screen.layout != frame.screen.layout {
+                                if model.replaces_controls(&frame.screen) {
+                                    if model.current_layout() != frame.screen.layout {
+                                        model.options_area = options_style::OptionsArea::Display;
+                                    }
                                     model.open_picker = None;
                                     model.dragging_slider = None;
                                     model.text_fields.clear();
