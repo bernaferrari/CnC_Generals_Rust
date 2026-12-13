@@ -84,3 +84,9 @@ At 1344×756, compare the China cash frame, command cameos and radar against WND
 Open promotions with the stars button while the HUD is refreshing. The nine-frame fade should finish, then a press held across multiple updates should purchase exactly one eligible promotion. Check the point balance, disabled alternatives and Done. Start a second match with a different faction to verify the window art changes with the control bar.
 
 In Challenge, select a general twice, hover a different portrait and then select it. Hover should leave the first checkmark in place. Selecting the second portrait should move the checkmark and leave Play available.
+
+At the end of a replay, compare the first statistic with its header across short and long player names. Replay Summary and Battle Report share a measured roster column with a cap for long names. Tactical Analysis sits directly below the last row. The classic score layout retains its own spacing.
+
+For each faction, compare the empty command grid with WND. The GPUI copy of the retail base texture extends the interior scanlines over the inset bevel. The metal trim, minimap, buttons and hit targets should stay fixed. Inspect occupied and empty transport slots after changing factions. The empty exit image comes from the active scheme.
+
+Start the USA campaign with the briefing enabled. Adjacent identical opaque tiles can share a canvas within one clip. A late video decode consumes its frame interval without skipping packets. Check the transition into the mission, including translated military captions and the reopened briefing history. The receiving window manager resolves map strings before the base catalog. The native pass submits full-screen movie, copyright, letterbox bars and cinematic captions after the HUD and cursor. The video texture reuse tests check this order with a synthetic movie and a bold caption.

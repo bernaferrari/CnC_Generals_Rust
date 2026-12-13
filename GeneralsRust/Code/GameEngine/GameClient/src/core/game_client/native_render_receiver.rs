@@ -765,6 +765,54 @@ impl NativeDrawableOwner<'_> {
     }
 }
 
+/// The last display layers borrow the same client as the native HUD and mouse.
+/// Keep the movie frame on its display until the UI pass actually presents it.
+pub struct NativeDisplayOverlay<'a> {
+    pub(crate) fx: &'a mut crate::display::display_fx::DisplayFxState,
+    pub(crate) fade: f32,
+    pub(crate) caption: Option<(&'a str, Option<&'a str>)>,
+}
+
+impl NativeDisplayOverlay<'_> {
+    /// W3DDisplay.cpp:1882-1928 draws these after the mouse, in this order.
+    pub fn draw(&mut self, renderer: &mut crate::gui::UIRenderer, windowed: bool) {
+        use crate::gui::ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment};
+
+        let (w, h) = renderer.screen_size();
+        if w == 0 || h == 0 {
+            return;
+        }
+        self.fx.present_movie_overlay(renderer, w, h);
+        self.fx.present_copyright_overlay(renderer, w, h);
+        self.fx.present_gamma_if_fullscreen(windowed, w, h);
+        crate::display::display_fx::queue_letterbox_bars(
+            renderer,
+            w as f32,
+            h as f32,
+            self.fade,
+            self.fx.letterbox_enabled(),
+        );
+        if let Some((text, font)) = self.caption {
+            let points = GameClient::cinematic_caption_point_size(font);
+            let font_size = crate::gui::font::font_pixel_size(points.max(1)) as f32;
+            let (family, _, bold) = GameClient::parse_cinematic_font_type(
+                font.filter(|name| !name.is_empty()).unwrap_or("Arial"),
+            );
+            let layout = TextLayout {
+                text: text.to_owned(),
+                font_size,
+                color: [1.; 4],
+                bounds: UIRect::new(10., h as f32 * 0.9, (w as f32 - 20.).max(1.), font_size * 3.),
+                alignment: TextAlignment::Center,
+                vertical_alignment: VerticalAlignment::Top,
+                word_wrap: true,
+                single_line: false,
+            };
+            let _ = renderer.draw_text_with_font(&layout, &family, bold, 10_100.);
+        }
+    }
+}
+
 impl GameClient {
     pub fn split_render_bridge_drawables_and_ui_renderer(
         &mut self,
@@ -776,7 +824,12 @@ impl GameClient {
         &crate::gui::ime_manager::ImeManager,
         Option<&mut crate::core::subsystems::InGameUISubsystem>,
         Option<&mut crate::input::Mouse>,
+        NativeDisplayOverlay<'_>,
     ) {
+        let fade = self.letterbox_overlay_fade();
+        let caption = self.last_applied_cinematic_text.as_deref()
+            .filter(|_| self.cinematic_overlay_frames > 0)
+            .map(|text| (text, self.cinematic_overlay_font.as_deref()));
         (
             &mut self.render_bridge,
             NativeDrawableOwner {
@@ -795,6 +848,11 @@ impl GameClient {
             &self.ime,
             self.subsystem_manager.in_game_ui.as_mut(),
             self.subsystem_manager.input_mouse.as_mut(),
+            NativeDisplayOverlay {
+                fx: self.script_display.fx_mut(),
+                fade,
+                caption,
+            },
         )
     }
     pub fn draw_receiving_ui(

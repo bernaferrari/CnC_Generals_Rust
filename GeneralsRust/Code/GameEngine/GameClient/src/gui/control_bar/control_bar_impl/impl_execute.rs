@@ -647,11 +647,26 @@ impl ControlBar {
         cmd: &CommandButton,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        let mapped_image = if cmd.button_image.is_empty() {
-            None
-        } else {
-            leftover_mapped_image(&cmd.button_image)
-        };
+        // ControlBar.cpp:3092-3108 overrides only these four empty slots.
+        // doTransportInventoryUI has already bound the actual passenger art.
+        let empty_exit = cmd.command_type == CommandType::Exit
+            && cmd.exit_object_id.is_none()
+            && [
+                "Command_StructureExit",
+                "Command_TransportExit",
+                "Command_BunkerExit",
+                "Command_FireBaseExit",
+            ]
+            .iter()
+            .any(|name| cmd.command_name.eq_ignore_ascii_case(name));
+        let marker = self.slot_exit_image.as_ref().filter(|_| empty_exit);
+        let mapped_image = marker.cloned().or_else(|| {
+            if cmd.button_image.is_empty() {
+                None
+            } else {
+                leftover_mapped_image(&cmd.button_image)
+            }
+        });
 
         {
             let mut window = win.borrow_mut();
@@ -669,6 +684,9 @@ impl ControlBar {
             if let Some(image) = mapped_image {
                 let _ = window.set_enabled_image(0, image);
                 window.set_status(crate::gui::game_window::WindowStatus::IMAGE);
+            } else if empty_exit || cmd.exit_object_id.is_some() {
+                // Unresolved art must not leave a previous passenger in this slot.
+                let _ = window.clear_enabled_image(0);
             }
             if !cmd.text_label.is_empty()
                 || !cmd.sciences_ids.is_empty()
@@ -688,6 +706,9 @@ impl ControlBar {
                 button.set_overlay_image(None::<String>);
             }
             let mut bound_command = cmd.clone();
+            if let Some(marker) = marker {
+                bound_command.button_image.clone_from(&marker.name);
+            }
             (bound_command.presentation_can_make_status, bound_command.presentation_build_cost) =
                 self.presentation_quote(&cmd.object);
             bound_command.flash_count = self

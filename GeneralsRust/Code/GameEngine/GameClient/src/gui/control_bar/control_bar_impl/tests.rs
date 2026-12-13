@@ -1043,6 +1043,95 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     #[test]
+    fn receiving_exit_markers_follow_the_bar_and_preserve_passenger_identity() {
+        use crate::display::image::{Image, get_mapped_image_collection};
+        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+        use generals_presentation::hud::StructureInventoryOccupant;
+
+        crate::test_support::ensure_ambient_host();
+        let images = get_mapped_image_collection();
+        let schemes = game_engine::common::ini::get_control_bar_scheme_manager().unwrap();
+        let original = schemes.read().clone();
+        for name in ["TestEmptyA", "TestEmptyB", "TestPassenger", "TestCatalogExit"] {
+            images.write().add_image(Image::with_name(name));
+        }
+        let mut manager = WindowManager::new();
+        let mut first = ControlBar::new();
+        let mut second = ControlBar::new();
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            for (bar, side, image) in [
+                (&mut first, "TestExitA", "TestEmptyA"),
+                (&mut second, "TestExitB", "TestEmptyB"),
+            ] {
+                schemes.write().new_control_bar_scheme(format!("{side}8x6"))
+                    .command_marker_image = image.into();
+                bar.apply_control_bar_scheme_for_side(side, &mut manager, effects);
+            }
+        });
+        let names = [
+            "Command_TransportExit", "Command_StructureExit", "Command_BunkerExit",
+            "Command_FireBaseExit", "Command_CustomExit",
+        ];
+        let mut actions = ReceivingActionDefinitions::default();
+        let set = actions.sets.new_command_set("TestExitSet".into());
+        let mut windows = Vec::new();
+        for (i, name) in names.iter().enumerate() {
+            let button = actions.buttons.new_command_button((*name).into());
+            button.command = "EXIT_CONTAINER".into();
+            button.button_image = "TestCatalogExit".into();
+            set.set_button_at_position(i, (*name).into()).unwrap();
+            let win = manager.test_create_window(None, 0, 0, 32, 32).unwrap();
+            win.borrow_mut().set_name(&format!("ControlBar.wnd:ButtonCommand{:02}", i + 1));
+            windows.push(win);
+        }
+        first.receiving_upgrade_actions = Some(Arc::new(actions));
+        first.presentation_primary_command_set = "TestExitSet".into();
+        first.presentation_max_garrison = names.len();
+        let mut context = ControlBarContext {
+            current_state: ControlBarState::Command,
+            selected_objects: vec![11],
+            ..Default::default()
+        };
+        let check = |i: usize, image: &str, passenger: Option<u32>| {
+            let window = windows[i].borrow();
+            let command = window.get_user_data::<CommandButton>().unwrap();
+            assert_eq!(command.command_name, names[i]);
+            assert_eq!(command.exit_object_id, passenger);
+            assert_eq!(command.button_image, image);
+            assert_eq!(command.overlay_image.as_deref(), passenger.map(|_| "TestChevron"));
+            assert_eq!(window.is_enabled(), passenger.is_some());
+            assert_eq!(window.get_enabled_draw_data(0).unwrap().image.unwrap().name, image);
+        };
+        first.add_object_commands(&mut context).unwrap();
+        first.bind_command_windows(&context, &mut manager);
+        for i in 0..4 {
+            check(i, "TestEmptyA", None);
+        }
+        check(4, "TestCatalogExit", None);
+        first.presentation_occupants.push(StructureInventoryOccupant {
+            object_id: 37,
+            button_image: "TestPassenger".into(),
+            overlay_image: Some("TestChevron".into()),
+        });
+        first.add_object_commands(&mut context).unwrap();
+        first.bind_command_windows(&context, &mut manager);
+        check(0, "TestPassenger", Some(37));
+        assert_eq!(context.contain_data[0], Some(37));
+        check(1, "TestEmptyA", None);
+        first.presentation_occupants.clear();
+        first.add_object_commands(&mut context).unwrap();
+        second.bind_command_windows(&context, &mut manager);
+        check(0, "TestEmptyB", None);
+        assert_eq!(context.contain_data[0], None);
+        ControlBar::new().bind_command_windows(&context, &mut manager);
+        check(0, "TestCatalogExit", None);
+        *schemes.write() = original;
+        for name in ["TestEmptyA", "TestEmptyB", "TestPassenger", "TestCatalogExit"] {
+            images.write().remove_image(name);
+        }
+    }
+
+    #[test]
     fn scheme_apply_gives_right_hud_image_status() {
         crate::test_support::ensure_ambient_host();
         let owner = crate::gui::window_manager::WindowManagerOwner::new();

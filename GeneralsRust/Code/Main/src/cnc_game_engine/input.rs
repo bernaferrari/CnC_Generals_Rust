@@ -2236,18 +2236,6 @@ impl CnCGameEngine {
                         manager.set_screen_size(logical_w as i32, logical_h as i32);
                     });
                 self.apply_pending_display_mode();
-                // W3DDisplay::draw: movie, copyright, then letterbox.
-                let (display, renderer) = self.game_client.split_script_display_and_ui_renderer();
-                if let Some(renderer) = renderer {
-                    let fx = display.fx_mut();
-                    let _ = fx.present_movie_overlay(renderer, logical_w, logical_h);
-                    let _ = fx.present_copyright_overlay(renderer, logical_w, logical_h);
-                    fx.present_gamma_if_fullscreen(self.is_windowed, logical_w, logical_h);
-                }
-                self.queue_live_letterbox_and_cinematic_overlays(
-                    logical_w as f32,
-                    logical_h as f32,
-                );
             }
         }
         self.apply_live_draw_dynamic_lod();
@@ -2696,6 +2684,7 @@ impl CnCGameEngine {
                 ime,
                 receiving_ui,
                 mouse,
+                display_overlay,
             ) = game_client.split_render_bridge_drawables_and_ui_renderer();
             #[cfg(gpui_menu_native)]
             let menu_projected = capture_shell_backdrop.is_some()
@@ -2708,6 +2697,7 @@ impl CnCGameEngine {
                     mouse,
                     ime,
                 )
+                .with_display_overlay(display_overlay, self.is_windowed)
                 .with_command_hints(command_hints, client_frame)
                 .with_receiving_power_observation(receiving_power)
                 .with_receiving_ui(receiving_ui);
@@ -2832,64 +2822,6 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         self.flush_display_capture();
         Ok(())
-    }
-
-    /// C++ W3DDisplay.cpp:1899-1928 — letterbox bars then cinematic caption.
-    #[cfg(feature = "game_client")]
-    fn queue_live_letterbox_and_cinematic_overlays(&mut self, width: f32, height: f32) {
-        use game_client::gui::ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment};
-        let fade = self.game_client.letterbox_overlay_fade();
-        let enabled = self.game_client.letterbox_overlay_enabled();
-        let cinematic = self
-            .game_client
-            .cinematic_overlay()
-            .map(|(text, font, frames)| (text.to_owned(), font.map(str::to_owned), frames));
-        if let Some(renderer) = self.game_client.ui_renderer_mut() {
-            let plan =
-                game_client::display::display_fx::letterbox_plan(width, height, fade, enabled);
-            if plan.draw_top {
-                renderer.draw_rect(
-                    UIRect::new(0.0, 0.0, width, plan.bar_height),
-                    plan.color,
-                    10_000.0,
-                );
-            }
-            if plan.draw_bottom {
-                renderer.draw_rect(
-                    UIRect::new(0.0, height - plan.bar_height, width, plan.bar_height),
-                    plan.color,
-                    10_000.0,
-                );
-            }
-            if let Some((text, font, _frames)) = cinematic
-                .as_ref()
-                .map(|(text, font, frames)| (text.as_str(), font.as_deref(), *frames))
-            {
-                let font_size = Self::cinematic_font_size(font);
-                let y = height * 0.9;
-                let wrap_width = (width - 20.0).max(1.0);
-                let layout = TextLayout {
-                    text: text.to_string(),
-                    font_size,
-                    color: [1.0, 1.0, 1.0, 1.0],
-                    bounds: UIRect::new(10.0, y, wrap_width, font_size * 3.0),
-                    alignment: TextAlignment::Center,
-                    vertical_alignment: VerticalAlignment::Top,
-                    word_wrap: true,
-                    single_line: false,
-                };
-                let _ = renderer.draw_text(&layout, 10_100.0);
-            }
-        }
-    }
-
-    #[cfg(not(feature = "game_client"))]
-    fn queue_live_letterbox_and_cinematic_overlays(&mut self, _width: f32, _height: f32) {}
-
-    #[cfg(feature = "game_client")]
-    fn cinematic_font_size(font: Option<&str>) -> f32 {
-        // C++ doDisplayCinematicText: parse Size:N, then adjustFontSize.
-        game_client::core::GameClient::cinematic_caption_point_size(font) as f32
     }
 
     #[cfg(feature = "game_client")]

@@ -1108,7 +1108,7 @@ impl Render for MenuView {
                 MenuControl::ChallengeRoster(cards) => {
                     return render_challenge_roster(cards, revision, skirmish_viewport.width.into(), compact, cx);
                 }
-                MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic),
+                MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic, window),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(
                     honors, skirmish_viewport.width.into(),
                 ),

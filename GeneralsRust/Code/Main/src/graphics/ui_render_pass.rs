@@ -1,5 +1,7 @@
 //! One borrowed native UI overlay, submitted after the scene on the same frame.
 #[cfg(feature = "game_client")]
+use game_client::core::game_client::NativeDisplayOverlay;
+#[cfg(feature = "game_client")]
 use game_client::display::display_fx::DisplayDrawFacts;
 #[cfg(feature = "game_client")]
 use game_client::gui::{
@@ -27,6 +29,7 @@ pub(crate) struct NativeUiDraw<'a> {
     hints: Vec<game_client::gui::command_hints::CommandHint>,
     client_frame: u32,
     loading: bool,
+    display_overlay: Option<(NativeDisplayOverlay<'a>, bool)>,
     ui: Option<&'a mut game_client::core::subsystems::InGameUISubsystem>,
     receiving_power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
 }
@@ -50,6 +53,7 @@ impl<'a> NativeUiDraw<'a> {
             hints: Vec::new(),
             client_frame: 0,
             loading: false,
+            display_overlay: None,
             ui: None,
             // Every NativeUiDraw belongs to Main. Loading screens have no
             // player rather than a license to inspect the Core singleton.
@@ -63,6 +67,14 @@ impl<'a> NativeUiDraw<'a> {
         ids: &'a [i32],
     ) -> Self {
         self.surface = Some((surface, ids));
+        self
+    }
+    pub(crate) fn with_display_overlay(
+        mut self,
+        overlay: NativeDisplayOverlay<'a>,
+        windowed: bool,
+    ) -> Self {
+        self.display_overlay = Some((overlay, windowed));
         self
     }
     pub(crate) fn with_receiving_ui(
@@ -199,6 +211,11 @@ impl<'a> NativeUiDraw<'a> {
                 game_client::gui::ui_globals::tick_cursor_tooltip_from_mouse(mouse);
             }
             game_client::gui::ui_globals::submit_cursor_tooltip_from_mouse(renderer, mouse);
+        }
+        // Keep the final layers inside the same projection as the HUD so
+        // full-screen video and captions cover delegated controls too.
+        if let Some((overlay, windowed)) = self.display_overlay.as_mut() {
+            overlay.draw(renderer, *windowed);
         }
         #[cfg(all(gpui_menu_native, target_os = "macos"))]
         if let Some((surface, _)) = self.surface.as_mut() {

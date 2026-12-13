@@ -17,7 +17,7 @@ use game_client::{
     },
 };
 use gpui_kit::{
-    Div, FontWeight, ObjectFit, PathBuilder, RenderImage, SharedString, Window, canvas, div, img, point,
+    Bounds, Div, FontWeight, ObjectFit, PathBuilder, RenderImage, SharedString, Window, canvas, div, img, point, size,
     prelude::*, px, rgba,
 };
 use parking_lot::RwLock;
@@ -39,6 +39,17 @@ enum Paint {
     Triangle([[f32; 2]; 3], u32),
     Image(UIRect, Art, bool, f32),
     Label(TextLayout, SharedString, bool),
+}
+
+// Retail loading screens tile the same grid over the whole window. Keep
+// adjacent copies in one canvas without crossing clips, fades or other draws.
+fn same_tile(a: &(Option<UIRect>, Paint), b: &(Option<UIRect>, Paint)) -> bool {
+    match (&a.1, &b.1) {
+        (Paint::Image(_, first, gray, 1.), Paint::Image(_, next, next_gray, 1.)) => {
+            a.0 == b.0 && gray == next_gray && Arc::ptr_eq(first, next)
+        }
+        _ => false,
+    }
 }
 
 #[derive(Default)]
@@ -97,7 +108,32 @@ fn bounds(points: impl Iterator<Item = [f32; 2]>) -> UIRect {
     UIRect::new(x, y, r - x, b - y)
 }
 
-fn crop(page: &image::DynamicImage, uv: UIRect, rotated: bool, tint: [u8; 3]) -> Option<Art> {
+// The retail command bars bake a second rounded bevel into the scanlines
+// beneath the command grid. Extend the clean interior to the metal trim on
+// the GPUI cache copy only. Coordinates are in the original 1024 x 256 atlas.
+fn flatten_command_well(file: &str, top: u32, image: &mut image::DynamicImage) {
+    let Some(pixels) = image.as_mut_rgba8() else { return };
+    let file = file.rsplit(['/', '\\']).next().unwrap_or_default();
+    let (left, right) = match (top, pixels.dimensions()) {
+        (64, (799, 191)) if file.eq_ignore_ascii_case("SACommandBar.tga") => (220, 608),
+        (71, (799, 184)) if file.eq_ignore_ascii_case("SNCommandBar.tga") => (224, 606),
+        (55, (799, 200)) if file.eq_ignore_ascii_case("SUCommandBar.tga") => (219, 604),
+        _ => return,
+    };
+    for y in 146..250 {
+        // Keep alternating light/dark rows in phase, including China's odd rows.
+        let source = (y & !1).clamp(156, 240) + (y & 1);
+        for x in left..right {
+            let interior = x.clamp(left + 10, right - 10);
+            if interior != x || source != y {
+                let sample = *pixels.get_pixel(interior, source - top);
+                pixels.put_pixel(x, y - top, sample);
+            }
+        }
+    }
+}
+
+fn crop(page: &image::DynamicImage, file: &str, uv: UIRect, rotated: bool, tint: [u8; 3]) -> Option<Art> {
     let coord = |n: f32, size: u32| (n.clamp(0., 1.) * size as f32).round() as u32;
     let x = coord(uv.x, page.width());
     let y = coord(uv.y, page.height());
@@ -107,6 +143,9 @@ fn crop(page: &image::DynamicImage, uv: UIRect, rotated: bool, tint: [u8; 3]) ->
         return None;
     }
     let mut image = page.crop_imm(x, y, w, h);
+    if !rotated && x == 0 && (page.width(), page.height()) == (1024, 256) {
+        flatten_command_well(file, y, &mut image);
+    }
     if rotated {
         image = image.rotate270();
     }
@@ -215,10 +254,8 @@ impl Surface {
                 }
             }
         }
-        let page = images
-            .find_image_by_name(self.names.get(texture)?)?
-            .get_image_data()?;
-        let art = crop(page, uv, rotated, tint)?;
+        let atlas = images.find_image_by_name(self.names.get(texture)?)?;
+        let art = crop(atlas.get_image_data()?, atlas.get_filename(), uv, rotated, tint)?;
         self.sprites.insert(key, art.clone());
         Some(art)
     }
@@ -391,7 +428,8 @@ impl Surface {
                 .h(px(r.height * sy))
         };
         let scale = window.scale_factor();
-        for (mask, paint) in &self.current {
+        for run in self.current.chunk_by(same_tile) {
+            let (mask, paint) = &run[0];
             let mask = if let Some(mask) = mask {
                 let Some(clip) = scissor(*mask, self.size, sx * scale, sy * scale) else {
                     continue;
@@ -413,6 +451,32 @@ impl Surface {
                     continue;
                 }
                 Paint::Rect(r, c) => rect(*r, x, y).bg(rgba(*c)),
+                Paint::Image(_, art, gray, _) if run.len() > 1 => {
+                    let art = art.clone();
+                    let gray = *gray;
+                    let tiles: Vec<_> = run.iter().map(|(_, paint)| {
+                        let Paint::Image(r, ..) = paint else { unreachable!() };
+                        (point(px((r.x - x) * sx), px((r.y - y) * sy)),
+                         size(px(r.width * sx), px(r.height * sy)))
+                    }).collect();
+                    if tiles.len() > 128 {
+                        log::trace!("GPUI tiled artwork: {} quads in one canvas", tiles.len());
+                    }
+                    div().absolute().inset_0().child(canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            for &(offset, extent) in &tiles {
+                                let dest = Bounds::new(bounds.origin + offset, extent);
+                                if let Err(err) = window.paint_image(
+                                    dest, dest, Default::default(), art.clone(), 0, gray,
+                                ) {
+                                    log::warn!("Could not paint WND tile: {err}");
+                                    break;
+                                }
+                            }
+                        },
+                    ).size_full())
+                }
                 Paint::Image(r, art, gray, alpha) => {
                     rect(*r, x, y).opacity(alpha.clamp(0., 1.)).child(
                         // GPUI derives an intrinsic aspect ratio before ObjectFit runs.
@@ -670,16 +734,59 @@ mod tests {
     }
 
     #[test]
+    fn repeated_tiles_never_cross_a_clip_tint_fade_or_control() {
+        let art = gpui_image(image::DynamicImage::new_rgba8(2, 2));
+        let rect = UIRect::new(0., 0., 16., 16.);
+        let tile = |x, clip, gray, opacity| {
+            (clip, Paint::Image(UIRect { x, ..rect }, art.clone(), gray, opacity))
+        };
+        let paints = [
+            tile(0., None, false, 1.), tile(16., None, false, 1.),
+            tile(32., Some(rect), false, 1.), tile(48., Some(rect), true, 1.),
+            tile(64., Some(rect), true, 0.5), tile(80., Some(rect), true, 0.5),
+            (None, Paint::Control(7)), tile(96., None, false, 1.),
+            (None, Paint::Image(rect, gpui_image(image::DynamicImage::new_rgba8(2, 2)), false, 1.)),
+        ];
+        assert_eq!(paints.chunk_by(same_tile).map(<[_]>::len).collect::<Vec<_>>(),
+            [2, 1, 1, 1, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn command_well_keeps_scanline_phase_trim_and_custom_atlases() {
+        for (file, top, left, right) in [
+            ("sacommandbar.tga", 64, 220, 608),
+            ("SNCommandBar.tga", 71, 224, 606),
+            ("SUCommandBar.tga", 55, 219, 604),
+        ] {
+            let mut art = image::DynamicImage::new_rgba8(799, 255 - top);
+            let pixels = art.as_mut_rgba8().unwrap();
+            for y in 156..=241 {
+                for x in [left + 10, 400, right - 10] {
+                    pixels.put_pixel(x, y - top, image::Rgba([y as u8, 0, 0, 255]));
+                }
+            }
+            let original = art.clone();
+            flatten_command_well("custom.tga", top, &mut art);
+            assert_eq!(art, original);
+            flatten_command_well(file, top, &mut art);
+            let value = |x, y| art.as_rgba8().unwrap().get_pixel(x, y - top)[0];
+            assert_eq!((value(left, 146), value(right - 1, 147)), (156, 157));
+            assert_eq!((value(left - 1, 180), value(right, 180)), (0, 0));
+            assert_eq!((value(400, 249), value(400, 250)), (241, 0));
+        }
+    }
+
+    #[test]
     fn projected_atlas_honors_crop_rotation_tint_and_bgra() {
         let mut sheet = image::RgbaImage::new(4, 1);
         sheet.put_pixel(1, 0, image::Rgba([200, 40, 20, 255]));
         sheet.put_pixel(2, 0, image::Rgba([10, 80, 90, 100]));
         let page = image::DynamicImage::ImageRgba8(sheet);
-        let image = crop(&page, UIRect::new(0.25, 0., 0.5, 1.), true, [128, 255, 255]).unwrap();
+        let image = crop(&page, "", UIRect::new(0.25, 0., 0.5, 1.), true, [128, 255, 255]).unwrap();
         assert_eq!(
             image.as_bytes(0).unwrap(),
             &[90, 80, 5, 100, 20, 40, 100, 255]
         );
-        assert!(crop(&page, UIRect::new(1., 0., 0., 1.), false, [255; 3]).is_none());
+        assert!(crop(&page, "", UIRect::new(1., 0., 0., 1.), false, [255; 3]).is_none());
     }
 }

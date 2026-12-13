@@ -5,9 +5,7 @@
 //! and never called `add_named_timer`. This module is the shared live state.
 
 use super::NamedTimerData;
-use crate::game_text::GameText;
 use crate::gui::{
-    callbacks::diplomacy::update_diplomacy_briefing_text,
     display_string::DisplayString,
     font::{FontDesc, GameFont},
     ui_renderer::{UIRect, UIRenderer},
@@ -150,10 +148,6 @@ pub fn reset_live_hud(hud: &mut LiveHud) {
     hud.last_step_frame = 0;
 }
 
-fn military_caption_text(label: &str) -> String {
-    GameText::fetch(label)
-}
-
 /// Typing sounds the caption asked for since the last call; the owning UI
 /// plays them in its client's engine.
 pub fn take_live_hud_typing_sounds(hud: &mut LiveHud) -> u32 {
@@ -171,7 +165,8 @@ pub fn start_military_subtitle(
     (|hud: &mut LiveHud| {
         hud.subtitle = None;
 
-        let title = military_caption_text(label);
+        // InGameUI.cpp:4047 resolves both CSF and map.str at caption start.
+        let title = super::InGameUI::military_caption_text(label, manager);
         if title.is_empty() || duration_ms <= 0 {
             return;
         }
@@ -498,6 +493,15 @@ pub fn step_live_hud(hud: &mut LiveHud, frame: u32) {
 
 
 #[cfg(test)]
+pub(super) fn caption_manager(label: &str, text: &str) -> crate::gui::window_manager::WindowManager {
+    let mut manager = crate::gui::window_manager::WindowManager::new();
+    let mut catalog = crate::game_text::GameText::default();
+    catalog.replace_map_strings(&format!("{label}\n\"{text}\"\nEND\n"));
+    manager.admit_game_text(Arc::new(std::sync::RwLock::new(catalog)));
+    manager
+}
+
+#[cfg(test)]
 mod live_hud_tests {
     use super::*;
 
@@ -513,15 +517,31 @@ mod live_hud_tests {
     }
 
     #[test]
+    fn military_caption_uses_the_receiving_map_even_when_another_client_shares_the_label() {
+        crate::test_support::ensure_ambient_host();
+        game_engine::common::ini::ini_language::init_global_language();
+        let mut first = caption_manager("SCRIPT:Orders", "Hold");
+        let mut second = caption_manager("SCRIPT:Orders", "Move");
+        let mut a = LiveHud::new();
+        let mut b = LiveHud::new();
+        apply_military_caption_speed(&mut a, 0);
+        apply_military_caption_speed(&mut b, 0);
+        start_military_subtitle(&mut a, "SCRIPT:Orders", 5000, 1, &mut first);
+        start_military_subtitle(&mut b, "SCRIPT:Orders", 5000, 1, &mut second);
+        let first_char = 2 + super::super::InGameUI::military_caption_delay_frames();
+        for frame in first_char..first_char + 4 {
+            step_live_hud(&mut a, frame);
+            step_live_hud(&mut b, frame);
+        }
+        assert_eq!(live_military_subtitle_draw(&mut a, first_char + 3).unwrap().0, "Hold");
+        assert_eq!(live_military_subtitle_draw(&mut b, first_char + 3).unwrap().0, "Move");
+    }
+
+    #[test]
     fn military_caption_speed_zero_types_every_frame_and_authored_speed_is_honored() {
         crate::test_support::ensure_ambient_host();
         game_engine::common::ini::ini_language::init_global_language();
-        game_engine::common::language::Language::clear_localized_strings();
-        game_engine::common::language::Language::register_localized_string(
-            "SCRIPT:SpeedTest",
-            "ABC",
-        );
-        let mut wm = crate::gui::window_manager::WindowManager::new();
+        let mut wm = caption_manager("SCRIPT:SpeedTest", "ABC");
 
         // Speed 0 (C++ GlobalLanguage default): types 1 char every frame after delay.
         let mut fast = LiveHud::new();

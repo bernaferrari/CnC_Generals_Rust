@@ -1484,6 +1484,11 @@ impl ControlBar {
                 .as_ref()
                 .map_or(0x6400_0000, |scheme| scheme.command_bar_border_color);
         }
+        // ControlBarScheme.cpp:412 updates the four inventory commands. Keep
+        // this bar's resolved image separate from the shared command catalog.
+        self.slot_exit_image = scheme.as_ref()
+            .filter(|scheme| !scheme.command_marker_image.is_empty())
+            .and_then(|scheme| leftover_mapped_image(&scheme.command_marker_image));
         self.general_button_images = None;
         let Some(scheme) = scheme else {
             self.set_command_bar_border_colors(None, None, None, None);

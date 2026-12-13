@@ -3,7 +3,6 @@
 //! This module handles diplomacy screen callbacks and player interaction
 //! management including alliances, team changes, and communication controls.
 
-use crate::game_text::GameText;
 use crate::gui::gadgets::{ListBoxAddEntry, ListBoxItemData};
 use crate::gui::{
     AnimateWindowManager, AnimationType, Color, GameWindow, WindowLayout, WindowMessage,
@@ -209,7 +208,7 @@ impl DiplomacyCallbacks {
         clear: bool,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        let translated = GameText::fetch(new_text);
+        let translated = receiving_manager.fetch_game_text(new_text);
         self.update_briefing_text_translated(new_text, &translated, clear, receiving_manager);
     }
 
@@ -268,7 +267,7 @@ impl DiplomacyCallbacks {
         index: usize,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        let translated = GameText::fetch(label);
+        let translated = receiving_manager.fetch_game_text(label);
         Self::append_translated_briefing_to_listbox(&translated, index, receiving_manager);
     }
 
@@ -436,6 +435,30 @@ mod tests {
         // Test invalid player ID
         assert!(diplomacy.set_local_player(-1).is_err());
         assert!(diplomacy.set_local_player(MAX_SLOTS as i32).is_err());
+    }
+
+    #[test]
+    fn briefing_history_uses_receiving_map_for_live_and_reopened_rows() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = crate::gui::window_manager::WindowManager::new();
+        let mut catalog = crate::game_text::GameText::default();
+        catalog.replace_map_strings("SCRIPT:Orders\n\"Protect the bridge\"\nEND\n");
+        manager.admit_game_text(std::sync::Arc::new(std::sync::RwLock::new(catalog)));
+        let id = NameKeyGenerator::name_to_key("Diplomacy.wnd:ListboxSolo");
+        let mut messages = Vec::new();
+        let mut effects = crate::gui::game_window::WindowEventEffects::new(&mut messages);
+        let window = manager.create_window_with_id(None, 0, 0, 240, 80, id as i32, &mut effects).unwrap();
+        window.borrow_mut().set_widget(WindowWidget::ListBox(
+            crate::gui::gadgets::ListBox::new(id, 0, 0, 240, 80),
+        ));
+        let mut owner = DiplomacyCallbacks::new();
+        owner.update_briefing_text("SCRIPT:Orders", false, &mut manager);
+        let text = || window.borrow_mut().list_box_mut().unwrap().get_text_and_color(0, 0).text;
+        assert_eq!(text(), "Protect the bridge");
+        window.borrow_mut().list_box_mut().unwrap().clear();
+        owner.replay_briefing_into_listbox(&mut manager);
+        assert_eq!(text(), "Protect the bridge");
+        assert_eq!(owner.briefing_text_list(), &["SCRIPT:Orders"]);
     }
 
     #[test]

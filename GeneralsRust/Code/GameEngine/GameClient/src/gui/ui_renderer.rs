@@ -2940,6 +2940,64 @@ mod video_texture_reuse_tests {
     }
 
     #[test]
+    fn cinematic_layers_project_after_hud_in_display_order_with_authored_font() {
+        use crate::core::game_client::NativeDisplayOverlay;
+        use crate::display::display_fx::{CopyrightOverlay, DisplayFxState};
+
+        crate::test_support::ensure_ambient_host();
+        let Some((device, queue)) = test_device_and_queue() else { return };
+        let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
+        ui.set_screen_size(800, 600);
+        ui.begin_overlay_frame();
+        ui.begin_window_projection();
+        assert!(ui.mark_projected_control(31));
+        let mut fx = DisplayFxState::default();
+        fx.store_movie_frame(2, 2, vec![255; 16]);
+        fx.set_copyright_overlay(Some(CopyrightOverlay {
+            text: "Copyright".into(),
+            width: 64.,
+            height: 12.,
+            font_size: 12.,
+        }));
+        fx.set_letterbox_enabled(true);
+        NativeDisplayOverlay {
+            fx: &mut fx,
+            fade: 0.5,
+            caption: Some(("Location", Some("Times New Roman - Size:16 [Bold]"))),
+        }.draw(&mut ui, true);
+
+        let mut sequence = Vec::new();
+        ui.project_windows(|output| {
+            match output {
+                WindowOutput::Control(31) => sequence.push("hud"),
+                WindowOutput::Control(id) => panic!("unexpected control {id}"),
+                WindowOutput::Paint(draw) => {
+                    if let Some((w, h, bytes)) = draw.video {
+                        assert_eq!((w, h, bytes.len()), (2, 2, 16));
+                        sequence.push("movie");
+                    } else if let Some((layout, family, bold)) = draw.text {
+                        if layout.text == "Copyright" {
+                            sequence.push("copyright");
+                        } else {
+                            assert_eq!(layout.text, "Location");
+                            assert_eq!((family, bold), ("Times New Roman", true));
+                            assert_eq!((layout.bounds.width, layout.bounds.y), (780., 540.));
+                            assert!(layout.word_wrap);
+                            sequence.push("caption");
+                        }
+                    } else {
+                        assert_eq!(draw.vertices[draw.indices[0] as usize].color, [0., 0., 0., 0.5]);
+                        sequence.push("bar");
+                    }
+                }
+            }
+            true
+        });
+        assert_eq!(sequence, ["hud", "movie", "copyright", "bar", "bar", "caption"]);
+        assert_eq!(ui.queued_draw_command_count(), 0);
+    }
+
+    #[test]
     fn screen_hud_keeps_clipped_text_and_cursor_across_repaints_until_update_or_world_change() {
         crate::test_support::ensure_ambient_host();
         let Some((device, queue)) = test_device_and_queue() else { return };

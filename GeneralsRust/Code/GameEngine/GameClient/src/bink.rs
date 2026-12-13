@@ -413,12 +413,10 @@ impl VideoStreamInterface for BinkVideoStream {
         }
         let now = Instant::now();
         let frame_duration = self.decoder.frame_duration();
-        let following_frame = self.next_frame_ready + frame_duration;
-        self.next_frame_ready = if following_frame <= now {
-            now + frame_duration
-        } else {
-            following_frame
-        };
+        // A late decode has already used the frame interval. Waiting a second
+        // interval here halves playback on slow hosts. Drop accumulated debt
+        // without skipping any predictive packets or their audio.
+        self.next_frame_ready = (self.next_frame_ready + frame_duration).max(now);
         if self.decoder.advance() {
             self.decoder.video_decoder.clear_reference_frames();
             if let Some(soundtrack) = self.soundtrack.as_mut() {
@@ -758,6 +756,27 @@ mod tests {
         let mut decoder = BinkDecoder::from_bytes(bytes).unwrap();
         let error = decoder.decode_current_frame_rgba().unwrap_err();
         assert!(error.contains("Bink frame 0"), "{error}");
+    }
+
+    #[test]
+    fn late_video_frame_is_ready_without_an_extra_wait_or_unbounded_catchup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("late.bik");
+        fs::write(&path, bink_fixture::two_frames()).unwrap();
+        let mut stream = BinkVideoStream::open(&path).unwrap();
+        stream.play();
+        let now = Instant::now();
+        stream.next_frame_ready = now - Duration::from_secs(1);
+        stream.frame_next();
+        assert!(stream.is_frame_ready());
+        assert!(stream.next_frame_ready >= now);
+        assert_eq!(stream.frame_index(), 1);
+        stream.frame_decompress();
+        assert!(!stream.has_decode_failed());
+        let next = Instant::now() + Duration::from_secs(1);
+        stream.next_frame_ready = next;
+        stream.frame_next();
+        assert_eq!(stream.next_frame_ready, next + stream.decoder.frame_duration());
     }
 
     #[test]

@@ -147,15 +147,11 @@ mod tests {
     #[test]
     fn military_caption_fetches_localized_text() {
         crate::test_support::ensure_ambient_host();
-        Language::clear_localized_strings();
-        Language::register_localized_string("SCRIPT:Briefing", "Localized briefing text");
-
+        let manager = live_hud::caption_manager("SCRIPT:Briefing", "Localized briefing text");
         assert_eq!(
-            InGameUI::military_caption_text("SCRIPT:Briefing"),
+            InGameUI::military_caption_text("SCRIPT:Briefing", &manager),
             "Localized briefing text"
         );
-
-        Language::clear_localized_strings();
     }
 
     #[test]
@@ -1194,10 +1190,8 @@ mod tests {
     fn live_military_caption_asks_its_ui_for_one_typing_sound_per_typed_character() {
         crate::test_support::ensure_ambient_host();
         init_global_language();
-        Language::clear_localized_strings();
-        Language::register_localized_string("SCRIPT:Typed", "Go.");
         let mut hud = crate::gui::ingame_ui::live_hud::LiveHud::default();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
+        let mut wm = live_hud::caption_manager("SCRIPT:Typed", "Go.");
         apply_military_caption_style(
             &mut hud,
             (10.0, 340.0),
@@ -1229,10 +1223,8 @@ mod tests {
     fn live_military_caption_uses_delay_and_ini_pose() {
         crate::test_support::ensure_ambient_host();
         init_global_language();
-        Language::clear_localized_strings();
-        Language::register_localized_string("SCRIPT:Briefing", "Hold the line.");
         let mut hud = crate::gui::ingame_ui::live_hud::LiveHud::default();
-        let mut wm = crate::gui::window_manager::WindowManager::new();
+        let mut wm = live_hud::caption_manager("SCRIPT:Briefing", "Hold the line.");
         apply_military_caption_style(
             &mut hud,
             (10.0, 340.0),

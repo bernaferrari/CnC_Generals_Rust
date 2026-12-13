@@ -173,7 +173,7 @@ impl InGameUI {
     ) {
         // C++ InGameUI.cpp:4042 — drop any existing caption first.
         self.remove_military_subtitle();
-        let title = Self::military_caption_text(title);
+        let title = Self::military_caption_text(title, manager);
         if title.is_empty() || duration_ms <= 0 {
             return;
         }
@@ -207,8 +207,11 @@ impl InGameUI {
         });
     }
 
-    fn military_caption_text(label: &str) -> String {
-        GameText::fetch(label)
+    fn military_caption_text(
+        label: &str,
+        manager: &crate::gui::window_manager::WindowManager,
+    ) -> String {
+        manager.fetch_game_text(label)
     }
 
     fn mouseover_tooltip_text(real_template_name: &str, display_name: &str) -> Option<String> {

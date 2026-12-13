@@ -210,14 +210,30 @@ impl ScoreSummary {
             .into_any_element()
     }
 
-    pub(super) fn render(&self, colors: &ColorTokens, classic: bool) -> AnyElement {
+    // Share one measured column across the header and every row. Reserve room
+    // for the team stripe, faction emblem and gaps, then cap unusually long names.
+    fn roster_width(&self, window: &gpui_kit::Window) -> f32 {
+        let style = window.text_style();
+        let rem = window.rem_size();
+        self.rows.iter().map(|row| {
+            let name = &row.cells[0];
+            let mut run = style.to_run(name.len());
+            run.font.weight = FontWeight::SEMIBOLD;
+            let line = window.text_system().shape_line(name.clone().into(), rem * 0.875, &[run], None);
+            let emblem = if row.icon.is_some() { px(24.) + rem * 0.5 } else { px(0.) };
+            f32::from(line.width + emblem + rem * 0.5 + px(8.)).ceil()
+        }).fold(104., f32::max).min(208.)
+    }
+
+    pub(super) fn render(&self, colors: &ColorTokens, classic: bool, window: &gpui_kit::Window) -> AnyElement {
+        let roster = if classic { 0. } else { self.roster_width(window) };
         let yellow = rgb(if classic { 0xbaff0c } else { 0xffd58a });
         let outline = rgba(if classic { 0x5268d8b8 } else { 0x39536fff });
         let row = |cells: &[String; 8], header: bool, icon: Option<&Path>, striped: bool, color: Option<u32>| {
             div()
                 .flex()
                 .items_center()
-                .min_w(px(if classic { 860. } else { 884. }))
+                .min_w(px(if classic { 860. } else { roster + 7. * 90. + 80. }))
                 .when(!classic, |r| r.min_h(px(if header { 100. } else { 50. })))
                 .gap_2()
                 .px_3()
@@ -229,7 +245,7 @@ impl ScoreSummary {
                 })
                 .children(cells.iter().enumerate().map(|(column, text)| {
                     if header && column == 0 && !classic {
-                        return div().w(px(174.)).flex_shrink_0();
+                        return div().w(px(roster)).flex_shrink_0();
                     }
                     let cameo = column
                         .checked_sub(1)
@@ -238,7 +254,7 @@ impl ScoreSummary {
                     div()
                         .when(column == 0, |cell| {
                             cell.when(classic, |d| d.flex_1().min_w(px(140.)))
-                                .when(!classic, |d| d.w(px(174.)).flex_shrink_0())
+                                .when(!classic, |d| d.w(px(roster)).flex_shrink_0())
                                 .overflow_hidden()
                                 .flex()
                                 .items_center()
@@ -294,7 +310,6 @@ impl ScoreSummary {
             .min_h(px(0.))
             .flex_col()
             .overflow_hidden()
-            .gap_4()
             .when(classic, |panel| panel.gap_3().border_1().border_t_2())
             .border_color(outline)
             .bg(rgba(0x040a14d8))
@@ -320,13 +335,11 @@ impl ScoreSummary {
                 div()
                     .relative()
                     .flex_shrink_0()
-                    .mx(px(if classic { 28. } else { 16. }))
-                    .mb_4()
+                    .when(classic, |d| d.mx(px(28.)).mb_4().rounded_sm().border_1())
+                    .when(!classic, |d| d.border_t_1())
                     .min_h(px(96.))
                     .max_h(px(180.))
                     .overflow_hidden()
-                    .rounded_sm()
-                    .border_1()
                     .border_color(outline)
                     .bg(rgba(0x061026cc))
                     .children(self.artwork.analysis.as_deref().filter(|_| classic).map(|path| {
