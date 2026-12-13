@@ -84,6 +84,22 @@ fn normalize_archive_path_key(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
+/// AudioEventRTS.cpp::adjustForLocalization appends a basename that
+/// begins with a separator to a language directory ending in one. Preserve
+/// the event's spelling but treat repeated separators as one within BIGs.
+fn member_key(name: &str) -> String {
+    let mut key = name.replace('\\', "/").to_lowercase();
+    if key.contains("//") {
+        let mut slash = false;
+        key.retain(|c| {
+            let repeated = c == '/' && slash;
+            slash = c == '/';
+            !repeated
+        });
+    }
+    key
+}
+
 /// Canonical filesystem identity of a scan root, falling back to its original
 /// spelling when the root cannot currently be resolved.
 fn scan_root_identity(path: &Path) -> PathBuf {
@@ -650,10 +666,10 @@ impl BigFile {
 
     /// Find file entry by filename
     fn find_entry(&self, filename: &str) -> Option<&BigFileEntry> {
-        let search_name = filename.replace('\\', "/").to_lowercase();
+        let search_name = member_key(filename);
         self.entries
             .iter()
-            .find(|entry| entry.filename.replace('\\', "/").to_lowercase() == search_name)
+            .find(|entry| member_key(&entry.filename) == search_name)
     }
 
     /// Get archived file info for a specific file
@@ -1607,7 +1623,7 @@ impl BigFileSystem {
 
         for (entry_index, entry) in archive.big_file.entries().iter().enumerate() {
             let normalized = entry.filename.replace('\\', "/");
-            let canonical = Arc::from(normalized.to_lowercase());
+            let canonical = Arc::from(member_key(&normalized));
             let locator = || FileLocator {
                 archive_index,
                 entry_index,
@@ -1624,7 +1640,7 @@ impl BigFileSystem {
     }
 
     fn resolve_locator(&self, filename: &str) -> Option<FileLocator> {
-        let canonical = filename.replace('\\', "/").to_lowercase();
+        let canonical = member_key(filename);
         self.file_index.get(canonical.as_str()).cloned()
     }
 
@@ -1782,7 +1798,7 @@ impl BigFileSystem {
 
     /// Retrieve archived file metadata for the given filename.
     pub fn get_archived_file_info(&self, filename: &AsciiString) -> Option<ArchivedFileInfo> {
-        let canonical = filename.as_str().replace('\\', "/").to_lowercase();
+        let canonical = member_key(filename.as_str());
         let locator = self.file_index.get(canonical.as_str())?;
         let archive = self.archives.get(locator.archive_index)?;
         archive
@@ -1793,7 +1809,7 @@ impl BigFileSystem {
 
     /// Resolve the archive filename that currently owns the provided virtual path.
     pub fn resolve_archive_filename(&self, filename: &AsciiString) -> Option<AsciiString> {
-        let canonical = filename.as_str().replace('\\', "/").to_lowercase();
+        let canonical = member_key(filename.as_str());
         let locator = self.file_index.get(canonical.as_str())?;
         let archive = self.archives.get(locator.archive_index)?;
         Some(archive.name.clone())
@@ -1993,7 +2009,7 @@ impl BigArchiveReadSnapshot {
 
     /// Whether the captured precedence index contains the virtual path.
     pub fn contains(&self, filename: &str) -> bool {
-        let canonical = filename.replace('\\', "/").to_lowercase();
+        let canonical = member_key(filename);
         self.index.contains_key(canonical.as_str())
     }
 
@@ -2002,7 +2018,7 @@ impl BigArchiveReadSnapshot {
     /// semantics; read and decompression failures surface as errors exactly
     /// as the seek-based extraction reports them.
     pub fn read_file(&self, filename: &str) -> io::Result<Option<Vec<u8>>> {
-        let canonical = filename.replace('\\', "/").to_lowercase();
+        let canonical = member_key(filename);
         let Some((archive_slot, entry)) = self.index.get(canonical.as_str()) else {
             return Ok(None);
         };
@@ -2625,6 +2641,24 @@ mod tests {
             .read_to_end(&mut bytes)
             .unwrap();
         bytes
+    }
+
+    #[test]
+    fn localized_mission_speech_resolves_with_the_original_event_spelling() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("SpeechEnglishZH.big");
+        let member = r"Data\Audio\Speech\English\xg1hu106.wav";
+        let event = r"Data\Audio\Speech\English\\xg1hu106.wav";
+        create_multi_entry_big_file(path.to_str().unwrap(), &[(member, b"speech".to_vec())]).unwrap();
+        let mut archive = BigFileSystem::new();
+        archive.open_archive_file(&path).unwrap();
+        assert!(archive.does_file_exist(event));
+        assert_eq!(read_serial(&mut archive, event), b"speech");
+        assert!(archive.resolve_archive_filename(&event.into()).is_some());
+        let snapshot = archive.read_snapshot();
+        assert!(snapshot.contains(event));
+        assert_eq!(snapshot.read_file(event).unwrap().unwrap(), b"speech");
+        assert!(!snapshot.contains(r"Data\Audio\Speech\xg1hu106.wav"));
     }
 
     #[test]
