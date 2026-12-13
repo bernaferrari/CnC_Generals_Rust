@@ -1180,7 +1180,7 @@ fn begin_construct_routes_to_the_stored_rotated_work_dock_without_axis_swap() {
     assert!(logic.unit_command_begin_construct(actor, center).unwrap());
     let builder = logic.host_object(actor).unwrap();
     let dock = builder.dozer_dock_action().unwrap();
-    assert!(dock.distance(center - forward * (35.0 + 13.0 + 5.0)) < 0.01, "{dock:?}");
+    assert!(dock.distance(center - forward * (35.0 + 13.0 + 5.0 + 10.0)) < 0.01, "{dock:?}");
     assert_eq!(builder.requested_destination, Some(dock));
     assert_eq!(builder.dozer_tasks.docks[0][0].point(), Some(dock));
     assert_eq!(builder.dozer_tasks.requests[0].target, Some(site));

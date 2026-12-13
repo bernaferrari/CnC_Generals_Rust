@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use winit::dpi::{PhysicalPosition, PhysicalSize};
-use winit::event::MouseScrollDelta;
+use winit::event::{MouseButton as NativeButton, MouseScrollDelta};
 use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
 
 fn activation_event(window_id: winit::window::WindowId, active: bool) -> winit::event::Event<()> {
@@ -135,7 +135,7 @@ impl WindowLayoutScale {
 struct HandTool {
     held: bool,
     used: bool,
-    anchor: Option<gpui::Point<gpui::Pixels>>,
+    anchor: Option<(NativeButton, gpui::Point<gpui::Pixels>)>,
 }
 
 impl HandTool {
@@ -148,13 +148,26 @@ impl HandTool {
         std::mem::take(&mut self.held) && !self.used
     }
 
-    fn begin_drag(&mut self, position: gpui::Point<gpui::Pixels>) {
+    fn wants_pan(&self, button: NativeButton, alt: bool) -> bool {
+        match button {
+            NativeButton::Left => self.held,
+            NativeButton::Middle => !alt,
+            _ => false,
+        }
+    }
+
+    fn begin_drag(&mut self, button: NativeButton, position: gpui::Point<gpui::Pixels>) {
         self.used = true;
-        self.anchor = Some(position);
+        self.anchor = Some((button, position));
+    }
+
+    fn owns(&self, button: NativeButton) -> bool {
+        self.anchor.is_some_and(|(owner, _)| owner == button)
     }
 
     fn drag_to(&mut self, position: gpui::Point<gpui::Pixels>) -> Option<(f32, f32)> {
-        let previous = std::mem::replace(self.anchor.as_mut()?, position);
+        let (_, anchor) = self.anchor.as_mut()?;
+        let previous = std::mem::replace(anchor, position);
         Some((f32::from(position.x - previous.x), f32::from(position.y - previous.y)))
     }
 }
@@ -166,6 +179,8 @@ enum Navigation {
     Reset,
     FrameForces,
     FrameSelection,
+    PreviousView,
+    FollowUnit,
 }
 
 fn modern_scroll(delta: ScrollDelta, mods: gpui::Modifiers) -> Option<Navigation> {
@@ -198,6 +213,8 @@ fn modern_shortcut(key: &str, mods: gpui::Modifiers) -> Option<Navigation> {
         // Control + digits still assign groups. Shift + digits add to selection.
         "1" if mods.platform && !mods.control && !mods.shift => Some(Navigation::FrameForces),
         "2" if mods.platform && !mods.control && !mods.shift => Some(Navigation::FrameSelection),
+        "3" if mods.platform && !mods.control && !mods.shift => Some(Navigation::PreviousView),
+        "4" if mods.platform && !mods.control && !mods.shift => Some(Navigation::FollowUnit),
         "0" if mods.platform && !mods.control && !mods.shift => Some(Navigation::Reset),
         _ => None,
     }
@@ -785,6 +802,8 @@ impl GeneralsGpuiHostView {
             Navigation::Reset => engine.modern_reset_zoom(),
             Navigation::FrameForces => engine.modern_frame_units(false),
             Navigation::FrameSelection => engine.modern_frame_units(true),
+            Navigation::PreviousView => engine.modern_swap_view(),
+            Navigation::FollowUnit => engine.modern_follow_unit(),
             _ => return,
         }
         self.hand.used = true;
@@ -792,10 +811,14 @@ impl GeneralsGpuiHostView {
 
     fn forward_motion(&mut self, position: gpui::Point<gpui::Pixels>) {
         self.forward_cursor(position);
-        if let Some((x, y)) = self.hand.drag_to(position)
-            && self.can_navigate(false)
-        {
-            self.navigate(Navigation::Pan(x, y));
+        if let Some((x, y)) = self.hand.drag_to(position) {
+            // A captured drag can cross the HUD, but a newly opened modal
+            // must terminate it without moving again when the modal closes.
+            if self.can_navigate(false) {
+                self.navigate(Navigation::Pan(x, y));
+            } else {
+                self.hand.anchor = None;
+            }
         }
     }
 
@@ -844,21 +867,29 @@ impl GeneralsGpuiHostView {
             return;
         }
         if self.hand.anchor.is_some() {
-            if !pressed && button == winit::event::MouseButton::Left {
+            if !pressed && self.hand.owns(button) {
                 self.forward_motion(position);
                 self.hand.anchor = None;
             }
             return;
         }
-        if pressed && self.hand.held {
+        let modern = self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled());
+        if pressed && modern && (button == NativeButton::Middle || self.hand.held) {
             self.hand.used = true;
-            if button == winit::event::MouseButton::Left && self.can_navigate(false) {
-                let logical = (f32::from(position.x), f32::from(position.y));
-                if self.engine.as_ref().is_some_and(|engine| !engine.host_pixel_blocked_by_opaque_window(logical)) {
-                    self.forward_cursor(position);
-                    self.hand.begin_drag(position);
-                    return;
-                }
+            let logical = (f32::from(position.x), f32::from(position.y));
+            let world = self.can_navigate(false) && self.engine.as_ref().is_some_and(|engine| {
+                !engine.host_pixel_blocked_by_opaque_window(logical)
+            });
+            if world && self.hand.wants_pan(button, self.last_modifiers.alt) {
+                self.forward_cursor(position);
+                self.hand.begin_drag(button, position);
+                return;
+            }
+            // The HUD ignores middle clicks, so forwarding one over a panel
+            // would fall through to LookAt and unexpectedly reset the camera.
+            // Alt+Middle on the battlefield retains the original rotation.
+            if !world && button == NativeButton::Middle {
+                return;
             }
         }
         if pressed {
@@ -873,11 +904,20 @@ impl GeneralsGpuiHostView {
         self.forward_cursor(position);
         if let Some(engine) = self.engine.as_mut() {
             let _ = engine.handle_mouse_button_input(button, pressed, MouseInputOrigin::Physical);
+            // A widget under the release can consume MiddleUp after the
+            // battlefield accepted MiddleDown. Don't leave rotation latched.
+            if modern && !pressed && button == NativeButton::Middle && engine.is_mmb_rotating {
+                engine.end_mmb_lookat_rotate();
+            }
         }
     }
 
     fn forward_scroll(&mut self, event: &gpui::ScrollEvent) {
-        if self.menu_visible {
+        if self.menu_visible || self.hand.anchor.is_some()
+            || self.engine.as_ref().is_some_and(|engine| {
+                engine.modern_camera_enabled() && engine.is_mmb_rotating
+            })
+        {
             return;
         }
         self.forward_cursor(event.position);
@@ -894,7 +934,6 @@ impl GeneralsGpuiHostView {
             let Some(engine) = self.engine.as_mut() else { return };
             let (x, y) = engine.mouse_position;
             if matches!(engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32), Ok(false))
-                && self.hand.anchor.is_none()
                 && self.can_navigate(true)
             {
                 self.navigate(gesture);
@@ -911,6 +950,9 @@ impl GeneralsGpuiHostView {
             return;
         }
         let mods = keystroke.modifiers;
+        if pressed && keystroke.key == "escape" && self.hand.anchor.take().is_some() {
+            return;
+        }
         if keystroke.key == "space" {
             if self.hand.held {
                 if !pressed && self.hand.release_is_tap() && self.can_navigate(false)
@@ -1125,6 +1167,18 @@ impl Render for GeneralsGpuiHostView {
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
             .on_mouse_move(cx.listener(|view, ev: &gpui::MouseMoveEvent, _, _| {
+                // A plain mouse move after leaving the window signals that
+                // the physical release was delivered to a different view.
+                if ev.pressed_button.is_none() {
+                    view.hand.anchor = None;
+                    if view.held_buttons.contains(&NativeButton::Middle)
+                        && view.engine.as_ref().is_some_and(|engine| {
+                            engine.modern_camera_enabled() && engine.is_mmb_rotating
+                        })
+                    {
+                        view.cancel_mouse_capture();
+                    }
+                }
                 view.forward_motion(ev.position);
             }));
         for (button, native) in [
@@ -1150,9 +1204,7 @@ impl Render for GeneralsGpuiHostView {
                 .on_mouse_up_out(
                     button,
                     cx.listener(move |view, _: &gpui::MouseUpEvent, _, _| {
-                        if view.held_buttons.contains(&native)
-                            || (native == winit::event::MouseButton::Left && view.hand.anchor.is_some())
-                        {
+                        if view.held_buttons.contains(&native) || view.hand.owns(native) {
                             view.cancel_mouse_capture();
                         }
                     }),
@@ -1507,14 +1559,35 @@ mod tests {
         for key in ["-", "=", "0"] {
             assert_eq!(modern_shortcut(key, mods), None);
         }
-        for digit in ["0", "1", "2"] {
+        for digit in ["0", "1", "2", "3", "4"] {
             assert_eq!(modern_shortcut(digit, control), None);
         }
         assert_eq!(modern_shortcut("1", command), Some(Navigation::FrameForces));
         assert_eq!(modern_shortcut("2", command), Some(Navigation::FrameSelection));
+        assert_eq!(modern_shortcut("3", command), Some(Navigation::PreviousView));
+        assert_eq!(modern_shortcut("4", command), Some(Navigation::FollowUnit));
         assert_eq!(modern_shortcut("0", command), Some(Navigation::Reset));
         assert_eq!(modern_shortcut("+", command), Some(Navigation::Zoom(-1.)));
         assert_eq!(modern_shortcut("-", control), Some(Navigation::Zoom(1.)));
+    }
+
+    #[test]
+    fn modern_middle_pan_preserves_alt_rotation_and_captures_only_its_button() {
+        let mut hand = HandTool::default();
+        let point = |x, y| gpui::point(px(x), px(y));
+        assert!(hand.wants_pan(NativeButton::Middle, false));
+        assert!(!hand.wants_pan(NativeButton::Middle, true));
+        assert!(!hand.wants_pan(NativeButton::Left, false));
+        assert!(!hand.wants_pan(NativeButton::Right, false));
+        hand.begin_drag(NativeButton::Middle, point(10., 20.));
+        hand.press();
+        assert!(hand.owns(NativeButton::Middle));
+        assert!(!hand.owns(NativeButton::Left));
+        assert!(!hand.release_is_tap());
+        assert_eq!(hand.drag_to(point(14., 18.5)), Some((4., -1.5)));
+        hand.anchor = None;
+        assert!(!hand.owns(NativeButton::Middle));
+        assert_eq!(hand.drag_to(point(13., 25.)), None);
     }
 
     #[test]
@@ -1526,13 +1599,13 @@ mod tests {
         assert!(hand.release_is_tap());
         assert!(!hand.release_is_tap());
         hand.press();
-        hand.begin_drag(point(40., 80.));
+        hand.begin_drag(NativeButton::Left, point(40., 80.));
         assert_eq!(hand.drag_to(point(41.5, 79.)), Some((1.5, -1.)));
         assert!(!hand.release_is_tap());
         assert_eq!(hand.drag_to(point(42., 79.)), Some((0.5, 0.)));
         hand.anchor = None;
         hand.press();
-        hand.begin_drag(point(0., 0.));
+        hand.begin_drag(NativeButton::Left, point(0., 0.));
         hand.anchor = None;
         assert!(!hand.release_is_tap());
         hand.press();

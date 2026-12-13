@@ -12,7 +12,7 @@ mod restore;
 mod save_browser;
 use super::{CnCGameEngine, GameState};
 use self::save_browser::gallery_map_label;
-use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
+use crate::gpui_menu::options_style::{CAMERA_STYLE, OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
     ChallengeCard, CreditLine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl, MenuScreen, MenuSlider, MenuText,
@@ -1106,12 +1106,10 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     {
         section.rows.insert(0, OptionsRow {
             index: screen.controls.len(),
-            caption: Some("Camera controls".into()),
-            hint: Some(if host.pending_modern_camera {
-                "Pinch or wheel to zoom at the pointer. Pan with two fingers or Space-drag."
-            } else {
-                "Hold and drag the right mouse button to pan continuously."
-            }.into()),
+            caption: Some("Control style".into()),
+            hint: (!host.pending_modern_camera).then(|| {
+                "Hold and drag the right mouse button to pan continuously.".into()
+            }),
             compact: false,
         });
         let selected = usize::from(!host.pending_modern_camera);
@@ -1134,7 +1132,6 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     result
 }
 
-const CAMERA_STYLE: &str = "GPUI:CameraStyle";
 const RENDER_LIMIT: &str = "GPUI:RenderLimit";
 const CAREER_STATS: [&str; 4] = ["BestStreak", "Streak", "Wins", "Losses"];
 

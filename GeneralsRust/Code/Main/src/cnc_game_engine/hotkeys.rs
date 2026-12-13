@@ -1,5 +1,25 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlGroupAction {
+    Assign,
+    Reinforce,
+    AddToSelection,
+    View,
+    Select,
+}
+
+fn control_group_action(modern: bool, ctrl: bool, shift: bool, alt: bool) -> ControlGroupAction {
+    match (ctrl, shift, alt) {
+        (true, true, false) if modern => ControlGroupAction::Reinforce,
+        (true, _, _) => ControlGroupAction::Assign,
+        (false, true, _) => ControlGroupAction::AddToSelection,
+        (false, false, true) => ControlGroupAction::View,
+        (false, false, false) => ControlGroupAction::Select,
+    }
+}
+
 impl CnCGameEngine {
     /// Apply the CommandMap CREATE/SELECT/ADD/VIEW_TEAM action for a physical
     /// number-row key.  The caller deliberately resolves the group from the
@@ -9,14 +29,13 @@ impl CnCGameEngine {
         let shift_down = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
         let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
-        if ctrl_down {
-            self.create_control_group(group_num);
-        } else if shift_down {
-            self.add_control_group_to_selection(group_num);
-        } else if alt_down {
-            self.view_control_group(group_num);
-        } else {
-            self.select_control_group(group_num);
+        let action = control_group_action(self.modern_camera_enabled(), ctrl_down, shift_down, alt_down);
+        match action {
+            ControlGroupAction::Assign => self.create_control_group(group_num, false),
+            ControlGroupAction::Reinforce => self.create_control_group(group_num, true),
+            ControlGroupAction::AddToSelection => self.add_control_group_to_selection(group_num),
+            ControlGroupAction::View => self.view_control_group(group_num),
+            ControlGroupAction::Select => self.select_control_group(group_num),
         }
     }
 
@@ -123,13 +142,25 @@ impl CnCGameEngine {
     }
 
     /// C++ `MSG_META_CREATE_TEAM` + `Player::processCreateTeamGameMessage`.
-    fn create_control_group(&mut self, group_num: u8) {
-        let ids = self.locally_controlled_selected_ids();
+    fn create_control_group(&mut self, group_num: u8, reinforce: bool) {
+        let mut ids = self.locally_controlled_selected_ids();
+        if reinforce {
+            let Some(members) = self.game_logic.reinforced_hotkey_squad(
+                self.current_player_id,
+                group_num,
+                &ids,
+            ) else {
+                return;
+            };
+            ids = members;
+            // Recall after editing a team starts a new double-tap sequence.
+            self.last_control_group_select = None;
+        }
+        let count = ids.len();
         self.admit_control_group_command(crate::command_system::CommandType::CreateTeamSlot {
             slot: group_num,
-            units: ids.clone(),
+            units: ids,
         });
-        let count = ids.len();
         if count == 0 {
             info!("Cleared control group {}", group_num);
             return;
@@ -2033,6 +2064,24 @@ mod tests {
         disabled_input_command_map_is_system, fallback_gameplay_key, os_key_to_command_map_vk,
     };
     use winit::keyboard::{Key, KeyCode, PhysicalKey};
+
+    #[test]
+    fn modern_control_groups_only_change_ctrl_shift_number() {
+        use super::{ControlGroupAction::*, control_group_action};
+        for modern in [false, true] {
+            assert_eq!(control_group_action(modern, false, false, false), Select);
+            assert_eq!(control_group_action(modern, false, false, true), View);
+            assert_eq!(control_group_action(modern, false, true, false), AddToSelection);
+            assert_eq!(control_group_action(modern, false, true, true), AddToSelection);
+            assert_eq!(control_group_action(modern, true, false, false), Assign);
+            assert_eq!(control_group_action(modern, true, false, true), Assign);
+            assert_eq!(control_group_action(modern, true, true, true), Assign);
+            assert_eq!(
+                control_group_action(modern, true, true, false),
+                if modern { Reinforce } else { Assign }
+            );
+        }
+    }
 
     #[test]
     fn disabled_input_passthrough_is_limited_to_system_metas() {

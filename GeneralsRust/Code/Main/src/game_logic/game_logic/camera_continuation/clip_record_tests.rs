@@ -64,6 +64,12 @@ fn actual_receiving_map_clip_rules_ignore_foreign_map_and_ambient_definition() {
             let b_path = map_file(&temp.path().join("B"), true);
             let mut a = GameLogic::new();
             let mut b = GameLogic::new();
+            // Admit the same empty object baseline as the lighting-only map
+            // fixtures. Bare worlds have no receiving template definitions.
+            for world in [&mut a, &mut b] {
+                world.admit_object_ini_sources(std::iter::empty()).unwrap();
+                world.start_new_game(crate::game_logic::GameMode::Shell).unwrap();
+            }
             a.admit_camera_application_clip(CameraClipRules {
                 draw_entire_terrain: true,
             });

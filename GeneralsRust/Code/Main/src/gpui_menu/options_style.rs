@@ -160,6 +160,68 @@ impl OptionsLayout {
     }
 }
 
+pub(crate) const CAMERA_STYLE: &str = "GPUI:CameraStyle";
+
+fn shows_camera_reference(control: &super::MenuControl) -> bool {
+    // Read the projected choice, so the guide tracks the pending setting
+    // before Accept without touching the active camera or its preferences.
+    matches!(control, super::MenuControl::Choices(combo)
+        if combo.name == CAMERA_STYLE && combo.selected == Some(0))
+}
+
+pub(super) fn with_camera_reference(
+    control: &super::MenuControl,
+    element: AnyElement,
+) -> AnyElement {
+    if !shows_camera_reference(control) {
+        return element;
+    }
+
+    let gestures = [
+        ("Pan", "Middle drag, Space + drag or two fingers"),
+        ("Rotate", "Alt + middle drag"),
+        ("Zoom", "Pinch or scroll the mouse wheel"),
+        ("Assign group", "Ctrl + number"),
+        ("Add to group", "Ctrl + Shift + number"),
+    ];
+    let shortcuts = [
+        ("⌘ 0", "Reset zoom"),
+        ("⌘ 1", "Frame forces"),
+        ("⌘ 2", "Frame selection"),
+        ("⌘ 3", "Previous view"),
+        ("⌘ 4", "Follow selection"),
+    ];
+    // Narrow windows stack the two groups. The guide has no tab stops or
+    // pointer handlers, so scrolling and keyboard traversal remain native.
+    let guide = div()
+        .flex().flex_wrap().items_start().gap_3()
+        .mt_2().py_2().px_3()
+        .bg(rgba(0x102338c9))
+        .border_l_2().border_color(rgba(0x6489adcc))
+        .text_xs().text_color(rgba(0xc7d7e7ff))
+        .child(
+            div().flex().flex_col().flex_1().min_w(px(236.)).gap_1()
+                .children(gestures.into_iter().map(|(action, gesture)| {
+                    div().flex().items_center().min_h(px(21.)).gap_2().child(
+                        div().w(px(86.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba(0xffdf9aff)).child(action),
+                    ).child(div().flex_1().min_w(px(0.)).child(gesture))
+                })),
+        )
+        .child(
+            div().flex().flex_col().gap_1().flex_shrink_0()
+                .children(shortcuts.into_iter().map(|(keys, action)| {
+                    div().flex().items_center().min_h(px(21.)).gap_2().child(
+                        div().flex().items_center().justify_center().w(px(40.)).h(px(20.))
+                            .rounded_sm().border_1().border_color(rgba(0x507293cc))
+                            .bg(rgba(0x091626ff)).font_weight(FontWeight::SEMIBOLD)
+                            .text_color(rgba(0xe5f1ffff)).child(keys),
+                    ).child(action)
+                })),
+        );
+    div().flex().flex_col().child(element).child(guide).into_any_element()
+}
+
 pub(super) fn render(
     layout: &OptionsLayout,
     preferred: OptionsArea,
@@ -181,6 +243,9 @@ pub(super) fn render(
         .tab_stop(false)
         .gap_5()
         .p_5()
+        .when(section.is_some_and(|s| s.area == OptionsArea::Controls), |panel| {
+            panel.gap_3().py_3()
+        })
         .when(section.is_some_and(|s| s.area == OptionsArea::Audio), |panel| {
             panel.gap_8().py_8()
         })
@@ -265,7 +330,7 @@ pub(super) fn render(
                     .flex()
                     .flex_col()
                     .w(px(800.))
-                    .h(px(480.))
+                    .h(px(548.))
                     .max_w_full()
                     .max_h_full()
                     .bg(rgba(0x07101ef2))
@@ -360,6 +425,18 @@ mod tests {
             footer: Vec::new(),
             version: None,
         }
+    }
+
+    #[test]
+    fn camera_reference_follows_pending_modern_choice_only() {
+        let choice = |name: &str, selected| super::super::MenuControl::Choices(super::super::MenuChoices {
+            name: name.into(), selected, enabled: true, items: Vec::new(),
+            caption: None, current_text: String::new(),
+        });
+        assert!(shows_camera_reference(&choice(CAMERA_STYLE, Some(0))));
+        assert!(!shows_camera_reference(&choice(CAMERA_STYLE, Some(1))));
+        assert!(!shows_camera_reference(&choice(CAMERA_STYLE, None)));
+        assert!(!shows_camera_reference(&choice("GPUI:RenderLimit", Some(0))));
     }
 
     #[test]

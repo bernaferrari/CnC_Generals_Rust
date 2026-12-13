@@ -38,42 +38,48 @@ fn scaffold_vehicle_dock(
     let half = Vec2::new(shape.major_radius, shape.minor_radius).max(Vec2::ZERO);
     let rectangular = shape.geom_type == crate::game_logic::HostGeometryType::Box;
     let start = local(source);
-    let clearance = radius + DOZER_FIND_POSITION_OVERLAP_SPHERE;
-    let preferred = if rectangular {
-        let edge = start.clamp(-half, half);
-        if let Some(outward) = (start - edge).try_normalize() {
-            edge + outward * clearance
-        } else {
-            // A queued build can begin with the builder inside the new pad.
-            let depth = half - start.abs();
-            if depth.x < depth.y {
-                Vec2::new((half.x + clearance) * start.x.signum(), start.y)
+    // The raised blade and the temporary fence project beyond the two
+    // collision shapes. Try one extra grid cell, then the normal vehicle
+    // clearance in tight lanes before falling back to the original probe.
+    let minimum = radius + DOZER_FIND_POSITION_OVERLAP_SPHERE;
+    let find_dock = |clearance: f32| {
+        let preferred = if rectangular {
+            let edge = start.clamp(-half, half);
+            if let Some(outward) = (start - edge).try_normalize() {
+                edge + outward * clearance
             } else {
-                Vec2::new(start.x, (half.y + clearance) * start.y.signum())
+                // A queued build can begin with the builder inside the new pad.
+                let depth = half - start.abs();
+                if depth.x < depth.y {
+                    Vec2::new((half.x + clearance) * start.x.signum(), start.y)
+                } else {
+                    Vec2::new(start.x, (half.y + clearance) * start.y.signum())
+                }
             }
-        }
-    } else {
-        start.try_normalize().unwrap_or(Vec2::X) * (half.x + clearance)
-    };
-    let offset = forward * preferred.x + side * preferred.y;
-    let seed = target + Vec3::new(offset.x, 0.0, offset.y);
-    let blocked = |candidate| {
-        let point = local(candidate);
-        let gap = if rectangular {
-            (point.abs() - half).max(Vec2::ZERO).length()
         } else {
-            point.length() - half.x
+            start.try_normalize().unwrap_or(Vec2::X) * (half.x + clearance)
         };
-        // Keep alternate positions alongside the fence, even when the
-        // nearest work cell is blocked. Reuse all original terrain/path checks.
-        gap + 0.001 < clearance
-            || gap > clearance + PATHFIND_CELL_SIZE_F
-            || query.overlaps_object.is_some_and(|test| test(candidate))
+        let offset = forward * preferred.x + side * preferred.y;
+        let seed = target + Vec3::new(offset.x, 0.0, offset.y);
+        let blocked = |candidate| {
+            let point = local(candidate);
+            let gap = if rectangular {
+                (point.abs() - half).max(Vec2::ZERO).length()
+            } else {
+                point.length() - half.x
+            };
+            // Keep alternate positions alongside the fence, even when the
+            // nearest work cell is blocked. Reuse all original terrain/path checks.
+            gap + 0.001 < clearance
+                || gap > clearance + PATHFIND_CELL_SIZE_F
+                || query.overlaps_object.is_some_and(|test| test(candidate))
+        };
+        find_position_around_dozer(seed, &DozerFindPositionQuery {
+            overlaps_object: Some(&blocked),
+            ..*query
+        })
     };
-    find_position_around_dozer(seed, &DozerFindPositionQuery {
-        overlaps_object: Some(&blocked),
-        ..*query
-    })
+    find_dock(minimum + PATHFIND_CELL_SIZE_F).or_else(|| find_dock(minimum))
 }
 
 struct OwnedObjectDeathReconstructionHost<'world, 'effects, 'presentation> {
@@ -2479,9 +2485,9 @@ mod scaffold_dock_tests {
         for yaw in [0.63_f32, -0.63, std::f32::consts::FRAC_PI_2] {
             let rotation = glam::Mat4::from_rotation_y(yaw);
             for (source, expected) in [
-                (Vec3::new(105.0, 0.0, 0.0), Vec3::new(62.0, 0.0, 0.0)),
-                (Vec3::new(20.0, 0.0, -80.0), Vec3::new(20.0, 0.0, -32.0)),
-                (Vec3::new(0.0, 0.0, 8.0), Vec3::new(0.0, 0.0, 32.0)),
+                (Vec3::new(105.0, 0.0, 0.0), Vec3::new(72.0, 0.0, 0.0)),
+                (Vec3::new(20.0, 0.0, -80.0), Vec3::new(20.0, 0.0, -42.0)),
+                (Vec3::new(0.0, 0.0, 8.0), Vec3::new(0.0, 0.0, 42.0)),
             ] {
                 let dock = scaffold_vehicle_dock(
                     center + rotation.transform_vector3(source),
@@ -2514,7 +2520,13 @@ mod scaffold_dock_tests {
         };
         let dock = scaffold_vehicle_dock(source, Vec3::ZERO, 0.0, shape, 12.0, &query).unwrap();
         assert!(reachable(source, dock));
-        assert!((46.999..=57.001).contains(&dock.length()));
+        assert!((56.999..=67.001).contains(&dock.length()));
+        let tight = DozerFindPositionQuery {
+            path_exists: Some(&|_, to: Vec3| to.length() < 50.),
+            ..query
+        };
+        let dock = scaffold_vehicle_dock(source, Vec3::ZERO, 0.0, shape, 12.0, &tight).unwrap();
+        assert!((46.999..50.).contains(&dock.length()));
         let blocked = DozerFindPositionQuery {
             path_exists: Some(&|_, _| false),
             ..query

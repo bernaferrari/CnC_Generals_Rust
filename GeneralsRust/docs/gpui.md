@@ -14,23 +14,32 @@ Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use
 | GPUI | Original | `./target/debug/generals --ui gpui --hud-backend wnd` |
 | GPUI | GPUI overlay | `./target/debug/generals --ui gpui` |
 
+For single-window testing on macOS, run `./scripts/run_gpui_macos.sh -win` after building. It wraps the debug executable in `GeneralsPlaytest.app` under the debug target directory and forwards extra game arguments. Select **GeneralsPlaytest** in the window-sharing tool. The launcher does not start sharing or request screen access.
+
 Use `-win` or `-fullscreen` to select the initial window mode. The macOS green window button switches modes during play. With no explicit window flag, the GPUI host opens windowed.
 
 In GPUI, Display settings remain available while paused. Detail offers the original presets and Custom opens the advanced settings. Window resolution sets the content size in logical points. The list includes the current size and presets that fit the display. Fullscreen keeps native display density and applies the selected window size on return to windowed mode. An explicit startup width or height takes precedence over the saved size. The WND menu retains the original in-match restrictions.
 
-Choose **Modern** in Controls and press Accept to save the choice for this profile. Zoom follows the terrain or bridge under the pointer, up to 1.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
+In **Options → Controls → Control style**, choose **Modern** or **Legacy** and press Accept to save the choice for this profile. The setting uses `ModernCamera` and defaults to Modern in the GPUI host. The WND host keeps the original controls. Zoom follows the terrain or bridge under the pointer, up to 1.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
 
 | Modern camera action | Input |
 | --- | --- |
-| Pan | Two-finger scroll, right-drag, or hold Space and drag with the left button |
+| Pan | Two-finger scroll, middle-drag, right-drag, or Space + left drag |
+| Rotate the camera | Alt + middle drag |
 | Pan horizontally | Shift + wheel |
 | Zoom at the pointer | Pinch, mouse wheel, or Command/Control + scroll |
 | Zoom in or out | Command + plus or minus, or Control if the shortcut is unassigned |
 | Reset zoom to the map’s standard maximum height | Command + 0 |
 | Frame your forces, within map zoom limits | Command + 1 |
 | Frame the current selection | Command + 2 |
+| Swap between the current view and the one before framing or following | Command + 3 |
+| Toggle follow on the first selected friendly unit | Command + 4 |
+| Assign a group | Control + number |
+| Add selected units to a group | Control + Shift + number |
+| Add a group to the current selection | Shift + number |
+| Look at a group without changing selection | Alt + number |
 
-Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
+Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 

@@ -107,6 +107,8 @@ impl ScriptedCameraPlayerCancel {
 /// second engine never publishes or resets this state.
 #[derive(Default)]
 pub(super) struct LookAtHostModes {
+    // Navigation history is local to the current match, never part of saves.
+    previous_view: Option<(CameraViewLocation, f32)>,
     prev_cursor: Option<&'static str>,
     mouse_locked: bool,
     mmb_original_anchor: Option<(f32, f32)>,
@@ -168,6 +170,7 @@ impl LookAtHostModes {
         self.mouse_locked = state.mouse_locked;
         self.mmb_original_anchor = state.mmb_original_anchor;
         self.mmb_press_frame = state.mmb_press_frame;
+        self.previous_view = None;
         self.views = state.views;
         self.scroll_type = state.scroll_type;
         self.last_mouse_move_frame = state.last_mouse_move_frame;

@@ -200,6 +200,60 @@ impl CnCGameEngine {
         self.sync_context_mouse_cursor();
     }
 
+    fn modern_view(&self) -> (CameraViewLocation, f32) {
+        let view = &self.game_logic.session_view;
+        let camera = &view.camera;
+        (CameraViewLocation {
+            pos: view.target,
+            yaw: camera.camera_yaw_radians,
+            pitch: camera.camera_pitch_radians,
+            zoom: camera.camera_zoom,
+        }, camera.native_camera.desired())
+    }
+
+    pub(in crate::cnc_game_engine) fn modern_swap_view(&mut self) {
+        if !self.modern_navigation_available() {
+            return;
+        }
+        let Some((saved, height)) = self.look_at_modes.previous_view else { return };
+        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.break_camera_follow_lock();
+        self.cancel_scripted_camera_from_player_set();
+        let view = &mut self.game_logic.session_view;
+        view.target = saved.pos;
+        let camera = &mut view.camera;
+        let (min, max) = camera.settings.bounds();
+        camera.camera_yaw_radians = saved.yaw;
+        camera.camera_pitch_radians = saved.pitch;
+        camera.camera_zoom = saved.zoom;
+        camera.native_camera.set_height(height, min, max * 1.5);
+        camera.invalidate_constraints();
+        camera.scripted_camera_constraint_widen = None;
+        if let Err(error) = self.set_native_camera_transform() {
+            log::error!("return to previous view: {error}");
+        }
+        self.refresh_modern_pointer();
+    }
+
+    pub(in crate::cnc_game_engine) fn modern_follow_unit(&mut self) {
+        if !self.modern_navigation_available() {
+            return;
+        }
+        if self.presentation_or_boot_camera_follow_active() || self.camera_tracking_selection {
+            self.break_camera_follow_lock();
+            return;
+        }
+        let Some(id) = self.ui_selection_seed_id() else { return };
+        let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+        if !frame.objects.iter().any(|unit| unit.id == id && frame.is_owned_by_local(unit)
+            && !unit.destroyed && !unit.drawable_hidden && unit.contained_by.is_none())
+        {
+            return;
+        }
+        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.host_set_camera_follow_object(Some(id));
+    }
+
     /// Use the frozen presentation so a camera shortcut cannot reveal
     /// hidden units, passengers, or the position of a lost contact.
     pub(in crate::cnc_game_engine) fn modern_frame_units(&mut self, selection_only: bool) {
@@ -209,6 +263,7 @@ impl CnCGameEngine {
         let Some(frame) = self.last_presentation_frame.as_ref() else { return };
         let selected: std::collections::HashSet<_> = self.ui_selected_ids(self.current_player_id)
             .into_iter().collect();
+        let mut members = Vec::new();
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = -low;
         for unit in &frame.objects {
@@ -223,6 +278,7 @@ impl CnCGameEngine {
                 continue;
             }
             let extent = Vec3::splat(unit.selection_radius.max(1.));
+            members.push((unit.position, extent.x));
             low = low.min(unit.position - extent);
             high = high.max(unit.position + extent);
         }
@@ -246,7 +302,10 @@ impl CnCGameEngine {
         // reference plane. The native transform still enforces map edges.
         let target = center + axis * ((look.y - center.y) / axis.y);
         let Some(terrain) = self.native_camera_terrain_height_around(target) else { return };
-        let distance = framing_distance(camera.projection_matrix, center.distance(high));
+        // Fit the occupied spheres, not the empty corners of their outer box.
+        let radius = members.into_iter().map(|(pos, r)| center.distance(pos) + r)
+            .fold(0_f32, f32::max);
+        let distance = framing_distance(camera.projection_matrix, radius);
         let desired_eye = center + axis * distance;
         let eye_at = |height| native.basis().pose(
             target, native.default_zoom(terrain, height),
@@ -257,6 +316,7 @@ impl CnCGameEngine {
             return;
         }
         let goal = min + (limit - min) * fraction.clamp(0., 1.);
+        self.look_at_modes.previous_view = Some(self.modern_view());
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_set();
         let view = &mut self.game_logic.session_view;
@@ -487,6 +547,9 @@ impl CnCGameEngine {
                     }
                     if key_right {
                         screen_scroll.x += horizontal_scroll_speed_factor * scroll_step;
+                    }
+                    if self.modern_camera_enabled() && key_up != key_down && key_left != key_right {
+                        screen_scroll *= std::f32::consts::FRAC_1_SQRT_2;
                     }
                 }
                 LookAtScrollType::ScreenEdge => {
@@ -1183,6 +1246,9 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
     }
 
     fn break_camera_follow_lock(&mut self) {
+        if self.modern_camera_enabled() {
+            self.camera_tracking_selection = false;
+        }
         // SetCameraFollow(None) clears receiving lock target and tether play.
         // The native filter resolves its locked Drawable from this same target.
         self.host_set_camera_follow_object(None);
@@ -1440,6 +1506,7 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
     }
 
     pub(in crate::cnc_game_engine) fn clear_look_at_host_modes(&mut self) {
+        self.look_at_modes.previous_view = None;
         self.apply_look_at_reset_modes();
     }
 }
