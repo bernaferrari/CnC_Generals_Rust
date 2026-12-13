@@ -84,6 +84,7 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
 
 pub(super) fn sampler_descriptor_for_settings(
     settings: &TextureStageSettings,
+    config: crate::config::RendererConfig,
 ) -> SamplerDescriptor<'static> {
     let (mag_filter, min_filter, mipmap_filter) = match settings.filter {
         TextureFilterMode::Point | TextureFilterMode::Nearest => (
@@ -103,6 +104,20 @@ pub(super) fn sampler_descriptor_for_settings(
         ),
     };
 
+    // Archive-backed color maps arrive with the default stage rather than
+    // a W3D descriptor. Filter them like the authored base stage. Leave
+    // sprite masks, point sampling and environment maps alone.
+    let anisotropy_clamp = match settings.filter {
+        TextureFilterMode::Anisotropic => settings.anisotropy,
+        TextureFilterMode::Linear
+            if *settings == TextureStageSettings::default()
+                && config.filter_quality == crate::config::TextureFilterQuality::Anisotropic =>
+        {
+            config.max_anisotropy
+        }
+        _ => 1,
+    }.clamp(1, 16);
+
     SamplerDescriptor {
         label: Some("MeshManager Stage Sampler"),
         address_mode_u: convert_address_mode(settings.address_u),
@@ -111,6 +126,7 @@ pub(super) fn sampler_descriptor_for_settings(
         mag_filter,
         min_filter,
         mipmap_filter,
+        anisotropy_clamp,
         ..Default::default()
     }
 }
@@ -513,4 +529,22 @@ mod compute_stage_masks_tests {
         assert_eq!(material.diffuse_color_source, ColorSourceType::Material);
         assert_eq!(material.emissive_color_source, ColorSourceType::Material);
     }
+}
+
+#[test]
+fn mesh_zoom_filter_respects_base_quality_and_point_sampled_stages() {
+    use crate::config::{RendererConfig, TextureFilterQuality};
+    let mut config = RendererConfig::default();
+    config.max_anisotropy = 8;
+    let mut stage = TextureStageSettings::default();
+    let sampler = sampler_descriptor_for_settings(&stage, config);
+    assert_eq!(sampler.anisotropy_clamp, 8);
+    assert_eq!(sampler.mipmap_filter, wgpu::MipmapFilterMode::Linear);
+    config.filter_quality = TextureFilterQuality::Trilinear;
+    assert_eq!(sampler_descriptor_for_settings(&stage, config).anisotropy_clamp, 1);
+    stage.filter = TextureFilterMode::Anisotropic;
+    stage.anisotropy = 4;
+    assert_eq!(sampler_descriptor_for_settings(&stage, config).anisotropy_clamp, 4);
+    stage.filter = TextureFilterMode::Point;
+    assert_eq!(sampler_descriptor_for_settings(&stage, config).anisotropy_clamp, 1);
 }

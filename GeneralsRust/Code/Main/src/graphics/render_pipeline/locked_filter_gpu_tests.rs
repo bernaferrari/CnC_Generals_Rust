@@ -586,3 +586,53 @@ fn building_pick_leaves_space_beside_an_animated_tower_for_the_unit_behind() {
     assert_eq!(pick(4.2, 7), None);
     assert_eq!(pick(4., 9), Some(0.2));
 }
+
+#[test]
+#[ignore = "requires native WGPU; run explicit isolated GPU acceptance"]
+fn mesh_zoom_keeps_diffuse_lighting_stable_across_camera_distances() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 32,
+        height: 32,
+        ..Default::default()
+    }).unwrap();
+    let device = engine.lock().device();
+    let queue = engine.lock().queue();
+    let format = engine.lock().color_format();
+    let mut graphics = GraphicsSystem::new(
+        device.clone(), queue, format, engine.lock().depth_format(),
+    ).unwrap();
+    let mut forward = ForwardPass::initialize(engine.clone(), &graphics).unwrap();
+    let panel = item(7, "paint", Vec3::ZERO);
+    let mut mesh = triangle("paint", Vec3::splat(0.65));
+    let model = Arc::get_mut(&mut mesh).unwrap();
+    model.normals = (0..3).map(|_| W3dVectorStruct { x: 0., y: 0., z: 1. }).collect();
+    let material = model.material_passes[0].vertex_material.as_mut().unwrap();
+    Arc::get_mut(material).unwrap().use_lighting = true;
+    let key = format!("{}::{}::{}", panel.model_name, panel.mesh_index, panel.material_key);
+    forward.mesh_cache.insert(key, mesh);
+    let lighting = CachedLighting {
+        sun_direction: Some([0., 0., -1.]),
+        sun_color: Some([0.5; 3]),
+        ambient_color: Some([0.3; 3]),
+        ..Default::default()
+    };
+    let projection = Mat4::perspective_rh(0.6, 1., 0.1, 30.);
+    let mut samples = Vec::new();
+    for distance in [1.5, 2., 2.5, 3., 3.5, 3., 2.5, 2., 1.5] {
+        let eye = Vec3::Z * distance;
+        let view = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Y);
+        let scene = readback_buffer(&device, "zoom lighting sample");
+        let mut read = |frame: &mut ww3d_engine::RenderFrame| {
+            copy_frame(frame, &scene);
+            Ok(())
+        };
+        forward.render(
+            &mut graphics, std::slice::from_ref(&panel), &view, &projection, eye,
+            Some(&lighting), None, false, None, None, Some(&mut read), None, None,
+            wgpu::Color::BLACK,
+        ).unwrap();
+        samples.push(brightness(pixel(&pixels(&device, &scene), 16, 16)));
+    }
+    assert!(samples[0] > 16, "lit panel missing: {samples:?}");
+    assert!(samples.iter().all(|v| v.abs_diff(samples[0]) <= 1), "{samples:?}");
+}

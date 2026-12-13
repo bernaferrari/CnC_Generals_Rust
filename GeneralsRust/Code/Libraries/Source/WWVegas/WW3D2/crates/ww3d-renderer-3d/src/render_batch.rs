@@ -275,7 +275,7 @@ mod tests {
                     .begin_render_pass(&wgpu::RenderPassDescriptor {
                         label: Some("post-filter-test-seed"),
                         color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                            view: color,
+                            view: &color,
                             depth_slice: None,
                             resolve_target: None,
                             ops: wgpu::Operations {
@@ -283,7 +283,7 @@ mod tests {
                                 store: wgpu::StoreOp::Store,
                             },
                         })],
-                        depth_stencil_attachment: depth.map(|view| {
+                        depth_stencil_attachment: depth.as_ref().map(|view| {
                             wgpu::RenderPassDepthStencilAttachment {
                                 view,
                                 depth_ops: Some(wgpu::Operations {

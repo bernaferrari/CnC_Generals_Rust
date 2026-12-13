@@ -150,44 +150,33 @@ fn open_default_exit_admits_the_full_completed_batch() {
 }
 
 fn admit_full_batch() {
-    use crate::game_logic::{ProductionExitMetadata, ProductionExitStyle};
-
     let mut logic = GameLogic::new();
-
     let cfg = golden_skirmish_config("DoorBatchProduction");
-    logic
-        .admit_object_ini_sources([(
-            "fixture-objects.ini".into(),
-            "Object DoorBatchBarracks\nEnd\nObject DoorBatchRanger\nEnd\n".into(),
-        )])
-        .expect("fixture Object content admitted before NewGame");
+    // Install the production exit on the admitted definition. Replacing only
+    // the lookup template after NewGame leaves the factory's source unchanged.
+    crate::fixture_content::admit_fixture_objects(
+        &mut logic,
+        &[
+            crate::fixture_content::FixtureObject::new("DoorBatchBarracks")
+                .kind_of("STRUCTURE FS_BARRACKS")
+                .health(500.)
+                .module(
+                    "Behavior = DefaultProductionExitUpdate FixtureExit
+ UnitCreatePoint = X:0 Y:0 Z:0
+ NaturalRallyPoint = X:36 Y:0 Z:0
+End",
+                ),
+            crate::fixture_content::FixtureObject::new("DoorBatchRanger")
+                .kind_of("INFANTRY SELECTABLE")
+                .health(100.),
+        ],
+    );
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
     // Isolate authored door behavior from the genuine low-power build penalty.
     for player in logic.get_players_mut().values_mut() {
         player.power_produced = 1;
         player.power_consumed = 0;
     }
-    install_infantry_template(&mut logic, "DoorBatchRanger");
-    let mut producer = ThingTemplate::new("DoorBatchBarracks");
-    producer.set_health(500.0);
-    producer.add_kind_of(KindOf::Structure);
-    producer.add_kind_of(KindOf::FSBarracks);
-    // This is specifically DefaultProductionExitUpdate semantics: C++ has no
-    // Queue delay/burst busy state, so a completed QuantityModifier batch can
-    // reserve every member in one terminal update.
-    producer.production_exit_metadata = Some(ProductionExitMetadata {
-        style: ProductionExitStyle::Default,
-        unit_create_point: [0.0, 0.0, 0.0],
-        natural_rally_point: [0.0, 0.0, 0.0],
-        exit_delay_frames: 0,
-        allow_airborne_creation: false,
-        initial_burst: 0,
-        use_spawn_rally_point: false,
-        grant_temporary_stealth_frames: 0,
-    });
-    logic
-        .templates
-        .insert("DoorBatchBarracks".to_string(), producer);
     let producer_id = logic
         .create_object(
             "DoorBatchBarracks",
@@ -198,6 +187,7 @@ fn admit_full_batch() {
     let hold_open_until = logic.get_frame().saturating_add(100);
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
+        assert!(producer.thing().template.production_exit_metadata.is_some_and(|exit| exit.is_default()));
         producer.pathfind_layer = 2;
         let building = ready_queue("DoorBatchRanger", 2);
         // C++ QuantityModifier loop is only reached after an exit is available.

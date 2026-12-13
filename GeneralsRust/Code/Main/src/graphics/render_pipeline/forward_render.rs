@@ -1185,8 +1185,24 @@ impl ForwardPass {
             .map(|pulse| {
                 let position = Vec3::new(pulse.pos[0], pulse.pos[2], pulse.pos[1]);
                 let color = Vec3::from_array(pulse.color);
-                let range = pulse.far_atten_end.max(pulse.far_atten_start).max(0.1);
-                LightClass::point(position, color, color.max_element().max(0.01), range)
+                // The scene already animated the RGB values. Multiplying by
+                // their peak a second time squares the brightness ramp.
+                let inner = pulse.far_atten_start.max(0.);
+                let outer = pulse.far_atten_end.max(inner).max(0.1);
+                let mut light = LightClass::point(position, color, 1., outer);
+                light.far_atten_start = inner;
+                light.far_attenuation = pulse.far_attenuation;
+                light.attenuation.start = inner;
+                light.attenuation.enabled = pulse.far_attenuation;
+                if pulse.far_attenuation {
+                    // Match dx8wrapper.cpp and pack_output_light for ordinary
+                    // meshes, which bypass the per-drawable light environment.
+                    if inner > 0. && outer - inner >= 1e-5 {
+                        light.attenuation.linear = 0.1 / inner;
+                    }
+                    light.attenuation.quadratic = 8. / (outer * outer);
+                }
+                light
             })
     }
 
@@ -1796,6 +1812,30 @@ mod tests {
             .is_none(),
             "an out-of-range HMODEL definition must fail closed"
         );
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn mesh_zoom_lighting_preserves_scene_pulse_brightness_and_falloff() {
+        let mut scene = game_client::fx_list::DisplayLightScene::default();
+        assert!(scene.create_pulse(game_client::fx_list::DisplayLightPulse {
+            pos: [1., 2., 3.],
+            color: [0.5, 0.25, 0.125],
+            inner_radius: 10.,
+            outer_radius: 30.,
+            increase_frames: 0,
+            decay_frames: 3,
+        }));
+        let lighting = CachedLighting {
+            dynamic_lights: scene.lights().to_vec(),
+            ..Default::default()
+        };
+        let light = ForwardPass::dynamic_scene_lights(Some(&lighting)).next().unwrap();
+        assert_eq!(light.position, Vec3::new(1., 3., 2.));
+        assert_eq!(light.color * light.intensity, Vec3::new(0.5, 0.25, 0.125));
+        assert_eq!(light.far_atten_start, 10.);
+        assert_eq!(light.attenuation.linear, 0.01);
+        assert_eq!(light.attenuation.quadratic, 0.005);
     }
 
     #[test]

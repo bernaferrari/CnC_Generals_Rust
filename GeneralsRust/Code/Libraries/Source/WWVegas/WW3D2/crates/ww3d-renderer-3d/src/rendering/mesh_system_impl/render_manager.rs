@@ -367,6 +367,7 @@ pub struct MeshRenderManager {
     depth_format: Option<wgpu::TextureFormat>,
     fallback_textures: MeshFallbackTextures,
     default_sampler: Arc<wgpu::Sampler>,
+    mesh_filter: crate::config::RendererConfig,
     empty_vertex_color_buffer: Arc<wgpu::Buffer>,
     empty_illumination_buffer: Arc<wgpu::Buffer>,
     decal_queue: Vec<Arc<MeshClass>>,
@@ -462,6 +463,7 @@ impl MeshRenderManager {
             depth_format: Some(ww3d_gpu::SCENE_DEPTH_FORMAT),
             fallback_textures,
             default_sampler,
+            mesh_filter: crate::config::RendererConfig::default(),
             empty_vertex_color_buffer,
             empty_illumination_buffer,
             decal_queue: Vec::new(),
@@ -670,6 +672,11 @@ impl MeshRenderManager {
     /// including models not submitted this frame. Arena-backed groups die with
     /// their pages and idle persistent groups age out independently.
     pub fn begin_frame_caches(&mut self) {
+        // Read once per frame. The same shared texture can be used by renderers
+        // with different filter settings.
+        if let Some(runtime) = self.renderer_3d.as_deref() {
+            self.mesh_filter = crate::config::get(runtime);
+        }
         self.preparedmodels
             .retain(|_, (owner, _)| owner.strong_count() != 0);
         self.model_groups.retain(|_, group| group.pages_alive());
@@ -1698,7 +1705,7 @@ impl MeshRenderManager {
 
     /// Shared sampler for a texture stage's sampler state.
     fn stage_sampler(&mut self, settings: &TextureStageSettings) -> Arc<wgpu::Sampler> {
-        let desc = sampler_descriptor_for_settings(settings);
+        let desc = sampler_descriptor_for_settings(settings, self.mesh_filter);
         let device = Arc::clone(&self.gpu_device);
         self.bind_cache
             .sampler(&desc, || device.wgpu_device().create_sampler(&desc))
