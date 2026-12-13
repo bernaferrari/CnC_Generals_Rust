@@ -1168,6 +1168,16 @@ fn project_screen(
     }
     let options = projection.finish_options(manager);
     let mut controls = projection.controls;
+    if gallery && name == "messagebox.wnd"
+        && let Some((filename, destructive)) = modal
+            .and_then(|win| win.get_user_data::<std::rc::Rc<game_client::gui::callbacks::message_box::WindowMessageBoxData>>())
+            .and_then(|data| data.replay_file())
+    {
+        controls.push(MenuControl::ReplayFile {
+            filename: filename.to_owned(),
+            destructive,
+        });
+    }
     if name == "challengemenu.wnd" {
         project_challenge_roster(&mut controls, manager, catalog?);
     }

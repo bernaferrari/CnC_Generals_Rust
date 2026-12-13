@@ -24,9 +24,9 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | --- | --- | --- |
 | Shell | Main menu, Solo Play with campaign insignias, difficulty, general roster, skirmish, map selection, options, honors and credits | WND actions, order, availability and selection |
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
-| Replays | Recording list, map information, playback and file prompts | Selected filename, recorder admission and confirmation callbacks |
+| Replays | Recording list, map information, playback and named copy, delete and overwrite prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
-| Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
 | Mission overlays | Scripted popups, military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
@@ -74,3 +74,7 @@ For a live audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_h
 For a repeat-match check, start a skirmish and verify the map preview, roster and faction features appear during the load. Exit through the pause menu, dismiss the score screen, reopen the map picker, cancel and start another match. Return to Solo Play and launch Challenge in the same process. This exercises the retained shell window IDs and ensures a cleared match cannot prevent the next launch from reaching GameLogic.
 
 For a replay check, use a random opponent and leave start positions unassigned. Compare the final report with the replay summary, including the opponent name, elapsed time, map and zero scores. Check the log for replay desyncs even if the scores match. Repeat after relaunching the game to catch IDs that depend on startup order. Older port recordings may have lost random lobby choices, selected objects or the original template identities. Their missing data cannot be reconstructed reliably.
+
+For the shortcut tray, unlock a power and clear the selection. Check that the tray slides into place and the recharge clock continues. Switch HUDs during recharge. When several sources provide the same power, the most ready source should determine the clock. Check that the tray slides out when the last source is lost.
+
+For replay file dialogs, use a temporary profile and an isolated Desktop. Verify the full filename before confirming a copy, deletion or overwrite. Move the selected file away while its delete dialog is open. Closing the resulting error should return to a refreshed list without affecting another recording.

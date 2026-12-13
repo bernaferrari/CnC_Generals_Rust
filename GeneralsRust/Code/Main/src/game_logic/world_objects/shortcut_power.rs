@@ -3,7 +3,9 @@ use super::super::*;
 use game_engine::common::rts::special_power::SpecialPowerType;
 
 /// Facts needed by both the shortcut bar and the command admission boundary.
-pub(crate) struct ShortcutPowerSource {
+pub(crate) struct ShortcutPowerSource<'a> {
+    /// Keep the actual winning module, including its authored recharge duration.
+    pub module: &'a crate::game_logic::SpecialPowerModuleMetadata,
     pub id: ObjectId,
     pub disabled: bool,
     pub paused: bool,
@@ -71,10 +73,10 @@ impl GameLogic {
         &self,
         player_id: u32,
         power_type: SpecialPowerType,
-    ) -> Option<ShortcutPowerSource> {
+    ) -> Option<ShortcutPowerSource<'_>> {
         let player = self.get_player(player_id)?;
         let actions = self.receiving_module_content.as_ref()?.action_definitions();
-        let mut best: Option<ShortcutPowerSource> = None;
+        let mut best: Option<ShortcutPowerSource<'_>> = None;
         let mut ready_count = 0;
         for object in self.host_objects().registered_values() {
             if object.owner_player_id != Some(player_id)
@@ -127,6 +129,7 @@ impl GameLogic {
                 .is_none_or(|old| rank(disabled, remaining) < rank(old.disabled, old.remaining))
             {
                 best = Some(ShortcutPowerSource {
+                    module,
                     id: object.id,
                     disabled,
                     paused,

@@ -265,15 +265,18 @@ fn playback_selected_replay(
     effects.queue_compatibility_replay(step);
 }
 
-fn confirm_delete_replay(
+fn confirm_replay_file(
     state_handle: Rc<RefCell<ReplayMenuState>>,
+    delete: bool,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let mut state = state_handle.borrow_mut();
-    sync_selected_index(&mut state);
-    if state.menu.get_selected_index() < 0 {
-        drop(state);
+    let selection = {
+        let mut state = state_handle.borrow_mut();
+        sync_selected_index(&mut state);
+        state.menu.selected_replay_filename()
+    };
+    let Ok(filename) = selection else {
         let _ = message_box_ok(
             &receiving_manager.fetch_game_text("GUI:NoFileSelected"),
             &receiving_manager.fetch_game_text("GUI:PleaseSelectAFile"),
@@ -282,55 +285,37 @@ fn confirm_delete_replay(
             effects,
         );
         return;
-    }
-    drop(state);
-    let yes: crate::gui::callbacks::message_box::MessageBoxFunc = Box::new(move |_effects| {
+    };
+    let (title, question) = if delete {
+        ("GUI:DeleteFile", "GUI:AreYouSureDelete")
+    } else {
+        ("GUI:CopyReplay", "GUI:AreYouSureCopy")
+    };
+    let target = filename.clone();
+    let yes: super::message_box::MessageBoxFunc = Box::new(move |effects| {
         let mut state = state_handle.borrow_mut();
-        state.menu.delete_replay();
-        populate_replay_listbox(&mut state);
+        let result = state.menu.apply_file_action(&target, delete);
+        if delete {
+            populate_replay_listbox(&mut state);
+        }
+        if let Err(error) = result {
+            // Let the confirmation release its borrowed parent before opening
+            // another modal. ReplayMenu.cpp:593–656 reports filesystem errors.
+            let detail = format!("{target}\n{error}");
+            effects.queue_window_operation(move |manager, effects| {
+                let _ = message_box_ok(
+                    &manager.fetch_game_text("GUI:Error"), &detail, None, manager, effects,
+                );
+            });
+        }
     });
-    let _ = message_box_yes_no(
-        &receiving_manager.fetch_game_text("GUI:DeleteFile"),
-        &receiving_manager.fetch_game_text("GUI:AreYouSureDelete"),
-        Some(yes),
-        None,
-        receiving_manager,
-        effects,
-    );
-}
-
-fn confirm_copy_replay(
-    state_handle: Rc<RefCell<ReplayMenuState>>,
-    receiving_manager: &mut crate::gui::window_manager::WindowManager,
-    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-) {
-    let mut state = state_handle.borrow_mut();
-    sync_selected_index(&mut state);
-    if state.menu.get_selected_index() < 0 {
-        drop(state);
-        let _ = message_box_ok(
-            &receiving_manager.fetch_game_text("GUI:NoFileSelected"),
-            &receiving_manager.fetch_game_text("GUI:PleaseSelectAFile"),
-            None,
-            receiving_manager,
-            effects,
-        );
-        return;
+    if let Some(dialog) = message_box_yes_no(
+        &receiving_manager.fetch_game_text(title),
+        &receiving_manager.fetch_game_text(question),
+        Some(yes), None, receiving_manager, effects,
+    ) {
+        super::message_box::WindowMessageBoxData::bind_replay_file(&dialog.borrow(), filename, delete);
     }
-    drop(state);
-    let yes: crate::gui::callbacks::message_box::MessageBoxFunc = Box::new(move |_effects| {
-        let mut state = state_handle.borrow_mut();
-        state.menu.copy_replay();
-        populate_replay_listbox(&mut state);
-    });
-    let _ = message_box_yes_no(
-        &receiving_manager.fetch_game_text("GUI:CopyReplay"),
-        &receiving_manager.fetch_game_text("GUI:AreYouSureCopy"),
-        Some(yes),
-        None,
-        receiving_manager,
-        effects,
-    );
 }
 
 pub fn replay_menu_init(
@@ -472,11 +457,7 @@ pub fn replay_menu_system(
                 let delete = control_id == state.button_delete_id;
                 drop(state);
                 effects.queue_window_operation(move |manager, effects| {
-                    if delete {
-                        confirm_delete_replay(state_handle, manager, effects);
-                    } else {
-                        confirm_copy_replay(state_handle, manager, effects);
-                    }
+                    confirm_replay_file(state_handle, delete, manager, effects);
                 });
                 return WindowMsgHandled::Handled;
             }

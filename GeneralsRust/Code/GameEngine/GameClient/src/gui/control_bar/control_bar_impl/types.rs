@@ -229,6 +229,7 @@ pub struct ReceivingShortcutEntry {
     pub ranked_purchase_command: Option<String>,
     pub selects_objects: bool,
     pub source_object_id: Option<u32>,
+    pub inverse_clock_percent: Option<u8>,
 }
 
 impl Default for SciencePurchaseState {
@@ -292,9 +293,7 @@ pub struct ControlBar {
 
     pub(crate) tooltip: crate::gui::gui_callbacks::control_bar_popup_description::TooltipState,
     context: ControlBarContext,
-    is_animating: bool,
-    animation_start_time: Instant,
-    animation_duration: Duration,
+    shortcut_animation: crate::gui::AnimateWindowManager,
     button_states: HashMap<String, ButtonState>,
     observer_mode: bool,
     /// C++ `ControlBar::m_genArrow` (`getArrowImage`/`setArrowImage`).

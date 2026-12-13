@@ -36,6 +36,7 @@ pub type ExtendedMessageBoxFunc = Box<
 
 #[derive(Default)]
 pub struct WindowMessageBoxData {
+    replay_file: std::cell::OnceCell<(String, bool)>,
     owned_replay: RefCell<Option<super::replay_menu::ingress::ReplayMenuStep>>,
     yes_callback: RefCell<Option<MessageBoxFunc>>,
     no_callback: RefCell<Option<MessageBoxFunc>>,
@@ -51,11 +52,23 @@ impl WindowMessageBoxData {
         cancel_callback: Option<MessageBoxFunc>,
     ) -> Self {
         Self {
+            replay_file: Default::default(),
             owned_replay: RefCell::new(None),
             yes_callback: RefCell::new(yes_callback),
             no_callback: RefCell::new(no_callback),
             ok_callback: RefCell::new(ok_callback),
             cancel_callback: RefCell::new(cancel_callback),
+        }
+    }
+
+    /// The confirmation owns the displayed filename and its destructive state.
+    pub fn replay_file(&self) -> Option<(&str, bool)> {
+        self.replay_file.get().map(|(name, destructive)| (name.as_str(), *destructive))
+    }
+
+    pub(crate) fn bind_replay_file(window: &GameWindow, name: String, destructive: bool) {
+        if let Some(data) = window.get_user_data::<Rc<Self>>() {
+            let _ = data.replay_file.set((name, destructive));
         }
     }
 

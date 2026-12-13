@@ -1904,6 +1904,7 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
+        self.shortcut_animation.reset();
         self.special_power_shortcuts.clear();
         self.special_power_shortcut_count = 0;
         self.special_power_shortcut_layout.clear();
@@ -2030,6 +2031,7 @@ impl ControlBar {
                     true,
                     CommandAvailability::Hidden,
                     1,
+                    None,
                     receiving_manager,
                 );
                 continue;
@@ -2046,6 +2048,7 @@ impl ControlBar {
                     true,
                     CommandAvailability::Hidden,
                     1,
+                    None,
                     receiving_manager,
                 );
                 continue;
@@ -2084,6 +2087,7 @@ impl ControlBar {
                 self.special_power_shortcuts[i].is_hidden,
                 entry.availability,
                 entry.ready_count,
+                entry.inverse_clock_percent,
                 receiving_manager,
             );
         }
@@ -2259,18 +2263,30 @@ impl ControlBar {
         hidden: bool,
         availability: CommandAvailability,
         ready_count: i32,
+        inverse_clock_percent: Option<u8>,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
         let button_name = self.leftover_shortcut_button_name(index);
         let parent_name = self.leftover_shortcut_parent_name(index);
         leftover_hide_window(&button_name, hidden, receiving_manager);
         leftover_hide_window(&parent_name, hidden, receiving_manager);
-        if hidden {
-            leftover_set_button_text(&button_name, "", receiving_manager);
-            return;
-        }
         if let Some(win) = leftover_find_window(&button_name, receiving_manager) {
             let mut win = win.borrow_mut();
+            // W3DPushButton.cpp consumes this request once. Rearm it each
+            // update and discard a skipped draw if this slot changes hands.
+            if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) = win.widget_mut() {
+                if !hidden && availability == CommandAvailability::NotReady
+                    && let Some(percent) = inverse_clock_percent
+                {
+                    button.set_inverse_clock(percent, self.build_up_clock_color);
+                } else {
+                    button.clear_clock();
+                }
+            }
+            if hidden {
+                let _ = win.set_text("");
+                return;
+            }
             win.clear_status(crate::gui::game_window::WindowStatus::NOT_READY);
             win.clear_status(crate::gui::game_window::WindowStatus::ALWAYS_COLOR);
             match availability {
@@ -2545,9 +2561,10 @@ impl ControlBar {
             && !leftover_window_is_hidden(CONTROL_BAR_PARENT, receiving_manager)
             && leftover_window_is_hidden(&parent_name, receiving_manager)
             && (has_selection || has_power)
+            && self.has_populated_shortcut()
         {
             leftover_hide_window(&parent_name, false, receiving_manager);
-            self.animate_special_power_shortcut(true);
+            self.animate_special_power_shortcut(true, receiving_manager);
         }
         self.update_special_power_shortcut_availability(receiving_manager);
 
@@ -2573,16 +2590,18 @@ impl ControlBar {
                 .map(|window| !window.borrow().is_hidden())
                 .unwrap_or(true);
             if (has_selection || snapshot.has_any_power)
+                && self.has_populated_shortcut()
                 && leftover_window_is_hidden(&parent_name, receiving_manager)
                 && master_visible
             {
                 leftover_hide_window(&parent_name, false, receiving_manager);
-                self.animate_special_power_shortcut(true);
+                self.animate_special_power_shortcut(true, receiving_manager);
             } else if !has_selection
                 && !snapshot.has_any_power
+                && self.shortcut_animation.is_finished()
                 && !leftover_window_is_hidden(&parent_name, receiving_manager)
             {
-                self.animate_special_power_shortcut(false);
+                self.animate_special_power_shortcut(false, receiving_manager);
             }
             return;
         }
@@ -2612,16 +2631,18 @@ impl ControlBar {
             .unwrap_or(true);
 
         if (has_select || has_power)
+            && self.has_populated_shortcut()
             && leftover_window_is_hidden(&parent_name, receiving_manager)
             && master_visible
         {
             leftover_hide_window(&parent_name, false, receiving_manager);
-            self.animate_special_power_shortcut(true);
+            self.animate_special_power_shortcut(true, receiving_manager);
         } else if !has_select
             && !has_power
+            && self.shortcut_animation.is_finished()
             && !leftover_window_is_hidden(&parent_name, receiving_manager)
         {
-            self.animate_special_power_shortcut(false);
+            self.animate_special_power_shortcut(false, receiving_manager);
         }
 
         if leftover_window_is_hidden(&parent_name, receiving_manager) {
@@ -2659,6 +2680,7 @@ impl ControlBar {
             };
 
             let mut availability = CommandAvailability::Restricted;
+            let mut inverse_clock_percent = None;
             let mut ready_count = 1;
             if let Some(power) = definition
                 .special_power_template
@@ -2680,6 +2702,9 @@ impl ControlBar {
                         availability = self
                             .get_command_availability(&cmd, obj_id, local_index as u32)
                             .unwrap_or(CommandAvailability::Restricted);
+                        if availability == CommandAvailability::NotReady {
+                            inverse_clock_percent = self.command_not_ready_clock(&cmd, obj_id);
+                        }
                     }
                 }
             } else if map_gui_command_to_command_type(&definition.command)
@@ -2702,6 +2727,7 @@ impl ControlBar {
                 self.special_power_shortcuts[i].is_hidden,
                 availability,
                 ready_count,
+                inverse_clock_percent,
                 receiving_manager,
             );
         }
@@ -2793,7 +2819,7 @@ impl ControlBar {
                 })
                 .unwrap_or(false)
         };
-        if !self.has_any_shortcut_selection() && !has_power {
+        if !self.has_populated_shortcut() || (!self.has_any_shortcut_selection() && !has_power) {
             return;
         }
         leftover_hide_window(
@@ -2810,10 +2836,48 @@ impl ControlBar {
             .populate_special_power_shortcut_with_upgrade_source(upgrade_source, receiving_manager);
     }
 
-    pub fn animate_special_power_shortcut(&mut self, enabled: bool) {
-        self.is_animating = enabled;
+    fn has_populated_shortcut(&self) -> bool {
+        self.special_power_shortcuts
+            .iter()
+            .take(self.special_power_shortcut_count)
+            .any(|shortcut| !shortcut.command_name.is_empty())
+    }
+
+    // ControlBar.cpp:3692-3716 registers a separate animator for the shortcut
+    // parent. SlideRight advances once per ControlBar update, not per draw.
+    pub fn animate_special_power_shortcut(&mut self, enabled: bool, manager: &mut WindowManager) {
+        if self.special_power_shortcut_count == 0 {
+            return;
+        }
+        let Some(parent) = manager.find_window_by_name(&self.leftover_shortcut_bar_parent_name()) else {
+            return;
+        };
+        // A receiving snapshot can clear the rows before the exit transition.
+        // In that case the registered parent still needs to slide out.
         if enabled {
-            self.animation_start_time = Instant::now();
+            if !self.has_populated_shortcut() {
+                return;
+            }
+            let (width, height) = manager.screen_size();
+            self.shortcut_animation.reset();
+            self.shortcut_animation.set_screen_size(width, height);
+            self.shortcut_animation.register_window(
+                parent, crate::gui::AnimationType::SlideRight, true, 500, 0,
+            );
+        } else if !self.shortcut_animation.is_reversed()
+            && (self.has_populated_shortcut() || !self.shortcut_animation.is_empty())
+        {
+            self.shortcut_animation.reverse_animate_window();
+        }
+    }
+
+    fn update_shortcut_animation(&mut self, manager: &mut WindowManager) {
+        self.shortcut_animation.update();
+        // ControlBar.cpp:1384-1391 hides the entire tray only after reversal.
+        if self.shortcut_animation.is_finished() && self.shortcut_animation.is_reversed() {
+            leftover_hide_window(&self.leftover_shortcut_bar_parent_name(), true, manager);
+            // Restore the authored position while hidden for immediate shows.
+            self.shortcut_animation.reset();
         }
     }
 

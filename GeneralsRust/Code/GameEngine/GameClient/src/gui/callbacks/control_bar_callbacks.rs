@@ -498,7 +498,7 @@ impl ControlBarCallbacks {
                     500,
                     0,
                 );
-                bar.animate_special_power_shortcut(true);
+                bar.animate_special_power_shortcut(true, receiving_manager);
             }
             let _ = parent.borrow_mut().hide(false, receiving_manager);
             self.state.visible = true;
@@ -527,7 +527,7 @@ impl ControlBarCallbacks {
             }
             if !immediate {
                 self.animate_manager.reverse_animate_window();
-                bar.animate_special_power_shortcut(false);
+                bar.animate_special_power_shortcut(false, receiving_manager);
             }
             bar.hide_purchase_science(receiving_manager);
         }
@@ -635,7 +635,7 @@ impl ControlBarCallbacks {
                     500,
                     0,
                 );
-                bar.animate_special_power_shortcut(true);
+                bar.animate_special_power_shortcut(true, receiving_manager);
             }
             self.state.visible = true;
         } else {

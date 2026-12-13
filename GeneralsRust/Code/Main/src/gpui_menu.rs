@@ -222,6 +222,10 @@ pub(crate) enum MenuControl {
         map_path: String,
         image: Option<PathBuf>,
     },
+    ReplayFile {
+        filename: String,
+        destructive: bool,
+    },
     ReplayRow {
         action: MenuAction,
         text: String,
@@ -906,6 +910,8 @@ impl Render for MenuView {
         let command_rail = shell_screen && !self.classic;
         let compact = window.viewport_size().height < px(700.);
         let alert_dialog = self.frame.screen.is_alert_dialog();
+        let destructive_replay = alert_dialog && !self.classic && self.frame.screen.controls.iter()
+            .any(|control| matches!(control, MenuControl::ReplayFile { destructive: true, .. }));
         let pause_menu = self.frame.screen.is_pause_menu();
         let challenge = self.frame.screen.layout == "challengemenu.wnd";
         let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
@@ -1061,6 +1067,14 @@ impl Render for MenuView {
                         .font_weight(FontWeight::BOLD)
                         .text_color(colors.foreground)
                         .child(SharedString::from(text.clone()))
+                        .into_any_element();
+                }
+                MenuControl::ReplayFile { filename, .. } => {
+                    return div().flex().items_center().gap_2().px_3().py_2()
+                        .bg(rgb(0x10243b)).text_sm().font_weight(FontWeight::SEMIBOLD)
+                        .child(gpui_kit::component::Icon::default().path("icons/play.svg")
+                            .size(px(16.)).text_color(rgb(0xeac37c)))
+                        .child(div().flex_1().min_w(px(0.)).child(SharedString::from(filename.clone())))
                         .into_any_element();
                 }
                 MenuControl::MapCaption(text) => {
@@ -1279,7 +1293,10 @@ impl Render for MenuView {
                 _ => "",
             };
             let report_button = score.is_some() && !self.classic;
-            let primary_cta = if report_button {
+            let confirm_destructive = destructive_replay && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
+            let primary_cta = if confirm_destructive {
+                false
+            } else if report_button {
                 button_short_name == "ButtonContinue" || (button_short_name == "ButtonOk"
                     && !self.frame.screen.controls.iter().any(|control| matches!(control,
                         MenuControl::Action { action: MenuAction::Press(name), enabled: true, .. }
@@ -1299,7 +1316,7 @@ impl Render for MenuView {
                     | "ButtonLoadConfirm"
                     | "ButtonLoadReplay"
             ) };
-            let destructive_cta = matches!(
+            let destructive_cta = confirm_destructive || matches!(
                 button_short_name,
                 "ButtonExit" | "ButtonQuit" | "ButtonDelete" | "ButtonExitGame"
                     | "ButtonDeleteReplay" | "ButtonDeleteConfirm" | "ButtonOverwriteConfirm"
@@ -1324,6 +1341,8 @@ impl Render for MenuView {
                 || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                     matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
             let save_replay = report_button && button_short_name == "ButtonSaveReplay";
+            let gold_action = *enabled && !self.classic && primary_cta && (skirmish_action
+                || options.is_some() || file_browser || alert_dialog || report_button);
             let label_content = if save_replay {
                 div().flex().items_center().gap_2().text_sm().font_weight(FontWeight::SEMIBOLD)
                     .child(gpui_kit::component::Icon::default().path("icons/save.svg").size(px(16.)))
@@ -1486,8 +1505,7 @@ impl Render for MenuView {
                         .border_color(if destructive_cta { rgba(0xc8717199) } else { rgba(0x6287a7aa) })
                         .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
                 })
-                .when(*enabled && !self.classic && primary_cta && (skirmish_action || options.is_some()
-                    || file_browser || alert_dialog || report_button), |button| {
+                .when(gold_action, |button| {
                     button.bg(gpui::linear_gradient(
                         180.,
                         gpui::linear_color_stop(rgb(0xffda92), 0.),
@@ -1594,7 +1612,7 @@ impl Render for MenuView {
                         button
                             .focus(|style| style.bg(colors.accent).text_color(rgb(0xffffff)).border_color(rgb(0xf5f8ff)))
                             .hover(|style| {
-                                if modern_pause && lead {
+                                if gold_action || (modern_pause && lead) {
                                     style.bg(rgb(0xffdf9e)).text_color(rgb(0x101d2c)).border_color(rgb(0xffebc5))
                                 } else if destructive_cta {
                                     style.bg(rgba(0x521d24ee)).border_color(rgba(0xe06c75ff))
@@ -2049,7 +2067,7 @@ impl Render for MenuView {
                                 .flex_col()
                                 .w(px(if file_browser && !library { 500. } else if save_browser || naming_replay { 680. } else { 820. }))
                                 .when(challenge, |d| d.w(px(1020.)).h(px(if compact { 498. } else { 572. })))
-                                .when(library && !naming_replay, |d| d.h(px((if save_browser { 235. + 56. * file_count as f32 } else { 240. + 60. * file_count as f32 }).min(540.))))
+                                .when(library && save_browser, |d| d.h(px((235. + 56. * file_count as f32).min(540.))))
                                 .max_w_full()
                                 .max_h_full()
                                 .border_1()
@@ -2090,8 +2108,8 @@ impl Render for MenuView {
                                 }))
                                 .child(
                                     div()
-                                        .when(!naming_replay, |d| d.flex_1())
-                                        .when(naming_replay, |d| d.max_h(px(398.)))
+                                        .when(!replay || self.classic, |d| d.flex_1())
+                                        .when(replay && !self.classic, |d| d.max_h(px(398.)))
                                         .min_h(px(0.))
                                         .flex()
                                         .flex_col()
@@ -2108,7 +2126,7 @@ impl Render for MenuView {
                                     div()
                                         .flex_shrink_0()
                                         .p_3()
-                                        .when(naming_replay, |d| d.p_4())
+                                        .when(replay && !self.classic, |d| d.p_4())
                                         .bg(rgba(0x0a1527eb))
                                         .border_t_1()
                                         .border_color(border)

@@ -9,7 +9,6 @@ use crate::gui::{
 use game_engine::common::name_key_generator::NameKeyGenerator;
 use game_engine::common::recorder::with_recorder;
 use std::cell::RefCell;
-use std::fs;
 use std::rc::Rc;
 use std::time::Duration;
 use crate::ClientInstant as Instant;
@@ -155,7 +154,7 @@ fn save_replay(
 
     if full_path.exists() {
         let ok: crate::gui::callbacks::message_box::MessageBoxFunc = Box::new(|effects| {
-            effects.with_manager(|manager, effects| really_save_replay(manager, effects));
+            effects.queue_window_operation(really_save_replay);
         });
         {
             let value = message_box_ok_cancel(
@@ -166,6 +165,11 @@ fn save_replay(
                 receiving_manager,
                 effects,
             );
+            if let Some(dialog) = &value {
+                super::message_box::WindowMessageBoxData::bind_replay_file(
+                    &dialog.borrow(), format!("{translated}{ext}"), true,
+                );
+            }
             effects.popup_replay_mut().message_box_window = value
         };
     } else {
@@ -190,25 +194,7 @@ fn really_save_replay(
     }
 
     let target = std::path::PathBuf::from(&filename);
-    if target.exists() {
-        if let Err(err) = fs::remove_file(&target) {
-            {
-                let value = None;
-                effects.popup_replay_mut().message_box_window = value
-            };
-            let _ = message_box_ok(
-                &GameText::fetch("GUI:Error"),
-                &err.to_string(),
-                None,
-                receiving_manager,
-                effects,
-            );
-            populate_replay_listbox(effects.popup_replay_mut());
-            return;
-        }
-    }
-
-    if let Err(err) = fs::copy(&old_filename, &target) {
+    if let Err(err) = crate::gui::shell::replay_menu::copy_replay_file(&old_filename, &target) {
         {
             let value = None;
             effects.popup_replay_mut().message_box_window = value
@@ -440,7 +426,9 @@ pub fn popup_replay_system(
             if control_id == effects.popup_replay().button_save {
                 let filename = popup_replay_filename(effects);
                 if !filename.is_empty() {
-                    save_replay(&filename, receiving_manager, effects);
+                    effects.queue_window_operation(move |manager, effects| {
+                        save_replay(&filename, manager, effects);
+                    });
                 }
                 return WindowMsgHandled::Handled;
             }
@@ -458,7 +446,9 @@ pub fn popup_replay_system(
             if control_id == effects.popup_replay().text_entry_replay_name {
                 let filename = popup_replay_filename(effects);
                 if !filename.is_empty() {
-                    save_replay(&filename, receiving_manager, effects);
+                    effects.queue_window_operation(move |manager, effects| {
+                        save_replay(&filename, manager, effects);
+                    });
                 }
             }
             WindowMsgHandled::Handled

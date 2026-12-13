@@ -44,7 +44,7 @@ impl ControlBar {
         }
 
         self.button_states.clear();
-        self.is_animating = false;
+        self.shortcut_animation.reset();
         self.build_queue_data.clear();
         self.presentation_production_images.clear();
         self.displayed_queue_count = 0;

@@ -194,9 +194,7 @@ impl ControlBar {
             logic_world: None,
             tooltip: Default::default(),
             context: ControlBarContext::default(),
-            is_animating: false,
-            animation_start_time: Instant::now(),
-            animation_duration: Duration::from_millis(500),
+            shortcut_animation: crate::gui::AnimateWindowManager::new(),
             button_states: HashMap::new(),
             observer_mode: false,
             gen_arrow: None,
@@ -560,12 +558,7 @@ impl ControlBar {
                 self.evaluate_context_ui(receiving_manager, effects)?;
             }
         }
-        if self.is_animating {
-            let elapsed = self.animation_start_time.elapsed();
-            if elapsed >= self.animation_duration {
-                self.is_animating = false;
-            }
-        }
+        self.update_shortcut_animation(receiving_manager);
 
         let current_time = Instant::now();
         for (_, state) in self.button_states.iter_mut() {
@@ -601,6 +594,9 @@ impl ControlBar {
             })
         });
         self.update_money_and_power_windows_with_target(native_observer_values, receiving_manager);
+
+        // ControlBar.cpp:1408 updates the tray even with nothing selected.
+        self.update_special_power_shortcut_availability(receiving_manager);
 
         if self.observer_mode {
             self.update_observer_portrait_preserving_target(native_roster, receiving_manager)?;
@@ -739,8 +735,6 @@ impl ControlBar {
 
         let context_snapshot = self.context.clone();
         self.refresh_button_states(&context_snapshot, player_id);
-
-        self.update_special_power_shortcut_availability(receiving_manager);
 
         let observer_target = if publish_standalone {
             self.get_observer_look_at_player_index()
@@ -1048,7 +1042,7 @@ impl ControlBar {
             self.hide_special_power_shortcut(receiving_manager);
         }
         if let Some(enabled) = events.animate_special_power_shortcut {
-            self.animate_special_power_shortcut(enabled);
+            self.animate_special_power_shortcut(enabled, receiving_manager);
         }
         if standalone_viewport && events.toggle_control_bar_stage {
             self.toggle_control_bar_stage(receiving_manager, effects);

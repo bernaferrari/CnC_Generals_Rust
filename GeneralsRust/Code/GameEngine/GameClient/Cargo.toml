@@ -17,6 +17,7 @@ autoexamples = false
 workspace = true
 
 [dependencies]
+tempfile.workspace = true
 async-lock.workspace = true
 event-listener = "5.4"
 futures.workspace = true
@@ -124,7 +125,6 @@ objc = { workspace = true, optional = true }
 [dev-dependencies]
 generals_save = { path = "../Save" }
 approx = {workspace = true}
-tempfile = {workspace = true}
 criterion = {workspace = true, features = ["html_reports"]}
 proptest = {workspace = true}
 mockall = {workspace = true}

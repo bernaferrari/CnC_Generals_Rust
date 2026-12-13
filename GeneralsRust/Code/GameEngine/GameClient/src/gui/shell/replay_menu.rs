@@ -481,6 +481,19 @@ pub struct ReplayMenuInputs {
     pub map_cache: Arc<Mutex<crate::map_util::MapCache>>,
 }
 
+/// Finish writing in the destination directory before replacing an older replay.
+/// A failed read, short write or failed rename must leave the previous file intact.
+pub(crate) fn copy_replay_file(source: &Path, destination: &Path) -> std::io::Result<()> {
+    let mut input = fs::File::open(source)?;
+    let mut staged = tempfile::NamedTempFile::new_in(
+        destination.parent().ok_or(std::io::ErrorKind::InvalidInput)?,
+    )?;
+    std::io::copy(&mut input, &mut staged)?;
+    staged.as_file().sync_all()?;
+    staged.persist(destination).map_err(|err| err.error)?;
+    Ok(())
+}
+
 pub struct ReplayMenu {
     // Window IDs
     parent_id: u32,
@@ -712,12 +725,9 @@ impl ReplayMenu {
             return String::new();
         }
 
-        let entry = &self.replay_list[index as usize];
-        let last_label = GameText::fetch("GUI:LastReplay");
-        if entry.name.eq_ignore_ascii_case(&last_label) {
-            return format!("{}{}", self.last_replay_filename, self.replay_extension);
-        }
-        entry.filename.clone()
+        // A named recording may have the same title as the localized Last Replay.
+        // Every scanned row already carries its actual directory filename.
+        self.replay_list[index as usize].filename.clone()
     }
 
     fn replay_display_name_from_filename(filename: &str, replay_extension: &str) -> String {
@@ -747,6 +757,7 @@ impl ReplayMenu {
     /// Matches C++ ReplayMenu.cpp:85-242
     pub fn populate_replay_listbox(&mut self) {
         self.replay_list.clear();
+        self.selected_index = -1;
 
         // C++ ReplayMenu.cpp:87-88 / :116 — TheMapCache->updateCache() once before the scan.
         let mut cache_guard = self.map_cache.lock().unwrap_or_else(|e| e.into_inner());
@@ -952,59 +963,38 @@ impl ReplayMenu {
         Ok(())
     }
 
-    /// Delete the selected replay file
-    ///
-    /// Matches C++ ReplayMenu.cpp:593-619
-    pub fn delete_replay(&mut self) {
-        self.call_delete = false;
-
-        if self.selected_index < 0 {
-            // Show error: "GUI:NoFileSelected"
-            return;
+    /// Apply the file action to the exact directory entry shown at confirmation.
+    pub(crate) fn apply_file_action(&mut self, filename: &str, delete: bool) -> std::io::Result<()> {
+        if filename.is_empty() || !self.replay_list.iter().any(|entry| entry.filename == filename) {
+            return Err(std::io::ErrorKind::NotFound.into());
         }
-
-        let filename = self.get_replay_filename_from_listbox(self.selected_index);
-        let filepath = self.replay_directory.join(&filename);
-
-        match fs::remove_file(&filepath) {
-            Ok(_) => {
-                // Successfully deleted
-                self.populate_replay_listbox();
-            }
-            Err(e) => {
-                // Show error message
-                eprintln!("Error deleting file: {}", e);
-            }
+        let source = self.replay_directory.join(filename);
+        if delete {
+            let result = fs::remove_file(source);
+            // ReplayMenu.cpp:593–619 refreshes even when a stale entry is gone.
+            self.populate_replay_listbox();
+            result
+        } else {
+            let desktop = self.get_desktop_path().ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::NotFound, "Desktop folder unavailable")
+            })?;
+            copy_replay_file(&source, &desktop.join(filename))
         }
     }
 
-    /// Copy the selected replay to desktop
-    ///
-    /// Matches C++ ReplayMenu.cpp:622-656
+    pub fn delete_replay(&mut self) {
+        self.call_delete = false;
+        let filename = self.get_replay_filename_from_listbox(self.selected_index);
+        if let Err(error) = self.apply_file_action(&filename, true) {
+            log::warn!("Could not delete replay {filename}: {error}");
+        }
+    }
+
     pub fn copy_replay(&mut self) {
         self.call_copy = false;
-
-        if self.selected_index < 0 {
-            // Show error: "GUI:NoFileSelected"
-            return;
-        }
-
         let filename = self.get_replay_filename_from_listbox(self.selected_index);
-        let source = self.replay_directory.join(&filename);
-
-        // Get desktop path
-        if let Some(desktop_path) = self.get_desktop_path() {
-            let dest = desktop_path.join(&filename);
-
-            match fs::copy(&source, &dest) {
-                Ok(_) => {
-                    // Successfully copied
-                }
-                Err(e) => {
-                    // Show error message
-                    eprintln!("Error copying file: {}", e);
-                }
-            }
+        if let Err(error) = self.apply_file_action(&filename, false) {
+            log::warn!("Could not copy replay {filename}: {error}");
         }
     }
 
@@ -1444,6 +1434,42 @@ mod tests {
         crate::test_support::ensure_ambient_host();
         let menu = ReplayMenu::new(PathBuf::from("/replays"), ".rep".to_string());
         assert_eq!(menu.last_replay_filename, "00000000");
+    }
+
+    #[test]
+    fn replay_replacement_preserves_existing_copy_on_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("source.rep");
+        let destination = dir.path().join("saved.rep");
+        fs::write(&destination, b"old").unwrap();
+        assert!(copy_replay_file(&original, &destination).is_err());
+        assert_eq!(fs::read(&destination).unwrap(), b"old");
+        fs::write(&original, b"entire new recording").unwrap();
+        copy_replay_file(&original, &destination).unwrap();
+        assert_eq!(fs::read(&destination).unwrap(), b"entire new recording");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
+    }
+
+    #[test]
+    fn named_replay_matching_last_label_keeps_its_own_file() {
+        crate::test_support::ensure_ambient_host();
+        let dir = tempfile::tempdir().unwrap();
+        let mut menu = ReplayMenu::new(dir.path().into(), ".rep".into());
+        for file in ["Last Replay.rep", "00000000.rep"] {
+            fs::write(dir.path().join(file), b"fixture").unwrap();
+            menu.replay_list.push(ReplayListEntry::new(
+                GameText::fetch("GUI:LastReplay"), String::new(), String::new(),
+                String::new(), Color::white(), file.to_owned(),
+            ));
+        }
+        menu.set_selected_index(0);
+        let file = menu.selected_replay_filename().unwrap();
+        assert_eq!(file, "Last Replay.rep");
+        menu.set_selected_index(1);
+        menu.apply_file_action(&file, true).unwrap();
+        assert!(!dir.path().join(file).exists());
+        assert!(dir.path().join("00000000.rep").exists());
+        assert_eq!(menu.get_selected_index(), -1);
     }
 
     #[test]

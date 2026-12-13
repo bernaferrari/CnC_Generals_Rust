@@ -664,6 +664,12 @@ impl GeneralsGpuiHostView {
     }
 }
 
+// Keep the full diagnostic in the log. A Rust backtrace can push both the
+// cause and the exit button outside the window on a failed launch.
+fn visible_error(error: &str) -> &str {
+    error.split_once("\nStack backtrace:").map_or(error, |(cause, _)| cause).trim_end()
+}
+
 impl Render for GeneralsGpuiHostView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(err) = &self.init_error {
@@ -678,8 +684,9 @@ impl Render for GeneralsGpuiHostView {
                     .p_6().bg(rgba(0x101f32ff)).border_1().border_color(rgba(0x37516cff))
                     .child(div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(rgba(0xffd38aff)).child("Unable to continue"))
-                    .child(div().text_sm().text_color(rgba(0xd0dceaff))
-                        .child(SharedString::from(err.clone())))
+                    .child(div().id("session-error-detail").max_h(px(180.)).overflow_y_scroll()
+                        .text_sm().text_color(rgba(0xd0dceaff))
+                        .child(SharedString::from(visible_error(err).to_owned())))
                     .child(div().id("exit-failed-session").cursor_pointer().px_4().py_2()
                         .bg(rgba(0xffd38aff)).text_color(rgba(0x09111dff)).text_center()
                         .hover(|s| s.bg(rgba(0xffe2acff))).child("Exit game")
@@ -1062,6 +1069,13 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_error_preserves_causes_without_debug_frames() {
+        let cause = "Could not load data\nMissing Object.ini";
+        assert_eq!(visible_error(cause), cause);
+        assert_eq!(visible_error(&format!("{cause}\n\nStack backtrace:\n  0: main")), cause);
+    }
 
     #[test]
     fn gpui_activation_controls_movie_focus_from_startup_through_reactivation() {

@@ -1118,6 +1118,83 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     #[test]
+    fn shortcut_slide_uses_receiving_width_and_hides_only_after_reverse() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = WindowManager::new();
+        manager.set_screen_size(1024, 720);
+        let mut bar = ControlBar::new();
+        bar.special_power_shortcut_layout = "Shortcut.wnd".into();
+        bar.special_power_shortcut_count = 1;
+        let tray = manager.test_create_window(None, 976, 37, 48, 426).unwrap();
+        tray.borrow_mut().set_name(&bar.leftover_shortcut_bar_parent_name());
+        manager.hide_window(&tray, false).unwrap();
+        bar.special_power_shortcuts.push(SpecialPowerShortcutState {
+            command_name: "Command_Test".into(),
+            availability: CommandAvailability::Available,
+            multiplier_count: 1,
+            is_hidden: false,
+        });
+
+        bar.animate_special_power_shortcut(true, &mut manager);
+        assert_eq!(tray.borrow().get_position(), (2000, 37));
+        bar.update_shortcut_animation(&mut manager);
+        assert_eq!(tray.borrow().get_position(), (1960, 37));
+        for _ in 0..100 {
+            bar.update_shortcut_animation(&mut manager);
+        }
+        assert!(bar.shortcut_animation.is_finished());
+        assert!(!tray.borrow().is_hidden());
+        let rest = tray.borrow().get_position().0;
+
+        // The new snapshot can remove the final button before reversing.
+        bar.receiving_shortcuts = Some(ReceivingShortcutSnapshot {
+            player_active: true,
+            ..Default::default()
+        });
+        bar.update_special_power_shortcut_availability(&mut manager);
+        assert!(bar.shortcut_animation.is_reversed());
+        bar.update_shortcut_animation(&mut manager);
+        assert!(tray.borrow().get_position().0 > rest);
+        assert!(!tray.borrow().is_hidden());
+        for _ in 0..100 {
+            bar.update_special_power_shortcut_availability(&mut manager);
+            bar.update_shortcut_animation(&mut manager);
+        }
+        assert!(tray.borrow().is_hidden());
+        assert_eq!(tray.borrow().get_position(), (976, 37));
+        assert!(bar.shortcut_animation.is_empty());
+    }
+
+    #[test]
+    fn shortcut_slide_skips_empty_commands_and_reset_restores_authored_position() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = WindowManager::new();
+        let mut bar = ControlBar::new();
+        let tray = manager.test_create_window(None, 752, 0, 48, 426).unwrap();
+        tray.borrow_mut().set_name(&bar.leftover_shortcut_bar_parent_name());
+        bar.special_power_shortcut_count = 1;
+        bar.special_power_shortcuts.push(SpecialPowerShortcutState {
+            command_name: String::new(),
+            availability: CommandAvailability::Hidden,
+            multiplier_count: 1,
+            is_hidden: true,
+        });
+        bar.animate_special_power_shortcut(true, &mut manager);
+        assert!(bar.shortcut_animation.is_empty());
+        assert_eq!(tray.borrow().get_position(), (752, 0));
+
+        bar.special_power_shortcuts[0].command_name = "Command_Test".into();
+        bar.animate_special_power_shortcut(true, &mut manager);
+        bar.update_shortcut_animation(&mut manager);
+        assert!(tray.borrow().get_position().0 > 752);
+        bar.reset(&mut manager).unwrap();
+        bar.update_shortcut_animation(&mut manager);
+        assert_eq!(tray.borrow().get_position(), (752, 0));
+        assert!(bar.shortcut_animation.is_empty());
+        assert!(tray.borrow().is_hidden());
+    }
+
+    #[test]
     fn shortcut_bar_stays_hidden_before_first_purchased_power() {
         crate::test_support::ensure_ambient_host();
         let owner = crate::gui::window_manager::WindowManagerOwner::new();
