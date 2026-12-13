@@ -1595,7 +1595,25 @@ impl Recorder {
                 set_replay_camera_file_args(msg, coord, *angle, *zoom)
             }
             _ => {
-                let mut args = MessageSerializer::encode_message_arguments(msg.get_type());
+                // GameLogicDispatch.cpp:1509-1578 reads the selection before
+                // subsequent orders. The dense serializer omits these payloads.
+                use GameMessageArgumentType as Arg;
+                use GameMessageType as Msg;
+                let mut args = match msg.get_type() {
+                    Msg::CreateSelectedGroup(replace, ids)
+                    | Msg::CreateSelectedGroupNoSound(replace, ids) => {
+                        std::iter::once(Arg::Boolean(*replace))
+                            .chain(ids.iter().copied().map(Arg::ObjectID))
+                            .collect()
+                    }
+                    Msg::RemoveFromSelectedGroup(ids) => {
+                        ids.iter().copied().map(Arg::ObjectID).collect()
+                    }
+                    Msg::DestroySelectedGroup(team) | Msg::SelectedGroupCommand(team) => {
+                        vec![Arg::TeamID(*team)]
+                    }
+                    ty => MessageSerializer::encode_message_arguments(ty),
+                };
                 for arg in msg.get_arguments() {
                     args.push(arg.data.clone());
                 }
@@ -3348,6 +3366,43 @@ mod tests {
             });
             assert_eq!(result, Some(RecorderMode::Record));
         });
+    }
+
+    #[test]
+    fn replay_selection_survives_file_before_production_order() {
+        use GameMessageType::*;
+        let mut recorder = Recorder::new_owned(RecorderOwnerInputs {
+            map: String::new(),
+            seed: 0,
+            replay_directory: PathBuf::new(),
+            exe_crc: 0,
+            ini_crc: 0,
+            save_stats: false,
+            stats_directory: PathBuf::new(),
+        });
+        recorder.file = Some(tempfile::tempfile().unwrap());
+        let messages = [
+            CreateSelectedGroup(true, vec![263]),
+            QueueUnitCreate(2665, 1),
+            CreateSelectedGroupNoSound(false, vec![264, 265]),
+            RemoveFromSelectedGroup(vec![263, 265]),
+            SelectedGroupCommand(3),
+            DestroySelectedGroup(3),
+        ];
+        for ty in &messages {
+            recorder
+                .write_to_file(&GameMessage::with_player(ty.clone(), 0))
+                .unwrap();
+        }
+        recorder.file.as_mut().unwrap().rewind().unwrap();
+        for ty in messages {
+            recorder.read_next_frame();
+            recorder.append_next_command();
+            let decoded = recorder.drain_pending_commands();
+            assert_eq!(decoded.len(), 1);
+            assert_eq!(decoded[0].get_type(), &ty);
+            assert!(decoded[0].get_arguments().is_empty());
+        }
     }
 
     #[test]

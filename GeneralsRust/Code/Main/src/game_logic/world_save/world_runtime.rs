@@ -39,6 +39,16 @@ impl GameLogic {
                 .any(|slot| slot.is_occupied)
     }
 
+    /// GameLogic.cpp:1205-1219,1401. A recorded AI slot uses the same
+    /// side scripts and relationships as the live skirmish. A replay of
+    /// a campaign has no occupied lobby slots and keeps its authored sides.
+    pub(crate) fn skirmish_or_ai_replay(&self) -> bool {
+        self.game_mode == GameMode::Skirmish
+            || (self.game_mode == GameMode::Replay
+                && self.replay_pending.recorder_owned().get_game_info().slots.iter()
+                    .any(|slot| slot.is_occupied && !slot.is_human && !slot.is_observer))
+    }
+
     pub(crate) fn uses_lobby_side_foundation(&self) -> bool {
         matches!(
             self.game_mode,

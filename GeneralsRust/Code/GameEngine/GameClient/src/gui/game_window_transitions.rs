@@ -1822,11 +1822,14 @@ impl Transition for CountUpTransition {
 
     fn update(&mut self, frame: i32, window_access: &mut TransitionWindowAccess<'_, '_>) {
         self.draw_state = -1;
+        // The group also ticks inactive rows at their zero-length delay.
+        if self.is_forward && self.is_finished {
+            return;
+        }
         match frame {
-            0 => {
-                if self.is_forward {
-                    return;
-                }
+            // C++ breaks out of the switch here, then applies the final
+            // value below. Zero and 30..99 have a zero-frame duration.
+            0 if !self.is_forward => {
                 self.current_value = 0;
                 if let Some(win_rc) = self.with_window() {
                     let _ = window_access.borrow_window_mut(&win_rc).set_text("0");
@@ -3056,6 +3059,38 @@ mod tests {
             transition.update(4, access);
             assert_eq!(transition.partial_text_utf16.len(), 3);
         });
+    }
+
+    #[test]
+    fn count_up_leaves_unused_score_cells_hidden() {
+        crate::test_support::ensure_ambient_host();
+        let win = Rc::new(RefCell::new(GameWindow::new()));
+        let mut transition = CountUpTransition::new();
+        with_access(|access| {
+            access.hide_window(&win, true);
+            transition.init(Some(win.clone()), (800, 600), access);
+            transition.update(0, access);
+            assert!(transition.is_finished());
+            assert!(win.borrow().is_hidden());
+        });
+    }
+
+    #[test]
+    fn zero_duration_scores_reveal_their_value_on_the_delayed_frame() {
+        crate::test_support::ensure_ambient_host();
+        for value in ["0", "30", "99"] {
+            let win = Rc::new(RefCell::new(GameWindow::new()));
+            win.borrow_mut().set_text(value).unwrap();
+            let mut transition = CountUpTransition::new();
+            with_access(|access| {
+                transition.init(Some(win.clone()), (800, 600), access);
+                assert!(win.borrow().is_hidden());
+                transition.update(0, access);
+                assert!(transition.is_finished());
+                assert!(!win.borrow().is_hidden());
+                assert_eq!(win.borrow().get_text(), value);
+            });
+        }
     }
 
     #[test]

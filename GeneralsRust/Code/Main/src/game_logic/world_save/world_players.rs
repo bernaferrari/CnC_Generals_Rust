@@ -572,7 +572,7 @@ impl GameLogic {
         ) {
             return Ok(None);
         }
-        if self.game_mode == GameMode::Skirmish {
+        if self.skirmish_or_ai_replay() {
             // PlayerList establishes relationships after TeamFactory has
             // admitted the sides, and before map objects are loaded.
             let side_dicts: Vec<Dict> = (0..self.prepared_map_sides.get_num_sides())
@@ -837,7 +837,7 @@ impl GameLogic {
             // CPP GameLogic1400 copies GameSlot::getStartPos verbatim, including
             // an unresolved -1; it never substitutes the occupied-slot rank.
             dict.set_int(key_multiplayer_start_index(), player.start_position);
-            if matches!(self.game_mode, GameMode::Skirmish) {
+            if self.skirmish_or_ai_replay() {
                 dict.set_bool(key_player_is_skirmish(), !player.is_human);
             }
             sides.add_side(&dict);

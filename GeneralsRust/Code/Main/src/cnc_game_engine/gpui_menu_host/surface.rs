@@ -17,7 +17,7 @@ use game_client::{
     },
 };
 use gpui_kit::{
-    Div, FontWeight, ObjectFit, PathBuilder, RenderImage, Window, canvas, div, img, point,
+    Div, FontWeight, ObjectFit, PathBuilder, RenderImage, SharedString, Window, canvas, div, img, point,
     prelude::*, px, rgba,
 };
 use parking_lot::RwLock;
@@ -38,7 +38,7 @@ enum Paint {
     Rect(UIRect, u32),
     Triangle([[f32; 2]; 3], u32),
     Image(UIRect, Art, bool, f32),
-    Label(TextLayout, bool),
+    Label(TextLayout, SharedString, bool),
 }
 
 #[derive(Default)]
@@ -225,12 +225,12 @@ impl Surface {
 
     fn push(&mut self, draw: &WindowPaint<'_>, indexed: &mut bool) -> Option<()> {
         let clip = draw.clip;
-        if let Some((label, bold)) = draw.text {
+        if let Some((label, family, bold)) = draw.text {
             let mut label = label.clone();
             if label.single_line && label.text.contains(['\r', '\n']) {
                 label.text = label.text.replace('\r', "").replace('\n', " ");
             }
-            self.next.push((clip, Paint::Label(label, bold)));
+            self.next.push((clip, Paint::Label(label, family.into(), bold)));
             return Some(());
         }
         let vertex = |i: u32| &draw.vertices[i as usize];
@@ -441,13 +441,16 @@ impl Surface {
                         .size_full(),
                     )
                 }
-                Paint::Label(label, bold) => {
+                Paint::Label(label, family, bold) => {
                     let font = label.font_size * sy;
                     let mut el = rect(label.bounds, x, y)
                         .flex()
                         .text_size(px(font))
                         .line_height(px(font * 1.2))
                         .text_color(rgba(color(label.color)));
+                    if !family.is_empty() {
+                        el = el.font_family(family);
+                    }
                     if *bold {
                         el = el.font_weight(FontWeight::BOLD);
                     }
@@ -566,15 +569,16 @@ mod tests {
             indices: &[],
             texture: None,
             video: None,
-            text: Some((&label, true)),
+            text: Some((&label, "Times New Roman", true)),
             blend: UIBlendMode::Alpha,
             clip: Some(label.bounds),
         };
         surface.push(&draw, &mut false).unwrap();
-        let (clip, Paint::Label(projected, true)) = &surface.next[0] else {
+        let (clip, Paint::Label(projected, family, true)) = &surface.next[0] else {
             panic!("expected bold label")
         };
         assert_eq!(*clip, Some(label.bounds));
+        assert_eq!(family.as_str(), "Times New Roman");
         assert_eq!(projected.text, "Cold Fusion Reactor");
         assert_eq!(label.text, "Cold Fusion\r\nReactor");
     }

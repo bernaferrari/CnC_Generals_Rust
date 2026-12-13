@@ -950,7 +950,7 @@ impl GameLogic {
                                 );
                                 // C++ prepares occupied Skirmish slots from GameInfo,
                                 // not the authored map's Civilian/player dictionaries.
-                                if self.game_mode != GameMode::Skirmish
+                                if !self.skirmish_or_ai_replay()
                                     && (self.uses_lobby_side_foundation()
                                         || !self.prepared_side_identity_is_complete())
                                 {

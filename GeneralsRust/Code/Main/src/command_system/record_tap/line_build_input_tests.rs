@@ -93,8 +93,9 @@ fn original_line_payload_tag_and_layout_remain_unchanged() {
         start: Vec3::new(10.0, 2.0, 20.0),
         end: Vec3::new(10.0, 2.0, 40.0),
     };
-    let mut expected = 37_u32.to_le_bytes().to_vec();
-    expected.extend_from_slice(&9_u64.to_le_bytes());
+    // The shared bincode 2 standard codec uses one-byte varints for
+    // this variant index and string length. Floats stay little-endian.
+    let mut expected = vec![37, 9];
     expected.extend_from_slice(b"ChinaWall");
     for component in [10.0_f32, 2.0, 20.0, 10.0, 2.0, 40.0] {
         expected.extend_from_slice(&component.to_le_bytes());

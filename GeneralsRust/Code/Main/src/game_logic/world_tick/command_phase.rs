@@ -119,10 +119,7 @@ impl GameLogic {
                                 }
                                 _ => {}
                             }
-                            for command in self
-                                .replay_pending
-                                .dispatch_admitted_message_owned(&message)
-                            {
+                            for command in self.dispatch_admitted_message_owned(&message) {
                                 self.execute_command_with_effects(command, ui.reborrow());
                             }
                             continue;

@@ -371,6 +371,17 @@ fn lobby_slot_cell(control: &MenuControl) -> Option<(usize, usize)> {
         })
 }
 
+pub(crate) fn is_loading_layout(layout: &str) -> bool {
+    matches!(
+        layout,
+        "challengeloadscreen.wnd"
+            | "legalpage.wnd"
+            | "multiplayerloadscreen.wnd"
+            | "shellgameloadscreen.wnd"
+            | "singleplayerloadscreen.wnd"
+    )
+}
+
 impl MenuScreen {
     pub(super) fn uses_skirmish_layout(&self) -> bool {
         matches!(self.layout.as_str(), "skirmishgameoptionsmenu.wnd" | "skirmishmapselectmenu.wnd")
@@ -389,14 +400,7 @@ impl MenuScreen {
     }
 
     fn is_loading_screen(&self) -> bool {
-        matches!(
-            self.layout.as_str(),
-            "challengeloadscreen.wnd"
-                | "legalpage.wnd"
-                | "multiplayerloadscreen.wnd"
-                | "shellgameloadscreen.wnd"
-                | "singleplayerloadscreen.wnd"
-        )
+        is_loading_layout(&self.layout)
     }
 
     fn shell_backdrop_is_ready(&self) -> bool {
@@ -795,7 +799,6 @@ impl MenuView {
         cx: &mut Context<Self>,
     ) -> Self {
         let focus = cx.focus_handle();
-        focus.focus(window, cx);
         let mut view = Self {
             shell_backdrop_ready: initial.shell_backdrop_is_ready(),
             live_3d_backdrop,
@@ -813,6 +816,7 @@ impl MenuView {
             text_fields: BTreeMap::new(),
         };
         view.sync_text_fields(cx);
+        view.focus_menu(window, cx);
         view
     }
 
@@ -858,7 +862,11 @@ impl MenuView {
     }
 
     pub(crate) fn focus_menu(&self, window: &mut Window, cx: &mut Context<Self>) {
-        self.focus.focus(window, cx);
+        if !self.classic && let Some(field) = self.text_fields.get("PopupReplay.wnd:TextEntryReplayName") {
+            field.update(cx, |input, cx| input.focus_and_select(window, cx));
+        } else {
+            self.focus.focus(window, cx);
+        }
     }
 
     fn sync_text_fields(&mut self, cx: &mut Context<Self>) {
@@ -942,9 +950,9 @@ impl Render for MenuView {
             .gap_2()
             .w_full()
             .when(command_rail, |body| body.gap(px(3.)))
-            .when(!shell_screen, |body| body.h_full())
+            .when(!shell_screen && (score.is_none() || self.classic), |body| body.h_full())
             .when(shell_screen, |body| body.min_h(px(0.)))
-            .when(score.is_some(), |body| body.px(px(42.)).py(px(28.)))
+            .when(score.is_some() && self.classic, |body| body.px(px(42.)).py(px(28.)))
             .when(!structured_screen, |body| body.bg(colors.background))
             .text_color(colors.foreground)
             .id("menu-controls")
@@ -1084,7 +1092,7 @@ impl Render for MenuView {
                 MenuControl::ChallengeRoster(cards) => {
                     return render_challenge_roster(cards, revision, skirmish_viewport.width.into(), compact, cx);
                 }
-                MenuControl::ScoreSummary(score) => return score.render(&colors),
+                MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(
                     honors, skirmish_viewport.width.into(),
                 ),
@@ -1270,7 +1278,13 @@ impl Render for MenuView {
                 MenuAction::Press(name) => name.rsplit(':').next().unwrap_or(name.as_str()),
                 _ => "",
             };
-            let primary_cta = !(load_available && button_short_name == "ButtonSave") && matches!(
+            let report_button = score.is_some() && !self.classic;
+            let primary_cta = if report_button {
+                button_short_name == "ButtonContinue" || (button_short_name == "ButtonOk"
+                    && !self.frame.screen.controls.iter().any(|control| matches!(control,
+                        MenuControl::Action { action: MenuAction::Press(name), enabled: true, .. }
+                        if name.ends_with(":ButtonContinue"))))
+            } else { !(load_available && button_short_name == "ButtonSave") && matches!(
                 button_short_name,
                 "ButtonStart"
                     | "ButtonPlay"
@@ -1284,7 +1298,7 @@ impl Render for MenuView {
                     | "ButtonSaveDescConfirm"
                     | "ButtonLoadConfirm"
                     | "ButtonLoadReplay"
-            );
+            ) };
             let destructive_cta = matches!(
                 button_short_name,
                 "ButtonExit" | "ButtonQuit" | "ButtonDelete" | "ButtonExitGame"
@@ -1309,7 +1323,12 @@ impl Render for MenuView {
             let lead = matches!(button_short_name, "ButtonContinue" | "ButtonReturn")
                 || (button_short_name == "ButtonSinglePlayer" && !self.frame.screen.controls.iter().any(|c|
                     matches!(c, MenuControl::Action { action: MenuAction::Press(name), .. } if name.ends_with(":ButtonContinue"))));
-            let label_content = if shell_command {
+            let save_replay = report_button && button_short_name == "ButtonSaveReplay";
+            let label_content = if save_replay {
+                div().flex().items_center().gap_2().text_sm().font_weight(FontWeight::SEMIBOLD)
+                    .child(gpui_kit::component::Icon::default().path("icons/save.svg").size(px(16.)))
+                    .child(SharedString::from(text.clone()))
+            } else if shell_command {
                 shell_style::command_label(
                     button_short_name, text, *enabled, self.frame.screen.continue_save.as_ref(),
                     self.frame.screen.campaign_emblems.get(button_short_name).map(PathBuf::as_path),
@@ -1462,13 +1481,13 @@ impl Render for MenuView {
                         .text_sm()
                 })
                 .when(skirmish_action, |button| button.min_w(px(152.)))
-                .when((file_browser || alert_dialog) && !self.classic && !list_row, |button| {
+                .when((file_browser || alert_dialog || report_button) && !self.classic && !list_row, |button| {
                     button.min_w(px(104.)).min_h(px(42.)).rounded_none()
                         .border_color(if destructive_cta { rgba(0xc8717199) } else { rgba(0x6287a7aa) })
                         .when(destructive_cta, |button| button.text_color(rgb(0xffb2aa)))
                 })
                 .when(*enabled && !self.classic && primary_cta && (skirmish_action || options.is_some()
-                    || file_browser || alert_dialog), |button| {
+                    || file_browser || alert_dialog || report_button), |button| {
                     button.bg(gpui::linear_gradient(
                         180.,
                         gpui::linear_color_stop(rgb(0xffda92), 0.),
@@ -1553,6 +1572,9 @@ impl Render for MenuView {
                             .border_color(rgba(0x6083a145)))
                         .when(destructive_cta, |button| button.text_color(rgb(0xffb4a8)))
                 })
+                .when(save_replay, |button| button
+                    .px_3().py_1().min_h(px(32.)).flex_shrink_0()
+                    .text_color(rgb(0xd5e6f5)).bg(rgb(0x162f48)).border_color(rgb(0x42617a)))
                 .when_some(button_art, |button, artwork| {
                     button
                         .relative()
@@ -1648,15 +1670,39 @@ impl Render for MenuView {
         } else if let Some(score) = score {
             let mut content = Vec::new();
             let mut actions = Vec::new();
+            let mut save_replay = None;
             for (index, control) in self.frame.screen.controls.iter().enumerate() {
                 let element = render_row(index, MenuRow::Control(control));
-                if matches!(control, MenuControl::Action { .. }) {
+                if !self.classic && matches!(control, MenuControl::Action {
+                    action: MenuAction::Press(name), ..
+                } if name.ends_with(":ButtonSaveReplay")) {
+                    save_replay = Some(element);
+                } else if matches!(control, MenuControl::Action { .. }) {
                     actions.push(element);
                 } else {
                     content.push(element);
                 }
             }
             let footer = div().flex().items_center().gap_3();
+            if !self.classic {
+                let viewport = window.viewport_size();
+                let width = (viewport.width - px(if compact { 24. } else { 64. })).min(px(1120.));
+                let height = viewport.height - px(32.);
+                let footer = footer.p_4().flex_shrink_0().border_t_1().border_color(rgb(0x36516c))
+                    .when(actions.len() > 1, |row| row.justify_between())
+                    .when(actions.len() <= 1, |row| row.justify_end())
+                    .children(actions);
+                return div().relative().size_full().bg(rgb(0x07121f))
+                    .children(score.backdrop_art().map(|path| {
+                        img(path).absolute().inset_0().size_full().object_fit(ObjectFit::Cover)
+                    }))
+                    .child(div().relative().size_full().bg(rgba(0x040c19aa))
+                        .flex().items_center().justify_center()
+                        .child(pane.relative().w(width).max_h(height).gap_0().overflow_hidden()
+                            .bg(rgba(0x091829f5)).border_1().border_t_2().border_color(rgb(0x526f8a))
+                            .shadow_lg().child(score.heading(save_replay)).children(content).child(footer)))
+                    .into_any_element();
+            }
             let footer = if actions.len() > 1 {
                 footer.justify_between()
             } else {
@@ -1980,6 +2026,7 @@ impl Render for MenuView {
             let library = file_browser && (file_count > 0 || self.frame.screen.controls.iter()
                 .any(|control| matches!(control, MenuControl::SaveRow { .. })));
             let replay = self.frame.screen.layout.contains("replay");
+            let naming_replay = file_browser && self.frame.screen.layout == "popupreplay.wnd";
             if save_browser && library && header_title.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("Select Game")) {
                 header_title = Some(if self.frame.screen.elapsed_seconds.is_some() { "SAVE / LOAD" } else { "LOAD GAME" }.into());
             } else if naming_save && header_title.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("Enter game description")) {
@@ -2000,9 +2047,9 @@ impl Render for MenuView {
                             div()
                                 .flex()
                                 .flex_col()
-                                .w(px(if file_browser && !library { 500. } else if save_browser { 680. } else { 820. }))
+                                .w(px(if file_browser && !library { 500. } else if save_browser || naming_replay { 680. } else { 820. }))
                                 .when(challenge, |d| d.w(px(1020.)).h(px(if compact { 498. } else { 572. })))
-                                .when(library, |d| d.h(px((if save_browser { 235. + 56. * file_count as f32 } else { 240. + 60. * file_count as f32 }).min(540.))))
+                                .when(library && !naming_replay, |d| d.h(px((if save_browser { 235. + 56. * file_count as f32 } else { 240. + 60. * file_count as f32 }).min(540.))))
                                 .max_w_full()
                                 .max_h_full()
                                 .border_1()
@@ -2043,7 +2090,8 @@ impl Render for MenuView {
                                 }))
                                 .child(
                                     div()
-                                        .flex_1()
+                                        .when(!naming_replay, |d| d.flex_1())
+                                        .when(naming_replay, |d| d.max_h(px(398.)))
                                         .min_h(px(0.))
                                         .flex()
                                         .flex_col()
@@ -2060,6 +2108,7 @@ impl Render for MenuView {
                                     div()
                                         .flex_shrink_0()
                                         .p_3()
+                                        .when(naming_replay, |d| d.p_4())
                                         .bg(rgba(0x0a1527eb))
                                         .border_t_1()
                                         .border_color(border)
@@ -2257,6 +2306,15 @@ fn render_challenge_roster(
             }
         }))
         .into_any_element()
+}
+
+pub(crate) fn save_map_label(map: &str) -> String {
+    let file = map.rsplit(['/', '\\']).next().unwrap_or_default();
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    stem.split_whitespace().map(|word| {
+        let mut chars = word.chars();
+        chars.next().unwrap().to_uppercase().chain(chars).collect::<String>()
+    }).collect::<Vec<_>>().join(" ")
 }
 
 pub(crate) fn match_clock(seconds: u32) -> String {

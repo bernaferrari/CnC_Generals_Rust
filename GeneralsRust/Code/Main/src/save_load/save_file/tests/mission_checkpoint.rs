@@ -124,6 +124,8 @@ fn mount_nonfinal_score(definitions: &CampaignStore, rank_points: i32) -> (GameC
                         is_skirmish: Some(false),
                         session_difficulty: Some(2),
                         skirmish_outcome: None,
+                        replay_multiplayer: None,
+                        map_name: String::new(),
                         recorded_replay: None,
                     },
                     false,

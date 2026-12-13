@@ -5,31 +5,43 @@ use gamelogic::helpers::TheGameLogic;
 
 const PARENT_REPLAY_CONTROL: &str = "ReplayControl.wnd:ParentReplayControl";
 
+/// The control outlives a world reset. Its original numeric name key can
+/// belong to a different window in the newly admitted world's namespace.
+fn replay_parent(
+    manager: &crate::gui::window_manager::WindowManager,
+) -> Option<std::rc::Rc<std::cell::RefCell<GameWindow>>> {
+    manager.find_window_by_name(PARENT_REPLAY_CONTROL).or_else(|| {
+        // Directly created, undecorated windows only have a numeric identity.
+        let id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
+        manager
+            .get_window_by_id(id)
+            .filter(|window| window.borrow().get_name().is_empty())
+    })
+}
+
 /// C++ InGameUI::createReplayControl — load ReplayControl.wnd if missing.
 pub fn create_replay_control(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    let parent_id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
-    (|manager: &mut crate::gui::window_manager::WindowManager| {
-        if manager.get_window_by_id(parent_id).is_some() {
-            return true;
+    if replay_parent(receiving_manager).is_some() {
+        return true;
+    }
+    match receiving_manager.create_windows_from_script("ReplayControl.wnd", effects) {
+        Ok(_) => true,
+        Err(error) => {
+            log::debug!("ReplayControl.wnd unavailable: {error:?}");
+            false
         }
-        manager
-            .create_windows_from_script("ReplayControl.wnd", effects)
-            .is_ok()
-    })(receiving_manager)
+    }
 }
 
 /// C++ RecorderClass::initControls — `winHide(getMode() != PLAYBACK)`.
-/// Creates ReplayControl.wnd if missing so playback can show the transport.
 pub fn apply_replay_control_visibility(
     hide: bool,
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) {
-    (|manager: &mut crate::gui::window_manager::WindowManager| {
-        apply_replay_control_visibility_owned(manager, hide)
-    })(receiving_manager);
+    apply_replay_control_visibility_owned(receiving_manager, hide);
 }
 
 /// Recorder.cpp1552: lookup/hide only; InGameUI initialization creates the window.
@@ -37,9 +49,11 @@ pub fn apply_replay_control_visibility_owned(
     manager: &mut crate::gui::window_manager::WindowManager,
     hide: bool,
 ) {
-    let parent_id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
-    if let Some(window) = manager.get_window_by_id(parent_id) {
+    if let Some(window) = replay_parent(manager) {
         let _ = window.borrow_mut().hide(hide, manager);
+        log::debug!("ReplayControl.wnd hidden={}", window.borrow().is_hidden());
+    } else if !hide {
+        log::debug!("ReplayControl.wnd parent missing during playback");
     }
 }
 
@@ -48,28 +62,21 @@ pub fn show_replay_controls_owned(
     manager: &mut crate::gui::window_manager::WindowManager,
     in_replay: bool,
 ) {
-    let parent_id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
-    if let Some(window) = manager.get_window_by_id(parent_id) {
-        let _ = window.borrow_mut().hide(!in_replay, manager);
-    }
+    apply_replay_control_visibility_owned(manager, !in_replay);
 }
 
 pub fn hide_replay_controls_owned(
     manager: &mut crate::gui::window_manager::WindowManager,
     _in_replay: bool,
 ) {
-    let parent_id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
-    if let Some(window) = manager.get_window_by_id(parent_id) {
-        let _ = window.borrow_mut().hide(true, manager);
-    }
+    apply_replay_control_visibility_owned(manager, true);
 }
 
 pub fn toggle_replay_controls_owned(
     manager: &mut crate::gui::window_manager::WindowManager,
     in_replay: bool,
 ) {
-    let parent_id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
-    if let Some(window) = manager.get_window_by_id(parent_id) {
+    if let Some(window) = replay_parent(manager) {
         let show = in_replay && window.borrow().is_hidden();
         let _ = window.borrow_mut().hide(!show, manager);
     }
@@ -153,6 +160,32 @@ mod owned_tests {
         assert!(parent.borrow().is_hidden());
         hide_replay_controls_owned(&mut peer, false);
         assert!(peer_parent.borrow().is_hidden());
+    }
+
+    #[test]
+    fn replay_visibility_preserves_the_authored_parent_across_name_key_changes() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = WindowManager::new();
+        let current_id = NameKeyGenerator::name_to_key(PARENT_REPLAY_CONTROL) as i32;
+        let other = manager
+            .test_create_window_with_id(None, 0, 0, 100, 40, current_id)
+            .unwrap();
+        other.borrow_mut().set_name("ControlBar.wnd:ParentControlBar");
+        hide_replay_controls_owned(&mut manager, false);
+        assert!(!other.borrow().is_hidden());
+
+        let replay = manager
+            .test_create_window_with_id(None, 0, 0, 100, 40, current_id + 1)
+            .unwrap();
+        replay.borrow_mut().set_name(PARENT_REPLAY_CONTROL);
+        apply_replay_control_visibility_owned(&mut manager, true);
+        assert!(replay.borrow().is_hidden());
+        assert!(!other.borrow().is_hidden());
+        show_replay_controls_owned(&mut manager, true);
+        assert!(!replay.borrow().is_hidden());
+        toggle_replay_controls_owned(&mut manager, true);
+        assert!(replay.borrow().is_hidden());
+        assert!(!other.borrow().is_hidden());
     }
 
     #[test]

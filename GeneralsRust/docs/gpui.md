@@ -33,6 +33,8 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 
 WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
+The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, faction icons keep their original buttons and the label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
+
 Credits use the installed Credits.ini and game text. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
 
 Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. Older saves use the map preview when available. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
@@ -53,6 +55,16 @@ python3 -B Code/Main/scripts/inventory_mission_ui.py "$GENERALS_RETAIL_DIR" --ch
 
 Add `--json` to inspect map names, script branches, action parameters and unresolved labels. The inventory includes dormant scripts. In the English retail archive, eight unresolved labels belong to disabled scripts with no references. Three more are in a disabled group shadowed by an earlier group of the same name. Inspect the script and group offsets again for modified maps. It checks the installed data independently of whether a player reaches a branch. Verify playback in the focused game window by watching a campaign introduction and both general portraits in Challenge, then check that the map starts.
 
+## Retail window inventory
+
+To classify every layout in the installed Zero Hour archive and inspect the offline widget trees, run this from `GeneralsRust` on the macOS host.
+
+```sh
+GENERALS_RETAIL_CONTENT_ROOT="$GENERALS_RETAIL_DIR" cargo test --locked -p generals_main --no-default-features --features gpui-menu --lib gpui_menu_host::layout_inventory:: --include-ignored --nocapture --test-threads=1
+```
+
+The English retail archive contains 80 layouts. The test parses 921 authored windows across 37 offline layouts. Ten are shell screens, five are loading screens, eight are dialogs, thirteen use the original paint callbacks and one scripted popup switches between modal input and ordinary painting. Forty network layouts, two Windows IME overlays and an unused marketing screen are classified separately. These counts cover static definitions. They cannot prove runtime visibility, clipping, animation or input behavior.
+
 ## Checking a build
 
 Run the Main library tests with the same features and filter on `gpui_menu::`, `gpui_menu_host::`, `gpui_single_host::` and `graphics::ui_radar::`. In GameClient, `video_texture_reuse_tests::` checks that projection leaves scene annotations and unclaimed draws intact. The Challenge callback tests exercise the hidden roster after a game reset.
@@ -60,3 +72,5 @@ Run the Main library tests with the same features and filter on `gpui_menu::`, `
 For a live audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives and retained GPU draws. Compare the same scene with both HUD settings. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.
 
 For a repeat-match check, start a skirmish and verify the map preview, roster and faction features appear during the load. Exit through the pause menu, dismiss the score screen, reopen the map picker, cancel and start another match. Return to Solo Play and launch Challenge in the same process. This exercises the retained shell window IDs and ensures a cleared match cannot prevent the next launch from reaching GameLogic.
+
+For a replay check, use a random opponent and leave start positions unassigned. Compare the final report with the replay summary, including the opponent name, elapsed time, map and zero scores. Check the log for replay desyncs even if the scores match. Repeat after relaunching the game to catch IDs that depend on startup order. Older port recordings may have lost random lobby choices, selected objects or the original template identities. Their missing data cannot be reconstructed reliably.

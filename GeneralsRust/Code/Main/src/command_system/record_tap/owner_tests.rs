@@ -60,6 +60,10 @@ fn real_replay_reader_moves_with_world_and_transient_clear_preserves_future_came
     );
     world
         .replay_pending
+        .flush_owned(0, &mut VecDeque::new(), 0, 7, None);
+    assert!(world.replay_pending.take_camera().is_none());
+    world
+        .replay_pending
         .flush_owned(2, &mut VecDeque::new(), 0, 7, None);
     assert_eq!(world.replay_pending.take_camera(), Some(pose(7, 100.0)));
     // Moving the actual GameLogic moves the open reader, with no frame callback rebind.
@@ -141,6 +145,8 @@ fn two_world_recorders_do_not_rebind_each_other_on_reset_or_failed_header() {
     assert!(b.playback_file_owned(b_file, false).unwrap());
     a.take_lifecycle_messages_owned();
     b.take_lifecycle_messages_owned();
+    a.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
+    b.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
     a.flush_owned(2, &mut VecDeque::new(), 0, 7, None);
     b.flush_owned(2, &mut VecDeque::new(), 0, 7, None);
     assert_eq!(a.take_camera(), Some(pose(7, 100.0)));
@@ -357,4 +363,91 @@ fn receiving_freeze_peek_preserves_batch_order_and_reset_clears_pending_input() 
     state.clear();
     assert!(!state.receiving_clear_command_pending());
     assert!(state.take_incoming().is_empty());
+}
+
+#[test]
+fn replay_production_uses_issuing_players_selection_at_dispatch() {
+    use crate::game_logic::{Player, Team};
+    let mut world = GameLogic::new();
+    for (id, center) in [(0, 263), (1, 265)] {
+        let mut player = Player::new(id, Team::USA, "Producer", id == 0);
+        player.selected_objects = vec![ObjectId(center)];
+        world.add_player(player);
+    }
+    let production = GameMessage::with_player(GameMessageType::QueueUnitCreate(2665, 1), 1);
+    let commands = world.dispatch_admitted_message_owned(&production);
+    assert_eq!(commands[0].selected_units, vec![ObjectId(265)]);
+    world.get_player_mut(1).unwrap().selected_objects.clear();
+    assert!(world.dispatch_admitted_message_owned(&production)[0].selected_units.is_empty());
+}
+
+#[test]
+fn replay_production_round_trips_catalog_template_id_across_worlds() {
+    fn load_world() -> GameLogic {
+        let mut world = GameLogic::new();
+        world
+            .admit_object_ini_sources([(
+                "production.ini".to_owned(),
+                "Object AmericaVehicleDozer\nKindOf = VEHICLE\nBody = ActiveBody BodyTag\nMaxHealth = 40\nInitialHealth = 40\nEnd\nEnd\n".to_owned(),
+            )])
+            .unwrap();
+        world
+    }
+    let mut writer = load_world();
+    let mut reader = load_world();
+    let id = writer
+        .receiving_module_content
+        .as_ref()
+        .unwrap()
+        .master_template("AmericaVehicleDozer")
+        .unwrap()
+        .template_id();
+    let command = GameCommand {
+        command_type: CommandType::QueueUnitCreate {
+            template_name: "AmericaVehicleDozer".to_owned(),
+            quantity: 1,
+        },
+        player_id: 0,
+        command_id: 1,
+        timestamp: std::time::UNIX_EPOCH,
+        selected_units: vec![ObjectId(263)],
+        modifier_keys: ModifierKeys::default(),
+    };
+    writer.queue_command(command);
+    let message = writer.replay_pending.recorded_messages.pop().unwrap();
+    assert_eq!(message.get_type(), &GameMessageType::QueueUnitCreate(u32::from(id), 1));
+    let commands = reader.dispatch_admitted_message_owned(&message);
+    assert!(matches!(
+        &commands[0].command_type,
+        CommandType::QueueUnitCreate { template_name, quantity: 1 }
+            if template_name == "AmericaVehicleDozer"
+    ));
+}
+
+#[test]
+fn replay_ai_power_uses_loaded_template_and_original_caster() {
+    let mut world = GameLogic::new();
+    let mut content = crate::assets::ReceivingObjectContent::from_sources([]).unwrap();
+    content.admit_command_source(
+        "SpecialPower SpecialPowerSpySatellite\nReloadTime = 3000\nEnd\n",
+    ).unwrap();
+    world.admit_receiving_module_content(content).unwrap();
+    let command = GameCommand {
+        command_type: CommandType::DoSpecialPower {
+            power_type: SpecialPowerType::SpySatellite,
+            target: PowerTarget::Location(Vec3::new(30., 0., 48.)),
+        },
+        player_id: 1,
+        selected_units: vec![ObjectId(265)],
+        command_id: 0,
+        timestamp: std::time::UNIX_EPOCH,
+        modifier_keys: ModifierKeys::default(),
+    };
+    world.queue_command(command);
+    let message = world.replay_pending.recorded_messages.pop().unwrap();
+    let decoded = world.dispatch_admitted_message_owned(&message);
+    assert_eq!(decoded[0].selected_units, [ObjectId(265)]);
+    assert!(matches!(&decoded[0].command_type, CommandType::DoSpecialPowerWithMetadata {
+        power_type: SpecialPowerType::SpySatellite, source_object_id: 265, ..
+    }));
 }

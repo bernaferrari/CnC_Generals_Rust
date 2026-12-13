@@ -702,7 +702,7 @@ impl GameLogic {
     /// command phase (or an explicit test/harness drain) owns execution.
     pub fn queue_command(&mut self, command: crate::command_system::GameCommand) {
         log::trace!("Queuing command: {:?}", command.command_type);
-        self.replay_pending.record_command_owned(&command);
+        self.record_input_command(&command);
         self.command_queue.push_back(command);
     }
 

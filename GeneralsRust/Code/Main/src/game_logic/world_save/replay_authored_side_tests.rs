@@ -42,6 +42,7 @@ fn actual_single_player_replay_keeps_authored_sides_without_starter_players() {
             world.clear_all_players();
             assert!(world.is_single_player_scenario());
             assert!(!world.uses_lobby_side_foundation());
+            assert!(!world.skirmish_or_ai_replay());
             let mut human = Dict::new();
             human.set_ascii_string(key_player_name(), "ThePlayer");
             human.set_ascii_string(key_player_faction(), "FactionAmerica");

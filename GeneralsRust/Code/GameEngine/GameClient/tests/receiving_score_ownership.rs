@@ -95,6 +95,8 @@ fn scene(client: &mut GameClient, end_frame: Option<u32>) -> ScoreScene {
                         is_skirmish: None,
                         session_difficulty: None,
                         skirmish_outcome: None,
+                        replay_multiplayer: None,
+                        map_name: String::new(),
                         recorded_replay: None,
                     });
             }
@@ -189,6 +191,8 @@ fn native_score_rows_use_the_receiving_roster_and_relationships() {
                 is_skirmish: Some(!is_single_player),
                 session_difficulty: Some(1),
                 skirmish_outcome: None,
+                replay_multiplayer: None,
+                map_name: String::new(),
                 recorded_replay: None,
             });
     }
@@ -491,6 +495,8 @@ fn install_roster(scene: &ScoreScene, roster: Vec<ScoreScreenPlayerSnapshot>, si
             is_skirmish: Some(!single),
             session_difficulty: Some(1),
             skirmish_outcome: None,
+            replay_multiplayer: None,
+            map_name: String::new(),
             recorded_replay: None,
         });
 }

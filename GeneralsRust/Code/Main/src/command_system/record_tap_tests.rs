@@ -17,6 +17,7 @@ fn recording(directory: &std::path::Path, map: &str) -> (ReplayPendingState, Rec
     let mut state = ReplayPendingState::default();
     state.reset_recorder_owned(inputs.clone());
     state.record_new_game_owned(GameMode::Skirmish, inputs.seed, 1, 0, 30);
+    assert!(state.logic_crc_due_owned(0));
     state.flush_owned(0, &mut VecDeque::new(), 0, 2, None);
     assert!(state.recorder_owned().is_recording());
     (state, inputs)
@@ -37,6 +38,14 @@ fn read_recording(
     let mut reader = Recorder::new_owned(inputs);
     assert!(reader.playback_file_owned(filename, false).unwrap());
     reader.drain_pending_commands(); // Playback admission contributes its own NewGame.
+    // Recorder advances only on exact frame matches. Consume and check the
+    // initial checksum separately so callers see the orders issued after setup.
+    reader.update_owned(0, &[]);
+    assert!(matches!(
+        reader.drain_pending_commands().as_slice(),
+        [message] if matches!(message.get_type(), GameMessageType::LogicCRC(0))
+            && message.get_player_index() == 2
+    ));
     let mut played = Vec::new();
     for frame in 1..=last_frame {
         reader.update_owned(frame, &[]);
@@ -479,11 +488,14 @@ fn live_host_posts_logic_crc_every_replay_interval() {
     let directory = tempfile::tempdir().unwrap();
     let (mut state, inputs) = recording(directory.path(), "Maps/CrcInterval.map");
     let mut queue = VecDeque::new();
-    assert!(state.logic_crc_due_owned(0));
+    // recording() already flushed frame zero.
+    assert!(!state.logic_crc_due_owned(0));
+    assert!(state.logic_crc_due_owned(100));
     assert!(!state.logic_crc_due_owned(99));
     assert!(!state.logic_crc_due_owned(101));
     for (frame, crc) in [(99, 1), (100, 0xABCD_0001), (101, 2)] {
         state.flush_owned(frame, &mut queue, crc, 2, None);
+        assert!(!state.logic_crc_due_owned(frame));
     }
     let played = read_recording(&mut state, inputs, 101);
     let checks: Vec<_> = played
@@ -1038,6 +1050,7 @@ fn native_client_culls_by_actual_receiving_replay_reader_while_global_recorder_i
                 delivered, 0,
                 "actual receiving Playback must cull live user orders even while foreign global Recorder is inactive"
             );
+            receiving.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
             receiving.flush_owned(2, &mut VecDeque::new(), 0, 7, None);
             assert_eq!(
                 receiving.take_camera().unwrap().pos,

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::game_logic::GameMode;
+use game_engine::common::thing::receiving_module_content::ReceivingModuleContent;
 use game_engine::common::message_stream::{
     Coord3D, GameMessage, GameMessageArgumentType, GameMessageType, ICoord2D, ObjectID,
     is_network_command_message,
@@ -286,6 +287,14 @@ pub(crate) fn object_ids_from_message(message: &GameMessage) -> Vec<ObjectId> {
 }
 
 fn apply_replay_messages(state: &mut ReplayPendingState, messages: &[GameMessage]) {
+    apply_replay_messages_in(state, messages, None);
+}
+
+fn apply_replay_messages_in(
+    state: &mut ReplayPendingState,
+    messages: &[GameMessage],
+    content: Option<&ReceivingModuleContent>,
+) {
     for message in messages {
         let player_index = message.get_player_index();
         match message.get_type() {
@@ -349,7 +358,7 @@ fn apply_replay_messages(state: &mut ReplayPendingState, messages: &[GameMessage
             }
             GameMessageType::LogicCRC(_) => {}
             _ => {
-                if let Some(command) = game_message_to_host_command(message) {
+                if let Some(command) = game_message_to_host_command_in(message, content) {
                     state.commands.push(command);
                     state.queue_selection_remirror(player_index);
                 }
@@ -359,6 +368,21 @@ fn apply_replay_messages(state: &mut ReplayPendingState, messages: &[GameMessage
 }
 
 fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
+    game_command_to_message_in(command, None)
+}
+
+fn game_command_to_message_in(
+    command: &GameCommand,
+    content: Option<&ReceivingModuleContent>,
+) -> Option<GameMessage> {
+    // GameLogicDispatch.cpp:1311 uses ThingFactory template IDs. Name keys
+    // depend on unrelated UI lookups and change across recording and playback.
+    let template_id = |name: &str| match content {
+        Some(catalog) => catalog
+            .master_template(name)
+            .map_or(0, |template| u32::from(template.template_id())),
+        None => intern_name(name),
+    };
     use CommandType::*;
     let player = command.player_id as i32;
     if let CreateTeamSlot { slot, units } = &command.command_type {
@@ -432,7 +456,7 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
             location,
             ..
         } => GameMessageType::DozerConstruct(
-            intern_name(template_name),
+            template_id(template_name),
             coord_from_vec3(*location),
             match &command.command_type {
                 DozerConstruct { orientation, .. } => *orientation,
@@ -444,7 +468,7 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
             start,
             end,
         } => GameMessageType::DozerConstructLine(
-            intern_name(template_name),
+            template_id(template_name),
             coord_from_vec3(*start),
             coord_from_vec3(*end),
             (end.z - start.z).atan2(end.x - start.x),
@@ -455,7 +479,7 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
             end,
             orientation,
         } => GameMessageType::DozerConstructLine(
-            intern_name(template_name),
+            template_id(template_name),
             coord_from_vec3(*start),
             coord_from_vec3(*end),
             *orientation,
@@ -467,9 +491,9 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
         QueueUnitCreate {
             template_name,
             quantity,
-        } => GameMessageType::QueueUnitCreate(intern_name(template_name), *quantity),
+        } => GameMessageType::QueueUnitCreate(template_id(template_name), *quantity),
         CancelUnitCreate { template_name } => {
-            GameMessageType::CancelUnitCreate(intern_name(template_name))
+            GameMessageType::CancelUnitCreate(template_id(template_name))
         }
         QueueUpgrade { upgrade_name } => GameMessageType::QueueUpgrade(intern_name(upgrade_name)),
         CancelUpgrade { upgrade_name } => GameMessageType::CancelUpgrade(intern_name(upgrade_name)),
@@ -477,33 +501,25 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
             GameMessageType::PurchaseScience(intern_name(science_name))
         }
         DoSpecialPower { power_type, target } => {
-            let power_id = intern_special(power_type);
+            let power_id = match content {
+                Some(catalog) => catalog.action_definitions().powers
+                    .find_template(generals_sim::command::special_power_ini_template_name(power_type))?
+                    .get_id(),
+                None => intern_special(power_type),
+            };
+            // An AI caster has no corresponding mouse-selection event.
+            let source = command.selected_units.first().copied().map_or(0, object_id_to_message);
             match target {
-                PowerTarget::None => GameMessageType::DoSpecialPower(power_id, 0, 0),
+                PowerTarget::None => GameMessageType::DoSpecialPower(power_id, 0, source),
                 PowerTarget::Object(id) => GameMessageType::DoSpecialPowerAtObject(
-                    power_id,
-                    object_id_to_message(*id),
-                    0,
-                    0,
+                    power_id, object_id_to_message(*id), 0, source,
                 ),
                 PowerTarget::Location(pos) => GameMessageType::DoSpecialPowerAtLocation(
-                    power_id,
-                    coord_from_vec3(*pos),
-                    0.0,
-                    0,
-                    0,
-                    0,
+                    power_id, coord_from_vec3(*pos), 0.0, 0, 0, source,
                 ),
-                PowerTarget::LocationFacing { pos, angle } => {
-                    GameMessageType::DoSpecialPowerAtLocation(
-                        power_id,
-                        coord_from_vec3(*pos),
-                        *angle,
-                        0,
-                        0,
-                        0,
-                    )
-                }
+                PowerTarget::LocationFacing { pos, angle } => GameMessageType::DoSpecialPowerAtLocation(
+                    power_id, coord_from_vec3(*pos), *angle, 0, 0, source,
+                ),
             }
         }
         DoSpecialPowerWithMetadata {
@@ -514,7 +530,11 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
             source_object_id,
             target,
         } => {
-            let power_id = intern_name(special_power_name);
+            let power_id = match content {
+                Some(catalog) => catalog.action_definitions().powers
+                    .find_template(special_power_name)?.get_id(),
+                None => intern_name(special_power_name),
+            };
             match target {
                 PowerTarget::LocationFacing { pos, angle } => {
                     GameMessageType::DoSpecialPowerAtLocation(
@@ -608,7 +628,38 @@ fn game_command_to_message(command: &GameCommand) -> Option<GameMessage> {
     Some(GameMessage::with_player(message_type, player))
 }
 
+#[cfg(test)]
 fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
+    game_message_to_host_command_in(message, None)
+}
+
+fn game_message_to_host_command_in(
+    message: &GameMessage,
+    content: Option<&ReceivingModuleContent>,
+) -> Option<GameCommand> {
+    let template_name = |id: u32| match content {
+        Some(catalog) => catalog
+            .template_name_for_id(u16::try_from(id).ok()?)
+            .map(str::to_owned),
+        None => Some(resolve_name(id)),
+    };
+    let power_command = |id: u32, options_bits, source_object_id, target| {
+        let (power_type, special_power_name) = match content {
+            Some(catalog) => {
+                let name = catalog.action_definitions().powers.find_template_by_id(id)?.get_name();
+                (crate::command_system::special_power_type_from_template_name(name)?, name.to_owned())
+            }
+            None => (resolve_special(id), resolve_name(id)),
+        };
+        Some(CommandType::DoSpecialPowerWithMetadata {
+            power_type,
+            special_power_name,
+            command_button_name: String::new(),
+            options_bits,
+            source_object_id,
+            target,
+        })
+    };
     use GameMessageType::*;
     let command_type = match message.get_type() {
         DoMoveTo(coord) => CommandType::MoveTo {
@@ -684,13 +735,13 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
             transfer_to_ally: *flag != 0,
         },
         DozerConstruct(building_type, coord, angle) => CommandType::DozerConstruct {
-            template_name: resolve_name(*building_type),
+            template_name: template_name(*building_type)?,
             location: vec3_from_coord(coord),
             orientation: *angle,
         },
         DozerConstructLine(building_type, start, end, angle) => {
             CommandType::DozerConstructLineFacing {
-                template_name: resolve_name(*building_type),
+                template_name: template_name(*building_type)?,
                 start: vec3_from_coord(start),
                 end: vec3_from_coord(end),
                 orientation: *angle,
@@ -703,11 +754,15 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
             object_id: object_id_from_message(*id),
         },
         QueueUnitCreate(unit_type_id, quantity) => CommandType::QueueUnitCreate {
-            template_name: resolve_name(*unit_type_id),
+            template_name: template_name(*unit_type_id)?,
             quantity: *quantity,
         },
         CancelUnitCreate(unit_type_id) => CommandType::CancelUnitCreate {
-            template_name: resolve_name(*unit_type_id),
+            template_name: if *unit_type_id == 0 {
+                String::new()
+            } else {
+                template_name(*unit_type_id)?
+            },
         },
         QueueUpgrade(upgrade_id) => CommandType::QueueUpgrade {
             upgrade_name: resolve_name(*upgrade_id),
@@ -718,34 +773,15 @@ fn game_message_to_host_command(message: &GameMessage) -> Option<GameCommand> {
         PurchaseScience(science_id) => CommandType::PurchaseScience {
             science_name: resolve_name(*science_id),
         },
-        DoSpecialPower(power_id, options, source) => CommandType::DoSpecialPowerWithMetadata {
-            power_type: resolve_special(*power_id),
-            special_power_name: resolve_name(*power_id),
-            command_button_name: String::new(),
-            options_bits: *options,
-            source_object_id: *source,
-            target: PowerTarget::None,
-        },
-        DoSpecialPowerAtLocation(power_id, coord, angle, _in_way, options, source) => {
-            CommandType::DoSpecialPowerWithMetadata {
-                power_type: resolve_special(*power_id),
-                special_power_name: resolve_name(*power_id),
-                command_button_name: String::new(),
-                options_bits: *options,
-                source_object_id: *source,
-                target: PowerTarget::from_location_and_angle(vec3_from_coord(coord), *angle),
-            }
+        DoSpecialPower(id, options, source) => {
+            power_command(*id, *options, *source, PowerTarget::None)?
         }
-        DoSpecialPowerAtObject(power_id, target, options, source) => {
-            CommandType::DoSpecialPowerWithMetadata {
-                power_type: resolve_special(*power_id),
-                special_power_name: resolve_name(*power_id),
-                command_button_name: String::new(),
-                options_bits: *options,
-                source_object_id: *source,
-                target: PowerTarget::Object(object_id_from_message(*target)),
-            }
-        }
+        DoSpecialPowerAtLocation(id, coord, angle, _, options, source) => power_command(
+            *id, *options, *source, PowerTarget::from_location_and_angle(vec3_from_coord(coord), *angle),
+        )?,
+        DoSpecialPowerAtObject(id, target, options, source) => power_command(
+            *id, *options, *source, PowerTarget::Object(object_id_from_message(*target)),
+        )?,
         DoWeapon(slot) => CommandType::DoWeapon {
             weapon_slot: weapon_slot_from_id(*slot),
             max_shots_to_fire: -1,

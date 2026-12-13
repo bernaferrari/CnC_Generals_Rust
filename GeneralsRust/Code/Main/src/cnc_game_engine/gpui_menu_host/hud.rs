@@ -72,6 +72,25 @@ pub(crate) struct Hud {
     cash: Option<(Rect, String, i32)>,
     status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
+    observers: Vec<ObserverLabel>,
+}
+
+#[derive(PartialEq)]
+struct ObserverLabel {
+    id: i32,
+    bounds: Rect,
+    name: String,
+    team: String,
+    color: u32,
+}
+
+fn observer_parts<'a>(label: &'a str, player: &'a str, unassigned: &str) -> (&'a str, &'a str) {
+    // Preserve the original string when a localized format rearranges fields.
+    if !player.is_empty() && let Some(team) = label.strip_prefix(player) {
+        let team = team.trim();
+        return (player, if team == unassigned { "" } else { team });
+    }
+    (label, "")
 }
 
 #[derive(PartialEq)]
@@ -249,6 +268,13 @@ impl CnCGameEngine {
                     if host.surface.radar.hero_reticle.is_none() {
                         host.surface.radar.hero_reticle = resolve("HeroReticle");
                     }
+                    if !host.classic_buttons
+                        && self.game_logic.game_mode() == crate::game_logic::GameMode::Replay
+                        && let Some(list) = manager.find_window_by_name("ControlBar.wnd:ObserverPlayerListWindow")
+                        && !list.borrow().is_hidden()
+                    {
+                        hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
+                    }
                     for root in manager.get_window_list().iter().rev() {
                         hud.visit(&root.borrow(), &mut resolve);
                     }
@@ -261,10 +287,12 @@ impl CnCGameEngine {
         hud.icons.clear();
         hud.delegated.clear();
         hud.status.clear();
+        hud.observers.clear();
         host.hud_scratch = Hud {
             icons: hud.icons,
             delegated: hud.delegated,
             status: hud.status,
+            observers: hud.observers,
             ..Hud::default()
         };
         changed
@@ -272,6 +300,36 @@ impl CnCGameEngine {
 }
 
 impl Hud {
+    fn read_observers(&mut self, list: &GameWindow, unassigned: &str) {
+        // Pair the two authored columns locally. The original buttons retain
+        // their artwork, hover states and hit targets.
+        for child in list.children() {
+            let text = child.borrow();
+            if text.is_hidden() || text.get_text().is_empty() {
+                continue;
+            }
+            let Some(slot) = text.get_name().strip_prefix("ControlBar.wnd:StaticTextPlayer") else {
+                continue;
+            };
+            let Some(button) = list.find_child_window(&format!("ControlBar.wnd:ButtonPlayer{slot}")) else {
+                continue;
+            };
+            let button = button.borrow();
+            if button.is_hidden() {
+                continue;
+            }
+            let (name, team) = observer_parts(text.get_text(), button.get_tooltip(), unassigned);
+            self.observers.push(ObserverLabel {
+                id: text.get_id(),
+                bounds: Rect::from_window(&text),
+                name: name.to_owned(),
+                team: team.to_owned(),
+                color: text.instance_data().enabled_text.color & 0xffffff,
+            });
+            self.delegated.push(text.get_id());
+        }
+    }
+
     fn visit(&mut self, win: &GameWindow, resolve: &mut impl FnMut(&str) -> Option<Artwork>) {
         if win.is_hidden() {
             return;
@@ -459,6 +517,19 @@ impl Hud {
         let h: f32 = window.viewport_size().height.into();
         let sx = w / self.size.0 as f32;
         let sy = h / self.size.1 as f32;
+        if let Some(row) = self.observers.iter().find(|row| row.id == id) {
+            let height = row.bounds.3 as f32 * sy;
+            let font = (height * 0.47).clamp(10., 15.);
+            return layer.child(row.bounds.layer(sx, sy)
+                .flex().items_center().overflow_hidden().gap_1().px_2()
+                .border_l_2().border_color(rgb(row.color))
+                .text_size(px(font)).line_height(px(height)).font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(0xeff6ff))
+                .child(div().flex_1().min_w(px(0.)).truncate().child(row.name.clone()))
+                .when(!row.team.is_empty(), |d| d.child(div()
+                    .flex_shrink_0().text_color(rgb(0xaac5df))
+                    .text_size(px(font * 0.86)).child(row.team.clone()))));
+        }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
             let full_overlay = |art: &Artwork| {
                 img(art.clone())
@@ -815,6 +886,14 @@ mod tests {
         });
         assert_eq!(hud.delegated, [91]);
         assert_eq!(hud.icons[0].image.as_bytes(0).unwrap(), &[3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn replay_labels_keep_team_assignments_and_localized_names() {
+        assert_eq!(observer_parts("Player None", "Player", "None"), ("Player", ""));
+        assert_eq!(observer_parts("Medium Army CPU", "Medium Army", "None"), ("Medium Army", "CPU"));
+        assert_eq!(observer_parts("None 3", "None", "None"), ("None", "3"));
+        assert_eq!(observer_parts("Équipe 2 – Lee", "Lee", "Aucune"), ("Équipe 2 – Lee", ""));
     }
 
     #[test]

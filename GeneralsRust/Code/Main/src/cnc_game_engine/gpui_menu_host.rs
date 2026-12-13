@@ -11,6 +11,7 @@ pub(crate) mod surface;
 mod restore;
 mod save_browser;
 use super::{CnCGameEngine, GameState};
+use crate::gpui_menu::save_map_label;
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
@@ -1037,6 +1038,23 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
 const RENDER_LIMIT: &str = "GPUI:RenderLimit";
 const CAREER_STATS: [&str; 4] = ["BestStreak", "Streak", "Wins", "Losses"];
 
+fn projects_layout(name: &str, state: GameState, modal: bool) -> bool {
+    match name {
+        "mainmenu.wnd" | "singleplayermenu.wnd" | "difficultyselect.wnd"
+        | "replaymenu.wnd" | "challengemenu.wnd" | "creditsmenu.wnd"
+        | "skirmishgameoptionsmenu.wnd" | "saveload.wnd" | "mapselectmenu.wnd"
+        | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
+        "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
+        | "messagebox.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "scorescreen.wnd" => true,
+        // Non-pausing notices remain part of the battlefield.
+        "ingamepopupmessage.wnd" => modal,
+        _ => state == GameState::Loading && crate::gpui_menu::is_loading_layout(name),
+    }
+}
+
+#[cfg(test)]
+mod layout_inventory;
+
 fn project_screen(
     layout: &WindowLayout,
     modal: Option<&GameWindow>,
@@ -1050,7 +1068,10 @@ fn project_screen(
     }
     let name = layout.get_filename().rsplit(['/', '\\']).next()?;
     let name = name.to_ascii_lowercase();
-    if name == "creditsmenu.wnd" && state == GameState::Menu {
+    if !projects_layout(&name, state, modal.is_some()) {
+        return None;
+    }
+    if name == "creditsmenu.wnd" {
         let height = manager.screen_size().1;
         let credits = if let Some(modal) = modal {
             visible_credits(modal, height)
@@ -1076,34 +1097,7 @@ fn project_screen(
             options: None,
         });
     }
-    let loading = matches!(
-        name.as_str(),
-        "challengeloadscreen.wnd"
-            | "legalpage.wnd"
-            | "multiplayerloadscreen.wnd"
-            | "shellgameloadscreen.wnd"
-            | "singleplayerloadscreen.wnd"
-    );
-    let supported = match name.as_str() {
-        "mainmenu.wnd"
-        | "singleplayermenu.wnd"
-        | "difficultyselect.wnd"
-        | "replaymenu.wnd"
-        | "challengemenu.wnd"
-        | "skirmishgameoptionsmenu.wnd"
-        | "saveload.wnd"
-        | "mapselectmenu.wnd"
-        | "skirmishmapselectmenu.wnd" => state == GameState::Menu,
-        "optionsmenu.wnd" | "quitmenu.wnd" | "quitmessagebox.wnd" | "quitnosave.wnd"
-        | "messagebox.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "scorescreen.wnd" => true,
-        // Non-pausing script notices remain part of the battlefield. Only a
-        // modal popup owns keyboard focus and may intercept gameplay clicks.
-        "ingamepopupmessage.wnd" => modal.is_some(),
-        _ => loading && state == GameState::Loading,
-    };
-    if !supported {
-        return None;
-    }
+    let loading = crate::gpui_menu::is_loading_layout(&name);
     let score = if modal.is_none() && name == "scorescreen.wnd" {
         ScoreSummary::capture(manager)
     } else {
@@ -1328,15 +1322,6 @@ fn campaign_side(name: &str) -> Option<(&str, &'static str)> {
         "ButtonChina" => "China",
         _ => return None,
     }))
-}
-
-fn save_map_label(map: &str) -> String {
-    let file = map.rsplit(['/', '\\']).next().unwrap_or_default();
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    stem.split_whitespace().map(|word| {
-        let mut chars = word.chars();
-        chars.next().unwrap().to_uppercase().chain(chars).collect::<String>()
-    }).collect::<Vec<_>>().join(" ")
 }
 
 fn visible_credits(window: &GameWindow, display_height: i32) -> Option<Vec<CreditLine>> {
@@ -1924,7 +1909,11 @@ fn collect_controls(
                 } else {
                     entry.text().to_owned()
                 },
-                placeholder: entry.placeholder().to_owned(),
+                placeholder: if name == "PopupReplay.wnd:TextEntryReplayName" && entry.placeholder().is_empty() {
+                    "Replay name".to_owned()
+                } else {
+                    entry.placeholder().to_owned()
+                },
                 enabled,
                 max_bytes: entry.max_typed_len(),
                 validation: entry.validation_mode(),

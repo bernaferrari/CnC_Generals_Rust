@@ -257,7 +257,8 @@ pub struct WindowPaint<'a> {
     pub indices: &'a [u32],
     pub texture: Option<&'a TextureView>,
     pub video: Option<(u32, u32, &'a [u8])>,
-    pub text: Option<(&'a TextLayout, bool)>,
+    /// The resolved game font and weight must match the metrics used by WND.
+    pub text: Option<(&'a TextLayout, &'a str, bool)>,
     pub blend: UIBlendMode,
     pub clip: Option<UIRect>,
 }
@@ -272,7 +273,7 @@ pub enum WindowOutput<'a> {
 struct WindowProjection {
     start: Option<usize>,
     controls: Vec<(usize, i32)>,
-    labels: Vec<(usize, TextLayout, bool)>,
+    labels: Vec<(usize, TextLayout, Box<str>, bool)>,
     video: HashMap<TextureView, (u32, u32, Vec<u8>)>,
 }
 
@@ -1443,8 +1444,8 @@ impl UIRenderer {
             let mut labels = hud.projection.labels.iter().peekable();
             for (i, draw) in hud.buffers.queued_draws.iter().enumerate() {
                 let offset = draw.index_start as usize;
-                let text = labels.next_if(|(key, _, _)| *key == i)
-                    .map(|(_, layout, bold)| (layout, *bold));
+                let text = labels.next_if(|(key, ..)| *key == i)
+                    .map(|(_, layout, family, bold)| (layout, family.as_ref(), *bold));
                 accept(WindowOutput::Paint(WindowPaint {
                     vertices: &hud.buffers.queued_vertices,
                     indices: &hud.buffers.queued_indices[offset..offset + draw.index_count as usize],
@@ -1469,8 +1470,8 @@ impl UIRenderer {
             while let Some((_, id)) = controls.next_if(|(key, _)| *key == i) {
                 accept(WindowOutput::Control(id));
             }
-            let text = labels.next_if(|(key, _, _)| *key == i)
-                .map(|(_, layout, bold)| (layout, *bold));
+            let text = labels.next_if(|(key, ..)| *key == i)
+                .map(|(_, layout, family, bold)| (layout, family.as_ref(), *bold));
             let texture = draw.texture.as_deref().filter(|view| *view != self.default_texture.as_ref());
             let video = texture.and_then(|view| self.projection.video.get(view))
                 .map(|(w, h, data)| (*w, *h, data.as_slice()));
@@ -1865,7 +1866,7 @@ impl UIRenderer {
             let index = self.frame_buffers.queued_draws.len();
             self.draw_rect(layout.bounds, [0.; 4], z_order);
             if self.frame_buffers.queued_draws.len() > index {
-                self.projection.labels.push((index, layout.clone(), bold));
+                self.projection.labels.push((index, layout.clone(), font_name.into(), bold));
             }
             return Ok(());
         }
@@ -2946,7 +2947,7 @@ mod video_texture_reuse_tests {
         let rect = UIRect::new(10., 20., 60., 30.);
         let paint = |renderer: &mut UIRenderer| {
             renderer.draw_text_simple_named_with_scissor(
-                "Objective", Vec2::ZERO, 12., [1.; 4], "Arial", true, rect,
+                "Objective", Vec2::ZERO, 12., [1.; 4], "Times New Roman", true, rect,
             ).unwrap();
             renderer.draw_rect(rect, [0.5; 4], 0.);
             renderer.draw_text_simple("01:05", Vec2::ZERO, 10., [1.; 4]).unwrap();
@@ -2964,7 +2965,8 @@ mod video_texture_reuse_tests {
             ui.project_windows(|output| {
                 match output {
                     WindowOutput::Paint(draw) => {
-                        if let Some((layout, bold)) = draw.text {
+                        if let Some((layout, family, bold)) = draw.text {
+                            assert_eq!(family, if bold { "Times New Roman" } else { "Arial" });
                             assert_eq!(bold, layout.text == "Objective");
                             assert_eq!(draw.clip, bold.then_some(rect));
                             sequence.push(layout.text.clone());
@@ -3028,7 +3030,7 @@ mod video_texture_reuse_tests {
             ..Default::default()
         });
         ui.draw_text_simple_named_with_scissor(
-            "Build", Vec2::ZERO, 12., [1.; 4], "Arial", true, rect,
+            "Build", Vec2::ZERO, 12., [1.; 4], "Generals", true, rect,
         ).unwrap();
         ui.draw_rect(rect, [0.7; 4], 0.);
         assert!(!clock_armed());
@@ -3045,7 +3047,8 @@ mod video_texture_reuse_tests {
             };
             count += 1;
             if count == 2 {
-                let (label, bold) = draw.text.unwrap();
+                let (label, family, bold) = draw.text.unwrap();
+                assert_eq!(family, "Arial");
                 assert_eq!(label.text, "Build");
                 assert!(bold);
                 assert_eq!(draw.clip, Some(rect));

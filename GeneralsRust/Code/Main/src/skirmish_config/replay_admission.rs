@@ -72,6 +72,18 @@ fn config_from_recorded_info_in(
         } else {
             ("USA".into(), SkirmishPlayerTemplateSelection::Random)
         };
+        // GENREP encodes computer players as CE/CM/CH, without names.
+        // GameInfo.cpp:207-213 supplies the localized name from slot state.
+        let ai = if active && !slot.is_human && !slot.is_observer && slot.player_template != -2 {
+            Some(match slot.ai_difficulty {
+                1 => ("Easy", "GUI:EasyAI"),
+                2 => ("Medium", "GUI:MediumAI"),
+                3 => ("Hard", "GUI:HardAI"),
+                n => return Err(format!("recorded slot {index} has invalid AI difficulty {n}")),
+            })
+        } else {
+            None
+        };
         slots.push(SkirmishSlotConfig {
             slot_index: index,
             is_human: slot.is_human,
@@ -84,28 +96,11 @@ fn config_from_recorded_info_in(
                 .unwrap_or((0, 0, 0)),
             team: slot.team,
             start_position: slot.start_pos,
-            player_name: slot.name.clone(),
-            ai_difficulty: if active
-                && !slot.is_human
-                && !slot.is_observer
-                && slot.player_template != -2
-            {
-                Some(
-                    match slot.ai_difficulty {
-                        1 => "Easy",
-                        2 => "Medium",
-                        3 => "Hard",
-                        n => {
-                            return Err(format!(
-                                "recorded slot {index} has invalid AI difficulty {n}"
-                            ));
-                        }
-                    }
-                    .into(),
-                )
-            } else {
-                None
+            player_name: match ai {
+                Some((_, label)) if slot.name.is_empty() => label.to_owned(),
+                _ => slot.name.clone(),
             },
+            ai_difficulty: ai.map(|(difficulty, _)| difficulty.into()),
         });
     }
     Ok(Some(SkirmishMatchConfig {
@@ -149,6 +144,35 @@ pub(crate) fn observer_game_info(
         slot.team = source.team;
     }
     info
+}
+
+/// Recorder.cpp:466–479,611 writes the lobby before GameLogic.cpp:1228–1229
+/// resolves random armies, colors and start positions. Replaying the resolved
+/// choices would skip those draws and change the simulation random stream.
+/// Keep the resolved admission for saves and for callers without a fresh lobby.
+pub(crate) fn recording_info_for_start(
+    admission: &saved_admission::SavedSkirmishAdmission,
+    lobby: Option<&SkirmishMatchConfig>,
+) -> Result<(ReplayGameInfo, i32), String> {
+    let (mut info, local) = recording_info(admission)?;
+    if let Some(lobby) = lobby {
+        for slot in lobby.slots.iter().filter(|slot| slot.is_active) {
+            let i = slot.slot_index;
+            let recorded = info.slots.get_mut(i)
+                .filter(|slot| slot.is_occupied)
+                .ok_or("recording lobby slot missing from admission")?;
+            if matches!(slot.player_template, SkirmishPlayerTemplateSelection::Random) {
+                recorded.player_template = -1;
+            }
+            recorded.start_pos = slot.start_position;
+            if let Some((source, _)) = &lobby.source_game_info {
+                recorded.color = source.slots[i].color;
+            } else if let Some(colors) = &lobby.recorded_palette {
+                recorded.color = colors[i];
+            }
+        }
+    }
+    Ok((info, local))
 }
 
 /// Freeze the actual resolved start admission, never reconstruct from live players.
@@ -230,4 +254,90 @@ pub(crate) fn recording_info(
         info,
         admission.local_slot.map(|slot| slot as i32).unwrap_or(-1),
     ))
+}
+
+#[test]
+fn recording_preserves_random_lobby_draws_through_genrep() {
+    use game_engine::common::ini::ini_multiplayer::MultiplayerSettings;
+    use game_engine::common::recorder::{Recorder, RecorderOwnerInputs};
+    use game_engine::common::system::skirmish_game_info::SkirmishGameInfo;
+
+    crate::game_logic::game_logic::pose_owner_tests::isolated_at(
+        module_path!(),
+        "recording_preserves_random_lobby_draws_through_genrep",
+        || {
+            let mut settings = MultiplayerSettings::new();
+            for (name, color) in [("Gold", 0xffcc00), ("Red", 0xbb0000), ("Blue", 0x0000bb)] {
+                settings.new_multiplayer_color_definition(name.into()).set_color(color);
+            }
+            let mut live = lobby_definition_tests::slot_world();
+            let mut lobby = lobby_definition_tests::slot_config(
+                &live,
+                &golden_skirmish_config("Maps/Random/Random.map"),
+            );
+            lobby.random_seed = 1_825_000_913;
+            lobby.slots[1].player_template = SkirmishPlayerTemplateSelection::Random;
+            let mut source = SkirmishGameInfo::default();
+            source.in_game = true;
+            source.in_progress = true;
+            source.map_name = lobby.map.clone();
+            source.seed = lobby.random_seed as i32;
+            source.starting_cash = lobby.rules.starting_cash as u32;
+            for slot in &mut source.slots {
+                slot.color = -1;
+            }
+            source.slots[0].color = 0;
+            source.slots[0].state = 5;
+            source.slots[1].state = 3;
+            for slot in &mut lobby.slots {
+                slot.start_position = -1;
+                source.slots[slot.slot_index].team_number = slot.team;
+            }
+            lobby.source_game_info = Some((source, 0));
+            apply_skirmish_config_with_multiplayer_settings(&mut live, &lobby, &settings).unwrap();
+            let saved = live.initial_skirmish_admission.as_ref().unwrap();
+            let (info, local) = recording_info_for_start(saved, Some(&lobby)).unwrap();
+            let dir = tempfile::tempdir().unwrap();
+            let inputs = RecorderOwnerInputs {
+                map: lobby.map.clone(),
+                seed: lobby.random_seed,
+                replay_directory: dir.path().join("Replays"),
+                exe_crc: 0x1234,
+                ini_crc: 0x5678,
+                save_stats: false,
+                stats_directory: dir.path().join("Stats"),
+            };
+            let mut recorder = Recorder::new_owned(inputs.clone());
+            recorder.set_recording_lobby(info, local);
+            recorder.set_recording_seed(lobby.random_seed);
+            recorder.start_recording(1, 2, 0, 30).unwrap();
+            let filename = format!("{}{}", recorder.last_replay_filename(), recorder.replay_extension());
+            recorder.stop_recording();
+
+            let mut reader = Recorder::new_owned(inputs.clone());
+            assert!(reader.playback_file_owned(filename.clone(), false).unwrap());
+            let header = reader.get_game_info();
+            let ai = &header.slots[1];
+            assert_eq!((ai.player_template, ai.color, ai.start_pos), (-1, -1, -1));
+            assert_eq!(header.slots[0].color, 0);
+            assert_eq!(header.slots[0].start_pos, -1);
+            let mut playback = lobby_definition_tests::slot_world();
+            let definitions = playback.player_template_definitions.as_ref().unwrap();
+            let replay = config_from_recorded_info(header, Some(definitions), Some(&settings))
+                .unwrap().unwrap();
+            assert_eq!(replay.slots[1].player_name, "GUI:MediumAI");
+            playback.multiplayer_definitions = Some(std::sync::Arc::new(settings));
+            apply_skirmish_config_for_mode(&mut playback, &replay, GameMode::Replay).unwrap();
+            playback.replay_pending.reset_recorder_owned(inputs);
+            assert!(playback.replay_pending.playback_file_owned(filename, false).unwrap());
+            assert!(playback.skirmish_or_ai_replay());
+            assert_eq!(live.logic_random.seed_words(), playback.logic_random.seed_words());
+            let loaded = playback.initial_skirmish_admission.as_ref().unwrap();
+            for (expected, actual) in saved.config.slots.iter().zip(&loaded.config.slots) {
+                assert_eq!(expected.player_template, actual.player_template);
+                assert_eq!(expected.start_position, actual.start_position);
+                assert_eq!(expected.color_rgb, actual.color_rgb);
+            }
+        },
+    );
 }

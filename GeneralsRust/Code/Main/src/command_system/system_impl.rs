@@ -637,7 +637,7 @@ impl CommandSystem {
         let mut results = Vec::new();
 
         while let Some(command) = self.command_queue.pop_front() {
-            game_logic.replay_pending.record_command_owned(&command);
+            game_logic.record_input_command(&command);
             let result = self.execute_command(&command, game_logic);
             results.push(result);
 

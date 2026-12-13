@@ -70,7 +70,7 @@ impl CnCGameEngine {
         }
         let info = recorder.get_game_info().clone();
         let original_mode = recorder.get_game_mode();
-        let config = match crate::skirmish_config::replay_admission::config_from_recorded_info(
+        let mut config = match crate::skirmish_config::replay_admission::config_from_recorded_info(
             &info,
             self.game_logic.player_template_definitions.as_ref(),
             self.game_logic.multiplayer_definitions.as_deref(),
@@ -81,6 +81,18 @@ impl CnCGameEngine {
                 return None;
             }
         };
+        if let Some(lobby) = config.as_mut() {
+            for slot in &mut lobby.slots {
+                if !slot.is_human && slot.ai_difficulty.is_some()
+                    && matches!(slot.player_name.as_str(), "GUI:EasyAI" | "GUI:MediumAI" | "GUI:HardAI")
+                {
+                    let (name, found) = self.receiving_game_text(&slot.player_name);
+                    if found {
+                        slot.player_name = name;
+                    }
+                }
+            }
+        }
         if config.is_none() && original_mode != 0 {
             warn!(
                 "Replay has no participant slots; authored-side-only replay admission remains unsupported (original mode {original_mode})"

@@ -1216,28 +1216,7 @@ impl GameClient {
         // C++ W3DDisplay::init: if getStaticLODLevel()==UNKNOWN, find+set.
         game_engine::common::game_lod::ensure_static_lod_applied();
 
-        if self.subsystem_manager.in_game_ui.is_none() {
-            let mut ui = InGameUISubsystem::default();
-            ui.init()?;
-            let mut ui = ui;
-            if self.input_authority == ClientInputAuthority::NativeHosted {
-                ui.admit_native_control_bar_transport();
-            }
-            let mut ui = ui;
-            ui.set_local_player_id(self.local_player_id);
-            ui.admit_game_text(self.ensure_game_text_store());
-            if let Some(handle) = self.visual_world.as_ref() {
-                ui.bind_logic_world(handle.world_services());
-            }
-            self.subsystem_manager.in_game_ui = Some(ui);
-            // InGameUI.cpp1157 creates this authored transport during UI init;
-            // Recorder::initControls later only changes existing visibility.
-            self.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| {
-                    crate::gui::callbacks::replay_controls::create_replay_control(manager, effects)
-                })
-            });
-        }
+        self.init_receiving_in_game_ui()?;
 
         // C++ GameClient.cpp:351-353 creates and initializes
         // `TheChallengeGenerals` immediately after TheInGameUI.  The Rust UI
@@ -1575,6 +1554,25 @@ impl GameClient {
         self.with_window_and_control_bar_effects_and_audio(menu_world, Some(audio), |effects, _| {
             operation(effects)
         })
+    }
+
+    fn init_receiving_in_game_ui(&mut self) -> GameClientResult<()> {
+        // IME callbacks can allocate this client’s UI during display startup.
+        // Finish initializing that same instance and its native transport.
+        self.ensure_receiving_in_game_ui();
+        let ui = self.subsystem_manager.in_game_ui.as_mut().expect("receiving UI");
+        ui.init()?;
+        if let Some(handle) = self.visual_world.as_ref() {
+            ui.bind_logic_world(handle.world_services());
+        }
+        // InGameUI.cpp:1157 creates this layout unconditionally. Recorder's
+        // initControls only changes the visibility of the existing window.
+        self.with_window_event_effects(None, |effects| {
+            effects.with_manager(|manager, effects| {
+                crate::gui::callbacks::replay_controls::create_replay_control(manager, effects)
+            })
+        });
+        Ok(())
     }
 
     fn ensure_receiving_in_game_ui(&mut self) {
@@ -2200,6 +2198,58 @@ mod native_world_install_tests {
 #[cfg(test)]
 mod load_screen_latch_owner_tests {
     use super::GameClient;
+
+    #[test]
+    fn replay_controls_load_after_early_window_events_and_follow_the_recorder() {
+        crate::test_support::ensure_ambient_host();
+        let mut client = GameClient::new_with_input_authority(
+            super::ClientInputAuthority::NativeHosted,
+        ).unwrap();
+        // The display's IME setup lends the UI before init_game_subsystems.
+        client.with_window_event_effects(None, |_| {});
+        assert!(client.in_game_ui_subsystem().is_some());
+        client.window_manager_owner_ref().with_manager(|manager| {
+            manager.bind_layout_source(|path| {
+                assert_eq!(path, "Window/ReplayControl.wnd");
+                Ok(Some(concat!(
+                    "FILE_VERSION = 2;\nWINDOW\nWINDOWTYPE = USER;\n",
+                    "NAME = \"ReplayControl.wnd:ParentReplayControl\";\n",
+                    "STATUS = ENABLED+HIDDEN+SEE_THRU;\n",
+                    "SYSTEMCALLBACK = \"ReplayControlSystem\";\n",
+                    "INPUTCALLBACK = \"ReplayControlInput\";\n",
+                    "CHILD\nWINDOW\nWINDOWTYPE = PUSHBUTTON;\n",
+                    "NAME = \"ReplayControl.wnd:ButtonPause\";\n",
+                    "STATUS = ENABLED+SEE_THRU;\nEND\nEND\n",
+                ).into()))
+            });
+        });
+        client.init_receiving_in_game_ui().unwrap();
+        let root = client.window_manager_owner_ref().with_manager_ref(|manager| {
+            manager.find_window_by_name("ReplayControl.wnd:ParentReplayControl").unwrap()
+        });
+        assert!(root.borrow().is_hidden());
+        client.admit_replay_control_visibility(false);
+        assert!(!root.borrow().is_hidden());
+        // Retail ReplayControl.wnd marks every control SEE_THRU. As in
+        // GameWindowManager.cpp:1273 it paints nothing, even during playback.
+        client.window_manager_owner_ref().with_manager(|manager| {
+            let button = manager.find_window_by_name("ReplayControl.wnd:ButtonPause").unwrap();
+            assert!(!button.borrow().is_hidden());
+            let draws = std::rc::Rc::new(std::cell::Cell::new(0));
+            for window in [&root, &button] {
+                let draws = draws.clone();
+                window.borrow_mut().set_draw_callback(move |_, _, _| draws.set(draws.get() + 1));
+            }
+            manager.draw_all(&mut Default::default());
+            assert_eq!(draws.get(), 0);
+            // A mod may supply a visible child below a transparent parent.
+            button.borrow_mut().clear_status(crate::gui::game_window::WindowStatus::SEE_THRU);
+            manager.draw_all(&mut Default::default());
+            assert_eq!(draws.get(), 1);
+        });
+        client.admit_replay_control_visibility(true);
+        assert!(root.borrow().is_hidden());
+    }
 
     #[test]
     fn shell_first_load_memory_is_owned_by_the_persistent_client() {

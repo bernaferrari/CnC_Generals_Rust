@@ -519,6 +519,9 @@ impl CnCGameEngine {
                 is_skirmish: Some(self.game_logic.score_screen_is_skirmish()),
                 session_difficulty: self.game_logic.score_screen_session_difficulty(),
                 skirmish_outcome: self.game_logic.score_screen_skirmish_outcome(),
+                replay_multiplayer: (self.game_logic.game_mode() == crate::game_logic::GameMode::Replay)
+                    .then(|| self.receiving_observer_multiplayer()),
+                map_name: self.presentation_or_boot_map_name(),
                 recorded_replay,
             };
             self.game_client

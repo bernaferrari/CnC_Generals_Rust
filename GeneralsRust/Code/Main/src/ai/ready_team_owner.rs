@@ -15,6 +15,8 @@ impl GameLogic {
     }
 
     pub(crate) fn check_owned_ai_ready_teams(&mut self, player: u32) {
+        // AIPlayer.cpp:2790 checks the controller, including during playback.
+        let skirmish = AiWorldView::new(self).player_is_skirmish_ai(player);
         let mut index = 0;
         loop {
             let Some(node) = self
@@ -121,7 +123,7 @@ impl GameLogic {
                 team.write()
                     .unwrap_or_else(|error| error.into_inner())
                     .set_active();
-                if !ordinary && self.game_mode() == GameMode::Skirmish {
+                if !ordinary && skirmish {
                     if let Some(engine) = self.script_interpreter() {
                         engine
                             .frame_mut()

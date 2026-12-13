@@ -789,7 +789,7 @@ impl CnCGameEngine {
             mode,
             faction,
             map,
-            skirmish,
+            mut skirmish,
             player_template,
             game_info_starting_cash,
             is_campaign_session,
@@ -937,7 +937,7 @@ impl CnCGameEngine {
                     faction
                 );
                 match self.host_apply_skirmish_config_authority(&synthesized) {
-                    Ok(()) => {}
+                    Ok(()) => skirmish = Some(synthesized),
                     Err(e) => {
                         warn!("Rejecting synthesized Skirmish start before map load: {e}");
                         self.return_to_main_menu_after_match()?;
@@ -1111,7 +1111,10 @@ impl CnCGameEngine {
             let recordable = if let Some(admission) =
                 self.game_logic.initial_skirmish_admission.as_ref()
             {
-                match crate::skirmish_config::replay_admission::recording_info(admission) {
+                let lobby = skirmish.as_ref().filter(|_| mode == GameMode::Skirmish);
+                match crate::skirmish_config::replay_admission::recording_info_for_start(
+                    admission, lobby,
+                ) {
                     Ok((info, local)) => {
                         self.game_logic
                             .replay_pending

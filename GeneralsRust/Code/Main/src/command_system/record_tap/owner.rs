@@ -3,6 +3,57 @@ use super::*;
 use game_engine::common::recorder::{RecorderOwnerEffects, RecorderOwnerInputs, ReplayHeader};
 
 impl GameLogic {
+    pub(crate) fn record_input_command(&mut self, command: &GameCommand) {
+        if let Some(message) =
+            game_command_to_message_in(command, self.receiving_module_content.as_ref())
+        {
+            self.replay_pending.recorded_messages.push(message);
+        }
+    }
+
+    /// Dispatch one non-lifecycle source message at the borrowed command cursor.
+    pub(crate) fn dispatch_admitted_message_owned(
+        &mut self,
+        message: &GameMessage,
+    ) -> Vec<GameCommand> {
+        assert!(
+            !matches!(
+                message.get_type(),
+                GameMessageType::ClearGameData | GameMessageType::NewGame
+            ),
+            "lifecycle requires the driving Engine command boundary"
+        );
+        apply_replay_messages_in(
+            &mut self.replay_pending,
+            std::slice::from_ref(message),
+            self.receiving_module_content.as_ref(),
+        );
+        let mut commands = std::mem::take(&mut self.replay_pending.commands);
+        // GameLogicDispatch.cpp resolves the issuing player's selected AI group
+        // at this cursor. A selection earlier in this very frame may have changed
+        // it. Keep explicit sources and player-wide operations independent.
+        use GameMessageType::*;
+        if !matches!(
+            message.get_type(),
+            CreateSelectedGroup(..)
+                | CreateSelectedGroupNoSound(..)
+                | RemoveFromSelectedGroup(..)
+                | DestroySelectedGroup(..)
+                | EnableRetaliationMode(..)
+                | PurchaseScience(..)
+                | PlaceBeacon(..)
+                | RemoveBeacon(..)
+                | SetBeaconText(..)
+        ) {
+            for command in &mut commands {
+                if command.selected_units.is_empty() {
+                    command.selected_units = self.player_selected_objects(command.player_id);
+                }
+            }
+        }
+        commands
+    }
+
     /// Open the startup replay and apply its seed to this candidate immediately.
     pub(crate) fn playback_replay_owned(
         &mut self,
@@ -133,6 +184,7 @@ impl ReplayPendingState {
         apply_replay_messages(self, &output);
     }
 
+    #[cfg(test)]
     pub(crate) fn record_command_owned(&mut self, command: &GameCommand) {
         if let Some(message) = game_command_to_message(command) {
             self.recorded_messages.push(message);
@@ -179,7 +231,9 @@ impl ReplayPendingState {
         let interval = self.recorder.get_game_info().get_crc_interval();
         // C++ GameLogic.cpp:3629: `(m_frame % TheGameInfo->getCRCInterval()) == 0`
         // (includes frame 0 so initial-state desyncs are caught immediately).
-        interval > 0 && frame % interval == 0
+        // AI commands can re-enter this phase in the same frame. The
+        // recorder accepts only the first batch, so avoid a second world CRC.
+        self.last_recorder_update_frame != Some(frame) && interval > 0 && frame % interval == 0
     }
 
     /// Complete the current compatibility command phase through the same
@@ -217,22 +271,6 @@ impl ReplayPendingState {
             }
         }
         host_queue.extend(std::mem::take(&mut self.commands));
-    }
-
-    /// Dispatch one non-lifecycle source message at the borrowed command cursor.
-    pub(crate) fn dispatch_admitted_message_owned(
-        &mut self,
-        message: &GameMessage,
-    ) -> Vec<GameCommand> {
-        assert!(
-            !matches!(
-                message.get_type(),
-                GameMessageType::ClearGameData | GameMessageType::NewGame
-            ),
-            "lifecycle requires the driving Engine command boundary"
-        );
-        apply_replay_messages(self, std::slice::from_ref(message));
-        std::mem::take(&mut self.commands)
     }
 
     pub(crate) fn admit_command_batch_owned(

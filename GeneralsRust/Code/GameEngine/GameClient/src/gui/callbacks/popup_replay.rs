@@ -358,7 +358,8 @@ pub fn popup_replay_update(
             if let Some(parent) = effects.popup_replay().parent.clone().as_ref() {
                 let layout = parent.borrow().get_layout();
                 if let Some(layout) = layout {
-                    layout.borrow_mut().hide(receiving_manager, true);
+                    // ScoreScreen holds a shared layout borrow throughout this callback.
+                    layout.borrow().hide(receiving_manager, true);
                 }
             }
             score_screen_enable_controls(true, effects);
@@ -474,6 +475,27 @@ use crate::gui::game_window::WindowEventEffects;
     use crate::gui::gadgets::{ListBox, TextEntry};
     use std::cell::RefCell;
     use std::rc::Rc;
+
+    #[test]
+    fn saved_replay_confirmation_closes_while_score_screen_reads_layout() {
+        crate::test_support::ensure_ambient_host();
+        let popup = Rc::new(RefCell::new(WindowLayout::new("PopupReplay.wnd".into())));
+        popup.borrow_mut().set_self_handle(&popup);
+        let parent = Rc::new(RefCell::new(GameWindow::new()));
+        popup.borrow_mut().add_window(parent.clone());
+        WindowEventEffects::with_standalone(|effects| {
+            effects.popup_replay_mut().parent = Some(parent.clone());
+            effects.popup_replay_mut().save_popup_start =
+                Some(Instant::now() - Duration::from_millis(SAVE_POPUP_DURATION_MS));
+            let borrowed = popup.borrow();
+            effects.with_manager(|manager, effects| {
+                popup_replay_update(&borrowed, None, manager, effects);
+            });
+            assert!(borrowed.is_hidden());
+            assert!(parent.borrow().is_hidden());
+            assert!(effects.popup_replay().save_popup_start.is_none());
+        });
+    }
 
     #[test]
     fn popup_replay_esc_char_is_consumed_before_key_up_like_cpp() {

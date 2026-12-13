@@ -1936,6 +1936,10 @@ pub struct ScoreScreenAcademySnapshot {
     pub session_difficulty: Option<i32>,
     /// C++ Skirmish battle-honor decision captured from the receiving match.
     pub skirmish_outcome: Option<ScoreScreenSkirmishOutcome>,
+    /// Replay mode and map must survive the world reset before score display.
+    /// Some(false) is a solo replay, distinct from a live campaign.
+    pub replay_multiplayer: Option<bool>,
+    pub map_name: String,
     pub recorded_replay: Option<crate::gui::shell::replay_menu::ReplayMenuInputs>,
 }
 
@@ -2585,7 +2589,27 @@ pub fn score_screen_init(
             .get_user_data::<ScoreScreenAcademySnapshot>()
             .and_then(|snapshot| snapshot.is_skirmish)
     });
-    if receiving_single_player == Some(true) {
+    let replay_multiplayer = effects.score_screen().parent.as_ref().and_then(|window| {
+        window.borrow().get_user_data::<ScoreScreenAcademySnapshot>()
+            .map(|snapshot| snapshot.replay_multiplayer)
+    }).unwrap_or_else(|| {
+        TheGameLogic::is_in_replay_game().then(|| {
+            get_recorder().lock().is_ok_and(|recorder| recorder.is_multiplayer())
+        })
+    });
+    if let Some(multiplayer) = replay_multiplayer {
+        effects.with_manager(|manager, effects| {
+            let state = effects.score_screen_mut();
+            hide_window(&state.button_save_replay, true, manager);
+            if multiplayer {
+                init_replay_multiplayer(state, manager);
+            } else {
+                state.override_player_display_name = true;
+                init_replay_single_player(state, manager);
+            }
+            manager.transition_set_group("ScoreScreenShow", false, None);
+        });
+    } else if receiving_single_player == Some(true) {
         // Match the original single-player branch: the score row uses the GUI
         // generic Player label and replay saving is unavailable here.
         effects.score_screen_mut().override_player_display_name = true;
@@ -2601,34 +2625,6 @@ pub fn score_screen_init(
         }
     } else if receiving_skirmish == Some(true) {
         effects.with_manager(|manager, effects| init_skirmish(effects.score_screen_mut(), manager));
-    } else if TheGameLogic::is_in_replay_game() {
-        if let Some(parent) = effects.score_screen().parent.clone().as_ref() {
-            if let Some(button) = parent
-                .borrow()
-                .find_child_by_id(effects.score_screen().button_save_replay_id)
-            {
-                let _ = effects
-                    .with_manager(|manager, effects| button.borrow_mut().hide(true, manager));
-            }
-        }
-        if let Ok(recorder) = get_recorder().lock() {
-            if recorder.is_multiplayer() {
-                effects.with_manager(|manager, effects| {
-                    init_replay_multiplayer(effects.score_screen_mut(), manager)
-                });
-            } else {
-                {
-                    let value = true;
-                    effects.score_screen_mut().override_player_display_name = value
-                };
-                effects.with_manager(|manager, effects| {
-                    init_replay_single_player(effects.score_screen_mut(), manager)
-                });
-            }
-        }
-        effects.with_manager(|manager, effects| {
-            manager.transition_set_group("ScoreScreenShow", false, None)
-        });
     } else if TheGameLogic::get_game_mode() == GAME_INTERNET {
         effects.with_manager(|manager, effects| {
             init_internet_multiplayer(effects.score_screen_mut(), manager)
@@ -3114,6 +3110,8 @@ mod tests {
                 is_skirmish: None,
                 session_difficulty: None,
                 skirmish_outcome: None,
+                replay_multiplayer: None,
+                map_name: String::new(),
                 recorded_replay: None,
             });
             Some(Rc::new(RefCell::new(window)))
@@ -3575,6 +3573,8 @@ mod owned_academy_snapshot_tests {
                     is_skirmish: None,
                     session_difficulty: None,
                     skirmish_outcome: None,
+                    replay_multiplayer: None,
+                    map_name: String::new(),
                     recorded_replay: None,
                 },
             );
