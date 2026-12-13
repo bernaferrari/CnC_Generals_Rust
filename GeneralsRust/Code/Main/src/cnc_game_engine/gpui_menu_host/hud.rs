@@ -453,6 +453,8 @@ impl RosterLayout {
 #[derive(PartialEq)]
 struct ObserverLabel {
     id: i32,
+    button: String,
+    hovered: bool,
     bounds: Rect,
     name: String,
     team: String,
@@ -737,6 +739,15 @@ impl CnCGameEngine {
                             && !list.borrow().is_hidden()
                         {
                             hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
+                            if !hud.observers.is_empty() {
+                                let (x, y) = self.mouse_position;
+                                if let Some(hit) = manager.get_window_under_cursor(x as i32, y as i32, false) {
+                                    let hit = hit.borrow();
+                                    for row in &mut hud.observers {
+                                        row.hovered = row.id == hit.get_id() || row.button == hit.get_name();
+                                    }
+                                }
+                            }
                         }
                         if let Some(info) = manager.find_window_by_name("ControlBar.wnd:ObserverPlayerInfoWindow") {
                             hud.read_observer_stats(&info.borrow(), &|key| manager.fetch_game_text(key));
@@ -889,6 +900,32 @@ impl CnCGameEngine {
 }
 
 impl Hud {
+    /// The original observer icon fires on press. Extend it to the paired
+    /// name only when WND hit testing returns that exact, still-visible label.
+    pub(crate) fn observer_button_at(
+        &self,
+        manager: &game_client::gui::window_manager::WindowManager,
+        x: i32,
+        y: i32,
+    ) -> Option<String> {
+        if self.observers.is_empty() || manager.modal_window().is_some()
+            || manager.get_capture().is_some() || manager.get_grab_window().is_some()
+        {
+            return None;
+        }
+        let hit = manager.get_window_under_cursor(x, y, false)?;
+        let hit = hit.borrow();
+        let row = self.observers.iter().find(|r| r.id == hit.get_id())?;
+        let parent = hit.get_parent()?;
+        let parent = parent.borrow();
+        if parent.is_hidden() || parent.get_name() != "ControlBar.wnd:ObserverPlayerListWindow" {
+            return None;
+        }
+        let button = parent.find_child_window(&row.button)?;
+        let button = button.borrow();
+        (button.is_enabled() && !button.is_hidden()).then(|| row.button.clone())
+    }
+
     fn read_observers(&mut self, list: &GameWindow, unassigned: &str) {
         // Pair the two authored columns locally. The original buttons retain
         // their artwork, hover states and hit targets.
@@ -910,6 +947,8 @@ impl Hud {
             let (name, team) = observer_parts(text.get_text(), button.get_tooltip(), unassigned);
             self.observers.push(ObserverLabel {
                 id: text.get_id(),
+                button: button.get_name().to_owned(),
+                hovered: false,
                 bounds: Rect::from_window(&text),
                 name: name.to_owned(),
                 team: team.to_owned(),
@@ -946,7 +985,13 @@ impl Hud {
             "ControlBar.wnd:ExpBarForeground"
             | "ControlBar.wnd:WinFlag"
             | "ControlBar.wnd:WinGeneralPortrait" => {
-                if let Some(image) = scheme_image::SchemeImage::read(win, resolve) {
+                if let Some(mut image) = scheme_image::SchemeImage::read(win, resolve) {
+                    if self.observer_stats.len() == 9 && win.get_name() == "ControlBar.wnd:WinFlag"
+                        && let Some(info) = win.get_parent()
+                        && let Some(back) = info.borrow().find_child_window("ControlBar.wnd:ButtonCancel")
+                    {
+                        image.fit_above_back(&Rect::from_window(&back.borrow()));
+                    }
                     self.delegated.push(image.id);
                     self.scheme_images.push(image);
                     return;
@@ -1055,6 +1100,7 @@ impl Hud {
             let font = (height * 0.47).clamp(10., 15.);
             return layer.child(row.bounds.layer(sx, sy)
                 .flex().items_center().overflow_hidden().gap_2().px_2()
+                .when(row.hovered, |cell| cell.bg(rgba(0x356181aa)))
                 .border_l_2().border_color(rgb(row.color))
                 .text_size(px(font)).line_height(px(height)).font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(0xeff6ff))

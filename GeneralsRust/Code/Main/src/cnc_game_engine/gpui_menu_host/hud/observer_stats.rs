@@ -14,6 +14,7 @@ enum Role {
 pub(super) struct Label {
     pub(super) id: i32,
     role: Role,
+    column: Option<i32>,
     bounds: Rect,
     text: String,
     color: u32,
@@ -34,17 +35,46 @@ impl Hud {
                 self.observer_stats.push(label);
             }
         }
+        // Retail fields overlap horizontally. Reflow only the complete
+        // snapshot, preserving each field's original WND paint slot and Y.
+        if self.observer_stats.len() == 9
+            && let Some(back) = info.find_child_window("ControlBar.wnd:ButtonCancel")
+        {
+            let back = Rect::from_window(&back.borrow());
+            let left = self
+                .observer_stats
+                .iter()
+                .map(|label| label.bounds.0)
+                .min()
+                .unwrap();
+            let width = back.0 - left - back.2 / 6;
+            if width < 4 {
+                return;
+            }
+            for field in &mut self.observer_stats {
+                let (start, end) = match field.column {
+                    Some(i) => (width * i / 4, width * (i + 1) / 4),
+                    None => (0, width),
+                };
+                field.bounds.0 = left + start;
+                field.bounds.2 = end - start;
+            }
+        }
     }
 }
 
 impl Label {
     fn read(win: &GameWindow, localize: &impl Fn(&str) -> String) -> Option<Self> {
-        let role = match win.get_name().strip_prefix("ControlBar.wnd:StaticText")? {
-            "PlayerName" => Role::Player,
-            "ObsUnits" | "ObsBuildings" | "ObsUnitsKilled" | "ObsUnitsLost" => Role::Heading,
-            "NumberOfUnits" | "NumberOfBuildings" | "NumberOfUnitsKilled" | "NumberOfUnitsLost" => {
-                Role::Count
-            }
+        let (role, column) = match win.get_name().strip_prefix("ControlBar.wnd:StaticText")? {
+            "PlayerName" => (Role::Player, None),
+            "ObsUnits" => (Role::Heading, Some(0)),
+            "NumberOfUnits" => (Role::Count, Some(0)),
+            "ObsBuildings" => (Role::Heading, Some(1)),
+            "NumberOfBuildings" => (Role::Count, Some(1)),
+            "ObsUnitsKilled" => (Role::Heading, Some(2)),
+            "NumberOfUnitsKilled" => (Role::Count, Some(2)),
+            "ObsUnitsLost" => (Role::Heading, Some(3)),
+            "NumberOfUnitsLost" => (Role::Count, Some(3)),
             _ => return None,
         };
         let data = win.instance_data();
@@ -79,6 +109,7 @@ impl Label {
         Some(Self {
             id: win.get_id(),
             role,
+            column,
             bounds,
             text,
             color: color.rotate_left(8),
@@ -101,7 +132,14 @@ impl Label {
                 .justify_center()
                 .overflow_hidden()
                 .text_center()
-                .text_color(rgba(self.color))
+                .when(self.role == Role::Player, |name| {
+                    name.border_b_2().border_color(rgba(self.color))
+                })
+                .text_color(if self.role == Role::Heading {
+                    rgb(0xbad0df)
+                } else {
+                    rgb(0xf4f8ff)
+                })
                 .font_weight(weight)
                 .text_size(px(font))
                 .line_height(px(font * 1.12))
@@ -115,6 +153,52 @@ mod tests {
     use super::*;
     use game_client::gui::{gadgets::StaticText, game_window::WindowEventEffects};
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn observer_stats_label_routes_to_the_paired_button_only_when_available() {
+        use game_client::gui::window_manager::WindowManager;
+        crate::game_logic::ensure_world_ambient();
+        WindowEventEffects::with_standalone(|effects| {
+            let mut manager = WindowManager::new();
+            let list = manager
+                .create_window_with_id(None, 0, 0, 300, 50, 10, effects)
+                .unwrap();
+            let button = manager
+                .create_window_with_id(Some(&list), 0, 0, 20, 20, 11, effects)
+                .unwrap();
+            let text = manager
+                .create_window_with_id(Some(&list), 24, 0, 120, 20, 12, effects)
+                .unwrap();
+            for (win, name) in [
+                (&list, "ControlBar.wnd:ObserverPlayerListWindow"),
+                (&button, "ControlBar.wnd:ButtonPlayer4"),
+                (&text, "ControlBar.wnd:StaticTextPlayer4"),
+            ] {
+                win.borrow_mut().set_name(name);
+                win.borrow_mut().set_status_exact(WindowStatus::ENABLED);
+            }
+            text.borrow_mut().set_text("Commander").unwrap();
+            let mut hud = Hud::default();
+            hud.read_observers(&list.borrow(), "");
+            assert_eq!(
+                hud.observer_button_at(&manager, 80, 10).as_deref(),
+                Some("ControlBar.wnd:ButtonPlayer4")
+            );
+            assert_eq!(hud.observer_button_at(&manager, 10, 10), None);
+            assert_eq!(hud.observer_button_at(&manager, 150, 10), None);
+            manager.set_grab_window(Some(&text));
+            assert_eq!(hud.observer_button_at(&manager, 80, 10), None);
+            manager.set_grab_window(None);
+            manager.set_modal(list.clone()).unwrap();
+            assert_eq!(hud.observer_button_at(&manager, 80, 10), None);
+            manager.unset_modal(&list).unwrap();
+            manager.capture_mouse(&text).unwrap();
+            assert_eq!(hud.observer_button_at(&manager, 80, 10), None);
+            manager.release_capture(&text).unwrap();
+            button.borrow_mut().set_status_exact(WindowStatus::HIDDEN);
+            assert_eq!(hud.observer_button_at(&manager, 80, 10), None);
+        });
+    }
 
     #[test]
     fn observer_stats_follow_live_name_color_and_zero_counts_without_claiming_other_children() {
@@ -213,6 +297,26 @@ fn observer_stats_retail_projection_owns_only_the_nine_visible_text_slots() {
     }
     let mut hud = Hud::default();
     hud.read_observer_stats(&info.borrow(), &str::to_owned);
+    let back = manager
+        .find_window_by_name("ControlBar.wnd:ButtonCancel")
+        .unwrap();
+    let right = back.borrow().get_screen_position().0;
+    assert!(
+        hud.observer_stats
+            .iter()
+            .all(|field| field.bounds.0 + field.bounds.2 < right)
+    );
+    let columns = |role| {
+        let mut positions = hud
+            .observer_stats
+            .iter()
+            .filter(|label| label.role == role)
+            .map(|label| (label.bounds.0, label.bounds.2))
+            .collect::<Vec<_>>();
+        positions.sort_unstable();
+        positions
+    };
+    assert_eq!(columns(Role::Heading), columns(Role::Count));
     hud.delegated.sort_unstable();
     expected.sort_unstable();
     assert_eq!(hud.delegated, expected);

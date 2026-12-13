@@ -88,7 +88,7 @@ The general picker follows its visible columns with the arrow keys. Home and End
 
 In the modern replay library, use Up and Down to move through recordings or Home and End to jump to either end. The selection scrolls into view. Enter or a double-click starts the selected replay when playback is enabled.
 
-The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, faction icons keep their original buttons and the label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
+The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, clicking a name or its faction icon selects the same player. The label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
 
 Credits use the installed Credits.ini and game text. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
 
@@ -171,7 +171,7 @@ Select the China and GLA command centers in consecutive matches. Compare the fra
 
 In skirmish, press Tab or click the speech bubble to open the match roster. The compact GPUI panel has one row per occupied slot. Each row pairs the faction emblem with the player name and army, with team and status on the right. The top-right × uses the live Diplomacy.wnd Close button. Try Tab again, Escape and a mouse click on Close separately. The original HUD and classic style retain the original layout. Check that only occupied slots appear, that computer names are localized and that local and computer slots have no mute buttons. Campaign games use the same communicator to open the mission history. A modal window or focused text field retains its keyboard input.
 
-The modern report shows the player count in the first column heading. The first statistic stays close to the longest visible player name as the window widens. In replay observer mode the CPU or team label follows the name inside the original click target. The player detail panel reads the player name, four translated headings and four live counts independently. Each text field keeps its original draw order and player color.
+The modern report shows the player count in the first column heading. The first statistic stays close to the longest visible player name as the window widens. In replay observer mode the CPU or team label follows the name inside the original click target. The player detail panel reads the player name, four translated headings and four live counts independently. The player color underlines the name. Headings and counts share four equal columns, with the faction flag above Back. The original controls retain their draw order.
 
 ### Full lobbies and campaign history
 

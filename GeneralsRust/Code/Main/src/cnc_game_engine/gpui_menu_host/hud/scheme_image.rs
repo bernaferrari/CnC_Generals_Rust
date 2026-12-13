@@ -47,6 +47,24 @@ impl SchemeImage {
         })
     }
 
+    // Keep the faction art clear of the four statistics and leave the
+    // original Back button and all WND coordinates untouched.
+    pub(super) fn fit_above_back(&mut self, back: &Rect) {
+        let available = back.1 - self.bounds.1;
+        if available <= 0 || back.2 <= 0 {
+            return;
+        }
+        let height = (back.2 * self.bounds.3 / self.bounds.2).min(available);
+        if height > 0 {
+            self.bounds = Rect(
+                back.0,
+                self.bounds.1 + (available - height) / 2,
+                back.2,
+                height,
+            );
+        }
+    }
+
     pub(super) fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
         let aspect = self.bounds.2 as f32 * sx / (self.bounds.3 as f32 * sy);
         layer.child(
@@ -88,6 +106,17 @@ mod tests {
         });
         win.set_enabled_image(0, image("SNExpBar")).unwrap();
         win
+    }
+
+    #[test]
+    fn scheme_image_observer_flag_fits_above_back_and_clear_of_counts() {
+        let mut flag = SchemeImage {
+            id: 7,
+            bounds: Rect(320, 496, 160, 96),
+            art: gpui_image(image::DynamicImage::new_rgba8(8, 8)),
+        };
+        flag.fit_above_back(&Rect(532, 567, 66, 23));
+        assert_eq!(flag.bounds, Rect(532, 512, 66, 39));
     }
 
     #[test]

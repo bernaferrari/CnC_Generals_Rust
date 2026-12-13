@@ -486,6 +486,25 @@ impl CnCGameEngine {
         {
             return Ok(WindowInputReturnCode::NotUsed);
         }
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if msg == WindowMessage::LeftDown
+            && let Some(host) = self.gpui_menu.as_ref().filter(|host| host.hud_enabled)
+            && let Some(button) = self.game_client.window_manager_owner_ref()
+                .with_manager_ref(|manager| host.hud.observer_button_at(manager, x, y))
+        {
+            return self.with_native_window_input(
+                self.receiving_control_bar_callback_observation(),
+                true,
+                input_provenance,
+                |owner, context| {
+                    if owner.activate_projected_menu_button(&button, context) {
+                        WindowInputReturnCode::Used
+                    } else {
+                        WindowInputReturnCode::NotUsed
+                    }
+                },
+            );
+        }
         let control_bar_observation = self.receiving_control_bar_callback_observation();
         if control_bar_observation.mouse.is_none() {
             let requires_mouse = self
