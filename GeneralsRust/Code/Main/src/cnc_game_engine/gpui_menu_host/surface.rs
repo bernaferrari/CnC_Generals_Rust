@@ -415,8 +415,12 @@ impl Surface {
                 Paint::Rect(r, c) => rect(*r, x, y).bg(rgba(*c)),
                 Paint::Image(r, art, gray, alpha) => {
                     rect(*r, x, y).opacity(alpha.clamp(0., 1.)).child(
+                        // GPUI derives an intrinsic aspect ratio before ObjectFit runs.
+                        // Size to the authored quad, including nonuniform HUD scaling.
                         img(art.clone())
+                            .absolute().inset_0()
                             .size_full()
+                            .aspect_ratio((r.width * sx).max(1.) / (r.height * sy).max(1.))
                             .object_fit(ObjectFit::Fill)
                             .grayscale(*gray),
                     )

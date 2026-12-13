@@ -17,14 +17,11 @@ impl GameLogic {
     )
         -> game_engine::common::thing::receiving_module_content::UpgradeTooltipObservation
     + 'static {
-        let completed = self
-            .local_player_id()
-            .and_then(|id| self.get_player(id))
+        let player = self.local_player_id().and_then(|id| self.get_player(id));
+        let completed = player
             .map(|player| player.completed_upgrades.clone())
             .unwrap_or_default();
-        let selected_upgrades = self
-            .local_player_id()
-            .and_then(|id| self.get_player(id))
+        let selected_upgrades = player
             .and_then(|player| player.selected_objects.first())
             .and_then(|id| self.objects.get(id))
             .map(|object| object.applied_upgrades.clone());
@@ -33,6 +30,12 @@ impl GameLogic {
             .receiving_module_content
             .as_ref()
             .map(|content| content.action_definitions_shared());
+        let sciences = self.receiving_module_content.as_ref().map(|content| content.science_facts());
+        let owned = player.zip(sciences.as_deref()).map(|(player, facts)| {
+            player.unlocked_sciences.iter().chain(&completed)
+                .filter_map(|name| facts.science(name))
+                .collect::<Vec<_>>()
+        }).unwrap_or_default();
         move |command, name| {
             let template = definitions.find_upgrade(name);
             let completed = completed
@@ -40,10 +43,21 @@ impl GameLogic {
                 .any(|owned| owned.eq_ignore_ascii_case(name));
             game_engine::common::thing::receiving_module_content::UpgradeTooltipObservation {
                 command: commands.as_ref().and_then(|catalog| {
-                    catalog
-                        .buttons
-                        .find_command_button_resolved(command)
-                        .cloned()
+                    let mut button = catalog.buttons.find_command_button_resolved(command)?.clone();
+                    // ControlBarPopupDescription.cpp:247-280,498-505. Only the
+                    // hover copy gets the next unowned rank's text and price.
+                    // A fully purchased command still describes its last rank.
+                    if button.command.eq_ignore_ascii_case("PURCHASE_SCIENCE")
+                        && let Some(id) = button.parsed_science_required.iter()
+                            .find(|id| !owned.contains(id))
+                            .or_else(|| button.parsed_science_required.last())
+                        && let Some(info) = sciences.as_ref()?.definitions().find_science_info(*id)
+                    {
+                        button.text_label.clone_from(&info.display_name);
+                        button.descriptive_text.clone_from(&info.description);
+                        button.purchase_cost = info.science_purchase_point_cost;
+                    }
+                    Some(button)
                 }),
                 object_completed: selected_upgrades
                     .as_ref()

@@ -256,17 +256,16 @@ impl Radar {
                 layer = layer.child(edge.1.layer(sx, sy).bg(rgb(0x323232)));
             }
         }
-        let picture = |image: &Image| img(image.clone()).size_full().object_fit(ObjectFit::Fill);
+        let picture = |image: &Image, rect: Rect| img(image.clone()).absolute().inset_0()
+            .size_full().aspect_ratio((rect.2 as f32 * sx).max(1.) / (rect.3 as f32 * sy).max(1.))
+            .object_fit(ObjectFit::Fill);
         for image in self.layers.iter().flatten() {
-            layer = layer.child(self.map.layer(sx, sy).child(picture(image)));
+            layer = layer.child(self.map.layer(sx, sy).child(picture(image, self.map)));
         }
         if let Some(icon) = &self.hero_reticle {
             for r in &self.reticles {
-                layer = layer.child(
-                    Rect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1)
-                        .layer(sx, sy)
-                        .child(picture(icon)),
-                );
+                let rect = Rect(r.x1, r.y1, r.x2 - r.x1, r.y2 - r.y1);
+                layer = layer.child(rect.layer(sx, sy).child(picture(icon, rect)));
             }
         }
         if self.lines.is_empty() {

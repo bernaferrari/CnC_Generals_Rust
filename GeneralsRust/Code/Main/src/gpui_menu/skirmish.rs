@@ -323,7 +323,9 @@ pub(super) fn render(
     let show_sidebar =
         !map.is_empty() || !map_actions.is_empty() || !captions.is_empty() || !stats.is_empty();
     let border = rgba(0x6287a7b8);
-    let compact = width < 1024. || height < 740.;
+    // The full roster, medal rack and map statistics share the height left
+    // after both fixed footers. Reserve their gutters only on taller screens.
+    let compact = width < 1024. || height < if map_browser { 740. } else { 808. };
     let narrow = width < 920.;
     let actions = div()
         .flex()

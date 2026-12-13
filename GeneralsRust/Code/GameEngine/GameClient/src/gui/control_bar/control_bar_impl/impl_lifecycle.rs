@@ -1199,9 +1199,10 @@ impl ControlBar {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.ui_dirty = false;
-        if self.science_state.is_visible
-            || !leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager)
-        {
+        // ControlBar.cpp:1698 checks the actual window. GenExpFade hides it
+        // for eight frames even though the player has requested it open.
+        // Reopening on a dirty frame would restart that fade indefinitely.
+        if !leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager) {
             self.show_purchase_science(receiving_manager, effects);
         }
 

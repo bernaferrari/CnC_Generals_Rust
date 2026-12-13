@@ -78,3 +78,9 @@ For a replay check, use a random opponent and leave start positions unassigned. 
 For the shortcut tray, unlock a power and clear the selection. Check that the tray slides into place and the recharge clock continues. Switch HUDs during recharge. When several sources provide the same power, the most ready source should determine the clock. Check that the tray slides out when the last source is lost.
 
 For replay file dialogs, use a temporary profile and an isolated Desktop. Verify the full filename before confirming a copy, deletion or overwrite. Move the selected file away while its delete dialog is open. Closing the resulting error should return to a refreshed list without affecting another recording.
+
+At 1344×756, compare the China cash frame, command cameos and radar against WND. GPUI images use the destination rectangle’s aspect ratio before fitting the atlas crop. This keeps the artwork aligned with the original hit targets on wide screens.
+
+Open promotions with the stars button while the HUD is refreshing. The nine-frame fade should finish, then a press held across multiple updates should purchase exactly one eligible promotion. Check the point balance, disabled alternatives and Done. Start a second match with a different faction to verify the window art changes with the control bar.
+
+In Challenge, select a general twice, hover a different portrait and then select it. Hover should leave the first checkmark in place. Selecting the second portrait should move the checkmark and leave Play available.

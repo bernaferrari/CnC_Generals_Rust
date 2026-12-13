@@ -531,11 +531,12 @@ impl Hud {
                     .text_size(px(font * 0.86)).child(row.team.clone()))));
         }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
+            let aspect = (icon.bounds.2 as f32 * sx).max(1.) / (icon.bounds.3 as f32 * sy).max(1.);
             let full_overlay = |art: &Artwork| {
                 img(art.clone())
                     .absolute()
                     .inset_0()
-                    .size_full()
+                    .size_full().aspect_ratio(aspect)
                     .object_fit(ObjectFit::Fill)
             };
             let focus = icon.hot;
@@ -562,7 +563,7 @@ impl Hud {
                             .absolute()
                             .left(px(icon.offset.0 as f32 * sx))
                             .top(px(icon.offset.1 as f32 * sy))
-                            .size_full()
+                            .size_full().aspect_ratio(aspect)
                             .grayscale(icon.grayscale)
                             .object_fit(ObjectFit::Fill),
                     )

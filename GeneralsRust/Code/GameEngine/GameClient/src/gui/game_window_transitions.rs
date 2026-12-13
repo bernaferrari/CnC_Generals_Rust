@@ -2525,10 +2525,12 @@ impl TransitionWindow {
     }
 
     fn is_finished(&self) -> bool {
-        self.transition
-            .as_ref()
-            .map(|t| t.is_finished())
-            .unwrap_or(true)
+        // A shell layout can disappear while its group is reversing. With no
+        // target, the final frame cannot unhide a window or signal completion.
+        // Never let a retired layout hold the next (in-game) group pending.
+        // Unnamed effects like ControlBarArrow resolve their own geometry.
+        (!self.win_name.is_empty() && self.win.as_ref().is_none_or(|win| win.strong_count() == 0))
+            || self.transition.as_ref().is_none_or(|t| t.is_finished())
     }
 
     fn reverse(&mut self, window_access: &mut TransitionWindowAccess<'_, '_>) {
@@ -2966,6 +2968,38 @@ mod tests {
             None,
         );
         f(&mut access)
+    }
+
+    #[test]
+    fn retired_shell_fade_releases_the_pending_group_but_unnamed_effects_still_step() {
+        crate::test_support::ensure_ambient_host();
+        let mut handler = GameWindowTransitionsHandler::new();
+        let target = Rc::new(RefCell::new(GameWindow::new()));
+        let mut fade = TransitionWindow::new();
+        fade.win_name = "Menu.wnd:Parent".into();
+        fade.win = Some(Rc::downgrade(&target));
+        fade.transition = Some(Box::new(FadeTransition::new()));
+        let mut outgoing = TransitionGroup::new();
+        outgoing.add_window(fade);
+        outgoing.direction_multiplier = -1;
+        outgoing.current_frame = 3;
+        let mut incoming = TransitionGroup::new();
+        let mut arrow = TransitionWindow::new();
+        arrow.transition = Some(Box::new(ControlBarArrowTransition::new()));
+        incoming.add_window(arrow);
+        handler.groups = vec![outgoing, incoming];
+        handler.current_group = Some(0);
+        handler.pending_group = Some(1);
+        with_access(|access| {
+            handler.update(access);
+            assert_eq!(handler.current_group, Some(0));
+            drop(target);
+            handler.update(access);
+            assert_eq!(handler.current_group, Some(1));
+            handler.update(access);
+            assert_eq!(handler.groups[1].current_frame, 1);
+            assert!(!handler.is_finished());
+        });
     }
 
     #[test]

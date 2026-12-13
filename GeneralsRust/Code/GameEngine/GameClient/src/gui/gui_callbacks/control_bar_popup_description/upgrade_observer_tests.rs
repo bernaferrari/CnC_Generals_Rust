@@ -3,6 +3,41 @@ use super::*;
 use game_engine::common::system::upgrade::UpgradeTemplate;
 
 use crate::gui::game_window::WindowEventEffects;
+
+#[test]
+fn receiving_promotion_tooltip_shows_rank_description_and_point_cost() {
+    crate::test_support::ensure_ambient_host();
+    let mut manager = WindowManager::new();
+    let parent = manager.test_create_window(None, 0, 0, 500, 150).unwrap();
+    let mut field = |suffix: &str| {
+        let window = manager.test_create_window(Some(&parent), 0, 0, 480, 20).unwrap();
+        let name = format!("ControlBarPopupDescription.wnd:StaticText{suffix}");
+        window.borrow_mut().set_id(NameKeyGenerator::name_to_key(&name) as i32);
+        window
+    };
+    let name = field("Name");
+    let description = field("Description");
+    let cost = field("Cost");
+    let layout = Rc::new(RefCell::new(WindowLayout::new("PromotionTooltip".into())));
+    layout.borrow_mut().add_window(parent);
+    let command = IniCommandButton {
+        command: "PURCHASE_SCIENCE".into(),
+        text_label: "Training".into(),
+        descriptive_text: "New units start as veterans.".into(),
+        purchase_cost: 2,
+        sciences_ids: vec![99],
+        ..Default::default()
+    };
+    let source = UpgradeTooltipSource::Receiving(&|_, _| panic!("already observed"));
+    WindowEventEffects::with_standalone(|effects| {
+        populate_layout_for_command(&layout, &command, None, None, &mut manager, source, effects);
+    });
+    assert_eq!(name.borrow().get_text(), command.text_label);
+    assert_eq!(description.borrow().get_text(), command.descriptive_text);
+    assert!(!cost.borrow().is_hidden());
+    assert_eq!(cost.borrow().get_text(), format_template(&GameText::fetch("TOOLTIP:ScienceCost"), &["2".into()]));
+}
+
 #[test]
 fn receiving_upgrade_tooltip_uses_own_purchased_conflicting_and_cost_observations() {
     crate::test_support::ensure_ambient_host();

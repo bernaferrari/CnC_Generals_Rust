@@ -37,6 +37,7 @@ const MAX_MESSAGE: usize = 1024 * 1024;
 pub(crate) enum MenuAction {
     Press(String),
     RightPress(String),
+    ChallengeHover { name: String, entering: bool },
     EditText,
     RenameSave { index: usize, value: String },
     SubmitText(String),
@@ -51,7 +52,8 @@ impl MenuAction {
             Self::DismissCredits => SharedString::from("credits-back"),
             Self::RenameSave { index, .. } => SharedString::from(format!("rename/{index}")),
             Self::EditText => SharedString::from("text-edit"),
-            Self::Press(name) | Self::RightPress(name) | Self::SubmitText(name) => {
+            Self::Press(name) | Self::RightPress(name) | Self::SubmitText(name)
+            | Self::ChallengeHover { name, .. } => {
                 SharedString::from(name.clone())
             }
             Self::Select { name, index } => SharedString::from(format!("{name}/{index}")),
@@ -265,7 +267,7 @@ impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
             (Self::Credits(_), MenuAction::DismissCredits) => true,
-            (Self::ChallengeRoster(cards), MenuAction::Press(name)) => {
+            (Self::ChallengeRoster(cards), MenuAction::Press(name) | MenuAction::ChallengeHover { name, .. }) => {
                 cards.iter().any(|card| card.enabled && card.name == *name)
             }
             (Self::SaveRow { action: MenuAction::Select { index, .. }, new_save: false,
@@ -2310,11 +2312,17 @@ fn render_challenge_roster(
                     .children(details.into_iter().map(|text| div().truncate().text_xs()
                         .text_color(rgb(0xb1c6dd)).child(text.to_owned()))));
             if card.enabled {
+                let name = card.name.clone();
                 tile.tab_index(i as isize)
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(rgb(0xffffff)))
                     .hover(|s| s.border_color(rgb(0xffdc99)).bg(rgb(0x203b56)))
                     .active(|s| s.bg(rgb(0x2a465d)))
+                    .on_hover(cx.listener(move |_, over: &bool, _, cx| {
+                        activate(cx, revision, MenuAction::ChallengeHover {
+                            name: name.clone(), entering: *over,
+                        }, Vec::new());
+                    }))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         activate(cx, revision, event.clone(), view.text_edits(cx));
                     }))
@@ -3618,6 +3626,12 @@ mod tests {
         assert!(!control.permits(&MenuAction::Press(card(1, true).name)));
         assert!(!control.permits(&MenuAction::Press(card(6, true).name)));
         assert!(!control.permits(&MenuAction::RightPress(card(7, true).name)));
+        for entering in [true, false] {
+            let hover = |slot| MenuAction::ChallengeHover { name: card(slot, true).name, entering };
+            assert!(control.permits(&hover(7)));
+            assert!(!control.permits(&hover(1)));
+            assert!(!control.permits(&hover(6)));
+        }
     }
 
     #[test]

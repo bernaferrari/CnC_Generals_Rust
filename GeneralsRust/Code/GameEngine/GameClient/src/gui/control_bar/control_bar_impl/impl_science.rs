@@ -318,6 +318,31 @@ const CONTROL_BAR_PARENT: &str = "ControlBar.wnd:ControlBarParent";
 const GEN_EXP_POINTS_AVAILABLE: &str = "GeneralsExpPoints.wnd:StaticTextRankPointsAvailable";
 const GEN_EXP_TITLE: &str = "GeneralsExpPoints.wnd:StaticTextTitle";
 
+// ControlBarScheme.cpp:653-661. The WND defaults to the China background.
+// Scale the mapped region, not the backing texture or the authored window.
+fn apply_purchase_science_art(
+    name: &str,
+    (mult_x, mult_y): (f32, f32),
+    manager: &mut WindowManager,
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+) {
+    let Some(parent) = manager.find_window_by_name(GEN_EXP_PARENT) else {
+        return;
+    };
+    let mut parent = parent.borrow_mut();
+    let Some(image) = leftover_mapped_image(name) else {
+        let _ = parent.clear_enabled_image(0);
+        return;
+    };
+    let width = (image.width as f32 * mult_x) as i32;
+    let height = (image.height as f32 * mult_y) as i32;
+    let _ = parent.set_enabled_image(0, image);
+    parent.set_status(crate::gui::game_window::WindowStatus::IMAGE);
+    let _ = effects.with_receiving_manager(manager, |effects| {
+        parent.set_size(width, height, effects)
+    });
+}
+
 type PurchaseScienceWindow = Option<std::rc::Rc<std::cell::RefCell<GameWindow>>>;
 
 fn purchase_science_window_slot(name: &str) -> Option<(usize, usize)> {
@@ -363,9 +388,9 @@ fn collect_purchase_science_windows(
     }
 }
 
-/// Resolve the first tree match for each authored cameo in one walk. Hide
-/// them afterward in rank/index order to preserve focus and capture cleanup.
-fn leftover_hide_all_purchase_science_windows(
+/// Resolve each authored cameo once. Hiding a button releases mouse capture,
+/// so a refresh between mouse-down and mouse-up must leave live slots alone.
+fn purchase_science_windows(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
 ) -> [Vec<PurchaseScienceWindow>; 3] {
     let ranks = [
@@ -376,9 +401,6 @@ fn leftover_hide_all_purchase_science_windows(
     let mut remaining = ranks.iter().sum();
     let mut windows = ranks.map(|count| vec![None; count]);
     collect_purchase_science_windows(receiving_manager.get_window_list(), &mut windows, &mut remaining);
-    for window in windows.iter().flatten().flatten() {
-        let _ = receiving_manager.hide_window(window, true);
-    }
     windows
 }
 
@@ -462,6 +484,16 @@ impl ControlBar {
             leftover_ensure_named_window(BUTTON_GENERAL, receiving_manager, effects);
             leftover_hide_window(GEN_EXP_PARENT, true, receiving_manager);
             leftover_hide_window("GeneralsExpPoints.wnd", true, receiving_manager);
+            // The windowed host can select the scheme before opening this layout.
+            if let Some((name, scale)) = game_engine::common::ini::get_control_bar_scheme_manager()
+                .and_then(|manager| {
+                    let manager = manager.read();
+                    let scheme = manager.get_active_scheme()?;
+                    Some((scheme.power_purchase_image.clone(), manager.get_multiplier()))
+                })
+            {
+                apply_purchase_science_art(&name, scale, receiving_manager, effects);
+            }
         }
         leftover_bind_purchase_science_windows_init(receiving_manager, effects);
         self.science_layout_loaded =
@@ -477,16 +509,23 @@ impl ControlBar {
         &self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        let rank_windows = leftover_hide_all_purchase_science_windows(receiving_manager);
+        let rank_windows = purchase_science_windows(receiving_manager);
         let mut apply_rank = |prefix: &str, windows: &[PurchaseScienceWindow], buttons: &[ScienceButtonState]| {
+            for unused in windows.iter().skip(buttons.len()).flatten() {
+                if !unused.borrow().is_hidden() {
+                    let _ = receiving_manager.hide_window(unused, true);
+                }
+            }
             for (i, button) in buttons.iter().enumerate() {
                 let found = match windows.get(i) {
                     Some(win) => win.clone(),
                     None => leftover_find_window(&format!("GeneralsExpPoints.wnd:{prefix}{i}"), receiving_manager),
                 };
                 if let Some(win) = found {
-                    let _ = receiving_manager
-                        .hide_window(&win, button.is_hidden || button.command_name.is_empty());
+                    let hidden = button.is_hidden || button.command_name.is_empty();
+                    if win.borrow().is_hidden() != hidden {
+                        let _ = receiving_manager.hide_window(&win, hidden);
+                    }
                     let _ = win.borrow_mut().enable(button.is_enabled && !button.is_purchased);
                     {
                         let mut win = win.borrow_mut();
@@ -594,13 +633,12 @@ impl ControlBar {
         &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        if leftover_find_window(GEN_EXP_PARENT, receiving_manager).is_some() {
-            if leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager) {
-                self.science_state.is_visible = false;
-                return;
-            }
-            leftover_hide_window(GEN_EXP_PARENT, true, receiving_manager);
+        // During the opening fade the parent is temporarily hidden. Finish
+        // the transition before hiding it or frame nine will reopen the panel.
+        if self.science_state.is_visible {
+            receiving_manager.transition_remove("GenExpFade", false, None);
         }
+        leftover_hide_window(GEN_EXP_PARENT, true, receiving_manager);
         leftover_hide_window("GeneralsExpPoints.wnd", true, receiving_manager);
         self.science_state.is_visible = false;
     }
@@ -622,10 +660,9 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
-        let hidden = leftover_find_window(GEN_EXP_PARENT, receiving_manager)
-            .map(|_| leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager))
-            .unwrap_or(!self.science_state.is_visible);
-        if hidden {
+        if !self.science_state.is_visible
+            && leftover_window_is_hidden(GEN_EXP_PARENT, receiving_manager)
+        {
             self.show_purchase_science_receiving(game_ending, receiving_manager, effects);
         } else {
             self.hide_purchase_science(receiving_manager);
@@ -1671,6 +1708,12 @@ impl ControlBar {
                 guard.set_size(width.max(1), height.max(1), effects)
             });
         }
+        apply_purchase_science_art(
+            &scheme.power_purchase_image,
+            (mult_x, mult_y),
+            receiving_manager,
+            effects,
+        );
         self.leftover_set_up_down_images(receiving_manager);
     }
 
@@ -3167,7 +3210,53 @@ mod science_vec_gate_tests {
     use super::*;
 
     #[test]
+    fn purchase_science_art_tracks_late_layout_and_faction_changes() {
+        use crate::display::image::{ICoord2D, Image, get_mapped_image_collection};
+
+        crate::test_support::ensure_ambient_host();
+        let schemes = game_engine::common::ini::get_control_bar_scheme_manager().unwrap();
+        let original = schemes.read().clone();
+        for (side, name) in [("TestGLA", "TestGLAPowers"), ("TestUSA", "TestUSAPowers")] {
+            let mut image = Image::with_name(name);
+            image.set_image_size(ICoord2D::new(392, 430));
+            get_mapped_image_collection().write().add_image(image);
+            schemes.write().new_control_bar_scheme(format!("{side}8x6"))
+                .power_purchase_image = name.into();
+        }
+        let mut bar = ControlBar::new();
+        let mut manager = WindowManager::new();
+        manager.set_screen_size(1344, 756);
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            bar.apply_control_bar_scheme_for_side("TestGLA", &mut manager, effects);
+            bar.ensure_generals_exp_layout(&mut manager, effects);
+            let parent = manager.find_window_by_name(GEN_EXP_PARENT).unwrap();
+            let check = |name: &str, size| {
+                let window = parent.borrow();
+                assert!(window.is_hidden());
+                assert!(window.get_status().contains(crate::gui::game_window::WindowStatus::IMAGE));
+                let art = window.instance_data().enabled_draw_data[0].image.as_ref().unwrap();
+                assert_eq!(art.name, name);
+                assert_eq!(window.get_size(), size);
+            };
+            check("TestGLAPowers", (658, 541));
+            let origin = parent.borrow().get_position();
+            manager.set_screen_size(1024, 720);
+            bar.apply_control_bar_scheme_for_side("TestUSA", &mut manager, effects);
+            check("TestUSAPowers", (501, 516));
+            assert_eq!(parent.borrow().get_position(), origin);
+            apply_purchase_science_art("AbsentPowers", (1., 1.), &mut manager, effects);
+            assert!(parent.borrow().instance_data().enabled_draw_data[0].image.is_none());
+            assert_eq!(parent.borrow().get_size(), (501, 516));
+        });
+        *schemes.write() = original;
+        for name in ["TestGLAPowers", "TestUSAPowers"] {
+            get_mapped_image_collection().write().remove_image(name);
+        }
+    }
+
+    #[test]
     fn purchase_science_rank_batch_keeps_first_case_insensitive_tree_match() {
+        crate::test_support::ensure_ambient_host();
         let owner = crate::gui::window_manager::WindowManagerOwner::new();
         crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
             owner.with_manager(|manager| {
@@ -3192,7 +3281,8 @@ mod science_vec_gate_tests {
                     first_candidate
                 };
 
-                let windows = leftover_hide_all_purchase_science_windows(manager);
+                let windows = purchase_science_windows(manager);
+                ControlBar::new().leftover_apply_purchase_science_windows(manager);
                 assert!(std::rc::Rc::ptr_eq(windows[1][10].as_ref().unwrap(), &expected));
                 assert!(std::rc::Rc::ptr_eq(windows[0][0].as_ref().unwrap(), &distinct));
                 assert!(expected.borrow().is_hidden());
@@ -3228,6 +3318,65 @@ mod science_vec_gate_tests {
             &required_ids,
             &required_names
         ));
+    }
+
+    #[test]
+    fn promotion_refresh_preserves_capture_until_the_cameo_disappears() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = WindowManager::new();
+        let mut bar = ControlBar::new();
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            let button = manager.create_window(None, 0, 0, 32, 32, effects).unwrap();
+            button.borrow_mut().set_name("GeneralsExpPoints.wnd:ButtonRank1Number0");
+            bar.science_state.rank1_buttons = vec![ScienceButtonState {
+                command_name: "Command_Promotion".into(),
+                science_type: SCIENCE_INVALID,
+                is_hidden: false,
+                is_enabled: true,
+                is_purchased: false,
+            }];
+            bar.leftover_apply_purchase_science_windows(&mut manager);
+            manager.capture_mouse(&button).unwrap();
+            bar.leftover_apply_purchase_science_windows(&mut manager);
+            assert!(Rc::ptr_eq(&manager.get_capture().unwrap(), &button));
+            bar.science_state.rank1_buttons.clear();
+            bar.leftover_apply_purchase_science_windows(&mut manager);
+            assert!(manager.get_capture().is_none());
+            assert!(button.borrow().is_hidden());
+        });
+    }
+
+    #[test]
+    fn promotion_fade_finishes_even_when_every_frame_refreshes_the_context() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let mut bar = ControlBar::new();
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            owner.with_manager(|manager| {
+                manager.init_with_transition_ini_for_test(
+                    "WindowTransition GenExpFade\nWindow\nWinName = GeneralsExpPoints.wnd:GenExpParent\nStyle = WINFADE\nFrameDelay = 0\nEND\nFireOnce = Yes\nEND",
+                );
+                bar.toggle_purchase_science_receiving(false, manager, effects);
+                for frame in 1..=9 {
+                    bar.mark_ui_dirty();
+                    bar.evaluate_context_ui(manager, effects).unwrap();
+                    manager.update(effects);
+                    assert_eq!(leftover_window_is_hidden(GEN_EXP_PARENT, manager), frame < 9);
+                }
+                bar.toggle_purchase_science_receiving(false, manager, effects);
+                assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
+                assert!(!bar.science_state.is_visible);
+
+                bar.toggle_purchase_science_receiving(false, manager, effects);
+                manager.update(effects);
+                bar.toggle_purchase_science_receiving(false, manager, effects);
+                for _ in 0..10 {
+                    manager.update(effects);
+                }
+                assert!(leftover_window_is_hidden(GEN_EXP_PARENT, manager));
+                assert!(!bar.science_state.is_visible);
+            });
+        });
     }
 
     #[test]

@@ -624,6 +624,17 @@ impl GeneralsGpuiHostView {
             if (repeat || !pressed) && !engine.keys_pressed.contains(&logical) {
                 return;
             }
+            // GeneralsExpPoints.cpp consumes Escape. This overlay deliberately
+            // declines keyboard focus, so give it first refusal before OPTIONS.
+            if pressed && logical == Key::Named(NamedKey::Escape)
+                && engine.current_state == super::GameState::InGame
+                && !engine.chat_panel.is_open()
+                && engine.control_bar.get_science_state().is_visible
+            {
+                let owner = engine.game_client.window_manager_owner_ref();
+                owner.with_manager(|manager| engine.control_bar.hide_purchase_science(manager));
+                return;
+            }
             let _ = engine.handle_keyboard_input(&logical, &physical, pressed, repeat);
         }
     }

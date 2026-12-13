@@ -773,6 +773,11 @@ impl CnCGameEngine {
                         }
                         game_client::gui::dispatch_os_click_named_window(&name, effects)
                     }
+                    MenuAction::ChallengeHover { name, entering } => {
+                        layout == "challengemenu.wnd" && effects.with_manager(|manager, effects| {
+                            hover_challenge_general(manager, effects, &name, entering)
+                        })
+                    }
                     MenuAction::RightPress(name) => {
                         game_client::gui::dispatch_os_right_click_named_window(&name, effects)
                     }
@@ -1276,6 +1281,27 @@ fn fill_challenge_briefing(
 
 const GENERAL_POSITION: &str = "ChallengeMenu.wnd:GeneralPosition";
 
+// ChallengeMenu.cpp:537–575 previews a different general on entry and restores
+// the chosen biography on leave. Let the original MOUSETRACK gadget notify
+// its owner so the preview sound and state stay on the receiving game.
+fn hover_challenge_general(
+    manager: &mut WindowManager,
+    effects: &mut game_client::gui::game_window::WindowEventEffects<'_>,
+    name: &str,
+    entering: bool,
+) -> bool {
+    use game_client::gui::WindowMessage;
+    if !name.starts_with(GENERAL_POSITION) {
+        return false;
+    }
+    let Some(window) = manager.find_window_by_name(name) else { return false };
+    if window.borrow().is_hidden() || !window.borrow().is_enabled() {
+        return false;
+    }
+    let msg = if entering { WindowMessage::MouseEntering } else { WindowMessage::MouseLeaving };
+    manager.send_input_message(&window, msg, 0, 0, effects).is_handled()
+}
+
 /// ChallengeMenu.cpp assigns personas by the numeric WND suffix, not by
 /// visible order. The template can hide any subset of the twelve positions.
 fn project_challenge_roster(
@@ -1286,13 +1312,9 @@ fn project_challenge_roster(
     let playing = controls.iter().any(|control| matches!(control,
         MenuControl::Action { action: MenuAction::Press(name), .. }
             if name == "ChallengeMenu.wnd:ButtonPlay"));
-    let selected = playing.then(|| {
-        manager.find_window_by_name("ChallengeMenu.wnd:BioPortrait")?
-            .borrow().get_enabled_draw_data(0)?.image.map(|art| art.name)
-    }).flatten();
     let mut cards = Vec::new();
     controls.retain(|control| {
-        let MenuControl::Action { action: MenuAction::Press(name), enabled, .. } = control else {
+        let MenuControl::Action { action: MenuAction::Press(name), enabled, selected, .. } = control else {
             return true;
         };
         let Some(index) = name.strip_prefix(GENERAL_POSITION).and_then(|n| n.parse::<usize>().ok()) else {
@@ -1307,7 +1329,9 @@ fn project_challenge_roster(
         cards.push((index, ChallengeCard {
             name: name.clone(),
             enabled: *enabled,
-            selected: selected.as_deref().is_some_and(|art| general.bio_portrait_small() == Some(art)),
+            // BioPortrait follows the pointer. Only the checked gadget identifies
+            // the campaign that Play will launch.
+            selected: playing && *selected == Some(true),
             title,
             strategy: localize(general.bio_strategy()),
             branch: localize(general.bio_branch()),
@@ -1755,7 +1779,10 @@ fn collect_controls(
         return Some(());
     }
     let action = match window.widget() {
-        Some(WindowWidget::PushButton(button)) => Some((button.text(), None)),
+        Some(WindowWidget::PushButton(button)) => {
+            let selected = name.starts_with(GENERAL_POSITION).then(|| button.is_checked());
+            Some((button.text(), selected))
+        }
         Some(WindowWidget::RadioButton(button)) => {
             Some((button.label(), Some(button.is_selected())))
         }
@@ -2129,6 +2156,70 @@ mod challenge_tests {
         assert_eq!(briefing.commanders[0].name, "Commander A");
         assert_eq!(briefing.commanders[1].name, "Com");
         assert!(briefing.commanders[1].strategy.is_empty());
+    }
+
+    #[test]
+    fn challenge_hover_routes_to_retail_gadget_without_changing_checked_general() {
+        use game_client::gui::gadgets::PushButton;
+        use game_client::gui::game_window::{GWS_MOUSE_TRACK, WindowEventEffects, WindowMessage, WindowMsgHandled};
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut messages = Vec::new();
+        let mut effects = WindowEventEffects::new(&mut messages);
+        let mut manager = WindowManager::new();
+        let parent = manager.create_window_with_id(None, 0, 0, 100, 100, 1, &mut effects).unwrap();
+        let seen = Rc::new(RefCell::new(Vec::new()));
+        let callback = seen.clone();
+        let mut projection = ControlProjection {
+            controls: vec![MenuControl::Action {
+                action: MenuAction::Press("ChallengeMenu.wnd:ButtonPlay".into()),
+                alternate: None,
+                text: "Play".into(),
+                enabled: true,
+                selected: None,
+                checkbox: false,
+            }],
+            gallery: false,
+            score: false,
+            briefing: None,
+            options: None,
+        };
+        let names = [format!("{GENERAL_POSITION}0"), format!("{GENERAL_POSITION}1")];
+        for (slot, name) in names.iter().enumerate() {
+            let id = 20 + slot as i32;
+            let button = manager.create_window_with_id(Some(&parent), 0, 0, 16, 16, id, &mut effects).unwrap();
+            let mut button = button.borrow_mut();
+            button.set_name(name);
+            button.instance_data_mut().style |= GWS_MOUSE_TRACK;
+            button.set_widget(WindowWidget::PushButton(
+                PushButton::new(id as u32, 0, 0, 16, 16).as_checkbox(slot == 1),
+            ));
+            button.hide(false, &mut manager).unwrap();
+        }
+        parent.borrow_mut().set_system_callback(move |_, msg, id, _| {
+            callback.borrow_mut().push((msg, id));
+            WindowMsgHandled::Handled
+        });
+        for entering in [true, false] {
+            assert!(hover_challenge_general(&mut manager, &mut effects, &names[0], entering));
+        }
+        assert_eq!(seen.borrow().as_slice(), &[
+            (WindowMessage::GadgetMouseEntering, 20),
+            (WindowMessage::GadgetMouseLeaving, 20),
+        ]);
+        for name in &names {
+            let window = manager.find_window_by_name(name).unwrap();
+            collect_controls(&window.borrow(), true, &manager, &mut projection, OptionsArea::Controls).unwrap();
+        }
+        // Neither persona supplies a portrait. Selection comes from the original
+        // gadget independently of the image preview or its availability.
+        project_challenge_roster(&mut projection.controls, &manager, &ChallengeGenerals::new());
+        let [_, MenuControl::ChallengeRoster(cards)] = projection.controls.as_slice() else {
+            panic!("expected play and roster");
+        };
+        assert_eq!(cards.len(), 2);
+        assert!(!cards[0].selected);
+        assert!(cards[1].selected);
     }
 
     #[test]

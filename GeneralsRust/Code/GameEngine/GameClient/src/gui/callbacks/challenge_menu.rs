@@ -141,6 +141,13 @@ fn set_general_button_checked(
         };
         let (owner, notify) = effects.with_window_mut(&button, |button| {
             let notify = match button.widget_mut() {
+                // Retail ChallengeMenu.wnd uses PUSHBUTTON + CHECK_LIKE. Its
+                // own toggle has already run when GBM_SELECTED arrives.
+                Some(crate::gui::WindowWidget::PushButton(push)) if push.is_checkbox() => {
+                    push.set_checked(checked);
+                    button.set_check_like_visual_check(checked);
+                    false
+                }
                 Some(crate::gui::WindowWidget::CheckBox(checkbox)) => {
                     checkbox.set_checked(checked);
                     true
@@ -1178,6 +1185,44 @@ mod tests {
             WindowMessage::GadgetMouseEntering
         ));
     }
+    #[test]
+    fn retail_general_pushbuttons_keep_one_choice_when_reselected_or_switched() {
+        use crate::gui::gadgets::PushButton;
+        crate::test_support::ensure_ambient_host();
+        let mut client = client();
+        receiving(&mut client, |effects| {
+            let ids = [101, 102];
+            effects.challenge_mut().general_button_ids[..2].copy_from_slice(&ids);
+            let buttons = effects.with_manager(|manager, effects| {
+                ids.map(|id| {
+                    let button = manager.create_window_with_id(None, 0, 0, 16, 16, id, effects).unwrap();
+                    button.borrow_mut().set_widget(WindowWidget::PushButton(
+                        PushButton::new(id as u32, 0, 0, 16, 16).as_checkbox(false),
+                    ));
+                    button
+                })
+            });
+            let mut menu = GameWindow::new();
+            for slot in [0, 0, 1, 0] {
+                // The original CHECK_LIKE gadget toggles before notifying its owner.
+                let mut lent = buttons[slot].borrow_mut();
+                let Some(WindowWidget::PushButton(push)) = lent.widget_mut() else { unreachable!() };
+                push.set_checked(!push.is_checked());
+                effects.with_lent_window(&mut lent, |effects| {
+                    challenge_menu_system(
+                        &mut menu, WindowMessage::GadgetSelected, ids[slot] as WindowMsgData, 0, effects,
+                    );
+                });
+                drop(lent);
+                assert_eq!(effects.challenge().last_button_index, Some(slot));
+                for (i, button) in buttons.iter().enumerate() {
+                    assert_eq!(matches!(button.borrow().widget(),
+                        Some(WindowWidget::PushButton(push)) if push.is_checked()), i == slot);
+                }
+            }
+        });
+    }
+
     #[test]
     fn selecting_lent_current_general_keeps_checkbox_checked_like_cpp() {
         crate::test_support::ensure_ambient_host();

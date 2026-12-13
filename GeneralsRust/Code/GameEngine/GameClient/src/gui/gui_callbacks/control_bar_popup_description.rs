@@ -485,9 +485,6 @@ fn populate_layout_for_command(
     let mut description = String::new();
     let mut cost_value: i32 = 0;
 
-    let player = resolve_local_player();
-    let player_guard = player.as_ref().and_then(|player| player.read().ok());
-
     let is_player_upgrade = command_button
         .command
         .eq_ignore_ascii_case("PLAYER_UPGRADE");
@@ -498,17 +495,35 @@ fn populate_layout_for_command(
         .command
         .eq_ignore_ascii_case("PURCHASE_SCIENCE");
 
-    if !command_button.descriptive_text.is_empty() {
-        description = GameText::fetch(&command_button.descriptive_text);
-    }
-
-    if !command_button.text_label.is_empty() {
-        name = GameText::fetch(&command_button.text_label);
+    let receiving_promotion = is_purchase_science
+        && matches!(upgrade_source, UpgradeTooltipSource::Receiving(_));
+    let player = if receiving_promotion { None } else { resolve_local_player() };
+    let player_guard = player.as_ref().and_then(|player| player.read().ok());
+    if receiving_promotion {
+        // Science.ini may have been admitted before or after CSF publication.
+        // Resolve labels still present, preserving already translated strings.
+        let science_text = |value: &str| {
+            let (text, found) = GameText::fetch_with_exists(value);
+            if found { text } else { value.to_owned() }
+        };
+        name = science_text(&command_button.text_label);
+        description = science_text(&command_button.descriptive_text);
+        cost_value = command_button.purchase_cost;
+        if cost_value > 0 {
+            cost = format_template(&GameText::fetch("TOOLTIP:ScienceCost"), &[cost_value.to_string()]);
+        }
+    } else {
+        if !command_button.descriptive_text.is_empty() {
+            description = GameText::fetch(&command_button.descriptive_text);
+        }
+        if !command_button.text_label.is_empty() {
+            name = GameText::fetch(&command_button.text_label);
+        }
     }
 
     let mut fire_science_button = false;
     let mut science = None;
-    if !is_player_upgrade && !is_object_upgrade {
+    if !receiving_promotion && !is_player_upgrade && !is_object_upgrade {
         if command_button.sciences_ids.len() > 1 {
             for (idx, st) in command_button.sciences_ids.iter().enumerate() {
                 let missing = player_guard
@@ -530,7 +545,7 @@ fn populate_layout_for_command(
         }
     }
 
-    if !command_button.descriptive_text.is_empty() {
+    if !receiving_promotion && !command_button.descriptive_text.is_empty() {
         if let Some(player_guard) = player_guard.as_ref() {
             leftover_append_can_make_and_overcharge(
                 &mut description,
