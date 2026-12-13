@@ -844,6 +844,55 @@ mod tests {
     }
 
     #[test]
+    fn cinematic_horizon_keeps_ground_under_distant_buildings() {
+        crate::test_support::ensure_ambient_host();
+        let mut visual = TerrainVisualImpl::new();
+        // MD_GLA01, INTRO_Cam Pos 15. The city is in the map border.
+        let mut map = HeightMap::new(675, 640, 255.0, 10.0);
+        map.border_size = 200;
+        visual.height_map = Some(map);
+        visual.reset_draw_area_state();
+        let eye = Vec3::new(4_001.0, 50.0, 1_209.0);
+        let view = Mat4::look_at_rh(eye, Vec3::new(3_997.0, 10.0, 522.0), Vec3::Y);
+        let projection = Mat4::perspective_rh(38.5_f32.to_radians(), 1.6, 10.0, 12_000.0);
+        visual.recenter_draw_area_for_view(view, projection, eye);
+        let frustum = ViewFrustum {
+            planes: [Vec3::ZERO; 6],
+            view_matrix: view,
+            projection_matrix: projection,
+        };
+        visual.chunk_manager.create_chunks_for_region(
+            Vec3::new(2_480.0, 0.0, -80.0),
+            Vec3::new(4_080.0, 0.0, 240.0),
+            320.0,
+        ).unwrap();
+        let bounds = visual.draw_area_bounds_world();
+        let mut sample = |x| {
+            let chunk = visual.chunk_manager
+                .get_chunk_at_position_mut(&Vec3::new(x, 0.0, 76.0)).unwrap();
+            assert!(!TerrainVisualImpl::chunk_intersects_xz(chunk, bounds));
+            chunk.visible = chunk.is_visible(&frustum);
+            (chunk.id, chunk.visible)
+        };
+        let (ahead, visible) = sample(3_978.0);
+        assert!(visible);
+        let (outside, visible) = sample(2_600.0);
+        assert!(!visible);
+        let draw = visual.chunk_ids_for_gpu_draw();
+        assert!(draw.contains(&ahead));
+        assert!(!draw.contains(&outside));
+
+        // Scene Setup requests 4. HeightMap.cpp:1195 accepts 1 through 4,
+        // adding 32 samples per step. Intro Done restores the normal grid.
+        for (amount, size) in [(4, 257), (2, 193), (0, 129), (5, 129)] {
+            visual.oversize_terrain(amount);
+            assert_eq!((visual.draw_width, visual.draw_height), (size, size));
+            let ground = visual.chunk_manager.get_chunk(ahead).unwrap();
+            assert_eq!(TerrainVisualImpl::chunk_intersects_xz(ground, visual.draw_area_bounds_world()), amount == 4);
+        }
+    }
+
+    #[test]
     fn bordered_draw_window_uses_authored_heightmap_sample_coordinates() {
         crate::test_support::ensure_ambient_host();
         // C++ HeightMap.cpp ADJUST_FROM_INDEX_TO_REAL and updateCenter use

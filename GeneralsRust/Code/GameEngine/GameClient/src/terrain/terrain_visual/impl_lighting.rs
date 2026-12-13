@@ -43,7 +43,7 @@ impl TerrainVisualImpl {
         let mut width = NORMAL_DRAW_WIDTH;
         let mut height = NORMAL_DRAW_HEIGHT;
 
-        if amount > 0 && amount < MAX_OVERSIZE_TILES {
+        if (1..=MAX_OVERSIZE_TILES).contains(&amount) {
             width += OVERSIZE_TILES_STEP * amount;
             height += OVERSIZE_TILES_STEP * amount;
             width = width.min(map_width).max(1);

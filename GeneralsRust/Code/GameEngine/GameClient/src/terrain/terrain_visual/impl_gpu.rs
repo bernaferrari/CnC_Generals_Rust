@@ -115,7 +115,6 @@ impl TerrainVisualImpl {
 
     fn chunk_ids_for_gpu_draw(&self) -> Vec<ChunkId> {
         let draw_bounds = self.draw_area_bounds_world();
-        let has_sample_grid = self.map_sample_dimensions().is_some();
         let scale = self.map_scale().max(f32::EPSILON);
         let half_x = (self.draw_width.max(1) as f32) * scale * 0.5;
         let half_z = (self.draw_height.max(1) as f32) * scale * 0.5;
@@ -129,14 +128,15 @@ impl TerrainVisualImpl {
             }
         });
         let camera_bounds = (look_x - half_x, look_z - half_z, look_x + half_x, look_z + half_z);
-        // The world draw window and the live camera cover chunks missed by
-        // stale frustum visibility. Without a height grid, keep visible chunks
-        // outside those windows as well.
+        // HeightMap.cpp::updateCenter uses calcVis for cinematic views. A
+        // horizon-facing camera can see ground well beyond the normal draw
+        // window. Keep every chunk admitted by the current view, using the
+        // two windows only as extra coverage during camera transitions.
         let mut ids: Vec<_> = self
             .chunk_manager
             .iter_chunks()
             .filter(|chunk| {
-                (!has_sample_grid && chunk.visible)
+                chunk.visible
                     || Self::chunk_intersects_xz(chunk, draw_bounds)
                     || Self::chunk_intersects_xz(chunk, camera_bounds)
             })
@@ -1266,16 +1266,13 @@ impl TerrainVisualImpl {
             }
 
             let chunk_meshes = &self.chunk_meshes;
-            let visible_chunk_ids = self.visible_chunk_ids_for_draw_area();
+            // render_pass_draw already visits only frustum-visible geometry.
 
             let _ = self.chunk_manager.render_pass_draw(
                 pass,
                 |_| None,
                 |chunk_id| {
                     let mesh = chunk_meshes.get(&chunk_id)?;
-                    if !visible_chunk_ids.contains(&chunk_id) {
-                        return None;
-                    }
                     Some((
                         mesh.vertex_buffer.slice(..),
                         mesh.index_buffer.slice(..),

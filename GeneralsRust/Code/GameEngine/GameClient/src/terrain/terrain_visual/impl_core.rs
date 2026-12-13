@@ -536,20 +536,6 @@ impl TerrainVisualImpl {
             && chunk.bounds.min.z < max_z
     }
 
-    fn visible_chunk_ids_for_draw_area(&self) -> Vec<ChunkId> {
-        let draw_bounds = self
-            .map_sample_dimensions()
-            .map(|_| self.draw_area_bounds_world());
-        let mut chunk_ids: Vec<_> = self
-            .chunk_manager
-            .iter_visible_chunks()
-            .filter(|chunk| draw_bounds.is_none_or(|bounds| Self::chunk_intersects_xz(chunk, bounds)))
-            .map(|chunk| chunk.id)
-            .collect();
-        chunk_ids.sort_unstable();
-        chunk_ids
-    }
-
     /// Current world size in world units.
     pub fn world_size(&self) -> (f32, f32) {
         self.config.world_size
