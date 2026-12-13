@@ -200,6 +200,8 @@ mod tests {
                 };
                 let owner = id_of("INTRO_Euro_Base");
                 let human = id_of("The_Player");
+                assert_ne!(human, 0, "slot zero is neutral");
+                assert_eq!(world.local_player_id(), Some(human));
                 let civilian = id_of("PlyrCivilian");
                 let player = world.get_player(owner).unwrap();
                 assert!(!player.is_human && !player.map_side.is_skirmish_ai);

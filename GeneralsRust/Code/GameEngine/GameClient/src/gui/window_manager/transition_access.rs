@@ -161,6 +161,17 @@ impl<'state, 'selected> TransitionWindowAccess<'state, 'selected> {
         find(self, self.roots, name)
     }
 
+    pub(crate) fn enable_tree(&mut self, target: &Rc<RefCell<GameWindow>>, enabled: bool) {
+        let children = {
+            let mut window = self.borrow_window_mut(target);
+            window.set_enabled_status(enabled);
+            window.children().to_vec()
+        };
+        for child in children {
+            self.enable_tree(&child, enabled);
+        }
+    }
+
     pub(crate) fn hide_window(&mut self, target: &Rc<RefCell<GameWindow>>, hidden: bool) {
         let children = {
             let mut window = self.borrow_window_mut(target);
@@ -238,6 +249,7 @@ mod tests {
 
     #[test]
     fn transitions_resolve_the_receiving_tree_with_a_different_ambient_namespace() {
+        crate::test_support::ensure_ambient_host();
         use game_engine::common::common_services::{CommonServices, with_common_services};
         use game_engine::common::name_key_generator::NameKeyGenerator;
         use std::sync::Arc;

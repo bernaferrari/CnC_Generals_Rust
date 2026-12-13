@@ -3,7 +3,7 @@ use super::*;
 
 #[cfg(feature = "game_client")]
 #[path = "shell/saved_load_screen.rs"]
-mod saved_load_screen;
+pub(super) mod saved_load_screen;
 
 impl CnCGameEngine {
     pub(super) fn enter_shell_menu_from_runtime_host(

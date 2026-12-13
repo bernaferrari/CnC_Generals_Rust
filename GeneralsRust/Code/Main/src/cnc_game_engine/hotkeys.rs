@@ -309,6 +309,17 @@ impl CnCGameEngine {
             return Ok(());
         }
 
+        // A visible Diplomacy.wnd can decline focus. Give its Escape handler
+        // the same precedence over OPTIONS that WindowXlat normally provides.
+        #[cfg(feature = "game_client")]
+        if matches!(key, Key::Named(NamedKey::Escape))
+            && self.communicator_accepts_key()
+            && self.game_client.diplomacy().is_active()
+        {
+            self.dismiss_communicator();
+            return Ok(());
+        }
+
         // C++ CommandXlat.cpp:2322-2326 — DISABLE_INPUT destroys gameplay
         // metas. OPTIONS and CLEAR_GAME_DATA remain session-control input, so
         // both the default Escape binding and a Keyboard Options remap must
@@ -1728,6 +1739,37 @@ impl CnCGameEngine {
         self.ww3d.lock().make_screenshot(&path);
         // C++ CommandXlat MSG_META_TAKE_SCREENSHOT only takeScreenShot().
         info!("screenshot queued to {}", path.display());
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(super) fn communicator_accepts_key(&self) -> bool {
+        if self.current_state != GameState::InGame
+            || self.game_logic.isInNetworkGame()
+            || self.chat_panel.is_open()
+            || self.control_bar.get_science_state().is_visible
+            || self.game_client.quit_menu_visible()
+        {
+            return false;
+        }
+        self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+            manager.modal_window().is_none() && !manager.get_focus().is_some_and(|focus| {
+                matches!(focus.borrow().widget(), Some(game_client::gui::WindowWidget::TextEntry(_)))
+            })
+        })
+    }
+
+    /// DiplomacyInput handles Escape with HideDiplomacy, never ToggleDiplomacy.
+    #[cfg(feature = "game_client")]
+    pub(super) fn dismiss_communicator(&mut self) {
+        let result = self.with_receiving_menu_effects(|effects| {
+            effects.with_manager(|manager, effects| {
+                game_client::gui::callbacks::hide_diplomacy(false, manager, effects)
+                    .map_err(|error| error.to_string())
+            })
+        });
+        if let Err(error) = result.and_then(|result| result) {
+            log::warn!("Could not close the briefing window: {error}");
+        }
     }
 
     /// CommandXlat MSG_META_DIPLOMACY and PopupCommunicator share one window.

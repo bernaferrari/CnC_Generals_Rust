@@ -817,23 +817,13 @@ impl Render for GeneralsGpuiHostView {
             // it belongs to the communicator unless a field or remap owns it.
             .capture_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
                 let Some(engine) = view.engine.as_mut() else { return };
-                if view.menu_visible || engine.current_state != super::GameState::InGame
-                    || engine.chat_panel.is_open() || engine.game_logic.isInNetworkGame()
-                    || engine.control_bar.get_science_state().is_visible
-                {
-                    return;
-                }
                 let mods = ev.keystroke.modifiers;
-                let close = ev.keystroke.key == "escape" && engine.game_client.diplomacy().is_active();
                 let tab = ev.keystroke.key == "tab" && !mods.control && !mods.shift
                     && !mods.alt && !mods.platform;
-                if !close && !tab { return; }
-                let owner = engine.game_client.window_manager_owner_ref();
-                if owner.with_manager_ref(|manager| {
-                    manager.modal_window().is_some() || manager.get_focus().is_some_and(|focus| {
-                        matches!(focus.borrow().widget(), Some(game_client::gui::WindowWidget::TextEntry(_)))
-                    })
-                }) {
+                if view.menu_visible || (!tab && ev.keystroke.key != "escape")
+                    || !engine.communicator_accepts_key()
+                    || (!tab && !engine.game_client.diplomacy().is_active())
+                {
                     return;
                 }
                 if tab {
@@ -848,7 +838,11 @@ impl Render for GeneralsGpuiHostView {
                     }
                 }
                 if !ev.is_held {
-                    engine.toggle_diplomacy_panel_hotkey();
+                    if tab {
+                        engine.toggle_diplomacy_panel_hotkey();
+                    } else {
+                        engine.dismiss_communicator();
+                    }
                 }
                 window.prevent_default();
                 cx.stop_propagation();

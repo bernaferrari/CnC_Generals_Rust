@@ -212,6 +212,16 @@ impl Surface {
         windows: &WindowManager,
         ui: Option<&mut InGameUISubsystem>,
     ) -> &[i32] {
+        // QuitFull and QuitNoSave can expose their roots during winRepaint,
+        // after the menu snapshot. The GPUI pause view owns these layouts
+        // through both transitions. Never draw the underlying WND buttons
+        // on the battlefield while they are changing visibility.
+        for root in windows.get_window_list() {
+            let root = root.borrow();
+            if matches!(root.get_name(), "QuitMenu.wnd:QuitMenuParent" | "QuitNoSave.wnd:QuitMenuParent") {
+                self.ids.push(root.get_id());
+            }
+        }
         if let (Some(frame), Some(_)) = (frame, ui) {
             if let Some(id) = self.radar.update(frame, windows) {
                 self.radar_id = Some(id);
@@ -737,6 +747,28 @@ mod tests {
         assert_eq!(surface.next[0].0, Some(clip));
         assert!(surface.next[0].1 == Paint::Rect(UIRect::new(2., 4., 10., 5.), 0xff8000ff));
         assert!(surface.next[1].1 == Paint::Triangle([[12., 9.], [12., 4.], [2., 4.]], 0xff8000ff));
+    }
+
+    #[test]
+    fn pause_roots_stay_with_the_menu_during_the_hud_handoff() {
+        crate::game_logic::ensure_world_ambient();
+        let mut manager = WindowManager::new();
+        let mut surface = Surface::default();
+        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            let mut make = |name: &str, hidden: bool| {
+                let root = manager.create_window(None, 0, 0, 160, 40, effects).unwrap();
+                root.borrow_mut().set_name(name);
+                root.borrow_mut().hide(hidden, &mut manager).unwrap();
+                root.borrow().get_id()
+            };
+            let full = make("QuitMenu.wnd:QuitMenuParent", false);
+            let replay = make("QuitNoSave.wnd:QuitMenuParent", true);
+            let dialog = make("QuitMessageBox.wnd:Parent", false);
+            surface.start_frame(&[17], None);
+            let ids = surface.begin(None, &manager, None);
+            assert!(ids.contains(&17) && ids.contains(&full) && ids.contains(&replay));
+            assert!(!ids.contains(&dialog));
+        });
     }
 
     #[test]

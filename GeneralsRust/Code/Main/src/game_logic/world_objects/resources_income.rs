@@ -288,7 +288,10 @@ impl GameLogic {
         let is_local = owner_player_id
             .map(|player_id| self.is_local_player(player_id))
             .unwrap_or(false);
-        let show = should_display_stealthed_floating_cash(ev.stealthed, ev.detected, is_local);
+        // InGameUI.cpp:4955 checks the script-controlled icon flag when
+        // adding text. Hidden income still credits the owner on this frame.
+        let show = self.get_draw_icon_ui()
+            && should_display_stealthed_floating_cash(ev.stealthed, ev.detected, is_local);
         let mut float_pos = ev.pos;
         float_pos.y += 10.0;
         match ev.kind {
@@ -472,7 +475,7 @@ impl GameLogic {
                 OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, should_display_stealthed_floating_cash,
                 structure_floating_text_scatter,
             };
-            if should_display_stealthed_floating_cash(stealthed, detected, is_local) {
+            if self.get_draw_icon_ui() && should_display_stealthed_floating_cash(stealthed, detected, is_local) {
                 let radius = self
                     .objects
                     .get(&market_id)
@@ -639,6 +642,8 @@ impl GameLogic {
                         player.add_money_earned(bonus);
                     }
                 }
+            }
+            if bonus > 0 && self.get_draw_icon_ui() {
                 // Capture bonus floating text is not STEALTH-gated in C++ (award path).
                 // Structure geometry scatter residual still applies (KINDOF_STRUCTURE).
                 use crate::game_logic::host_oil_derrick::{
@@ -720,7 +725,7 @@ impl GameLogic {
                 continue;
             }
             let display_amount = money_amount as u32;
-            if show_float {
+            if self.get_draw_icon_ui() && show_float {
                 use crate::game_logic::host_oil_derrick::{
                     OIL_DERRICK_DEFAULT_STRUCTURE_RADIUS, structure_floating_text_scatter,
                 };
@@ -854,6 +859,7 @@ impl GameLogic {
 
         let frame = self.frame;
 
+        let draw_icon_ui = self.get_draw_icon_ui();
         // Snapshot internet-center membership for container queries.
         let internet_centers: std::collections::HashSet<ObjectId> = self
             .objects
@@ -1119,7 +1125,7 @@ impl GameLogic {
             use crate::game_logic::host_hacker_income::{
                 internet_center_floating_text_scatter, should_display_hacker_floating_cash,
             };
-            let show = should_display_hacker_floating_cash(
+            let show = draw_icon_ui && should_display_hacker_floating_cash(
                 stealthed,
                 detected,
                 owner_local,

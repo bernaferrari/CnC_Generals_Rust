@@ -130,6 +130,8 @@ impl CnCGameEngine {
         let scroll_dt = dt.max(0.0).min(2.0 / logic_frames_per_second);
         let scroll_step = SCROLL_AMT * keyboard_scroll_factor * scroll_dt * logic_frames_per_second;
         let input_enabled = self.lookat_input_enabled();
+        // Only the legacy panel is modal. A visible Diplomacy.wnd leaves
+        // unconsumed arrow keys available (LookAtXlat.cpp:147-187).
         let ui_modal = self.chat_panel.is_open() || self.diplomacy_panel.is_active();
         let key_up = self.keys_pressed.contains(&Key::Named(NamedKey::ArrowUp));
         let key_down = self.keys_pressed.contains(&Key::Named(NamedKey::ArrowDown));

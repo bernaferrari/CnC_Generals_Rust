@@ -80,11 +80,154 @@ pub(crate) struct Hud {
     tip: Option<Tip>,
     observers: Vec<ObserverLabel>,
     roster: Option<MatchRoster>,
+    briefing: Option<MissionBriefing>,
 }
 
-// Diplomacy.cpp owns the order and visibility of occupied slots. Only replace
-// the passive skirmish table. Mission history and interactive controls keep
-// their authored callbacks and paint paths.
+// Measure in display pixels after WND scaling. Keep the button on its
+// authored hit target and trim the frame to equalize all three insets.
+fn communicator_frame(bounds: &Rect, close: &Rect, sx: f32, sy: f32) -> (f32, f32) {
+    let inset = ((bounds.1 + bounds.3 - close.1 - close.3) as f32 * sy).max(0.);
+    let width = (close.0 + close.2 - bounds.0) as f32 * sx + inset;
+    (width, close.3 as f32 * sy + 2. * inset)
+}
+
+fn communicator_close(bounds: &Rect, state: WindowState, sx: f32, sy: f32, font: f32) -> Div {
+    let fill = if state.contains(WindowState::SELECTED) {
+        0xd39b45
+    } else if state.contains(WindowState::HILITED) {
+        0xffdc93
+    } else {
+        0xf3bf69
+    };
+    bounds.layer(sx, sy).flex().items_center().justify_center()
+        .bg(rgb(fill)).text_color(rgb(0x091829)).font_weight(FontWeight::BOLD)
+        .text_size(px(font)).child("CLOSE")
+}
+
+// Keep the translated WND entries intact. A single entry may have a heading
+// and several lines of orders, even when the WND row is only one line high.
+#[derive(PartialEq)]
+struct MissionBriefing {
+    id: i32,
+    bounds: Rect,
+    close: Rect,
+    close_state: WindowState,
+    entries: Vec<String>,
+    title: String,
+    emblem: Option<Artwork>,
+}
+
+impl MissionBriefing {
+    fn read(root: &GameWindow) -> Option<Self> {
+        if root.is_hidden() || root.get_status().contains(WindowStatus::SEE_THRU) {
+            return None;
+        }
+        let body = root.find_child_window("Diplomacy.wnd:SoloParent")?;
+        let close = root.find_child_window("Diplomacy.wnd:ButtonHide")?;
+        let close = close.borrow();
+        if body.borrow().is_hidden() || close.is_hidden() || !close.is_enabled() {
+            return None;
+        }
+        let list = body.borrow().find_child_window("Diplomacy.wnd:ListboxSolo")?;
+        let list = list.borrow();
+        if list.is_hidden() { return None; }
+        let WindowWidget::ListBox(widget) = list.widget()? else { return None };
+        let entries = widget.items().iter().map(|item| item.text.trim())
+            .filter(|text| !text.is_empty()).map(str::to_owned).collect();
+        Some(Self {
+            id: root.get_id(),
+            bounds: Rect::from_window(root),
+            close: Rect::from_window(&close),
+            close_state: close.instance_data().state,
+            entries,
+            title: String::new(),
+            emblem: None,
+        })
+    }
+
+    // WND supplies translated captions, without a separate objective flag.
+    // Numbered headings also work for translations without the English word.
+    fn is_order(entry: &str) -> bool {
+        let Some((heading, _)) = entry.split_once('\n') else { return false };
+        let heading = heading.trim_end();
+        heading.to_ascii_uppercase().contains("OBJECTIVE")
+            || (heading.ends_with([':', '：']) && heading.chars().any(char::is_numeric))
+    }
+
+    fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
+        use gpui_kit::{component::scroll::ScrollableElement, linear_color_stop, linear_gradient};
+        let height = self.bounds.3 as f32 * sy;
+        let (width, footer) = communicator_frame(&self.bounds, &self.close, sx, sy);
+        let unit = (width / 950.).min(height / 528.).clamp(0.78, 1.25);
+        let pad = px(30. * unit);
+        let label = |text: String| div().text_size(px(13. * unit)).line_height(px(19. * unit))
+            .font_weight(FontWeight::BOLD).text_color(rgb(0xf6c67e)).child(text);
+        let (mut orders, mut reports): (Vec<_>, Vec<_>) =
+            self.entries.iter().rev().partition(|entry| Self::is_order(entry));
+        if orders.is_empty() && !reports.is_empty() {
+            orders.push(reports.remove(0));
+        }
+        let split = width >= 670. && !reports.is_empty();
+        let heading = div().flex().items_center().gap(px(18. * unit)).px(pad).py(px(17. * unit))
+            .flex_shrink_0().border_b_1().border_color(rgb(0x354b60))
+            .bg(linear_gradient(90., linear_color_stop(rgb(0x1c354e), 0.),
+                linear_color_stop(rgb(0x0c1b2c), 1.)))
+            .when_some(self.emblem.clone(), |d, image| d.child(img(image)
+                .size(px(66. * unit)).flex_shrink_0().object_fit(ObjectFit::Contain)))
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3. * unit))
+                .child(label("MISSION BRIEFING".into()))
+                .when(!self.title.is_empty(), |d| d.child(div().truncate()
+                    .text_size(px(28. * unit)).line_height(px(35. * unit))
+                    .font_weight(FontWeight::SEMIBOLD).child(self.title.clone()))));
+        let focus = div().flex().flex_col().gap(px(25. * unit)).p(pad)
+            .when(orders.is_empty(), |d| d.text_color(rgb(0xb9cde0)).child("No mission updates yet."))
+            .children(orders.into_iter().map(|entry| {
+                let (heading, body) = entry.split_once('\n').unwrap_or(("", entry));
+                div().flex().flex_col().flex_shrink_0().gap(px(10. * unit))
+                    .when(!heading.is_empty(), |d| d.child(div().flex().items_center().gap_2()
+                        .child(div().size(px(9. * unit)).flex_shrink_0().border_2().border_color(rgb(0xf6c67e)))
+                        .child(label(heading.trim_end_matches([':', '：']).to_owned()))))
+                    .child(div().text_size(px(23. * unit)).line_height(px(32. * unit))
+                        .font_weight(FontWeight::MEDIUM).child(body.trim().to_owned()))
+            }));
+        let count = reports.len();
+        let history = div().flex().flex_col().p(pad).gap(px(16. * unit))
+            .child(div().text_size(px(13. * unit)).font_weight(FontWeight::BOLD)
+                .text_color(rgb(0x99b8d6)).child("MISSION LOG"))
+            .child(div().flex().flex_col().children(reports.into_iter().enumerate().map(|(index, entry)| {
+                let (title, text) = entry.split_once('\n').unwrap_or((entry, ""));
+                div().flex().flex_shrink_0().gap(px(14. * unit))
+                    .child(div().relative().w(px(6.)).flex_shrink_0()
+                        .when(index + 1 < count, |d| d.child(div().absolute().left(px(2.)).top(px(10. * unit))
+                            .h_full().w(px(1.)).bg(rgb(0x395674))))
+                        .child(div().mt(px(8. * unit)).size(px(5.)).bg(rgb(0x88acca))))
+                    .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2. * unit))
+                        .pb(px(17. * unit)).text_size(px(15. * unit)).line_height(px(21. * unit))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xdde9f5)).child(title.to_owned()))
+                        .when(!text.is_empty(), |d| d.child(div().text_color(rgb(0xa2b8cd)).child(text.trim().to_owned()))))
+            })));
+        let scroll = || div().flex().flex_col().flex_1().min_h(px(0.)).min_w_0().overflow_y_scrollbar();
+        let body = div().flex().flex_1().min_h(px(0.));
+        let orders = scroll().id("mission-orders").child(focus.flex_shrink_0());
+        let body = if split {
+            body.child(orders).child(div().flex().w(relative(0.45)).bg(rgba(0x091523aa))
+                .border_l_1().border_color(rgb(0x283e54))
+                .child(scroll().id("mission-log").child(history.flex_shrink_0())))
+        } else {
+            body.child(orders.when(count > 0, |d| d.child(history.flex_shrink_0())))
+        };
+        let panel = self.bounds.layer(sx, sy).w(px(width)).flex().flex_col().overflow_hidden()
+            .bg(rgba(0x0c1d2ff5)).text_color(rgb(0xf3f7fc)).border_1().border_color(rgb(0x526f8a))
+            .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
+            .child(heading).child(body)
+            .child(div().h(px(footer)).flex_shrink_0().bg(rgb(0x0a1726))
+                .border_t_1().border_color(rgb(0x30455a)));
+        layer.child(panel).child(communicator_close(&self.close, self.close_state, sx, sy, 15. * unit))
+    }
+}
+
+// Diplomacy.cpp owns the order and visibility of occupied slots. Interactive
+// mute buttons retain their authored callbacks and paint paths.
 #[derive(PartialEq)]
 struct MatchRoster {
     id: i32,
@@ -163,7 +306,7 @@ impl MatchRoster {
 
     fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
         let height = self.bounds.3 as f32 * sy;
-        let footer = (self.bounds.1 + self.bounds.3 - self.close.1) as f32 * sy + 6.;
+        let (width, footer) = communicator_frame(&self.bounds, &self.close, sx, sy);
         let title = (height * 0.12).clamp(30., 56.);
         let labels = (height * 0.09).clamp(23., 38.);
         let row = ((height - footer - title - labels - 2.) / self.rows.len() as f32).max(1.);
@@ -188,7 +331,7 @@ impl MatchRoster {
                         .child(div().min_w(px(0.)).truncate().child(value.clone()))
                 }))
         };
-        let panel = self.bounds.layer(sx, sy).flex().flex_col().overflow_hidden()
+        let panel = self.bounds.layer(sx, sy).w(px(width)).flex().flex_col().overflow_hidden()
             .bg(rgba(0x071321e8)).border_1().border_color(rgb(0x526f8a))
             .child(div().h(px(title)).flex_shrink_0().flex().items_center().px_4()
                 .bg(rgb(0x0c1c30)).text_size(px(font + 1.)).font_weight(FontWeight::BOLD)
@@ -202,16 +345,7 @@ impl MatchRoster {
             .child(div().flex_1())
             .child(div().h(px(footer)).flex_shrink_0().bg(rgb(0x0c1c30))
                 .border_t_1().border_color(rgb(0x36516c)));
-        let fill = if self.close_state.contains(WindowState::SELECTED) {
-            0xd39b45
-        } else if self.close_state.contains(WindowState::HILITED) {
-            0xffdc93
-        } else {
-            0xf3bf69
-        };
-        layer.child(panel).child(self.close.layer(sx, sy).flex().items_center().justify_center()
-            .bg(rgb(fill)).text_color(rgb(0x091829)).font_weight(FontWeight::BOLD)
-            .text_size(px(font)).child("CLOSE"))
+        layer.child(panel).child(communicator_close(&self.close, self.close_state, sx, sy, font))
     }
 }
 
@@ -419,6 +553,24 @@ impl CnCGameEngine {
                         && self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
                     for root in manager.get_window_list().iter().rev() {
                         let root = root.borrow();
+                        if !host.classic_buttons && root.get_name() == "Diplomacy.wnd:Parent"
+                            && let Some(mut briefing) = MissionBriefing::read(&root)
+                        {
+                            use crate::game_logic::Team;
+                            briefing.title = crate::gpui_menu::save_map_label_with_text(
+                                self.game_logic.get_current_map_name(), |key| manager.fetch_game_text(key));
+                            if let Some(player) = self.game_logic.local_player_id().and_then(|id| self.game_logic.get_player(id)) {
+                                briefing.emblem = super::save_browser::emblem(match player.team {
+                                    Team::USA => "USA",
+                                    Team::China => "China",
+                                    Team::GLA => "GLA",
+                                    Team::Neutral => "",
+                                }).and_then(&mut resolve);
+                            }
+                            hud.delegated.push(briefing.id);
+                            hud.briefing = Some(briefing);
+                            continue;
+                        }
                         if modern_skirmish && root.get_name() == "Diplomacy.wnd:Parent"
                             && let Some(mut roster) = MatchRoster::read(&root)
                         {
@@ -435,7 +587,21 @@ impl CnCGameEngine {
                                     *slot = Some(player.team);
                                 }
                             }
-                            for (row, faction) in roster.rows.iter_mut().zip(slots.into_iter().flatten()) {
+                            let game = self.game_logic.initial_skirmish_admission.as_deref();
+                            let settings = self.game_logic.multiplayer_definitions.as_deref();
+                            let occupied = slots.into_iter().enumerate()
+                                .filter_map(|(index, team)| team.map(|team| (index, team)));
+                            for (row, (index, faction)) in roster.rows.iter_mut().zip(occupied) {
+                                if let Some(game) = game
+                                    && let Some(slot) = game.config.slots.iter().find(|s| s.slot_index == index)
+                                {
+                                    let view = super::super::shell::saved_load_screen::slot_visibility(game, slot, settings);
+                                    if view.observer { continue; }
+                                    if view.hide_template {
+                                        row.emblem = resolve("GameinfoRANDOM");
+                                        continue;
+                                    }
+                                }
                                 let side = match faction {
                                     Team::USA => "USA",
                                     Team::China => "China",
@@ -689,6 +855,9 @@ impl Hud {
         let h: f32 = window.viewport_size().height.into();
         let sx = w / self.size.0 as f32;
         let sy = h / self.size.1 as f32;
+        if let Some(briefing) = self.briefing.as_ref().filter(|briefing| briefing.id == id) {
+            return briefing.paint(layer, sx, sy);
+        }
         if let Some(roster) = self.roster.as_ref().filter(|roster| roster.id == id) {
             return roster.paint(layer, sx, sy);
         }
@@ -1146,6 +1315,14 @@ mod tests {
     }
 
     #[test]
+    fn communicator_close_has_equal_insets_after_nonuniform_scaling() {
+        let (width, footer) = communicator_frame(&Rect(8, 5, 950, 528), &Rect(800, 491, 146, 36), 0.75, 1.25);
+        let bottom = (533. - 491. - 36.) * 1.25;
+        assert_eq!(width - (800. + 146. - 8.) * 0.75, bottom);
+        assert_eq!(footer - bottom - 36. * 1.25, bottom);
+    }
+
+    #[test]
     fn roster_uses_visible_slot_order_and_keeps_live_controls_with_wnd() {
         fn child(parent: &mut GameWindow, name: &str, text: &str) -> Rc<RefCell<GameWindow>> {
             let mut win = GameWindow::new();
@@ -1160,6 +1337,21 @@ mod tests {
         root.set_name("Diplomacy.wnd:Parent");
         let close = child(&mut root, "ButtonHide", "Exit");
         close.borrow_mut().set_position(501, 370).unwrap();
+        let solo = child(&mut root, "SoloParent", "");
+        let history = child(&mut solo.borrow_mut(), "ListboxSolo", "");
+        let mut list = game_client::gui::gadgets::ListBox::new(1, 0, 0, 480, 60);
+        list.add_item("Objective 1\nReach the base.\nProtect the convoy.");
+        list.add_item("Reinforcements have arrived.");
+        history.borrow_mut().set_widget(WindowWidget::ListBox(list));
+        let briefing = MissionBriefing::read(&root).unwrap();
+        assert!(MissionBriefing::is_order(&briefing.entries[0]));
+        assert!(MissionBriefing::is_order("Ziel 2:\nBasis sichern"));
+        assert!(!MissionBriefing::is_order("U.S. Naval Base\nNorthern Europe"));
+        assert!(!MissionBriefing::is_order(&briefing.entries[1]));
+        assert_eq!(briefing.entries[0].lines().count(), 3);
+        assert_eq!(briefing.entries[1], "Reinforcements have arrived.");
+        solo.borrow_mut().set_status(WindowStatus::HIDDEN);
+        assert!(MissionBriefing::read(&root).is_none());
         let body = child(&mut root, "InGameParent", "");
         {
             let mut body = body.borrow_mut();

@@ -2,6 +2,29 @@ use super::*;
 use crate::gui::callbacks::menu_callbacks::MenuManager;
 
 #[test]
+fn close_while_button_is_lent_to_the_communicator_parent() {
+    crate::test_support::ensure_ambient_host();
+    let mut menus = MenuManager::new();
+    let mut manager = WindowManager::new();
+    let root = manager.test_create_window_with_id(None, 0, 0, 200, 100, 1).unwrap();
+    let close = manager.test_create_window_with_id(Some(&root), 110, 60, 80, 30, 2).unwrap();
+    let mut messages = Vec::new();
+    let mut effects = WindowEventEffects::new(&mut messages);
+    effects.menus = Some(menus.receiving_menus(ClientInputAuthority::NativeHosted));
+    effects.with_diplomacy(|owner| {
+        owner.ui.window = Some(root.clone());
+        owner.active = true;
+    });
+    manager.enable_window_with_selected(&root, true, None).unwrap();
+    effects.with_lent_window(&mut close.borrow_mut(), |effects| {
+        hide_selected(true, &mut manager, effects, Some(&mut root.borrow_mut())).unwrap();
+    });
+    assert!(root.borrow().is_hidden());
+    assert!(!root.borrow().is_enabled());
+    assert!(!close.borrow().is_enabled());
+}
+
+#[test]
 fn same_ids_retire_only_the_receiving_layout_and_keep_briefing() {
     crate::test_support::ensure_ambient_host();
     let mut first = MenuManager::new();
@@ -75,6 +98,24 @@ fn same_ids_retire_only_the_receiving_layout_and_keep_briefing() {
         WindowMsgHandled::Ignored
     );
 }
+#[test]
+fn escape_ownership_follows_the_visible_window_during_dismissal() {
+    crate::test_support::ensure_ambient_host();
+    let mut manager = WindowManager::new();
+    let id = NameKeyGenerator::name_to_key("Diplomacy.wnd:Parent") as i32;
+    let window = manager.test_create_window_with_id(None, 0, 0, 100, 100, id).unwrap();
+    let mut owner = DiplomacyCallbacks::new();
+    owner.ui.window = Some(window.clone());
+    // A close request has cleared the flag but the slide is still visible.
+    owner.active = false;
+    assert!(owner.is_active());
+    manager.hide_window_with_selected(&window, true, None).unwrap();
+    assert!(!owner.is_active());
+    // The same root can be shown again after an immediate hide.
+    manager.hide_window_with_selected(&window, false, None).unwrap();
+    assert!(owner.is_active());
+}
+
 #[test]
 fn native_missing_facts_does_not_discover_an_unrelated_core_world() {
     crate::test_support::ensure_ambient_host();

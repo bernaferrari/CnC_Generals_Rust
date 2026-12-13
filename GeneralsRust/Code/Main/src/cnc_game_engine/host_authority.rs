@@ -1811,14 +1811,30 @@ impl CnCGameEngine {
         {
             logic.session_view.client_random = staged_client_random;
         }
+        // Campaign maps reserve slot zero for neutral. The admitted map
+        // has selected its human by now, just as on a fresh campaign start.
         let saved_local = logic
             .initial_skirmish_admission
             .as_ref()
-            .and_then(|initial| initial.local_slot);
+            .and_then(|initial| initial.local_slot)
+            .or_else(|| logic.local_player_id());
         #[cfg(feature = "game_client")]
         self.control_bar.discard_pending_command_clicks();
         #[cfg(feature = "game_client")]
         self.game_client.clear_pending_client_messages();
+        // Retire the old world's communicator before switching name-key
+        // namespaces. A hidden campaign list can otherwise outlive its map
+        // and reappear instead of the restored skirmish roster.
+        #[cfg(feature = "game_client")]
+        if !self.runtime_host_headless && matches!(self.game_logic.game_mode(),
+            crate::game_logic::GameMode::SinglePlayer | crate::game_logic::GameMode::Skirmish) {
+            self.game_client.with_window_event_effects(None, |effects| {
+                effects.with_manager(|manager, effects| {
+                    game_client::gui::callbacks::diplomacy::reset_diplomacy(manager, effects)
+                        .map_err(|error| error.to_string())
+                })
+            })?;
+        }
         let old_logic = std::mem::replace(&mut self.game_logic, logic);
         if let Some(assets) = self.game_logic.application_assets() {
             self.game_logic.bind_application_assets(assets);
@@ -1840,6 +1856,8 @@ impl CnCGameEngine {
         if let Some(local) = saved_local {
             self.current_player_id = local;
             self.host_match_local_player_id = Some(local);
+            #[cfg(feature = "game_client")]
+            self.game_client.set_local_player_id(local as i32);
         }
         #[cfg(feature = "game_client")]
         if entry == SaveLoadEntry::UserInterface && !self.runtime_host_headless {
@@ -3800,6 +3818,14 @@ impl CnCGameEngine {
 
         match self.host_try_load_game_authority(slot, SaveLoadEntry::UserInterface) {
             Ok(save_info) => {
+                // A camera continuation includes the physical keys held at
+                // capture (e.g. Ctrl+S). Their releases belong to the old
+                // session. Only live UI loads discard that keyboard state.
+                if !headless_host {
+                    self.keys_pressed.clear();
+                    #[cfg(feature = "game_client")]
+                    self.game_client.reset_keyboard_keys();
+                }
                 if self.pending_match_start.is_some() {
                     // Mission save posted MSG_NEW_GAME and parked startNewGame.
                     // Stay on Loading so complete_parked_match_start loads the

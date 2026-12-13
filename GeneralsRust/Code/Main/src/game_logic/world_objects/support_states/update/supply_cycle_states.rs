@@ -530,7 +530,7 @@ impl GameLogic {
                             )
                         });
 
-                        if !hide && credited > 0 {
+                        if !hide && credited > 0 && self.get_draw_icon_ui() {
                             let ground_y = self.terrain_height_at(position).unwrap_or(position.y);
                             let color = self
                                 .players

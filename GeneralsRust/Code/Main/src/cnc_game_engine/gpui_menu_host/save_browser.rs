@@ -2,9 +2,9 @@
 //! receiving WND, keeping its row identities and confirmation callbacks intact.
 use super::{
     CnCGameEngine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen, active_menu,
-    save_map_label,
 };
-use crate::gpui_menu::SavePreview;
+use crate::gpui_menu::{SavePreview, save_map_label_with_text};
+use game_client::core::GameClient;
 use crate::save_load::{AvailableGameInfo, SaveFileType};
 use std::path::PathBuf;
 
@@ -73,8 +73,14 @@ pub(super) fn emblem(faction: &str) -> Option<&'static str> {
     }
 }
 
+fn gallery_map_label(client: &GameClient, map: &str) -> String {
+    save_map_label_with_text(map, |key| {
+        client.window_manager_owner_ref().with_manager_ref(|manager| manager.fetch_game_text(key))
+    })
+}
+
 impl SaveCard {
-    pub(super) fn new(save: AvailableGameInfo, path: PathBuf) -> Self {
+    pub(super) fn new(save: AvailableGameInfo, path: PathBuf, client: &GameClient) -> Self {
         let info = save.save_info;
         let capture = super::super::save_preview::read(&path, &info);
         let side = capture
@@ -104,7 +110,7 @@ impl SaveCard {
             image: capture.as_ref().and_then(|p| p.image.clone()),
             faction: faction_name(side).to_owned(),
             mode: mode.to_owned(),
-            map: save_map_label(&map_path),
+            map: gallery_map_label(client, &map_path),
             elapsed: capture.as_ref().map(|p| p.elapsed_seconds).or_else(|| {
                 u32::try_from(info.play_time.as_secs())
                     .ok()
@@ -138,7 +144,7 @@ impl CnCGameEngine {
             .into_iter()
             .map(|save| {
                 let path = self.save_file_manager.get_save_path(&save.filename);
-                SaveCard::new(save, path)
+                SaveCard::new(save, path, &self.game_client)
             })
             .collect();
         if open {
@@ -245,7 +251,7 @@ impl CnCGameEngine {
                     .and_then(|saves| saves.into_iter().next())
                     .map(|save| {
                         let path = self.save_file_manager.get_save_path(&save.filename);
-                        SaveCard::new(save, path)
+                        SaveCard::new(save, path, &self.game_client)
                     });
                 host.browser.showing_main = true;
             }
@@ -339,7 +345,7 @@ impl CnCGameEngine {
         let current = popup.then(|| {
             let capture = self.current_save_preview();
             SavePreview {
-                map: save_map_label(&self.presentation_or_boot_map_name()),
+                map: gallery_map_label(&self.game_client, &self.presentation_or_boot_map_name()),
                 map_source: self.presentation_or_boot_map_name(),
                 faction: faction_name(&capture.faction).to_owned(),
                 mode: capture.mode,

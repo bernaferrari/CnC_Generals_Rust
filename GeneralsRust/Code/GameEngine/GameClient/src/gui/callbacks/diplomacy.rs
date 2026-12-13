@@ -104,21 +104,15 @@ impl DiplomacyCallbacks {
         }
     }
 
-    /// Handle diplomacy system messages
-
-    /// Handle diplomacy input messages
-
-    /// Toggle diplomacy screen visibility. C++ ToggleDiplomacy begins with
-    /// HideQuitMenu() — bringing diplomacy up retires the quit menu first
-    /// (Diplomacy.cpp:301-304).
-
-    /// Hide diplomacy screen
-
-    /// Reset diplomacy screen state
-
-    /// Check if diplomacy screen is active
+    /// A hide request may be ignored during entry, and the root remains
+    /// visible until the reverse slide finishes (Diplomacy.cpp:125-131, 281-299).
     pub fn is_active(&self) -> bool {
-        self.active
+        if self.ui.window.is_some() {
+            is_diplomacy_active(self)
+        } else {
+            // Layout-free simulator calls retain their explicit state.
+            self.active
+        }
     }
 
     /// Set local player ID

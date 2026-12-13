@@ -305,42 +305,44 @@ fn normalize_default_save_description_from_map_name(mut default_desc: String) ->
     default_desc
 }
 
+// PopupSaveLoad.cpp::setEditDescription uses the current campaign's
+// localized label and a one-based mission number. Only map paths lose an extension.
+fn campaign_save_description(
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+) -> Option<String> {
+    let manager = effects.campaign_manager.as_deref()?;
+    let campaign = manager.get_current_campaign()?;
+    let number = manager.get_current_mission_number()? + 1;
+    let key = campaign.campaign_name_label.clone();
+    let fallback = match campaign.name.to_ascii_lowercase().as_str() {
+        "usa" => "USA".to_owned(),
+        "gla" => "GLA".to_owned(),
+        "china" => "China".to_owned(),
+        "training" => "Training".to_owned(),
+        _ if campaign.is_challenge_campaign => "Challenge".to_owned(),
+        _ => campaign.name.replace('_', " "),
+    };
+    let localized = effects.with_manager_ref(|manager| manager.fetch_game_text(&key));
+    let label = localized.trim();
+    let label = if label.is_empty() || label.starts_with("MISSING:") || label == key {
+        fallback.trim()
+    } else {
+        label
+    };
+    (!label.is_empty()).then(|| format!("{label} {number}"))
+}
+
 fn set_edit_description(
     edit_control: &Rc<RefCell<GameWindow>>,
-    campaign_manager: Option<&crate::gui::campaign_manager::CampaignManager>,
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let mut default_desc = String::new();
-    let mut used_campaign = false;
-    {
-        if let Some(manager) = campaign_manager {
-            if let (Some(campaign), Some(mission_number)) = (
-                manager.get_current_campaign(),
-                manager.get_current_mission_number(),
-            ) {
-                let campaign_label = GameText::fetch(&campaign.campaign_name_label);
-                let label = if campaign_label.is_empty() {
-                    campaign.campaign_name_label.clone()
-                } else {
-                    campaign_label
-                };
-                default_desc = format!("{} {}", label, mission_number + 1);
-                used_campaign = true;
-            }
-        }
-    }
-
-    if !used_campaign {
-        if let Some(data) = get_global_data() {
-            let data = data.read();
-            default_desc = data.map_name.clone();
-        }
-    }
-
+    let default_desc = campaign_save_description(effects).unwrap_or_else(|| {
+        let map = get_global_data().map(|data| data.read().map_name.clone()).unwrap_or_default();
+        normalize_default_save_description_from_map_name(map)
+    });
     if default_desc.is_empty() {
         return;
     }
-
-    default_desc = normalize_default_save_description_from_map_name(default_desc);
 
     if let Some(widget) = edit_control.borrow_mut().text_entry_mut() {
         widget.set_text(default_desc);
@@ -427,6 +429,30 @@ mod tests {
         .unwrap();
         client.set_in_game_ui_subsystem(crate::core::subsystems::InGameUISubsystem::default());
         client.with_window_event_effects(None, f);
+    }
+
+    #[test]
+    fn default_save_description_reads_the_receiving_campaign_catalog() {
+        crate::test_support::ensure_ambient_host();
+        let mut campaigns = crate::gui::campaign_manager::CampaignManager::new();
+        let campaign = campaigns.new_campaign("USA".into());
+        campaign.campaign_name_label = "CAMPAIGN:USA".into();
+        campaign.new_mission("Mission01".into());
+        campaign.new_mission("Mission02".into());
+        campaigns.set_campaign_and_mission("USA", "Mission02");
+        let mut manager = crate::gui::window_manager::WindowManager::new();
+        let mut messages = Vec::new();
+        let mut effects = crate::gui::game_window::WindowEventEffects::new(&mut messages);
+        effects.campaign_manager = Some(&mut campaigns);
+        effects.manager = Some(&mut manager);
+        assert_eq!(campaign_save_description(&mut effects).as_deref(), Some("USA 2"));
+
+        let mut catalog = GameText::default();
+        catalog.replace_map_strings("CAMPAIGN:USA\n\"États-Unis\"\nEND\n");
+        effects.with_manager(|manager, _| {
+            manager.admit_game_text(std::sync::Arc::new(std::sync::RwLock::new(catalog)));
+        });
+        assert_eq!(campaign_save_description(&mut effects).as_deref(), Some("États-Unis 2"));
     }
 
     #[test]
@@ -1388,7 +1414,7 @@ pub fn save_load_menu_system(
                         hide_save_load_window(save_desc, false, effects);
                     }
                     if let Some(edit_desc) = effects.save_load().edit_desc.clone().as_ref() {
-                        set_edit_description(edit_desc, effects.campaign_manager.as_deref());
+                        set_edit_description(edit_desc, effects);
                         queue_save_load_focus(edit_desc.clone(), effects);
                     }
                     if let Some(listbox) = effects.save_load().listbox_games_window.clone().as_ref()

@@ -98,15 +98,17 @@ impl GameLogic {
             .unwrap_or(0);
         if bounty > 0 {
             self.cash_bounty.record_last_damage_source_kill();
-            self.cash_bounty.record_floating_text(
-                super::host_cash_bounty::HostCashBountyFloatingText::new(
-                    killer_id,
-                    victim_id,
-                    killer_position,
-                    bounty,
-                    self.frame,
-                ),
-            );
+            if self.get_draw_icon_ui() {
+                self.cash_bounty.record_floating_text(
+                    super::host_cash_bounty::HostCashBountyFloatingText::new(
+                        killer_id,
+                        victim_id,
+                        killer_position,
+                        bounty,
+                        self.frame,
+                    ),
+                );
+            }
             self.cash_bounty.record_bounty_award(bounty);
         }
     }

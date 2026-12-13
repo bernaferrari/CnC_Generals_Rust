@@ -68,6 +68,7 @@ impl CnCGameEngine {
                             save_info,
                         },
                         self.save_file_manager.get_save_path(slot),
+                        &self.game_client,
                     )
                     .preview
                 })

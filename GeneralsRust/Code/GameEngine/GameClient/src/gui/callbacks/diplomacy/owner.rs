@@ -206,12 +206,17 @@ fn hide_selected(
     immediate: bool,
     manager: &mut WindowManager,
     effects: &mut WindowEventEffects<'_>,
-    mut selected: Option<&mut GameWindow>,
+    selected: Option<&mut GameWindow>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if let Some(window) = main_window(effects) {
         if immediate || !get_global_data().is_some_and(|d| d.read().animate_windows) {
-            manager.hide_window_with_selected(&window, true, selected.as_deref_mut())?;
-            manager.enable_window_with_selected(&window, false, selected.as_deref_mut())?;
+            // Mouse-up lends ButtonHide to its parent until GadgetSelected
+            // returns. Both tree walks must use that same mutable reference.
+            let mut lent: Vec<_> = effects.lent_windows.iter_mut().map(|w| &mut **w).collect();
+            let (_, mut access) = manager.transition_parts(selected);
+            access.set_lent(&mut lent);
+            access.hide_window(&window, true);
+            access.enable_tree(&window, false);
         } else {
             effects.with_diplomacy(|o| {
                 if o.ui.animate_manager.is_finished() {

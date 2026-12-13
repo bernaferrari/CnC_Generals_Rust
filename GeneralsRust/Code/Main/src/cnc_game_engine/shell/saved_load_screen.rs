@@ -32,6 +32,38 @@ fn slot_template<'a>(
     }
 }
 
+// GameInfo.cpp: isSlotLocalAlly and getApparent* apply to both the
+// deployment screen and Diplomacy.wnd, including the GPUI faction artwork.
+pub(in crate::cnc_game_engine) struct SlotVisibility {
+    pub(in crate::cnc_game_engine) observer: bool,
+    pub(in crate::cnc_game_engine) hide_template: bool,
+    pub(in crate::cnc_game_engine) hide_color: bool,
+    hide_position: bool,
+}
+
+pub(in crate::cnc_game_engine) fn slot_visibility(
+    admission: &SavedSkirmishAdmission,
+    slot: &SkirmishSlotConfig,
+    settings: Option<&MultiplayerSettings>,
+) -> SlotVisibility {
+    let local = admission.local_slot.and_then(|id| admission.config.slots.iter()
+        .find(|entry| entry.is_active && entry.slot_index == id as usize));
+    let ally = local.is_some_and(|local| {
+        local.slot_index == slot.slot_index
+            || (slot.team >= 0 && local.team == slot.team)
+            || matches!(local.player_template, SkirmishPlayerTemplateSelection::Observer)
+    });
+    let original = admission.source.as_ref().and_then(|info| info.slots.get(slot.slot_index));
+    let settings = settings.filter(|_| !ally);
+    SlotVisibility {
+        observer: matches!(slot.player_template, SkirmishPlayerTemplateSelection::Observer),
+        hide_template: settings.is_some_and(|s| s.show_random_player_template)
+            && original.is_some_and(|row| row.orig_player_template == RANDOM_SELECTION),
+        hide_color: settings.is_some_and(|s| s.show_random_color),
+        hide_position: settings.is_some_and(|s| s.show_random_start_pos),
+    }
+}
+
 fn skirmish_load_screen_context(
     admission: &SavedSkirmishAdmission,
     templates: Option<&PlayerTemplateStore>,
@@ -64,25 +96,11 @@ fn skirmish_load_screen_context(
         .map(|slot| {
             let index = slot.slot_index;
             let original = admission.source.as_ref().map(|info| &info.slots[index]);
-            let ally = local.is_some_and(|local| {
-                local.slot_index == index
-                    || (slot.team >= 0 && local.team == slot.team)
-                    || matches!(
-                        local.player_template,
-                        SkirmishPlayerTemplateSelection::Observer
-                    )
-            });
-            let observer = matches!(
-                slot.player_template,
-                SkirmishPlayerTemplateSelection::Observer
-            );
-            let hide_template =
-                !ally && settings.is_some_and(|settings| settings.show_random_player_template);
+            let view = slot_visibility(admission, slot, settings);
+            let observer = view.observer;
             let side_name = if observer {
                 text("GUI:Observer")
-            } else if hide_template
-                && original.is_some_and(|row| row.orig_player_template == RANDOM_SELECTION)
-            {
+            } else if view.hide_template {
                 text("GUI:Random")
             } else {
                 slot_template(slot, templates)
@@ -90,7 +108,7 @@ fn skirmish_load_screen_context(
                     .unwrap_or_else(|| slot.faction.clone())
             };
             let start_pos =
-                if !ally && settings.is_some_and(|settings| settings.show_random_start_pos) {
+                if view.hide_position {
                     original.map_or(slot.start_position, |row| row.orig_start_pos)
                 } else {
                     slot.start_position
@@ -103,7 +121,7 @@ fn skirmish_load_screen_context(
             } else {
                 original
                     .map(|row| {
-                        if !ally && settings.is_some_and(|settings| settings.show_random_color) {
+                        if view.hide_color {
                             row.orig_color
                         } else {
                             row.color
@@ -300,6 +318,17 @@ mod tests {
         assert_eq!(context.start_positions[2], None);
         assert_eq!(context.start_positions[6], Some(3));
 
+        let mut allies = admission.clone();
+        for slot in &mut allies.config.slots {
+            slot.team = 1;
+        }
+        let remote = allies.config.slots.iter().find(|slot| slot.slot_index == 2).unwrap();
+        let view = slot_visibility(&allies, remote, Some(&settings));
+        assert!(!view.hide_template && !view.hide_color && !view.hide_position);
+        let remote = admission.config.slots.iter().find(|slot| slot.slot_index == 2).unwrap();
+        let view = slot_visibility(&admission, remote, Some(&settings));
+        assert!(view.hide_template && view.hide_color && view.hide_position);
+        assert!(!slot_visibility(&admission, remote, None).hide_template);
         let mut no_local = admission;
         no_local.local_slot = None;
         let context = skirmish_load_screen_context(

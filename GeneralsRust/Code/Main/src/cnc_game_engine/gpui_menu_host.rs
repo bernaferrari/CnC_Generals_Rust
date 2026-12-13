@@ -966,6 +966,16 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                 MenuProjection::Close
             }
         });
+    // QuitFull reveals its buttons on separate frames. Wait for the
+    // authored entrance before replacing the battlefield with the complete
+    // pause card, so its height and keyboard targets never jump mid-click.
+    if gallery && matches!(&result, MenuProjection::Active(screen)
+        if matches!(screen.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd"))
+        && engine.game_client.window_manager_owner_ref()
+            .with_manager_ref(|manager| !manager.transitions_finished())
+    {
+        return MenuProjection::Transitioning;
+    }
     let mut result = result;
     if let MenuProjection::Active(screen) = &mut result
         && screen.layout == "challengeloadscreen.wnd"

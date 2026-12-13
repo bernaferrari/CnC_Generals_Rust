@@ -776,6 +776,7 @@ pub(crate) struct MenuView {
     last_presented: Option<u64>,
     open_picker: Option<String>,
     gallery: save_gallery::Gallery,
+    map_capacity: Option<u8>,
     /// Active slider drag: `(control_name, last_sent_optimistic_value)`.
     dragging_slider: Option<(String, i32)>,
     shell_backdrop_ready: bool,
@@ -817,6 +818,7 @@ impl MenuView {
             last_presented: None,
             open_picker: None,
             gallery: Default::default(),
+            map_capacity: None,
             dragging_slider: None,
             focus,
             text_fields: BTreeMap::new(),
@@ -846,6 +848,7 @@ impl MenuView {
         let layout_changed = self.replaces_controls(&screen);
         if self.current_layout() != screen.layout {
             self.options_area = options_style::OptionsArea::Display;
+            self.map_capacity = None;
         }
         self.frame.revision = self.frame.revision.saturating_add(1);
         self.shell_backdrop_ready = screen.shell_backdrop_is_ready();
@@ -1049,6 +1052,9 @@ impl Render for MenuView {
 
         let navigation = options.and_then(|layout| layout.navigation(self.options_area, cx));
         let skirmish_viewport = window.viewport_size();
+        let capacity = (self.current_layout() == "skirmishmapselectmenu.wnd" && !self.classic)
+            .then(|| skirmish::capacity_filter(&self.frame.screen, self.map_capacity, cx))
+            .flatten();
         // GPUI sends Enter and Space through on_click on key release. A second
         // activation on key down would submit twice or toggle a checkbox back.
         let mut render_row = |index: usize, row: MenuRow<'_>| {
@@ -1746,6 +1752,7 @@ impl Render for MenuView {
                 backdrop,
                 &colors,
                 (skirmish_viewport.width.into(), skirmish_viewport.height.into()),
+                capacity,
                 render_row,
             ))
             .into_any_element()
@@ -2335,8 +2342,36 @@ fn render_challenge_roster(
 }
 
 pub(crate) fn save_map_label(map: &str) -> String {
+    save_map_label_with_text(map, |_| String::new())
+}
+
+pub(crate) fn save_map_label_with_text(map: &str, fetch: impl Fn(&str) -> String) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or_default();
     let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    // Campaign.ini uses MD_USA01 .. MD_CHI05. Keep custom map names
+    // intact, even if their prefixes look like retail campaign identifiers.
+    let id = stem.to_ascii_uppercase();
+    if let [b'M', b'D', b'_', _, _, _, b'0', mission @ b'1'..=b'5'] = id.as_bytes()
+        && let Some(side) = match &id.as_bytes()[3..6] {
+            b"USA" => Some("USA"),
+            b"GLA" => Some("GLA"),
+            b"CHI" => Some("China"),
+            _ => None,
+        }
+    {
+        // Some retail titles have the location on the first line and
+        // the quoted operation name on the second. Cards have one line.
+        let title = fetch(&format!("MAP:{id}Title"));
+        if !title.trim_start().starts_with("MISSING:")
+            && let Some(name) = title.lines().rev().map(str::trim).find(|line| !line.is_empty())
+        {
+            return name.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(name).to_owned();
+        }
+        let campaign = fetch(&format!("CAMPAIGN:{side}"));
+        let label = campaign.trim();
+        let label = if label.is_empty() || label.starts_with("MISSING:") { side } else { label };
+        return format!("{label} · Mission {}", mission - b'0');
+    }
     stem.split_whitespace().map(|word| {
         let mut chars = word.chars();
         chars.next().unwrap().to_uppercase().chain(chars).collect::<String>()
@@ -3432,6 +3467,7 @@ pub fn run_child_if_requested() -> bool {
                         last_presented: None,
                         open_picker: None,
                         gallery: Default::default(),
+                        map_capacity: None,
                         dragging_slider: None,
                         focus,
                         text_fields: BTreeMap::new(),
@@ -3523,6 +3559,23 @@ pub fn run_child_if_requested() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn save_map_labels_prefer_mission_titles_and_preserve_custom_maps() {
+        let path = r"Maps\MD_USA01\MD_USA01.map";
+        assert_eq!(save_map_label_with_text(path, |key| {
+            assert_eq!(key, "MAP:MD_USA01Title");
+            "Baikonur Cosmodrome \n 'Operation Global Security'".into()
+        }), "Operation Global Security");
+        assert_eq!(save_map_label("maps/md_chi05/md_chi05.map"), "China · Mission 5");
+        assert_eq!(save_map_label_with_text("MD_GLA03", |key| match key {
+            "CAMPAIGN:GLA" => "GLA local".into(),
+            _ => "MISSING: 'MAP:MD_GLA03Title'".into(),
+        }), "GLA local · Mission 3");
+        assert_eq!(save_map_label("MD_USA01_custom.map"), "MD_USA01_custom");
+        assert_eq!(save_map_label("MD_USA09.map"), "MD_USA09");
+        assert_eq!(save_map_label("Maps/alpine assault.map"), "Alpine Assault");
+    }
 
     #[test]
     fn replay_mismatch_is_selectable_and_cannot_rename_a_save() {

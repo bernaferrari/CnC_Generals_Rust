@@ -286,8 +286,13 @@ impl SkirmishLobby {
 
     pub fn start_game(&mut self, game_id: i32) {
         self.game_id = game_id;
-        for slot in self.slots.iter_mut().filter(|slot| !slot.is_occupied()) {
-            slot.set_state(SlotState::Closed, String::new(), 0);
+        for slot in &mut self.slots {
+            if !slot.is_occupied() {
+                slot.set_state(SlotState::Closed, String::new(), 0);
+            }
+            // GameLogic.cpp:1209-1212. The offline host resolves random
+            // choices after this fresh launch snapshot. Restores bypass Start.
+            slot.save_off_original_info();
         }
         self.in_progress = true;
     }
@@ -596,6 +601,30 @@ impl SkirmishLobby {
 #[cfg(test)]
 mod replay_game_info_tests {
     use super::*;
+
+    #[test]
+    fn fresh_start_remembers_fixed_and_random_choices_before_resolution() {
+        crate::test_support::ensure_ambient_host();
+        let mut lobby = SkirmishLobby::default();
+        for (index, choice) in [(1, 3), (4, -1)] {
+            let slot = lobby.get_slot_mut(index).unwrap();
+            slot.set_state(SlotState::MedAI, "CPU".into(), 0);
+            slot.set_player_template(choice);
+            slot.set_color(choice);
+            slot.set_start_pos(choice);
+        }
+        lobby.start_game(0);
+        let random = lobby.get_slot_mut(4).unwrap();
+        random.set_player_template(2);
+        random.set_color(1);
+        random.set_start_pos(0);
+        let snapshot = lobby.snapshot();
+        for (index, choice) in [(1, 3), (4, -1)] {
+            let slot = &snapshot.slots[index];
+            assert_eq!((slot.orig_player_template, slot.orig_color, slot.orig_start_pos),
+                (choice, choice, choice));
+        }
+    }
 
     #[test]
     fn lan_lobby_to_replay_game_info_preserves_slots_observer_and_local_index() {

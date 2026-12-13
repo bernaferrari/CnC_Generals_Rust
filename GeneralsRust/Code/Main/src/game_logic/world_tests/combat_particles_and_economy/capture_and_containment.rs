@@ -824,6 +824,26 @@ fn authored_auto_deposit_module_controls_market_and_derrick_income() {
     );
     assert_eq!(world.oil_derrick_residual_cash_total(), 59);
     assert_eq!(world.get_player(0).unwrap().resources.supplies, 256);
+
+    // ScriptActions::doSetDrawIconUIMode suppresses new labels, without
+    // erasing existing ones or changing deposits and their cadence.
+    let counts = |world: &GameLogic| (
+        world.black_markets().floating_texts_total(),
+        world.oil_derricks().floating_texts_total(),
+    );
+    let before = counts(&world);
+    world.set_draw_icon_ui(false);
+    world.set_current_frame(60);
+    world.update_black_market_deposits();
+    world.update_oil_derrick_deposits();
+    assert_eq!(counts(&world), before);
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 389);
+    world.set_draw_icon_ui(true);
+    world.set_current_frame(90);
+    world.update_black_market_deposits();
+    world.update_oil_derrick_deposits();
+    assert_eq!(counts(&world), (before.0 + 2, before.1 + 1));
+    assert_eq!(world.get_player(0).unwrap().resources.supplies, 522);
 }
 
 #[test]

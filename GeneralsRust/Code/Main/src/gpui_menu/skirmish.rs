@@ -238,14 +238,62 @@ pub(super) fn sidebar_width(width: f32, map_browser: bool) -> f32 {
     }
 }
 
+// Capacity only changes which tiles are painted. WND owns the selected map
+// and each tile keeps its original list index, even in a filtered gallery.
+fn capacities<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<u8> {
+    let mut present = [false; 9];
+    for count in labels.filter_map(|text| map_label(text).1) {
+        present[count as usize] = true;
+    }
+    (1..=8).filter(|n| present[*n as usize]).collect()
+}
+
+pub(super) fn capacity_filter(
+    screen: &MenuScreen,
+    selected: Option<u8>,
+    cx: &mut gpui_kit::Context<super::MenuView>,
+) -> Option<(Option<u8>, AnyElement)> {
+    let sizes = capacities(screen.controls.iter().filter_map(|control| match control {
+        MenuControl::MapTile { text, .. } => Some(text.as_str()),
+        _ => None,
+    }));
+    if sizes.is_empty() { return None; }
+    let active = selected.filter(|n| sizes.contains(n));
+    let choices = std::iter::once(None).chain(sizes.into_iter().map(Some));
+    let bar = div().flex().items_center().gap_1().text_sm()
+        .child(div().pr_2().text_color(rgba(0xb9cde0ff)).child("Players"))
+        .children(choices.map(|size| {
+            let label = size.map_or_else(|| "All".to_owned(), |n| n.to_string());
+            div().id(("map-capacity", size.unwrap_or(0) as usize))
+                .role(gpui_kit::accesskit::Role::Button)
+                .aria_label(size.map_or_else(|| "All maps".to_owned(), |n| format!("{n} players")))
+                .aria_selected(active == size).tab_index(0)
+                .flex().items_center().justify_center().h(px(30.)).min_w(px(34.)).px_2()
+                .rounded_sm().border_1().cursor_pointer().font_weight(FontWeight::SEMIBOLD)
+                .bg(rgba(if active == size { 0x29384aff } else { 0x101e32ff }))
+                .text_color(rgba(if active == size { 0xffda91ff } else { 0xc9d9ecff }))
+                .border_color(rgba(if active == size { 0xf4cd83ff } else { 0x38516aff }))
+                .hover(|d| d.bg(rgba(0x213950ff)))
+                .focus_visible(|d| d.border_color(rgba(0xffffffff)))
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    view.map_capacity = size;
+                    cx.notify();
+                }))
+                .child(SharedString::from(label))
+        }));
+    Some((active, bar.into_any_element()))
+}
+
 pub(super) fn render(
     screen: &MenuScreen,
     backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
     (width, height): (f32, f32),
+    capacity: Option<(Option<u8>, AnyElement)>,
     mut control: impl FnMut(usize, MenuRow<'_>) -> AnyElement,
 ) -> impl IntoElement {
     let map_browser = screen.layout == "skirmishmapselectmenu.wnd";
+    let active = capacity.as_ref().and_then(|(size, _)| *size);
     let mut title = None;
     let mut main = Vec::new();
     let mut tiles = Vec::new();
@@ -271,6 +319,9 @@ pub(super) fn render(
                     captions.push(div().w_full().py_2().text_center().text_lg()
                         .font_weight(FontWeight::SEMIBOLD).text_color(rgba(0xffda91ff))
                         .child(SharedString::from(text.clone())).into_any_element());
+                }
+                if active.is_some() && map_label(text).1 != active {
+                    continue;
                 }
                 &mut tiles
             }
@@ -425,6 +476,7 @@ pub(super) fn render(
                                         .font_weight(FontWeight::BOLD)
                                         .child(title),
                                 )
+                                .children(capacity.map(|(_, bar)| bar))
                         }))
                         .child(
                             div()
@@ -467,10 +519,10 @@ pub(super) fn render(
                                                         .min_h(px(0.))
                                                         .flex_col()
                                                         .when(!map_browser, |list| list.gap_2())
-                                                        .overflow_scrollbar()
+                                                        .overflow_y_scrollbar()
                                                         .id((
                                                             "skirmish-settings",
-                                                            if map_browser { tile_count + 1 } else { 0 },
+                                                            if map_browser { (tile_count + 1) * 9 + active.unwrap_or(0) as usize } else { 0 },
                                                         ))
                                                         .children(main.into_iter().map(|item| {
                                                             div().flex_shrink_0().child(item)
@@ -527,6 +579,12 @@ mod tests {
             assert!(columns as f32 * size + gutters + super::sidebar_width(width, false) <= width.min(1312.));
             assert_eq!(12 % columns, 0);
         }
+    }
+
+    #[test]
+    fn map_sizes_are_sorted_unique_and_ignore_unlabeled_maps() {
+        assert_eq!(super::capacities(["Bay (8)", "Bay (Night)", "Lake (2)", "Hill (8)",
+            "Village (Night) (4)", "Large (16)"].into_iter()), [2, 4, 8]);
     }
 
     #[test]

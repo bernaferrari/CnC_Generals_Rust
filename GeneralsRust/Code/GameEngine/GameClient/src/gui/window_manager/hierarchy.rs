@@ -402,17 +402,10 @@ impl WindowManager {
         &mut self,
         window: &Rc<RefCell<GameWindow>>,
         enable: bool,
-        mut selected: Option<&mut GameWindow>,
+        selected: Option<&mut GameWindow>,
     ) -> WindowResult<()> {
-        let children = {
-            let mut window =
-                super::transition_access::borrow_callback_window(window, selected.as_deref_mut());
-            window.set_enabled_status(enable);
-            window.children().to_vec()
-        };
-        for child in children {
-            self.enable_window_with_selected(&child, enable, selected.as_deref_mut())?;
-        }
+        let (_, mut access) = self.transition_parts(selected);
+        access.enable_tree(window, enable);
         Ok(())
     }
 

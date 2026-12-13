@@ -2550,9 +2550,29 @@ impl TransitionWindow {
         draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
         window_access: &mut TransitionWindowAccess<'_, '_>,
     ) {
-        if let Some(transition) = &mut self.transition {
+        // winRepaint draws transitions after traversing the tree. A native
+        // overlay that owns the whole subtree also owns its transition paint.
+        // Keep update, reverse and completion on the original WND timeline.
+        if !self.in_delegated_tree(draw_context.delegated_windows)
+            && let Some(transition) = &mut self.transition
+        {
             transition.draw(draw_context, window_access);
         }
+    }
+
+    fn in_delegated_tree(&self, delegated: &[i32]) -> bool {
+        if delegated.is_empty() {
+            return false;
+        }
+        let mut target = self.win.as_ref().and_then(Weak::upgrade);
+        while let Some(window) = target {
+            let window = window.borrow();
+            if delegated.contains(&window.get_id()) {
+                return true;
+            }
+            target = window.get_parent();
+        }
+        false
     }
 
     fn get_total_frames(&self) -> i32 {
@@ -2968,6 +2988,23 @@ mod tests {
             None,
         );
         f(&mut access)
+    }
+
+    #[test]
+    fn transition_paint_respects_delegated_ancestors_and_leaves_unnamed_effects_alone() {
+        crate::test_support::ensure_ambient_host();
+        let root = Rc::new(RefCell::new(GameWindow::new()));
+        root.borrow_mut().set_id(12);
+        let button = Rc::new(RefCell::new(GameWindow::new()));
+        button.borrow_mut().set_id(24);
+        button.borrow_mut().set_parent(Some(&root));
+        let mut fade = TransitionWindow::new();
+        assert!(!fade.in_delegated_tree(&[12]));
+        fade.win = Some(Rc::downgrade(&button));
+        assert!(fade.in_delegated_tree(&[12]));
+        assert!(fade.in_delegated_tree(&[24]));
+        assert!(!fade.in_delegated_tree(&[36]));
+        assert!(!fade.in_delegated_tree(&[]));
     }
 
     #[test]

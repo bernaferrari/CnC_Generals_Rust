@@ -135,11 +135,17 @@ fn session_is_sandbox(owner: Option<&crate::gui::window_manager::WindowManagerOw
 }
 
 pub fn destroy_quit_menu(effects: &mut crate::gui::game_window::WindowEventEffects<'_>) {
-    let (full_layout, no_save_layout) = effects.with_quit_menu(|state| {
+    // Successful popup loads destroy the layout without calling hide.
+    // The communicator checks the UI flag independently of the menu owner.
+    if effects.has_ui() {
+        effects.ui_mut().set_quit_menu_visible(false);
+    }
+    let (full_layout, no_save_layout, popup) = effects.with_quit_menu(|state| {
         state.quit_confirmation_window = None;
         let layouts = (
             state.full_quit_menu_layout.take(),
             state.no_save_quit_menu_layout.take(),
+            state.save_load_layout.take(),
         );
         state.quit_menu_layout = None;
         state.is_visible = false;
@@ -149,7 +155,7 @@ pub fn destroy_quit_menu(effects: &mut crate::gui::game_window::WindowEventEffec
     // Load confirmation can call this from a WindowManager input callback.
     // Queue destruction so real QuitMenu layouts are torn down after that
     // dispatch instead of silently failing the manager's re-entry guard.
-    for layout in [full_layout, no_save_layout].into_iter().flatten() {
+    for layout in [popup, full_layout, no_save_layout].into_iter().flatten() {
         effects.queue_window_operation(move |manager, effects| {
             manager.destroy_layout(&layout, effects)
         });
@@ -1434,6 +1440,14 @@ mod os_wnd_tests {
             );
             assert!(effects.with_manager(|manager, effects| {
                 crate::gui::callbacks::popup_save_load::ensure_live_popup_save_load_layout(manager, effects)
+            }));
+            effects.ui_mut().set_quit_menu_visible(true);
+            destroy_quit_menu(effects);
+            effects.window_manager_owner.unwrap().complete_event_callbacks(effects);
+            assert!(!effects.ui().is_quit_menu_visible());
+            assert!(effects.with_quit_menu(|state| state.save_load_layout.is_none()));
+            assert!(effects.with_manager(|manager, _| {
+                manager.find_window_by_name("PopupSaveLoad.wnd:ButtonLoad").is_none()
             }));
             effects.with_manager(|manager, effects| manager.reset(effects));
         });

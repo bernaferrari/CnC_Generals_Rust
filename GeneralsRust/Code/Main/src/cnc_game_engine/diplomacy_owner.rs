@@ -31,12 +31,29 @@ impl CnCGameEngine {
                 .map(|info| &info.slots[slot]);
             let admitted = self.game_logic.initial_skirmish_admission.as_deref()
                 .and_then(|a| a.config.slots.iter().find(|entry| entry.slot_index == slot));
-            let side = self.game_logic.player_template_identity(player.id)
+            let settings = self.game_logic.multiplayer_definitions.as_deref();
+            let visibility = self.game_logic.initial_skirmish_admission.as_deref().zip(admitted)
+                .map(|(game, slot)| super::shell::saved_load_screen::slot_visibility(game, slot, settings));
+            let side = if visibility.as_ref().is_some_and(|v| v.observer) {
+                "GUI:Observer".to_owned()
+            } else if visibility.as_ref().is_some_and(|v| v.hide_template) {
+                "GUI:Random".to_owned()
+            } else {
+                self.game_logic.player_template_identity(player.id)
                 .and_then(|identity| self.game_logic.resolve_player_template_identity(identity))
                 .map(|template| template.get_display_name().to_owned())
                 .filter(|name| !name.is_empty())
-                .unwrap_or_else(|| format!("{:?}", player.team));
+                .unwrap_or_else(|| format!("{:?}", player.team))
+            };
             let (r, g, b) = player.color_rgb;
+            let color = visibility.and_then(|view| {
+                let index = if view.observer { -2 } else if view.hide_color {
+                    source?.orig_color
+                } else {
+                    return None;
+                };
+                settings?.get_color_value(index)
+            }).unwrap_or_else(|| u32::from_be_bytes([255, r, g, b]));
             players.insert(
                 slot as i32,
                 PlayerInfo {
@@ -46,7 +63,7 @@ impl CnCGameEngine {
                     side,
                     team: admitted.map_or(player.alliance_team, |entry| entry.team),
                     is_human: admitted.map_or(player.is_human, |entry| entry.is_human),
-                    color: u32::from_be_bytes([255, r, g, b]),
+                    color,
                     status: if player.is_observer {
                         PlayerStatus::Observer
                     } else if player.is_alive {
