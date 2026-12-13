@@ -213,27 +213,25 @@ impl Default for SaveLoadMenuState {
 }
 
 fn init_gadget_ids(state: &mut SaveLoadMenuState, prefix: &str) {
-    state.button_back = NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonBack")) as i32;
-    state.button_save = NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonSave")) as i32;
-    state.button_load = NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonLoad")) as i32;
-    state.button_delete = NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonDelete")) as i32;
-    state.listbox_games = NameKeyGenerator::name_to_key(&format!("{prefix}:ListboxGames")) as i32;
-    state.button_overwrite_cancel =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonOverwriteCancel")) as i32;
-    state.button_overwrite_confirm =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonOverwriteConfirm")) as i32;
-    state.button_load_cancel =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonLoadCancel")) as i32;
-    state.button_load_confirm =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonLoadConfirm")) as i32;
-    state.button_save_desc_cancel =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonSaveDescCancel")) as i32;
-    state.button_save_desc_confirm =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonSaveDescConfirm")) as i32;
-    state.button_delete_confirm =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonDeleteConfirm")) as i32;
-    state.button_delete_cancel =
-        NameKeyGenerator::name_to_key(&format!("{prefix}:ButtonDeleteCancel")) as i32;
+    bind_gadget_ids(state, |suffix| {
+        NameKeyGenerator::name_to_key(&format!("{prefix}:{suffix}")) as i32
+    });
+}
+
+fn bind_gadget_ids(state: &mut SaveLoadMenuState, id: impl Fn(&str) -> i32) {
+    state.button_back = id("ButtonBack");
+    state.button_save = id("ButtonSave");
+    state.button_load = id("ButtonLoad");
+    state.button_delete = id("ButtonDelete");
+    state.listbox_games = id("ListboxGames");
+    state.button_overwrite_cancel = id("ButtonOverwriteCancel");
+    state.button_overwrite_confirm = id("ButtonOverwriteConfirm");
+    state.button_load_cancel = id("ButtonLoadCancel");
+    state.button_load_confirm = id("ButtonLoadConfirm");
+    state.button_save_desc_cancel = id("ButtonSaveDescCancel");
+    state.button_save_desc_confirm = id("ButtonSaveDescConfirm");
+    state.button_delete_confirm = id("ButtonDeleteConfirm");
+    state.button_delete_cancel = id("ButtonDeleteCancel");
 }
 
 /// Find a control inside the layout that is currently being initialized.
@@ -244,12 +242,12 @@ fn init_gadget_ids(state: &mut SaveLoadMenuState, prefix: &str) {
 /// the retail WND parser has already created every window. The layout owns the
 /// same windows, so use that local tree just as the C++ callback uses its
 /// `WindowLayout`/parent relationship.
-fn layout_window_by_id(layout: &WindowLayout, id: i32) -> Option<Rc<RefCell<GameWindow>>> {
+fn layout_window(layout: &WindowLayout, name: &str) -> Option<Rc<RefCell<GameWindow>>> {
     let mut pending: Vec<_> = layout.windows().iter().rev().cloned().collect();
     while let Some(window) = pending.pop() {
         let found = {
             let borrowed = window.borrow();
-            if borrowed.get_id() == id {
+            if borrowed.get_name().eq_ignore_ascii_case(name) {
                 true
             } else {
                 pending.extend(borrowed.children().iter().rev().cloned());
@@ -263,21 +261,15 @@ fn layout_window_by_id(layout: &WindowLayout, id: i32) -> Option<Rc<RefCell<Game
     None
 }
 
-fn load_controls(
-    state: &mut SaveLoadMenuState,
-    layout: &WindowLayout,
-    parent_id: i32,
-    prefix: &str,
-) {
-    let control = |suffix: &str| {
-        layout_window_by_id(
-            layout,
-            NameKeyGenerator::name_to_key(&format!("{prefix}:{suffix}")) as i32,
-        )
-    };
-
+fn load_controls(state: &mut SaveLoadMenuState, layout: &WindowLayout, prefix: &str) {
+    // A shell layout can outlive a restored world's name-key table. Bind
+    // both the handles and their notification IDs to the original tree.
+    let control = |suffix: &str| layout_window(layout, &format!("{prefix}:{suffix}"));
+    bind_gadget_ids(state, |suffix| {
+        control(suffix).map_or(-1, |window| window.borrow().get_id())
+    });
     state.binding_generation = state.binding_generation.wrapping_add(1);
-    state.parent = layout_window_by_id(layout, parent_id);
+    state.parent = control("SaveLoadMenu");
     state.button_frame = control("MenuButtonFrame");
     state.button_save_window = control("ButtonSave");
     state.button_load_window = control("ButtonLoad");
@@ -429,6 +421,26 @@ mod tests {
         .unwrap();
         client.set_in_game_ui_subsystem(crate::core::subsystems::InGameUISubsystem::default());
         client.with_window_event_effects(None, f);
+    }
+
+    #[test]
+    fn returning_save_menu_binds_surviving_controls_after_name_keys_change() {
+        crate::test_support::ensure_ambient_host();
+        let mut layout = WindowLayout::new("Menus/SaveLoad.wnd".into());
+        let mut state = SaveLoadMenuState::default();
+        init_gadget_ids(&mut state, "SaveLoad.wnd");
+        let former_load = state.button_load;
+        let former_back = state.button_back;
+        for (suffix, id) in [("ButtonBack", former_load), ("ButtonLoad", former_back)] {
+            let mut window = GameWindow::new();
+            window.set_name(&format!("SaveLoad.wnd:{suffix}"));
+            window.set_id(id);
+            layout.add_window(Rc::new(RefCell::new(window)));
+        }
+        load_controls(&mut state, &layout, "SaveLoad.wnd");
+        assert_eq!(state.button_load, former_back);
+        assert_eq!(state.button_back, former_load);
+        assert_eq!(state.button_load_window.unwrap().borrow().get_name(), "SaveLoad.wnd:ButtonLoad");
     }
 
     #[test]
@@ -1216,14 +1228,7 @@ pub fn save_load_menu_init(
         effects.save_load_mut().current_layout_type = *layout_type;
     }
 
-    init_gadget_ids(effects.save_load_mut(), "PopupSaveLoad.wnd");
-    let parent_id = NameKeyGenerator::name_to_key("PopupSaveLoad.wnd:SaveLoadMenu") as i32;
-    load_controls(
-        effects.save_load_mut(),
-        layout,
-        parent_id,
-        "PopupSaveLoad.wnd",
-    );
+    load_controls(effects.save_load_mut(), layout, "PopupSaveLoad.wnd");
 
     restore_save_load_controls(effects);
     populate_receiving_save_game_listbox(effects);
@@ -1256,9 +1261,7 @@ pub fn save_load_menu_full_screen_init(
         effects.save_load_mut().current_layout_type = *layout_type;
     }
 
-    init_gadget_ids(effects.save_load_mut(), "SaveLoad.wnd");
-    let parent_id = NameKeyGenerator::name_to_key("SaveLoad.wnd:SaveLoadMenu") as i32;
-    load_controls(effects.save_load_mut(), layout, parent_id, "SaveLoad.wnd");
+    load_controls(effects.save_load_mut(), layout, "SaveLoad.wnd");
 
     restore_save_load_controls(effects);
     populate_receiving_save_game_listbox(effects);
@@ -1400,6 +1403,11 @@ pub fn save_load_menu_system(
         }
         WindowMessage::GadgetSelected => {
             let control_id = data1 as i32;
+            if control_id < 0 {
+                return WindowMsgHandled::Ignored;
+            }
+            log::debug!("Save/load selection {control_id}, load={}, back={}",
+                effects.save_load().button_load, effects.save_load().button_back);
             if control_id == effects.save_load().button_load {
                 if let Some(selected) = process_load_button_press(window, effects) {
                     dispatch_load_without_popup_confirmation(selected, effects);
@@ -1770,10 +1778,7 @@ fn popup_save_load_state_is_bound_to(
     layout: &Rc<RefCell<WindowLayout>>,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) -> bool {
-    let Some(parent) = layout_window_by_id(
-        &layout.borrow(),
-        NameKeyGenerator::name_to_key(POPUP_SAVE_LOAD_PARENT) as i32,
-    ) else {
+    let Some(parent) = layout_window(&layout.borrow(), POPUP_SAVE_LOAD_PARENT) else {
         return false;
     };
     effects.save_load().is_popup
@@ -1800,8 +1805,7 @@ pub(crate) fn show_live_popup_save_load_layout(
             "PopupSaveLoad.wnd:SaveDescParent",
             "PopupSaveLoad.wnd:DeleteConfirmParent",
         ] {
-            let id = NameKeyGenerator::name_to_key(name) as i32;
-            if let Some(window) = layout_window_by_id(&layout, id) {
+            if let Some(window) = layout_window(&layout, name) {
                 let _ = manager.hide_window(&window, true);
             }
         }
