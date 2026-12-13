@@ -74,6 +74,7 @@ impl TerrainVisualImpl {
         self.create_water_pipeline(device.as_ref())?;
         self.create_shroud_overlay_pipelines(device.as_ref())?;
         self.create_river_pipeline(device.as_ref())?;
+        self.sync_water_plane(device.as_ref())?;
         self.ensure_water_materials(device.as_ref());
         self.sync_shroud_dest_texture();
 
@@ -84,7 +85,6 @@ impl TerrainVisualImpl {
         self.create_tree_pipeline(device.as_ref())?;
         self.bind_tree_atlas_group();
 
-        self.sync_water_plane(device.as_ref())?;
         self.upload_extra_blend_overlay();
 
         // Create uniform buffer

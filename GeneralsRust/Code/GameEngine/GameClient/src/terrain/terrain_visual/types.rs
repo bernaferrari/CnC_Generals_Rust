@@ -535,7 +535,9 @@ struct RiverGpuState {
 
 struct SeaDetailViews {
     bump_array: wgpu::TextureView,
-    reflection: wgpu::TextureView,
+    sky: wgpu::TextureView,
+    mirror: wgpu::TextureView,
+    mirror_depth: wgpu::TextureView,
     reflection_sampler: wgpu::Sampler,
 }
 

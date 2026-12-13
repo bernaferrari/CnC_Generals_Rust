@@ -58,6 +58,8 @@ var reflection_texture: texture_2d<f32>;
 var reflection_sampler: sampler;
 @group(1) @binding(5)
 var<uniform> sea: SeaParams;
+@group(1) @binding(6)
+var mirror_texture: texture_2d<f32>;
 
 @vertex
 fn vs_main(vertex: WaterVertex) -> VertexOutput {
@@ -109,7 +111,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let ndc = in.proj_clip.xy * inv_w;
     let proj_uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
     let refl_uv = clamp(proj_uv + duv * 1.15, vec2<f32>(0.02), vec2<f32>(0.98));
-    let refl = textureSample(reflection_texture, reflection_sampler, refl_uv);
+    let sky = textureSample(reflection_texture, reflection_sampler, refl_uv);
+    // The mirror pass negates clip Y to preserve the material winding.
+    // Undo that flip after perturbation. The transparent clear exposes sky.
+    let mirror = textureSample(mirror_texture, reflection_sampler, vec2<f32>(refl_uv.x, 1.0 - refl_uv.y));
+    let refl = mirror + sky * (1.0 - mirror.a);
 
     // Subtle grazing-angle Fresnel weighting + soft wave specular glint.
     let view_dir = normalize(camera.position.xyz - in.world_position);

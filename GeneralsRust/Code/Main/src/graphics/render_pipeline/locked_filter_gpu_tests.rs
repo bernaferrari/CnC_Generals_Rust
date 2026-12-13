@@ -440,3 +440,79 @@ fn rigid_hanim_uses_the_child_transform_without_sampling_a_skin_palette() {
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "emp_scene_lighting_gpu_tests.rs"]
 mod emp_scene_lighting_gpu_tests;
+
+#[test]
+#[ignore = "requires native WGPU"]
+fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
+    use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
+
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 32,
+        height: 32,
+        ..Default::default()
+    }).unwrap();
+    let device = engine.lock().device();
+    let queue = engine.lock().queue();
+    let format = engine.lock().color_format();
+    let mut graphics = GraphicsSystem::new(
+        device.clone(), queue.clone(), format, engine.lock().depth_format(),
+    ).unwrap();
+    let mut forward = ForwardPass::initialize(engine.clone(), &graphics).unwrap();
+    let mut terrain = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
+    let map = game_client::terrain::height_map::HeightMap::new(8, 8, 159.375, 10.);
+    terrain.load_heightmap_from_data(map, None, None).unwrap();
+    let mut rules = terrain.water_rules();
+    rules.water_type = 2;
+    rules.position = [-1., 0., -0.2];
+    rules.extent = [100., 100.];
+    terrain.admit_water_rules(rules);
+    terrain.init_gpu_resources(device.clone(), queue.clone()).unwrap();
+    let (_, mirror, _) = terrain.sea_mirror_targets(Mat4::IDENTITY).unwrap();
+    assert_eq!(mirror.texture().width(), 256);
+    assert!(terrain.sea_mirror_targets(Mat4::from_translation(Vec3::X * 4.)).is_none());
+    let boat = item(8, "boat", Vec3::new(0., 0.35, 0.));
+    let key = format!("{}::{}::{}", boat.model_name, boat.mesh_index, boat.material_key);
+    forward.mesh_cache.insert(key, triangle(&boat.model_name, Vec3::X));
+    for present in [true, false] {
+        let items = if present { std::slice::from_ref(&boat) } else { &[] };
+        let scene = readback_buffer(&device, "normal camera");
+        let reflected = readback_buffer(&device, "reflected camera");
+        let mut read = |frame: &mut ww3d_engine::RenderFrame| {
+            copy_frame(frame, &scene);
+            // The reflected center is y = 2 * -0.2 - 0.35 = -0.75.
+            // The pre-flipped target therefore stores the center at row 32.
+            let mut src = mirror.texture().as_image_copy();
+            src.origin = wgpu::Origin3d { x: 112, y: 16, z: 0 };
+            frame.encoder().copy_texture_to_buffer(
+                src,
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &reflected,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: Some(32),
+                    },
+                },
+                wgpu::Extent3d { width: 32, height: 32, depth_or_array_layers: 1 },
+            );
+            Ok(())
+        };
+        forward.renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
+        forward.renderer.enqueue_scoped_native_pass(FramePhase::StaticSort, ScopedNativePass::TerrainWater);
+        forward.render(
+            &mut graphics, items, &Mat4::IDENTITY, &Mat4::IDENTITY, Vec3::ZERO,
+            None, None, false, None, None, Some(&mut read), None, Some(&terrain),
+            wgpu::Color::BLACK,
+        ).unwrap();
+        let mirror_pixels = pixels(&device, &reflected);
+        let sample = pixel(&mirror_pixels, 16, 16);
+        assert_eq!(brightness(sample) > 32, present, "mirror pixel {sample:?}");
+        if present {
+            let main = pixels(&device, &scene);
+            assert!(brightness(pixel(&main, 16, 10)) > 32);
+        }
+    }
+    rules.water_type = 0;
+    terrain.admit_water_rules(rules);
+    assert!(terrain.sea_mirror_targets(Mat4::IDENTITY).is_none());
+}

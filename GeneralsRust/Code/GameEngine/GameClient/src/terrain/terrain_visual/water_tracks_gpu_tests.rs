@@ -266,9 +266,18 @@ fn lone_eagle_polygon_water_reuses_indices_across_visible_animation_phases() {
         assert_eq!((repeated_uploads, rebound_groups), (0, [true; 2]));
         assert_eq!(reinitialized_pixels, phase_0);
 
+        // The retail single-sheet trapezoid now fits alongside the rivers
+        // in 10 KiB. Force a split just before the last shape regardless of
+        // vertex packing, while still allowing every individual buffer.
+        let packed_bytes = retained[0].vertex_buffer.size();
+        let split_limit = packed_bytes - std::mem::size_of::<WaterGpuVertex>() as u64;
+        assert!(retained.iter().all(|mesh| {
+            let range = mesh.vertex_byte_range.as_ref().unwrap();
+            range.end - range.start <= split_limit && mesh.index_buffer.size() <= split_limit
+        }));
         let (replacement_device, replacement_queue) = native_water_test_device_with_limits(
             wgpu::Limits {
-                max_buffer_size: 10 * 1024,
+                max_buffer_size: split_limit,
                 ..Default::default()
             },
         );
@@ -1586,4 +1595,61 @@ fn read_water_pixels_with_background(
         .collect();
     readback.unmap();
     pixels
+}
+
+#[test]
+#[ignore = "requires a serialized native GPU"]
+fn type_two_sea_samples_live_mirror_without_rebinding_or_leaking_to_rivers() {
+    use game_engine::common::common_services::{CommonServices, with_common_services};
+
+    let services = Arc::new(CommonServices::new());
+    let (device, queue) = native_water_test_device();
+    let mut visual = TerrainVisualImpl::new();
+    let mut water = visual.water_presentation().clone();
+    for setting in &mut water.settings {
+        setting.transparent_diffuse_color = (120., 120., 120., 255.);
+    }
+    water.additive_blending = false;
+    visual.admit_water_presentation(&water).unwrap();
+    let mut rules = visual.water_rules();
+    rules.water_type = 2;
+    rules.position = [0., 0., 0.];
+    rules.extent = [120., 120.];
+    visual.admit_water_rules(rules);
+    with_common_services(&services, || visual.init_gpu_resources(device.clone(), queue.clone()))
+        .unwrap();
+    set_water_test_camera(&mut visual, &device, Vec2::ZERO, Vec2::splat(120.));
+    let details = visual.river_gpu.sea_details.as_ref().unwrap();
+    let read = |color| {
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Sea mirror sampling control"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &details.mirror,
+                    resolve_target: None,
+                    depth_slice: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        queue.submit([encoder.finish()]);
+        let pixels = read_water_pixels(&visual, &device, &queue, false);
+        let center = (8 * 32 + 16) * 4;
+        <[u8; 3]>::try_from(&pixels[center..center + 3]).unwrap()
+    };
+    let red = read(wgpu::Color::RED);
+    let blue = read(wgpu::Color::BLUE);
+    assert!(red[2] > blue[2] && blue[0] > red[0], "BGRA {red:?} vs {blue:?}");
+
+    rules.water_type = 0;
+    visual.admit_water_rules(rules);
+    visual.ensure_water_materials(&device);
+    assert!(visual.river_gpu.sea_details.is_none());
+    assert!(visual.river_gpu.sea_bind_group.is_none());
+    assert!(visual.river_gpu.bind_group.is_some());
 }

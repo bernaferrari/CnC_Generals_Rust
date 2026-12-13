@@ -19,6 +19,34 @@ fn sea_params_bytes(bump_frame: u32) -> [u8; 16] {
 }
 
 impl TerrainVisualImpl {
+    /// WaterRenderObjClass::updateRenderTargetTextures (W3DWater.cpp:1400).
+    /// The receiving terrain owns both targets. Never expose them to a
+    /// different map, an inactive water type, or an out-of-view plane.
+    pub fn sea_mirror_targets(
+        &self,
+        view_projection: Mat4,
+    ) -> Option<(f32, &TextureView, &TextureView)> {
+        if !self.enabled || !self.config.water_enabled || self.height_map.is_none() {
+            return None;
+        }
+        self.water_plane.as_ref()?;
+        let ([x0, z0], [x1, z1], level) = self.water_rules.sea_plane_bounds()?;
+        let corners = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
+            .map(|(x, z)| view_projection * glam::Vec4::new(x, level, z, 1.));
+        // Reject only when all corners lie beyond the same clip plane.
+        if corners.iter().all(|p| p.x < -p.w)
+            || corners.iter().all(|p| p.x > p.w)
+            || corners.iter().all(|p| p.y < -p.w)
+            || corners.iter().all(|p| p.y > p.w)
+            || corners.iter().all(|p| p.z < 0.)
+            || corners.iter().all(|p| p.z > p.w)
+        {
+            return None;
+        }
+        let details = self.river_gpu.sea_details.as_ref()?;
+        Some((level, &details.mirror, &details.mirror_depth))
+    }
+
     fn create_river_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
@@ -196,6 +224,7 @@ impl TerrainVisualImpl {
                     },
                     tex_entry(3),
                     sampler_entry(4),
+                    tex_entry(6),
                     wgpu::BindGroupLayoutEntry {
                         binding: 5,
                         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -304,7 +333,15 @@ impl TerrainVisualImpl {
         ) else {
             return;
         };
-        if self.river_gpu.bind_group.is_some()
+        // W3DWater.cpp:881 creates mirror resources only for the shader sea.
+        // Reevaluate this independently of the river albedo on a map switch.
+        let sea = self.water_plane.is_some();
+        if !sea {
+            self.river_gpu.sea_bind_group = None;
+            self.river_gpu.sea_details = None;
+        }
+        if (!sea || self.river_gpu.sea_bind_group.is_some())
+            && self.river_gpu.bind_group.is_some()
             && self.river_gpu.trapezoid_bind_group.is_some()
             && self.river_gpu.river_tex.as_ref() == Some(surface)
         {
@@ -373,6 +410,10 @@ impl TerrainVisualImpl {
         self.river_gpu.bind_group = Some(bind);
         self.river_gpu.trapezoid_bind_group = Some(trapezoid_bind);
 
+        if !sea {
+            return;
+        }
+
         // C++ W3DWater.cpp:1799-1844: build 32-frame bump texture array + reflection bind group.
         if let (Some(sea_layout), Some(sea_params), Some(queue)) = (
             self.river_gpu.sea_bind_layout.as_ref(),
@@ -400,7 +441,30 @@ impl TerrainVisualImpl {
                             "sea reflection fallback",
                         )
                     });
-                let reflection = reflection_tex.create_view(&wgpu::TextureViewDescriptor::default());
+                let sky = reflection_tex.create_view(&wgpu::TextureViewDescriptor::default());
+                let attachment = |name, format, usage| {
+                    let size = super::w3d_overlay_mesh::SEA_REFLECTION_SIZE;
+                    device.create_texture(&wgpu::TextureDescriptor {
+                        label: Some(name),
+                        size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format,
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | usage,
+                        view_formats: &[],
+                    }).create_view(&Default::default())
+                };
+                let mirror = attachment(
+                    "Sea mirror color",
+                    wgpu::TextureFormat::Bgra8Unorm,
+                    wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                );
+                let mirror_depth = attachment(
+                    "Sea mirror depth",
+                    TERRAIN_PIPELINES_DEPTH_FORMAT,
+                    wgpu::TextureUsages::empty(),
+                );
                 let reflection_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
                     label: Some("Sea reflection clamp sampler"),
                     address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -413,7 +477,9 @@ impl TerrainVisualImpl {
                 });
                 self.river_gpu.sea_details = Some(SeaDetailViews {
                     bump_array,
-                    reflection,
+                    sky,
+                    mirror,
+                    mirror_depth,
                     reflection_sampler,
                 });
             }
@@ -436,7 +502,7 @@ impl TerrainVisualImpl {
                         },
                         wgpu::BindGroupEntry {
                             binding: 3,
-                            resource: wgpu::BindingResource::TextureView(&sea_details.reflection),
+                            resource: wgpu::BindingResource::TextureView(&sea_details.sky),
                         },
                         wgpu::BindGroupEntry {
                             binding: 4,
@@ -447,6 +513,10 @@ impl TerrainVisualImpl {
                         wgpu::BindGroupEntry {
                             binding: 5,
                             resource: sea_params.as_entire_binding(),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 6,
+                            resource: wgpu::BindingResource::TextureView(&sea_details.mirror),
                         },
                     ],
                 });

@@ -656,6 +656,12 @@ impl ForwardPass {
         }
 
         let mut locked_meshes = Vec::new();
+        #[cfg(feature = "game_client")]
+        let sea_mirror = native_terrain
+            .filter(|_| !skip_scene)
+            .and_then(|terrain| terrain.sea_mirror_targets(*projection_matrix * *view_matrix));
+        #[cfg(feature = "game_client")]
+        let mut reflected_meshes = Vec::new();
         let mut queued_count_total = 0usize;
         let mut queue_error_total = 0usize;
 
@@ -806,6 +812,12 @@ impl ForwardPass {
                         let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
                             frame.accepts(item, &mesh).then(|| Arc::clone(&mesh))
                         });
+                        // Reflect only accepted visible meshes. The same prepared
+                        // instance carries pose, textures, tint and shroud.
+                        #[cfg(feature = "game_client")]
+                        let reflected = sea_mirror
+                            .filter(|_| mesh.is_not_hidden_at_all() && !mesh.is_disabled_by_debugger)
+                            .map(|_| Arc::clone(&mesh));
                         // Queue mesh for rendering
                         if let Err(e) =
                             renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
@@ -814,6 +826,10 @@ impl ForwardPass {
                             error_count += 1;
                             // Continue processing other items instead of failing entire frame
                             continue;
+                        }
+                        #[cfg(feature = "game_client")]
+                        if let Some(mesh) = reflected {
+                            reflected_meshes.push(mesh);
                         }
                         if let (Some(frame), Some(mesh)) = (&mut occlusion, occlusion_mesh) {
                             frame.push(item.object_id, mesh);
@@ -962,6 +978,13 @@ impl ForwardPass {
                         (Some(renderer),Some(data))=>Self::record_client_effect_draw(renderer,data,frame),
                         _=>Err(ww3d_renderer_3d::Error::InvalidOperation("native client effect marker has no receiving owner/frame".into())),
                     };
+                }
+                if kind == ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::TerrainGround {
+                    if let Some((level, color, depth)) = sea_mirror {
+                        renderer_handle.lock().map_err(|_| {
+                            ww3d_renderer_3d::Error::InvalidOperation("sea mirror renderer poisoned".into())
+                        })?.render_sea_mirror(frame, &reflected_meshes, level, color, depth)?;
+                    }
                 }
                 let rect = viewport.attachment_rect(frame.size());
                 native_terrain_pass::record(
