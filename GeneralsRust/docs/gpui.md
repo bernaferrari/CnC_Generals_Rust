@@ -31,6 +31,8 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
 
+The GPUI flag switches presentation. Both modes still instantiate WND layouts and use their controls, callbacks and game state. Of the 37 offline layouts, 23 have dedicated GPUI menu, loading or dialog views. Thirteen use GPUI to paint the ordered WND draw commands. InGamePopupMessage uses the dialog view when modal and the paint path otherwise. Removing the WND implementation would break both modes.
+
 WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
 The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, faction icons keep their original buttons and the label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
@@ -63,7 +65,7 @@ To classify every layout in the installed Zero Hour archive and inspect the offl
 GENERALS_RETAIL_CONTENT_ROOT="$GENERALS_RETAIL_DIR" cargo test --locked -p generals_main --no-default-features --features gpui-menu --lib gpui_menu_host::layout_inventory:: --include-ignored --nocapture --test-threads=1
 ```
 
-The English retail archive contains 80 layouts. The test parses 921 authored windows across 37 offline layouts. Ten are shell screens, five are loading screens, eight are dialogs, thirteen use the original paint callbacks and one scripted popup switches between modal input and ordinary painting. Forty network layouts, two Windows IME overlays and an unused marketing screen are classified separately. These counts cover static definitions. They cannot prove runtime visibility, clipping, animation or input behavior.
+The English retail archive contains 80 layouts. The test parses 921 authored windows across 37 offline layouts. Ten are shell screens, five are loading screens, eight are dialogs, thirteen use the original paint callbacks and one scripted popup switches between modal input and ordinary painting. Forty network layouts, two Windows IME overlays and an unused marketing screen are classified separately. The inventory also instantiates MessageBox, QuitMessageBox and InGamePopupMessage and checks body text, visible actions and modal routing. These checks alone cannot prove runtime visibility, clipping, animation or input behavior.
 
 ## Checking a build
 
@@ -112,6 +114,8 @@ Start the first GLA mission and keep the game focused through the prelude. Durin
 Compare mission labels across saves, Continue, the briefing and the score screen. A map-specific title takes precedence over the retail script label. The first GLA map has two conflicting unused titles, so it keeps the numbered fallback unless the map supplies a title. In the briefing, check that completed numbered orders move into history and subsequent orders can reuse the number.
 
 In the first USA mission, wait for player control. Open the communicator, read the complete first objective, scroll back to earlier location captions, close with Escape, then reopen with Tab. The GPUI briefing uses the current map title and local faction emblem. It separates orders from other translated ListboxSolo entries, newest first in each section. WND supplies plain text, so the view recognizes multiline objective headings and numbered headings ending in a colon. If none match, it highlights the latest entry. Below 670 logical pixels the log follows the orders in one scrollable column. The briefing and roster share the authored position, slide and Close target. Check the equal right and bottom insets and click Close with window animations disabled to exercise synchronous dismissal. The WND backend keeps the original list.
+
+In the modern shell, open Exit Game. Tab should select No first. Move right to Yes, left to No and press Enter. Repeat in a paused campaign with Exit Mission, then press Escape on Yes to cancel. Confirm Restart Mission after Continue. The receiving WND should invoke the same restart handler as a physical click and return to the original map through Loading, with the mission clock reset. Repeat with a saved Challenge and check the selected general and starting cash.
 
 Capture successive frames while entering and leaving pause. QuitFull and QuitNoSave update their authored transition state, while the GPUI menu owns the button artwork. Check for a frame of colored rectangles or a partially populated menu. During campaign footage, scripts disabling icon UI also suppress new floating income labels while the economy keeps running.
 

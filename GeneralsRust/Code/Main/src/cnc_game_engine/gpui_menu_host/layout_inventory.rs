@@ -123,6 +123,15 @@ fn retail_window_inventory() {
         std::fs::write(&scratch, files.open_file_sync(&path).unwrap()).unwrap();
         let layout = parse_window_script(&scratch).unwrap_or_else(|e| panic!("{file}: {e:?}"));
         assert!(!layout.windows.is_empty(), "{file}");
+        for name in [
+            "MessageBox.wnd",
+            "QuitMessageBox.wnd",
+            "InGamePopupMessage.wnd",
+        ] {
+            if file.eq_ignore_ascii_case(name) {
+                check_alert_projection(&scratch, name);
+            }
+        }
         let widgets = layout
             .windows
             .iter()
@@ -134,4 +143,101 @@ fn retail_window_inventory() {
     }
     assert!(expected.is_empty(), "absent layouts {expected:?}");
     println!("{count} offline layouts, {gadgets} authored windows");
+}
+
+// Exercise the installed gadget tree, including sibling order, parent
+// enablement and modal scope. Parsing alone cannot catch dropped actions.
+fn check_alert_projection(script: &std::path::Path, prefix: &str) {
+    use super::{MenuAction, MenuControl, WindowManager, WindowStatus, project_screen};
+    use game_client::gui::game_window::WindowEventEffects;
+
+    let mut windows = WindowManager::new();
+    let (layout, _) = WindowEventEffects::with_standalone(|effects| {
+        windows
+            .create_layout_with_windows(script.to_str().unwrap(), effects)
+            .unwrap()
+    });
+    layout.borrow().hide(&mut windows, false);
+    let popup = prefix == "InGamePopupMessage.wnd";
+    let named = |suffix: &str| {
+        let name = format!("{prefix}:{suffix}");
+        windows
+            .find_window_by_name(&name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+    };
+    let root = named(if popup {
+        "InGamePopupMessageParent"
+    } else {
+        "MessageBoxParent"
+    });
+    root.borrow_mut().enable(true).unwrap();
+    let message = named("StaticTextMessage");
+    message.borrow_mut().show().unwrap();
+    message.borrow_mut().set_text("Mission update").unwrap();
+    let choices: &[&str] = if popup {
+        &["Ok"]
+    } else {
+        &["Yes", "No", "Cancel", "Ok"]
+    };
+    for visible in [choices, &["Ok"][..]] {
+        for &label in choices {
+            let button = named(&format!("Button{label}"));
+            let mut button = button.borrow_mut();
+            button.enable(true).unwrap();
+            button.set_text(label).unwrap();
+            if visible.contains(&label) {
+                button.show().unwrap();
+            } else {
+                button.set_status(WindowStatus::HIDDEN);
+            }
+        }
+        let screen = project_screen(
+            &layout.borrow(),
+            Some(&root.borrow()),
+            GameState::Paused,
+            &windows,
+            true,
+            None,
+        )
+        .unwrap_or_else(|| panic!("failed to project {prefix}"));
+        assert!(
+            screen
+                .controls
+                .iter()
+                .any(|c| matches!(c, MenuControl::Label(s) if s == "Mission update"))
+        );
+        let mut actions = screen
+            .controls
+            .iter()
+            .filter_map(|control| match control {
+                MenuControl::Action {
+                    action: MenuAction::Press(name),
+                    enabled: true,
+                    ..
+                } => Some(name.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut expected = visible
+            .iter()
+            .map(|label| format!("{prefix}:Button{label}"))
+            .collect::<Vec<_>>();
+        actions.sort();
+        expected.sort();
+        assert_eq!(actions, expected);
+        if popup {
+            assert!(
+                project_screen(
+                    &layout.borrow(),
+                    None,
+                    GameState::InGame,
+                    &windows,
+                    true,
+                    None
+                )
+                .is_none()
+            );
+            break;
+        }
+    }
 }

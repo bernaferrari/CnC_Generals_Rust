@@ -2,6 +2,57 @@
 use super::*;
 use game_client::gui::callbacks::replay_menu::ingress::ReplayMenuReceiver;
 
+// QuitMenu.cpp:175-226 captures the mission before clearGameData(false).
+// Continue and Load can replace the world without a matching shell NewGame.
+// Capture the pristine map and selected side from this world, even if a
+// different campaign or Challenge was previously launched in this process.
+fn mission_restart_request(
+    world: &crate::game_logic::GameLogic,
+    fps: i32,
+    challenge_cash: Option<u32>,
+) -> Result<HostStartRequest, String> {
+    let map = world
+        .map_definition_source
+        .as_deref()
+        .filter(|source| !source.trim().is_empty())
+        .unwrap_or_else(|| world.get_current_map_name());
+    if map.trim().is_empty() {
+        return Err("Restart Mission requires a source map".into());
+    }
+    let local = world
+        .local_player_id()
+        .ok_or("Restart Mission requires a local player")?;
+    let template = world.player_template_identity(local).cloned();
+    let team = world
+        .player_team(local)
+        .ok_or("Restart Mission requires a local faction")?;
+    let challenge = world.is_challenge_session();
+    if challenge && template.as_ref().and_then(|t| t.template_index).is_none() {
+        return Err("Restart Mission lost the selected Challenge general".into());
+    }
+    let difficulty_code = world.score_screen_session_difficulty().unwrap_or(1);
+    let mut request = HostStartRequest::without_player_template(
+        GameMode::SinglePlayer,
+        team.get_name().to_owned(),
+        map.to_owned(),
+        None,
+    );
+    request.player_template = template;
+    request.is_campaign_session = world.has_campaign_session();
+    request.is_challenge_session = challenge;
+    request.game_info_starting_cash = if challenge { challenge_cash } else { None };
+    request.difficulty_code = Some(difficulty_code);
+    request.recorder_dispatch = Some(StartupNewGameDispatch {
+        game_mode_code: gamelogic::system::game_logic::GAME_SINGLE_PLAYER,
+        game_mode: GameMode::SinglePlayer,
+        difficulty_code,
+        difficulty: CnCGameEngine::legacy_game_difficulty_from_new_game_code(difficulty_code),
+        rank_points: world.rank_points_to_add_at_game_start(),
+        max_fps: Some(fps),
+    });
+    Ok(request)
+}
+
 impl CnCGameEngine {
     pub(super) fn receiving_replay_menu_inputs(
         &mut self,
@@ -125,11 +176,7 @@ impl ReplayMenuReceiver for CnCGameEngine {
         self.with_receiving_menu_effects(|effects| {
             effects.with_manager(|manager, effects| {
                 let _ = game_client::gui::callbacks::message_box::message_box_ok(
-                    &title,
-                    &body,
-                    None,
-                    manager,
-                    effects,
+                    &title, &body, None, manager, effects,
                 );
             })
         })?;
@@ -171,7 +218,9 @@ impl ReplayMenuReceiver for CnCGameEngine {
             Ok((true, seed)) => {
                 if let Some(seed) = seed {
                     self.game_client.seed_presentation_random(seed);
-                    self.game_client.particle_systems_mut().seed_presentation_random(seed);
+                    self.game_client
+                        .particle_systems_mut()
+                        .seed_presentation_random(seed);
                 }
                 // C++ playbackFile appends NewGame to the message stream. Leave it
                 // pending until the receiving client/message phase: the native WND
@@ -196,6 +245,19 @@ impl ReplayMenuReceiver for CnCGameEngine {
             .recorder_owned()
             .get_current_replay_filename()
             .to_owned();
+        let mission =
+            if filename.is_empty() && self.game_logic.game_mode() == GameMode::SinglePlayer {
+                Some(mission_restart_request(
+                    &self.game_logic,
+                    self.fps_limiter.rate(),
+                    self.game_client
+                        .campaign_manager()
+                        .challenge_game_info()
+                        .map(|info| info.starting_cash),
+                )?)
+            } else {
+                None
+            };
         let identity = self.last_new_game_identity();
         if self
             .game_logic
@@ -219,6 +281,17 @@ impl ReplayMenuReceiver for CnCGameEngine {
         }
         if !filename.is_empty() {
             self.playback_file(filename)?;
+        } else if let Some(request) = mission {
+            self.record_last_new_game_identity(super::dispatch::LastNewGameIdentity {
+                dispatch: request
+                    .recorder_dispatch
+                    .expect("captured mission dispatch"),
+                player_template: request.player_template.clone(),
+                game_info_starting_cash: request.game_info_starting_cash,
+                faction: request.faction.clone(),
+                map: request.map.clone(),
+            });
+            self.start_game_from_ui(request)?;
         } else if let Some(identity) = identity {
             self.host_restart_mission_from_dispatch(identity.dispatch)?;
         } else {
@@ -232,5 +305,65 @@ impl ReplayMenuReceiver for CnCGameEngine {
             .set_client_quiet(true);
         self.game_logic.set_radar_client_quiet(true);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::{GameLogic, Player, PlayerTemplateIdentity, Team};
+
+    #[test]
+    fn mission_restart_captures_the_restored_world_before_clear() {
+        let mut world = GameLogic::new();
+        world.map_definition_source = Some("Maps/MD_CHI02/MD_CHI02.map".into());
+        world.add_player(Player::new(7, Team::China, "Commander", true));
+        assert!(world.select_local_player(Some(7)));
+        world.admit_campaign_session(true, false);
+        world.admit_session_difficulty(2);
+        world.set_rank_points_to_add_at_game_start(4);
+        let request = mission_restart_request(&world, 30, Some(9000)).unwrap();
+        world.clear_all_players();
+        assert_eq!(request.map, "Maps/MD_CHI02/MD_CHI02.map");
+        assert_eq!(request.faction, "China");
+        assert!(request.is_campaign_session && !request.is_challenge_session);
+        assert_eq!(request.game_info_starting_cash, None);
+        assert_eq!(request.difficulty_code, Some(2));
+        let dispatch = request.recorder_dispatch.unwrap();
+        assert_eq!(dispatch.game_mode, GameMode::SinglePlayer);
+        assert_eq!(
+            (
+                dispatch.difficulty_code,
+                dispatch.rank_points,
+                dispatch.max_fps
+            ),
+            (2, 4, Some(30))
+        );
+        assert!(mission_restart_request(&world, 30, None).is_err());
+    }
+
+    #[test]
+    fn mission_restart_keeps_the_selected_general_and_challenge_cash() {
+        let mut world = GameLogic::new();
+        world.map_definition_source = Some("Maps/Challenge/Exact.map".into());
+        world.admit_campaign_session(true, true);
+        world.add_player(Player::new(2, Team::China, "General", true));
+        assert!(world.select_local_player(Some(2)));
+        assert!(mission_restart_request(&world, 30, Some(5000)).is_err());
+        let mut store = game_engine::common::rts::player_template::PlayerTemplateStore::new_owned();
+        store.apply_source(
+            "PlayerTemplate FactionChinaTankGeneral\n Side = ChinaTankGeneral\n BaseSide = China\nEnd\n",
+            game_engine::common::ini::INILoadType::Overwrite,
+        ).unwrap();
+        let name = "FactionChinaTankGeneral";
+        let index = store.find_template_index(name).unwrap() as i32;
+        let template =
+            PlayerTemplateIdentity::from_exact_indexed_name_in(name, index, &store).unwrap();
+        world.admit_player_template_definitions(store).unwrap();
+        assert!(world.install_restored_player_template_identity(2, template.clone()));
+        let request = mission_restart_request(&world, 30, Some(5000)).unwrap();
+        assert_eq!(request.player_template, Some(template));
+        assert!(request.is_campaign_session && request.is_challenge_session);
+        assert_eq!(request.game_info_starting_cash, Some(5000));
     }
 }

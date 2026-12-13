@@ -737,6 +737,10 @@ impl CnCGameEngine {
         if matches!(layout, "quitnosave.wnd" | "messagebox.wnd" | "quitmessagebox.wnd") {
             log::debug!("GPUI {layout} action={action:?} recorder confirmation={replay_ok}");
         }
+        // QuitMenu uses the same gadget for skirmish surrender. Only a
+        // mission restart needs the native restart/confirmation receiver.
+        let mission_restart = layout == "quitmenu.wnd"
+            && self.game_logic.game_mode() == crate::game_logic::GameMode::SinglePlayer;
         let mut pending_rate = None;
         let dispatch = || {
             let mut native_click = None;
@@ -760,6 +764,7 @@ impl CnCGameEngine {
                         }
                         // Release the edits' manager borrow before native dispatch.
                         if replay_load || replay_ok || name.starts_with("OptionsMenu.wnd:")
+                            || (mission_restart && name == "QuitMenu.wnd:ButtonRestart")
                             || matches!(
                                 name.as_str(),
                                 "MainMenu.wnd:ButtonOptions"

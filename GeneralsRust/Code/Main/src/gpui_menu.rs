@@ -401,6 +401,31 @@ impl MenuScreen {
         matches!(self.layout.as_str(), "quitmessagebox.wnd" | "messagebox.wnd" | "ingamepopupmessage.wnd")
     }
 
+    // Assign tab indices after arranging the footer. Retail message boxes
+    // can declare Yes before No even when No is the leftmost visible button.
+    fn alert_rows(&self, classic: bool) -> [Vec<MenuRow<'_>>; 3] {
+        let mut body = Vec::new();
+        let mut dismiss = Vec::new();
+        let mut accept = Vec::new();
+        for row in self.rows() {
+            match &row {
+                MenuRow::Control(MenuControl::Action {
+                    action: MenuAction::Press(name),
+                    checkbox: false,
+                    ..
+                }) => {
+                    if !classic && (name.ends_with(":ButtonNo") || name.ends_with(":ButtonCancel")) {
+                        dismiss.push(row);
+                    } else {
+                        accept.push(row);
+                    }
+                }
+                _ => body.push(row),
+            }
+        }
+        [body, dismiss, accept]
+    }
+
     fn is_pause_menu(&self) -> bool {
         matches!(self.layout.as_str(), "quitmenu.wnd" | "quitnosave.wnd")
     }
@@ -915,8 +940,10 @@ impl Render for MenuView {
         let command_rail = shell_screen && !self.classic;
         let compact = window.viewport_size().height < px(700.);
         let alert_dialog = self.frame.screen.is_alert_dialog();
-        let destructive_replay = alert_dialog && !self.classic && self.frame.screen.controls.iter()
-            .any(|control| matches!(control, MenuControl::ReplayFile { destructive: true, .. }));
+        let destructive_dialog = alert_dialog && !self.classic
+            && (self.frame.screen.layout == "quitmessagebox.wnd"
+                || self.frame.screen.controls.iter().any(|control|
+                    matches!(control, MenuControl::ReplayFile { destructive: true, .. })));
         let pause_menu = self.frame.screen.is_pause_menu();
         let challenge = self.frame.screen.layout == "challengemenu.wnd";
         let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
@@ -999,9 +1026,10 @@ impl Render for MenuView {
                 } else if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog())
                     && view.open_picker.is_none()
                     && view.text_fields.is_empty()
-                    && matches!(key, "up" | "down")
+                    && (matches!(key, "up" | "down")
+                        || (screen.is_alert_dialog() && matches!(key, "left" | "right")))
                 {
-                    if key == "up" {
+                    if matches!(key, "up" | "left") {
                         window.focus_prev(cx);
                     } else {
                         window.focus_next(cx);
@@ -1301,7 +1329,7 @@ impl Render for MenuView {
                 _ => "",
             };
             let report_button = score.is_some() && !self.classic;
-            let confirm_destructive = destructive_replay && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
+            let confirm_destructive = destructive_dialog && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
             let primary_cta = if confirm_destructive {
                 false
             } else if report_button {
@@ -1797,30 +1825,13 @@ impl Render for MenuView {
                         .children(progress))
             )).into_any_element()
         } else if alert_dialog {
-            let mut body_items = Vec::new();
-            let mut action_items = Vec::new();
-            let mut dismiss = Vec::new();
-            for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
-                let is_action = matches!(
-                    &row,
-                    MenuRow::Control(MenuControl::Action {
-                        action: MenuAction::Press(_),
-                        checkbox: false,
-                        ..
-                    })
-                );
-                let is_dismiss = !self.classic && matches!(&row,
-                    MenuRow::Control(MenuControl::Action { action: MenuAction::Press(name), .. })
-                    if name.ends_with(":ButtonNo") || name.ends_with(":ButtonCancel"));
-                let el = render_row(index, row);
-                if is_dismiss {
-                    dismiss.push(el);
-                } else if is_action {
-                    action_items.push(el);
-                } else {
-                    body_items.push(el);
-                }
-            }
+            let mut index = 0;
+            let [body_items, dismiss, action_items] = self.frame.screen.alert_rows(self.classic)
+                .map(|rows| rows.into_iter().map(|row| {
+                    let element = render_row(index, row);
+                    index += 1;
+                    element
+                }).collect::<Vec<_>>());
             pane.child(
                 shell_style::stage(backdrop, &colors).child(
                     div()
@@ -3686,6 +3697,27 @@ mod tests {
         assert!(empty_screen("difficultyselect.wnd").uses_shell_scene());
         assert!(empty_screen("skirmishgameoptionsmenu.wnd").uses_skirmish_layout());
         assert!(empty_screen("skirmishmapselectmenu.wnd").uses_skirmish_layout());
+    }
+
+    #[test]
+    fn alert_tab_order_matches_the_visible_footer_without_changing_callbacks() {
+        for prefix in ["MessageBox.wnd", "QuitMessageBox.wnd"] {
+            let mut screen = empty_screen(&prefix.to_lowercase());
+            let press = |label: &str| MenuAction::Press(format!("{prefix}:Button{label}"));
+            let button = |label: &str| MenuControl::Action {
+                action: press(label), alternate: None, text: label.into(),
+                enabled: true, selected: None, checkbox: false,
+            };
+            screen.controls = vec![button("Yes"), MenuControl::Label("Confirm?".into()), button("No")];
+            let order = |classic| screen.alert_rows(classic).into_iter().flatten()
+                .map(|row| match row {
+                    MenuRow::Control(MenuControl::Action { text, .. } | MenuControl::Label(text)) => text.as_str(),
+                    _ => panic!("unexpected row"),
+                }).collect::<Vec<_>>();
+            assert_eq!(order(false), ["Confirm?", "No", "Yes"]);
+            assert_eq!(order(true), ["Confirm?", "Yes", "No"]);
+            assert_eq!(screen.escape_action(), Some(press("No")));
+        }
     }
 
     #[test]
