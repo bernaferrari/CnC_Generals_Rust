@@ -7,6 +7,7 @@ use gpui_kit::{RenderImage, relative};
 use std::{collections::HashMap, sync::Arc};
 
 mod button;
+mod observer_stats;
 mod panels;
 mod power;
 mod rank;
@@ -96,6 +97,7 @@ pub(crate) struct Hud {
     status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
     observers: Vec<ObserverLabel>,
+    observer_stats: Vec<observer_stats::Label>,
     roster: Option<MatchRoster>,
     briefing: Option<MissionBriefing>,
 }
@@ -730,10 +732,15 @@ impl CnCGameEngine {
                     }
                     if !host.classic_buttons
                         && self.game_logic.game_mode() == crate::game_logic::GameMode::Replay
-                        && let Some(list) = manager.find_window_by_name("ControlBar.wnd:ObserverPlayerListWindow")
-                        && !list.borrow().is_hidden()
                     {
-                        hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
+                        if let Some(list) = manager.find_window_by_name("ControlBar.wnd:ObserverPlayerListWindow")
+                            && !list.borrow().is_hidden()
+                        {
+                            hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
+                        }
+                        if let Some(info) = manager.find_window_by_name("ControlBar.wnd:ObserverPlayerInfoWindow") {
+                            hud.read_observer_stats(&info.borrow(), &|key| manager.fetch_game_text(key));
+                        }
                     }
                     let local_emblem = || {
                         use crate::game_logic::Team;
@@ -857,12 +864,14 @@ impl CnCGameEngine {
         hud.delegated.clear();
         hud.status.clear();
         hud.observers.clear();
+        hud.observer_stats.clear();
         host.hud_scratch = Hud {
             icons: hud.icons,
             scheme_images: hud.scheme_images,
             delegated: hud.delegated,
             status: hud.status,
             observers: hud.observers,
+            observer_stats: hud.observer_stats,
             ..Hud::default()
         };
         if let Some(layout) = roster_layout {
@@ -1037,6 +1046,9 @@ impl Hud {
         }
         if let Some(roster) = self.roster.as_ref().filter(|roster| roster.id == id) {
             return roster.paint(layer, sx, sy);
+        }
+        if let Some(label) = self.observer_stats.iter().find(|label| label.id == id) {
+            return label.paint(layer, sx, sy, hud_reading_scale(w, h));
         }
         if let Some(row) = self.observers.iter().find(|row| row.id == id) {
             let height = row.bounds.3 as f32 * sy;

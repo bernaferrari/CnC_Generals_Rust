@@ -13,6 +13,7 @@ pub(crate) enum OptionsArea {
     Network,
     Advanced,
     Footer,
+    Shortcuts,
 }
 
 impl OptionsArea {
@@ -23,7 +24,7 @@ impl OptionsArea {
             Self::Controls => "GUI:ControlOptions",
             Self::Network => "GUI:NetworkOptions",
             Self::Advanced => "GUI:AdvanceDisplayOptions",
-            Self::Footer => "",
+            Self::Footer | Self::Shortcuts => "",
         }
     }
 }
@@ -72,6 +73,8 @@ impl OptionsLayout {
         let tabs = self.sections.iter().enumerate().map(|(index, section)| {
             let area = section.area;
             let selected = area == active;
+            let previous = index.checked_sub(1).map(|i| self.sections[i].area);
+            let next = self.sections.get(index + 1).map(|s| s.area);
             let label = section.heading.strip_suffix(" OPTIONS")
                 .or_else(|| section.heading.strip_suffix(" Options"))
                 .unwrap_or(&section.heading);
@@ -83,7 +86,8 @@ impl OptionsLayout {
             let icon = match area {
                 OptionsArea::Display | OptionsArea::Advanced => "icons/monitor.svg",
                 OptionsArea::Audio => "icons/volume-2.svg",
-                OptionsArea::Controls => "icons/keyboard.svg",
+                OptionsArea::Controls => "icons/mouse.svg",
+                OptionsArea::Shortcuts => "icons/keyboard.svg",
                 OptionsArea::Network => "icons/globe.svg",
                 OptionsArea::Footer => "icons/ellipsis.svg",
             };
@@ -132,6 +136,28 @@ impl OptionsLayout {
                         .flex_1()
                         .child(SharedString::from(label.to_owned())),
                 )
+                // Scope arrows to the focused category, leaving sliders,
+                // combo boxes and text editing in the panel untouched.
+                .on_key_down(cx.listener(move |view, event: &gpui_kit::KeyDownEvent, window, cx| {
+                    let area = match event.keystroke.key.as_str() {
+                        "up" => previous,
+                        "down" => next,
+                        _ => return,
+                    };
+                    if let Some(area) = area {
+                        if event.keystroke.key == "up" {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        view.options_area = area;
+                        view.open_picker = None;
+                        view.dragging_slider = None;
+                        cx.notify();
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }))
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if view.options_area != area {
                         view.options_area = area;
@@ -162,76 +188,88 @@ impl OptionsLayout {
 
 pub(crate) const CAMERA_STYLE: &str = "GPUI:CameraStyle";
 
-fn shows_camera_reference(control: &super::MenuControl) -> bool {
+pub(crate) fn shows_camera_reference(control: &super::MenuControl) -> bool {
     // Read the projected choice, so the guide tracks the pending setting
     // before Accept without touching the active camera or its preferences.
     matches!(control, super::MenuControl::Choices(combo)
         if combo.name == CAMERA_STYLE && combo.selected == Some(0))
 }
 
-pub(super) fn with_camera_reference(
-    control: &super::MenuControl,
-    element: AnyElement,
-    right_orders: bool,
-) -> AnyElement {
-    if !shows_camera_reference(control) {
-        return element;
-    }
+// Show one physical number key throughout. Shift changes the selection,
+// while Control + Shift updates the stored group.
+const GROUP_KEYS: [(&str, &str); 6] = [
+    ("Ctrl + 1", "Assign selection"),
+    ("1", "Select group"),
+    ("1, 1", "Double-tap to focus"),
+    ("Alt + 1", "View without selecting"),
+    ("Shift + 1", "Add group to selection"),
+    ("Ctrl + Shift + 1", "Add selection to group"),
+];
 
-    let gestures = [
-        if right_orders {
-            ("Orders", "Right-click · Hold Shift to queue moves")
-        } else {
-            ("Orders", "Left-click · Right-click cancels")
-        },
-        ("Pan", "Middle drag, Space + drag or two fingers"),
-        ("Rotate", "Alt + middle drag"),
-        ("Zoom", "Pinch or scroll the mouse wheel"),
-        ("Assign group", "Ctrl + number"),
-        ("Add to group", "Ctrl + Shift + number"),
-    ];
-    let shortcuts = [
-        ("⌘ 0", "Reset zoom"),
-        ("⌘ 1", "Frame forces"),
-        ("⌘ 2", "Frame selection"),
-        ("⌘ 3", "Previous view"),
-        ("⌘ 4", "Follow selection"),
-        ("Esc", "Cancel action"),
-    ];
-    // Narrow windows stack the two groups. The guide has no tab stops or
-    // pointer handlers, so scrolling and keyboard traversal remain native.
+const CAMERA_KEYS: [(&str, &str); 6] = [
+    ("⌘ + / −", "Zoom in / out"),
+    ("⌘ 0", "Reset zoom"),
+    ("⌘ 1", "Frame all forces"),
+    ("⌘ 2", "Frame selection"),
+    ("⌘ 3", "Swap with previous view"),
+    ("⌘ 4", "Follow / release unit"),
+];
+
+fn order_hint(right_orders: bool) -> &'static str {
+    if right_orders {
+        "Right-click to order. Shift + right-click queues moves. Esc cancels."
+    } else {
+        "Left-click to order. Right-click or Esc cancels."
+    }
+}
+
+fn shortcut_column(title: &'static str, shortcuts: [(&'static str, &'static str); 6], key_width: f32, min_width: f32) -> AnyElement {
+    div().flex().flex_col().flex_1().min_w(px(min_width)).gap(px(2.))
+        .child(div().mb_1().font_weight(FontWeight::SEMIBOLD)
+            .text_color(rgba(0xffdf9aff)).child(title))
+        .children(shortcuts.into_iter().map(move |(keys, action)| {
+            div().flex().items_center().gap_2().min_h(px(20.))
+                .child(div().w(px(key_width)).flex_shrink_0().flex().justify_center()
+                    .items_center().h(px(19.)).rounded_sm().border_1()
+                    .border_color(rgba(0x507293cc)).bg(rgba(0x091626ff))
+                    .font_weight(FontWeight::SEMIBOLD).text_color(rgba(0xe5f1ffff))
+                    .child(keys))
+                .child(div().min_w(px(0.)).flex_1().child(action))
+        })).into_any_element()
+}
+
+fn camera_reference(right_orders: bool) -> AnyElement {
+    // Keep both key lists side by side in the 800-point settings panel.
+    // Below that, allow wrapping without squeezing the longer group keys.
     let guide = div()
-        .flex().flex_wrap().items_start().gap_3()
+        .flex().flex_col().gap_2()
         .mt_2().py_2().px_3()
         .bg(rgba(0x102338c9))
         .border_l_2().border_color(rgba(0x6489adcc))
         .text_xs().text_color(rgba(0xc7d7e7ff))
-        .child(
-            div().flex().flex_col().flex_1().min_w(px(236.)).gap(px(2.))
-                .children(gestures.into_iter().map(|(action, gesture)| {
-                    div().flex().items_center().min_h(px(21.)).gap_2().child(
-                        div().w(px(86.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba(0xffdf9aff)).child(action),
-                    ).child(div().flex_1().min_w(px(0.)).child(gesture))
-                })),
-        )
-        .child(
-            div().flex().flex_col().gap(px(2.)).flex_shrink_0()
-                .children(shortcuts.into_iter().map(|(keys, action)| {
-                    div().flex().items_center().min_h(px(21.)).gap_2().child(
-                        div().flex().items_center().justify_center().w(px(40.)).h(px(20.))
-                            .rounded_sm().border_1().border_color(rgba(0x507293cc))
-                            .bg(rgba(0x091626ff)).font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba(0xe5f1ffff)).child(keys),
-                    ).child(action)
-                })),
-        );
-    div().flex().flex_col().child(element).child(guide).into_any_element()
+        .child(div().flex().flex_col().gap(px(2.))
+            .children([
+                ("Orders", order_hint(right_orders)),
+                ("Pan", "Right or middle drag, Space + left drag or two-finger scroll"),
+                ("Rotate", "Alt + middle drag"),
+                ("Zoom", "Pinch or scroll the mouse wheel"),
+            ].into_iter().map(|(label, gesture)| {
+                div().flex().items_center().gap_2()
+                    .child(div().w(px(58.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xffdf9aff)).child(label))
+                    .child(div().flex_1().min_w(px(0.)).child(gesture))
+            })))
+        .child(div().flex().flex_wrap().items_start().gap_3()
+            .border_t_1().border_color(rgba(0x50729366)).pt_2()
+            .child(shortcut_column("Camera", CAMERA_KEYS, 58., 215.))
+            .child(shortcut_column("Control groups · 0–9", GROUP_KEYS, 98., 253.)));
+    guide.flex_shrink_0().into_any_element()
 }
 
 pub(super) fn render(
     layout: &OptionsLayout,
     preferred: OptionsArea,
+    right_orders: bool,
     navigation: Option<AnyElement>,
     backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
@@ -262,6 +300,9 @@ pub(super) fn render(
             section.map_or(0, |section| section.area as usize),
         ));
     if let Some(section) = section {
+        if section.area == OptionsArea::Shortcuts {
+            content = content.child(camera_reference(right_orders));
+        }
         let mut full_rows = Vec::new();
         let mut compact_rows = Vec::new();
         // Allocate tab indices in paint order, including interleaved WND checkboxes.
@@ -432,6 +473,17 @@ mod tests {
             footer: Vec::new(),
             version: None,
         }
+    }
+
+    #[test]
+    fn modern_guide_distinguishes_selection_from_group_changes() {
+        let groups = std::collections::HashMap::from(GROUP_KEYS);
+        assert_eq!(groups["Shift + 1"], "Add group to selection");
+        assert_eq!(groups["Ctrl + Shift + 1"], "Add selection to group");
+        assert_eq!(groups["Alt + 1"], "View without selecting");
+        assert_eq!(groups["1, 1"], "Double-tap to focus");
+        assert!(order_hint(true).contains("queues moves"));
+        assert!(!order_hint(false).contains("queues moves"));
     }
 
     #[test]

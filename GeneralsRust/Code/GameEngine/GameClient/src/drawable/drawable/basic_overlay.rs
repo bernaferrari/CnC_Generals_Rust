@@ -439,9 +439,6 @@ impl BasicDrawable {
     }
 
     fn queue_ui_text_overlay(&mut self, group: Option<Option<u8>>) {
-        self.overlay_data.queue_ui_text = false;
-        self.overlay_data.group_numeral = None;
-        self.overlay_data.formation_letter = None;
         if !self.draws_any_ui_text_with_group(group) {
             return;
         }
@@ -450,10 +447,10 @@ impl BasicDrawable {
             let group = group.map(|value| value.map(i32::from).unwrap_or(NO_HOTKEY_SQUAD))
                 .unwrap_or(self.presentation_hotkey_group as i32);
             if group > NO_HOTKEY_SQUAD && group < NUM_HOTKEY_SQUADS as i32 {
-                self.overlay_data.group_numeral = Some(format!("{group}"));
+                self.overlay_data.group_numeral = Some(group as u8);
             }
             if self.presentation_formation_id != 0 {
-                self.overlay_data.formation_letter = Some("F".to_string());
+                self.overlay_data.show_formation = true;
             }
             return;
         }
@@ -467,10 +464,10 @@ impl BasicDrawable {
             return;
         };
         if let Some(group_number) = group.flatten() {
-            self.overlay_data.group_numeral = Some(format!("{group_number}"));
+            self.overlay_data.group_numeral = Some(group_number);
         }
         if obj_guard.get_formation_id() != FormationID::NONE {
-            self.overlay_data.formation_letter = Some("F".to_string());
+            self.overlay_data.show_formation = true;
         }
     }
 
@@ -486,7 +483,7 @@ impl BasicDrawable {
         self.overlay_data.show_emoticon = false;
         self.overlay_data.queue_ui_text = false;
         self.overlay_data.group_numeral = None;
-        self.overlay_data.formation_letter = None;
+        self.overlay_data.show_formation = false;
         self.overlay_data.construct_text = None;
         self.overlay_data.construct_center = None;
         self.overlay_data.is_under_construction = false;
@@ -935,6 +932,10 @@ impl BasicDrawable {
             return;
         }
 
+        // Dead or detached units can return before queue_ui_text_overlay.
+        self.overlay_data.queue_ui_text = false;
+        self.overlay_data.group_numeral = None;
+        self.overlay_data.show_formation = false;
         let region = if let Some(camera) = camera {
             self.compute_health_region_from_receiving_camera(camera)
         } else {

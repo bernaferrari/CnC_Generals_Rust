@@ -1828,7 +1828,7 @@ fn draws_any_ui_text_for_selected_hotkey_group() {
     drawable.presentation_health_pct = 1.0;
     drawable.draw_icon_ui();
     assert!(drawable.overlay_data.queue_ui_text);
-    assert_eq!(drawable.overlay_data.group_numeral.as_deref(), Some("2"));
+    assert_eq!(drawable.overlay_data.group_numeral, Some(2));
 }
 
 #[test]
@@ -1844,12 +1844,16 @@ fn receiving_group_observation_controls_indicator_for_same_object_id() {
     }
     first.draw_icon_ui_with_group(true, Some(Some(2)));
     second.draw_icon_ui_with_group(true, Some(Some(5)));
-    assert_eq!(first.overlay_data.group_numeral.as_deref(), Some("2"));
-    assert_eq!(second.overlay_data.group_numeral.as_deref(), Some("5"));
+    assert_eq!(first.overlay_data.group_numeral, Some(2));
+    assert_eq!(second.overlay_data.group_numeral, Some(5));
     let mut first = Box::new(first);
     drop(second);
     first.draw_icon_ui_with_group(true, Some(Some(2)));
-    assert_eq!(first.overlay_data.group_numeral.as_deref(), Some("2"));
+    assert_eq!(first.overlay_data.group_numeral, Some(2));
+    first.presentation_health_pct = 0.0;
+    first.draw_icon_ui_with_group(true, None);
+    assert!(!first.overlay_data.queue_ui_text);
+    assert_eq!(first.overlay_data.group_numeral, None);
 }
 
 #[test]

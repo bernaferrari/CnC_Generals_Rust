@@ -1096,9 +1096,11 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         section.rows.insert(0, OptionsRow {
             index: screen.controls.len(),
             caption: Some("Control style".into()),
-            hint: (!host.pending_modern_camera).then(|| {
-                "Hold and drag the right mouse button to pan continuously.".into()
-            }),
+            hint: Some(if host.pending_modern_camera {
+                "Drag to pan and zoom at the pointer. See Shortcuts for camera and group controls."
+            } else {
+                "Hold and drag the right mouse button to pan continuously."
+            }.into()),
             compact: false,
         });
         let selected = usize::from(!host.pending_modern_camera);
@@ -1117,6 +1119,17 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             enabled: true,
             items,
         }));
+        // Keep all editable controls visible together at 960 × 600.
+        // The guide reads the draft, without adding synthetic WND gadgets.
+        if screen.controls.iter().any(crate::gpui_menu::options_style::shows_camera_reference)
+            && let Some(options) = screen.options.as_mut()
+        {
+            options.sections.push(OptionsSection {
+                area: OptionsArea::Shortcuts,
+                heading: "SHORTCUTS".into(),
+                rows: Vec::new(),
+            });
+        }
     }
     result
 }

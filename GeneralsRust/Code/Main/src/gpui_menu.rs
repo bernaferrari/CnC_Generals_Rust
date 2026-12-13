@@ -1783,11 +1783,11 @@ impl Render for MenuView {
                     if name == "OptionsMenu.wnd:CheckAlternateMouse"
             ));
             let mut tab_index = 0;
-            pane.child(options_style::render(options, self.options_area, navigation, backdrop, &colors, |index| {
+            pane.child(options_style::render(options, self.options_area, right_orders, navigation, backdrop, &colors, |index| {
                 let control = self.frame.screen.controls.get(index)?;
                 let element = render_row(tab_index, MenuRow::Control(control));
                 tab_index += 1;
-                Some(options_style::with_camera_reference(control, element, right_orders))
+                Some(element)
             }))
             .into_any_element()
         } else if let Some(score) = score {

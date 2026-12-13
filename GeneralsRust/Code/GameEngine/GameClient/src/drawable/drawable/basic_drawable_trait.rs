@@ -25,6 +25,27 @@ use parking_lot::Mutex;
 use std::error::Error;
 use std::sync::Arc;
 
+/// Drawable.cpp:3113–3129 uses bar width for both percentage offsets.
+fn group_label_origin(region: IRegion2D, info: &crate::draw_group_info::DrawGroupInfo) -> ICoord2D {
+    let width = region.width() as f32;
+    let dx = if info.using_pixel_offset_x { info.pixel_offset_x } else { (width * info.percent_offset_x) as i32 };
+    let dy = if info.using_pixel_offset_y { info.pixel_offset_y } else { (width * info.percent_offset_y) as i32 };
+    ICoord2D::new(region.lo.x + dx, region.lo.y + dy)
+}
+
+#[test]
+fn group_label_origin_tracks_the_same_health_bar_across_zoom() {
+    let mut info = crate::draw_group_info::DrawGroupInfo::default();
+    info.percent_offset_x = -0.25;
+    info.pixel_offset_y = -9;
+    let region = |width| IRegion2D::new(ICoord2D::new(110, 50), ICoord2D::new(110 + width, 53));
+    assert_eq!(group_label_origin(region(40), &info), ICoord2D::new(100, 41));
+    assert_eq!(group_label_origin(region(80), &info), ICoord2D::new(90, 41));
+    info.using_pixel_offset_y = false;
+    info.percent_offset_y = 0.125;
+    assert_eq!(group_label_origin(region(80), &info), ICoord2D::new(90, 60));
+}
+
 impl Drawable for BasicDrawable {
     fn get_id(&self) -> DrawableId {
         self.id
@@ -293,95 +314,55 @@ impl Drawable for BasicDrawable {
     fn draw_ui_text(
         &self,
         draw_context: &mut crate::gui::window_draw_context::WindowDrawContext<'_>,
-        draw_group_info: &crate::draw_group_info::DrawGroupInfo,
-        view: &crate::display::view::View,
+        info: &crate::draw_group_info::DrawGroupInfo,
+        _view: &crate::display::view::View,
         group: Option<Option<u8>>,
         strings: &mut crate::gui::display_string::DisplayStringManager,
     ) -> Result<(), Box<dyn Error>> {
-        // Wave 980: host empty dual-world → drawable pose + presentation team color residual.
-        if group.is_none() || dual_world_registry_unavailable() {
-            return self.draw_ui_text_from_presentation(draw_context, draw_group_info, view, group, strings);
+        let overlay = &self.overlay_data;
+        if !overlay.queue_ui_text || self.drawable_fully_obscured_by_shroud {
+            return Ok(());
         }
-
-        let Some(object_id) = self.object_id else {
-            return Ok(());
-        };
-
-        let Some(object_arc) = OBJECT_REGISTRY.get_object(object_id) else {
-            return Ok(());
-        };
-        let Ok(object_guard) = object_arc.read() else {
-            return Ok(());
-        };
-
-        let Some(screen_pos) = view.world_to_screen(&Point3::new(
-            object_guard.get_position().x,
-            object_guard.get_position().y,
-            object_guard.get_position().z,
-        )) else {
-            return Ok(());
-        };
-
-
-        let mut text_color = draw_group_info.color_for_text;
-        if draw_group_info.use_player_color {
-            if let Some(player_arc) = object_guard.get_controlling_player() {
-                if let Ok(player_guard) = player_arc.read() {
-                    text_color = player_guard.get_player_color().to_argb_u32();
+        // Reuse the health region projected by this frame's icon camera.
+        // Reprojecting the object origin through the tactical view causes drift.
+        let Some(region) = overlay.health_region else { return Ok(()) };
+        let mut color = info.color_for_text;
+        if info.use_player_color {
+            if group.is_none() || dual_world_registry_unavailable() {
+                if let Some((r, g, b)) = self.presentation_indicator_color {
+                    color = u32::from_be_bytes([255, r as u8, g as u8, b as u8]);
                 }
+            } else if let Some(object) = self.object_id.and_then(|id| OBJECT_REGISTRY.get_object(id))
+                && let Ok(object) = object.read()
+                && let Some(player) = object.get_controlling_player()
+                && let Ok(player) = player.read()
+            {
+                color = player.get_player_color().to_argb_u32();
             }
         }
-
-        let anchor_width = 32.0_f32;
-        let anchor_height = 32.0_f32;
-        let base_x = if draw_group_info.using_pixel_offset_x {
-            screen_pos.x + draw_group_info.pixel_offset_x
-        } else {
-            screen_pos.x + (anchor_width * draw_group_info.percent_offset_x) as i32
+        let mut draw = |handle: &crate::gui::display_string::DisplayStringHandle, origin: ICoord2D| {
+            Self::draw_caption_string(
+                handle, origin.x, origin.y, color, info.color_for_text_drop_shadow,
+                &info.font_name, info.font_size, info.font_is_bold,
+                info.drop_shadow_offset_x, info.drop_shadow_offset_y, draw_context,
+            );
         };
-        let base_y = if draw_group_info.using_pixel_offset_y {
-            screen_pos.y + draw_group_info.pixel_offset_y
-        } else {
-            screen_pos.y + (anchor_height * draw_group_info.percent_offset_y) as i32
-        };
-
-        let mut drew_anything = false;
-
-        if let Some(group_number) = group.flatten().map(i32::from) {
-            if group_number > NO_HOTKEY_SQUAD && group_number < NUM_HOTKEY_SQUADS as i32 {
-                if let Some(group_text) = strings.get_group_numeral_string(group_number, draw_group_info) {
-                    Self::draw_caption_string(
-                        &group_text, base_x, base_y, text_color,
-                        draw_group_info.color_for_text_drop_shadow,
-                        &draw_group_info.font_name, draw_group_info.font_size,
-                        draw_group_info.font_is_bold, draw_group_info.drop_shadow_offset_x,
-                        draw_group_info.drop_shadow_offset_y, draw_context,
-                    );
-                    drew_anything = true;
-                }
-            }
+        if let Some(number) = overlay.group_numeral
+            && let Some(text) = strings.get_group_numeral_string(i32::from(number), info)
+        {
+            draw(&text, group_label_origin(region, info));
         }
-
-        if object_guard.get_formation_id() != FormationID::NONE {
-            if let Some(formation_text) = strings.get_formation_letter_string(draw_group_info) {
-                Self::draw_caption_string(
-                    &formation_text,
-                    base_x + 10,
-                    base_y,
-                    text_color,
-                    draw_group_info.color_for_text_drop_shadow,
-                    &draw_group_info.font_name,
-                    draw_group_info.font_size,
-                    draw_group_info.font_is_bold,
-                    draw_group_info.drop_shadow_offset_x,
-                    draw_group_info.drop_shadow_offset_y,
-                    draw_context,
-                );
-                drew_anything = true;
-            }
+        if overlay.show_formation
+            && let Some(text) = strings.get_formation_letter_string(info)
+        {
+            // Drawable.cpp:3154 uses 1.3 times the projected half-width.
+            let center_x = region.lo.x + (region.width() as f32 * 0.45).round() as i32;
+            draw(&text, ICoord2D::new(
+                center_x + (region.width() as f32 * 0.65) as i32 + 10,
+                (region.lo.y + region.hi.y + 1) / 2,
+            ));
         }
-
-        if drew_anything { Ok(()) } else { Ok(()) }
+        Ok(())
     }
 
     fn set_current_frame(&mut self, frame: u32) {

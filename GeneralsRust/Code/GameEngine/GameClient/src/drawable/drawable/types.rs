@@ -261,9 +261,9 @@ pub struct DrawableOverlayData {
     /// Screen position of the drawable's geometry center for the progress label.
     pub construct_center: Option<ICoord2D>,
     /// Hotkey-squad numeral for `drawUIText` / live HUD submit.
-    pub group_numeral: Option<String>,
+    pub group_numeral: Option<u8>,
     /// Formation `F` letter for `drawUIText`.
-    pub formation_letter: Option<String>,
+    pub show_formation: bool,
     /// C++ `drawsAnyUIText()` — GameClient should `addTextBearingDrawable`.
     pub queue_ui_text: bool,
 

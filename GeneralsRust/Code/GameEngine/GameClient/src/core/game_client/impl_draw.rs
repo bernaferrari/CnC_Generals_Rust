@@ -769,29 +769,8 @@ client_random: &mut self.client_random,
                 // Anim2D overlays are submitted after this lock (Anim2D::draw
                 // acquires the UI renderer itself).
 
-                if let Some(numeral) = overlay.group_numeral.as_deref() {
-                    let _ = renderer.draw_text_simple(
-                        numeral,
-                        Vec2::new(bar_x + 1.0, bar_y + bar_h + 2.0),
-                        12.0,
-                        [0.0, 0.0, 0.0, 1.0],
-                    );
-                    let _ = renderer.draw_text_simple(
-                        numeral,
-                        Vec2::new(bar_x, bar_y + bar_h + 1.0),
-                        12.0,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
-                }
-                if let Some(letter) = overlay.formation_letter.as_deref() {
-                    let _ = renderer.draw_text_simple(
-                        letter,
-                        Vec2::new(bar_x + 12.0, bar_y + bar_h + 1.0),
-                        12.0,
-                        [1.0, 1.0, 1.0, 1.0],
-                    );
-                }
-
+                // Group and formation text are queued once, after the icon
+                // pass, by flush_text_bearing_drawables (Drawable.cpp:3094).
                 draw_cpp_drawable_caption(renderer, overlay);
             }
         };
