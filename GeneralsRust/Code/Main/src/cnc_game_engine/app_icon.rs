@@ -15,6 +15,15 @@ pub(super) fn icon(dark: bool) -> Option<winit::window::Icon> {
 #[cfg(target_os = "macos")]
 pub(super) fn dock(dark: bool) {
     use objc::{class, msg_send, runtime::Object, sel, sel_impl};
+    // AppKit owns the layered Icon Composer artwork and its appearance.
+    // An explicit NSImage would flatten it and defeat system tinting.
+    if std::env::current_exe().ok().is_some_and(|exe| {
+        exe.ancestors().nth(2).is_some_and(|contents| {
+            contents.ends_with("Contents") && contents.join("Resources/Assets.car").is_file()
+        })
+    }) {
+        return;
+    }
     let bytes: &[u8] = if dark {
         include_bytes!("../../assets/icons/generals-dark.icns")
     } else {

@@ -1,0 +1,86 @@
+{
+  "fill-specializations": [
+    {
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.155,0.360,0.520,1",
+          "extended-srgb:0.017,0.061,0.115,1"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.45,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.55,
+            "y": 1
+          }
+        }
+      }
+    },
+    {
+      "appearance": "dark",
+      "value": {
+        "linear-gradient": [
+          "extended-srgb:0.085,0.193,0.284,1",
+          "extended-srgb:0.009,0.026,0.048,1"
+        ],
+        "orientation": {
+          "start": {
+            "x": 0.45,
+            "y": 0
+          },
+          "stop": {
+            "x": 0.55,
+            "y": 1
+          }
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "name": "Command star",
+      "layers": [
+        {
+          "image-name": "Star.svg",
+          "name": "Faceted gold"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.56
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    },
+    {
+      "name": "Insignia",
+      "layers": [
+        {
+          "image-name": "Chevron.svg",
+          "name": "Vermilion chevron"
+        },
+        {
+          "image-name": "Wings.svg",
+          "name": "Flight wings"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.38
+      },
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

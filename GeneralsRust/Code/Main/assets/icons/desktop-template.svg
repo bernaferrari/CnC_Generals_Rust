@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title">
+  <title id="title">Generals · winged command star</title>
+  <defs>
+    <linearGradient id="rim" x2=".25" y2="1">
+      <stop stop-color="#b3d1e5"/><stop offset=".4" stop-color="#567287"/><stop offset="1" stop-color="#182733"/>
+    </linearGradient>
+    <radialGradient id="field" cx=".45" cy="-.1" r="1.16">
+      <stop stop-color="#34668b"/><stop offset=".55" stop-color="#113754"/><stop offset="1" stop-color="#061525"/>
+    </radialGradient>
+    <path id="tile" d="M256 50C341 50 384 49 414 70Q462 100 462 181V331Q462 412 414 442C384 463 341 462 256 462S128 463 98 442Q50 412 50 331V181Q50 100 98 70C128 49 171 50 256 50Z"/>
+    <g id="badge" transform="translate(38.4 38.4) scale(.85)">
+      <!-- insignia -->
+    </g>
+  </defs>
+  <use href="#tile" y="5" fill="#040e19" opacity=".28"/>
+  <use href="#tile" fill="url(#rim)"/>
+  <use href="#tile" fill="url(#field)" transform="translate(5 5) scale(.98)"/>
+  <use href="#badge" y="6" opacity=".22"/>
+  <use href="#badge"/>
+</svg>

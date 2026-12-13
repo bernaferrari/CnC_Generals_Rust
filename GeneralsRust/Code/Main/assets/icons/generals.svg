@@ -7,29 +7,20 @@
     <radialGradient id="field" cx=".45" cy="-.1" r="1.16">
       <stop stop-color="#34668b"/><stop offset=".55" stop-color="#113754"/><stop offset="1" stop-color="#061525"/>
     </radialGradient>
-    <linearGradient id="gold" x2=".14" y2="1">
-      <stop stop-color="#fffbd1"/><stop offset=".53" stop-color="#ffcf63"/><stop offset="1" stop-color="#db8727"/>
-    </linearGradient>
-    <linearGradient id="bronze" x2=".8" y2="1">
-      <stop stop-color="#f4ab34"/><stop offset="1" stop-color="#9d4711"/>
-    </linearGradient>
-    <linearGradient id="crimson" x2="0" y2="1">
-      <stop stop-color="#ff7351"/><stop offset="1" stop-color="#c1212a"/>
-    </linearGradient>
     <path id="tile" d="M256 50C341 50 384 49 414 70Q462 100 462 181V331Q462 412 414 442C384 463 341 462 256 462S128 463 98 442Q50 412 50 331V181Q50 100 98 70C128 49 171 50 256 50Z"/>
-    <g id="wing">
-      <path fill="url(#gold)" d="M76 172H175L207 202H100ZM111 216H186L208 246H135ZM146 260H180L174 290H170Z"/>
-      <path fill="#fff5c4" d="M76 172H175L181 178H81ZM111 216H186L190 222H116ZM146 260H180L179 266H151Z"/>
-    </g>
-    <g id="badge">
-      <use href="#wing"/><use href="#wing" transform="translate(512 0) scale(-1 1)"/>
-      <path fill="url(#crimson)" d="M155 312L256 362L357 312V346L256 401L155 346Z"/>
-      <path fill="#ff957b" d="M155 312L256 362L357 312V318L256 368L155 318Z"/>
-      <path fill="#ffdf82" stroke="#081928" stroke-width="16" stroke-linejoin="round" d="M256 100L291 190L388 196L313 258L337 352L256 300L175 352L199 258L124 196L221 190Z"/>
-      <path fill="url(#gold)" d="M256 100L291 190L388 196L313 258L337 352L256 300L175 352L199 258L124 196L221 190Z"/>
-      <path fill="#fff9ca" d="M256 100V239L221 190ZM124 196L256 239L199 258Z"/>
-      <path fill="url(#bronze)" d="M256 100L291 190L256 239ZM388 196L313 258L256 239ZM337 352L256 300V239ZM175 352L199 258L256 239Z"/>
-      <path fill="#ffe898" d="M256 239L313 258L337 352Z"/>
+    <g id="badge" transform="translate(38.4 38.4) scale(.85)">
+      <path fill="#d72c29" d="M177 338L256 377L335 338V382L256 424L177 382Z"/>
+  <path fill="#ff5938" d="M177 338L256 377V424L177 382Z"/>
+  <path fill="#ff9a6b" d="M177 338L256 377L335 338V344L256 384L177 344Z"/>
+      <path fill="#ffcf61" d="M49 162H167L203 198H78ZM463 162H345L309 198H434Z"/>
+  <path fill="#f5ab34" d="M89 213H210L177 247H116ZM423 213H302L335 247H396Z"/>
+  <path fill="#dc8022" d="M128 262H183L174 294H154ZM384 262H329L338 294H358Z"/>
+  <path fill="#fff1ad" d="M49 162H167L173 168H54ZM463 162H345L339 168H458ZM89 213H210L205 218H93ZM423 213H302L307 218H419Z"/>
+      <path fill="#081928" stroke="#081928" stroke-width="14" stroke-linejoin="round" d="M256 76L297 183L412 189L322 261L352 373L256 309L160 373L190 261L100 189L215 183Z"/>
+  <path fill="#ffce63" d="M256 76L297 183L412 189L322 261L352 373L256 309L160 373L190 261L100 189L215 183Z"/>
+  <path fill="#fff7c2" d="M256 76V240L215 183ZM100 189L256 240L190 261Z"/>
+  <path fill="#ce751d" d="M256 76L297 183L256 240ZM412 189L322 261L256 240ZM352 373L256 309V240ZM160 373L190 261L256 240Z"/>
+  <path fill="#ffe895" d="M256 240L322 261L352 373Z"/>
     </g>
   </defs>
   <use href="#tile" y="5" fill="#040e19" opacity=".28"/>

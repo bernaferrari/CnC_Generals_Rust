@@ -4,13 +4,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
-const source = fs.readFileSync(path.join(__dirname, 'generals.svg'), 'utf8');
+// Use the same facet edges on every desktop. Only the platform mask differs.
+const artwork = ['Chevron', 'Wings', 'Star'].map(name => {
+    const file = path.join(__dirname, 'Generals.icon', 'Assets', name + '.svg');
+    const layer = fs.readFileSync(file, 'utf8').match(/<svg[^>]*>([\s\S]+)<\/svg>/);
+    if (!layer) throw new Error('Invalid artwork: ' + file);
+    return layer[1].trim();
+});
+const source = fs.readFileSync(path.join(__dirname, 'desktop-template.svg'), 'utf8')
+    .replace('<!-- insignia -->', artwork.join('\n      '));
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'generals-icons-'));
 for (const dark of [false, true]) {
     const base = path.join(__dirname, dark ? 'generals-dark' : 'generals');
     const svg = dark ? source.replace('#34668b', '#203854').replace('#113754', '#091927')
         .replace('#061525', '#030911').replace('#b3d1e5', '#6586a0')
-        .replace('#182733', '#375266').replace('#ffcf63', '#ffdb7b') : source;
+        .replace('#182733', '#375266').replace('#ffce63', '#ffdb7b') : source;
     const iconset = path.join(temporary, 'AppIcon.iconset');
     fs.mkdirSync(iconset, { recursive: true });
     function render(width, mac) {
@@ -25,7 +33,7 @@ for (const dark of [false, true]) {
     }
     execFileSync('iconutil', ['-c', 'icns', iconset, '-o', base + '.icns']);
     fs.writeFileSync(base + '.png', render(256, false));
-    if (dark) fs.writeFileSync(base + '.svg', svg);
+    fs.writeFileSync(base + '.svg', svg);
     const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
     const images = sizes.map(size => render(size, false));
     const header = Buffer.alloc(6 + sizes.length * 16);
