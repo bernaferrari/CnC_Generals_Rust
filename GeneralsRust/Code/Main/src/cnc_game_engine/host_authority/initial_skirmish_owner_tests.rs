@@ -54,6 +54,24 @@ fn world() -> GameLogic {
     assert!(w.load_map(&map));
     w
 }
+#[cfg(feature = "game_client")]
+fn assert_skirmish_restart(restored: &GameLogic) {
+    use crate::cnc_game_engine::{replay_window, start_game};
+    let expected = restored.initial_skirmish_admission.as_deref().unwrap();
+    let request = replay_window::skirmish_restart_request(restored, 30).unwrap();
+    assert_eq!(request.mode, GameMode::Skirmish);
+    assert_eq!(request.map, expected.config.map);
+    let dispatch = request.recorder_dispatch.unwrap();
+    assert_eq!((dispatch.game_mode_code, dispatch.max_fps), (2, Some(30)));
+    let mut restarted = retail_world();
+    apply_skirmish_config(&mut restarted, request.skirmish.as_ref().unwrap()).unwrap();
+    if let Some(local) = request.restart_local_slot {
+        start_game::restore_restart_local_slot(&mut restarted, local).unwrap();
+    }
+    assert_eq!(restarted.local_player_id(), restored.local_player_id());
+    assert_eq!(restarted.initial_skirmish_admission.as_deref(), Some(expected));
+}
+
 fn definitions(w: &GameLogic) -> Vec<(String, u32)> {
     w.team_factory
         .lock()
@@ -468,6 +486,7 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             let expected_definitions = definitions(&source);
             let previous = restore_fixture_native(&mut saves, "client", &mut source);
             let restored = source.as_ref();
+            assert_skirmish_restart(restored);
             assert_eq!(
                 restored.initial_skirmish_admission.as_deref(),
                 Some(initial.as_ref())
@@ -733,6 +752,7 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
             let expected_definitions = definitions(&source);
             let previous = restore_fixture_native(&mut saves, "random_color", &mut source);
             let restored = source.as_ref();
+            assert_skirmish_restart(restored);
             assert_eq!(restored.local_player_id(), Some(1));
             assert!(!restored.is_local_player(0));
             assert!(restored.is_local_player(1));

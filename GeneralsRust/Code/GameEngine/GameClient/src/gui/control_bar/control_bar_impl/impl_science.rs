@@ -1067,6 +1067,31 @@ impl ControlBar {
     // C++ ControlBar.cpp:2968-3053
     // ---------------------------------------------------------------------------
 
+    /// Rebase the uncollapsed origin as well as the active scheme. Otherwise
+    /// expanding a collapsed bar restores the previous display's coordinates.
+    pub fn resize_control_bar_display(
+        &mut self,
+        manager: &crate::gui::window_manager::WindowManager,
+        old: (i32, i32),
+    ) {
+        let (width, height) = manager.screen_size();
+        if self.default_control_bar_captured {
+            self.default_control_bar_x =
+                (self.default_control_bar_x as f64 * width as f64 / old.0 as f64).round() as i32;
+            self.default_control_bar_y =
+                (self.default_control_bar_y as f64 * height as f64 / old.1 as f64).round() as i32;
+        }
+        if let Some(scheme) = game_engine::common::ini::get_control_bar_scheme_manager() {
+            scheme.write().resize_display(width, height);
+        }
+        if let (Some(marker), Some(parent)) = (
+            manager.find_window_by_name("ControlBar.wnd:BackgroundMarker"),
+            manager.find_window_by_name("ControlBar.wnd:ControlBarParent"),
+        ) {
+            self.capture_control_bar_marker_owned(&marker.borrow(), &parent.borrow());
+        }
+    }
+
     fn capture_control_bar_position_owned(&mut self, parent: &crate::gui::GameWindow) {
         let (parent_x, parent_y) = parent.get_position();
         if !self.default_control_bar_captured {

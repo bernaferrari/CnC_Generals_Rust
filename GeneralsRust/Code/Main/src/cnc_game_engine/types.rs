@@ -476,6 +476,8 @@ pub(super) struct HostStartRequest {
     pub(super) faction: String,
     pub(super) map: String,
     pub(super) skirmish: Option<crate::skirmish_config::SkirmishMatchConfig>,
+    /// Explicit local human from a native save without original GameInfo.
+    pub(super) restart_local_slot: Option<u32>,
     pub(super) player_template: Option<crate::game_logic::PlayerTemplateIdentity>,
     pub(super) game_info_starting_cash: Option<u32>,
     /// Validated campaign descriptor mode; carried through Loading to GameLogic.
@@ -498,6 +500,7 @@ impl HostStartRequest {
             faction,
             map,
             skirmish,
+            restart_local_slot: None,
             player_template: None,
             game_info_starting_cash: None,
             is_campaign_session: false,
@@ -515,16 +518,8 @@ impl HostStartRequest {
         player_template: crate::game_logic::PlayerTemplateIdentity,
     ) -> Self {
         Self {
-            mode,
-            faction,
-            map,
-            skirmish,
             player_template: Some(player_template),
-            game_info_starting_cash: None,
-            is_campaign_session: false,
-            is_challenge_session: false,
-            difficulty_code: None,
-            recorder_dispatch: None,
+            ..Self::without_player_template(mode, faction, map, skirmish)
         }
     }
 }

@@ -42,7 +42,94 @@ fn forward_activation(engine: &mut CnCGameEngine, active: bool) {
     }
 }
 
+// WND scales layouts at creation. Keep a per-window reference rectangle across
+// live resizes so rounding hundreds of intermediate macOS sizes cannot drift.
+// A script or animation moving a control establishes a new reference.
+#[derive(Default)]
+struct WindowLayoutScale {
+    rects: std::collections::HashMap<usize, LayoutReference>,
+}
+
+struct LayoutReference {
+    window: std::rc::Weak<std::cell::RefCell<game_client::gui::GameWindow>>,
+    original: [i32; 4],
+    extent: (i32, i32),
+    last: [i32; 4],
+}
+
+fn scaled_bounds(rect: [i32; 4], from: (i32, i32), to: (i32, i32)) -> [i32; 4] {
+    let x = |v: i32| (f64::from(v) * f64::from(to.0) / f64::from(from.0)).round() as i32;
+    let y = |v: i32| (f64::from(v) * f64::from(to.1) / f64::from(from.1)).round() as i32;
+    let [left, top, width, height] = rect;
+    [x(left), y(top), x(left + width) - x(left), y(top + height) - y(top)]
+}
+
+impl LayoutReference {
+    fn update(&mut self, before: [i32; 4], from: (i32, i32), to: (i32, i32)) {
+        if self.last != before {
+            self.original = before;
+            self.extent = from;
+        }
+        self.last = scaled_bounds(self.original, self.extent, to);
+    }
+}
+
+impl WindowLayoutScale {
+    fn resize(&mut self, engine: &mut CnCGameEngine, to: (i32, i32)) {
+        let owner = engine.game_client.window_manager_owner_ref();
+        let from = owner.with_manager_ref(|manager| manager.screen_size());
+        if from == to || from.0 <= 0 || from.1 <= 0 {
+            return;
+        }
+        engine.restore_gpui_roster_layout();
+        self.rects.retain(|_, entry| entry.window.strong_count() != 0);
+        // Resize notifications (e.g. a list box updating its scrollbar) can
+        // borrow the manager again. Snapshot the tree and release it first.
+        let mut pending = engine.game_client.window_manager_owner().with_manager(|manager| {
+            manager.set_screen_size(to.0, to.1);
+            manager.get_window_list().to_vec()
+        });
+        let mut changes = Vec::new();
+        while let Some(handle) = pending.pop() {
+            let win = handle.borrow();
+            pending.extend(win.children().iter().cloned());
+            let (x, y) = win.get_position();
+            let (w, h) = win.get_size();
+            let before = [x, y, w, h];
+            drop(win);
+            let entry = self.rects.entry(std::rc::Rc::as_ptr(&handle) as usize)
+                .or_insert_with(|| LayoutReference {
+                    window: std::rc::Rc::downgrade(&handle),
+                    original: before, extent: from, last: before,
+                });
+            entry.update(before, from, to);
+            if entry.last != before {
+                changes.push((handle, entry.last));
+            }
+        }
+        let facts = engine.receiving_menu_world_facts();
+        engine.game_client.with_window_and_control_bar_effects(Some(facts), |effects, _| {
+            // Composite controls get the final say over their child layout.
+            for (handle, [left, top, width, height]) in changes.into_iter().rev() {
+                let mut win = handle.borrow_mut();
+                if win.get_position() != (left, top) {
+                    let _ = win.set_position(left, top);
+                }
+                if win.get_size() != (width, height) {
+                    let _ = win.set_size(width, height, effects);
+                }
+            }
+        });
+        engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+            gamelogic::system::engine_stores::with_world_services(&engine.game_logic.world_services, || {
+                engine.control_bar.resize_control_bar_display(manager, from);
+            });
+        });
+    }
+}
+
 struct GeneralsGpuiHostView {
+    layout_scale: WindowLayoutScale,
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
     engine: Option<Box<CnCGameEngine>>,
     services: Option<crate::subsystem_manager::ApplicationServices>,
@@ -155,6 +242,7 @@ impl GeneralsGpuiHostView {
             deployment_paint: None,
             menu_events,
             game_focus,
+            layout_scale: WindowLayoutScale::default(),
             last_physical_size: (phys_w, phys_h),
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
@@ -244,7 +332,14 @@ impl GeneralsGpuiHostView {
         let Some(gpui_host) = self.gpui_host.as_ref() else {
             return false;
         };
-        gpui_host.update_metrics(phys_w, phys_h, scale, window.is_fullscreen());
+        let scale_changed = gpui_host.scale_factor() != scale;
+        let fullscreen = window.is_fullscreen();
+        if gpui_host.is_fullscreen() != fullscreen && let Some(engine) = self.engine.as_mut() {
+            // The green AppKit button can change modes without a game command.
+            engine.is_windowed = !fullscreen;
+            engine.message_processor.set_fullscreen(fullscreen);
+        }
+        gpui_host.update_metrics(phys_w, phys_h, scale, fullscreen);
 
         if let Some(title) = gpui_host.take_pending_title() {
             window.set_window_title(&title);
@@ -253,10 +348,13 @@ impl GeneralsGpuiHostView {
             window.toggle_fullscreen();
         }
 
-        if (phys_w, phys_h) != self.last_physical_size {
+        if scale_changed || (phys_w, phys_h) != self.last_physical_size {
             self.last_physical_size = (phys_w, phys_h);
             if let Some(engine) = self.engine.as_mut() {
-                engine.resize(PhysicalSize::new(phys_w, phys_h));
+                let size = PhysicalSize::new(phys_w, phys_h);
+                let (w, h) = super::types::logical_surface_extent(size, scale);
+                self.layout_scale.resize(engine, (w as i32, h as i32));
+                engine.resize(size);
             }
         }
 
@@ -993,7 +1091,11 @@ pub fn run_cnc_game_in_gpui(
             let mut built_root: Option<Entity<GeneralsGpuiHostView>> = None;
             let opened = app.open_window(
                 WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
+                    window_bounds: Some(if cmd_args.last_window_mode_override() == Some(false) {
+                        WindowBounds::Fullscreen(bounds)
+                    } else {
+                        WindowBounds::Windowed(bounds)
+                    }),
                     window_min_size: Some(size(px(860.), px(600.))),
                     window_background: WindowBackgroundAppearance::Transparent,
                     titlebar: Some(gpui::TitlebarOptions {
@@ -1033,6 +1135,7 @@ pub fn run_cnc_game_in_gpui(
                                     deployment_paint: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
+                                    layout_scale: WindowLayoutScale::default(),
                                     last_physical_size: (width, height),
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
@@ -1115,6 +1218,36 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_resizes_preserve_authored_edges_and_accept_script_moves() {
+        let rect = [7, 641, 113, 39];
+        let mut layout = LayoutReference {
+            window: std::rc::Weak::new(), original: rect, extent: (1280, 800), last: rect,
+        };
+        let mut from = layout.extent;
+        for width in (860..=1280).rev().chain(860..=1280) {
+            let to = (width, 800);
+            layout.update(layout.last, from, to);
+            from = to;
+        }
+        assert_eq!(layout.last, rect);
+        let moved = [7, 720, 113, 39];
+        layout.update(moved, from, (2560, 1600));
+        assert_eq!(layout.last, [14, 1440, 226, 78]);
+    }
+
+    #[test]
+    fn hud_edges_follow_window_fullscreen_and_retina_sizes() {
+        let original = (1280, 800);
+        for size in [(860, 600), (2560, 1440), (3840, 2160), original] {
+            let left = scaled_bounds([0, 640, 311, 160], original, size);
+            let right = scaled_bounds([311, 640, 969, 160], original, size);
+            assert_eq!(left[0] + left[2], right[0]);
+            assert_eq!(right[0] + right[2], size.0);
+            assert_eq!(right[1] + right[3], size.1);
+        }
+    }
 
     #[test]
     fn session_error_preserves_causes_without_debug_frames() {

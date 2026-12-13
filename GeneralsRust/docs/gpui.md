@@ -6,13 +6,19 @@ From `GeneralsRust`, build the offline debug binary once with your retail assets
 cargo build --locked -p generals_main --bin generals --no-default-features --features gpui-menu
 ```
 
-Choose a renderer at launch. All three commands use the same binary and save format.
+Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use the same binary and save format. An explicit `-menu_backend` or `-hud_backend` takes precedence over the preset in either order.
 
 | Menus | Match HUD | Launch command |
 | --- | --- | --- |
-| Original | Original | `./target/debug/generals -menu_backend wnd` |
-| GPUI | Original | `./target/debug/generals -menu_backend gpui -hud_backend wnd` |
-| GPUI | GPUI overlay | `./target/debug/generals -menu_backend gpui -hud_backend gpui` |
+| Original | Original | `./target/debug/generals --ui wnd` |
+| GPUI | Original | `./target/debug/generals --ui gpui --hud-backend wnd` |
+| GPUI | GPUI overlay | `./target/debug/generals --ui gpui` |
+
+Use `-win` or `-fullscreen` to select the initial window mode. The macOS green window button switches modes during play. With no explicit window flag, the GPUI host opens windowed.
+
+The host measures controls in logical points and renders the scene in backing pixels. A change of display size rescales existing WND controls from their reference rectangles, including hidden controls. The original control bar artwork and the collapsed bar use the new screen dimensions. GPUI adjusts the roster and tooltip text using logical size so Retina scaling is applied once.
+
+For a live comparison, load a skirmish, open the roster and switch between a small window and fullscreen. Close the roster with the mouse, queue a unit, collapse the HUD, return to windowed mode and expand it again. The bottom edge, command icons, queue and radar should stay aligned. Press Control + Shift + H twice with the roster open to check that the original layout is restored in WND.
 
 During a match with GPUI menus, press **Control + Shift + H** to switch the HUD in place. Close any menus first. The shortcut affects only the current session. To compare, select the Command Center, hover over a production command, and switch while the description is visible. The price, selection and queue should stay the same.
 
@@ -38,6 +44,8 @@ WGPU supplies the 3D scene and annotations. GPUI handles menu composition and pr
 The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, faction icons keep their original buttons and the label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
 
 Credits use the installed Credits.ini and game text. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
+
+Restart Mission goes through the original confirmation gadget in both modes. For a loaded skirmish, the new match takes its map, player slots, resolved armies, start positions and rules from the saved initial setup.
 
 Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. Older saves use the map preview when available. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
 
@@ -99,7 +107,7 @@ In a USA skirmish, select the dozer and issue a move order. The destination ring
 
 Select the China and GLA command centers in consecutive matches. Compare the frame, portrait, cash and available commands before and after the HUD switch. A disabled grayscale upgrade uses half the incoming image opacity. The frame and the cooldown artwork keep their own opacity. In GLA, check the small upgrade next to the building portrait.
 
-In skirmish, press Tab or click the speech bubble to open the match roster. The modern GPUI table uses the live Diplomacy.wnd bounds, player colors and Close target. Try Tab again, Escape and a mouse click on Close separately. The original HUD and classic style retain the original layout. Check that only occupied slots appear, that computer names are localized and that local and computer slots have no mute buttons. Campaign games use the same communicator to open the mission history. A modal window or focused text field retains its keyboard input.
+In skirmish, press Tab or click the speech bubble to open the match roster. The compact GPUI panel has one row per occupied slot. Each row pairs the faction emblem with the player name and army, with team and status on the right. The top-right × uses the live Diplomacy.wnd Close button. Try Tab again, Escape and a mouse click on Close separately. The original HUD and classic style retain the original layout. Check that only occupied slots appear, that computer names are localized and that local and computer slots have no mute buttons. Campaign games use the same communicator to open the mission history. A modal window or focused text field retains its keyboard input.
 
 The modern report shows the player count in the first column heading. The first statistic stays close to the longest visible player name as the window widens. In replay observer mode the CPU or team label follows the name inside the original click target.
 
@@ -113,7 +121,7 @@ Start the first GLA mission and keep the game focused through the prelude. Durin
 
 Compare mission labels across saves, Continue, the briefing and the score screen. A map-specific title takes precedence over the retail script label. The first GLA map has two conflicting unused titles, so it keeps the numbered fallback unless the map supplies a title. In the briefing, check that completed numbered orders move into history and subsequent orders can reuse the number.
 
-In the first USA mission, wait for player control. Open the communicator, read the complete first objective, scroll back to earlier location captions, close with Escape, then reopen with Tab. The GPUI briefing uses the current map title and local faction emblem. It separates orders from other translated ListboxSolo entries, newest first in each section. WND supplies plain text, so the view recognizes multiline objective headings and numbered headings ending in a colon. If none match, it highlights the latest entry. Below 670 logical pixels the log follows the orders in one scrollable column. The briefing and roster share the authored position, slide and Close target. Check the equal right and bottom insets and click Close with window animations disabled to exercise synchronous dismissal. The WND backend keeps the original list.
+In the first USA mission, wait for player control. Open the communicator, read the complete first objective, scroll back to earlier location captions, close with Escape, then reopen with Tab. The GPUI briefing uses the current map title and local faction emblem. It separates orders from other translated ListboxSolo entries, newest first in each section. WND supplies plain text, so the view recognizes multiline objective headings and numbered headings ending in a colon. If none match, it highlights the latest entry. Below 670 logical pixels the log follows the orders in one scrollable column. The briefing and roster keep the authored slide. The briefing keeps the bottom-right Close button. Check the equal right and bottom insets and click Close with window animations disabled to exercise synchronous dismissal. The WND backend keeps the original list.
 
 In the modern shell, open Exit Game. Tab should select No first. Move right to Yes, left to No and press Enter. Repeat in a paused campaign with Exit Mission, then press Escape on Yes to cancel. Confirm Restart Mission after Continue. The receiving WND should invoke the same restart handler as a physical click and return to the original map through Loading, with the mission clock reset. Repeat with a saved Challenge and check the selected general and starting cash.
 

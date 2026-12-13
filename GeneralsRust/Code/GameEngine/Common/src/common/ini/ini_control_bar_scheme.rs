@@ -951,6 +951,18 @@ impl ControlBarSchemeManager {
         }
     }
 
+    /// A new display size invalidates the marker base captured in display
+    /// coordinates. Stage changes alone must never reset this anchor.
+    pub fn resize_display(&mut self, width: i32, height: i32) {
+        self.marker_base_captured = false;
+        if let Some(scheme) = self.get_active_scheme() {
+            let res = scheme.screen_creation_res;
+            if res.x > 0 && res.y > 0 {
+                self.set_multiplier(width as f32 / res.x as f32, height as f32 / res.y as f32);
+            }
+        }
+    }
+
     /// Set the position/size multiplier (screen_size / creation_res)
     pub fn set_multiplier(&mut self, x: f32, y: f32) {
         self.multiplier_x = x;

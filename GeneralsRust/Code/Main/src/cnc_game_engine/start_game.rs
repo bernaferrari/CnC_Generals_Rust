@@ -547,6 +547,20 @@ fn host_synthesize_skirmish_config(
 use crate::presentation_frame::camera::pose::camera_fx_pose;
 pub(super) use crate::presentation_frame::camera::pose::{camera_orbit_pose, camera_orbit_view};
 
+pub(super) fn restore_restart_local_slot(
+    world: &mut crate::game_logic::GameLogic,
+    local: u32,
+) -> Result<(), String> {
+    if !world.select_local_player(Some(local)) {
+        return Err("Restart lost the selected skirmish player".into());
+    }
+    let initial = world.initial_skirmish_admission.as_deref_mut()
+        .ok_or("Restart lost the initial skirmish setup")?;
+    initial.local_slot = Some(local);
+    initial.local_slot_from_client = true;
+    Ok(())
+}
+
 impl CnCGameEngine {
     /// GameLogic.cpp1143: each admitted new game disables TiVO. Detached
     /// startup/restore candidates cannot write the receiving Engine; their
@@ -643,6 +657,7 @@ impl CnCGameEngine {
             faction,
             map,
             skirmish,
+            restart_local_slot,
             player_template,
             game_info_starting_cash,
             is_campaign_session,
@@ -759,6 +774,7 @@ impl CnCGameEngine {
                 faction,
                 map,
                 skirmish,
+                restart_local_slot,
                 player_template,
                 game_info_starting_cash,
                 is_campaign_session,
@@ -790,6 +806,7 @@ impl CnCGameEngine {
             faction,
             map,
             mut skirmish,
+            restart_local_slot,
             player_template,
             game_info_starting_cash,
             is_campaign_session,
@@ -915,6 +932,10 @@ impl CnCGameEngine {
                     warn!("Rejecting configured Skirmish start before map load: {e}");
                     self.return_to_main_menu_after_match()?;
                     return Ok(());
+                }
+                if let Some(local) = restart_local_slot {
+                    restore_restart_local_slot(&mut self.game_logic, local)?;
+                    self.current_player_id = local;
                 }
             } else {
                 // C++ `GameLogic::startNewGame` (GameLogic.cpp:1494-1532)

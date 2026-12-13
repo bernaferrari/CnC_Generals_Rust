@@ -278,6 +278,8 @@ pub(super) struct GpuiMenuHost {
     hud_art: hud::HudArt,
     #[cfg(target_os = "macos")]
     hud_scratch: hud::Hud,
+    #[cfg(target_os = "macos")]
+    roster_layout: Option<hud::RosterLayout>,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
     pub(super) in_process_mode: bool,
@@ -737,10 +739,7 @@ impl CnCGameEngine {
         if matches!(layout, "quitnosave.wnd" | "messagebox.wnd" | "quitmessagebox.wnd") {
             log::debug!("GPUI {layout} action={action:?} recorder confirmation={replay_ok}");
         }
-        // QuitMenu uses the same gadget for skirmish surrender. Only a
-        // mission restart needs the native restart/confirmation receiver.
-        let mission_restart = layout == "quitmenu.wnd"
-            && self.game_logic.game_mode() == crate::game_logic::GameMode::SinglePlayer;
+        // The native gadget owns the restart versus surrender decision.
         let mut pending_rate = None;
         let dispatch = || {
             let mut native_click = None;
@@ -764,12 +763,12 @@ impl CnCGameEngine {
                         }
                         // Release the edits' manager borrow before native dispatch.
                         if replay_load || replay_ok || name.starts_with("OptionsMenu.wnd:")
-                            || (mission_restart && name == "QuitMenu.wnd:ButtonRestart")
                             || matches!(
                                 name.as_str(),
                                 "MainMenu.wnd:ButtonOptions"
                                     | "QuitMenu.wnd:ButtonOptions"
                                     | "QuitNoSave.wnd:ButtonOptions"
+                                    | "QuitMenu.wnd:ButtonRestart"
                                     | "QuitNoSave.wnd:ButtonRestart"
                             )
                         {

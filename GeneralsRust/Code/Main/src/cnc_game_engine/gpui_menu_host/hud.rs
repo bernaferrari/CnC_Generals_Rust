@@ -274,6 +274,7 @@ struct MatchRoster {
 struct RosterRow {
     emblem: Option<Artwork>,
     fields: [String; 4],
+    status_color: u32,
     color: u32,
 }
 
@@ -317,6 +318,8 @@ impl MatchRoster {
                     row.fields[column] = text.to_owned();
                     if column == 0 {
                         row.color = field.get_enabled_text_color() & 0xffffff;
+                    } else if column == 3 {
+                        row.status_color = field.get_enabled_text_color() & 0xffffff;
                     }
                 }
                 break;
@@ -337,47 +340,94 @@ impl MatchRoster {
     }
 
     fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
-        let height = self.bounds.3 as f32 * sy;
-        let (width, footer) = communicator_frame(&self.bounds, &self.close, sx, sy);
-        let title = (height * 0.12).clamp(30., 56.);
-        let labels = (height * 0.09).clamp(23., 38.);
-        let row = ((height - footer - title - labels - 2.) / self.rows.len() as f32).max(1.);
-        let font = (row * 0.42).clamp(10., 17.);
-        let icon = (row * 0.58).min((self.bounds.2 as f32 * sx * 0.09).min(96.));
-        let cells = |fields: &[String; 4], player: Option<&RosterRow>| {
-            let color = player.map(|entry| entry.color);
-            div().flex().items_center().px_4().overflow_hidden()
-                .h(px(if color.is_some() { row } else { labels })).flex_shrink_0()
-                .text_size(px(if color.is_some() { font } else { font * 0.86 }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(rgb(if color.is_some() { 0xeaf2fa } else { 0xb9cde0 }))
-                .children(fields.iter().enumerate().map(|(i, value)| {
-                    div().w(relative([0.32, 0.31, 0.15, 0.22][i]))
-                        .flex().items_center().overflow_hidden().pr_2()
-                        .when_some(color.filter(|_| i == 0), |d, c| {
-                            d.border_l_4().border_color(rgb(c)).pl_2().gap_2()
-                                .children(player.and_then(|entry| entry.emblem.clone()).map(|art| {
-                                    img(art).size(px(icon)).flex_shrink_0().object_fit(ObjectFit::Contain)
-                                }))
-                        })
-                        .child(div().min_w(px(0.)).truncate().child(value.clone()))
-                }))
-        };
-        let panel = self.bounds.layer(sx, sy).w(px(width)).flex().flex_col().overflow_hidden()
-            .bg(rgba(0x071321e8)).border_1().border_color(rgb(0x526f8a))
-            .child(div().h(px(title)).flex_shrink_0().flex().items_center().px_4()
-                .bg(rgb(0x0c1c30)).text_size(px(font + 1.)).font_weight(FontWeight::BOLD)
-                .text_color(rgb(0xffd58a)).child("MATCH ROSTER"))
-            .child(cells(&self.headings, None).bg(rgb(0x13263b)))
-            .children(self.rows.iter().enumerate().map(|(i, player)| {
-                cells(&player.fields, Some(player))
-                    .border_b_1().border_color(rgb(0x25394e))
-                    .bg(rgb(if i % 2 == 0 { 0x091829 } else { 0x0d1e31 }))
-            }))
-            .child(div().flex_1())
-            .child(div().h(px(footer)).flex_shrink_0().bg(rgb(0x0c1c30))
-                .border_t_1().border_color(rgb(0x36516c)));
-        layer.child(panel).child(communicator_close(&self.close, self.close_state, sx, sy, font))
+        use gpui_kit::{linear_color_stop, linear_gradient};
+        let title = (self.close.1 - self.bounds.1) as f32 * 2. * sy + self.close.3 as f32 * sy;
+        let row = (self.bounds.3 as f32 * sy - title - 2.) / self.rows.len() as f32;
+        let unit = (row / 62.).min(self.bounds.2 as f32 * sx / 408.).clamp(0.7, 1.5);
+        let pad = px(17. * unit);
+        let panel = self.bounds.layer(sx, sy).flex().flex_col().overflow_hidden()
+            .bg(rgba(0x071421f5)).border_1().border_color(rgb(0x40556a)).rounded_md()
+            .child(div().h(px(title)).flex_shrink_0().flex().items_center().px(pad)
+                .bg(linear_gradient(90., linear_color_stop(rgb(0x1b334b), 0.),
+                    linear_color_stop(rgb(0x0d1c2c), 1.)))
+                .text_size(px(16. * unit)).font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(0xffd18a)).child("Match roster"))
+            .children(self.rows.iter().map(|player| {
+                let [name, army, team, status] = &player.fields;
+                let dot = match player.status_color {
+                    0x00ff00 => 0x70d6a4,
+                    0xff0000 | 0xc40000 => 0xf28b7c,
+                    _ => 0xa5b9cd,
+                };
+                div().h(px(row)).flex_shrink_0().flex().items_center().px(pad)
+                    .border_t_1().border_color(rgb(0x26394a)).gap(px(12. * unit))
+                    .child(div().w(px(3.)).h(px(34. * unit)).rounded_sm()
+                        .flex_shrink_0().bg(rgb(player.color)))
+                    .child(div().size(px(36. * unit)).flex_shrink_0()
+                        .when_some(player.emblem.clone(), |d, art| d.child(
+                            img(art).size_full().object_fit(ObjectFit::Contain))))
+                    .child(div().flex_1().min_w_0().flex().flex_col()
+                        .child(div().truncate().text_size(px(15. * unit)).line_height(px(21. * unit))
+                            .font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf0f5fa)).child(name.clone()))
+                        .child(div().truncate().text_size(px(13. * unit)).line_height(px(18. * unit))
+                            .text_color(rgb(0xa9bfd4)).child(army.clone())))
+                    .child(div().flex().flex_col().items_end().max_w(relative(0.4))
+                        .text_size(px(13. * unit)).line_height(px(19. * unit))
+                        .child(div().flex().items_center().gap(px(7. * unit))
+                            .text_color(rgb(0xe1ebf4)).child(div().size(px(6. * unit))
+                                .flex_shrink_0().rounded_full().bg(rgb(dot)))
+                            .child(div().truncate().child(status.clone())))
+                        .when(!team.is_empty(), |d| d.child(div().truncate()
+                            .text_color(rgb(0xa9bfd4)).child(team.clone()))))
+            }));
+        let active = self.close_state.intersects(WindowState::HILITED | WindowState::SELECTED);
+        layer.child(panel).child(self.close.layer(sx, sy).flex().items_center().justify_center()
+            .rounded_sm().text_size(px(22. * unit)).text_color(rgb(if active { 0xffffff } else { 0xb4cada }))
+            .when(active, |d| d.bg(rgb(0x2b435a))).child("×"))
+    }
+}
+
+// Keep WND input and GPUI paint in the same coordinates. Only the two live
+// gadgets move. Restore their authored layout on dismissal or a HUD switch.
+type RosterWindow = std::rc::Weak<std::cell::RefCell<GameWindow>>;
+
+pub(super) struct RosterLayout {
+    root: RosterWindow,
+    close: RosterWindow,
+    original: (Rect, Rect),
+}
+
+// GPUI already accounts for Retina backing scale. Grow labels more slowly
+// than the original proportional artwork on large logical viewports.
+fn hud_reading_scale(width: f32, height: f32) -> f32 {
+    (width / 1280.).min(height / 800.).sqrt().clamp(1., 1.5)
+}
+
+// SlideTop owns the root position, including during reversal. Fit a full
+// eight-player game at the same row height as a duel on this display.
+fn roster_geometry(origin: (i32, i32), width: f32, height: f32, rows: usize, sx: f32, sy: f32) -> (Rect, Rect) {
+    let unit = ((height - 32.) / (48. + 8. * 62.))
+        .min((width - 32.) / 424.).clamp(0.6, hud_reading_scale(width, height));
+    let x = |v: f32| (v * unit / sx).round() as i32;
+    let y = |v: f32| (v * unit / sy).round() as i32;
+    (Rect(origin.0, origin.1, x(424.), y(48. + rows as f32 * 62.)),
+     Rect(x(424.) - x(8.) - x(32.), y(8.), x(32.), y(32.)))
+}
+
+impl RosterLayout {
+    fn apply(&self, engine: &mut CnCGameEngine, geometry: &(Rect, Rect)) {
+        let (Some(root), Some(close)) = (self.root.upgrade(), self.close.upgrade()) else { return };
+        if let Err(err) = engine.with_receiving_menu_effects(|effects| {
+            for (window, rect, reposition) in [(root, &geometry.0, false), (close, &geometry.1, true)] {
+                let mut win = window.borrow_mut();
+                if reposition {
+                    let _ = win.set_position(rect.0, rect.1);
+                }
+                let _ = win.set_size(rect.2, rect.3, effects);
+            }
+        }) {
+            log::warn!("Cannot update roster layout: {err}");
+        }
     }
 }
 
@@ -399,7 +449,7 @@ fn observer_parts<'a>(label: &'a str, player: &'a str, unassigned: &str) -> (&'a
     (label, "")
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Rect(i32, i32, i32, i32);
 impl Rect {
     fn from_window(win: &GameWindow) -> Self {
@@ -534,6 +584,12 @@ struct Tip {
 }
 
 impl CnCGameEngine {
+    pub(crate) fn restore_gpui_roster_layout(&mut self) {
+        if let Some(layout) = self.gpui_menu.as_mut().and_then(|host| host.roster_layout.take()) {
+            layout.apply(self, &layout.original);
+        }
+    }
+
     pub(crate) fn update_gpui_hud(&mut self, visible: bool, window: &mut Window) -> bool {
         let Some(host) = self.gpui_menu.as_mut() else {
             return false;
@@ -549,6 +605,8 @@ impl CnCGameEngine {
         }
         // Keep two sets of buffers so unchanged frames need no new icon or ID arrays.
         let mut hud = std::mem::take(&mut host.hud_scratch);
+        let mut roster_layout = host.roster_layout.take();
+        let mut resize = None;
         if visible && self.current_state == GameState::InGame && host.hud_enabled {
             let mut can_decode = true;
             let client = &self.game_client;
@@ -581,8 +639,8 @@ impl CnCGameEngine {
                     }
                     let modern_skirmish = !host.classic_buttons
                         && self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
-                    for root in manager.get_window_list().iter().rev() {
-                        let root = root.borrow();
+                    for handle in manager.get_window_list().iter().rev() {
+                        let root = handle.borrow();
                         if !host.classic_buttons && root.get_name() == "Diplomacy.wnd:Parent"
                             && let Some(mut briefing) = MissionBriefing::read(&root)
                         {
@@ -640,6 +698,41 @@ impl CnCGameEngine {
                                 };
                                 row.emblem = super::save_browser::emblem(side).and_then(&mut resolve);
                             }
+                            let unassigned = manager.fetch_game_text("Team:0");
+                            for row in &mut roster.rows {
+                                let team = &mut row.fields[2];
+                                if *team == unassigned || (unassigned.starts_with("MISSING:") && team == "None") {
+                                    team.clear();
+                                } else if team.parse::<u8>().is_ok() {
+                                    *team = format!("{} {team}", roster.headings[2]);
+                                }
+                            }
+                            let close = root.find_child_window("Diplomacy.wnd:ButtonHide").unwrap();
+                            let weak = std::rc::Rc::downgrade(handle);
+                            let (cx, cy) = close.borrow().get_position();
+                            let local = Rect(cx, cy, roster.close.2, roster.close.3);
+                            if !roster_layout.as_ref().is_some_and(|l| l.root.ptr_eq(&weak)) {
+                                roster_layout = Some(RosterLayout {
+                                    root: weak,
+                                    close: std::rc::Rc::downgrade(&close),
+                                    original: (roster.bounds.clone(), local.clone()),
+                                });
+                            }
+                            let w = f32::from(window.viewport_size().width);
+                            let h = f32::from(window.viewport_size().height);
+                            if w > 0. && h > 0. {
+                                let geometry = roster_geometry(
+                                    (roster.bounds.0, roster.bounds.1), w, h, roster.rows.len(),
+                                    w / hud.size.0 as f32, h / hud.size.1 as f32,
+                                );
+                                if roster.bounds != geometry.0 || local != geometry.1 {
+                                    roster.bounds = geometry.0.clone();
+                                    roster.close = geometry.1.clone();
+                                    roster.close.0 += roster.bounds.0;
+                                    roster.close.1 += roster.bounds.1;
+                                    resize = Some(geometry);
+                                }
+                            }
                             hud.delegated.push(roster.id);
                             hud.roster = Some(roster);
                             continue;
@@ -663,6 +756,16 @@ impl CnCGameEngine {
             observers: hud.observers,
             ..Hud::default()
         };
+        if let Some(layout) = roster_layout {
+            if host.hud.roster.is_none() {
+                layout.apply(self, &layout.original);
+            } else {
+                if let Some(geometry) = resize {
+                    layout.apply(self, &geometry);
+                }
+                self.gpui_menu.as_mut().unwrap().roster_layout = Some(layout);
+            }
+        }
         changed
     }
 }
@@ -1002,6 +1105,7 @@ impl Hud {
                     .child(text.clone()),
             );
         }
+        let scale = hud_reading_scale(w, h);
         if let Some((bounds, text, _)) = self.cash.as_ref().filter(|label| label.2 == id) {
             layer = layer.child(
                 bounds
@@ -1009,7 +1113,7 @@ impl Hud {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_size(px(13.))
+                    .text_size(px((13. * scale).min(bounds.2 as f32 * sx / text.chars().count().max(1) as f32 * 1.45)))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(0xffe1a8))
                     .child(text.clone()),
@@ -1017,7 +1121,7 @@ impl Hud {
         }
         if let Some(tip) = self.tip.as_ref().filter(|tip| tip.id == id) {
             let bottom = (h - tip.bottom_edge as f32 * sy).clamp(12., (h - 90.).max(12.));
-            let width = (w - 24.).clamp(1., 328.);
+            let width = (w - 24.).clamp(1., 328. * scale);
             let left = tip.left(sx, width).min((w - width - 12.).max(0.));
             layer = layer.child(
                 div()
@@ -1027,22 +1131,22 @@ impl Hud {
                     .w(px(width))
                     .flex()
                     .flex_col()
-                    .gap(px(6.))
+                    .gap(px(6. * scale))
                     .bg(rgba(0x0b131df7))
                     .border_1()
                     .border_color(rgb(0x465665))
-                    .rounded(px(6.))
-                    .px(px(14.))
-                    .py(px(12.))
+                    .rounded(px(6. * scale))
+                    .px(px(14. * scale))
+                    .py(px(12. * scale))
                     .shadow_lg()
                     .child(
                         div()
                             .flex()
                             .justify_between()
                             .items_center()
-                            .gap(px(8.))
-                            .text_size(px(15.))
-                            .line_height(px(19.))
+                            .gap(px(8. * scale))
+                            .text_size(px(15. * scale))
+                            .line_height(px(19. * scale))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(rgb(0xf4f7fa))
                             .child(div().min_w(px(0.)).child(tip.name.clone()))
@@ -1056,8 +1160,8 @@ impl Hud {
                     .when(!tip.body.is_empty(), |el| {
                         el.child(
                             div()
-                                .text_size(px(13.))
-                                .line_height(px(18.))
+                                .text_size(px(13. * scale))
+                                .line_height(px(18. * scale))
                                 .text_color(rgb(0xc5d1dd))
                                 .child(tip.body.clone()),
                         )
@@ -1393,6 +1497,30 @@ mod tests {
         let bottom = (533. - 491. - 36.) * 1.25;
         assert_eq!(width - (800. + 146. - 8.) * 0.75, bottom);
         assert_eq!(footer - bottom - 36. * 1.25, bottom);
+    }
+
+    #[test]
+    fn hud_text_scales_in_logical_points_only_on_large_displays() {
+        assert_eq!(hud_reading_scale(860., 600.), 1.);
+        assert_eq!(hud_reading_scale(1280., 800.), 1.);
+        assert!((1.3..1.4).contains(&hud_reading_scale(2560., 1440.)));
+        assert_eq!(hud_reading_scale(3840., 2160.), 1.5);
+    }
+
+    #[test]
+    fn compact_roster_scales_with_occupied_rows_and_keeps_close_in_header() {
+        for (w, h, scale) in [(1280., 800., 0.5), (800., 480., 1.), (1920., 1080., 1.5), (3840., 2160., 1.)] {
+            let mut previous = 0;
+            for rows in 1..=8 {
+                let (panel, close) = roster_geometry((8, 4), w, h, rows, scale, scale);
+                assert!(panel.3 > previous);
+                assert!(((panel.0 + panel.2) as f32 * scale) < w);
+                assert!(((panel.1 + panel.3) as f32 * scale) < h);
+                assert!((panel.2 - close.0 - close.2 - close.1).abs() <= 1);
+                assert!(close.1 + close.3 < panel.3);
+                previous = panel.3;
+            }
+        }
     }
 
     #[test]

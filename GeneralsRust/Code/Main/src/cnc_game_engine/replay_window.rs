@@ -30,7 +30,6 @@ fn mission_restart_request(
     if challenge && template.as_ref().and_then(|t| t.template_index).is_none() {
         return Err("Restart Mission lost the selected Challenge general".into());
     }
-    let difficulty_code = world.score_screen_session_difficulty().unwrap_or(1);
     let mut request = HostStartRequest::without_player_template(
         GameMode::SinglePlayer,
         team.get_name().to_owned(),
@@ -41,16 +40,72 @@ fn mission_restart_request(
     request.is_campaign_session = world.has_campaign_session();
     request.is_challenge_session = challenge;
     request.game_info_starting_cash = if challenge { challenge_cash } else { None };
+    Ok(with_restart_dispatch(
+        world,
+        fps,
+        request,
+        gamelogic::system::game_logic::GAME_SINGLE_PLAYER,
+    ))
+}
+
+// The last shell launch can belong to a completely different game after Load.
+// Use the original match setup, never the embedded save map or surviving units.
+pub(super) fn skirmish_restart_request(
+    world: &crate::game_logic::GameLogic,
+    fps: i32,
+) -> Result<HostStartRequest, String> {
+    let initial = world
+        .initial_skirmish_admission
+        .as_deref()
+        .ok_or("Restart requires the original skirmish setup")?;
+    initial.validate()?;
+    let mut config = initial.config.clone();
+    let faction = config
+        .slots
+        .iter()
+        .find(|slot| Some(slot.slot_index as u32) == initial.local_slot)
+        .map(|slot| slot.faction.clone())
+        .unwrap_or_else(|| crate::skirmish_config::local_faction_from_config(&config));
+    if let Some(info) = &initial.source {
+        config.source_game_info =
+            Some((info.clone(), initial.local_slot.map_or(-1, |id| id as i32)));
+    }
+    let mut request = HostStartRequest::without_player_template(
+        GameMode::Skirmish,
+        faction,
+        config.map.clone(),
+        Some(config),
+    );
+    // Native archives can preserve the client selection without a complete
+    // original GameInfo. Do not fabricate that record for a later save.
+    if initial.local_slot_from_client && initial.source.is_none() {
+        request.restart_local_slot = initial.local_slot;
+    }
+    Ok(with_restart_dispatch(
+        world,
+        fps,
+        request,
+        gamelogic::system::game_logic::GAME_SKIRMISH,
+    ))
+}
+
+fn with_restart_dispatch(
+    world: &crate::game_logic::GameLogic,
+    fps: i32,
+    mut request: HostStartRequest,
+    game_mode_code: i32,
+) -> HostStartRequest {
+    let difficulty_code = world.score_screen_session_difficulty().unwrap_or(1);
     request.difficulty_code = Some(difficulty_code);
     request.recorder_dispatch = Some(StartupNewGameDispatch {
-        game_mode_code: gamelogic::system::game_logic::GAME_SINGLE_PLAYER,
-        game_mode: GameMode::SinglePlayer,
+        game_mode_code,
+        game_mode: request.mode,
         difficulty_code,
         difficulty: CnCGameEngine::legacy_game_difficulty_from_new_game_code(difficulty_code),
         rank_points: world.rank_points_to_add_at_game_start(),
         max_fps: Some(fps),
     });
-    Ok(request)
+    request
 }
 
 impl CnCGameEngine {
@@ -245,19 +300,21 @@ impl ReplayMenuReceiver for CnCGameEngine {
             .recorder_owned()
             .get_current_replay_filename()
             .to_owned();
-        let mission =
-            if filename.is_empty() && self.game_logic.game_mode() == GameMode::SinglePlayer {
-                Some(mission_restart_request(
-                    &self.game_logic,
-                    self.fps_limiter.rate(),
-                    self.game_client
-                        .campaign_manager()
-                        .challenge_game_info()
-                        .map(|info| info.starting_cash),
-                )?)
-            } else {
-                None
-            };
+        let restart = match (filename.is_empty(), self.game_logic.game_mode()) {
+            (true, GameMode::Skirmish) => Some(skirmish_restart_request(
+                &self.game_logic,
+                self.fps_limiter.rate(),
+            )?),
+            (true, GameMode::SinglePlayer) => Some(mission_restart_request(
+                &self.game_logic,
+                self.fps_limiter.rate(),
+                self.game_client
+                    .campaign_manager()
+                    .challenge_game_info()
+                    .map(|info| info.starting_cash),
+            )?),
+            _ => None,
+        };
         let identity = self.last_new_game_identity();
         if self
             .game_logic
@@ -281,11 +338,11 @@ impl ReplayMenuReceiver for CnCGameEngine {
         }
         if !filename.is_empty() {
             self.playback_file(filename)?;
-        } else if let Some(request) = mission {
+        } else if let Some(request) = restart {
             self.record_last_new_game_identity(super::dispatch::LastNewGameIdentity {
                 dispatch: request
                     .recorder_dispatch
-                    .expect("captured mission dispatch"),
+                    .expect("captured restart dispatch"),
                 player_template: request.player_template.clone(),
                 game_info_starting_cash: request.game_info_starting_cash,
                 faction: request.faction.clone(),
