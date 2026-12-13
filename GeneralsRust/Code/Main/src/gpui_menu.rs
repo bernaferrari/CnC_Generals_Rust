@@ -469,6 +469,24 @@ impl MenuScreen {
         rows
     }
 
+    // Only act on Enter when the menu itself owns focus. Focused buttons
+    // already activate on key release, and confirmations require a choice.
+    fn enter_action(&self) -> Option<MenuAction> {
+        match self.layout.as_str() {
+            "quitmenu.wnd" | "quitnosave.wnd" | "creditsmenu.wnd" | "ingamepopupmessage.wnd" =>
+                self.escape_action(),
+            "messagebox.wnd" if !self.controls.iter().any(|c| matches!(c,
+                MenuControl::ReplayFile { destructive: true, .. }
+                | MenuControl::Text(_)
+            )) => {
+                let ok = MenuAction::Press("MessageBox.wnd:ButtonOk".into());
+                let mut actions = self.controls.iter().filter(|c| matches!(c, MenuControl::Action { .. }));
+                (actions.next()?.permits(&ok) && actions.next().is_none()).then_some(ok)
+            }
+            _ => None,
+        }
+    }
+
     fn escape_action(&self) -> Option<MenuAction> {
         // The original screens handle Escape by selecting these authored buttons.
         let candidates: &[&str] = match self.layout.as_str() {
@@ -956,6 +974,18 @@ impl Render for MenuView {
                 .read(cx).clone()
         });
         let replay_keys = replay_scroll.clone();
+        let roster = self.frame.screen.controls.iter().find_map(|control| {
+            let MenuControl::ChallengeRoster(cards) = control else { return None };
+            let columns = roster_columns(window.viewport_size().width.into());
+            let handles = cards.iter().enumerate().map(|(i, card)| card.enabled.then(|| {
+                window.use_keyed_state(("challenge-card", i), cx, |_, cx| cx.focus_handle())
+                    .read(cx).clone()
+            })).collect();
+            Some(RosterKeys { columns, handles, grid: gpui::ScrollHandle::default(),
+                body: window.use_keyed_state("challenge-scroll", cx, |_, _| gpui::ScrollHandle::default())
+                    .read(cx).clone() })
+        });
+        let roster_keys = roster.clone();
         let save_browser = file_browser && self.frame.screen.layout.ends_with("saveload.wnd");
         let naming_save = save_browser && self.frame.screen.controls.iter().any(|control| {
             matches!(control, MenuControl::Text(field) if field.name.ends_with(":EntryDesc"))
@@ -1029,20 +1059,27 @@ impl Render for MenuView {
                     return;
                 }
                 let screen = &view.frame.screen;
-                if key == "enter" && screen.layout == "ingamepopupmessage.wnd"
-                    && view.focus.is_focused(window)
-                    && let Some(action) = screen.escape_action()
+                if let Some(roster) = &roster_keys
+                    && view.open_picker.is_none() && view.text_fields.is_empty()
+                    && roster.navigate(key, &view.focus, window, cx)
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if key == "enter" && view.focus.is_focused(window)
+                    && view.open_picker.is_none() && view.text_fields.is_empty()
+                    && let Some(action) = screen.enter_action()
                 {
                     if !event.is_held {
                         activate(cx, view.frame.revision, action, Vec::new());
                     }
                     window.prevent_default();
                     cx.stop_propagation();
-                } else if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog())
+                } else if (screen.uses_shell_scene() || screen.is_pause_menu() || screen.is_alert_dialog()
+                    || screen.layout == "scorescreen.wnd")
                     && view.open_picker.is_none()
                     && view.text_fields.is_empty()
                     && (matches!(key, "up" | "down")
-                        || (screen.is_alert_dialog() && matches!(key, "left" | "right")))
+                        || ((screen.is_alert_dialog() || screen.layout == "scorescreen.wnd") && matches!(key, "left" | "right")))
                 {
                     if matches!(key, "up" | "left") {
                         window.focus_prev(cx);
@@ -1155,7 +1192,7 @@ impl Render for MenuView {
                     return render_briefing(briefing, &colors, compact);
                 }
                 MenuControl::ChallengeRoster(cards) => {
-                    return render_challenge_roster(cards, revision, skirmish_viewport.width.into(), compact, cx);
+                    return render_challenge_roster(cards, revision, roster.as_ref().unwrap(), compact, cx);
                 }
                 MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic, window),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(
@@ -2173,7 +2210,7 @@ impl Render for MenuView {
                                         .p_4()
                                         .children(content_items);
                                     let id = SharedString::from(format!("menu-screen-body/{}", self.frame.screen.layout));
-                                    if let Some(scroll) = &replay_scroll {
+                                    if let Some(scroll) = replay_scroll.as_ref().or_else(|| roster.as_ref().map(|r| &r.body)) {
                                         body.relative().vertical_scrollbar(scroll).id(id)
                                             .track_scroll(scroll).overflow_y_scroll().into_any_element()
                                     } else {
@@ -2303,18 +2340,70 @@ fn render_briefing(info: &LoadingBriefing, colors: &ColorTokens, compact: bool) 
         .into_any_element()
 }
 
+fn roster_columns(width: f32) -> u16 {
+    if width >= 884. { 3 } else if width >= 580. { 2 } else { 1 }
+}
+
+#[derive(Clone)]
+struct RosterKeys {
+    columns: u16,
+    handles: Vec<Option<FocusHandle>>,
+    grid: gpui::ScrollHandle,
+    body: gpui::ScrollHandle,
+}
+
+fn roster_target(key: &str, current: Option<usize>, cols: usize, len: usize, enabled: impl Fn(usize) -> bool) -> Option<usize> {
+    match key {
+        "home" => (0..len).find(|&i| enabled(i)),
+        "end" => (0..len).rev().find(|&i| enabled(i)),
+        "right" | "down" if current.is_none() => (0..len).find(|&i| enabled(i)),
+        "left" | "up" if current.is_none() => (0..len).rev().find(|&i| enabled(i)),
+        "left" | "up" | "right" | "down" => {
+            let i = current?;
+            match key {
+                "left" => (i / cols * cols..i).rev().find(|&j| enabled(j)),
+                "right" => (i + 1..len.min((i / cols + 1) * cols)).find(|&j| enabled(j)),
+                "up" => (0..i).rev().skip(cols - 1).step_by(cols).find(|&j| enabled(j)),
+                _ => (i + cols..len).step_by(cols).find(|&j| enabled(j)),
+            }
+        }
+        _ => None,
+    }
+}
+
+impl RosterKeys {
+    fn navigate(&self, key: &str, root: &FocusHandle, window: &mut Window, cx: &mut Context<MenuView>) -> bool {
+        let current = self.handles.iter().position(|h| h.as_ref().is_some_and(|h| h.is_focused(window)));
+        if current.is_none() && !root.is_focused(window) {
+            return false;
+        }
+        let Some(i) = roster_target(key, current, self.columns.into(), self.handles.len(),
+            |i| self.handles[i].is_some()) else { return false };
+        self.handles[i].as_ref().unwrap().focus(window, cx);
+        if let Some(tile) = self.grid.bounds_for_item(i) {
+            let bounds = self.body.bounds();
+            let mut offset = self.body.offset();
+            offset.y += (bounds.top() - tile.top()).max(px(0.)) + (bounds.bottom() - tile.bottom()).min(px(0.));
+            self.body.set_offset(offset);
+        }
+        cx.notify();
+        true
+    }
+}
+
 fn render_challenge_roster(
     cards: &[ChallengeCard],
     revision: u64,
-    viewport_width: f32,
+    roster: &RosterKeys,
     compact: bool,
     cx: &mut Context<MenuView>,
 ) -> gpui::AnyElement {
-    let columns = if viewport_width >= 884. { 3 } else if viewport_width >= 580. { 2 } else { 1 };
     let height = if compact { 100. } else { 120. };
     div()
         .grid()
-        .grid_cols(columns)
+        .grid_cols(roster.columns)
+        .id("challenge-grid")
+        .track_scroll(&roster.grid)
         .gap_3()
         .w_full()
         .flex_shrink_0()
@@ -2367,9 +2456,9 @@ fn render_challenge_roster(
                         .text_color(rgb(0xf2f6fc)).child(card.title.clone()))
                     .children(details.into_iter().map(|text| div().truncate().text_xs()
                         .text_color(rgb(0xb1c6dd)).child(text.to_owned()))));
-            if card.enabled {
+            if let Some(handle) = &roster.handles[i] {
                 let name = card.name.clone();
-                tile.tab_index(i as isize)
+                tile.track_focus(handle).tab_index(i as isize)
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(rgb(0xffffff)))
                     .hover(|s| s.border_color(rgb(0xffdc99)).bg(rgb(0x203b56)))
@@ -3771,6 +3860,40 @@ mod tests {
             }];
             assert_eq!(screen.escape_action(), enabled.then(|| action.clone()));
         }
+    }
+
+    #[test]
+    fn roster_arrows_follow_responsive_columns_without_activating_cards() {
+        for (width, cols) in [(560., 1), (740., 2), (1024., 3)] {
+            assert_eq!(usize::from(roster_columns(width)), cols);
+            let go = |key, start| roster_target(key, start, cols, 9, |i| i != cols);
+            assert_eq!(go("down", None), Some(0));
+            assert_eq!(go("down", Some(0)), Some(2 * cols));
+            assert_eq!(go("up", Some(2 * cols)), Some(0));
+            assert_eq!(go("left", Some(2 * cols)), None);
+            assert_eq!(go("right", Some(cols - 1)), None);
+            assert_eq!(go("end", None), Some(8));
+            assert_eq!(go("enter", Some(0)), None);
+        }
+    }
+
+    #[test]
+    fn root_enter_dismisses_notices_but_never_confirms_a_choice() {
+        let mut screen = empty_screen("messagebox.wnd");
+        let button = |label: &str| MenuControl::Action {
+            action: MenuAction::Press(format!("MessageBox.wnd:Button{label}")),
+            alternate: None, text: label.into(), enabled: true, selected: None, checkbox: false,
+        };
+        screen.controls = vec![button("Ok")];
+        assert_eq!(screen.enter_action(), screen.escape_action());
+        screen.controls.push(button("Cancel"));
+        assert_eq!(screen.enter_action(), None);
+        screen.controls = vec![button("Yes"), button("No")];
+        assert_eq!(screen.enter_action(), None);
+        screen.controls = vec![button("Ok"), MenuControl::ReplayFile {
+            filename: "Replay.rep".into(), destructive: true,
+        }];
+        assert_eq!(screen.enter_action(), None);
     }
 
     #[test]

@@ -660,6 +660,24 @@ impl GameWindow {
                 )
                 && let Some(owner) = target_owner.as_ref()
             {
+                // Retail MainMenu has two selected-button relays. The Options
+                // footer sits inside OptionsMenuParentOld, a full relay.
+                // Preserve the receiving profile across both, stopping at the
+                // first real handler (including any custom handler).
+                let mut owner = owner.clone();
+                loop {
+                    let parent = {
+                        let panel = owner.borrow();
+                        if !panel.callbacks.passes_messages_to_parent
+                            && !panel.callbacks.passes_buttons_to_parent
+                        {
+                            break;
+                        }
+                        panel.get_parent()
+                    };
+                    let Some(parent) = parent else { break };
+                    owner = parent;
+                }
                 let callbacks = &owner.borrow().callbacks;
                 let key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key;
                 let action = if callbacks.options_menu_system

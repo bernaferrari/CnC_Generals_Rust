@@ -1,6 +1,32 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+/// Ground-plane median keeps a distant scout from pulling the camera away
+/// from the squad. Anchor on a real member even when two wings split evenly.
+fn modern_group_center(mut points: Vec<glam::Vec3>, radius: f32) -> Option<glam::Vec3> {
+    points.retain(|point| point.is_finite());
+    let n = points.len();
+    if n == 0 {
+        return None;
+    }
+    points.sort_unstable_by(|a, b| a.x.total_cmp(&b.x));
+    let x = (points[(n - 1) / 2].x + points[n / 2].x) * 0.5;
+    points.sort_unstable_by(|a, b| a.z.total_cmp(&b.z).then(a.x.total_cmp(&b.x)));
+    let z = (points[(n - 1) / 2].z + points[n / 2].z) * 0.5;
+    let ground = |p: &glam::Vec3| glam::Vec2::new(p.x, p.z);
+    let distance = |p: &glam::Vec3| ground(p).distance_squared(glam::Vec2::new(x, z));
+    let anchor = points.iter().min_by(|a, b| distance(a).total_cmp(&distance(b)))?;
+    let mut center = *anchor;
+    let mut count = 0;
+    for p in &points {
+        if ground(p).distance_squared(ground(anchor)) <= radius * radius {
+            count += 1;
+            center += (*p - center) / count as f32;
+        }
+    }
+    Some(center)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlGroupAction {
     Assign,
@@ -102,6 +128,25 @@ impl CnCGameEngine {
             .map(|object| object.position)
     }
 
+    fn focus_modern_group(&mut self, live: &[ObjectId]) {
+        let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+        let ids: std::collections::HashSet<_> = live.iter().copied().collect();
+        let points = frame.objects.iter()
+            .filter(|unit| ids.contains(&unit.id) && frame.is_owned_by_local(unit)
+                && crate::presentation_frame::PresentationFrame::presentation_is_squad_live(unit)
+                && !unit.destroyed && !unit.drawable_hidden && unit.contained_by.is_none())
+            .map(|unit| unit.position)
+            .collect();
+        // Use the shorter visible half-extent at the current zoom.
+        let view = &self.game_logic.session_view;
+        let projection = view.camera.projection_matrix;
+        let scale = projection.x_axis.x.abs().max(projection.y_axis.y.abs()).max(0.01);
+        let radius = view.camera.camera_position.distance(view.target) / scale;
+        if let Some(position) = modern_group_center(points, radius) {
+            self.modern_focus_group(position);
+        }
+    }
+
     /// C++ `TheInGameUI->getFirstSelectedDrawable()` + `KINDOF_STRUCTURE`.
     fn first_selected_is_structure(&self) -> bool {
         let Some(first) = self
@@ -153,6 +198,8 @@ impl CnCGameEngine {
                 return;
             };
             ids = members;
+        }
+        if self.modern_camera_enabled() {
             // Recall after editing a team starts a new double-tap sequence.
             self.last_control_group_select = None;
         }
@@ -176,7 +223,9 @@ impl CnCGameEngine {
                 .game_logic
                 .live_player_hotkey_squad_ids(self.current_player_id, group_num)
                 .unwrap_or_default();
-            if let Some(pos) = self.last_live_control_group_position(&live) {
+            if self.modern_camera_enabled() {
+                self.focus_modern_group(&live);
+            } else if let Some(pos) = self.last_live_control_group_position(&live) {
                 let _ = self.host_center_camera_and_request_focus(pos);
             }
             return;
@@ -215,9 +264,9 @@ impl CnCGameEngine {
     }
 
     /// C++ `MSG_META_VIEW_TEAM`: `if (group >= 1 && group <= 10) getHotkeySquad(group)`.
-    /// VIEW_TEAM0 is a silent no-op; `getHotkeySquad(10)` is NULL.
+    /// Legacy VIEW_TEAM0 is a silent no-op; `getHotkeySquad(10)` is NULL.
     fn view_control_group(&mut self, group_num: u8) {
-        if group_num < 1 || group_num > 9 {
+        if group_num > 9 || (group_num == 0 && !self.modern_camera_enabled()) {
             return;
         }
         let stored = self
@@ -228,7 +277,9 @@ impl CnCGameEngine {
             info!("Control group {} is empty (view)", group_num);
             return;
         }
-        if let Some(pos) = self.last_live_control_group_position(&stored) {
+        if self.modern_camera_enabled() {
+            self.focus_modern_group(&stored);
+        } else if let Some(pos) = self.last_live_control_group_position(&stored) {
             let clamped = self.host_center_camera_and_request_focus(pos);
             info!("VIEW_TEAM residual camera jump to {:?}", clamped);
         }
@@ -245,7 +296,9 @@ impl CnCGameEngine {
                 .game_logic
                 .live_player_hotkey_squad_ids(self.current_player_id, group_num)
                 .unwrap_or_default();
-            if let Some(pos) = self.last_live_control_group_position(&live) {
+            if self.modern_camera_enabled() {
+                self.focus_modern_group(&live);
+            } else if let Some(pos) = self.last_live_control_group_position(&live) {
                 self.host_player_look_at(pos);
                 info!(
                     "Control group {} double-tap camera jump to {:?}",
@@ -2064,6 +2117,21 @@ mod tests {
         disabled_input_command_map_is_system, fallback_gameplay_key, os_key_to_command_map_vk,
     };
     use winit::keyboard::{Key, KeyCode, PhysicalKey};
+
+    #[test]
+    fn modern_group_center_keeps_the_squad_in_view_when_a_scout_splits_off() {
+        use glam::Vec3;
+        let squad = vec![-Vec3::X * 10., Vec3::X * 10., Vec3::Z * 1000.];
+        assert_eq!(super::modern_group_center(squad, 100.), Some(Vec3::ZERO));
+        assert_eq!(super::modern_group_center(vec![Vec3::NAN], 100.), None);
+    }
+
+    #[test]
+    fn modern_group_center_never_jumps_between_two_distant_wings() {
+        use glam::Vec3;
+        let wings = vec![Vec3::X * 1000., Vec3::ZERO];
+        assert_eq!(super::modern_group_center(wings, 100.), Some(Vec3::ZERO));
+    }
 
     #[test]
     fn modern_control_groups_only_change_ctrl_shift_number() {

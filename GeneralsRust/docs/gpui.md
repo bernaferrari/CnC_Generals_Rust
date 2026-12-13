@@ -43,9 +43,10 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Assign a group | Control + number |
 | Add selected units to a group | Control + Shift + number |
 | Add a group to the current selection | Shift + number |
-| Look at a group without changing selection | Alt + number |
+| Select a group and center on the squad | Double-tap its number |
+| Look at a group without changing selection | Alt + 0–9 |
 
-Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
+Group jumps preserve zoom and favor the main squad when a scout splits off. Command + 3 takes you back. Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 
@@ -67,17 +68,21 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
 | Replays | Recording list, map information, playback and named copy, delete and overwrite prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
-| Control bar | Frame, selected-unit grid, portraits, veterancy, upgrades, power and rank meters, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Control bar | Frame, selected-unit grid, portraits, veterancy, upgrades, power and rank meters, faction grille, replay flag and general portrait, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
 | Promotions and outcomes | Rank progress, available points, faction insignia, purchased powers and victory, defeat or observer banners | Rank thresholds, purchase eligibility, original artwork, callbacks and animation timing |
 | Mission overlays | Scripted popups, military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
+
+GPUI owns focus, scrolling, gestures and presentation. GameClient routes each projected press through `menu_button_route`. Ordinary buttons use the existing gadget directly. Options, restart and replay actions borrow the current game’s services for the callback. A rejected press ends there. Keep gameplay decisions in that shared callback so switching UI cannot change an order, spend money twice or confirm the wrong dialog.
 
 Both modes instantiate the original WND layouts. GPUI handles menu hit testing and resolves button, checkbox and radio actions by control identity. It checks visibility, capture and modal scope before dispatching to the original gadget. Options, replay loading and restart use the named gadget with the current host’s preferences, recorder and game state. They no longer simulate clicks at WND coordinates. Skirmish start markers accept right clicks only when the original button enables them. WND retains the match hit targets, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child or missing required image leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
 
 WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. GPUI receives clipped atlas rectangles, rotation, tint and opacity directly from DrawImage, including the control bar frame and meters. The renderer builds triangles for a rejected image at its original position in the draw order. The control bar projects button captions, shortcut counts, three-piece button artwork and delivery progress directly. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
 In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. The original start callback still validates the lobby. In-game options continue the current match’s pause backdrop behind the hidden control bar.
+
+The general picker follows its visible columns with the arrow keys. Home and End focus the first and last available generals. With the pause menu itself focused, Enter resumes play. Multi-choice prompts require an explicit choice.
 
 In the modern replay library, use Up and Down to move through recordings or Home and End to jump to either end. The selection scrolls into view. Enter or a double-click starts the selected replay when playback is enabled.
 

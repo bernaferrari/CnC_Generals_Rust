@@ -43,10 +43,23 @@ fn options_wnd() -> (
         },
     );
     layout.add_window(parent.clone());
+    // WindowZH.big places the footer inside this forwarding panel.
+    let footer = manager
+        .test_create_window_with_id(Some(&parent), 0, 0, 500, 45,
+            key("OptionsMenu.wnd:OptionsMenuParentOld"))
+        .unwrap();
+    manager.bind_window_callbacks(
+        &mut footer.borrow_mut(),
+        &WindowDefinition {
+            system_callback: "PassMessagesToParentSystem".into(),
+            ..Default::default()
+        },
+    );
+    layout.add_window(footer.clone());
     let mut button = |name: &str, x| {
         let id = key(name);
         let window = manager
-            .test_create_window_with_id(Some(&parent), x, 10, 50, 24, id)
+            .test_create_window_with_id(Some(&footer), x, 10, 50, 24, id)
             .unwrap();
         window
             .borrow_mut()
@@ -354,7 +367,8 @@ fn receiving_options_layout_apply_defaults_and_cancel_keep_equal_id_peer_isolate
 #[test]
 fn actual_quit_and_no_save_options_buttons_select_borrowed_camera_admission() {
     crate::test_support::ensure_ambient_host();
-    for prefix in ["QuitMenu.wnd", "QuitNoSave.wnd"] {
+    for prefix in ["QuitMenu.wnd", "QuitNoSave.wnd", "MainMenu.wnd"] {
+        let shell = prefix == "MainMenu.wnd";
         let mut manager = WindowManager::new();
         let key = |name: &str| NameKeyGenerator::name_to_key(name) as i32;
         let parent = manager
@@ -363,13 +377,28 @@ fn actual_quit_and_no_save_options_buttons_select_borrowed_camera_admission() {
         manager.bind_window_callbacks(
             &mut parent.borrow_mut(),
             &WindowDefinition {
-                system_callback: "QuitMenuSystem".into(),
+                system_callback: if shell { "MainMenuSystem" } else { "QuitMenuSystem" }.into(),
                 ..Default::default()
             },
         );
+        let mut panel = parent.clone();
+        if shell {
+            for name in ["MapBorder2", "EarthMap2"] {
+                panel = manager.test_create_window_with_id(
+                    Some(&panel), 0, 0, 500, 300, key(&format!("{prefix}:{name}")),
+                ).unwrap();
+                manager.bind_window_callbacks(
+                    &mut panel.borrow_mut(),
+                    &WindowDefinition {
+                        system_callback: "PassSelectedButtonsToParentSystem".into(),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
         let id = key(&format!("{prefix}:ButtonOptions"));
         let button = manager
-            .test_create_window_with_id(Some(&parent), 0, 0, 50, 24, id)
+            .test_create_window_with_id(Some(&panel), 0, 0, 50, 24, id)
             .unwrap();
         button
             .borrow_mut()
@@ -409,8 +438,12 @@ fn actual_quit_and_no_save_options_buttons_select_borrowed_camera_admission() {
                 None,
             )
         });
-        let up = up.expect("actual push button must produce the selected pause Options action");
-        assert!(matches!(up.action, SelectedOwnerAction::ShowQuitOptions));
+        let up = up.expect("the Options button must reach its actual menu owner");
+        if shell {
+            assert!(matches!(up.action, SelectedOwnerAction::ShowOptions));
+        } else {
+            assert!(matches!(up.action, SelectedOwnerAction::ShowQuitOptions));
+        }
         assert_eq!(up.control_id, id as WindowMsgData);
         assert!(Rc::ptr_eq(&up.owner, &parent));
     }
@@ -465,7 +498,7 @@ fn receiving_replay_checkbox_actual_wnd_commits_only_own_store_before_accept() {
     peer.set_string("UseCameraInReplays", "yes".into());
     let (mut manager, mut layout, accept, defaults, back, _) = options_wnd();
     // Layout insertion order is not hierarchy: attach to the actual Options parent.
-    let parent = accept.borrow().get_parent().unwrap();
+    let parent = accept.borrow().get_parent().unwrap().borrow().get_parent().unwrap();
     let id = NameKeyGenerator::name_to_key("OptionsMenu.wnd:CheckBoxUseCamera") as i32;
     let checkbox = manager
         .test_create_window_with_id(Some(&parent), 10, 180, 30, 30, id)

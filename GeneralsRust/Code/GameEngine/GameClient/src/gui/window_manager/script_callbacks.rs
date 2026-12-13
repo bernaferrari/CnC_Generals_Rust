@@ -1479,6 +1479,7 @@ impl WindowManager {
                             }
                         },
                     );
+                    window.mark_button_forwarding_callback();
                 }
                 other => {
                     warn!("Unimplemented system callback '{}', using default.", other);

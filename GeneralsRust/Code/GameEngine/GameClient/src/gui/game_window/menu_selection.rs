@@ -1,6 +1,47 @@
 //! Toolkit-independent input requests for existing menu controls.
 use super::prelude::*;
 
+/// Which receiving services must be lent for one toolkit activation.
+/// The gadget remains responsible for validation and notifications. A route
+/// is never permission to retry a rejected click on another input path.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MenuButtonRoute {
+    Gadget,
+    OpenOptions,
+    AcceptOptions,
+    ResetOptions,
+    CancelOptions,
+    WithHost,
+}
+
+pub fn menu_button_route(name: &str, effects: &mut WindowEventEffects<'_>) -> MenuButtonRoute {
+    use MenuButtonRoute::*;
+    match name {
+        "MainMenu.wnd:ButtonOptions" | "QuitMenu.wnd:ButtonOptions"
+        | "QuitNoSave.wnd:ButtonOptions" => OpenOptions,
+        "OptionsMenu.wnd:ButtonAccept" => AcceptOptions,
+        "OptionsMenu.wnd:ButtonDefaults" => ResetOptions,
+        "OptionsMenu.wnd:ButtonBack" => CancelOptions,
+        "OptionsMenu.wnd:CheckBoxUseCamera" | "OptionsMenu.wnd:CheckBoxSaveCamera"
+        | "QuitMenu.wnd:ButtonRestart" | "QuitNoSave.wnd:ButtonRestart"
+        | "ReplayMenu.wnd:ButtonLoadReplay" => WithHost,
+        "MessageBox.wnd:ButtonOk" | "MessageBox.wnd:ButtonYes" => {
+            use crate::gui::callbacks::message_box::WindowMessageBoxData;
+            // The same layout also handles deletes and overwrites. Only a
+            // recorder-owned dialog can borrow the replay operation.
+            if effects.with_manager_ref(|manager| manager.modal_window().is_some_and(|modal| {
+                modal.borrow().get_user_data::<Rc<WindowMessageBoxData>>()
+                    .is_some_and(|data| data.has_owned_replay())
+            })) {
+                WithHost
+            } else {
+                Gadget
+            }
+        }
+        _ => Gadget,
+    }
+}
+
 pub(in crate::gui) fn projected_menu_target(
     manager: &crate::gui::window_manager::WindowManager,
     name: &str,
@@ -364,6 +405,7 @@ mod tests {
                 assert!(effects.with_manager_ref(|manager| {
                     manager.get_window_under_cursor(65, 65, false).is_none()
                 }));
+                assert_eq!(menu_button_route(BUTTON, effects), MenuButtonRoute::Gadget);
                 assert!(activate_named_menu_button(BUTTON, effects));
                 assert_eq!(&*events.borrow(), &expected);
                 assert!(

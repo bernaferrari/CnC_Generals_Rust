@@ -10,6 +10,7 @@ mod button;
 mod panels;
 mod power;
 mod rank;
+mod scheme_image;
 mod selection_grid;
 #[cfg(test)]
 pub(super) use panels::check_retail_panel;
@@ -83,6 +84,7 @@ pub(crate) struct Hud {
     size: (i32, i32),
     panels: Vec<panels::Panel>,
     icons: Vec<Icon>,
+    scheme_images: Vec<scheme_image::SchemeImage>,
     production: Option<(Rect, u8, i32)>,
     delivery: Option<DeliveryProgress>,
     power_sample: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
@@ -851,11 +853,13 @@ impl CnCGameEngine {
             std::mem::swap(&mut host.hud, &mut hud);
         }
         hud.icons.clear();
+        hud.scheme_images.clear();
         hud.delegated.clear();
         hud.status.clear();
         hud.observers.clear();
         host.hud_scratch = Hud {
             icons: hud.icons,
+            scheme_images: hud.scheme_images,
             delegated: hud.delegated,
             status: hud.status,
             observers: hud.observers,
@@ -927,6 +931,15 @@ impl Hud {
                     tip.bottom_edge = y + h;
                     self.tip = Some(tip);
                     self.delegated.push(win.get_id());
+                    return;
+                }
+            }
+            "ControlBar.wnd:ExpBarForeground"
+            | "ControlBar.wnd:WinFlag"
+            | "ControlBar.wnd:WinGeneralPortrait" => {
+                if let Some(image) = scheme_image::SchemeImage::read(win, resolve) {
+                    self.delegated.push(image.id);
+                    self.scheme_images.push(image);
                     return;
                 }
             }
@@ -1040,6 +1053,9 @@ impl Hud {
         }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
             layer = icon.paint(layer, sx, sy);
+        }
+        if let Some(image) = self.scheme_images.iter().find(|image| image.id == id) {
+            return image.paint(layer, sx, sy);
         }
         if let Some(grid) = self.selection_grid.as_ref().filter(|grid| grid.id == id) {
             return grid.paint(layer, sx, sy);

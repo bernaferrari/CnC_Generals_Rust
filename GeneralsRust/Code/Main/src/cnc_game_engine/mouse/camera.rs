@@ -211,6 +211,16 @@ impl CnCGameEngine {
         }, camera.native_camera.desired())
     }
 
+    pub(in crate::cnc_game_engine) fn modern_focus_group(&mut self, position: Vec3) {
+        if !self.modern_navigation_available() {
+            return;
+        }
+        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.break_camera_follow_lock();
+        self.host_player_look_at(position);
+        self.refresh_modern_pointer();
+    }
+
     pub(in crate::cnc_game_engine) fn modern_swap_view(&mut self) {
         if !self.modern_navigation_available() {
             return;

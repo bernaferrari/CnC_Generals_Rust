@@ -706,28 +706,10 @@ impl CnCGameEngine {
             .then(|| std::sync::Arc::clone(&self.game_logic.world_services));
         let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
             && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
-        let replay_load = layout == "replaymenu.wnd"
-            && matches!(&action, MenuAction::Press(name) if name == "ReplayMenu.wnd:ButtonLoadReplay");
-        // Copy, delete, overwrite and unrelated OK dialogs keep their
-        // ordinary callbacks. Replay version and restart prompts need the recorder.
-        let replay_ok = layout == "messagebox.wnd"
-            && matches!(&action, MenuAction::Press(name) if matches!(name.as_str(),
-                "MessageBox.wnd:ButtonOk" | "MessageBox.wnd:ButtonYes"))
-            && self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
-                use game_client::gui::callbacks::message_box::WindowMessageBoxData;
-                manager.modal_window().is_some_and(|modal| {
-                    modal.borrow().get_user_data::<std::rc::Rc<WindowMessageBoxData>>()
-                        .is_some_and(|data| data.has_owned_replay())
-                })
-            });
-        if matches!(layout, "quitnosave.wnd" | "messagebox.wnd" | "quitmessagebox.wnd") {
-            log::debug!("GPUI {layout} action={action:?} recorder confirmation={replay_ok}");
-        }
-        // The native gadget owns the restart versus surrender decision.
+        use game_client::gui::game_window::{MenuButtonRoute, menu_button_route};
         let mut pending_rate = None;
         let mut pending_camera = None;
-        let reset_controls = matches!(&action, MenuAction::Press(name)
-            if name == "OptionsMenu.wnd:ButtonDefaults");
+        let mut reset_controls = false;
         let dispatch = || {
             let mut owner_action = None;
             let handled = self.with_receiving_menu_effects(|effects| {
@@ -749,22 +731,9 @@ impl CnCGameEngine {
                             game_client::gui::reveal_main_menu_first_input_like_cpp(effects);
                         }
                         // Release the edits' manager borrow before native dispatch.
-                        if replay_load || replay_ok
-                            || matches!(
-                                name.as_str(),
-                                "OptionsMenu.wnd:ButtonAccept"
-                                    | "OptionsMenu.wnd:ButtonDefaults"
-                                    | "OptionsMenu.wnd:ButtonBack"
-                                    | "OptionsMenu.wnd:CheckBoxUseCamera"
-                                    | "OptionsMenu.wnd:CheckBoxSaveCamera"
-                                    | "MainMenu.wnd:ButtonOptions"
-                                    | "QuitMenu.wnd:ButtonOptions"
-                                    | "QuitNoSave.wnd:ButtonOptions"
-                                    | "QuitMenu.wnd:ButtonRestart"
-                                    | "QuitNoSave.wnd:ButtonRestart"
-                            )
-                        {
-                            owner_action = Some(name);
+                        let route = menu_button_route(&name, effects);
+                        if route != MenuButtonRoute::Gadget {
+                            owner_action = Some((name, route));
                             return true;
                         }
                         game_client::gui::game_window::activate_named_menu_button(&name, effects)
@@ -799,11 +768,11 @@ impl CnCGameEngine {
                 }
             })?;
             match owner_action {
-                Some(name) => {
+                Some((name, route)) => {
                     let used = self.activate_gpui_owner_button(&name)?;
                     if used {
-                        match name.as_str() {
-                            "OptionsMenu.wnd:ButtonAccept" => {
+                        match route {
+                            MenuButtonRoute::AcceptOptions => {
                                 if let Some(host) = self.gpui_menu.as_mut()
                                     && let Some(display) = host.projected_window
                                     && let Some(size) = game_client::gui::callbacks::ProjectedWindowSize::saved(
@@ -823,14 +792,14 @@ impl CnCGameEngine {
                                 self.render_limit.accept()
                                     .map_err(|err| format!("Cannot save frame rate limit: {err}"))?;
                             }
-                            "OptionsMenu.wnd:ButtonDefaults" => {
+                            MenuButtonRoute::ResetOptions => {
+                                reset_controls = true;
                                 self.render_limit.pending = super::render_limit::DEFAULT_RATE;
                                 if let Some(host) = self.gpui_menu.as_mut() {
                                     host.pending_modern_camera = true;
                                 }
                             }
-                            "OptionsMenu.wnd:ButtonBack" | "MainMenu.wnd:ButtonOptions"
-                            | "QuitMenu.wnd:ButtonOptions" | "QuitNoSave.wnd:ButtonOptions" => {
+                            MenuButtonRoute::CancelOptions | MenuButtonRoute::OpenOptions => {
                                 self.render_limit.cancel();
                                 if let Some(host) = self.gpui_menu.as_mut() {
                                     host.pending_modern_camera = host.modern_camera;

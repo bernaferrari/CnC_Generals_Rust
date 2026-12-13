@@ -1377,6 +1377,7 @@ pub struct WindowCallbacks {
     pub(crate) quit_menu_system: bool,
     pub(crate) replay_menu_system: bool,
     pub(crate) passes_messages_to_parent: bool,
+    pub(crate) passes_buttons_to_parent: bool,
     pub(crate) owned_radar_draw: bool,
     pub(crate) owned_control_bar_tooltip: bool,
 }
