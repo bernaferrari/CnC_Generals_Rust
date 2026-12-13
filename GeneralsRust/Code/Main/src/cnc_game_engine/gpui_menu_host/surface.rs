@@ -1,7 +1,7 @@
 //! GPUI backend for winRepaint. Let the original callbacks advance once, then
 //! submit their ordered geometry, atlas crops and text to the host window.
 use super::{
-    hud::{Hud, gpui_image},
+    hud::{Hud, gpui_image, image_opacity},
     radar::Radar,
 };
 use crate::graphics::ui_radar::NativeRadarFrame;
@@ -18,7 +18,7 @@ use game_client::{
 };
 use gpui_kit::{
     Bounds, Div, FontWeight, ObjectFit, PathBuilder, RenderImage, SharedString, Window, canvas, div, img, point, size,
-    prelude::*, px, rgba,
+    linear_color_stop, linear_gradient, prelude::*, px, rgba,
 };
 use parking_lot::RwLock;
 use std::{
@@ -37,14 +37,16 @@ enum Paint {
     Control(i32),
     Rect(UIRect, u32),
     Triangle([[f32; 2]; 3], u32),
+    LineQuad([[f32; 2]; 4], u32, u32),
     Image(UIRect, Art, bool, f32),
     Label(TextLayout, SharedString, bool),
 }
 
 // Retail loading screens tile the same grid over the whole window. Keep
 // adjacent copies in one canvas without crossing clips, fades or other draws.
-fn same_tile(a: &(Option<UIRect>, Paint), b: &(Option<UIRect>, Paint)) -> bool {
+fn same_canvas(a: &(Option<UIRect>, Paint), b: &(Option<UIRect>, Paint)) -> bool {
     match (&a.1, &b.1) {
+        (Paint::LineQuad(..), Paint::LineQuad(..)) => a.0 == b.0,
         (Paint::Image(_, first, gray, 1.), Paint::Image(_, next, next_gray, 1.)) => {
             a.0 == b.0 && gray == next_gray && Arc::ptr_eq(first, next)
         }
@@ -293,14 +295,10 @@ impl Surface {
                     let [r, g, b, _] = color(first.color).to_be_bytes();
                     self.sprite(texture, uv, rotated, [r, g, b], indexed)?
                 };
+                let gray = draw.blend == UIBlendMode::Grayscale;
                 self.next.push((
                     clip,
-                    Paint::Image(
-                        box_,
-                        art,
-                        draw.blend == UIBlendMode::Grayscale,
-                        first.color[3],
-                    ),
+                    Paint::Image(box_, art, gray, image_opacity(first.color[3], gray)),
                 ));
             }
         } else {
@@ -308,9 +306,16 @@ impl Surface {
                 let c = color(vertex(quad[0]).color);
                 if quad.len() == 6 {
                     let [a, b, d, e] = [quad[0], quad[1], quad[2], quad[5]].map(pos);
-                    if (a[0] == b[0] && b[1] == d[1] && d[0] == e[0] && e[1] == a[1])
-                        || (a[1] == b[1] && b[0] == d[0] && d[1] == e[1] && e[0] == a[0])
-                    {
+                    let end = color(vertex(quad[2]).color);
+                    let aligned = (a[0] == b[0] && b[1] == d[1] && d[0] == e[0] && e[1] == a[1])
+                        || (a[1] == b[1] && b[0] == d[0] && d[1] == e[1] && e[0] == a[0]);
+                    // draw_line_gradient supplies two vertices per endpoint.
+                    // Preserve the full strip to avoid a translucent diagonal seam.
+                    if (!aligned || c != end) && quad[0] == quad[3] && quad[2] == quad[4] {
+                        self.next.push((clip, Paint::LineQuad([a, b, d, e], c, end)));
+                        continue;
+                    }
+                    if aligned {
                         self.next
                             .push((clip, Paint::Rect(bounds([a, b, d, e].into_iter()), c)));
                         continue;
@@ -428,7 +433,7 @@ impl Surface {
                 .h(px(r.height * sy))
         };
         let scale = window.scale_factor();
-        for run in self.current.chunk_by(same_tile) {
+        for run in self.current.chunk_by(same_canvas) {
             let (mask, paint) = &run[0];
             let mask = if let Some(mask) = mask {
                 let Some(clip) = scissor(*mask, self.size, sx * scale, sy * scale) else {
@@ -488,6 +493,39 @@ impl Surface {
                             .object_fit(ObjectFit::Fill)
                             .grayscale(*gray),
                     )
+                }
+                Paint::LineQuad(..) => {
+                    // One canvas per uninterrupted run, including all 16 segments
+                    // of an order marker. Keep each segment's own alpha and clip.
+                    let lines: Vec<_> = run.iter().map(|(_, paint)| {
+                        let Paint::LineQuad(v, start, end) = paint else { unreachable!() };
+                        let points = v.map(|[a, b]| point(px((a - x) * sx), px((b - y) * sy)));
+                        (points, *start, *end)
+                    }).collect();
+                    div().absolute().inset_0().child(canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            for (points, start, end) in lines {
+                                let mut path = PathBuilder::fill();
+                                path.move_to(bounds.origin + points[0]);
+                                for p in &points[1..] {
+                                    path.line_to(bounds.origin + *p);
+                                }
+                                path.close();
+                                let Ok(path) = path.build() else { continue };
+                                if start == end {
+                                    window.paint_path(path, rgba(start));
+                                } else {
+                                    let axis = points[2] - points[1];
+                                    let angle = f32::from(axis.x).atan2(-f32::from(axis.y)).to_degrees();
+                                    window.paint_path(path, linear_gradient(
+                                        angle, linear_color_stop(rgba(start), 0.),
+                                        linear_color_stop(rgba(end), 1.),
+                                    ));
+                                }
+                            }
+                        },
+                    ).size_full())
                 }
                 Paint::Triangle(v, c) => {
                     let points = v.map(|[a, b]| point(px((a - x) * sx), px((b - y) * sy)));
@@ -702,6 +740,31 @@ mod tests {
     }
 
     #[test]
+    fn animated_lines_preserve_both_endpoints_and_clip_boundaries() {
+        let mut surface = Surface::default();
+        let mut vertices = [[0., 1.], [1., 0.], [5., 4.], [4., 5.]].map(|[x, y]| UIVertex {
+            position: [x, y, 0.],
+            tex_coord: [0.; 2],
+            color: [1., 0., 0., 0.5],
+        });
+        let clip = UIRect::new(1., 1., 5., 5.);
+        for mask in [None, None, Some(clip)] {
+            surface.push(&WindowPaint {
+                vertices: &vertices, indices: &[0, 1, 2, 0, 2, 3],
+                texture: None, video: None, text: None,
+                blend: UIBlendMode::Alpha, clip: mask,
+            }, &mut false).unwrap();
+            for v in &mut vertices[2..] {
+                v.color = [0., 1., 0., 0.];
+            }
+        }
+        assert!(matches!(surface.next[0].1, Paint::LineQuad(_, 0xff000080, 0xff000080)));
+        assert!(matches!(surface.next[1].1, Paint::LineQuad(_, 0xff000080, 0x00ff0000)));
+        assert_eq!(surface.next.chunk_by(same_canvas).map(<[_]>::len).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(surface.next[2].0, Some(clip));
+    }
+
+    #[test]
     fn foreground_stays_above_delegated_cameos_and_below_later_controls() {
         let mut surface = Surface::default();
         surface.start_frame(&[17, 19], None);
@@ -747,7 +810,7 @@ mod tests {
             (None, Paint::Control(7)), tile(96., None, false, 1.),
             (None, Paint::Image(rect, gpui_image(image::DynamicImage::new_rgba8(2, 2)), false, 1.)),
         ];
-        assert_eq!(paints.chunk_by(same_tile).map(<[_]>::len).collect::<Vec<_>>(),
+        assert_eq!(paints.chunk_by(same_canvas).map(<[_]>::len).collect::<Vec<_>>(),
             [2, 1, 1, 1, 1, 1, 1, 1]);
     }
 

@@ -238,6 +238,7 @@ impl CnCGameEngine {
             let game_ending = self.game_logic.owned_script_game_ending();
             let tooltips_disabled = self.receiving_tooltips_disabled();
             let observer_roster = self.receiving_observer_roster();
+            let diplomacy = self.receiving_diplomacy_world_facts().ok();
             let mut replay_operation =
                 game_client::gui::callbacks::replay_menu::ingress::ReplayMenuOperation::new(
                     !self.game_logic.isInNetworkGame(),
@@ -284,7 +285,7 @@ impl CnCGameEngine {
             ) = self.game_client.window_owner_campaign_menu_and_host_mut();
             let mut context = game_client::gui::window_manager::ControlBarInputContext {
             control_bar_observation:Some(control_bar_observation),
-            diplomacy_world: None,
+            diplomacy_world: diplomacy.as_ref(),
             menu_audio: Some(&mut menu_audio),
             input_provenance: game_client::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
             ui, logic_frame: Some(menu_world.logic_frame), client_frame: Some(menu_world.client_frame),
@@ -513,6 +514,9 @@ impl CnCGameEngine {
         let tooltips_disabled = self.receiving_tooltips_disabled();
         // The observer roster is consumed by player-button notifications,
         // never by a cursor-position event or its enter/leave callbacks.
+        let diplomacy = (msg != WindowMessage::MousePos)
+            .then(|| self.receiving_diplomacy_world_facts().ok())
+            .flatten();
         let observer_roster = (msg != WindowMessage::MousePos)
             .then(|| self.receiving_observer_roster())
             .flatten();
@@ -561,7 +565,7 @@ impl CnCGameEngine {
         ) = self.game_client.window_owner_campaign_menu_and_host_mut();
         let mut context = game_client::gui::window_manager::ControlBarInputContext {
             control_bar_observation:Some(control_bar_observation),
-            diplomacy_world: None,
+            diplomacy_world: diplomacy.as_ref(),
             menu_audio: Some(&mut menu_audio),
             input_provenance,
             ui, logic_frame: Some(menu_world.logic_frame), client_frame: Some(menu_world.client_frame),

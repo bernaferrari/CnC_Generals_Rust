@@ -126,6 +126,12 @@ impl<'a> NativeUiDraw<'a> {
         // repaint uses the draw callbacks installed when that tree was loaded.
         let (width, height) = renderer.screen_size();
         let target_size = frame.size();
+        // Project the animated screen-space order markers with the HUD. The
+        // scene, world labels and selection geometry have already been queued.
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if self.surface.is_some() {
+            renderer.begin_window_projection();
+        }
         // W3DInGameUI.cpp:388-391: issued-order hints precede winRepaint.
         if let Some(camera) = radar {
             for hint in &self.hints {
@@ -188,7 +194,6 @@ impl<'a> NativeUiDraw<'a> {
                         context.delegated_windows = surface.begin(
                             radar, windows, self.ui.as_deref_mut(),
                         );
-                        context.renderer.as_deref_mut().unwrap().begin_window_projection();
                     }
                     if let Some(radar) = radar {
                         radar.draw_windows(windows, &mut context, self.ui.as_deref_mut());

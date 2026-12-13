@@ -245,7 +245,11 @@ impl ScoreSummary {
                 })
                 .children(cells.iter().enumerate().map(|(column, text)| {
                     if header && column == 0 && !classic {
-                        return div().w(px(roster)).flex_shrink_0();
+                        return div().w(px(roster)).flex_shrink_0()
+                            .flex().items_center().gap_2()
+                            .font_weight(FontWeight::BOLD).text_size(px(12.))
+                            .child("Players")
+                            .child(div().text_color(yellow).child(self.rows.len().to_string()));
                     }
                     let cameo = column
                         .checked_sub(1)
@@ -263,7 +267,7 @@ impl ScoreSummary {
                         })
                         .when(column != 0, |cell| {
                             cell.w(px(90.)).flex_shrink_0().text_center()
-                                .when(!classic, |d| d.flex_grow(1.))
+                                .when(!classic && column > 1, |d| d.flex_grow(1.))
                         })
                         .text_sm()
                         .when(header && column == 0, |cell| {

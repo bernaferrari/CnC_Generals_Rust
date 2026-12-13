@@ -17,7 +17,7 @@ use crate::gui::control_bar::{
 use crate::gui::game_window::{GBM_SELECTED, GBM_SELECTED_RIGHT};
 use crate::gui::{
     AnimateWindowManager, AnimationType, GameWindow, WindowMessage, WindowMsgData,
-    WindowMsgHandled, hide_quit_menu, toggle_diplomacy,
+    WindowMsgHandled, hide_quit_menu,
 };
 use crate::helpers::TheControlBar;
 
@@ -725,10 +725,17 @@ impl ControlBarCallbacks {
         let button_idle_worker_id =
             NameKeyGenerator::name_to_key("ControlBar.wnd:ButtonIdleWorker");
 
-        if control_id == button_communicator {
-            let _ = effects.with_manager(|manager, _effects| {
-                toggle_diplomacy(false, manager, _effects, selected_window.as_deref_mut())
-            });
+        // A restored control bar can predate the receiving callback owner.
+        // Resolve the authored name when that owner never saw GWM_CREATE.
+        let communicator = if button_communicator == 0 {
+            NameKeyGenerator::name_to_key("ControlBar.wnd:PopupCommunicator")
+        } else {
+            button_communicator
+        };
+        if control_id == communicator {
+            // Creating a root relinks every sibling, including the currently
+            // borrowed control bar. Finish the click before opening the layout.
+            effects.queue_window_callback(crate::gui::game_window::PendingWindowCallback::ToggleDiplomacy);
             return;
         }
 
@@ -1567,6 +1574,51 @@ mod tests {
                 assert!(toggle_control_bar(true, manager, effects).is_ok());
                 assert!(is_control_bar_visible(effects));
             });
+        });
+    }
+
+    #[test]
+    fn communicator_opens_receiving_briefing_without_a_create_notification() {
+        use crate::gui::callbacks::diplomacy::{DiplomacyWorldFacts, is_diplomacy_active};
+        crate::test_support::ensure_ambient_host();
+        let mut observation = test_observation(false, false, false);
+        observation.multiplayer = false;
+        with_receiving_observation(observation, |effects| {
+            let bar = effects.with_manager(|manager, effects| {
+                manager.bind_layout_source(|path| {
+                    assert!(path.ends_with("Diplomacy.wnd"), "{path}");
+                    Ok(Some(concat!(
+                        "FILE_VERSION = 2;\nWINDOW\n",
+                        "NAME = \"Diplomacy.wnd:Root\";\nWINDOWTYPE = USER;\nEND\n",
+                    ).into()))
+                });
+                manager.create_window(None, 0, 500, 800, 100, effects).unwrap()
+            });
+            let mut world = DiplomacyWorldFacts {
+                input_enabled: false,
+                loading_map: false,
+                intro_movie: false,
+                multiplayer: false,
+                local_slot: None,
+                players: Default::default(),
+            };
+            for enabled in [false, true] {
+                world.input_enabled = enabled;
+                effects.with_diplomacy_facts(Some(&world), |effects| {
+                    receiving_control_bar_system(
+                        &mut bar.borrow_mut(),
+                        WindowMessage::GadgetSelected,
+                        NameKeyGenerator::name_to_key("ControlBar.wnd:PopupCommunicator") as _,
+                        0,
+                        effects,
+                    );
+                    effects.with_diplomacy(|owner| assert!(!is_diplomacy_active(owner)));
+                    effects.complete_window_callbacks();
+                    effects.with_diplomacy(|owner| {
+                        assert_eq!(is_diplomacy_active(owner), enabled);
+                    });
+                });
+            }
         });
     }
 

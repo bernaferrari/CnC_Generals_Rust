@@ -303,23 +303,58 @@ fn populate(
             o.ui.slots_in_rows[row] = Some(*slot);
         }
     });
-    // The receiving data snapshot is immutable while field-only widgets render.
-    for (row, (_slot, info)) in players.into_iter().enumerate() {
-        let fields = [
-            ("Player", info.name),
-            ("Side", info.side),
-            ("Team", info.team.to_string()),
-            ("Status", format!("{:?}", info.status)),
-        ];
-        for (field, text) in fields {
-            if let Some(w) = manager.get_window_by_id(NameKeyGenerator::name_to_key(&format!(
-                "Diplomacy.wnd:StaticText{field}{row}"
-            )) as i32)
-            {
-                with_window(&w, selected.as_deref_mut(), |w| {
-                    let _ = w.set_text(&text);
-                });
+    // Diplomacy.cpp:438-571 compacts occupied slots, then hides all
+    // remaining widgets. The retail file seeds unused labels with GUI:Monkey.
+    let local = effects.with_diplomacy(|o| o.local_player_id);
+    for row in 0..MAX_SLOTS {
+        let entry = players.get(row);
+        let mute = entry.filter(|(slot, info)| {
+            info.is_human && *slot != local && info.status != PlayerStatus::Disconnected
+        }).map(|(_, info)| info.is_muted);
+        for (name, visible) in [("Mute", mute == Some(false)), ("UnMute", mute == Some(true))] {
+            let key = NameKeyGenerator::name_to_key(&format!("Diplomacy.wnd:Button{name}{row}"));
+            if let Some(button) = manager.get_window_by_id(key as i32) {
+                manager.hide_window_with_selected(&button, !visible, selected.as_deref_mut())?;
             }
+        }
+        for field in ["Player", "Side", "Team", "Status"] {
+            let key = NameKeyGenerator::name_to_key(&format!("Diplomacy.wnd:StaticText{field}{row}"));
+            let Some(w) = manager.get_window_by_id(key as i32) else { continue };
+            manager.hide_window_with_selected(&w, entry.is_none(), selected.as_deref_mut())?;
+            let Some((_, info)) = entry else { continue };
+            let localized = |key: &str, fallback: &str| {
+                let text = manager.fetch_game_text(key);
+                if text.starts_with("MISSING:") { fallback.to_owned() } else { text }
+            };
+            let (text, color) = match field {
+                "Player" if !info.is_human && info.name.starts_with("GUI:") => {
+                    (localized(&info.name, "Computer"), info.color)
+                }
+                "Player" => (info.name.clone(), info.color),
+                "Side" if info.side.contains(':') => (localized(&info.side, &info.side), info.color),
+                "Side" => (info.side.clone(), info.color),
+                "Team" => {
+                    let team = if info.team == -1 && !info.is_human {
+                        localized("Team:AI", "CPU")
+                    } else if info.team == -1 {
+                        localized("Team:0", "None")
+                    } else {
+                        let number = (info.team + 1).to_string();
+                        localized(&format!("Team:{number}"), &number)
+                    };
+                    (team, info.color)
+                }
+                _ => match info.status {
+                    PlayerStatus::Active => (localized("GUI:PlayerAlive", "Active"), 0xff00ff00),
+                    PlayerStatus::Defeated => (localized("GUI:PlayerDead", "Defeated"), 0xffff0000),
+                    PlayerStatus::Observer => (localized("GUI:PlayerObserver", "Observer"), 0xffffffff),
+                    PlayerStatus::Disconnected => (localized("GUI:PlayerGone", "Disconnected"), 0xffc40000),
+                },
+            };
+            with_window(&w, selected.as_deref_mut(), |w| {
+                w.set_enabled_text_colors(color, 0xff000000);
+                let _ = w.set_text(&text);
+            });
         }
     }
     Ok(())

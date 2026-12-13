@@ -27,6 +27,7 @@ use super::payload::{WindowId, WindowMsgData};
 
 /// Domain-specific synchronous callback phases completed after selected loans.
 pub(crate) enum PendingWindowCallback {
+    ToggleDiplomacy,
     MessageBox(crate::gui::callbacks::message_box::PendingMessageBox),
     Difficulty(crate::gui::callbacks::difficulty_select::PendingDifficultySelect),
     SkirmishStart(crate::gui::callbacks::skirmish_game_options_menu::PendingSkirmishStart),
@@ -34,6 +35,13 @@ pub(crate) enum PendingWindowCallback {
 impl PendingWindowCallback {
     fn complete(self, effects: &mut WindowEventEffects<'_>) {
         match self {
+            Self::ToggleDiplomacy => {
+                if let Err(error) = effects.with_manager(|manager, effects| {
+                    crate::gui::callbacks::toggle_diplomacy(false, manager, effects, None)
+                }) {
+                    log::warn!("Could not toggle the communicator: {error}");
+                }
+            }
             Self::MessageBox(step) => step.complete(effects),
             Self::Difficulty(step) => step.complete(effects),
             Self::SkirmishStart(step) => step.complete(effects),

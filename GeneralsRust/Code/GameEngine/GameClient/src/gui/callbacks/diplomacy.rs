@@ -49,6 +49,8 @@ pub struct PlayerInfo {
     pub status: PlayerStatus,
     pub relationship: DiplomaticRelationship,
     pub is_muted: bool,
+    pub is_human: bool,
+    pub color: u32,
 }
 
 impl Default for PlayerInfo {
@@ -60,6 +62,8 @@ impl Default for PlayerInfo {
             status: PlayerStatus::Observer,
             relationship: DiplomaticRelationship::Neutral,
             is_muted: false,
+            is_human: true,
+            color: 0xffff_ffff,
         }
     }
 }
@@ -500,6 +504,8 @@ mod tests {
             status: PlayerStatus::Active,
             relationship: DiplomaticRelationship::Ally,
             is_muted: false,
+            is_human: true,
+            color: 0xffff_ffff,
         };
 
         // Test adding player info

@@ -770,6 +770,7 @@ impl Render for GeneralsGpuiHostView {
         // input straight to the live WGPU game view right beneath GPUI.
         let mut viewport = div()
             .id("generals-live-3d-viewport")
+            .key_context("GeneralsBattlefield")
             .size_full()
             .relative()
             .children(self.engine.as_ref().and_then(|engine| engine.gpui_menu.as_ref())
@@ -811,6 +812,46 @@ impl Render for GeneralsGpuiHostView {
         viewport
             .on_scroll_wheel(cx.listener(|view, ev: &gpui::ScrollEvent, _, _| {
                 view.forward_scroll(ev);
+            }))
+            // GPUI normally uses Tab for focus traversal. In an offline match
+            // it belongs to the communicator unless a field or remap owns it.
+            .capture_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                let Some(engine) = view.engine.as_mut() else { return };
+                if view.menu_visible || engine.current_state != super::GameState::InGame
+                    || engine.chat_panel.is_open() || engine.game_logic.isInNetworkGame()
+                    || engine.control_bar.get_science_state().is_visible
+                {
+                    return;
+                }
+                let mods = ev.keystroke.modifiers;
+                let close = ev.keystroke.key == "escape" && engine.game_client.diplomacy().is_active();
+                let tab = ev.keystroke.key == "tab" && !mods.control && !mods.shift
+                    && !mods.alt && !mods.platform;
+                if !close && !tab { return; }
+                let owner = engine.game_client.window_manager_owner_ref();
+                if owner.with_manager_ref(|manager| {
+                    manager.modal_window().is_some() || manager.get_focus().is_some_and(|focus| {
+                        matches!(focus.borrow().widget(), Some(game_client::gui::WindowWidget::TextEntry(_)))
+                    })
+                }) {
+                    return;
+                }
+                if tab {
+                    let map = engine.game_client.meta_map();
+                    let binding = engine.lookup_command_map_remap(&Key::Named(NamedKey::Tab),
+                        Some(&PhysicalKey::Code(KeyCode::Tab)), false, true);
+                    if !binding.as_deref().map_or_else(
+                        || !map.binds_command("DIPLOMACY"),
+                        |command| command.eq_ignore_ascii_case("DIPLOMACY"),
+                    ) {
+                        return;
+                    }
+                }
+                if !ev.is_held {
+                    engine.toggle_diplomacy_panel_hotkey();
+                }
+                window.prevent_default();
+                cx.stop_propagation();
             }))
             .on_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, _, _| {
                 view.forward_key(&ev.keystroke, true, ev.is_held);
@@ -945,11 +986,11 @@ pub fn run_cnc_game_in_gpui(
         .run(move |app: &mut App| {
             gpui::init(app);
             crate::gpui_menu::configure_menu_theme(app);
-            app.bind_keys([gpui::KeyBinding::new(
-                "escape",
-                Cancel,
-                Some("GeneralsMenu"),
-            )]);
+            app.bind_keys([
+                gpui::KeyBinding::new("escape", Cancel, Some("GeneralsMenu")),
+                // Suppress the toolkit root's Tab action only on the battlefield.
+                gpui::KeyBinding::new("tab", gpui::NoAction {}, Some("GeneralsBattlefield")),
+            ]);
             let (tx, rx) = std::sync::mpsc::sync_channel::<MenuEvent>(64);
             app.set_global(MenuEventDispatcher { tx });
 

@@ -1730,11 +1730,23 @@ impl CnCGameEngine {
         info!("screenshot queued to {}", path.display());
     }
 
-    /// Retail DIPLOMACY (KEY_TAB) residual.
+    /// CommandXlat MSG_META_DIPLOMACY and PopupCommunicator share one window.
     pub(super) fn toggle_diplomacy_panel_hotkey(&mut self) {
+        #[cfg(feature = "game_client")]
+        if !self.game_logic.isInNetworkGame() {
+            let result = self.with_receiving_menu_effects(|effects| {
+                effects.with_manager(|manager, effects| {
+                    game_client::gui::callbacks::toggle_diplomacy(false, manager, effects, None)
+                        .map_err(|error| error.to_string())
+                })
+            });
+            if let Err(error) = result.and_then(|result| result) {
+                log::warn!("Could not toggle the briefing window: {error}");
+            }
+            return;
+        }
         self.sync_diplomacy_panel_from_world();
         self.diplomacy_panel.toggle();
-        // C++ CommandXlat MSG_META_DIPLOMACY only ToggleDiplomacy(FALSE).
     }
 
     pub(super) fn sync_diplomacy_panel_from_world(&mut self) {

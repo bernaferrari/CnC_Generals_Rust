@@ -29,14 +29,24 @@ impl CnCGameEngine {
                 .as_deref()
                 .and_then(|a| a.source.as_ref())
                 .map(|info| &info.slots[slot]);
+            let admitted = self.game_logic.initial_skirmish_admission.as_deref()
+                .and_then(|a| a.config.slots.iter().find(|entry| entry.slot_index == slot));
+            let side = self.game_logic.player_template_identity(player.id)
+                .and_then(|identity| self.game_logic.resolve_player_template_identity(identity))
+                .map(|template| template.get_display_name().to_owned())
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| format!("{:?}", player.team));
+            let (r, g, b) = player.color_rgb;
             players.insert(
                 slot as i32,
                 PlayerInfo {
                     name: source
                         .map(|s| s.name.clone())
                         .unwrap_or_else(|| player.name.clone()),
-                    side: format!("{:?}", player.team),
-                    team: player.alliance_team,
+                    side,
+                    team: admitted.map_or(player.alliance_team, |entry| entry.team),
+                    is_human: admitted.map_or(player.is_human, |entry| entry.is_human),
+                    color: u32::from_be_bytes([255, r, g, b]),
                     status: if player.is_observer {
                         PlayerStatus::Observer
                     } else if player.is_alive {

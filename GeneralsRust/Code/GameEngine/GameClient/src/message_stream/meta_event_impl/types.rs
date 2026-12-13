@@ -69,6 +69,11 @@ impl MetaMap {
         }
     }
 
+    /// Test the receiving client's bindings before applying a default shortcut.
+    pub fn binds_command(&self, name: &str) -> bool {
+        self.records.iter().any(|record| record.name.eq_ignore_ascii_case(name))
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = &MetaMapRec> {
         self.records.iter()
     }

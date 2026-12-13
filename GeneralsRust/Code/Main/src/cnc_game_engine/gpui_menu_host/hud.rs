@@ -27,6 +27,12 @@ pub(super) fn gpui_image(image: image::DynamicImage) -> Artwork {
     Arc::new(RenderImage::new([image::Frame::new(bgra)]))
 }
 
+// ui.wgsl::fs_disabled reduces the artwork alpha, including transparent
+// parts of the cameo. A wash over the entire button also dims its background.
+pub(super) fn image_opacity(alpha: f32, grayscale: bool) -> f32 {
+    if grayscale { alpha * 0.5 } else { alpha }
+}
+
 impl HudArt {
     fn resolve(
         &mut self,
@@ -73,6 +79,140 @@ pub(crate) struct Hud {
     status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
     observers: Vec<ObserverLabel>,
+    roster: Option<MatchRoster>,
+}
+
+// Diplomacy.cpp owns the order and visibility of occupied slots. Only replace
+// the passive skirmish table. Mission history and interactive controls keep
+// their authored callbacks and paint paths.
+#[derive(PartialEq)]
+struct MatchRoster {
+    id: i32,
+    bounds: Rect,
+    close: Rect,
+    close_state: WindowState,
+    headings: [String; 4],
+    rows: Vec<RosterRow>,
+}
+
+#[derive(Default, PartialEq)]
+struct RosterRow {
+    emblem: Option<Artwork>,
+    fields: [String; 4],
+    color: u32,
+}
+
+impl MatchRoster {
+    fn read(root: &GameWindow) -> Option<Self> {
+        if root.is_hidden() || root.get_status().contains(WindowStatus::SEE_THRU) {
+            return None;
+        }
+        let body = root.find_child_window("Diplomacy.wnd:InGameParent")?;
+        let body = body.borrow();
+        let close = root.find_child_window("Diplomacy.wnd:ButtonHide")?;
+        let close = close.borrow();
+        if body.is_hidden() || close.is_hidden() || !close.is_enabled() {
+            return None;
+        }
+        let mut headings = ["Player", "Army", "Team", "Status"].map(str::to_owned);
+        let mut slots: [RosterRow; 8] = Default::default();
+        for child in body.children() {
+            let field = child.borrow();
+            if field.is_hidden() {
+                continue;
+            }
+            let Some(name) = field.get_name().strip_prefix("Diplomacy.wnd:") else { continue };
+            if name.starts_with("ButtonMute") || name.starts_with("ButtonUnMute") {
+                return None;
+            }
+            let Some(label) = name.strip_prefix("StaticText") else { continue };
+            let text = field.get_text().trim();
+            if text.is_empty() || text.starts_with("MISSING:") {
+                continue;
+            }
+            for (column, key) in ["Player", "Side", "Team", "Status"].iter().enumerate() {
+                let Some(suffix) = label.strip_prefix(*key) else { continue };
+                if suffix == "Title" {
+                    if column != 0 || !text.eq_ignore_ascii_case("Player Name") {
+                        headings[column] = text.to_owned();
+                    }
+                } else if let Ok(index) = suffix.parse::<usize>()
+                    && let Some(row) = slots.get_mut(index)
+                {
+                    row.fields[column] = text.to_owned();
+                    if column == 0 {
+                        row.color = field.get_enabled_text_color() & 0xffffff;
+                    }
+                }
+                break;
+            }
+        }
+        let rows: Vec<_> = slots.into_iter().filter(|row| !row.fields[0].is_empty()).collect();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(Self {
+            id: root.get_id(),
+            bounds: Rect::from_window(root),
+            close: Rect::from_window(&close),
+            close_state: close.instance_data().state,
+            headings,
+            rows,
+        })
+    }
+
+    fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
+        let height = self.bounds.3 as f32 * sy;
+        let footer = (self.bounds.1 + self.bounds.3 - self.close.1) as f32 * sy + 6.;
+        let title = (height * 0.12).clamp(30., 56.);
+        let labels = (height * 0.09).clamp(23., 38.);
+        let row = ((height - footer - title - labels - 2.) / self.rows.len() as f32).max(1.);
+        let font = (row * 0.42).clamp(10., 17.);
+        let icon = (row * 0.58).min((self.bounds.2 as f32 * sx * 0.09).min(96.));
+        let cells = |fields: &[String; 4], player: Option<&RosterRow>| {
+            let color = player.map(|entry| entry.color);
+            div().flex().items_center().px_4().overflow_hidden()
+                .h(px(if color.is_some() { row } else { labels })).flex_shrink_0()
+                .text_size(px(if color.is_some() { font } else { font * 0.86 }))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgb(if color.is_some() { 0xeaf2fa } else { 0xb9cde0 }))
+                .children(fields.iter().enumerate().map(|(i, value)| {
+                    div().w(relative([0.32, 0.31, 0.15, 0.22][i]))
+                        .flex().items_center().overflow_hidden().pr_2()
+                        .when_some(color.filter(|_| i == 0), |d, c| {
+                            d.border_l_4().border_color(rgb(c)).pl_2().gap_2()
+                                .children(player.and_then(|entry| entry.emblem.clone()).map(|art| {
+                                    img(art).size(px(icon)).flex_shrink_0().object_fit(ObjectFit::Contain)
+                                }))
+                        })
+                        .child(div().min_w(px(0.)).truncate().child(value.clone()))
+                }))
+        };
+        let panel = self.bounds.layer(sx, sy).flex().flex_col().overflow_hidden()
+            .bg(rgba(0x071321e8)).border_1().border_color(rgb(0x526f8a))
+            .child(div().h(px(title)).flex_shrink_0().flex().items_center().px_4()
+                .bg(rgb(0x0c1c30)).text_size(px(font + 1.)).font_weight(FontWeight::BOLD)
+                .text_color(rgb(0xffd58a)).child("MATCH ROSTER"))
+            .child(cells(&self.headings, None).bg(rgb(0x13263b)))
+            .children(self.rows.iter().enumerate().map(|(i, player)| {
+                cells(&player.fields, Some(player))
+                    .border_b_1().border_color(rgb(0x25394e))
+                    .bg(rgb(if i % 2 == 0 { 0x091829 } else { 0x0d1e31 }))
+            }))
+            .child(div().flex_1())
+            .child(div().h(px(footer)).flex_shrink_0().bg(rgb(0x0c1c30))
+                .border_t_1().border_color(rgb(0x36516c)));
+        let fill = if self.close_state.contains(WindowState::SELECTED) {
+            0xd39b45
+        } else if self.close_state.contains(WindowState::HILITED) {
+            0xffdc93
+        } else {
+            0xf3bf69
+        };
+        layer.child(panel).child(self.close.layer(sx, sy).flex().items_center().justify_center()
+            .bg(rgb(fill)).text_color(rgb(0x091829)).font_weight(FontWeight::BOLD)
+            .text_size(px(font)).child("CLOSE"))
+    }
 }
 
 #[derive(PartialEq)]
@@ -275,8 +415,40 @@ impl CnCGameEngine {
                     {
                         hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
                     }
+                    let modern_skirmish = !host.classic_buttons
+                        && self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
                     for root in manager.get_window_list().iter().rev() {
-                        hud.visit(&root.borrow(), &mut resolve);
+                        let root = root.borrow();
+                        if modern_skirmish && root.get_name() == "Diplomacy.wnd:Parent"
+                            && let Some(mut roster) = MatchRoster::read(&root)
+                        {
+                            // The callback compacts the named player slots in slot order.
+                            // Resolve the emblem from the assigned faction, even when
+                            // two generals share a side or names are localized.
+                            use crate::game_logic::Team;
+                            let mut slots = [None; 8];
+                            for player in self.game_logic.get_players().values() {
+                                if let Some(slot) = player.map_side.map_player_name.strip_prefix("player")
+                                    .and_then(|suffix| suffix.parse::<usize>().ok())
+                                    .and_then(|index| slots.get_mut(index))
+                                {
+                                    *slot = Some(player.team);
+                                }
+                            }
+                            for (row, faction) in roster.rows.iter_mut().zip(slots.into_iter().flatten()) {
+                                let side = match faction {
+                                    Team::USA => "USA",
+                                    Team::China => "China",
+                                    Team::GLA => "GLA",
+                                    Team::Neutral => continue,
+                                };
+                                row.emblem = super::save_browser::emblem(side).and_then(&mut resolve);
+                            }
+                            hud.delegated.push(roster.id);
+                            hud.roster = Some(roster);
+                            continue;
+                        }
+                        hud.visit(&root, &mut resolve);
                     }
                 });
         }
@@ -517,15 +689,18 @@ impl Hud {
         let h: f32 = window.viewport_size().height.into();
         let sx = w / self.size.0 as f32;
         let sy = h / self.size.1 as f32;
+        if let Some(roster) = self.roster.as_ref().filter(|roster| roster.id == id) {
+            return roster.paint(layer, sx, sy);
+        }
         if let Some(row) = self.observers.iter().find(|row| row.id == id) {
             let height = row.bounds.3 as f32 * sy;
             let font = (height * 0.47).clamp(10., 15.);
             return layer.child(row.bounds.layer(sx, sy)
-                .flex().items_center().overflow_hidden().gap_1().px_2()
+                .flex().items_center().overflow_hidden().gap_2().px_2()
                 .border_l_2().border_color(rgb(row.color))
                 .text_size(px(font)).line_height(px(height)).font_weight(FontWeight::SEMIBOLD)
                 .text_color(rgb(0xeff6ff))
-                .child(div().flex_1().min_w(px(0.)).truncate().child(row.name.clone()))
+                .child(div().min_w(px(0.)).truncate().child(row.name.clone()))
                 .when(!row.team.is_empty(), |d| d.child(div()
                     .flex_shrink_0().text_color(rgb(0xaac5df))
                     .text_size(px(font * 0.86)).child(row.team.clone()))));
@@ -564,12 +739,10 @@ impl Hud {
                             .left(px(icon.offset.0 as f32 * sx))
                             .top(px(icon.offset.1 as f32 * sy))
                             .size_full().aspect_ratio(aspect)
+                            .opacity(image_opacity(1., icon.grayscale))
                             .grayscale(icon.grayscale)
                             .object_fit(ObjectFit::Fill),
                     )
-                    .when(icon.grayscale, |el| {
-                        el.child(div().absolute().inset_0().bg(rgba(0x04101c80)))
-                    })
                     .when(icon.dim, |el| {
                         // ALWAYS_COLOR retains 144/255 of the original RGB.
                         el.child(div().absolute().inset_0().bg(rgba(0x0000006f)))
@@ -822,6 +995,8 @@ mod tests {
             hud.visit(&win, &mut sample_art);
             assert_eq!(hud.icons[0].grayscale, grayscale);
             assert_eq!(hud.icons[0].dim, dim);
+            let alpha = image_opacity(1., hud.icons[0].grayscale);
+            assert_eq!(alpha, if flag.is_empty() { 0.5 } else { 1. });
             win.clear_status(flag);
         }
     }
@@ -968,6 +1143,45 @@ mod tests {
             assert_eq!(hud.delegated, [23]);
             assert_eq!(hud.status[0].1, "Construção 42%");
         }
+    }
+
+    #[test]
+    fn roster_uses_visible_slot_order_and_keeps_live_controls_with_wnd() {
+        fn child(parent: &mut GameWindow, name: &str, text: &str) -> Rc<RefCell<GameWindow>> {
+            let mut win = GameWindow::new();
+            win.set_name(&format!("Diplomacy.wnd:{name}"));
+            win.set_status(WindowStatus::ENABLED);
+            win.instance_data_mut().text = text.into();
+            let node = Rc::new(RefCell::new(win));
+            parent.children_mut().push(node.clone());
+            node
+        }
+        let mut root = GameWindow::new();
+        root.set_name("Diplomacy.wnd:Parent");
+        let close = child(&mut root, "ButtonHide", "Exit");
+        close.borrow_mut().set_position(501, 370).unwrap();
+        let body = child(&mut root, "InGameParent", "");
+        {
+            let mut body = body.borrow_mut();
+            child(&mut body, "StaticTextPlayer4", "MISSING: 'GUI:Monkey'");
+            child(&mut body, "StaticTextPlayer2", "CPU");
+            child(&mut body, "StaticTextPlayer1", "Stale").borrow_mut().set_status(WindowStatus::HIDDEN);
+            child(&mut body, "StaticTextPlayer0", "Player").borrow_mut().set_enabled_text_colors(0xffabcdef, 0);
+            child(&mut body, "StaticTextSideTitle", "Exército");
+            child(&mut body, "StaticTextTeam2", "CPU");
+        }
+        let roster = MatchRoster::read(&root).unwrap();
+        assert_eq!(roster.rows.len(), 2);
+        assert_eq!(roster.rows[0].fields[0], "Player");
+        assert_eq!(roster.rows[0].color, 0xabcdef);
+        assert_eq!(roster.rows[1].fields[2], "CPU");
+        assert_eq!(roster.headings[1], "Exército");
+        assert_eq!((roster.close.0, roster.close.1), (501, 370));
+        let mute = child(&mut body.borrow_mut(), "ButtonMute2", "");
+        assert!(MatchRoster::read(&root).is_none());
+        mute.borrow_mut().set_status(WindowStatus::HIDDEN);
+        body.borrow_mut().set_status(WindowStatus::HIDDEN);
+        assert!(MatchRoster::read(&root).is_none());
     }
 
     #[test]
