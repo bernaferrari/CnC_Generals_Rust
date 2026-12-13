@@ -1,6 +1,89 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+/// Only refine the plain ground move selected by CommandXlat. Object
+/// interactions, waypoint mode, forced orders and special powers own their
+/// own command types and bypass this step.
+fn ground_context_order(
+    destination: Vec3,
+    factory_rally: bool,
+    auto_attack: bool,
+    queue_move: bool,
+) -> crate::command_system::CommandType {
+    use crate::command_system::CommandType;
+    if factory_rally {
+        CommandType::SetRallyPoint { location: destination }
+    } else if auto_attack {
+        CommandType::AttackMoveTo { destination, max_shots: -1 }
+    } else if queue_move {
+        CommandType::AddWaypoint { destination }
+    } else {
+        CommandType::MoveTo { destination, waypoints: Vec::new() }
+    }
+}
+
+/// Modern pan consumes the screen anchor as soon as a drag starts.
+/// A long stationary press still counts as an order, but crossing the drag
+/// threshold and returning to the same pixel must never issue one.
+fn right_release_is_click(
+    anchor: Option<(f32, f32)>,
+    cursor: (f32, f32),
+    elapsed_ms: u128,
+    camera_delta: f32,
+    modern_order: bool,
+) -> bool {
+    let Some((x, y)) = anchor else { return false };
+    let (dx, dy) = (cursor.0 - x, cursor.1 - y);
+    if modern_order {
+        host_screen_drag_is_click(dx, dy) && camera_delta <= host_mouse_drag_tolerance_3d()
+    } else {
+        host_rmb_release_is_click(dx, dy, elapsed_ms, camera_delta)
+    }
+}
+
+#[test]
+fn modern_order_click_survives_holding_but_never_a_pan() {
+    let point = (150., 260.);
+    let held = host_mouse_drag_tolerance_ms() + 1;
+    assert!(right_release_is_click(Some(point), point, held, 0., true));
+    assert!(!right_release_is_click(Some(point), point, held, 0., false));
+    assert!(!right_release_is_click(None, point, 1, 0., true));
+    assert!(!right_release_is_click(
+        Some(point),
+        (point.0 + host_mouse_drag_tolerance_px() + 1., point.1),
+        1,
+        0.,
+        true,
+    ));
+    assert!(!right_release_is_click(
+        Some(point), point, 1, host_mouse_drag_tolerance_3d() + 1., true,
+    ));
+}
+
+#[test]
+fn modern_ground_waypoints_preserve_factory_rally_and_active_orders() {
+    use crate::command_system::CommandType;
+    let p = Vec3::new(123., 45., 678.);
+    assert_eq!(
+        ground_context_order(p, false, false, true),
+        CommandType::AddWaypoint { destination: p }
+    );
+    assert_eq!(
+        ground_context_order(p, false, false, false),
+        CommandType::MoveTo { destination: p, waypoints: Vec::new() }
+    );
+    for queue_move in [false, true] {
+        assert_eq!(
+            ground_context_order(p, true, false, queue_move),
+            CommandType::SetRallyPoint { location: p }
+        );
+        assert_eq!(
+            ground_context_order(p, false, true, queue_move),
+            CommandType::AttackMoveTo { destination: p, max_shots: -1 }
+        );
+    }
+}
+
 /// InGameUI.cpp points local +X along the terrain drag. In the Y-up
 /// renderer a positive hull yaw turns +X toward -Z.
 fn placement_drag_yaw(dx: f32, dz: f32) -> f32 {
@@ -73,11 +156,6 @@ impl CnCGameEngine {
 
     /// C++ `SelectionXlat.cpp:982-1000`: pixel + time + camera 3D gates.
     pub(in crate::cnc_game_engine) fn rmb_release_is_deselect_click(&self) -> bool {
-        let Some(anchor) = self.rmb_deselect_down_screen else {
-            return false;
-        };
-        let dx = self.mouse_position.0 - anchor.0;
-        let dy = self.mouse_position.1 - anchor.1;
         let elapsed_ms = self
             .rmb_deselect_down_at
             .map(|started| started.elapsed().as_millis())
@@ -86,7 +164,13 @@ impl CnCGameEngine {
             .rmb_deselect_down_camera
             .map(|down| (self.game_logic.session_view.camera.camera_position - down).length())
             .unwrap_or(f32::MAX);
-        host_rmb_release_is_click(dx, dy, elapsed_ms, camera_delta)
+        right_release_is_click(
+            self.rmb_deselect_down_screen,
+            self.mouse_position,
+            elapsed_ms,
+            camera_delta,
+            self.modern_camera_enabled() && self.use_alternate_mouse,
+        )
     }
 
     pub(in crate::cnc_game_engine) fn host_is_selecting(&self) -> bool {
@@ -986,7 +1070,16 @@ impl CnCGameEngine {
         if !self.lookat_input_enabled() {
             return false;
         }
-        if self.host_note_right_double_click() && self.host_try_double_click_guard_command(true) {
+        let queue_move = self.modern_camera_enabled()
+            && self.use_alternate_mouse
+            && self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+        if queue_move {
+            // Two close waypoints must not be promoted to a guard order.
+            self.last_right_click_time = None;
+            self.last_right_click_screen = None;
+        } else if self.host_note_right_double_click()
+            && self.host_try_double_click_guard_command(true)
+        {
             return true;
         }
         let target = self.find_object_at_cursor(true);
@@ -1081,6 +1174,14 @@ impl CnCGameEngine {
             self.presentation_mouse_game_logic(),
         );
 
+        let terrain_order = |destination| {
+            ground_context_order(
+                destination,
+                self.host_selection_can_set_rally(),
+                self.sticky_auto_attack,
+                shift && self.use_alternate_mouse && self.modern_camera_enabled(),
+            )
+        };
         if let Some(mut command) = command {
             let is_force_attack = matches!(
                 command.command_type,
@@ -1112,10 +1213,15 @@ impl CnCGameEngine {
                 // Crate clicks are the exception: MSG_DO_SALVAGE / move-to-crate.
                 return false;
             }
-            if self.sticky_auto_attack {
-                if let crate::command_system::CommandType::MoveTo { destination, .. } =
-                    command.command_type
-                {
+            if let crate::command_system::CommandType::MoveTo { destination, .. } =
+                command.command_type
+            {
+                if target_object.is_none() {
+                    // With a frozen presentation, CommandSystem receives no
+                    // live world. Recover AUTO_RALLYPOINT from that same
+                    // snapshot before the generic MoveTo is admitted.
+                    command.command_type = terrain_order(destination);
+                } else if self.sticky_auto_attack {
                     command.command_type = crate::command_system::CommandType::AttackMoveTo {
                         destination,
                         max_shots: -1,
@@ -1138,33 +1244,7 @@ impl CnCGameEngine {
             return false;
         }
 
-        // Fail-closed terrain fallback residual: move if the context path did
-        // not synthesize a command. Factories set rally instead (CommandXlat.cpp:2180).
-        if self.host_selection_can_set_rally() {
-            self.host_admit_user_command(crate::command_system::GameCommand {
-                command_type: crate::command_system::CommandType::SetRallyPoint {
-                    location: mouse_pos,
-                },
-                player_id: self.current_player_id,
-                command_id: 0,
-                timestamp: crate::platform::wall_time_now(),
-                selected_units: self.ui_selected_ids(self.current_player_id),
-                modifier_keys: crate::command_system::ModifierKeys::default(),
-            });
-            // C++ MSG_SET_RALLY_POINT is silent in pickAndPlay (no voice slot).
-            return true;
-        }
-        let command_type = if self.sticky_auto_attack {
-            crate::command_system::CommandType::AttackMoveTo {
-                destination: mouse_pos,
-                max_shots: -1,
-            }
-        } else {
-            crate::command_system::CommandType::MoveTo {
-                destination: mouse_pos,
-                waypoints: Vec::new(),
-            }
-        };
+        let command_type = terrain_order(mouse_pos);
         self.host_admit_user_command(crate::command_system::GameCommand {
             command_type,
             player_id: self.current_player_id,
@@ -1180,9 +1260,8 @@ impl CnCGameEngine {
 
     /// C++ SelectionXlat.cpp:1007-1023 sees a right-button click before
     /// CommandXlat.  An armed GUI command is cancelled without deselect;
-    /// a pending place still deselects the builder (place source != 0)
-    /// in both mouse layouts.  That click must never become a context
-    /// command merely because Main owns direct OS input.
+    /// a pending placement also deselects the builder in the original
+    /// input scheme. Modern right-click orders keep the builder selected.
     pub(in crate::cnc_game_engine) fn cancel_world_mouse_targeting(&mut self) -> bool {
         if self.pending_map_command.take().is_some() {
             // C++ SelectionXlat.cpp:1007-1013 — RMB cancel is silent.
@@ -1194,7 +1273,13 @@ impl CnCGameEngine {
             return true;
         }
         if self.pending_structure_placement.is_some() {
-            self.deselect_world_selection_from_right_click();
+            if self.use_alternate_mouse && self.modern_camera_enabled() {
+                // Do not reinterpret a held placement click as a new
+                // marquee or a blank deselection when LMB is released.
+                self.cancel_area_select_from_control_bar();
+            } else {
+                self.deselect_world_selection_from_right_click();
+            }
             self.cancel_structure_placement_from_ui();
             return true;
         }

@@ -121,23 +121,49 @@ pub fn apply_options_from_host_with_preferences_and_terrain(
         let _ = menu.apply_options_with_preferences(
             Some(apply),
             preferences,
-            Some(Some(scroll)),
+            Some(OwnedOptionsInput { scroll: Some(scroll), modern: false }),
             terrain_lod,
             effects,
         );
         true
     })
 }
+#[derive(Clone, Copy)]
+pub(super) struct OwnedOptionsInput {
+    pub scroll: Option<i32>,
+    pub modern: bool,
+}
+
+pub(super) fn order_button_key(modern: bool) -> &'static str {
+    if modern { "ModernRightClickOrders" } else { "UseAlternateMouse" }
+}
+
+/// Right-click orders are the Modern default. Reading a saved camera must
+/// not change this local preference or modify an original WND profile.
+pub fn right_click_orders(preferences: &UserPreferences, modern: bool) -> bool {
+    preferences.get_bool_or(order_button_key(modern), modern)
+}
+
+/// Update the same draft widget that the original Accept callback reads.
+pub fn set_order_button_draft(right: bool, effects: &mut WindowEventEffects<'_>) {
+    effects.with_options_menu(|menu, effects| {
+        effects.with_manager(|manager, effects| {
+            OptionsMenu::set_checkbox(menu.check_alternate_mouse_id, right, manager, effects)
+        })
+    });
+}
+
 /// Complete the single native Accept after sender and receiving WM loans end.
 pub(crate) fn complete_options_accept_with_preferences(
     preferences: &mut UserPreferences,
+    modern: bool,
     scroll: Option<i32>,
     terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
     effects: &mut WindowEventEffects<'_>,
 ) {
     effects.with_options_menu(|menu, effects| {
         if !menu.ignore_selected {
-            menu.accept_options(Some((preferences, scroll)), terrain_lod, effects);
+            menu.accept_options(Some((preferences, OwnedOptionsInput { scroll, modern })), terrain_lod, effects);
         }
     });
 }
@@ -362,4 +388,15 @@ pub fn drive_os_wnd_options_menu_firewall_like_cpp(
         |effects| simulate_options_menu_firewall_refresh_button_gadget_selected(effects),
         effects,
     )
+}
+
+#[test]
+fn right_click_orders_keep_modern_and_original_preferences_independent() {
+    let mut preferences = UserPreferences::new();
+    assert!(right_click_orders(&preferences, true));
+    assert!(!right_click_orders(&preferences, false));
+    preferences.set_bool("UseAlternateMouse", true);
+    preferences.set_bool("ModernRightClickOrders", false);
+    assert!(!right_click_orders(&preferences, true));
+    assert!(right_click_orders(&preferences, false));
 }

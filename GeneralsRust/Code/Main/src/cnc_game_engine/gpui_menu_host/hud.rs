@@ -8,6 +8,9 @@ use std::{collections::HashMap, sync::Arc};
 
 mod button;
 mod panels;
+mod power;
+mod rank;
+mod selection_grid;
 #[cfg(test)]
 pub(super) use panels::check_retail_panel;
 
@@ -82,6 +85,11 @@ pub(crate) struct Hud {
     icons: Vec<Icon>,
     production: Option<(Rect, u8, i32)>,
     delivery: Option<DeliveryProgress>,
+    power_sample: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
+    power_meter: Option<power::Meter>,
+    rank_progress: Option<i32>,
+    rank_meter: Option<rank::Meter>,
+    selection_grid: Option<selection_grid::SelectionGrid>,
     cash: Option<(Rect, String, i32)>,
     status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
@@ -669,6 +677,10 @@ impl CnCGameEngine {
     }
 
     pub(crate) fn update_gpui_hud(&mut self, visible: bool, window: &mut Window) -> bool {
+        let active = visible
+            && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
+            && self.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
+        let power_sample = if active { self.receiving_power_observation() } else { None };
         let Some(host) = self.gpui_menu.as_mut() else {
             return false;
         };
@@ -685,7 +697,7 @@ impl CnCGameEngine {
         let mut hud = std::mem::take(&mut host.hud_scratch);
         let mut roster_layout = host.roster_layout.take();
         let mut resize = None;
-        if visible && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat) && host.hud_enabled {
+        if active {
             let mut can_decode = true;
             let client = &self.game_client;
             client
@@ -698,6 +710,12 @@ impl CnCGameEngine {
                     if hud.size.0 <= 0 || hud.size.1 <= 0 {
                         return;
                     }
+                    hud.power_sample = power_sample;
+                    // Use the same per-match sample as the promotions panel. The
+                    // legacy callback consults the standalone player list.
+                    hud.rank_progress = self.last_presentation_frame.as_ref().map(|frame| {
+                        if frame.local_is_alive { frame.local_rank_progress_percent() } else { 0 }
+                    });
                     let mut resolve = |name: &str| {
                         host.hud_art.resolve(name,client,&mut can_decode,|filename| {
                             gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
@@ -912,6 +930,31 @@ impl Hud {
                     return;
                 }
             }
+            "ControlBar.wnd:WinUnitSelected" => {
+                if let Some(grid) = selection_grid::SelectionGrid::read(win, localize, resolve) {
+                    self.delegated.push(grid.id);
+                    self.selection_grid = Some(grid);
+                    return;
+                }
+            }
+            "ControlBar.wnd:PowerWindow" => {
+                if let Some(sample) = self.power_sample
+                    && let Some(meter) = power::Meter::read(win, sample, resolve)
+                {
+                    self.delegated.push(win.get_id());
+                    self.power_meter = Some(meter);
+                    return;
+                }
+            }
+            "ControlBar.wnd:GeneralsExp" => {
+                if let Some(percent) = self.rank_progress
+                    && let Some(meter) = rank::Meter::read(win, percent, resolve)
+                {
+                    self.delegated.push(win.get_id());
+                    self.rank_meter = Some(meter);
+                    return;
+                }
+            }
             "ControlBar.wnd:OCLTimerProgressBar" => {
                 if let Some(progress) = DeliveryProgress::read(win) {
                     self.delegated.push(progress.id);
@@ -997,6 +1040,15 @@ impl Hud {
         }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
             layer = icon.paint(layer, sx, sy);
+        }
+        if let Some(grid) = self.selection_grid.as_ref().filter(|grid| grid.id == id) {
+            return grid.paint(layer, sx, sy);
+        }
+        if let Some(meter) = self.power_meter.as_ref().filter(|meter| meter.id == id) {
+            return meter.paint(layer, sx, sy);
+        }
+        if let Some(meter) = self.rank_meter.as_ref().filter(|meter| meter.id == id) {
+            return meter.paint(layer, sx, sy);
         }
         if let Some(progress) = self.delivery.as_ref().filter(|progress| progress.id == id) {
             return progress.paint(layer, sx, sy);
@@ -1107,8 +1159,23 @@ impl Icon {
         localize: &impl Fn(&str) -> String,
         resolve: &mut impl FnMut(&str) -> Option<Artwork>,
     ) -> Option<Self> {
-        let Some(WindowWidget::PushButton(button)) = win.widget() else {
+        if !matches!(win.widget(), Some(WindowWidget::PushButton(_))) {
             return None;
+        }
+        Self::read_image(win, localize, resolve)
+    }
+
+    // The selected portrait and upgrades are USER windows with the original
+    // push-button image draw callback but no PushButton gadget or clock.
+    fn read_image(
+        win: &GameWindow,
+        localize: &impl Fn(&str) -> String,
+        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+    ) -> Option<Self> {
+        let button = match win.widget() {
+            Some(WindowWidget::PushButton(button)) => Some(button),
+            Some(WindowWidget::User) => None,
+            _ => return None,
         };
         let data = win.instance_data();
         let state = data.state;
@@ -1137,8 +1204,12 @@ impl Icon {
             Some(button::Caption::read(win, localize)?)
         };
         let face = button::Face::read(win, caption.is_some(), resolve)?;
-        let style = button.style();
-        let overlay = if let Some(name) = style.overlay_image.as_deref() {
+        let style = button.map(|button| button.style());
+        let overlay_name = match style {
+            Some(style) => style.overlay_image.as_deref(),
+            None => win.authored_button_overlay().map(|image| image.name.as_str()),
+        };
+        let overlay = if let Some(name) = overlay_name {
             let Some(image) = resolve(name) else { return None };
             Some(image)
         } else {
@@ -1168,7 +1239,7 @@ impl Icon {
         // Snapshot only. A delegated draw consumes one-shot requests, while
         // production and cooldowns stay valid through all host repaints.
         let clock = button
-            .clock_request()
+            .and_then(|button| button.clock_request())
             .map(|(mode, percent, color)| IconClock {
                 mode,
                 percent,
@@ -1176,7 +1247,7 @@ impl Icon {
             });
         let disabled = overlays && !enabled && !status.contains(WindowStatus::NOT_READY);
         let keep_color = status.contains(WindowStatus::ALWAYS_COLOR);
-        let color = style.border_color;
+
         Some(Self {
             id: win.get_id(),
             bounds: Rect::from_window(win),
@@ -1189,13 +1260,16 @@ impl Icon {
             clock,
             flash,
             interaction,
-            border: if style.draw_border {
-                Some(u32::from_be_bytes([0, color.r, color.g, color.b]))
-            } else {
-                overlays.then_some(0x758797)
-            },
+            border: style.and_then(|style| {
+                let color = style.border_color;
+                if style.draw_border {
+                    Some(u32::from_be_bytes([0, color.r, color.g, color.b]))
+                } else {
+                    overlays.then_some(0x758797)
+                }
+            }),
             hot: overlays && enabled && hilited,
-            pressed: overlays && enabled && (button.is_pressed() || selected),
+            pressed: overlays && enabled && (button.is_some_and(|button| button.is_pressed()) || selected),
         })
     }
 

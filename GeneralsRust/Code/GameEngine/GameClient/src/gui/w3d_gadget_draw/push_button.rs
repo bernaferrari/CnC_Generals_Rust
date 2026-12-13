@@ -32,6 +32,13 @@ pub(crate) fn draw_video_buffer(
 /// Optional overlay for a WND USER window using the authored push-button draw.
 pub(crate) struct AuthoredButtonOverlay(pub(crate) crate::gui::game_window::Image);
 
+impl GameWindow {
+    /// The portrait's live veterancy image, owned by the original USER window.
+    pub fn authored_button_overlay(&self) -> Option<&crate::gui::game_window::Image> {
+        self.get_user_data::<AuthoredButtonOverlay>().map(|art| &art.0)
+    }
+}
+
 pub(super) fn draw_overlay_image(
     window: &GameWindow,
     name: &str,
@@ -553,8 +560,8 @@ pub fn w3d_gadget_push_button_image_draw(
     draw_video_buffer(window, inst_data, draw_context);
     if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) = window.widget() {
         draw_button_style_overlay(window, button, draw_context);
-    } else if let Some(overlay) = window.get_user_data::<AuthoredButtonOverlay>() {
-        draw_resolved_button_overlay(window, &overlay.0, draw_context);
+    } else if let Some(overlay) = window.authored_button_overlay() {
+        draw_resolved_button_overlay(window, overlay, draw_context);
     }
     draw_button_overlays(window, inst_data, draw_context);
 }
@@ -562,6 +569,22 @@ pub fn w3d_gadget_push_button_image_draw(
 #[cfg(test)]
 mod overlay_tests {
     use super::*;
+
+    #[test]
+    fn authored_button_overlay_reads_the_live_veterancy_art_without_consuming_it() {
+        crate::test_support::ensure_ambient_host();
+        let mut window = GameWindow::new();
+        assert!(window.authored_button_overlay().is_none());
+        window.set_user_data(AuthoredButtonOverlay(crate::gui::game_window::Image {
+            name: "Veteran".into(),
+            width: 32,
+            height: 32,
+        }));
+        assert_eq!(window.authored_button_overlay().unwrap().name, "Veteran");
+        assert_eq!(window.authored_button_overlay().unwrap().width, 32);
+        window.set_user_data(42u32);
+        assert!(window.authored_button_overlay().is_none());
+    }
 
     #[test]
     fn cameo_overlay_follows_cpp_selected_and_hilited_flags() {

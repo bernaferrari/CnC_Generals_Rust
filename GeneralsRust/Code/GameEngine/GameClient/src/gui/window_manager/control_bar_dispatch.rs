@@ -44,6 +44,25 @@ impl<'a> CameraOptionsInputContext<'a> {
         self.terrain_lod = Some(receiver);
         self
     }
+    fn open_observation(&mut self) -> crate::gui::callbacks::OptionsCameraInputObservation {
+        if let Some(path) = self.preferences.configured_path().and_then(|p| p.to_str()).map(str::to_owned) {
+            let _ = self.preferences.load(&path);
+        }
+        let mut observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
+            self.rules,
+            self.preferences,
+        );
+        observation.projected_window = self.projected_window;
+        // Both menu entry points start a fresh draft from the saved style.
+        if self.modern_camera.is_some() {
+            let modern = self.preferences.get_bool_or("ModernCamera", true);
+            observation.right_click_orders = Some(
+                crate::gui::callbacks::menu_callbacks::right_click_orders(self.preferences, modern),
+            );
+        }
+        observation
+    }
+
     fn complete(&mut self, effects: &mut crate::gui::game_window::WindowEventEffects<'_>) {
         match self.pending.take() {
             Some(PendingCameraOptions::ReplayPreference {
@@ -65,6 +84,7 @@ impl<'a> CameraOptionsInputContext<'a> {
                 }
                 crate::gui::callbacks::menu_callbacks::complete_options_accept_with_preferences(
                     self.preferences,
+                    self.modern_camera == Some(true),
                     scroll,
                     self.terrain_lod
                         .as_mut()
@@ -80,40 +100,14 @@ impl<'a> CameraOptionsInputContext<'a> {
                 )
             }
             Some(PendingCameraOptions::Open(window)) => {
-                if let Some(path) = self
-                    .preferences
-                    .configured_path()
-                    .map(|path| path.to_path_buf())
-                {
-                    if let Some(path) = path.to_str() {
-                        let _ = self.preferences.load(path);
-                    }
-                }
-                let mut observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
-                    self.rules,
-                    self.preferences,
-                );
-                observation.projected_window = self.projected_window;
+                let observation = self.open_observation();
                 let window_id = window.borrow().get_id() as u32;
                 let _ = effects.with_main_menu(|menu, effects| {
                     menu.select_options_with_camera_input(window_id, observation, effects)
                 });
             }
             Some(PendingCameraOptions::OpenQuit(control_id)) => {
-                if let Some(path) = self
-                    .preferences
-                    .configured_path()
-                    .map(|path| path.to_path_buf())
-                {
-                    if let Some(path) = path.to_str() {
-                        let _ = self.preferences.load(path);
-                    }
-                }
-                let mut observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
-                    self.rules,
-                    self.preferences,
-                );
-                observation.projected_window = self.projected_window;
+                let observation = self.open_observation();
                 let _ = crate::gui::callbacks::quit_menu::select_quit_options_with_camera_input(
                     control_id,
                     observation,
@@ -124,6 +118,19 @@ impl<'a> CameraOptionsInputContext<'a> {
         }
     }
 }
+
+#[test]
+fn right_click_orders_keep_saved_style_when_reopening_options() {
+    let mut prefs = game_engine::common::user_preferences::UserPreferences::new();
+    let mut input = CameraOptionsInputContext::new(&mut prefs, Default::default());
+    assert_eq!(input.open_observation().right_click_orders, None);
+    input.modern_camera = Some(false); // abandoned Legacy draft
+    input.preferences.set_bool("ModernCamera", true);
+    assert_eq!(input.open_observation().right_click_orders, Some(true));
+    input.preferences.set_bool("ModernCamera", false);
+    assert_eq!(input.open_observation().right_click_orders, Some(false));
+}
+
 pub struct ControlBarInputContext<'a> {
     pub control_bar_observation:
         Option<crate::gui::callbacks::control_bar_observation::ControlBarCallbackObservation>,

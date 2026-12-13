@@ -2,6 +2,7 @@
 pub(crate) mod menu_button;
 pub(crate) mod options_style;
 pub(crate) mod score;
+mod replay;
 mod save_gallery;
 mod shell_style;
 pub(crate) mod skirmish;
@@ -950,6 +951,11 @@ impl Render for MenuView {
         let challenge = self.frame.screen.layout == "challengemenu.wnd";
         let file_browser = !self.classic && matches!(self.frame.screen.layout.as_str(),
             "saveload.wnd" | "popupsaveload.wnd" | "popupreplay.wnd" | "replaymenu.wnd");
+        let replay_scroll = (file_browser && self.frame.screen.layout == "replaymenu.wnd").then(|| {
+            window.use_keyed_state("replay-library-scroll", cx, |_, _| gpui::ScrollHandle::default())
+                .read(cx).clone()
+        });
+        let replay_keys = replay_scroll.clone();
         let save_browser = file_browser && self.frame.screen.layout.ends_with("saveload.wnd");
         let naming_save = save_browser && self.frame.screen.controls.iter().any(|control| {
             matches!(control, MenuControl::Text(field) if field.name.ends_with(":EntryDesc"))
@@ -1007,8 +1013,15 @@ impl Render for MenuView {
                     view.dragging_slider = None;
                 }),
             )
-            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
+            .on_key_down(cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+                if let Some(scroll) = &replay_keys
+                    && replay::handle_key(view, event, scroll, window, cx)
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if !view.classic && view.frame.screen.save_mode.is_some()
                     && ((key == "enter" && event.is_held) || save_gallery::handle_key(view, key, window, cx)) {
                     window.prevent_default();
@@ -1643,6 +1656,7 @@ impl Render for MenuView {
 
             if *enabled {
                 let alternate = alternate.clone();
+                let replay_row = replay_scroll.is_some() && matches!(control, MenuControl::ReplayRow { .. });
                 action
                     .tab_index(index as isize)
                     .cursor_pointer()
@@ -1680,7 +1694,16 @@ impl Render for MenuView {
                             }
                         }),
                     )
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .on_click(cx.listener(move |view, click: &gpui::ClickEvent, window, cx| {
+                        if replay_row {
+                            view.focus.focus(window, cx);
+                            if (click.click_count() >= 2 || matches!(click, gpui::ClickEvent::Keyboard(_)))
+                                && let Some(load) = replay::selected_load(&view.frame.screen.controls, Some(&event))
+                            {
+                                activate(cx, revision, load, Vec::new());
+                                return;
+                            }
+                        }
                         activate(cx, revision, event.clone(), view.text_edits(cx));
                     }))
                     .into_any_element()
@@ -1718,12 +1741,16 @@ impl Render for MenuView {
             shell_style::StageBackdrop::Solid
         };
         if let Some(options) = options {
+            let right_orders = self.frame.screen.controls.iter().any(|item| matches!(item,
+                MenuControl::Action { action: MenuAction::Press(name), selected: Some(true), .. }
+                    if name == "OptionsMenu.wnd:CheckAlternateMouse"
+            ));
             let mut tab_index = 0;
             pane.child(options_style::render(options, self.options_area, navigation, backdrop, &colors, |index| {
                 let control = self.frame.screen.controls.get(index)?;
                 let element = render_row(tab_index, MenuRow::Control(control));
                 tab_index += 1;
-                Some(options_style::with_camera_reference(control, element))
+                Some(options_style::with_camera_reference(control, element, right_orders))
             }))
             .into_any_element()
         } else if let Some(score) = score {
@@ -2062,6 +2089,10 @@ impl Render for MenuView {
                     content_items.push(el);
                 }
             }
+            if replay_scroll.is_some() && file_count == 0 && !back_actions.is_empty() {
+                footer_actions.clear();
+                content_items.push(replay::empty(&colors));
+            }
             let border = rgba(0x6287a7a0);
             if challenge && header_title.is_none() {
                 header_title = Some("Generals’ Challenge".into());
@@ -2131,8 +2162,8 @@ impl Render for MenuView {
                                             .child(SharedString::from(format!("{} {}", file_count,
                                                 if file_count == 1 { "file" } else { "files" })))))
                                 }))
-                                .child(
-                                    div()
+                                .child({
+                                    let body = div()
                                         .when(!replay || self.classic, |d| d.flex_1())
                                         .when(replay && !self.classic, |d| d.max_h(px(398.)))
                                         .min_h(px(0.))
@@ -2140,13 +2171,15 @@ impl Render for MenuView {
                                         .flex_col()
                                         .gap_2()
                                         .p_4()
-                                        .overflow_y_scrollbar()
-                                        .id(SharedString::from(format!(
-                                            "menu-screen-body/{}",
-                                            self.frame.screen.layout
-                                        )))
-                                        .children(content_items),
-                                )
+                                        .children(content_items);
+                                    let id = SharedString::from(format!("menu-screen-body/{}", self.frame.screen.layout));
+                                    if let Some(scroll) = &replay_scroll {
+                                        body.relative().vertical_scrollbar(scroll).id(id)
+                                            .track_scroll(scroll).overflow_y_scroll().into_any_element()
+                                    } else {
+                                        body.overflow_y_scrollbar().id(id).into_any_element()
+                                    }
+                                })
                                 .children((!footer_actions.is_empty() || !back_actions.is_empty()).then(|| {
                                     div()
                                         .flex_shrink_0()

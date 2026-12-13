@@ -526,7 +526,9 @@ impl CnCGameEngine {
         name: &str,
     ) -> Result<bool, String> {
         let projected_window = self.gpui_menu.as_ref().and_then(|host| host.projected_window);
-        let modern_camera = self.gpui_menu.as_ref().map(|host| host.pending_modern_camera);
+        let modern_camera = self.gpui_menu.as_ref()
+            .filter(|host| host.in_process_mode)
+            .map(|host| host.pending_modern_camera);
         self.with_native_window_input(
             self.receiving_control_bar_callback_observation(),
             false,

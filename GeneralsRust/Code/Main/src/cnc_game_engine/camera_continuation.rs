@@ -551,7 +551,15 @@ impl CnCGameEngine {
         self.mouse_world_position = state.mouse_world_position;
         self.sticky_waypoint_mode = state.sticky_waypoint_mode;
         self.sticky_auto_attack = state.sticky_auto_attack;
-        self.use_alternate_mouse = state.use_alternate_mouse;
+        // Save archives record the original mouse scheme. GPUI owns the
+        // local player's order button across loads, including old WND saves.
+        #[cfg(gpui_menu_native)]
+        let profile_controls = self.gpui_menu.as_ref().is_some_and(|host| host.in_process_mode);
+        #[cfg(not(gpui_menu_native))]
+        let profile_controls = false;
+        if !profile_controls {
+            self.use_alternate_mouse = state.use_alternate_mouse;
+        }
         self.is_dragging = state.is_dragging;
         self.selection_start = state.selection_start;
         self.selection_start_screen = state.selection_start_screen;

@@ -139,6 +139,7 @@ impl ProjectedWindowSize {
 /// Immutable observation at native ShowOptions, never a mutable input authority.
 #[derive(Clone, Copy, Debug)]
 pub struct OptionsCameraInputObservation {
+    pub(crate) right_click_orders: Option<bool>,
     pub(crate) projected_window: Option<ProjectedWindowSize>,
     pub scroll_factor: f32,
     pub default_scroll_factor: f32,
@@ -152,6 +153,7 @@ impl OptionsCameraInputObservation {
     ) -> Self {
         Self {
             projected_window: None,
+            right_click_orders: None,
             scroll_factor: rules.keyboard_scroll_factor(preferences),
             default_scroll_factor: rules.keyboard_default_scroll_factor,
             save_camera: preferences.save_camera_in_replays(),
@@ -649,7 +651,8 @@ impl OptionsMenu {
 
         let global = runtime_global_data::read();
 
-        let alternate_mouse = pref.get_bool_or("UseAlternateMouse", global.use_alternate_mouse);
+        let alternate_mouse = owned.and_then(|(_, view)| view.right_click_orders)
+            .unwrap_or_else(|| pref.get_bool_or("UseAlternateMouse", global.use_alternate_mouse));
         let retaliation = pref.get_bool_or("Retaliation", global.client_retaliation_mode_enabled);
         let double_click_attack_move =
             pref.get_bool_or("UseDoubleClickAttackMove", global.double_click_attack_move);
@@ -1151,11 +1154,11 @@ impl OptionsMenu {
         &mut self,
         host: Option<HostOptionsApply>,
         pref: &mut UserPreferences,
-        owned_scroll: Option<Option<i32>>,
+        owned_input: Option<OwnedOptionsInput>,
         mut terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
         effects: &mut WindowEventEffects<'_>,
     ) -> bool {
-        let owns_camera_preferences = owned_scroll.is_some();
+        let owns_camera_preferences = owned_input.is_some();
         let (
             old_resolution,
             windowed,
@@ -1371,8 +1374,8 @@ impl OptionsMenu {
         drop(current);
 
         // C++ OptionsMenu.cpp:1168-1241 `if (val != -1)` — missing slider keeps pref.
-        let scroll_speed = match owned_scroll {
-            Some(value) => value,
+        let scroll_speed = match owned_input {
+            Some(input) => input.scroll,
             None => effects
                 .with_manager(|receiving_manager, effects| {
                     Self::slider_value_opt(self.slider_scroll_speed_id, receiving_manager, effects)
@@ -1463,7 +1466,10 @@ impl OptionsMenu {
             if language_filter { "true" } else { "false" }.to_string(),
         );
         Self::set_yes_no(pref, "SendDelay", send_delay);
-        Self::set_yes_no(pref, "UseAlternateMouse", alternate_mouse);
+        // The two control styles share a gadget, but each remembers its
+        // own order button. The original WND host only writes the retail key.
+        let modern = owned_input.is_some_and(|input| input.modern);
+        Self::set_yes_no(pref, order_button_key(modern), alternate_mouse);
         Self::set_yes_no(pref, "Retaliation", retaliation);
         Self::set_yes_no(pref, "UseDoubleClickAttackMove", double_click_attack_move);
         Self::set_yes_no(pref, "SaveCameraInReplays", save_camera);
@@ -1717,7 +1723,7 @@ impl OptionsMenu {
 
     pub(super) fn accept_options(
         &mut self,
-        owned: Option<(&mut UserPreferences, Option<i32>)>,
+        owned: Option<(&mut UserPreferences, OwnedOptionsInput)>,
         terrain_lod: Option<&mut dyn FnMut(TerrainLodEffect)>,
         effects: &mut WindowEventEffects<'_>,
     ) {

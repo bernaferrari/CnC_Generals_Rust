@@ -22,8 +22,14 @@ In GPUI, Display settings remain available while paused. Detail offers the origi
 
 In **Options → Controls → Control style**, choose **Modern** or **Legacy** and press Accept to save the choice for this profile. The setting uses `ModernCamera` and defaults to Modern in the GPUI host. The WND host keeps the original controls. Zoom follows the terrain or bridge under the pointer, up to 1.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
 
-| Modern camera action | Input |
+**Right-click orders** defaults to on in Modern and off in Legacy. Turn it off to keep left-click orders with the Modern camera. Each style remembers its own choice (`ModernRightClickOrders` or the original `UseAlternateMouse`). Loading a save in GPUI keeps the local order button.
+
+| Modern action with default settings | Input |
 | --- | --- |
+| Select units | Left-click or drag a box |
+| Give a context order or set a factory rally point | Right-click without dragging |
+| Queue ground moves | Shift + right-click on terrain |
+| Cancel building placement and keep the builder selected | Right-click |
 | Pan | Two-finger scroll, middle-drag, right-drag, or Space + left drag |
 | Rotate the camera | Alt + middle drag |
 | Pan horizontally | Shift + wheel |
@@ -39,7 +45,7 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Add a group to the current selection | Shift + number |
 | Look at a group without changing selection | Alt + number |
 
-Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
+Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 
@@ -61,7 +67,7 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
 | Replays | Recording list, map information, playback and named copy, delete and overwrite prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
-| Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Control bar | Frame, selected-unit grid, portraits, veterancy, upgrades, power and rank meters, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
 | Promotions and outcomes | Rank progress, available points, faction insignia, purchased powers and victory, defeat or observer banners | Rank thresholds, purchase eligibility, original artwork, callbacks and animation timing |
 | Mission overlays | Scripted popups, military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
@@ -72,6 +78,8 @@ Both modes instantiate the original WND layouts. GPUI handles menu hit testing a
 WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. GPUI receives clipped atlas rectangles, rotation, tint and opacity directly from DrawImage, including the control bar frame and meters. The renderer builds triangles for a rejected image at its original position in the draw order. The control bar projects button captions, shortcut counts, three-piece button artwork and delivery progress directly. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
 In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. The original start callback still validates the lobby. In-game options continue the current match’s pause backdrop behind the hidden control bar.
+
+In the modern replay library, use Up and Down to move through recordings or Home and End to jump to either end. The selection scrolls into view. Enter or a double-click starts the selected replay when playback is enabled.
 
 The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, faction icons keep their original buttons and the label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
 

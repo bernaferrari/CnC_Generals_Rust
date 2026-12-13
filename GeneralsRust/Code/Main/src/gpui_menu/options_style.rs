@@ -172,12 +172,18 @@ fn shows_camera_reference(control: &super::MenuControl) -> bool {
 pub(super) fn with_camera_reference(
     control: &super::MenuControl,
     element: AnyElement,
+    right_orders: bool,
 ) -> AnyElement {
     if !shows_camera_reference(control) {
         return element;
     }
 
     let gestures = [
+        if right_orders {
+            ("Orders", "Right-click · Hold Shift to queue moves")
+        } else {
+            ("Orders", "Left-click · Right-click cancels")
+        },
         ("Pan", "Middle drag, Space + drag or two fingers"),
         ("Rotate", "Alt + middle drag"),
         ("Zoom", "Pinch or scroll the mouse wheel"),
@@ -190,6 +196,7 @@ pub(super) fn with_camera_reference(
         ("⌘ 2", "Frame selection"),
         ("⌘ 3", "Previous view"),
         ("⌘ 4", "Follow selection"),
+        ("Esc", "Cancel action"),
     ];
     // Narrow windows stack the two groups. The guide has no tab stops or
     // pointer handlers, so scrolling and keyboard traversal remain native.
@@ -200,7 +207,7 @@ pub(super) fn with_camera_reference(
         .border_l_2().border_color(rgba(0x6489adcc))
         .text_xs().text_color(rgba(0xc7d7e7ff))
         .child(
-            div().flex().flex_col().flex_1().min_w(px(236.)).gap_1()
+            div().flex().flex_col().flex_1().min_w(px(236.)).gap(px(2.))
                 .children(gestures.into_iter().map(|(action, gesture)| {
                     div().flex().items_center().min_h(px(21.)).gap_2().child(
                         div().w(px(86.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
@@ -209,7 +216,7 @@ pub(super) fn with_camera_reference(
                 })),
         )
         .child(
-            div().flex().flex_col().gap_1().flex_shrink_0()
+            div().flex().flex_col().gap(px(2.)).flex_shrink_0()
                 .children(shortcuts.into_iter().map(|(keys, action)| {
                     div().flex().items_center().min_h(px(21.)).gap_2().child(
                         div().flex().items_center().justify_center().w(px(40.)).h(px(20.))

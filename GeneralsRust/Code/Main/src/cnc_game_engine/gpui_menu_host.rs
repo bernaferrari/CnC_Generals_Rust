@@ -726,6 +726,8 @@ impl CnCGameEngine {
         // The native gadget owns the restart versus surrender decision.
         let mut pending_rate = None;
         let mut pending_camera = None;
+        let reset_controls = matches!(&action, MenuAction::Press(name)
+            if name == "OptionsMenu.wnd:ButtonDefaults");
         let dispatch = || {
             let mut owner_action = None;
             let handled = self.with_receiving_menu_effects(|effects| {
@@ -846,8 +848,19 @@ impl CnCGameEngine {
             Some(services) => gamelogic::system::engine_stores::with_world_services(&services, dispatch),
             None => dispatch(),
         }?;
-        if handled && let Some(modern) = pending_camera && let Some(host) = self.gpui_menu.as_mut() {
-            host.pending_modern_camera = modern;
+        if handled && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode) {
+            let switched = pending_camera.is_some_and(|modern| modern != host.pending_modern_camera);
+            if let Some(modern) = pending_camera {
+                host.pending_modern_camera = modern;
+            }
+            if switched || reset_controls {
+                let right = reset_controls || game_client::gui::callbacks::menu_callbacks::right_click_orders(
+                    self.ui_manager.options_preferences_mut(), host.pending_modern_camera,
+                );
+                self.with_receiving_menu_effects(|effects| {
+                    game_client::gui::callbacks::menu_callbacks::set_order_button_draft(right, effects)
+                })?;
+            }
         }
         if handled && let Some(rate) = pending_rate {
             self.render_limit.pending = rate;
@@ -1104,6 +1117,13 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Controls)
         })
     {
+        for control in &mut screen.controls {
+            if let MenuControl::Action { action: MenuAction::Press(name), text, .. } = control
+                && name == "OptionsMenu.wnd:CheckAlternateMouse"
+            {
+                *text = "Right-click orders".into();
+            }
+        }
         section.rows.insert(0, OptionsRow {
             index: screen.controls.len(),
             caption: Some("Control style".into()),

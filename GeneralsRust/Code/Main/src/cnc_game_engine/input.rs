@@ -150,6 +150,22 @@ fn route_host_ui_key_with_terrain_lod(
 }
 
 impl CnCGameEngine {
+    /// Both HUDs must follow the same player and the same simulation frame.
+    #[cfg(feature = "game_client")]
+    pub(super) fn receiving_power_observation(
+        &self,
+    ) -> Option<game_client::gui::window_draw_context::ReceivingPowerObservation> {
+        let id = self.receiving_observer_look_at_player()
+            .and_then(|index| u32::try_from(index).ok())
+            .or_else(|| self.game_logic.local_player_id())?;
+        let player = self.game_logic.get_player(id)?;
+        Some(game_client::gui::window_draw_context::ReceivingPowerObservation {
+            production: player.energy_production_at(self.game_logic.frame),
+            consumption: player.power_consumed,
+            rules: self.game_logic.power_bar_rules(),
+        })
+    }
+
     /// The UI manager owns the host's only mutable gameplay HUD.
     pub(super) fn game_hud(&self) -> &GameHUD {
         self.ui_manager.game_hud()
@@ -938,7 +954,12 @@ impl CnCGameEngine {
         // WindowXlat marks raw mouse input used while input is disabled, so
         // SelectionXlat/LookAtXlat never observe the release. Terminate the
         // client gesture locally without executing selection/order/camera gameplay.
-        if in_world && !world_input_enabled && !pressed {
+        // A world pan can end over a HUD button. Unlock the camera even
+        // when that button consumed the release, without issuing an order.
+        let pan_ended_on_hud = button == MouseButton::Right
+            && (wnd_used || hud_cameo_consumed)
+            && (self.is_rmb_scrolling || self.rmb_scroll_anchor.is_some());
+        if in_world && !pressed && (!world_input_enabled || pan_ended_on_hud) {
             match button {
                 MouseButton::Left => {
                     if self.is_dragging
@@ -2647,19 +2668,7 @@ impl CnCGameEngine {
             });
             let filter_scroll = self.game_logic.session_view.camera.native_filter_scroll;
             let snow = self.game_client.snow_render_state();
-            let receiving_power_target = self
-                .receiving_observer_look_at_player()
-                .and_then(|index| u32::try_from(index).ok())
-                .or_else(|| self.game_logic.local_player_id());
-            let receiving_power = receiving_power_target
-                .and_then(|player_id| self.game_logic.get_player(player_id))
-                .map(
-                    |player| game_client::gui::window_draw_context::ReceivingPowerObservation {
-                        production: player.energy_production_at(self.game_logic.frame),
-                        consumption: player.power_consumed,
-                        rules: self.game_logic.power_bar_rules(),
-                    },
-                );
+            let receiving_power = self.receiving_power_observation();
             #[cfg(not(target_arch = "wasm32"))]
             let capture_preview = self.save_capture.prepare(
                 self.host_direct_visual_world_epoch,

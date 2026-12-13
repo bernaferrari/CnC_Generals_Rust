@@ -310,6 +310,9 @@ impl GeneralsGpuiHostView {
             host.modern_camera = engine.ui_manager.options_preferences_mut()
                 .get_bool_or("ModernCamera", true);
             host.pending_modern_camera = host.modern_camera;
+            engine.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
+                engine.ui_manager.options_preferences_mut(), host.modern_camera,
+            );
         }
         if cmd_args.width.is_none() && cmd_args.height.is_none()
             && let Some(host) = engine.gpui_menu.as_mut()
