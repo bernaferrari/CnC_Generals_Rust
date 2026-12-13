@@ -2691,3 +2691,37 @@ fn restored_command_center_quotes_the_dozer_price_charged_by_production() {
     assert!(logic.enqueue_production(id, "AmericaVehicleDozer".into()));
     assert_eq!(before - logic.get_player(0).unwrap().effective_supplies(), price);
 }
+
+#[test]
+fn radar_messages_do_not_chirp_before_the_first_visible_draw() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    frame.events = ["RADAR:UnitUnderAttack", "Incoming", "Alerte"]
+        .into_iter()
+        .enumerate()
+        .map(|(kind, text)| PresentationEvent::RadarMessage {
+            team: crate::game_logic::Team::Neutral,
+            text: text.into(),
+            args: Vec::new(),
+            position: glam::Vec3::X,
+            kind: kind as _,
+        })
+        .collect();
+    assert!(frame.collect_audio_events().is_empty());
+    let mut hud = crate::ui::GameHUD::new();
+    frame.apply_events_to_game_hud(&mut hud);
+    assert_eq!(hud.message_count_for_test(), 3);
+}
+
+#[test]
+fn smoke_particles_do_not_invent_a_sound_event() {
+    let mut logic = crate::game_logic::GameLogic::new();
+    let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    frame.events = vec![PresentationEvent::ParticleSystemSpawned {
+        id: 1,
+        kind: crate::game_logic::combat_particles::CombatParticleKind::DeathSmoke,
+        template_name: "SmokeSmallContinuous01".into(),
+        position: glam::Vec3::X,
+    }];
+    assert!(frame.collect_audio_events().is_empty());
+}

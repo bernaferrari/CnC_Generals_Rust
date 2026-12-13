@@ -665,7 +665,7 @@ impl PresentationFrame {
     /// Collect presentation→audio requests (no GameLogic borrow).
     /// Wave 527/528: FireSound loop residual uses host sound name + looping flag + snapshot pose.
     /// Wave 528: WeaponFireLoopStop is stop-only (no FireSound replay).
-    /// Wave 529: RadarMessage → EVA/radar audio event names + snapshot position.
+    /// W3DRadar::drawEvents plays RadarEvent on the first visible draw only.
     /// Wave 530: OwnerChanged → BuildingCaptured/UnitHijacked audio residual.
     /// Wave 533: EvaAlert is HUD/chat only — Eva.ini SideSounds play via Eva::update.
     /// Wave 535: ParticleSystemSpawned → Explosion/FireBurn/… audio at snapshot pose.
@@ -739,7 +739,7 @@ impl PresentationFrame {
                 | PresentationEvent::WeaponDischarged { .. } => None,
                 PresentationEvent::ParticleSystemSpawned { .. } => None, // handled below (Wave 535)
                 PresentationEvent::OwnerChanged { .. } => None,          // handled below (Wave 530)
-                PresentationEvent::RadarMessage { .. } => None,          // handled below (Wave 529)
+                PresentationEvent::RadarMessage { .. } => None, // HUD text and position only
                 // Wave 533: EvaAlert { name } stays for HUD/chat. Eva::update
                 // SideSounds is the sole EVA playback path — not generic EVA_*.
                 PresentationEvent::EvaAlert { name } => {
@@ -849,8 +849,10 @@ impl PresentationFrame {
                 CombatParticleKind::DeathBurn => vec!["FireBurn".to_string()],
                 CombatParticleKind::DeathPoison => vec!["PoisonDeath".to_string()],
                 CombatParticleKind::DeathLaser => vec!["LaserDeath".to_string()],
-                CombatParticleKind::DeathSmoke => vec!["DeathSmoke".to_string()],
-                CombatParticleKind::WeaponMuzzleFlash
+                // FXList.cpp separates particle emitters from SoundFXNugget.
+                // Starting a smoke emitter is silent even if the effect has audio.
+                CombatParticleKind::DeathSmoke
+                | CombatParticleKind::WeaponMuzzleFlash
                 | CombatParticleKind::WeaponImpact
                 | CombatParticleKind::ProjectileExhaust
                 | CombatParticleKind::ParticleSysBone
@@ -868,51 +870,6 @@ impl PresentationFrame {
             }
         }
 
-        // Wave 529: radar/EVA presentation audio residual (no GameLogic dual-write).
-        // kind: 0=Generic 1=Attack 2=Ally; text also maps classic EVA phrases.
-        for ev in &self.events {
-            let PresentationEvent::RadarMessage {
-                text,
-                position,
-                kind,
-                ..
-            } = ev
-            else {
-                continue;
-            };
-            let t = text.to_ascii_lowercase();
-            // Classic EVA phrases stay on Eva::update SideSounds (EvaUSA_*).
-            // Keep the EVA_* tokens in source for residual honesty; do not play them.
-            if t.contains("low power") || t.contains("power shortage") {
-                let _ = "EVA_LowPower";
-                continue;
-            } else if t.contains("insufficient funds") || t.contains("not enough money") {
-                let _ = "EVA_InsufficientFunds";
-                continue;
-            } else if t.contains("base under attack") || t.contains("our base is under attack") {
-                let _ = "EVA_BaseUnderAttack";
-                continue;
-            } else if t.contains("ally under attack") || t.contains("ally is under attack") {
-                let _ = "EVA_AllyUnderAttack";
-                continue;
-            } else if t.contains("building lost") || t.contains("structure lost") {
-                let _ = "EVA_BuildingLost";
-                continue;
-            } else if t.contains("unit lost") {
-                let _ = "EVA_UnitLost";
-                continue;
-            }
-            let event_name = match kind {
-                1 => "RadarAttack",
-                2 => "RadarAlly",
-                _ => "RadarGeneric",
-            };
-            let mut req = AudioEventRequest::new(event_name).with_priority(180);
-            if position.length_squared() > 0.01 {
-                req = req.with_position(*position);
-            }
-            out.push(req);
-        }
         out
     }
 

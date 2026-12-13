@@ -52,6 +52,7 @@ pub(crate) struct Radar {
     terrain_generation: u64,
     shroud_revision: u64,
     overlay_frame: u32,
+    overlay_rgba: Vec<u8>,
     heroes: Vec<u32>,
     reticles: Vec<RadarHeroReticleRect>,
     lines: Vec<RadarViewBoxLine>,
@@ -78,6 +79,7 @@ impl Radar {
         self.dirty |= self.owner.take().is_some();
         self.retired
             .extend(self.layers.iter_mut().filter_map(Option::take));
+        self.overlay_rgba.clear();
         self.heroes.clear();
         self.reticles.clear();
         self.lines.clear();
@@ -164,7 +166,14 @@ impl Radar {
         }
         let tick = radar.current_frame();
         if fresh || (self.overlay_frame != tick && should_refresh_w3d_object_overlay(tick)) {
-            self.replace(1, radar.build_object_overlay_texture_rgba())?;
+            // The six-frame sample also updates hero membership. A stationary
+            // blip layer can keep its GPUI texture while the markers animate.
+            let pixels = radar.build_object_overlay_texture_rgba();
+            if fresh || self.overlay_rgba != pixels {
+                self.replace(1, pixels)?;
+                self.overlay_rgba.clear();
+                self.overlay_rgba.extend_from_slice(pixels);
+            }
             self.overlay_frame = tick;
             self.heroes = radar.build_hero_reticle_object_ids();
         }
@@ -347,6 +356,58 @@ mod tests {
         radar.reset();
         radar.reset();
         assert!(radar.hero_reticle.is_none());
+        assert_eq!(radar.retired.len(), 1);
+    }
+
+    #[test]
+    fn marker_rotation_fade_and_expiry_are_independent_of_object_uploads() {
+        let mut owner = RadarSystem::new();
+        owner.new_map_owned(Coord3D::new(0., 0., 0.), Coord3D::new(256., 256., 0.), &[]);
+        owner.force_on(true);
+        owner.observe_frame(1);
+        owner.create_event(
+            &Coord3D::new(128., 128., 0.),
+            RadarEventType::Information,
+            1.,
+        );
+        let mut ui = InGameUISubsystem::default();
+        let mut windows = WindowManager::new();
+        let left = WindowEventEffects::with_standalone(|effects| {
+            windows.create_window(None, 0, 0, 130, 130, effects).unwrap()
+        });
+        left.borrow_mut().set_name("ControlBar.wnd:LeftHUD");
+        left.borrow_mut().set_radar_draw_callback();
+        let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
+        let mut radar = Radar::default();
+        let mut show = |radar: &mut Radar, owner: &mut RadarSystem, tick| {
+            owner.update_owned(tick);
+            ui.set_radar_presentation(Arc::new(owner.presentation()));
+            let frame = NativeRadarFrame::capture(camera, owner, Some(&ui));
+            assert_eq!(radar.update(&frame, &windows), Some(left.borrow().get_id()));
+            assert!(radar.take_dirty());
+            ui.admit_radar_draw(frame.presentation().unwrap())
+        };
+        assert_eq!(show(&mut radar, &mut owner, 1), 1);
+        let initial = radar.lines.clone();
+        let layers = radar.layers.clone();
+        assert!(initial.len() >= 3);
+        assert_eq!(show(&mut radar, &mut owner, 6), 0);
+        assert_ne!(initial[0].start, radar.lines[0].start);
+        assert_eq!(show(&mut radar, &mut owner, 24), 0);
+        assert!(radar.lines[0].start_color.a < initial[0].start_color.a);
+        assert_eq!(show(&mut radar, &mut owner, 32), 0);
+        assert_eq!(radar.lines.len() + 3, initial.len());
+        assert!(radar.layers == layers);
+        assert!(radar.retired.is_empty());
+
+        let mut unit = RadarObject::new(1);
+        unit.priority = RadarPriorityType::Unit;
+        unit.world_pos = Coord3D::new(64., 64., 0.);
+        unit.is_local = true;
+        unit.object_shroud = game_engine::common::game_common::ObjectShroudStatus::PartialClear;
+        owner.add_object(unit);
+        assert_eq!(show(&mut radar, &mut owner, 36), 0);
+        assert!(radar.layers[1] != layers[1]);
         assert_eq!(radar.retired.len(), 1);
     }
 
