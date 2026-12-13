@@ -341,6 +341,8 @@ pub(crate) fn apply_window_status_to_widget(window: &mut GameWindow) {
     let status = window.get_status();
     if let Some(widget) = window.widget_mut() {
         if let WindowWidget::PushButton(button) = widget {
+            // GadgetPushButton.cpp gates both phases on WIN_STATUS_RIGHT_CLICK.
+            button.set_accepts_right_click(status.contains(WindowStatus::RIGHT_CLICK));
             if status.contains(WindowStatus::CHECK_LIKE) {
                 button.set_checkbox(true, false);
             }

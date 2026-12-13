@@ -93,6 +93,7 @@ fn click_options(
         rules,
         ClientInputAuthority::NativeHosted,
         None,
+        None,
     );
 }
 
@@ -103,6 +104,7 @@ fn click_options_with_terrain_lod(
     rules: CameraInputRules,
     authority: ClientInputAuthority,
     receive: Option<&mut dyn FnMut(TerrainLodEffect)>,
+    projected_name: Option<&str>,
 ) -> Vec<HostOptionsRequest> {
     let (x, y) = button.borrow().get_screen_position();
     let (x, y) = (x + 5, y + 5);
@@ -170,26 +172,31 @@ fn click_options_with_terrain_lod(
         bind.menus = context.menus.as_mut().map(|menus| menus.reborrow());
         crate::gui::callbacks::menu_callbacks::simulate_options_menu_bind_controls(&mut bind);
     }
-    // Mouse entry highlights the checkbox before the button press grabs it.
-    // C++ GadgetCheckBoxInput requires that highlight on LeftUp.
-    owner.with_manager(|manager| {
-        manager.process_mouse_event_with_control_bar(
-            WindowMessage::MousePos, x, y, data, &mut context,
-        );
-    });
-    for message in [WindowMessage::LeftDown, WindowMessage::LeftUp] {
+    if let Some(name) = projected_name {
+        assert!(owner.activate_projected_menu_button(name, &mut context));
+        assert!(owner.with_manager_ref(|wm| wm.get_grab_window().is_none()));
+    } else {
+        // Mouse entry highlights the checkbox before the button press grabs it.
+        // C++ GadgetCheckBoxInput requires that highlight on LeftUp.
         owner.with_manager(|manager| {
-            assert_eq!(
-                manager.process_mouse_event_with_control_bar(message, x, y, data, &mut context),
-                WindowInputReturnCode::Used,
-                "{message:?} for control {} at ({x}, {y}), hidden={}, enabled={}",
-                button.borrow().get_id(),
-                button.borrow().is_hidden(),
-                button.borrow().is_enabled()
+            manager.process_mouse_event_with_control_bar(
+                WindowMessage::MousePos, x, y, data, &mut context,
             );
-            // Same completion boundary as the actual OS dispatch, after manager/widget loans end.
-            context.complete_options_accept(manager);
         });
+        for message in [WindowMessage::LeftDown, WindowMessage::LeftUp] {
+            owner.with_manager(|manager| {
+                assert_eq!(
+                    manager.process_mouse_event_with_control_bar(message, x, y, data, &mut context),
+                    WindowInputReturnCode::Used,
+                    "{message:?} for control {} at ({x}, {y}), hidden={}, enabled={}",
+                    button.borrow().get_id(),
+                    button.borrow().is_hidden(),
+                    button.borrow().is_enabled()
+                );
+                // Same completion boundary as the actual OS dispatch, after manager/widget loans end.
+                context.complete_options_accept(manager);
+            });
+        }
     }
     {
         let mut messages = Vec::new();
@@ -483,6 +490,31 @@ fn receiving_replay_checkbox_actual_wnd_commits_only_own_store_before_accept() {
     run_options_init(&mut manager, &layout, &observation);
     assert!(checkbox.borrow_mut().check_box_mut().unwrap().is_checked());
     game_engine::common::global_data::write().use_camera_in_replay = true;
+    // Toolkit controls can be far outside their original WND parent.
+    // Neither a WND hover nor a pointer grab should survive activation.
+    let name = "OptionsMenu.wnd:CheckBoxUseCamera";
+    checkbox.borrow_mut().set_name(name);
+    checkbox.borrow_mut().set_position(1200, 900).unwrap();
+    // Modal hit testing can return the owner even outside its bounds.
+    assert!(!manager
+        .get_window_under_cursor(15, 185, false)
+        .is_some_and(|hit| Rc::ptr_eq(&hit, &checkbox)));
+    for expected in [false, true] {
+        let _ = click_options_with_terrain_lod(
+            &mut manager,
+            &checkbox,
+            &mut owner,
+            rules,
+            ClientInputAuthority::NativeHosted,
+            None,
+            Some(name),
+        );
+        assert_eq!(owner.use_camera_in_replays(), expected);
+        assert!(peer.use_camera_in_replays());
+        assert!(manager.get_grab_window().is_none());
+        assert!(!checkbox.borrow_mut().check_box_mut().unwrap().is_mouse_inside());
+    }
+    checkbox.borrow_mut().set_position(10, 180).unwrap();
     click_options(&mut manager, &checkbox, &mut owner, rules);
     assert!(
         !owner.use_camera_in_replays(),
@@ -598,6 +630,7 @@ fn actual_options_terrain_lod_callback_precedes_common_level_commit() {
         rules,
         ClientInputAuthority::NativeHosted,
         Some(&mut receive),
+        None,
     );
     assert_eq!(calls, 1);
     assert_eq!(get_static_lod(), "Medium");
@@ -667,6 +700,7 @@ fn actual_standalone_options_wnd_keeps_the_legacy_track_callback() {
         &mut preferences,
         rules,
         ClientInputAuthority::StandaloneCore,
+        None,
         None,
     );
     assert!(requests.is_empty());

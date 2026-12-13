@@ -506,6 +506,44 @@ impl CnCGameEngine {
                 return Err("native LeftHUD requires its receiving mouse service".into());
             }
         }
+        self.with_native_window_input(
+            control_bar_observation,
+            msg != WindowMessage::MousePos,
+            input_provenance,
+            |owner, context| {
+                game_client::gui::window_manager::dispatch_os_mouse_to_window_manager_with_control_bar_for_owner(
+                    owner, msg, x, y, facts, context,
+                )
+            },
+        )
+    }
+
+    /// Borrow the same preferences, recorder and completion hooks as WND.
+    /// The projected control already won hit testing in the toolkit.
+    #[cfg(all(gpui_menu_native, feature = "game_client"))]
+    pub(in crate::cnc_game_engine) fn activate_gpui_owner_button(
+        &mut self,
+        name: &str,
+    ) -> Result<bool, String> {
+        self.with_native_window_input(
+            self.receiving_control_bar_callback_observation(),
+            false,
+            game_client::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
+            |owner, context| owner.activate_projected_menu_button(name, context),
+        )
+    }
+
+    #[cfg(feature = "game_client")]
+    fn with_native_window_input<R>(
+        &mut self,
+        control_bar_observation: game_client::gui::callbacks::control_bar_observation::ControlBarCallbackObservation,
+        include_roster: bool,
+        input_provenance: game_client::gui::control_bar::HostControlBarInputProvenance,
+        dispatch: impl FnOnce(
+            &game_client::gui::window_manager::WindowManagerOwner,
+            &mut game_client::gui::window_manager::ControlBarInputContext<'_>,
+        ) -> R,
+    ) -> Result<R, String> {
         let replay = matches!(
             self.game_logic.game_mode(),
             crate::game_logic::GameMode::Replay
@@ -514,10 +552,10 @@ impl CnCGameEngine {
         let tooltips_disabled = self.receiving_tooltips_disabled();
         // The observer roster is consumed by player-button notifications,
         // never by a cursor-position event or its enter/leave callbacks.
-        let diplomacy = (msg != WindowMessage::MousePos)
+        let diplomacy = include_roster
             .then(|| self.receiving_diplomacy_world_facts().ok())
             .flatten();
-        let observer_roster = (msg != WindowMessage::MousePos)
+        let observer_roster = include_roster
             .then(|| self.receiving_observer_roster())
             .flatten();
         let mut replay_operation =
@@ -598,14 +636,7 @@ impl CnCGameEngine {
             window_videos: Some(&mut videos.challenge),
             in_game_movies: Some(&mut videos.in_game),
         };
-        let result = game_client::gui::window_manager::dispatch_os_mouse_to_window_manager_with_control_bar_for_owner(
-            receiving_window_manager,
-            msg,
-            x,
-            y,
-            facts,
-            &mut context,
-        );
+        let result = dispatch(receiving_window_manager, &mut context);
         drop(context);
         drop(terrain_lod);
         drop(replay_version);

@@ -1,6 +1,125 @@
 //! Toolkit-independent input requests for existing menu controls.
 use super::prelude::*;
 
+pub(in crate::gui) fn projected_menu_target(
+    manager: &crate::gui::window_manager::WindowManager,
+    name: &str,
+) -> Option<Rc<RefCell<GameWindow>>> {
+    let window = manager.find_window_by_name(name)?;
+    let button = window.borrow();
+    if !button.is_enabled() || button.get_status().contains(WindowStatus::NO_INPUT) {
+        return None;
+    }
+    drop(button);
+    // A projected action cannot escape a modal or steal another drag.
+    if manager.get_capture().is_some() || manager.get_grab_window().is_some() {
+        return None;
+    }
+    let mut root = window.clone();
+    loop {
+        let current = root.borrow();
+        if current
+            .get_status()
+            .intersects(WindowStatus::HIDDEN | WindowStatus::DESTROYED)
+            || current
+                .get_layout()
+                .is_some_and(|layout| layout.borrow().is_hidden())
+        {
+            return None;
+        }
+        let Some(parent) = current.get_parent() else {
+            break;
+        };
+        drop(current);
+        root = parent;
+    }
+    if manager
+        .modal_window()
+        .is_some_and(|modal| !Rc::ptr_eq(&root, modal))
+    {
+        return None;
+    }
+    Some(window)
+}
+
+/// A projected activation has already passed toolkit hit testing. Arm only
+/// the gadget's release check, without moving the WND cursor, changing its
+/// hover owner or sending enter/leave notifications to the enclosing menu.
+pub(in crate::gui) fn with_projected_hover<R>(
+    window: &Rc<RefCell<GameWindow>>,
+    activate: impl FnOnce() -> R,
+) -> R {
+    let mut target = window.borrow_mut();
+    let (x, y) = target.get_cursor_position();
+    let arm = match target.widget() {
+        Some(WindowWidget::PushButton(button)) => !button.is_mouse_inside(),
+        Some(WindowWidget::CheckBox(check)) => !check.is_mouse_inside(),
+        _ => false,
+    };
+    if arm && let Some(widget) = target.widget_mut() {
+        widget.handle_input(&InputEvent::MouseEnter { x, y });
+    }
+    drop(target);
+    let result = activate();
+    if arm {
+        let mut target = window.borrow_mut();
+        if let Some(widget) = target.widget_mut() {
+            widget.handle_input(&InputEvent::MouseLeave { x, y });
+            target.sync_state_from_widget();
+        }
+    }
+    result
+}
+
+pub fn right_click_named_menu_button(name: &str, effects: &mut WindowEventEffects<'_>) -> bool {
+    if effects.menu_lifecycle_pending() {
+        return false;
+    }
+    let Some(window) = effects.with_manager_ref(|manager| projected_menu_target(manager, name))
+    else {
+        return false;
+    };
+    if !window
+        .borrow()
+        .get_status()
+        .contains(WindowStatus::RIGHT_CLICK)
+    {
+        return false;
+    }
+    match window.borrow().widget() {
+        Some(WindowWidget::PushButton(button)) if button.accepts_right_click() => {}
+        Some(WindowWidget::CheckBox(_)) => {}
+        _ => return false,
+    }
+    effects
+        .window_manager_owner
+        .expect("menu activation requires a receiving owner")
+        .record_widget_tree_navigation();
+    with_projected_hover(&window, || {
+        press_button(
+            &window,
+            [WindowMessage::RightDown, WindowMessage::RightUp],
+            effects,
+        )
+    })
+}
+
+fn press_button(
+    window: &Rc<RefCell<GameWindow>>,
+    phases: [WindowMessage; 2],
+    effects: &mut WindowEventEffects<'_>,
+) -> bool {
+    effects.with_manager(|manager, effects| {
+        let mut handled = false;
+        for phase in phases {
+            handled |= manager
+                .send_input_selected_with_message_sink(window, phase, 0, 0, false, effects)
+                .is_handled();
+        }
+        handled
+    })
+}
+
 /// Activate a projected button by identity. Its authored center can be
 /// outside the source window while the toolkit presents a visible control.
 /// GadgetPushButton.cpp:132–191 selects on down for check-like buttons and
@@ -10,44 +129,8 @@ pub fn activate_named_menu_button(name: &str, effects: &mut WindowEventEffects<'
     if effects.menu_lifecycle_pending() {
         return false;
     }
-    let Some(window) = effects.with_manager_ref(|manager| {
-        let window = manager.find_window_by_name(name)?;
-        let button = window.borrow();
-        if !button.is_enabled() || button.get_status().contains(WindowStatus::NO_INPUT) {
-            return None;
-        }
-        drop(button);
-
-        // A projected action cannot escape a modal or steal another drag.
-        if manager.get_capture().is_some() || manager.get_grab_window().is_some() {
-            return None;
-        }
-        let mut root = window.clone();
-        loop {
-            let current = root.borrow();
-            if current
-                .get_status()
-                .intersects(WindowStatus::HIDDEN | WindowStatus::DESTROYED)
-                || current
-                    .get_layout()
-                    .is_some_and(|layout| layout.borrow().is_hidden())
-            {
-                return None;
-            }
-            let Some(parent) = current.get_parent() else {
-                break;
-            };
-            drop(current);
-            root = parent;
-        }
-        if manager
-            .modal_window()
-            .is_some_and(|modal| !Rc::ptr_eq(&root, modal))
-        {
-            return None;
-        }
-        Some(window)
-    }) else {
+    let Some(window) = effects.with_manager_ref(|manager| projected_menu_target(manager, name))
+    else {
         log::debug!("Projected button unavailable or outside the active input scope: {name}");
         return false;
     };
@@ -76,15 +159,11 @@ pub fn activate_named_menu_button(name: &str, effects: &mut WindowEventEffects<'
             )
             .is_handled()
     } else {
-        effects.with_manager(|manager, effects| {
-            let mut handled = false;
-            for phase in [WindowMessage::LeftDown, WindowMessage::LeftUp] {
-                handled |= manager
-                    .send_input_selected_with_message_sink(&window, phase, 0, 0, false, effects)
-                    .is_handled();
-            }
-            handled
-        })
+        press_button(
+            &window,
+            [WindowMessage::LeftDown, WindowMessage::LeftUp],
+            effects,
+        )
     }
 }
 
@@ -258,7 +337,10 @@ mod tests {
             parent
                 .borrow_mut()
                 .set_system_callback(move |_, msg, id, _| {
-                    if msg == WindowMessage::GadgetSelected {
+                    if matches!(
+                        msg,
+                        WindowMessage::GadgetSelected | WindowMessage::GadgetRightClick
+                    ) {
                         assert_eq!(id, 7);
                         events.borrow_mut().push(msg);
                     }
@@ -289,6 +371,26 @@ mod tests {
                 );
             });
         }
+    }
+
+    #[test]
+    fn projected_right_click_requires_opt_in_and_leaves_no_hover_or_grab() {
+        crate::test_support::ensure_ambient_host();
+        WindowEventEffects::with_standalone(|effects| {
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let child = projected_button(effects, false, events.clone());
+            assert!(!right_click_named_menu_button(BUTTON, effects));
+            assert!(events.borrow().is_empty());
+            child.borrow_mut().set_status(WindowStatus::RIGHT_CLICK);
+            crate::gui::window_manager::apply_window_status_to_widget(&mut child.borrow_mut());
+            assert!(right_click_named_menu_button(BUTTON, effects));
+            use WindowMessage::{GadgetRightClick, RightDown, RightUp};
+            assert_eq!(&*events.borrow(), &[RightDown, RightUp, GadgetRightClick]);
+            assert!(
+                matches!(child.borrow().widget(), Some(WindowWidget::PushButton(button)) if !button.is_pressed() && !button.is_mouse_inside())
+            );
+            assert!(effects.with_manager_ref(|manager| manager.get_grab_window().is_none()));
+        });
     }
 
     #[test]

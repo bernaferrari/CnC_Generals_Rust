@@ -99,7 +99,9 @@ impl RenderPipeline {
         let Some(terrain) = self.native_terrain.as_ref() else {
             return;
         };
-        let planes = extract_frustum_planes(&(*projection_matrix * *view_matrix));
+        let view_projection = *projection_matrix * *view_matrix;
+        let planes = extract_frustum_planes(&view_projection);
+        let sea_level = terrain.visible_sea_level(view_projection);
         // Many props share one authored type. Resolve each spelling once per
         // frame, including deferred and missing models, before instance cull.
         let mut models: HashMap<&str, Option<Arc<W3DModel>>> = HashMap::new();
@@ -151,9 +153,11 @@ impl RenderPipeline {
                 world.transform_point3((model.bounding_box_min + model.bounding_box_max) * 0.5);
             let radius =
                 (model.bounding_box_max - model.bounding_box_min).length() * 0.5 * prop.scale.abs();
-            if !world_sphere_in_expanded_frustum(&planes, center, radius, camera_position) {
+            let admission = scene_visibility(&planes, center, radius, camera_position, sea_level);
+            if admission == SceneVisibility::Culled {
                 continue;
             }
+            let start = self.render_items.len();
             append_terrain_prop_model_items(
                 prop,
                 &model,
@@ -161,6 +165,11 @@ impl RenderPipeline {
                 camera_position,
                 &mut self.render_items,
             );
+            if admission == SceneVisibility::MirrorOnly {
+                for item in &mut self.render_items[start..] {
+                    item.sea_mirror_only = true;
+                }
+            }
         }
     }
     #[cfg(feature = "game_client")]

@@ -1277,6 +1277,59 @@ pub fn dispatch_os_mouse_to_window_manager_with_control_bar_for_owner(
                 .unwrap_or(false)
         },
     );
+    complete_control_input(owner, context);
+    result
+}
+
+impl WindowManagerOwner {
+    /// Send a toolkit activation to the original widget and its receiving
+    /// Options, replay or restart owner. No WND coordinates or grab needed.
+    pub fn activate_projected_menu_button(
+        &self,
+        name: &str,
+        context: &mut super::ControlBarInputContext<'_>,
+    ) -> bool {
+        if !context
+            .window_manager_owner
+            .is_some_and(|owner| Rc::ptr_eq(&self.state, &owner.state))
+            || context
+                .menu_host
+                .as_deref()
+                .is_some_and(|host| host.has_lifecycle_request())
+        {
+            return false;
+        }
+        let Some(window) = self.with_manager_ref(|manager| projected_menu_target(manager, name))
+        else {
+            return false;
+        };
+        if !matches!(
+            window.borrow().widget(),
+            Some(WindowWidget::PushButton(_) | WindowWidget::CheckBox(_))
+        ) {
+            return false;
+        }
+        self.record_widget_tree_navigation();
+        let handled = with_projected_hover(&window, || {
+            self.with_manager(|manager| {
+                let mut handled = false;
+                for phase in [WindowMessage::LeftDown, WindowMessage::LeftUp] {
+                    handled |= manager
+                        .send_input_selected(&window, phase, 0, 0, false, context)
+                        .is_handled();
+                }
+                handled
+            })
+        });
+        complete_control_input(self, context);
+        handled
+    }
+}
+
+fn complete_control_input(
+    owner: &WindowManagerOwner,
+    context: &mut super::ControlBarInputContext<'_>,
+) {
     if let Some(messages) = context.emitted_messages.as_deref_mut() {
         owner.with_manager(|manager| {
             context.control_bar.replay_pending_command_clicks_receiving(
@@ -1293,7 +1346,6 @@ pub fn dispatch_os_mouse_to_window_manager_with_control_bar_for_owner(
         );
     }
     owner.with_manager(|manager| context.complete_options_accept(manager));
-    result
 }
 
 /// Native receiving route. The manager callback/re-entry and shell policy are

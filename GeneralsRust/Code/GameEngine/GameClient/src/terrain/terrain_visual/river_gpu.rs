@@ -26,10 +26,18 @@ impl TerrainVisualImpl {
         &self,
         view_projection: Mat4,
     ) -> Option<(f32, &TextureView, &TextureView)> {
+        let level = self.visible_sea_level(view_projection)?;
+        self.water_plane.as_ref()?;
+        let details = self.river_gpu.sea_details.as_ref()?;
+        Some((level, &details.mirror, &details.mirror_depth))
+    }
+
+    /// Scene collection can precede first-frame GPU hydration. Use the same
+    /// map and clip test as the eventual render pass, independent of textures.
+    pub fn visible_sea_level(&self, view_projection: Mat4) -> Option<f32> {
         if !self.enabled || !self.config.water_enabled || self.height_map.is_none() {
             return None;
         }
-        self.water_plane.as_ref()?;
         let ([x0, z0], [x1, z1], level) = self.water_rules.sea_plane_bounds()?;
         let corners = [(x0, z0), (x1, z0), (x1, z1), (x0, z1)]
             .map(|(x, z)| view_projection * glam::Vec4::new(x, level, z, 1.));
@@ -43,8 +51,7 @@ impl TerrainVisualImpl {
         {
             return None;
         }
-        let details = self.river_gpu.sea_details.as_ref()?;
-        Some((level, &details.mirror, &details.mirror_depth))
+        Some(level)
     }
 
     fn create_river_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {

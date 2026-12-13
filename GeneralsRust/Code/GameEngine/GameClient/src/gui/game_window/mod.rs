@@ -69,7 +69,9 @@ pub use callbacks::*;
 pub use combo::*;
 pub use font::*;
 pub use listbox::*;
+pub(in crate::gui) use menu_selection::{projected_menu_target, with_projected_hover};
 pub use menu_selection::{
+    right_click_named_menu_button,
     activate_named_menu_button, select_named_menu_item, set_named_menu_slider, set_named_menu_text,
     submit_named_menu_text,
 };

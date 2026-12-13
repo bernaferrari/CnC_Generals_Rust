@@ -305,6 +305,13 @@ impl RenderPipeline {
 
         let view_proj = *projection_matrix * *view_matrix;
         let frustum_planes = extract_frustum_planes(&view_proj);
+        #[cfg(feature = "game_client")]
+        let sea_level = self
+            .native_terrain
+            .as_ref()
+            .and_then(|terrain| terrain.visible_sea_level(view_proj));
+        #[cfg(not(feature = "game_client"))]
+        let sea_level = None;
 
         let mut render_model_load_elapsed = Duration::ZERO;
         let mut render_item_build_elapsed = Duration::ZERO;
@@ -411,8 +418,8 @@ impl RenderPipeline {
                             graphics_system,
                             &receipt,
                             &observed,
-                            view_matrix,
-                            projection_matrix,
+                            &frustum_planes,
+                            sea_level,
                             camera_position,
                             delta_time,
                         )?;
@@ -610,12 +617,15 @@ impl RenderPipeline {
                     selection_radius,
                     world_matrix,
                 );
-                let in_frustum = world_sphere_in_expanded_frustum(
+                let admission = scene_visibility(
                     &frustum_planes,
                     cull_center,
                     cull_radius,
                     camera_position,
+                    sea_level,
                 );
+                let in_frustum = admission != SceneVisibility::Culled;
+                let mirror_only = admission == SceneVisibility::MirrorOnly;
                 if !in_frustum {
                     frustum_culled += 1;
                 }
@@ -1082,7 +1092,11 @@ impl RenderPipeline {
                             // submitted an eligible source render item.
                             if self.render_items.len() > render_item_count_before_model {
                                 #[cfg(feature = "game_client")]
-                                {
+                                if mirror_only {
+                                    for item in &mut self.render_items[render_item_count_before_model..] {
+                                        item.sea_mirror_only = true;
+                                    }
+                                } else {
                                     self.render_items[render_item_count_before_model]
                                         .native_projected_shadow_module_index = Some(draw_module_index);
                                 }
@@ -1161,6 +1175,7 @@ impl RenderPipeline {
                                         u.second_material_pass_opacity,
                                     );
 
+                                    render_item.sea_mirror_only = mirror_only;
                                     self.render_items.push(render_item);
                                 }
                             }
@@ -1228,6 +1243,7 @@ impl RenderPipeline {
                                         u.second_material_pass_opacity,
                                     );
 
+                                    render_item.sea_mirror_only = mirror_only;
                                     self.render_items.push(render_item);
                                 }
                             }
@@ -2400,6 +2416,7 @@ impl RenderPipeline {
         let use_shadow_volumes = game_engine::common::game_lod::use_shadow_volumes();
         for item in &mut self.render_items {
             let scale = if use_shadow_volumes
+                && !item.sea_mirror_only
                 && matches!(
                     item.render_pass,
                     RenderPass::ForwardOpaque | RenderPass::ForwardTransparent

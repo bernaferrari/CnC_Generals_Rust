@@ -466,6 +466,7 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
     rules.position = [-1., 0., -0.2];
     rules.extent = [100., 100.];
     terrain.admit_water_rules(rules);
+    assert_eq!(terrain.visible_sea_level(Mat4::IDENTITY), Some(-0.2));
     terrain.init_gpu_resources(device.clone(), queue.clone()).unwrap();
     let (_, mirror, _) = terrain.sea_mirror_targets(Mat4::IDENTITY).unwrap();
     assert_eq!(mirror.texture().width(), 256);
@@ -473,7 +474,21 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
     let boat = item(8, "boat", Vec3::new(0., 0.35, 0.));
     let key = format!("{}::{}::{}", boat.model_name, boat.mesh_index, boat.material_key);
     forward.mesh_cache.insert(key, triangle(&boat.model_name, Vec3::X));
-    for present in [true, false] {
+    // First share the normal boat, then route the same geometry exclusively
+    // to the mirror (a leak would light up the main pixel). Finally move it
+    // completely above the main frame while preserving its reflected center.
+    // A particle-only frame checks that the main camera upload cannot
+    // overwrite the reflected camera before their shared queue submission.
+    for (present, mirror_only, offset, particles) in [
+        (true, false, 0., false),
+        (true, true, 0., false),
+        (true, true, 0.7, false),
+        (false, false, 0., true),
+        (false, false, 0., false),
+    ] {
+        let view = Mat4::from_translation(Vec3::Y * offset);
+        let mut boat = item(8, "boat", Vec3::new(0., 0.35 + offset, 0.));
+        boat.sea_mirror_only = mirror_only;
         let items = if present { std::slice::from_ref(&boat) } else { &[] };
         let scene = readback_buffer(&device, "normal camera");
         let reflected = readback_buffer(&device, "reflected camera");
@@ -499,20 +514,53 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
         };
         forward.renderer.enqueue_scoped_native_pass(FramePhase::Terrain, ScopedNativePass::TerrainGround);
         forward.renderer.enqueue_scoped_native_pass(FramePhase::StaticSort, ScopedNativePass::TerrainWater);
+        if particles {
+            use game_client::effects::particle_manager::{
+                ParticlePriorityType, ParticleShaderType, ParticleSystemManager,
+                ParticleSystemTemplate, ParticleType,
+            };
+            use game_client::effects::particle_system::{Particle, ParticleInfo};
+
+            let mut manager = ParticleSystemManager::new();
+            let mut template = ParticleSystemTemplate::new("Sea test".into());
+            let info = template.info_mut();
+            info.particle_type = ParticleType::Particle;
+            info.shader_type = ParticleShaderType::Alpha;
+            info.priority = ParticlePriorityType::AlwaysRender;
+            info.particle_type_name = "default".into();
+            info.is_ground_aligned = false;
+            manager.create_particle_system_with_id_and_random(
+                &Arc::new(template), 1, false, &mut |lo, _| lo,
+            ).unwrap();
+            let mut particle = Particle::new(&ParticleInfo::default(), 0, 0);
+            particle.position = Vec3::new(0., 0.5, 0.35);
+            particle.color = [1.; 3];
+            particle.alpha = 1.;
+            particle.size = 0.25;
+            particle.lifetime_left = 10;
+            manager.admit_particle(1, particle).unwrap();
+            let prepared = ForwardPass::prepare_client_particles(
+                &mut manager, view, Mat4::IDENTITY, Vec3::ZERO, 0., -1., Some(-0.2),
+            ).unwrap();
+            assert!(forward.enqueue_client_effect_draw(
+                &view, &Mat4::IDENTITY, Vec3::ZERO, 0., -1., vec![], Some(prepared),
+            ));
+        }
         forward.render(
-            &mut graphics, items, &Mat4::IDENTITY, &Mat4::IDENTITY, Vec3::ZERO,
+            &mut graphics, items, &view, &Mat4::IDENTITY, -Vec3::Y * offset,
             None, None, false, None, None, Some(&mut read), None, Some(&terrain),
             wgpu::Color::BLACK,
         ).unwrap();
         let mirror_pixels = pixels(&device, &reflected);
         let sample = pixel(&mirror_pixels, 16, 16);
-        assert_eq!(brightness(sample) > 32, present, "mirror pixel {sample:?}");
-        if present {
+        assert_eq!(brightness(sample) > 32, present || particles, "mirror pixel {sample:?} particles={particles}");
+        if present || particles {
             let main = pixels(&device, &scene);
-            assert!(brightness(pixel(&main, 16, 10)) > 32);
+            assert_eq!(brightness(pixel(&main, 16, 10)) > 32, !mirror_only);
         }
     }
     rules.water_type = 0;
     terrain.admit_water_rules(rules);
+    assert_eq!(terrain.visible_sea_level(Mat4::IDENTITY), None);
     assert!(terrain.sea_mirror_targets(Mat4::IDENTITY).is_none());
 }

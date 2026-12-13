@@ -349,13 +349,26 @@ impl ForwardPass {
         position: Vec3,
         time: f32,
         min_height: f32,
-    ) -> Option<game_client::effects::particle_renderer::ParticleRenderFrame> {
+        sea_level: Option<f32>,
+    ) -> Option<super::NativeParticleFrame> {
         let camera = ParticleCamera::capture(view, projection, position, time, min_height)?;
+        // Capture the auxiliary view first. The final cull and the only
+        // committed random stream advance belong to the main camera.
+        let mirror = sea_level.and_then(|level| {
+            let reflected = ParticleCamera::sea_mirror(view, projection, position, time, level)?;
+            manager.cull_particles_to_visible_box(
+                reflected.visible.center,
+                reflected.visible.extent,
+                512,
+            );
+            manager.prepare_sea_particle_frame(&reflected.uniforms)
+        });
         manager.cull_particles_to_visible_box(camera.visible.center, camera.visible.extent, 512);
         let use_heat = game_engine::common::global_data::read_safe()
             .map(|rules| rules.use_heat_effects)
             .unwrap_or(true);
-        manager.prepare_render_frame(&camera.uniforms, use_heat)
+        let scene = manager.prepare_render_frame(&camera.uniforms, use_heat)?;
+        Some(super::NativeParticleFrame { scene, mirror })
     }
 
     /// Queue GameClient particle and decal draws on Main's sole WGPU
@@ -370,7 +383,7 @@ impl ForwardPass {
         time: f32,
         min_terrain_height: f32,
         native_radius_items: Vec<game_client::effects::decals::DecalRenderItem>,
-        prepared_particles: Option<game_client::effects::particle_renderer::ParticleRenderFrame>,
+        prepared_particles: Option<super::NativeParticleFrame>,
     ) -> bool {
         if self.particle_renderer.is_none() {
             return false;
@@ -414,6 +427,7 @@ impl ForwardPass {
             radius_items: native_radius_items,
             particles: prepared_particles,
         } = data;
+        let prepared_particles = prepared_particles.map(|frame| frame.scene);
 
         if frame.depth_view().is_none() {
             // The renderer was constructed for a depth-backed Main frame;
@@ -685,7 +699,7 @@ impl ForwardPass {
                     crate::graphics::sprite_stack::decode_archive_texture_for_slicer(&assets, name)
                 };
                 for (idx, item) in render_items.iter().enumerate() {
-                    if !renderable_passes.contains(&item.render_pass) {
+                    if item.sea_mirror_only || !renderable_passes.contains(&item.render_pass) {
                         continue;
                     }
                     let is_ghost =
@@ -798,6 +812,11 @@ impl ForwardPass {
                     continue;
                 }
 
+                #[cfg(feature = "game_client")]
+                if item.sea_mirror_only && sea_mirror.is_none() {
+                    continue;
+                }
+
                 // Prepare mesh instance - handles missing models gracefully
                 match self.prepare_mesh_instance(graphics_system, item, lighting) {
                     Ok(Some(mesh)) => {
@@ -806,7 +825,20 @@ impl ForwardPass {
                         // them after postRender using the new camera.
                         if !skip_scene && filter_scene::is_locked_filter_item(item, locked_binding)
                         {
-                            locked_meshes.push(mesh);
+                            if !item.sea_mirror_only {
+                                locked_meshes.push(mesh);
+                            }
+                            continue;
+                        }
+                        #[cfg(feature = "game_client")]
+                        let reflect = sea_mirror.is_some()
+                            && mesh.is_not_hidden_at_all()
+                            && !mesh.is_disabled_by_debugger;
+                        #[cfg(feature = "game_client")]
+                        if item.sea_mirror_only {
+                            if reflect {
+                                reflected_meshes.push(mesh);
+                            }
                             continue;
                         }
                         let occlusion_mesh = occlusion.as_ref().and_then(|frame| {
@@ -815,9 +847,7 @@ impl ForwardPass {
                         // Reflect only accepted visible meshes. The same prepared
                         // instance carries pose, textures, tint and shroud.
                         #[cfg(feature = "game_client")]
-                        let reflected = sea_mirror
-                            .filter(|_| mesh.is_not_hidden_at_all() && !mesh.is_disabled_by_debugger)
-                            .map(|_| Arc::clone(&mesh));
+                        let reflected = reflect.then(|| Arc::clone(&mesh));
                         // Queue mesh for rendering
                         if let Err(e) =
                             renderer.queue_mesh_with_shadow(mesh, item.casts_volume_shadow)
@@ -984,6 +1014,13 @@ impl ForwardPass {
                         renderer_handle.lock().map_err(|_| {
                             ww3d_renderer_3d::Error::InvalidOperation("sea mirror renderer poisoned".into())
                         })?.render_sea_mirror(frame, &reflected_meshes, level, color, depth)?;
+                        if let Some(renderer) = particle_renderer.as_mut() {
+                            for effects in &pending_effects {
+                                if let Some(mirror) = effects.particles.as_ref().and_then(|p| p.mirror.as_ref()) {
+                                    renderer.render_prepared_sea_particles(frame.encoder(), color, depth, mirror);
+                                }
+                            }
+                        }
                     }
                 }
                 let rect = viewport.attachment_rect(frame.size());

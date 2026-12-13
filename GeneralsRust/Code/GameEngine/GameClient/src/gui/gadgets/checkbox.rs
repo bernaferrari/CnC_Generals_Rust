@@ -160,6 +160,10 @@ impl CheckBox {
         }
     }
 
+    pub(in crate::gui) fn is_mouse_inside(&self) -> bool {
+        self.mouse_inside
+    }
+
     /// Toggle checked state
     pub fn toggle(&mut self) {
         self.set_checked(!self.checked);

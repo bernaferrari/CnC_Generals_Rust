@@ -520,6 +520,9 @@ pub struct RenderItem {
     /// Exact ownership domain for this item.
     pub owner: RenderItemOwner,
 
+    /// Outside the primary view but visible to the type-2 water camera.
+    pub(super) sea_mirror_only: bool,
+
     /// One retained source item per Main Draw model, consumed after scene culling.
     pub(super) native_projected_shadow_module_index: Option<u32>,
 
@@ -675,6 +678,7 @@ impl RenderItem {
         Self {
             object_id,
             owner: RenderItemOwner::Object(object_id),
+            sea_mirror_only: false,
             native_projected_shadow_module_index: None,
             ghost_render_state: None,
             legacy_model_draw_source: None,

@@ -2,6 +2,24 @@ use crate::assets::models::test_animation::{motion, raw_animation, visibility};
 use super::*;
 use crate::assets::models::BlendMode;
 
+#[test]
+fn scene_visibility_admits_only_the_reflected_frustum_beyond_the_main_view() {
+    let projection =
+        glam::camera::rh::proj::directx::orthographic(-100., 100., -100., 100., 1., 2000.);
+    let planes = extract_frustum_planes(&projection);
+    let classify = |x, y, level| {
+        scene_visibility(&planes, Vec3::new(x, y, -500.), 1., Vec3::ZERO, level)
+    };
+    // The top of an object above the camera frame is inside it at y = -50
+    // only when the active sea is at height 60.
+    assert_eq!(classify(0., 170., None), SceneVisibility::Culled);
+    assert_eq!(classify(0., 170., Some(0.)), SceneVisibility::Culled);
+    assert_eq!(classify(0., 170., Some(60.)), SceneVisibility::MirrorOnly);
+    assert_eq!(classify(350., 170., Some(60.)), SceneVisibility::Culled);
+    assert_eq!(classify(0., 0., Some(60.)), SceneVisibility::Main);
+    assert_eq!(classify(0., 0., None), SceneVisibility::Main);
+}
+
 fn bridge_test_pivot(name: &str, parent_idx: u32) -> crate::assets::W3dPivot {
     crate::assets::W3dPivot {
         name: name.to_string(),

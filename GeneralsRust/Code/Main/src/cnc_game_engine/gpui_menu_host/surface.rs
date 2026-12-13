@@ -418,8 +418,21 @@ impl Surface {
         }
         let mut indexed = false;
         let mut missed = 0;
+        let mut direct = 0;
         renderer.project_windows(|output| {
             let draw = match output {
+                WindowOutput::Image(image, texture, clip) => {
+                    let [r, g, b, _] = color(image.color).to_be_bytes();
+                    let Some(art) = self.sprite(texture, image.uv, image.rotated, [r, g, b], &mut indexed) else {
+                        missed += 1;
+                        return false;
+                    };
+                    let gray = image.blend == UIBlendMode::Grayscale;
+                    let opacity = image_opacity(image.color[3], gray);
+                    self.next.push((clip, Paint::Image(image.rect, art, gray, opacity)));
+                    direct += 1;
+                    return true;
+                }
                 WindowOutput::Control(id) => {
                     self.push_control(id);
                     return true;
@@ -443,7 +456,7 @@ impl Surface {
         });
         if log::log_enabled!(log::Level::Trace) {
             log::trace!(
-                "GPUI winRepaint {} primitives, {missed} GPU-only draws",
+                "GPUI winRepaint {} primitives, {missed} GPU-only draws, {direct} direct images",
                 self.next.len()
             );
         }

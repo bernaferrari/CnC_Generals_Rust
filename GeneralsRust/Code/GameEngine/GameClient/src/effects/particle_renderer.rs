@@ -610,6 +610,83 @@ impl TracerRayFxRenderInput<'_> {
     }
 }
 
+struct ParticleViewBuffers {
+    uniform_buffer: wgpu::Buffer,
+    uniform_bind_group: wgpu::BindGroup,
+    instance_buffer: Option<wgpu::Buffer>,
+}
+
+impl ParticleViewBuffers {
+    fn new(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> Self {
+        // Create uniform buffer
+        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("Particle Uniforms"),
+            size: std::mem::size_of::<ParticleUniforms>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
+        // Create uniform bind group
+        let uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Particle Uniform Bind Group"),
+            layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: uniform_buffer.as_entire_binding(),
+            }],
+        });
+
+        Self {
+            uniform_buffer,
+            uniform_bind_group,
+            instance_buffer: None,
+        }
+    }
+
+    /// Copy all batch vertices into the persistent instance buffer (growing it
+    /// when needed) and return each batch's byte range (`None` = empty batch).
+    fn upload_batch_instances(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        batches: &[prepared_frame::PreparedParticleBatch],
+    ) -> Vec<Option<std::ops::Range<u64>>> {
+        let byte_len = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+        let total: u64 = batches
+            .iter()
+            .map(|batch| byte_len(std::mem::size_of_val(batch.vertices.as_slice())))
+            .sum();
+        if total == 0 {
+            return vec![None; batches.len()];
+        }
+        let capacity = self.instance_buffer.as_ref().map_or(0, wgpu::Buffer::size);
+        if capacity < total {
+            self.instance_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("Particle Instance Buffer"),
+                size: total.next_power_of_two().max(64 * 1024),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
+        let ranges = batches
+            .iter()
+            .map(|batch| {
+                if batch.vertices.is_empty() {
+                    return None;
+                }
+                let start = byte_len(bytes.len());
+                bytes.extend_from_slice(bytemuck::cast_slice(&batch.vertices));
+                Some(start..byte_len(bytes.len()))
+            })
+            .collect();
+        if let Some(buffer) = self.instance_buffer.as_ref() {
+            queue.write_buffer(buffer, 0, &bytes);
+        }
+        ranges
+    }
+}
+
 pub struct ParticleRenderer {
     /// Per-frame geometry for weather/tracers/heat haze/decals (R6).
     geometry_ring: FrameGeometryRing,
@@ -628,9 +705,10 @@ pub struct ParticleRenderer {
     decal_additive_pipeline: wgpu::RenderPipeline,
     heat_haze_pipeline: wgpu::RenderPipeline,
 
-    /// Uniform buffer
-    uniform_buffer: wgpu::Buffer,
-    uniform_bind_group: wgpu::BindGroup,
+    // Both passes are encoded before queue submission. Queue writes to a
+    // shared buffer would make the mirror draw read the main camera's data.
+    scene_view: ParticleViewBuffers,
+    sea_view: Option<ParticleViewBuffers>,
     texture_bind_group_layout: wgpu::BindGroupLayout,
 
     /// Texture atlas for particle textures
@@ -640,16 +718,6 @@ pub struct ParticleRenderer {
     /// fail-closed default texture, but do not re-query the archive every
     /// frame for an authored asset that is not installed.
     unavailable_textures: HashSet<String>,
-
-    /// Current-frame particle submissions, one per live `ParticleSystem` in
-    /// the manager's creation order.  C++ `W3DParticleSystemManager::doParticles`
-    /// renders each system before advancing its list iterator; do not coalesce
-    /// equal texture/shader systems through a `HashMap`, because alpha and
-    /// additive composition are order-visible.
-    batches: Vec<ParticleBatch>,
-    /// Persistent instance buffer shared by every batch of a frame (one
-    /// `write_buffer` per frame instead of one new buffer per batch).
-    instance_buffer: Option<wgpu::Buffer>,
 
     /// Default texture for particles without specific texture
     default_texture: wgpu::Texture,
@@ -715,14 +783,6 @@ impl ParticleRenderer {
         surface_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
     ) -> Result<Self, Box<dyn std::error::Error>> {
-        // Create uniform buffer
-        let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("Particle Uniforms"),
-            size: std::mem::size_of::<ParticleUniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-
         // Create bind group layout for uniforms
         let uniform_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -763,15 +823,7 @@ impl ParticleRenderer {
                 ],
             });
 
-        // Create uniform bind group
-        let uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Particle Uniform Bind Group"),
-            layout: &uniform_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
-        });
+        let scene_view = ParticleViewBuffers::new(&device, &uniform_bind_group_layout);
 
         // Create render pipeline layout
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1330,16 +1382,14 @@ impl ParticleRenderer {
             decal_additive_pipeline,
             heat_haze_pipeline,
 
-            uniform_buffer,
-            uniform_bind_group,
+            scene_view,
+            sea_view: None,
             texture_bind_group_layout,
 
             texture_atlas: HashMap::new(),
             texture_bind_groups: HashMap::new(),
             unavailable_textures: HashSet::new(),
 
-            batches: Vec::new(),
-            instance_buffer: None,
 
             default_texture,
             default_bind_group,
@@ -1351,46 +1401,6 @@ impl ParticleRenderer {
 
             stats: ParticleRenderStats::default(),
         })
-    }
-
-    /// Copy all batch vertices into the persistent instance buffer (growing it
-    /// when needed) and return each batch's byte range (`None` = empty batch).
-    fn upload_batch_instances(&mut self) -> Vec<Option<std::ops::Range<u64>>> {
-        let byte_len = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
-        let total: u64 = self
-            .batches
-            .iter()
-            .map(|batch| byte_len(std::mem::size_of_val(batch.vertices.as_slice())))
-            .sum();
-        if total == 0 {
-            return vec![None; self.batches.len()];
-        }
-        let capacity = self.instance_buffer.as_ref().map_or(0, wgpu::Buffer::size);
-        if capacity < total {
-            self.instance_buffer = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Particle Instance Buffer"),
-                size: total.next_power_of_two().max(64 * 1024),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }));
-        }
-        let mut bytes = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
-        let ranges = self
-            .batches
-            .iter()
-            .map(|batch| {
-                if batch.vertices.is_empty() {
-                    return None;
-                }
-                let start = byte_len(bytes.len());
-                bytes.extend_from_slice(bytemuck::cast_slice(&batch.vertices));
-                Some(start..byte_len(bytes.len()))
-            })
-            .collect();
-        if let Some(buffer) = self.instance_buffer.as_ref() {
-            self.queue.write_buffer(buffer, 0, &bytes);
-        }
-        ranges
     }
 
     /// Render all particle systems through an explicitly owned smudge manager.
@@ -1449,44 +1459,59 @@ impl ParticleRenderer {
         render_pass: &mut wgpu::RenderPass<'_>,
         prepared: &ParticleRenderFrame,
     ) {
+        self.render_particle_view(render_pass, prepared, false);
+    }
+
+    /// Composite particles over the reflected meshes before water samples them.
+    pub fn render_prepared_sea_particles(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        prepared: &ParticleRenderFrame,
+    ) {
+        if prepared.batches.is_empty() {
+            return;
+        }
+        self.preload_authored_textures(prepared.preloaded_texture_assets());
+        let mut pass = begin_load_pass(encoder, "Sea mirror particles", color, depth);
+        self.render_particle_view(&mut pass, prepared, true);
+    }
+
+    fn render_particle_view(
+        &mut self,
+        render_pass: &mut wgpu::RenderPass<'_>,
+        prepared: &ParticleRenderFrame,
+        mirror: bool,
+    ) {
         let start_time = crate::ClientInstant::now();
         self.stats.reset_frame_counters();
         self.stats.particles_rendered = prepared.particles_rendered;
         self.stats.source_particle_count = prepared.source_particle_count;
+        // Preserve creation order and reuse the frozen vertices directly.
+        for batch in &prepared.batches {
+            if !batch.vertices.is_empty() {
+                self.ensure_authored_texture_loaded(&batch.texture_name);
+            }
+        }
+        let view = if mirror {
+            self.sea_view.get_or_insert_with(|| {
+                ParticleViewBuffers::new(&self.device, &self.alpha_pipeline.get_bind_group_layout(0))
+            })
+        } else {
+            &mut self.scene_view
+        };
         self.queue.write_buffer(
-            &self.uniform_buffer,
+            &view.uniform_buffer,
             0,
             bytemuck::cast_slice(&[prepared.uniforms]),
         );
-        self.batches.clear();
-        self.batches.extend(prepared.batches.iter().map(|source| {
-            let mut batch = ParticleBatch::new(source.shader_type, source.texture_name.clone());
-            batch.vertices.clone_from(&source.vertices);
-            batch
-        }));
-
-        // C++ ParticleSystemManager preloads direct `ParticleName` textures.
-        // The Rust WGPU renderer owns its own texture atlas, so hydrate an
-        // authored texture the first time a live batch needs it.  This uses
-        // the normal BIG-backed image resolver rather than a guessed path.
-        let texture_names: Vec<String> = self
-            .batches
-            .iter()
-            .filter(|batch| !batch.vertices.is_empty())
-            .map(|batch| batch.texture_name.clone())
-            .collect();
-        for texture_name in texture_names {
-            self.ensure_authored_texture_loaded(&texture_name);
-        }
-
-        // Upload every batch into one persistent instance buffer; each batch
-        // draws its own contiguous range.
-        let instance_ranges = self.upload_batch_instances();
+        let instance_ranges = view.upload_batch_instances(&self.device, &self.queue, &prepared.batches);
 
         // Render batches
         {
             // Set uniform bind group
-            render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+            render_pass.set_bind_group(0, &view.uniform_bind_group, &[]);
 
             // Set billboard vertices
             render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
@@ -1494,8 +1519,8 @@ impl ParticleRenderer {
             let mut rendered_batches = 0usize;
 
             // Render each batch
-            for (batch, instances) in self.batches.iter().zip(&instance_ranges) {
-                let Some((instance_buffer, instances)) = self
+            for (batch, instances) in prepared.batches.iter().zip(&instance_ranges) {
+                let Some((instance_buffer, instances)) = view
                     .instance_buffer
                     .as_ref()
                     .zip(instances.as_ref())
@@ -1560,7 +1585,7 @@ impl ParticleRenderer {
         }
 
         self.queue
-            .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
+            .write_buffer(&self.scene_view.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
 
         let mut vertices = Vec::with_capacity(particles.len());
         for particle in particles {
@@ -1617,7 +1642,7 @@ impl ParticleRenderer {
             });
 
             render_pass.set_pipeline(&self.alpha_pipeline);
-            render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+            render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
             render_pass.set_bind_group(1, &self.default_bind_group, &[]);
             render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
             render_pass.set_vertex_buffer(1, vertex_buffer.slice(..));
@@ -1700,7 +1725,7 @@ impl ParticleRenderer {
             return;
         }
         self.queue
-            .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
+            .write_buffer(&self.scene_view.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
         let vertex_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&vertices));
         {
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1727,7 +1752,7 @@ impl ParticleRenderer {
                 multiview_mask: None,
             });
             render_pass.set_pipeline(&self.additive_pipeline);
-            render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+            render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
             render_pass.set_bind_group(1, &self.default_bind_group, &[]);
             render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
             render_pass.set_vertex_buffer(1, vertex_buffer.slice(..));
@@ -1763,13 +1788,13 @@ impl ParticleRenderer {
             self.copy_scene_for_heat_haze(scene.encoder(), source);
         }
         self.queue
-            .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
+            .write_buffer(&self.scene_view.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
         let vertex_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&vertices));
         let index_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&indices));
         {
             let render_pass = scene.scene_pass();
             render_pass.set_pipeline(&self.heat_haze_pipeline);
-            render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+            render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
             let scene_bind_group = self
                 .scene_copy_bind_group
                 .as_ref()
@@ -1834,7 +1859,7 @@ impl ParticleRenderer {
         }
 
         self.queue
-            .write_buffer(&self.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
+            .write_buffer(&self.scene_view.uniform_buffer, 0, bytemuck::cast_slice(&[*uniforms]));
 
         // C++ flushDecals batches by texture + ShadowType. Group the same way.
         let mut groups: Vec<(String, u32, Vec<DecalVertex>)> = Vec::new();
@@ -1877,7 +1902,7 @@ impl ParticleRenderer {
                     .get(&texture_name)
                     .unwrap_or(&self.default_bind_group);
                 render_pass.set_pipeline(pipeline);
-                render_pass.set_bind_group(0, &self.uniform_bind_group, &[]);
+                render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
                 render_pass.set_bind_group(1, bind_group, &[]);
                 render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
                 render_pass.draw(0..vertices.len() as u32, 0..1);
@@ -2651,6 +2676,41 @@ mod tests {
             _ => panic!("unexpected factor"),
         }
     }
+    #[test]
+    fn sea_particle_capture_freezes_its_cull_and_leaves_scene_heat_rng_untouched() {
+        crate::test_support::ensure_ambient_host();
+        let _guard = HEAT_SMUDGE_TEST_LOCK.lock();
+        let mut manager = ParticleSystemManager::new();
+        for (id, name) in [(1, "Reflection"), (2, "Main"), (3, "SMUDGE RESERVED")] {
+            let mut template = ParticleSystemTemplate::new(name.into());
+            template.info_mut().particle_type = ParticleType::Particle;
+            template.info_mut().particle_type_name = name.into();
+            template.info_mut().shader_type = ParticleShaderType::Alpha;
+            template.info_mut().priority = ParticlePriorityType::AlwaysRender;
+            manager.create_particle_system_with_id_and_random(
+                &Arc::new(template), id, false, &mut |lo, _| lo,
+            ).unwrap();
+            let x = if id == 1 { 100. } else { 0. };
+            manager.admit_particle(id, live_particle(x, 0., 0., 2., 0.75)).unwrap();
+        }
+        let uniforms = ParticleUniforms::default();
+        manager.seed_presentation_random(72);
+        manager.cull_particles_to_visible_box([100., 0., 0.], [10.; 3], 512);
+        let mirror = manager.prepare_sea_particle_frame(&uniforms).unwrap();
+        manager.cull_particles_to_visible_box([0.; 3], [10.; 3], 512);
+        let heat_only = manager.prepare_sea_particle_frame(&uniforms).unwrap();
+        let scene = manager.prepare_render_frame(&uniforms, true).unwrap();
+        assert_eq!(mirror.batches.len(), 1);
+        assert_eq!(mirror.batches[0].texture_name, "Reflection");
+        assert_eq!(scene.batches.len(), 1);
+        assert_eq!(scene.batches[0].texture_name, "Main");
+        assert!(heat_only.heat_smudges().is_empty());
+        assert_eq!(scene.heat_smudges().len(), 1);
+        manager.seed_presentation_random(72);
+        let control = manager.prepare_render_frame(&uniforms, true).unwrap();
+        assert_eq!(scene.heat_smudges(), control.heat_smudges());
+    }
+
     #[test]
     fn prepared_particle_frame_keeps_real_manager_order_culling_and_peer_identity() {
         crate::test_support::ensure_ambient_host();

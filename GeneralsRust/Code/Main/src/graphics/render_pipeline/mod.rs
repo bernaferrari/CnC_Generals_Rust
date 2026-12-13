@@ -254,6 +254,35 @@ pub(super) fn extract_frustum_planes(view_proj: &Mat4) -> [CullingPlane; 6] {
     ]
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SceneVisibility {
+    Main,
+    MirrorOnly,
+    Culled,
+}
+
+fn scene_visibility(
+    planes: &[CullingPlane; 6],
+    center: Vec3,
+    radius: f32,
+    camera: Vec3,
+    sea_level: Option<f32>,
+) -> SceneVisibility {
+    if world_sphere_in_expanded_frustum(planes, center, radius, camera) {
+        return SceneVisibility::Main;
+    }
+    // W3DWater.cpp renders the scene again with the reflected camera. Reflect
+    // the sphere instead, reusing the same planes, radius and near-camera pad.
+    // The target's clip-space vertical flip only exchanges top and bottom.
+    if let Some(level) = sea_level {
+        let reflected = Vec3::new(center.x, 2.0 * level - center.y, center.z);
+        if world_sphere_in_expanded_frustum(planes, reflected, radius, camera) {
+            return SceneVisibility::MirrorOnly;
+        }
+    }
+    SceneVisibility::Culled
+}
+
 pub(super) fn world_sphere_in_expanded_frustum(
     planes: &[CullingPlane; 6],
     world_position: Vec3,
@@ -959,6 +988,8 @@ mod hlod_aggregate_render;
 mod material_draw_inputs;
 #[cfg(feature = "game_client")]
 mod particle_camera;
+#[cfg(feature = "game_client")]
+pub use particle_camera::NativeParticleFrame;
 mod pipeline_collect;
 mod pipeline_debug;
 mod pipeline_drawable_state;
@@ -1013,7 +1044,7 @@ mod native_draw_receiver_tests;
 struct NativeClientEffectFrame {
     uniforms: game_client::effects::particle_renderer::ParticleUniforms,
     radius_items: Vec<game_client::effects::decals::DecalRenderItem>,
-    particles: Option<game_client::effects::particle_renderer::ParticleRenderFrame>,
+    particles: Option<NativeParticleFrame>,
 }
 
 #[cfg(feature = "game_client")]

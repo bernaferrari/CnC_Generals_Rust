@@ -267,12 +267,44 @@ pub struct WindowPaint<'a> {
 pub enum WindowOutput<'a> {
     Paint(WindowPaint<'a>),
     Control(i32),
+    Image(&'a WindowImage, &'a TextureView, Option<UIRect>),
+}
+
+/// Clipped DrawImage coordinates before GPU tessellation. Both hosts use the
+/// same gamma, atlas rotation and per-window opacity from the display.
+pub struct WindowImage {
+    pub rect: UIRect,
+    pub uv: UIRect,
+    pub color: [f32; 4],
+    pub rotated: bool,
+    pub blend: UIBlendMode,
+}
+
+impl WindowImage {
+    fn vertices(&self) -> [UIVertex; 4] {
+        let UIRect { x, y, width, height } = self.rect;
+        let uv = self.uv;
+        let (u, v, r, b) = (uv.x, uv.y, uv.x + uv.width, uv.y + uv.height);
+        let coords = if self.rotated {
+            [[r, v], [r, b], [u, b], [u, v]]
+        } else {
+            [[u, v], [r, v], [r, b], [u, b]]
+        };
+        let points = [[x, y], [x + width, y], [x + width, y + height], [x, y + height]];
+        std::array::from_fn(|i| UIVertex {
+            position: [points[i][0], points[i][1], 0.0],
+            tex_coord: coords[i],
+            color: self.color,
+        })
+    }
 }
 
 #[derive(Default)]
 struct WindowProjection {
     start: Option<usize>,
     controls: Vec<(usize, i32)>,
+    images: Vec<(usize, WindowImage)>,
+    defer_images: bool,
     labels: Vec<(usize, TextLayout, Box<str>, bool)>,
     video: HashMap<TextureView, (u32, u32, Vec<u8>)>,
 }
@@ -1411,6 +1443,7 @@ impl UIRenderer {
         std::mem::swap(&mut self.frame_buffers, &mut hud.buffers);
         std::mem::swap(&mut self.projection, &mut hud.projection);
         self.begin_window_projection();
+        self.projection.defer_images = false;
         paint(self);
         std::mem::swap(&mut self.projection, &mut hud.projection);
         std::mem::swap(&mut self.frame_buffers, &mut hud.buffers);
@@ -1421,7 +1454,35 @@ impl UIRenderer {
     /// Earlier scene annotations and world-space effects stay on WGPU.
     pub fn begin_window_projection(&mut self) {
         self.projection.start = Some(self.frame_buffers.queued_draws.len());
+        self.projection.defer_images = true;
         self.projection.controls.clear();
+        self.projection.images.clear();
+    }
+
+    /// Reserve the original draw position so even a rejected sprite keeps its
+    /// scissor and relative order. Only rejected sprites need GPU geometry.
+    pub(crate) fn project_image(&mut self, texture: &Arc<TextureView>, image: WindowImage) -> bool {
+        if self.projection.start.is_none() || !self.projection.defer_images
+            || image.blend == UIBlendMode::Additive
+            || image.rect.width <= 0.0 || image.rect.height <= 0.0
+            || image.uv.width <= 0.0 || image.uv.height <= 0.0
+        {
+            return false;
+        }
+        let draws = &mut self.frame_buffers.queued_draws;
+        if draws.len() < Self::MAX_DRAW_COMMANDS_PER_FRAME {
+            let blend_mode = image.blend;
+            self.projection.images.push((draws.len(), image));
+            draws.push(QueuedUiDraw {
+                index_start: 0,
+                index_count: 0,
+                texture: Some(texture.clone()),
+                blend_mode,
+                scissor_rect: None,
+                z_order: 0.0,
+            });
+        }
+        true
     }
 
     /// Consecutive controls can share a GPU command boundary. Keep their
@@ -1461,7 +1522,8 @@ impl UIRenderer {
         let mut labels = self.projection.labels.iter().peekable();
         let mut controls = self.projection.controls.iter().copied().peekable();
         let mut index = 0;
-        buffers.queued_draws.retain(|draw| {
+        let mut images = self.projection.images.iter().peekable();
+        buffers.queued_draws.retain_mut(|draw| {
             let i = index;
             index += 1;
             if i < start {
@@ -1469,6 +1531,20 @@ impl UIRenderer {
             }
             while let Some((_, id)) = controls.next_if(|(key, _)| *key == i) {
                 accept(WindowOutput::Control(id));
+            }
+            if let Some((_, image)) = images.next_if(|(key, _)| *key == i) {
+                let texture = draw.texture.as_deref().expect("projected image has a texture");
+                if accept(WindowOutput::Image(image, texture, draw.scissor_rect))
+                    || !Self::vertex_budget_allows(buffers.queued_vertices.len(), 4)
+                {
+                    return false;
+                }
+                let base = buffers.queued_vertices.len() as u32;
+                draw.index_start = buffers.queued_indices.len() as u32;
+                draw.index_count = 6;
+                buffers.queued_vertices.extend(image.vertices());
+                buffers.queued_indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
+                return true;
             }
             let text = labels.next_if(|(key, ..)| *key == i)
                 .map(|(_, layout, family, bold)| (layout, family.as_ref(), *bold));
@@ -2264,6 +2340,7 @@ impl UIRenderer {
     pub fn end_frame(&mut self) {
         self.projection.start = None;
         self.projection.controls.clear();
+        self.projection.images.clear();
         self.projection.labels.clear();
         self.projection.video.clear();
         self.frame_buffers.end();
@@ -2969,6 +3046,7 @@ mod video_texture_reuse_tests {
         let mut sequence = Vec::new();
         ui.project_windows(|output| {
             match output {
+                WindowOutput::Image(..) => panic!("unexpected image"),
                 WindowOutput::Control(31) => sequence.push("hud"),
                 WindowOutput::Control(id) => panic!("unexpected control {id}"),
                 WindowOutput::Paint(draw) => {
@@ -3033,6 +3111,7 @@ mod video_texture_reuse_tests {
                             sequence.push("cursor".into());
                         }
                     }
+                    WindowOutput::Image(..) => panic!("unexpected image"),
                     WindowOutput::Control(id) => sequence.push(id.to_string()),
                 }
                 true
@@ -3053,6 +3132,62 @@ mod video_texture_reuse_tests {
         ui.begin_window_projection();
         ui.project_windows(|_| panic!("classic HUD should stay on WGPU"));
         assert_eq!(ui.queued_draw_command_count(), 1);
+        ui.end_frame();
+    }
+
+    #[test]
+    fn projected_images_keep_clip_rotation_and_only_tessellate_on_rejection() {
+        use crate::display::DrawImageMode;
+        use crate::display::display_fx::{DisplayDrawFacts, queue_draw_image_mesh_on};
+
+        crate::test_support::ensure_ambient_host();
+        let Some((device, queue)) = test_device_and_queue() else { return };
+        let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
+        let texture = ui.create_texture_from_rgba(1, 1, &[255; 4]);
+        let display = DisplayDrawFacts {
+            clip_region: Some([10., 0., 40., 10.]),
+            ..Default::default()
+        };
+        let paint = |ui: &mut UIRenderer, rotated| {
+            assert!(queue_draw_image_mesh_on(
+                ui, &display, texture.clone(), 0., 0., 40., 20.,
+                0., 0., 1., 1., [1., 1., 1., 0.5], DrawImageMode::Alpha, rotated,
+            ));
+        };
+        ui.begin_overlay_frame();
+        ui.begin_window_projection();
+        paint(&mut ui, false);
+        assert!(ui.mark_projected_control(7));
+        paint(&mut ui, true);
+        assert!(ui.frame_buffers.queued_vertices.is_empty());
+        let mut order = Vec::new();
+        ui.project_windows(|output| match output {
+            WindowOutput::Image(image, _, None) => {
+                assert_eq!(image.rect, UIRect::new(10., 0., 30., 10.));
+                assert_eq!(image.color[3], 0.5);
+                if image.rotated {
+                    assert_eq!(image.uv, UIRect::new(0.5, 0.25, 0.5, 0.75));
+                } else {
+                    assert_eq!(image.uv, UIRect::new(0.25, 0., 0.75, 0.5));
+                }
+                order.push(if image.rotated { 2 } else { 1 });
+                !image.rotated
+            }
+            WindowOutput::Control(id) => {
+                order.push(id);
+                true
+            }
+            _ => panic!("unexpected draw"),
+        });
+        assert_eq!(order, [1, 7, 2]);
+        assert_eq!(ui.queued_draw_command_count(), 1);
+        assert_eq!(ui.frame_buffers.queued_vertices.len(), 4);
+        assert_eq!(ui.frame_buffers.queued_vertices[0].tex_coord, [1., 0.25]);
+        assert_eq!(ui.frame_buffers.queued_vertices[2].tex_coord, [0.5, 1.]);
+        ui.end_frame();
+        ui.begin_overlay_frame();
+        paint(&mut ui, true);
+        assert_eq!(ui.frame_buffers.queued_vertices.len(), 6);
         ui.end_frame();
     }
 
@@ -3097,6 +3232,7 @@ mod video_texture_reuse_tests {
         let mut count = 0;
         ui.project_windows(|output| {
             let draw = match output {
+                WindowOutput::Image(..) => panic!("unexpected image"),
                 WindowOutput::Control(id) => {
                     positions.push((count, id));
                     return true;

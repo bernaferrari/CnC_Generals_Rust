@@ -783,6 +783,15 @@ pub fn queue_draw_image_mesh_on(
         return false;
     };
     let (color, blend) = apply_draw_image_color(display, color, mode);
+    if renderer.project_image(&texture, crate::gui::ui_renderer::WindowImage {
+        rect: UIRect::new(sx0, sy0, sx1 - sx0, sy1 - sy0),
+        uv: UIRect::new(u0, v0, u1 - u0, v1 - v0),
+        color,
+        blend,
+        rotated: rotated_90,
+    }) {
+        return true;
+    }
     if rotated_90 {
         let verts = rotated_90_vertices(sx0, sy0, sx1, sy1, u0, v0, u1, v1);
         let positions: Vec<[f32; 2]> = verts.iter().map(|(p, _)| *p).collect();

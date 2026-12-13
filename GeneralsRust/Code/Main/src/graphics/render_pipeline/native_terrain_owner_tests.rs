@@ -859,6 +859,17 @@ End
         "rotated default Y stays 8"
     );
 
+    // A mirror-only object must not leave a projected shadow in the main view.
+    for item in &mut render.render_items {
+        item.sea_mirror_only = true;
+    }
+    admit(&mut render);
+    render.synchronize_native_projected_shadow_casters();
+    assert_eq!(pixels(&mut render), bare);
+    for item in &mut render.render_items {
+        item.sea_mirror_only = false;
+    }
+
     // Retire the exact owning model while keeping the earlier item in the
     // roster. That stale item still cannot stand in for Model=None.
     render.admit_native_no_render_object(ID, 1);

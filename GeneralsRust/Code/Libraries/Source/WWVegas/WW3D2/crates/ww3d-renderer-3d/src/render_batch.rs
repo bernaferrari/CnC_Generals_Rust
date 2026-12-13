@@ -5,6 +5,14 @@ use crate::rendering::frame_graph::FrameGraphNode;
 use crate::rendering::mesh_system::MeshClass;
 
 impl Renderer {
+    /// Y-up world reflection and clip-space winding correction shared by
+    /// the mesh and particle passes. water_sea.wgsl reverses the clip flip.
+    pub fn sea_mirror_transforms(level: f32) -> (glam::Mat4, glam::Mat4) {
+        use glam::{Mat4, Vec3};
+        let flip = Mat4::from_scale(Vec3::new(1., -1., 1.));
+        (Mat4::from_translation(Vec3::Y * (2. * level)) * flip, flip)
+    }
+
     /// Composite a caller-owned batch using the receiving renderer's current
     /// camera and lighting. Existing color and depth are loaded; animation,
     /// frame queues, shadows, and the frame arena are not advanced or reset.
@@ -51,9 +59,8 @@ impl Renderer {
             // equivalent to reflecting the C++ camera basis and position.
             // Negate clip Y too, keeping the cached materials' culling intact.
             // water_sea.wgsl undoes the clip-space flip when sampling.
-            use glam::{Mat4, Vec2, Vec3};
-            let flip = Mat4::from_scale(Vec3::new(1., -1., 1.));
-            let reflection = Mat4::from_translation(Vec3::Y * (2. * level)) * flip;
+            use glam::Vec2;
+            let (reflection, flip) = Self::sea_mirror_transforms(level);
             let camera = Arc::make_mut(&mut info.camera);
             let view = camera.get_view_matrix();
             let projection = camera.get_projection_matrix();

@@ -4,6 +4,11 @@ use game_client::display::shadow_pass::VisibleBox;
 use game_client::effects::particle_renderer::ParticleUniforms;
 use glam::{Mat4, Vec3};
 
+pub struct NativeParticleFrame {
+    pub(super) scene: game_client::effects::particle_renderer::ParticleRenderFrame,
+    pub(super) mirror: Option<game_client::effects::particle_renderer::ParticleRenderFrame>,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ParticleCamera {
     pub(super) uniforms: ParticleUniforms,
@@ -11,6 +16,28 @@ pub(super) struct ParticleCamera {
 }
 
 impl ParticleCamera {
+    pub(super) fn sea_mirror(
+        view: Mat4,
+        projection: Mat4,
+        position: Vec3,
+        time: f32,
+        level: f32,
+    ) -> Option<Self> {
+        let (reflection, flip) = ww3d_renderer_3d::Renderer::sea_mirror_transforms(level);
+        // The virtual eye looks up through the ground. Clipping its far
+        // corners at terrain height would remove the reflected sky volume.
+        let mut camera = Self::capture(
+            view * reflection,
+            flip * projection,
+            reflection.transform_point3(position),
+            time,
+            f32::MIN,
+        )?;
+        camera.uniforms.screen_size =
+            [game_client::terrain::w3d_overlay_mesh::SEA_REFLECTION_SIZE as f32; 2];
+        Some(camera)
+    }
+
     /// Convert legacy Z-up positions into the receiving native Y-up view.
     /// C++ W3DParticleSys::doParticles uses rinfo.Camera, including its frustum;
     /// BaseHeightMap::getMaximumVisibleBox clips its four depth edges to terrain.
@@ -49,6 +76,24 @@ impl ParticleCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sea_particle_camera_reflects_above_water_and_applies_clip_flip() {
+        let eye = Vec3::new(120., 475., -240.);
+        let target = Vec3::new(170., 85., 130.);
+        let view = Mat4::look_at_rh(eye, target, Vec3::Y);
+        let projection = Mat4::perspective_rh(0.8, 1.6, 10., 12_000.);
+        let camera = ParticleCamera::sea_mirror(view, projection, eye, 7., 85.).unwrap();
+        assert_eq!(camera.uniforms.camera_position, [120., -240., -305.]);
+        assert_eq!(camera.uniforms.screen_size, [256.; 2]);
+        assert!(camera.visible.center[2] + camera.visible.extent[2] > 155.);
+        let actual = Mat4::from_cols_array_2d(&camera.uniforms.projection_matrix)
+            * Mat4::from_cols_array_2d(&camera.uniforms.view_matrix)
+            * Vec3::new(170., 130., 155.).extend(1.);
+        let mut expected = projection * view * Vec3::new(170., 15., 130.).extend(1.);
+        expected.y *= -1.;
+        assert!(actual.abs_diff_eq(expected, 0.001));
+    }
 
     fn observation(eye: Vec3, target: Vec3, ground: f32) -> ParticleCamera {
         ParticleCamera::capture(

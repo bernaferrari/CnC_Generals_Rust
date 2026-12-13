@@ -39,9 +39,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")] native_radius_items: Vec<
             game_client::effects::decals::DecalRenderItem,
         >,
-        #[cfg(feature = "game_client")] prepared_particles: Option<
-            game_client::effects::particle_renderer::ParticleRenderFrame,
-        >,
+        #[cfg(feature = "game_client")] prepared_particles: Option<NativeParticleFrame>,
         #[cfg(feature = "game_client")] snow: &game_client::snow::SnowRenderState,
         #[cfg(feature = "game_client")] filter_scroll: glam::Vec2,
         #[cfg(feature = "game_client")] filter_logic_frame: u32,
@@ -121,9 +119,7 @@ impl RenderPipeline {
         #[cfg(feature = "game_client")] native_radius_items: Vec<
             game_client::effects::decals::DecalRenderItem,
         >,
-        #[cfg(feature = "game_client")] prepared_particles: Option<
-            game_client::effects::particle_renderer::ParticleRenderFrame,
-        >,
+        #[cfg(feature = "game_client")] prepared_particles: Option<NativeParticleFrame>,
         #[cfg(feature = "game_client")] snow: &game_client::snow::SnowRenderState,
         #[cfg(feature = "game_client")] filter_scroll: glam::Vec2,
         #[cfg(feature = "game_client")] filter_logic_frame: u32,
@@ -803,12 +799,18 @@ impl RenderPipeline {
         projection: Mat4,
         position: Vec3,
         time: f32,
-    ) -> Option<game_client::effects::particle_renderer::ParticleRenderFrame> {
+    ) -> Option<NativeParticleFrame> {
         let min_height = self
             .presentation_frame
             .as_ref()
             .and_then(|frame| frame.world_env.runtime_heightmap.as_ref())
             .map_or(0., |heightmap| heightmap.min_height);
-        ForwardPass::prepare_client_particles(manager, view, projection, position, time, min_height)
+        let level = self
+            .native_terrain
+            .as_ref()
+            .and_then(|terrain| terrain.visible_sea_level(projection * view));
+        ForwardPass::prepare_client_particles(
+            manager, view, projection, position, time, min_height, level,
+        )
     }
 }

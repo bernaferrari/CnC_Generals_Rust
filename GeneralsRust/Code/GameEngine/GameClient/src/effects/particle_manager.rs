@@ -220,6 +220,26 @@ impl ParticleSystemManager {
         use_heat: bool,
     ) -> Option<crate::effects::particle_renderer::ParticleRenderFrame> {
         let mut random = self.random_state.clone();
+        let frame = self.prepare_particle_view(uniforms, use_heat, &mut random);
+        self.random_state = random;
+        frame
+    }
+
+    /// A reflected view observes the same client tick. Screen-space heat
+    /// distortion and presentation RNG advancement belong to the scene only.
+    pub fn prepare_sea_particle_frame(
+        &self,
+        uniforms: &crate::effects::particle_renderer::ParticleUniforms,
+    ) -> Option<crate::effects::particle_renderer::ParticleRenderFrame> {
+        self.prepare_particle_view(uniforms, false, &mut self.random_state.clone())
+    }
+
+    fn prepare_particle_view(
+        &self,
+        uniforms: &crate::effects::particle_renderer::ParticleUniforms,
+        use_heat: bool,
+        random: &mut game_engine::common::random_value::RandomState,
+    ) -> Option<crate::effects::particle_renderer::ParticleRenderFrame> {
         let systems = self.draw_particle_systems();
         if systems.is_empty() && self.preloaded_texture_assets.is_empty() {
             return None;
@@ -236,7 +256,6 @@ impl ParticleSystemManager {
             use_heat,
             &mut |lo, hi| random.next_real(lo, hi),
         );
-        self.random_state = random;
         Some(frame.with_preloaded_texture_assets(Arc::clone(&self.preloaded_texture_assets)))
     }
     pub fn seed_presentation_random(&mut self, seed: u32) {

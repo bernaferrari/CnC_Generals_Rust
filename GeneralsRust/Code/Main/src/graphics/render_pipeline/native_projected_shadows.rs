@@ -183,6 +183,9 @@ impl RenderPipeline {
         let mut visible = FxHashMap::default();
         let mut visible_modules = FxHashSet::default();
         for item in &self.render_items {
+            if item.sea_mirror_only {
+                continue;
+            }
             if let RenderItemOwner::Object(id) = item.owner {
                 visible.entry(id.0).or_insert(item.world_matrix);
                 if let Some(module_index) = item.native_projected_shadow_module_index {

@@ -685,26 +685,6 @@ impl CnCGameEngine {
         MenuProjection::Active(screen)
     }
 
-    /// Native WM dispatch lends OptionsMenu its live preferences, and
-    /// ReplayMenu its receiving recorder and playback completion callback.
-    /// Use the original gadget's coordinates without moving the gameplay cursor.
-    fn press_gpui_native_gadget(&mut self, name: &str) -> Result<bool, String> {
-        let Some((x, y)) = self.named_gadget_center_if_hittable(name) else {
-            return Ok(false);
-        };
-        let mut used = false;
-        for pressed in [true, false] {
-            used |= self.dispatch_os_mouse_to_window_manager(
-                winit::event::MouseButton::Left,
-                pressed,
-                x,
-                y,
-                super::input::MouseInputOrigin::Injected,
-            )?;
-        }
-        Ok(used)
-    }
-
     pub(super) fn apply_gpui_menu_action(
         &mut self,
         layout: &str,
@@ -742,7 +722,7 @@ impl CnCGameEngine {
         // The native gadget owns the restart versus surrender decision.
         let mut pending_rate = None;
         let dispatch = || {
-            let mut native_click = None;
+            let mut owner_action = None;
             let handled = self.with_receiving_menu_effects(|effects| {
                 for edit in edits {
                     if !game_client::gui::game_window::set_named_menu_text(
@@ -762,17 +742,22 @@ impl CnCGameEngine {
                             game_client::gui::reveal_main_menu_first_input_like_cpp(effects);
                         }
                         // Release the edits' manager borrow before native dispatch.
-                        if replay_load || replay_ok || name.starts_with("OptionsMenu.wnd:")
+                        if replay_load || replay_ok
                             || matches!(
                                 name.as_str(),
-                                "MainMenu.wnd:ButtonOptions"
+                                "OptionsMenu.wnd:ButtonAccept"
+                                    | "OptionsMenu.wnd:ButtonDefaults"
+                                    | "OptionsMenu.wnd:ButtonBack"
+                                    | "OptionsMenu.wnd:CheckBoxUseCamera"
+                                    | "OptionsMenu.wnd:CheckBoxSaveCamera"
+                                    | "MainMenu.wnd:ButtonOptions"
                                     | "QuitMenu.wnd:ButtonOptions"
                                     | "QuitNoSave.wnd:ButtonOptions"
                                     | "QuitMenu.wnd:ButtonRestart"
                                     | "QuitNoSave.wnd:ButtonRestart"
                             )
                         {
-                            native_click = Some(name);
+                            owner_action = Some(name);
                             return true;
                         }
                         game_client::gui::game_window::activate_named_menu_button(&name, effects)
@@ -783,7 +768,7 @@ impl CnCGameEngine {
                         })
                     }
                     MenuAction::RightPress(name) => {
-                        game_client::gui::dispatch_os_right_click_named_window(&name, effects)
+                        game_client::gui::game_window::right_click_named_menu_button(&name, effects)
                     }
                     MenuAction::EditText => true,
                     MenuAction::RenameSave { .. } => false,
@@ -802,9 +787,9 @@ impl CnCGameEngine {
                     }
                 }
             })?;
-            match native_click {
+            match owner_action {
                 Some(name) => {
-                    let used = self.press_gpui_native_gadget(&name)?;
+                    let used = self.activate_gpui_owner_button(&name)?;
                     if used {
                         match name.as_str() {
                             "OptionsMenu.wnd:ButtonAccept" => self.render_limit.accept()

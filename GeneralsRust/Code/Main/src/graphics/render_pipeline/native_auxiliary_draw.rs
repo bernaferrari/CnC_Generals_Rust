@@ -9,8 +9,8 @@ impl RenderPipeline {
         graphics: &mut GraphicsSystem,
         receipt: &game_client::core::game_client::NativeAuxiliaryReceipt,
         observation: &game_client::core::game_client::NativeAuxiliaryDrawObservation,
-        view: &Mat4,
-        projection: &Mat4,
+        planes: &[CullingPlane; 6],
+        sea_level: Option<f32>,
         camera: Vec3,
         _delta_time: f32,
     ) -> Result<()> {
@@ -72,7 +72,6 @@ impl RenderPipeline {
                 records.push((index, state.installed_draw_pose.clone()));
             }
         }
-        let planes = extract_frustum_planes(&(*projection * *view));
         let shroud = Self::frozen_objectless_shroud_for_owner(
             self.presentation_frame.as_deref(),
             receipt.drawable_id().0,
@@ -94,7 +93,8 @@ impl RenderPipeline {
                     "auxiliary RenderObj has invalid source bounds"
                 ));
             }
-            if !world_sphere_in_expanded_frustum(&planes, center, radius, camera) {
+            let admission = scene_visibility(planes, center, radius, camera, sea_level);
+            if admission == SceneVisibility::Culled {
                 continue;
             }
             let state = self
@@ -139,6 +139,7 @@ impl RenderPipeline {
                 );
                 item.distance = position.distance(camera);
                 item.presentation_opacity = observation.opacity;
+                item.sea_mirror_only = admission == SceneVisibility::MirrorOnly;
                 item.set_mesh_local_transform(local);
                 item.animation_binding = pose.animation_binding.clone();
                 item.animation_frame = sampled;

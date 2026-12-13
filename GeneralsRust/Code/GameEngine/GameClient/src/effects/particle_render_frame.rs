@@ -75,7 +75,7 @@ impl ParticleRenderFrame {
                     }
                 }
             } else {
-                frame.collect_system_particles(system, uniforms.camera_position, random);
+                frame.collect_system_particles(system, uniforms.camera_position);
             }
         }
         frame.preparation_time = started.elapsed();
@@ -140,20 +140,6 @@ impl ParticleRenderFrame {
         &self.heat_smudges
     }
 
-    fn collect_system_particles(
-        &mut self,
-        system: &ParticleSystem,
-        camera_position: [f32; 3],
-        random: &mut dyn FnMut(f32, f32) -> f32,
-    ) {
-        self.collect_system_particles_with_smudge_manager(
-            system,
-            camera_position,
-            random,
-            &get_smudge_manager(),
-        );
-    }
-
     fn collect_system_particles_with_smudge_manager(
         &mut self,
         system: &ParticleSystem,
@@ -175,6 +161,13 @@ impl ParticleRenderFrame {
             let _ = feed_system_heat_smudges_on(system, random, smudge_manager);
             return;
         }
+        self.collect_system_particles(system, camera_position);
+    }
+
+    /// Both callers already dispatched SMUD. Sprite collection requires
+    /// neither a smudge manager nor access to the live presentation RNG.
+    fn collect_system_particles(&mut self, system: &ParticleSystem, camera_position: [f32; 3]) {
+        let info = system.info();
         if info.shader_type == ParticleShaderType::Invalid {
             return;
         }
@@ -296,7 +289,7 @@ mod owned_info_tests {
         };
         // Exercise the actual CPU collector without unrelated global SMUD
         // reset/collection: this is an ordinary sprite system.
-        frame.collect_system_particles(&loaded, [0.0; 3], &mut |lo, _| lo);
+        frame.collect_system_particles(&loaded, [0.0; 3]);
         assert_eq!(frame.particles_rendered, 1);
         assert_eq!(frame.source_particle_count, 1);
         assert_eq!(frame.batches.len(), 1);
