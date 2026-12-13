@@ -1203,7 +1203,7 @@ impl CnCGameEngine {
             reset_elapsed,
             roster_setup_elapsed: roster_setup_started.elapsed(),
         };
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         if mode == GameMode::Skirmish && self.loading_overlay_active
             && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode)
         {

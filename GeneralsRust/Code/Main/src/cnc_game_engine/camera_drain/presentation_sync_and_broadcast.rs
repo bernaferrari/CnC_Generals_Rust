@@ -439,7 +439,7 @@ impl CnCGameEngine {
         // (FXList.cpp:580-584); presentation frames only observe them.
         let mut pres = self.host_build_presentation(true)?;
         self.clear_completed_builder_sites(&pres);
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         self.observe_modern_damage(&pres);
         // Presentation → audio subsystem directly (no GameLogic dual-write mid-frame).
         let audio_observer = self.receiving_audio_observer_target();

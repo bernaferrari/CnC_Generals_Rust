@@ -349,10 +349,9 @@ async fn run_application(archive_images: Vec<generals_main::assets::archive::Arc
         .map(|mode| mode.trim().eq_ignore_ascii_case("headless"))
         .unwrap_or(false);
 
-    // Single-process macOS GPUI host: GPUI owns the sole OS window and event
-    // loop, mounting our live 3D WGPU Metal view directly behind GPUI's
-    // transparent layer (no winit event loop, no second process, no 2nd Dock icon).
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    // GPUI owns the desktop window and event loop. The host chooses the
+    // platform compositor before the engine creates its render target.
+    #[cfg(gpui_menu_native)]
     if !runtime_host_headless
         && cmd_args.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
     {

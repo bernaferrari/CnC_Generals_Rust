@@ -137,11 +137,9 @@ fn retail_window_inventory() {
                 check_alert_projection(&scratch, name);
             }
         }
-        #[cfg(target_os = "macos")]
         if matches!(group, "panel" | "modal or panel") {
             super::hud::check_retail_panel(&scratch, &file);
         }
-        #[cfg(target_os = "macos")]
         if matches!(group, "reset" | "input") {
             super::surface::check_retail_surface(&scratch, group == "input");
         }

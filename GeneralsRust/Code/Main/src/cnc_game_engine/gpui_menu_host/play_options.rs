@@ -1,6 +1,56 @@
 //! In-process options. Only Accept publishes a draft to the profile.
-use super::{MenuChoice, MenuChoices, MenuControl, OptionsArea, OptionsRow, OptionsSection};
+use super::{
+    CAMERA_STYLE, GpuiMenuHost, MenuChoice, MenuChoices, MenuControl, OptionsArea, OptionsRow,
+    OptionsSection, RENDER_LIMIT,
+};
+use crate::gpui_menu::options_style::BuildShortcuts;
 use game_engine::common::user_preferences::UserPreferences;
+
+const PLAY_PREFIX: &str = "GPUI:Play:";
+
+impl GpuiMenuHost {
+    pub(in crate::cnc_game_engine) fn planning_key(&self) -> char {
+        self.play.assigned(b'p')
+    }
+
+    /// Apply a GPUI-only choice to this host's draft. The separate menu
+    /// window exposes the renderer cap but has no in-match control settings.
+    pub(super) fn select_option(
+        &mut self,
+        name: &str,
+        index: usize,
+        pending_rate: &mut u32,
+    ) -> bool {
+        if name == RENDER_LIMIT {
+            let Some(&rate) = super::super::render_limit::RATES.get(index) else {
+                return false;
+            };
+            *pending_rate = rate;
+            return true;
+        }
+        if !self.in_process_mode {
+            return false;
+        }
+        if name == CAMERA_STYLE {
+            let Some(&modern) = [true, false].get(index) else {
+                return false;
+            };
+            self.pending_modern_camera = modern;
+            return true;
+        }
+        let Some(key) = name.strip_prefix(PLAY_PREFIX) else {
+            return false;
+        };
+        // A change of control style or key layout can hide subsequent
+        // requests already queued by the previous frame.
+        if !self.pending_modern_camera && !key.starts_with("Autosave")
+            || key.starts_with("Letter") && self.draft.value("ModernKeys") != 0
+        {
+            return false;
+        }
+        self.draft.select(key, index)
+    }
+}
 
 #[derive(Clone, Copy)]
 struct Choice {
@@ -59,7 +109,7 @@ const SETTINGS: &[Choice] = &[
     },
     Choice {
         key: "ModernPlanning",
-        title: "Tactical pause · P",
+        title: "Tactical pause",
         values: &[0, 1],
         labels: &["Off", "Allow orders while paused"],
     },
@@ -210,6 +260,25 @@ impl PlayOptions {
         }
         false
     }
+    // The incoming key map is inverted at dispatch. The displayed shortcut
+    // is the physical letter assigned to the original command.
+    fn assigned(&self, original: u8) -> char {
+        let key = if self.value("ModernKeys") == 0 {
+            self.letters[usize::from(original - b'a')]
+        } else {
+            original
+        };
+        char::from(key.to_ascii_uppercase())
+    }
+
+    pub(super) fn build_shortcuts(&self) -> BuildShortcuts {
+        BuildShortcuts {
+            copy: self.assigned(b'q'),
+            rotate: self.assigned(b'r'),
+            grid: self.value("ModernKeys") == 1,
+        }
+    }
+
     pub(super) fn mapped(&self, key: &str) -> Option<&'static str> {
         let [letter] = key.as_bytes() else {
             return None;
@@ -243,7 +312,7 @@ impl PlayOptions {
                 })
                 .collect::<Vec<_>>();
             controls.push(MenuControl::Choices(MenuChoices {
-                name: format!("GPUI:Play:{key}"),
+                name: format!("{PLAY_PREFIX}{key}"),
                 current_text: items[selected].text.clone(),
                 selected: Some(selected),
                 enabled: true,
@@ -279,7 +348,11 @@ impl PlayOptions {
             };
             destination.push(row(
                 s.key,
-                s.title.into(),
+                if s.key == "ModernPlanning" {
+                    format!("{} · {}", s.title, self.assigned(b'p'))
+                } else {
+                    s.title.into()
+                },
                 s.labels.iter().map(|x| x.to_string()).collect(),
                 self.indices[i],
                 None,
@@ -343,6 +416,44 @@ impl PlayOptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn host_choices_need_no_windows_and_reject_hidden_or_stale_options() {
+        let mut host = GpuiMenuHost::default();
+        let mut rate = 60;
+        assert!(host.select_option(RENDER_LIMIT, 8, &mut rate));
+        assert_eq!(rate, 120);
+        assert!(!host.select_option(RENDER_LIMIT, usize::MAX, &mut rate));
+        assert_eq!(rate, 120);
+        assert!(!host.select_option(CAMERA_STYLE, 0, &mut rate));
+        host.in_process_mode = true;
+        assert!(host.select_option("GPUI:Play:AutosaveMinutes", 2, &mut rate));
+        assert!(!host.select_option("GPUI:Play:ModernText", 2, &mut rate));
+        assert!(host.select_option(CAMERA_STYLE, 0, &mut rate));
+        assert!(host.select_option("GPUI:Play:ModernText", 2, &mut rate));
+        assert!(host.select_option("GPUI:Play:ModernKeys", 1, &mut rate));
+        assert!(!host.select_option("GPUI:Play:Letter0", 5, &mut rate));
+        assert!(!host.select_option("GPUI:Play:Unknown", 0, &mut rate));
+        assert_eq!(host.draft.value("ModernText"), 2);
+        assert_eq!(host.draft.value("AutosaveMinutes"), 5);
+        assert_eq!(host.play, PlayOptions::default());
+    }
+
+    #[test]
+    fn shortcut_guide_uses_draft_but_live_pause_uses_accepted_binding() {
+        let mut host = GpuiMenuHost::default();
+        assert!(host.draft.select("Letter15", 16));
+        assert!(host.draft.select("Letter17", 23));
+        let keys = host.draft.build_shortcuts();
+        assert_eq!((keys.copy, keys.rotate, keys.grid), ('P', 'X', false));
+        assert_eq!(host.draft.mapped("x"), Some("r"));
+        assert_eq!(host.planning_key(), 'P');
+        host.play = host.draft.clone();
+        assert_eq!(host.planning_key(), 'Q');
+        assert!(host.draft.select("ModernKeys", 1));
+        let keys = host.draft.build_shortcuts();
+        assert_eq!((keys.copy, keys.rotate, keys.grid), ('Q', 'R', true));
+    }
+
     #[test]
     fn play_options_swap_without_conflicts_and_round_trip() {
         let mut p = UserPreferences::new();

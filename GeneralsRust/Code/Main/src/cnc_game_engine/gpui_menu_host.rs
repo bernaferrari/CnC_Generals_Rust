@@ -1,24 +1,16 @@
 //! Projects the active offline menu into the native GPUI renderer.
-#[cfg(target_os = "macos")]
 mod hud;
-#[cfg(target_os = "macos")]
 mod loading_video;
-#[cfg(target_os = "macos")]
 mod radar;
-#[cfg(target_os = "macos")]
 pub(crate) mod surface;
-#[cfg(target_os = "macos")]
 mod restore;
 mod save_browser;
 mod play_options;
-#[cfg(target_os = "macos")]
 pub(in crate::cnc_game_engine) const GRID_KEYS: &[u8; 14] = b"qawsedrftgyhuj";
-#[cfg(target_os = "macos")]
 pub(in crate::cnc_game_engine) fn hud_input_available(manager: &WindowManager) -> bool {
     manager.modal_window().is_none() && manager.get_capture().is_none()
         && manager.get_grab_window().is_none()
 }
-#[cfg(target_os = "macos")]
 pub(in crate::cnc_game_engine) fn grid_button_available(win: &GameWindow) -> bool {
     use game_client::gui::game_window::WindowState;
     win.is_enabled() && !win.is_hidden()
@@ -280,27 +272,16 @@ pub(super) struct GpuiMenuHost {
     menu_artwork: Option<MenuArtCache>,
     user_data_root: Option<PathBuf>,
     browser: save_browser::SaveBrowser,
-    #[cfg(target_os = "macos")]
     pub(super) restore: Option<restore::Restore>,
-    #[cfg(target_os = "macos")]
     pub(super) loading_video: loading_video::LoadingVideo,
-    #[cfg(target_os = "macos")]
     pub(crate) hud: hud::Hud,
-    #[cfg(target_os = "macos")]
     pub(crate) surface: surface::Surface,
-    #[cfg(target_os = "macos")]
     pub(super) hud_enabled: bool,
-    #[cfg(target_os = "macos")]
     hud_art: hud::HudArt,
-    #[cfg(target_os = "macos")]
     hud_scratch: hud::Hud,
-    #[cfg(target_os = "macos")]
     damage: Option<hud::damage::Alert>,
-    #[cfg(target_os = "macos")]
     portrait_page: usize,
-    #[cfg(target_os = "macos")]
     squad_pressed: bool,
-    #[cfg(target_os = "macos")]
     roster_layout: Option<hud::RosterLayout>,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
@@ -316,7 +297,6 @@ pub(super) struct GpuiMenuHost {
     play: PlayOptions,
     draft: PlayOptions,
     pub(super) requested_window_size: Option<(i32, i32)>,
-    #[cfg(target_os = "macos")]
     pub(super) prepared_map: Option<super::start_game::PreparedMap>,
     /// True while an in-process GPUI menu overlay is currently visible.
     in_process_overlay_active: bool,
@@ -344,7 +324,6 @@ impl GpuiMenuHost {
         }
     }
 
-    #[cfg(target_os = "macos")]
     pub(super) fn new_in_process(user_data_root: Option<&Path>, hud: Option<&str>) -> Self {
         let mut host = Self::new(user_data_root);
         host.in_process_mode = true;
@@ -655,7 +634,6 @@ pub(super) enum MenuProjection {
 impl CnCGameEngine {
     /// Project the current offline/pause menu directly for the in-process GPUI
     /// host without spawning a child process or capturing static screenshots.
-    #[cfg(target_os = "macos")]
     pub(super) fn project_in_process_gpui_menu(&mut self) -> MenuProjection {
         // Before the synchronous map load the old lobby can still appear
         // first in the root list. Project the newly initialized layout directly.
@@ -731,6 +709,12 @@ impl CnCGameEngine {
         MenuProjection::Active(screen)
     }
 
+    fn sync_order_button_draft(&mut self, right: bool) -> Result<(), String> {
+        self.with_receiving_menu_effects(|effects| {
+            game_client::gui::callbacks::menu_callbacks::set_order_button_draft(right, effects)
+        })
+    }
+
     pub(super) fn apply_gpui_menu_action(
         &mut self,
         layout: &str,
@@ -746,24 +730,51 @@ impl CnCGameEngine {
         // overlays need the simulation services for their callbacks.
         let services = (self.get_state() != GameState::Menu)
             .then(|| std::sync::Arc::clone(&self.game_logic.world_services));
+        let commit_edits = |effects: &mut game_client::gui::game_window::WindowEventEffects<'_>| {
+            edits.iter().all(|edit| {
+                game_client::gui::game_window::set_named_menu_text(&edit.name, &edit.value, effects)
+            })
+        };
+        // A GPUI-only choice cannot navigate. Avoid borrowing the legacy
+        // input stack and rebuilding the entire screen for a draft change.
+        if let MenuAction::Select { name, index } = &action
+            && name.starts_with("GPUI:")
+        {
+            if layout != "optionsmenu.wnd" {
+                return Ok(());
+            }
+            if !edits.is_empty() {
+                let mut save_edits = || self.with_receiving_menu_effects(commit_edits);
+                let committed = match services {
+                    Some(services) => gamelogic::system::engine_stores::with_world_services(&services, save_edits),
+                    None => save_edits(),
+                }?;
+                if !committed {
+                    return Ok(());
+                }
+            }
+            if let Some(host) = self.gpui_menu.as_mut() {
+                let previous = host.pending_modern_camera;
+                host.select_option(name, *index, &mut self.render_limit.pending);
+                if previous != host.pending_modern_camera {
+                    // Only the order checkbox is shared with the legacy settings page.
+                    let right = game_client::gui::callbacks::menu_callbacks::right_click_orders(
+                        self.ui_manager.options_preferences_mut(), host.pending_modern_camera,
+                    );
+                    self.sync_order_button_draft(right)?;
+                }
+            }
+            return Ok(());
+        }
         let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
             && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
         use game_client::gui::game_window::{MenuButtonRoute, menu_button_route};
-        let mut pending_play = None;
-        let mut pending_rate = None;
-        let mut pending_camera = None;
         let mut reset_controls = false;
         let dispatch = || {
             let mut owner_action = None;
             let handled = self.with_receiving_menu_effects(|effects| {
-                for edit in edits {
-                    if !game_client::gui::game_window::set_named_menu_text(
-                        &edit.name,
-                        &edit.value,
-                        effects,
-                    ) {
-                        return false;
-                    }
+                if !commit_edits(effects) {
+                    return false;
                 }
                 match action {
                     MenuAction::DismissCredits => {
@@ -796,18 +807,6 @@ impl CnCGameEngine {
                     }
                     MenuAction::SetSlider { name, value } => {
                         game_client::gui::game_window::set_named_menu_slider(&name, value, effects)
-                    }
-                    MenuAction::Select { name, index } if layout == "optionsmenu.wnd" && name.starts_with("GPUI:Play:") => {
-                        pending_play = Some((name, index));
-                        true
-                    }
-                    MenuAction::Select { name, index } if name == CAMERA_STYLE && layout == "optionsmenu.wnd" => {
-                        pending_camera = [true, false].get(index).copied();
-                        pending_camera.is_some()
-                    }
-                    MenuAction::Select { name, index } if name == RENDER_LIMIT && layout == "optionsmenu.wnd" => {
-                        pending_rate = super::render_limit::RATES.get(index).copied();
-                        pending_rate.is_some()
                     }
                     MenuAction::Select { name, index } => {
                         game_client::gui::game_window::select_named_menu_item(&name, index, effects)
@@ -850,9 +849,9 @@ impl CnCGameEngine {
                                     .map_err(|err| format!("Cannot save frame rate limit: {err}"))?;
                             }
                             MenuButtonRoute::ResetOptions => {
-                                reset_controls = true;
                                 self.render_limit.pending = super::render_limit::DEFAULT_RATE;
                                 if let Some(host) = self.gpui_menu.as_mut() {
+                                    reset_controls = host.in_process_mode;
                                     host.pending_modern_camera = true;
                                     host.draft = PlayOptions::default();
                                 }
@@ -872,31 +871,12 @@ impl CnCGameEngine {
                 None => Ok(handled),
             }
         };
-        let handled = match services {
+        match services {
             Some(services) => gamelogic::system::engine_stores::with_world_services(&services, dispatch),
             None => dispatch(),
         }?;
-        if handled && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode) {
-            if let Some((name, index)) = pending_play {
-                if !host.draft.select(&name["GPUI:Play:".len()..], index) {
-                    return Err("Invalid gameplay setting".into());
-                }
-            }
-            let switched = pending_camera.is_some_and(|modern| modern != host.pending_modern_camera);
-            if let Some(modern) = pending_camera {
-                host.pending_modern_camera = modern;
-            }
-            if switched || reset_controls {
-                let right = reset_controls || game_client::gui::callbacks::menu_callbacks::right_click_orders(
-                    self.ui_manager.options_preferences_mut(), host.pending_modern_camera,
-                );
-                self.with_receiving_menu_effects(|effects| {
-                    game_client::gui::callbacks::menu_callbacks::set_order_button_draft(right, effects)
-                })?;
-            }
-        }
-        if handled && let Some(rate) = pending_rate {
-            self.render_limit.pending = rate;
+        if reset_controls {
+            self.sync_order_button_draft(true)?;
         }
         let projection = active_menu(self);
         // The WND callback can leave its design-time "Entry" value when
@@ -1191,6 +1171,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         if screen.controls.iter().any(crate::gpui_menu::options_style::shows_camera_reference)
             && let Some(options) = screen.options.as_mut()
         {
+            options.build_shortcuts = Some(host.draft.build_shortcuts());
             options.sections.push(OptionsSection {
                 area: OptionsArea::Shortcuts,
                 heading: "SHORTCUTS".into(),
@@ -1638,7 +1619,7 @@ impl ControlProjection {
             OptionsSection { area, heading: manager.fetch_game_text(area.heading_key()), rows }
         }).collect();
 
-        Some(OptionsLayout { title, sections, footer, version })
+        Some(OptionsLayout { title, sections, footer, version, build_shortcuts: None })
     }
 }
 

@@ -545,13 +545,13 @@ impl CommandLineArgs {
             match backend.as_deref() {
                 Some("wnd") => {}
                 Some("gpui")
-                    if cfg!(all(gpui_menu_native, target_os = "macos"))
+                    if cfg!(gpui_menu_native)
                         && self.get_option_value("menu_backend").map(String::as_str) == Some("gpui")
                         && !self.get_option_value("runtime_host").is_some_and(|mode| {
                             mode.trim().eq_ignore_ascii_case("headless")
                         }) => {}
                 Some("gpui") => anyhow::bail!(
-                    "The GPUI HUD requires a windowed macOS host with -menu_backend gpui"
+                    "The GPUI HUD requires a windowed desktop host with -menu_backend gpui"
                 ),
                 _ => anyhow::bail!("-hud_backend requires wnd or gpui"),
             }
@@ -696,8 +696,8 @@ impl CommandLineArgs {
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
         #[cfg(gpui_menu_native)]
-        println!("    --ui <wnd|gpui>           Select both menus and HUD (GPUI requires windowed macOS)");
-        println!("    -hud_backend <wnd|gpui>   Select the match HUD (macOS GPUI, Ctrl+Shift+H toggles)");
+        println!("    --ui <wnd|gpui>           Select both menus and HUD (GPUI requires an offline desktop build)");
+        println!("    -hud_backend <wnd|gpui>   Select the match HUD (Ctrl+Shift+H toggles in GPUI)");
         println!("    -menu_backend <wnd|gpui>  Select the offline menu renderer");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
@@ -805,7 +805,7 @@ mod tests {
         assert!(parse("generals --ui").is_err());
         assert!(parse("generals --ui=unknown").is_err());
         assert!(parse("generals --ui gpui --runtime-host headless").is_err());
-        assert_eq!(parse("generals --ui=gpui").is_ok(), cfg!(all(gpui_menu_native, target_os = "macos")));
+        assert_eq!(parse("generals --ui=gpui").is_ok(), cfg!(gpui_menu_native));
         if cfg!(gpui_menu_native) {
             for line in ["generals --ui gpui --hud-backend wnd", "generals -hud_backend wnd --ui=gpui"] {
                 let args = parse(line).unwrap();
@@ -829,7 +829,7 @@ mod tests {
         assert!(parse("generals -menu_backend gpui -hud_backend gpui -runtime_host headless").is_err());
         assert_eq!(
             parse("generals -menu_backend=gpui --hud-backend=gpui").is_ok(),
-            cfg!(all(gpui_menu_native, target_os = "macos"))
+            cfg!(gpui_menu_native)
         );
     }
 

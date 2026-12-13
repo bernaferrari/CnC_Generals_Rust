@@ -49,11 +49,20 @@ pub(crate) struct OptionsSection {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub(crate) struct BuildShortcuts {
+    pub copy: char,
+    pub rotate: char,
+    pub grid: bool,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub(crate) struct OptionsLayout {
     pub title: String,
     pub sections: Vec<OptionsSection>,
     pub footer: Vec<usize>,
     pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build_shortcuts: Option<BuildShortcuts>,
 }
 
 impl OptionsLayout {
@@ -242,7 +251,9 @@ fn shortcut_column(title: &'static str, shortcuts: [(&'static str, &'static str)
         })).into_any_element()
 }
 
-fn camera_reference(right_orders: bool) -> AnyElement {
+fn camera_reference(right_orders: bool, keys: &BuildShortcuts) -> AnyElement {
+    let copy = if keys.grid { "Alt + " } else { "" };
+    let rotate = keys.rotate;
     // Keep both key lists side by side in the 800-point settings panel.
     // Below that, allow wrapping without squeezing the longer group keys.
     let guide = div()
@@ -253,12 +264,12 @@ fn camera_reference(right_orders: bool) -> AnyElement {
         .text_xs().text_color(rgba(0xc7d7e7ff))
         .child(div().flex().flex_col().gap(px(2.))
             .children([
-                ("Orders", order_hint(right_orders)),
-                ("Pan", "Right or middle drag, Space + left drag or two-finger scroll"),
-                ("Rotate", "Alt + middle drag"),
-                ("Zoom", "Pinch or scroll the mouse wheel"),
-                ("Build", "Q over your building to copy · Alt + Q in grid mode"),
-                ("Rotate site", "R or Shift + R to turn a quarter turn"),
+                ("Orders", SharedString::from(order_hint(right_orders))),
+                ("Pan", "Right or middle drag, Space + left drag or two-finger scroll".into()),
+                ("Rotate", "Alt + middle drag".into()),
+                ("Zoom", "Pinch or scroll the mouse wheel".into()),
+                ("Build", format!("{copy}{} over your building to copy it", keys.copy).into()),
+                ("Rotate site", format!("{rotate} or Shift + {rotate} for a quarter turn").into()),
             ].into_iter().map(|(label, gesture)| {
                 div().flex().items_center().gap_2()
                     .child(div().w(px(58.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
@@ -306,8 +317,10 @@ pub(super) fn render(
             section.map_or(0, |section| section.area as usize),
         ));
     if let Some(section) = section {
-        if section.area == OptionsArea::Shortcuts {
-            content = content.child(camera_reference(right_orders));
+        if section.area == OptionsArea::Shortcuts
+            && let Some(keys) = &layout.build_shortcuts
+        {
+            content = content.child(camera_reference(right_orders, keys));
         }
         if section.area == OptionsArea::Keys {
             content = content.child(div().text_xs().text_color(colors.muted_foreground)
@@ -482,6 +495,7 @@ mod tests {
                 .collect(),
             footer: Vec::new(),
             version: None,
+            build_shortcuts: None,
         }
     }
 

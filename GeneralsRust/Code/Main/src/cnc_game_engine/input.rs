@@ -764,7 +764,7 @@ impl CnCGameEngine {
         let lookat_locked = self.look_at_modes.look_at_host_mouse_locked();
         let scrolling_lmb =
             self.look_at_modes.look_at_host_is_scrolling() && matches!(button, MouseButton::Left);
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         if button == MouseButton::Left && (!pressed || !lookat_locked)
             && self.squad_hud_press(x, y, pressed)
         {
@@ -2140,13 +2140,13 @@ impl CnCGameEngine {
             }
 
             // A planning pause keeps the command/UI path live, freezing only offline steps.
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             let planning = self.live_multiplayer.is_none()
                 && self.replay_seek_target.is_none()
                 && self.gpui_menu.as_ref().is_some_and(|h| {
                     h.modern_camera && h.hud_enabled && (h.freeze || h.fork_prompt)
                 });
-            #[cfg(not(all(gpui_menu_native, target_os = "macos")))]
+            #[cfg(not(gpui_menu_native))]
             let planning = false;
             if !planning && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
                 self.issue_ready_orders();
@@ -2738,7 +2738,7 @@ impl CnCGameEngine {
                 .with_command_hints(command_hints, client_frame)
                 .with_receiving_power_observation(receiving_power)
                 .with_receiving_ui(receiving_ui);
-                #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                #[cfg(gpui_menu_native)]
                 let draw = match self.gpui_menu.as_mut() {
                     Some(host) if host.hud_enabled && !menu_projected => draw.with_gpui_surface(
                         &mut host.surface, &host.hud.delegated,
@@ -2997,7 +2997,7 @@ impl CnCGameEngine {
                     if slot == "quicksave" {
                         self.quick_load_from_hotkey("UI quick-load");
                     } else {
-                        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                        #[cfg(gpui_menu_native)]
                         if self.queue_gpui_restore(&slot, None) {
                             break;
                         }

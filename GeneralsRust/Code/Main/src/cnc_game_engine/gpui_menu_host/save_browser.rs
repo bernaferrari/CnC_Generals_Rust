@@ -203,7 +203,6 @@ impl CnCGameEngine {
                     && host.browser.showing_main
                     && let Some(slot) = host.browser.latest.as_ref().map(|card| card.slot.clone())
                 {
-                    #[cfg(target_os = "macos")]
                     if self.queue_gpui_restore(&slot, None) {
                         return Ok(true);
                     }

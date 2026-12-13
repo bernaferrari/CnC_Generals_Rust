@@ -1,24 +1,23 @@
-//! Window host abstraction allowing `CnCGameEngine` to run inside either a
-//! standard `winit::window::Window` or a single-process macOS GPUI window
-//! whose AppKit `contentView` hosts a live zero-copy `wgpu` Metal subview
-//! directly behind GPUI's transparent `CAMetalLayer`.
+//! A winit window or the metrics and presentation target of a GPUI window.
+//! Only a dedicated Metal subview may expose handles to WGPU. Portable
+//! hosts leave the native swapchain exclusively in GPUI's hands.
 
 use raw_window_handle::{
-    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, RawWindowHandle, WindowHandle,
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
 };
 use std::sync::Arc;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::window::{CursorIcon, Fullscreen, Window, WindowId};
 
-#[cfg(all(gpui_menu_native, target_os = "macos"))]
+#[cfg(gpui_menu_native)]
 use std::sync::Mutex;
-#[cfg(all(gpui_menu_native, target_os = "macos"))]
+#[cfg(gpui_menu_native)]
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// Platform window backing a `CnCGameEngine` instance.
 pub enum HostWindow {
     Winit(Arc<Window>),
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    #[cfg(gpui_menu_native)]
     Gpui(Arc<GpuiNativeHostWindow>),
 }
 
@@ -48,12 +47,12 @@ impl HostWindow {
     pub fn as_winit(&self) -> Option<&Arc<Window>> {
         match self {
             Self::Winit(w) => Some(w),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => None,
         }
     }
 
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    #[cfg(gpui_menu_native)]
     pub fn as_gpui(&self) -> Option<&Arc<GpuiNativeHostWindow>> {
         match self {
             Self::Gpui(g) => Some(g),
@@ -61,10 +60,19 @@ impl HostWindow {
         }
     }
 
+    /// A portable GPUI game is interactive even though its GPU target is offscreen.
+    pub(super) fn uses_offscreen_target(&self) -> bool {
+        match self {
+            Self::Winit(_) => false,
+            #[cfg(gpui_menu_native)]
+            Self::Gpui(host) => host.offscreen(),
+        }
+    }
+
     pub fn inner_size(&self) -> PhysicalSize<u32> {
         match self {
             Self::Winit(w) => w.inner_size(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.inner_size(),
         }
     }
@@ -72,7 +80,7 @@ impl HostWindow {
     pub fn outer_size(&self) -> PhysicalSize<u32> {
         match self {
             Self::Winit(w) => w.outer_size(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.inner_size(),
         }
     }
@@ -80,7 +88,7 @@ impl HostWindow {
     pub fn inner_position(&self) -> Result<PhysicalPosition<i32>, winit::error::NotSupportedError> {
         match self {
             Self::Winit(w) => w.inner_position(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => Ok(PhysicalPosition::new(0, 0)),
         }
     }
@@ -88,7 +96,7 @@ impl HostWindow {
     pub fn outer_position(&self) -> Result<PhysicalPosition<i32>, winit::error::NotSupportedError> {
         match self {
             Self::Winit(w) => w.outer_position(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => Ok(PhysicalPosition::new(0, 0)),
         }
     }
@@ -96,7 +104,7 @@ impl HostWindow {
     pub fn scale_factor(&self) -> f64 {
         match self {
             Self::Winit(w) => w.scale_factor(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.scale_factor(),
         }
     }
@@ -104,7 +112,7 @@ impl HostWindow {
     pub fn id(&self) -> WindowId {
         match self {
             Self::Winit(w) => w.id(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => WindowId::dummy(),
         }
     }
@@ -112,7 +120,7 @@ impl HostWindow {
     pub fn set_title(&self, title: &str) {
         match self {
             Self::Winit(w) => w.set_title(title),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.set_pending_title(title),
         }
     }
@@ -120,7 +128,7 @@ impl HostWindow {
     pub fn set_cursor(&self, cursor: CursorIcon) {
         match self {
             Self::Winit(w) => w.set_cursor(cursor),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.set_pending_cursor(cursor),
         }
     }
@@ -128,7 +136,7 @@ impl HostWindow {
     pub fn set_cursor_visible(&self, visible: bool) {
         match self {
             Self::Winit(w) => w.set_cursor_visible(visible),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.set_cursor_visible(visible),
         }
     }
@@ -136,7 +144,7 @@ impl HostWindow {
     pub fn set_fullscreen(&self, fullscreen: Option<Fullscreen>) {
         match self {
             Self::Winit(w) => w.set_fullscreen(fullscreen),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.request_fullscreen(fullscreen.is_some()),
         }
     }
@@ -144,17 +152,18 @@ impl HostWindow {
     pub fn fullscreen(&self) -> Option<Fullscreen> {
         match self {
             Self::Winit(w) => w.fullscreen(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
-            Self::Gpui(g) => g
-                .is_fullscreen()
-                .then_some(Fullscreen::Borderless(None)),
+            #[cfg(gpui_menu_native)]
+            Self::Gpui(g) => g.is_fullscreen().then_some(Fullscreen::Borderless(None)),
         }
     }
 
-    pub fn request_inner_size<P: Into<winit::dpi::Size>>(&self, size: P) -> Option<PhysicalSize<u32>> {
+    pub fn request_inner_size<P: Into<winit::dpi::Size>>(
+        &self,
+        size: P,
+    ) -> Option<PhysicalSize<u32>> {
         match self {
             Self::Winit(w) => w.request_inner_size(size),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => {
                 let scale = g.scale_factor().max(0.0001);
                 Some(size.into().to_physical(scale))
@@ -165,7 +174,7 @@ impl HostWindow {
     pub fn request_redraw(&self) {
         match self {
             Self::Winit(w) => w.request_redraw(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => {}
         }
     }
@@ -173,7 +182,7 @@ impl HostWindow {
     pub fn focus_window(&self) {
         match self {
             Self::Winit(w) => w.focus_window(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => {}
         }
     }
@@ -181,7 +190,7 @@ impl HostWindow {
     pub fn set_visible(&self, visible: bool) {
         match self {
             Self::Winit(w) => w.set_visible(visible),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.visible.store(visible, Ordering::Relaxed),
         }
     }
@@ -189,7 +198,7 @@ impl HostWindow {
     pub fn is_visible(&self) -> Option<bool> {
         match self {
             Self::Winit(w) => w.is_visible(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => Some(g.visible.load(Ordering::Relaxed)),
         }
     }
@@ -197,7 +206,7 @@ impl HostWindow {
     pub fn is_minimized(&self) -> Option<bool> {
         match self {
             Self::Winit(w) => w.is_minimized(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => Some(false),
         }
     }
@@ -205,7 +214,7 @@ impl HostWindow {
     pub fn set_outer_position(&self, pos: PhysicalPosition<i32>) {
         match self {
             Self::Winit(w) => w.set_outer_position(pos),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(_) => {}
         }
     }
@@ -215,7 +224,7 @@ impl HasWindowHandle for HostWindow {
     fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
         match self {
             Self::Winit(w) => w.window_handle(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             Self::Gpui(g) => g.window_handle(),
         }
     }
@@ -225,21 +234,23 @@ impl HasDisplayHandle for HostWindow {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         match self {
             Self::Winit(w) => w.display_handle(),
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
-            Self::Gpui(_) => Ok(DisplayHandle::appkit()),
+            #[cfg(gpui_menu_native)]
+            Self::Gpui(_g) => {
+                #[cfg(target_os = "macos")]
+                if !_g.offscreen() {
+                    return Ok(DisplayHandle::appkit());
+                }
+                Err(HandleError::Unavailable)
+            }
         }
     }
 }
 
-/// Live AppKit subview owned by a single-process macOS GPUI window.
-///
-/// The subview sits immediately below GPUI's transparent `GPUIView` inside the
-/// same `NSWindow.contentView` so `wgpu`'s native Metal `CAMetalLayer` renders
-/// the 3D battlefield at full speed with zero CPU copies while GPUI composites
-/// crisp menus and dialogs directly over the live 3D scene.
-#[cfg(all(gpui_menu_native, target_os = "macos"))]
+/// The window's shared metrics live as long as the engine and the host.
+#[cfg(gpui_menu_native)]
 pub struct GpuiNativeHostWindow {
-    wgpu_ns_view: usize,
+    #[cfg(target_os = "macos")]
+    wgpu_ns_view: Option<std::num::NonZeroUsize>,
     phys_width: AtomicU32,
     phys_height: AtomicU32,
     scale_factor_bits: AtomicU64,
@@ -251,9 +262,22 @@ pub struct GpuiNativeHostWindow {
     pending_cursor: Mutex<Option<CursorIcon>>,
 }
 
-#[cfg(all(gpui_menu_native, target_os = "macos"))]
+#[cfg(gpui_menu_native)]
 #[allow(unsafe_code)]
 impl GpuiNativeHostWindow {
+    pub(super) fn portable(width: u32, height: u32, scale: f64) -> Arc<Self> {
+        Arc::new(Self::new(width, height, scale))
+    }
+
+    pub(super) fn offscreen(&self) -> bool {
+        #[cfg(target_os = "macos")]
+        if self.wgpu_ns_view.is_some() {
+            return false;
+        }
+        true
+    }
+
+    #[cfg(target_os = "macos")]
     /// Attach a dedicated layer-backed `NSView` for `wgpu` directly below
     /// GPUI's `native_view` inside the same macOS `NSWindow`.
     pub fn attach_below_gpui_view(
@@ -334,8 +358,15 @@ impl GpuiNativeHostWindow {
             view
         };
 
-        Ok(Arc::new(Self {
-            wgpu_ns_view: wgpu_view as usize,
+        let mut host = Self::new(phys_width, phys_height, scale_factor);
+        host.wgpu_ns_view = std::num::NonZeroUsize::new(wgpu_view as usize);
+        Ok(Arc::new(host))
+    }
+
+    fn new(phys_width: u32, phys_height: u32, scale_factor: f64) -> Self {
+        Self {
+            #[cfg(target_os = "macos")]
+            wgpu_ns_view: None,
             phys_width: AtomicU32::new(phys_width.max(1)),
             phys_height: AtomicU32::new(phys_height.max(1)),
             scale_factor_bits: AtomicU64::new(scale_factor.max(0.5).to_bits()),
@@ -345,12 +376,19 @@ impl GpuiNativeHostWindow {
             cursor_visible: AtomicBool::new(true),
             pending_title: Mutex::new(None),
             pending_cursor: Mutex::new(None),
-        }))
+        }
     }
 
-    pub fn update_metrics(&self, phys_width: u32, phys_height: u32, scale_factor: f64, is_fullscreen: bool) {
+    pub fn update_metrics(
+        &self,
+        phys_width: u32,
+        phys_height: u32,
+        scale_factor: f64,
+        is_fullscreen: bool,
+    ) {
         self.phys_width.store(phys_width.max(1), Ordering::Relaxed);
-        self.phys_height.store(phys_height.max(1), Ordering::Relaxed);
+        self.phys_height
+            .store(phys_height.max(1), Ordering::Relaxed);
         self.scale_factor_bits
             .store(scale_factor.max(0.5).to_bits(), Ordering::Relaxed);
         self.fullscreen.store(is_fullscreen, Ordering::Relaxed);
@@ -401,24 +439,35 @@ impl GpuiNativeHostWindow {
 
     pub fn request_fullscreen(&self, want: bool) {
         if want != self.fullscreen.load(Ordering::Relaxed) {
-            self.pending_fullscreen_toggle.store(true, Ordering::Relaxed);
+            self.pending_fullscreen_toggle
+                .store(true, Ordering::Relaxed);
         }
     }
 
     pub fn take_pending_fullscreen_toggle(&self) -> bool {
-        self.pending_fullscreen_toggle.swap(false, Ordering::Relaxed)
+        self.pending_fullscreen_toggle
+            .swap(false, Ordering::Relaxed)
     }
 
     pub fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
-        let Some(ptr) = std::ptr::NonNull::new(self.wgpu_ns_view as *mut std::ffi::c_void) else {
+        #[cfg(not(target_os = "macos"))]
+        return Err(HandleError::Unavailable);
+        #[cfg(target_os = "macos")]
+        let Some(ptr) = self
+            .wgpu_ns_view
+            .and_then(|address| std::ptr::NonNull::new(address.get() as *mut std::ffi::c_void))
+        else {
             return Err(HandleError::Unavailable);
         };
         // SAFETY: `wgpu_ns_view` is a retained live AppKit NSView pointer valid
         // for the entire lifetime of `self`.
+        #[cfg(target_os = "macos")]
         unsafe {
-            Ok(WindowHandle::borrow_raw(RawWindowHandle::AppKit(
-                raw_window_handle::AppKitWindowHandle::new(ptr),
-            )))
+            Ok(WindowHandle::borrow_raw(
+                raw_window_handle::RawWindowHandle::AppKit(
+                    raw_window_handle::AppKitWindowHandle::new(ptr),
+                ),
+            ))
         }
     }
 }
@@ -429,8 +478,8 @@ impl Drop for GpuiNativeHostWindow {
     fn drop(&mut self) {
         use objc::runtime::Object;
         use objc::{msg_send, sel, sel_impl};
-        let ptr = self.wgpu_ns_view as *mut Object;
-        if !ptr.is_null() {
+        if let Some(address) = self.wgpu_ns_view {
+            let ptr = address.get() as *mut Object;
             // SAFETY: Matches the owning `alloc`/`initWithFrame` retain count.
             unsafe {
                 let _: () = msg_send![ptr, removeFromSuperview];
@@ -438,4 +487,34 @@ impl Drop for GpuiNativeHostWindow {
             }
         }
     }
+}
+
+#[cfg(all(test, gpui_menu_native))]
+#[test]
+fn portable_compositor_sends_native_metrics_without_leaking_the_gpui_swapchain() {
+    let metrics = GpuiNativeHostWindow::portable(1920, 1200, 2.);
+    let host = HostWindow::Gpui(Arc::clone(&metrics));
+    assert!(host.uses_offscreen_target());
+    assert!(matches!(
+        host.window_handle(),
+        Err(HandleError::Unavailable)
+    ));
+    assert!(matches!(
+        host.display_handle(),
+        Err(HandleError::Unavailable)
+    ));
+    assert_eq!(
+        super::types::logical_window_extent_for_mode(&host, false),
+        (960, 600)
+    );
+    assert_eq!(host.inner_size(), PhysicalSize::new(1920, 1200));
+    host.set_fullscreen(Some(Fullscreen::Borderless(None)));
+    assert!(metrics.take_pending_fullscreen_toggle());
+    assert!(!metrics.take_pending_fullscreen_toggle());
+    metrics.update_metrics(3840, 2160, 1.5, true);
+    assert_eq!(
+        super::types::logical_window_extent_for_mode(&host, false),
+        (2560, 1440)
+    );
+    assert!(host.fullscreen().is_some());
 }

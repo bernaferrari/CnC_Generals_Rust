@@ -462,7 +462,7 @@ impl CnCGameEngine {
         window: &Arc<HostWindow>,
         command_line: &CommandLineArgs,
     ) -> StartupPrewarmWorkers {
-        let headless_ww3d = if RuntimeHostBridge::is_headless_mode(command_line) {
+        let headless_ww3d = if window.uses_offscreen_target() || RuntimeHostBridge::is_headless_mode(command_line) {
             let (logical_w, logical_h) = super::types::logical_window_extent_for_mode(window, true);
             let target = winit::dpi::PhysicalSize::new(logical_w, logical_h);
             let mut engine_config = EngineConfig::default();
@@ -566,7 +566,7 @@ impl CnCGameEngine {
             None => (None, None),
         };
         #[cfg(not(target_arch = "wasm32"))]
-        let startup_headless_ww3d_worker = if runtime_host_headless && host_gpu.is_none() {
+        let startup_headless_ww3d_worker = if (runtime_host_headless || window.uses_offscreen_target()) && host_gpu.is_none() {
             prewarmed_headless_ww3d
                 .or_else(|| Some(spawn_startup_headless_ww3d_worker(engine_config.clone())))
         } else {
@@ -750,7 +750,7 @@ impl CnCGameEngine {
             ww3d_engine::init_headless_on(engine_config, host).map_err(|err| {
                 anyhow::anyhow!("Failed to initialize WW3D instance engine: {err:?}")
             })?
-        } else if runtime_host_headless {
+        } else if runtime_host_headless || window.uses_offscreen_target() {
             Self::init_startup_headless_ww3d(startup_headless_ww3d_worker, engine_config)
                 .await
                 .map_err(|err| anyhow::anyhow!("Failed to initialize WW3D headless engine: {err}"))?

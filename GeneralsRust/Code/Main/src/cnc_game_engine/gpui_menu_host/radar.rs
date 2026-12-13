@@ -5,7 +5,7 @@ use game_client::gui::{WindowStatus, window_manager::WindowManager};
 use game_engine::common::system::radar::{
     ICoord2D, RADAR_CELL_HEIGHT, RADAR_CELL_WIDTH, RGBAColorInt, RadarEventMarkerKind,
     RadarEventType, RadarHeroReticleRect, RadarViewBoxLine, Region3D, clip_line_to_rect,
-    radar_draw_positions, radar_event_marker, should_refresh_w3d_object_overlay,
+    radar_draw_positions, radar_event_marker, W3D_RADAR_OVERLAY_REFRESH_RATE,
 };
 use gpui_kit::{
     Div, ObjectFit, PathBuilder, RenderImage, Window, canvas, div, img, linear_color_stop,
@@ -120,14 +120,11 @@ impl Radar {
         let left = left.borrow();
         // The LeftHUD draw callback checks for a readable movie before
         // emitting the radar marker. A handle can exist between decoded frames.
-        // A custom callback or visible child needs the normal WND subtree.
+        // A replaced callback still owns its draw. Visible children are
+        // independent and keep their usual positions above the radar.
         if !left.has_radar_draw_callback()
             || left.is_hidden()
             || left.get_status().contains(WindowStatus::SEE_THRU)
-            || left
-                .children()
-                .iter()
-                .any(|child| !child.borrow().is_hidden())
         {
             return None;
         }
@@ -165,7 +162,14 @@ impl Radar {
             self.terrain_generation = radar.terrain_generation();
         }
         let tick = radar.current_frame();
-        if fresh || (self.overlay_frame != tick && should_refresh_w3d_object_overlay(tick)) {
+        // W3DRadar.cpp:1373 samples every sixth client frame. A GPUI
+        // repaint can span several simulation frames (seek, fast forward,
+        // window resize). Consume the newest completed interval once even
+        // when no repaint landed on the exact multiple of six.
+        if fresh || tick < self.overlay_frame
+            || tick / W3D_RADAR_OVERLAY_REFRESH_RATE
+                != self.overlay_frame / W3D_RADAR_OVERLAY_REFRESH_RATE
+        {
             // The six-frame sample also updates hero membership. A stationary
             // blip layer can keep its GPUI texture while the markers animate.
             let pixels = radar.build_object_overlay_texture_rgba();
@@ -406,7 +410,9 @@ mod tests {
         unit.is_local = true;
         unit.object_shroud = game_engine::common::game_common::ObjectShroudStatus::PartialClear;
         owner.add_object(unit);
-        assert_eq!(show(&mut radar, &mut owner, 36), 0);
+        // Frames 33 through 36 were skipped. A renderer that only samples
+        // exact multiples of six would leave the unit absent at frame 37.
+        assert_eq!(show(&mut radar, &mut owner, 37), 0);
         assert!(radar.layers[1] != layers[1]);
         assert_eq!(radar.retired.len(), 1);
     }
@@ -449,6 +455,14 @@ mod tests {
         assert!(ui.take_radar_acknowledgments().is_empty());
         parent.borrow_mut().clear_status(WindowStatus::HIDDEN);
         let id = left.borrow().get_id();
+        // A child overlay cannot replace the GPUI radar, suppress a movie
+        // or get swallowed by the native marker.
+        let child_draws = std::rc::Rc::new(std::cell::Cell::new(0));
+        let count = child_draws.clone();
+        WindowEventEffects::with_standalone(|effects| {
+            let child = windows.create_window(Some(&left), 5, 6, 10, 10, effects).unwrap();
+            child.borrow_mut().set_draw_callback(move |_, _, _| count.set(count.get() + 1));
+        });
         assert_eq!(radar.update(&frame, &windows), Some(id));
         assert_eq!(radar.map.2, 128);
         assert_eq!(radar.map.3, 64);
@@ -466,10 +480,12 @@ mod tests {
         assert_eq!(radar.update(&frame, &windows), Some(id));
         frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
         assert!(ui.take_radar_acknowledgments().is_empty());
+        assert_eq!(child_draws.get(), 1);
         movie.lock().free();
         assert_eq!(radar.update(&frame, &windows), Some(id));
         frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));
         assert_eq!(ui.take_radar_acknowledgments().len(), 1);
+        assert_eq!(child_draws.get(), 2);
         left.borrow_mut().set_video_buffer(None);
         assert_eq!(radar.update(&frame, &windows), Some(id));
         frame.draw_windows(&mut windows, &mut draw, Some(&mut ui));

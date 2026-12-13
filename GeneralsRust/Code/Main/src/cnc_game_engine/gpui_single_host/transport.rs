@@ -98,7 +98,10 @@ impl GeneralsGpuiHostView {
             .text_color(rgba(0xe5f3ffff));
         let mut row = div().flex().items_center().gap_1();
         if !replay {
-            row = row.px_3().py_1().child("Planning paused   ·   P to resume");
+            row = row.px_3().py_1().child(format!(
+                "Planning paused   ·   {} to resume",
+                host.planning_key()
+            ));
         } else {
             let frame = e.presentation_or_boot_logic_frame();
             let count = e.replay_frame_count();

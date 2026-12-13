@@ -2565,11 +2565,14 @@ impl TransitionWindow {
             return false;
         }
         let mut target = self.win.as_ref().and_then(Weak::upgrade);
+        let mut direct = true;
         while let Some(window) = target {
             let window = window.borrow();
-            if delegated.contains(&window.get_id()) {
+            // A projected LeftHUD owns its own radar draw, not the child effects.
+            if delegated.contains(&window.get_id()) && (direct || !window.has_radar_draw_callback()) {
                 return true;
             }
+            direct = false;
             target = window.get_parent();
         }
         false
@@ -3005,6 +3008,11 @@ mod tests {
         assert!(fade.in_delegated_tree(&[24]));
         assert!(!fade.in_delegated_tree(&[36]));
         assert!(!fade.in_delegated_tree(&[]));
+        root.borrow_mut().set_radar_draw_callback();
+        assert!(!fade.in_delegated_tree(&[12]));
+        assert!(fade.in_delegated_tree(&[12, 24]));
+        fade.win = Some(Rc::downgrade(&root));
+        assert!(fade.in_delegated_tree(&[12]));
     }
 
     #[test]

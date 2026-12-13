@@ -2,6 +2,80 @@
 //! in ControlBar.wnd. Controls stay in their original slots, including the
 //! experience grille above the independently painted rank meter.
 use super::*;
+use game_engine::common::ini::{
+    ini_control_bar_scheme::ControlBarSchemeManager, ini_mapped_image::ICoord2D,
+};
+
+impl Hud {
+    // W3DControlBar.cpp:612-659. Both callbacks measure the *background*
+    // marker, even while the bar slides. The foreground has its own base.
+    pub(super) fn read_frame_art(
+        &mut self,
+        windows: &game_client::gui::window_manager::WindowManager,
+        scheme: &ControlBarSchemeManager,
+        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+    ) {
+        if !scheme.marker_base_captured() || scheme.get_active_scheme().is_none() {
+            return;
+        }
+        let Some(background) = windows.find_window_by_name("ControlBar.wnd:BackgroundMarker")
+        else {
+            return;
+        };
+        let position = background.borrow().get_screen_position();
+        let foreground = windows.find_window_by_name("ControlBar.wnd:ForegroundMarker");
+        for (marker, base, front) in [
+            (Some(background), scheme.get_background_marker_pos(), false),
+            (foreground, scheme.get_foreground_marker_pos(), true),
+        ] {
+            let Some(marker) = marker else { continue };
+            let marker = marker.borrow();
+            if marker.is_hidden()
+                || marker
+                    .get_status()
+                    .intersects(WindowStatus::SEE_THRU | WindowStatus::BORDER)
+                || !marker.children().is_empty()
+                || marker.instance_data().video_buffer.is_some()
+            {
+                continue;
+            }
+            let id = marker.get_id();
+            let offset = ICoord2D {
+                x: position.0 - base.x,
+                y: position.1 - base.y,
+            };
+            let start = self.scheme_images.len();
+            let mut ready = true;
+            let mut tile = |name: &str, x: i32, y: i32, right: i32, bottom: i32| {
+                if right <= x || bottom <= y {
+                    return;
+                }
+                if let Some(art) = resolve(name) {
+                    self.scheme_images.push(SchemeImage {
+                        id,
+                        art,
+                        bounds: Rect(x, y, right - x, bottom - y),
+                    });
+                } else {
+                    ready = false;
+                }
+            };
+            // Reuse the same INI layer order and endpoint rounding as WND.
+            if front {
+                scheme.draw_foreground_with(offset, &mut tile);
+            } else {
+                scheme.draw_background_with(offset, &mut tile);
+            }
+            // During atlas warm-up, never replace an entire layer with a
+            // partially decoded one. The two markers can become ready independently.
+            if ready && self.scheme_images.len() > start {
+                self.delegated.push(id);
+            } else {
+                self.scheme_images.truncate(start);
+            }
+        }
+    }
+}
 
 #[derive(PartialEq)]
 pub(super) struct SchemeImage {
@@ -160,5 +234,64 @@ mod tests {
             win.add_child(Rc::new(RefCell::new(GameWindow::new())));
             assert!(SchemeImage::read(&win, &mut |_| panic!("child owns its draw")).is_none());
         }
+    }
+
+    #[test]
+    fn frame_art_follows_background_anchor_and_preserves_each_layer_atomically() {
+        use game_client::gui::window_manager::WindowManager;
+        use game_engine::common::ini::ini_control_bar_scheme::SchemeImage as Tile;
+        let mut scheme = ControlBarSchemeManager::new();
+        scheme.new_control_bar_scheme("Test".into());
+        scheme.set_active_scheme("Test".into()).unwrap();
+        scheme.set_multiplier(1.5, 2.);
+        for (name, layer) in [("rim", 0), ("panel", 3), ("screen", 5), ("glass", 2)] {
+            scheme.add_scheme_image(Tile {
+                image_name: name.into(),
+                position: ICoord2D { x: 1, y: 7 },
+                size: ICoord2D { x: 3, y: 6 },
+                layer,
+            });
+        }
+        let mut windows = WindowManager::new();
+        let (background, foreground) = WindowEventEffects::with_standalone(|effects| {
+            let back = windows.create_window(None, 11, 50, 4, 4, effects).unwrap();
+            let front = windows.create_window(None, 12, 20, 4, 4, effects).unwrap();
+            back.borrow_mut()
+                .set_name("ControlBar.wnd:BackgroundMarker");
+            front
+                .borrow_mut()
+                .set_name("ControlBar.wnd:ForegroundMarker");
+            (back, front)
+        });
+        let ids = [background.borrow().get_id(), foreground.borrow().get_id()];
+        let mut hud = Hud::default();
+        hud.read_frame_art(&windows, &scheme, &mut |_| panic!("uncaptured marker"));
+        scheme.capture_marker_base_once(10, 30);
+        let mut names = Vec::new();
+        let icon = gpui_image(image::DynamicImage::new_rgba8(4, 4));
+        hud.read_frame_art(&windows, &scheme, &mut |name| {
+            names.push(name.to_owned());
+            Some(icon.clone())
+        });
+        assert_eq!(names, ["screen", "panel", "glass", "rim"]);
+        assert_eq!(hud.delegated, ids);
+        assert_eq!(hud.scheme_images.len(), 4);
+        assert!(
+            hud.scheme_images
+                .iter()
+                .all(|tile| tile.bounds == Rect(2, 34, 5, 12))
+        );
+        background.borrow_mut().set_position(10, 40).unwrap();
+        let mut hud = Hud::default();
+        hud.read_frame_art(&windows, &scheme, &mut |name| {
+            (name != "panel").then(|| icon.clone())
+        });
+        assert_eq!(hud.delegated, [ids[1]]);
+        assert_eq!(hud.scheme_images.len(), 2);
+        assert!(
+            hud.scheme_images
+                .iter()
+                .all(|tile| tile.id == ids[1] && tile.bounds == Rect(1, 24, 5, 12))
+        );
     }
 }

@@ -183,7 +183,7 @@ impl CnCGameEngine {
                         continue;
                     }
                     self.set_runtime_host_ui_screen_override(None);
-                    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                    #[cfg(gpui_menu_native)]
                     if self.queue_gpui_restore(slot, Some(physical_evidence_eligible)) {
                         continue;
                     }

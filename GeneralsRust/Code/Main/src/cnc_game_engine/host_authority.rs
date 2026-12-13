@@ -3442,7 +3442,7 @@ impl CnCGameEngine {
     fn surface_load_game_ui_feedback(&mut self, save_path: &std::path::Path) {
         #[cfg(feature = "game_client")]
         {
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             let save_path = if self.gpui_menu.as_ref().is_some_and(|host| host.restore.is_some()) {
                 save_path.file_name().map(std::path::Path::new).unwrap_or(save_path)
             } else {
@@ -3702,7 +3702,7 @@ impl CnCGameEngine {
         }
 
         info!("{} requested quick load from slot 'quicksave'", source);
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         if self.queue_gpui_restore("quicksave", None) {
             return;
         }

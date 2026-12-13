@@ -1,0 +1,9 @@
+Command & Conquer Generals Zero Hour - Crash Report
+Time: 1796664781
+Panic: panicked at Code/Main/src/game_logic/game_logic/../world_tests/special_power_timer_tests.rs:43:5:
+assertion `left == right` failed
+  left: 1.5
+ right: 2.5
+Location: Some(Location { file: "Code/Main/src/game_logic/game_logic/../world_tests/special_power_timer_tests.rs", line: 43, column: 5 })
+Backtrace:
+disabled backtrace

@@ -487,7 +487,7 @@ impl CnCGameEngine {
         {
             return Ok(WindowInputReturnCode::NotUsed);
         }
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         if msg == WindowMessage::LeftDown
             && let Some(host) = self.gpui_menu.as_ref().filter(|host| host.hud_enabled)
             && let Some(button) = self.game_client.window_manager_owner_ref()
@@ -541,7 +541,7 @@ impl CnCGameEngine {
     /// The physical grid has the same button identity and gadget checks as
     /// a projected menu click. Consume a disabled grid key rather than letting
     /// the same letter run an unrelated classic shortcut.
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    #[cfg(gpui_menu_native)]
     pub(in crate::cnc_game_engine) fn activate_grid_command(&mut self, slot: usize) -> bool {
         use crate::cnc_game_engine::gpui_menu_host::{GRID_KEYS, grid_button_available, hud_input_available};
         if !(1..=GRID_KEYS.len()).contains(&slot) || !self.modern_production_enabled() {

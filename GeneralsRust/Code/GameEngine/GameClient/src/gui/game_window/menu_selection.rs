@@ -56,6 +56,9 @@ pub(in crate::gui) fn projected_menu_target(
     if manager.get_capture().is_some() || manager.get_grab_window().is_some() {
         return None;
     }
+    // GameWindowManager.cpp routes input to the grabbing/capturing window
+    // or the top modal first. Enforce that scope for every projected control,
+    // including edits and choices queued before the dialog was opened.
     let mut root = window.clone();
     loop {
         let current = root.borrow();
@@ -218,11 +221,8 @@ pub fn select_named_menu_item(
         return false;
     }
     let Some((window, message)) = effects.with_manager_ref(|manager| {
-        let window = manager.find_window_by_name(name)?;
+        let window = projected_menu_target(manager, name)?;
         let receiving = window.borrow();
-        if receiving.is_hidden() || !receiving.is_enabled() {
-            return None;
-        }
         let message = match receiving.widget() {
             Some(WindowWidget::ListBox(list))
                 if list.items().get(index).is_some_and(|item| item.enabled) =>
@@ -253,11 +253,8 @@ pub fn set_named_menu_slider(name: &str, value: i32, effects: &mut WindowEventEf
         return false;
     }
     let Some(window) = effects.with_manager_ref(|manager| {
-        let window = manager.find_window_by_name(name)?;
+        let window = projected_menu_target(manager, name)?;
         let receiving = window.borrow();
-        if receiving.is_hidden() || !receiving.is_enabled() {
-            return None;
-        }
         let range = match receiving.widget() {
             Some(WindowWidget::HorizontalSlider(widget)) => widget.range(),
             Some(WindowWidget::VerticalSlider(widget)) => widget.range(),
@@ -280,14 +277,12 @@ pub fn set_named_menu_text(name: &str, text: &str, effects: &mut WindowEventEffe
         return false;
     }
     let Some(window) = effects.with_manager_ref(|manager| {
-        let window = manager.find_window_by_name(name)?;
+        let window = projected_menu_target(manager, name)?;
         let receiving = window.borrow();
         let Some(WindowWidget::TextEntry(entry)) = receiving.widget() else {
             return None;
         };
-        if receiving.is_hidden()
-            || !receiving.is_enabled()
-            || entry.is_multiline()
+        if entry.is_multiline()
             || entry.is_password()
             || text.len() > entry.max_typed_len()
             || text
@@ -322,13 +317,11 @@ pub fn submit_named_menu_text(name: &str, effects: &mut WindowEventEffects<'_>) 
     if effects.menu_lifecycle_pending() {
         return false;
     }
-    let Some(window) = effects.with_manager_ref(|manager| manager.find_window_by_name(name)) else {
+    let Some(window) = effects.with_manager_ref(|manager| projected_menu_target(manager, name)) else {
         return false;
     };
     let mut receiving = window.borrow_mut();
-    if receiving.is_hidden()
-        || !receiving.is_enabled()
-        || !matches!(receiving.widget(), Some(WindowWidget::TextEntry(entry))
+    if !matches!(receiving.widget(), Some(WindowWidget::TextEntry(entry))
             if !entry.is_password() && !entry.is_multiline())
     {
         return false;
@@ -466,6 +459,36 @@ mod tests {
                 matches!(child.borrow().widget(), Some(WindowWidget::RadioButton(radio)) if radio.is_selected())
             );
             assert_eq!(&*events.borrow(), &[WindowMessage::GadgetSelected; 3]);
+        });
+    }
+
+    #[test]
+    fn projected_fields_reject_background_edits_and_resume_after_capture() {
+        crate::test_support::ensure_ambient_host();
+        WindowEventEffects::with_standalone(|effects| {
+            let child = projected_button(effects, false, Rc::new(RefCell::new(Vec::new())));
+            let parent = child.borrow().get_parent().unwrap();
+            child.borrow_mut().set_widget(WindowWidget::TextEntry(TextEntry::new(7, 0, 0, 100, 20)));
+            assert!(set_named_menu_text(BUTTON, "a", effects));
+            effects.with_manager(|manager, _| manager.capture_mouse(&parent).unwrap());
+            assert!(!set_named_menu_text(BUTTON, "b", effects));
+            assert!(!submit_named_menu_text(BUTTON, effects));
+            effects.with_manager(|manager, _| manager.release_capture(&parent).unwrap());
+            assert!(set_named_menu_text(BUTTON, "c", effects));
+            effects.with_manager(|manager, effects| {
+                let modal = manager.create_window_with_id(None, 0, 0, 40, 40, 2, effects).unwrap();
+                manager.set_modal(modal).unwrap();
+            });
+            assert!(!set_named_menu_text(BUTTON, "d", effects));
+            assert!(!submit_named_menu_text(BUTTON, effects));
+            child.borrow_mut().set_widget(WindowWidget::HorizontalSlider(
+                HorizontalSlider::new(7, 0, 0, 100, 20).with_range(0, 100),
+            ));
+            assert!(!set_named_menu_slider(BUTTON, 70, effects));
+            let mut list = ListBox::new(7, 0, 0, 100, 40);
+            list.add_item("alpha");
+            child.borrow_mut().set_widget(WindowWidget::ListBox(list));
+            assert!(!select_named_menu_item(BUTTON, 0, effects));
         });
     }
 

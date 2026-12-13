@@ -19,7 +19,7 @@ pub(crate) type NativeUiOverlay<'a> = dyn FnMut(
 /// This receiver cannot outlive the driving GameClient's renderer loan.
 #[cfg(feature = "game_client")]
 pub(crate) struct NativeUiDraw<'a> {
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    #[cfg(gpui_menu_native)]
     surface: Option<(&'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface, &'a [i32])>,
     renderer: &'a mut UIRenderer,
     windows: &'a WindowManagerOwner,
@@ -43,7 +43,7 @@ impl<'a> NativeUiDraw<'a> {
         ime: &'a game_client::gui::ime_manager::ImeManager,
     ) -> Self {
         Self {
-            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            #[cfg(gpui_menu_native)]
             surface: None,
             renderer,
             windows,
@@ -60,7 +60,7 @@ impl<'a> NativeUiDraw<'a> {
             receiving_power: None,
         }
     }
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    #[cfg(gpui_menu_native)]
     pub(crate) fn with_gpui_surface(
         mut self,
         surface: &'a mut crate::cnc_game_engine::gpui_menu_host::surface::Surface,
@@ -133,7 +133,7 @@ impl<'a> NativeUiDraw<'a> {
         let target_size = frame.size();
         // Project the animated screen-space order markers with the HUD. The
         // scene, world labels and selection geometry have already been queued.
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         if self.surface.is_some() {
             renderer.begin_window_projection();
         }
@@ -193,7 +193,7 @@ impl<'a> NativeUiDraw<'a> {
                     if width > 0 && height > 0 {
                         windows.set_screen_size(width as i32, height as i32);
                     }
-                    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+                    #[cfg(gpui_menu_native)]
                     if let Some((surface, ids)) = self.surface.as_mut() {
                         surface.prepare(ids);
                         context.delegated_windows = surface.begin(
@@ -227,7 +227,7 @@ impl<'a> NativeUiDraw<'a> {
         if let Some((overlay, windowed, caption_scale)) = self.display_overlay.as_mut() {
             overlay.draw_with_caption_scale(renderer, *windowed, *caption_scale);
         }
-        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        #[cfg(gpui_menu_native)]
         if let Some((surface, _)) = self.surface.as_mut() {
             surface.collect(renderer);
         }

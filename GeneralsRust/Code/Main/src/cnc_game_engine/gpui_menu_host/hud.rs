@@ -760,6 +760,11 @@ impl CnCGameEngine {
                     if host.surface.radar.hero_reticle.is_none() {
                         host.surface.radar.hero_reticle = resolve("HeroReticle");
                     }
+                    hud.read_frame_art(
+                        manager,
+                        &self.game_logic.world_services.common().ini.control_bar_scheme.read(),
+                        &mut resolve,
+                    );
                     if !host.classic_buttons
                         && self.game_logic.game_mode() == crate::game_logic::GameMode::Replay
                     {
@@ -1232,8 +1237,12 @@ impl Hud {
                 layer = self.economy.paint_idle(layer, bounds, sx, sy);
             }
         }
-        if let Some(image) = self.scheme_images.iter().find(|image| image.id == id) {
-            return image.paint(layer, sx, sy);
+        if let Some(start) = self.scheme_images.iter().position(|image| image.id == id) {
+            // Each scheme marker owns an ordered run of tiles in the window stack.
+            for image in self.scheme_images[start..].iter().take_while(|image| image.id == id) {
+                layer = image.paint(layer, sx, sy);
+            }
+            return layer;
         }
         if let Some(grid) = self.selection_grid.as_ref().filter(|grid| grid.id == id) {
             if self.squads.has_portraits() {

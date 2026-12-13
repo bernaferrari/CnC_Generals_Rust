@@ -1,11 +1,8 @@
-//! Single-process, single-window macOS GPUI host for Command & Conquer: Generals.
-//!
-//! GPUI owns the sole OS `NSApplication` event loop, Dock icon, and `NSWindow`.
-//! A dedicated layer-backed `NSView` (`GpuiNativeHostWindow`) is mounted inside
-//! that same window's `contentView` directly beneath GPUI's transparent
-//! `CAMetalLayer`, giving `wgpu` a native zero-copy Metal surface for the live
-//! 3D shell and battlefield while GPUI composites crisp menus directly on top.
+//! GPUI owns the desktop window and event loop. The Mac compositor mounts
+//! a dedicated Metal subview behind the UI. The portable compositor uses
+//! the engine's offscreen target and GPUI's own native swapchain.
 
+mod portable;
 mod transport;
 use super::gpui_menu_host::{GpuiMenuHost, MenuProjection};
 use super::host_window::{GpuiNativeHostWindow, HostWindow};
@@ -21,6 +18,7 @@ use gpui_kit::{
     size,
 };
 use log::{error, info, warn};
+#[cfg(target_os = "macos")]
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
@@ -223,6 +221,8 @@ fn modern_shortcut(key: &str, mods: gpui::Modifiers) -> Option<Navigation> {
 }
 
 struct GeneralsGpuiHostView {
+    portable: Option<portable::Frames>,
+    #[cfg(target_os = "macos")]
     icon_dark: Option<bool>,
     layout_scale: WindowLayoutScale,
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
@@ -249,23 +249,12 @@ struct GeneralsGpuiHostView {
 impl GeneralsGpuiHostView {
     fn new(
         window: &mut Window,
+        portable: bool,
         cx: &mut Context<Self>,
         cmd_args: Arc<CommandLineArgs>,
         archive_images: Vec<crate::assets::archive::ArchiveImage>,
         menu_events: Receiver<MenuEvent>,
     ) -> Result<Self, String> {
-        let handle = window
-            .window_handle()
-            .map_err(|err| format!("GPUI window handle unavailable: {err}"))?;
-        let ns_view = match handle.as_raw() {
-            RawWindowHandle::AppKit(appkit) => appkit.ns_view.as_ptr(),
-            other => {
-                return Err(format!(
-                    "Single-process GPUI host requires AppKit window handle, got {other:?}"
-                ));
-            }
-        };
-
         let scale = f64::from(window.scale_factor()).max(0.5);
         let viewport = window.viewport_size();
         let phys_w = (f64::from(f32::from(viewport.width)) * scale)
@@ -275,8 +264,25 @@ impl GeneralsGpuiHostView {
             .round()
             .max(1.0) as u32;
 
-        let gpui_host =
-            GpuiNativeHostWindow::attach_below_gpui_view(ns_view, phys_w, phys_h, scale)?;
+        let gpui_host = if portable {
+            info!("GPUI portable compositor active");
+            GpuiNativeHostWindow::portable(phys_w, phys_h, scale)
+        } else {
+            #[cfg(target_os = "macos")]
+            {
+                let handle = window
+                    .window_handle()
+                    .map_err(|err| format!("GPUI window handle unavailable: {err}"))?;
+                let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+                    return Err("GPUI Metal compositor requires an AppKit view".to_owned());
+                };
+                GpuiNativeHostWindow::attach_below_gpui_view(
+                    appkit.ns_view.as_ptr(), phys_w, phys_h, scale,
+                )?
+            }
+            #[cfg(not(target_os = "macos"))]
+            return Err("Metal compositor unavailable on this platform".into());
+        };
         let host_window = Arc::new(HostWindow::Gpui(Arc::clone(&gpui_host)));
 
         super::register_real_game_client_bootstrap();
@@ -331,7 +337,7 @@ impl GeneralsGpuiHostView {
         let game_focus = cx.focus_handle();
         game_focus.focus(window, cx);
 
-        // GPUI owns the NSWindow, so no winit focus event will arrive.
+        // GPUI owns the native window, so no winit focus event will arrive.
         // Seed activation too, since the window may already be key at boot.
         forward_activation(&mut engine, window.is_window_active());
         let activation_sub = cx.observe_window_activation(window, |view, window, _cx| {
@@ -358,6 +364,8 @@ impl GeneralsGpuiHostView {
             deployment_paint: None,
             menu_events,
             game_focus,
+            portable: portable.then(portable::Frames::default),
+            #[cfg(target_os = "macos")]
             icon_dark: None,
             layout_scale: WindowLayoutScale::default(),
             last_physical_size: (phys_w, phys_h),
@@ -437,13 +445,16 @@ impl GeneralsGpuiHostView {
     }
 
     fn step_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let dark = matches!(
-            window.appearance(),
-            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
-        );
-        if self.icon_dark != Some(dark) {
-            super::app_icon::dock(dark);
-            self.icon_dark = Some(dark);
+        #[cfg(target_os = "macos")]
+        {
+            let dark = matches!(
+                window.appearance(),
+                gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+            );
+            if self.icon_dark != Some(dark) {
+                super::app_icon::dock(dark);
+                self.icon_dark = Some(dark);
+            }
         }
         if self.init_error.is_some() {
             return false;
@@ -747,7 +758,22 @@ impl GeneralsGpuiHostView {
                     presented = true;
                 }
             }
-            if presented && restoring
+            if let Some(frames) = self.portable.as_mut() {
+                match frames.update(window, engine.host_direct_visual_world_epoch, &engine.ww3d, presented) {
+                    Ok(true) => cx.notify(),
+                    Ok(false) => {}
+                    Err(error) => {
+                        error!("GPUI compositor failed: {error}");
+                        self.init_error = Some(error);
+                        cx.notify();
+                        return false;
+                    }
+                }
+            }
+            // Keep the restore preview until this world's first frame has
+            // actually reached the compositor, including asynchronous copies.
+            let visible = self.portable.as_ref().map_or(presented, |frames| frames.has_frame());
+            if visible && restoring
                 && let Some(restore) = engine.gpui_menu.as_mut().and_then(|host| host.restore.take())
             {
                 restore.retire(window);
@@ -1199,6 +1225,21 @@ fn visible_error(error: &str) -> &str {
 
 impl Render for GeneralsGpuiHostView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let foreground = self.foreground(window, cx);
+        let Some(frames) = self.portable.as_ref() else {
+            return foreground;
+        };
+        div().relative().size_full().bg(rgba(0x000000ff))
+            .children(frames.image().map(|frame| {
+                gpui::img(frame).absolute().inset_0().size_full().object_fit(gpui::ObjectFit::Fill)
+            }))
+            .child(foreground)
+            .into_any_element()
+    }
+}
+
+impl GeneralsGpuiHostView {
+    fn foreground(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         if let Some(err) = &self.init_error {
             return div()
                 .size_full()
@@ -1538,7 +1579,7 @@ fn map_gpui_keystroke(keystroke: &gpui::Keystroke) -> Option<(PhysicalKey, Key)>
     Some((PhysicalKey::Code(mapped.0), mapped.1))
 }
 
-/// Entry point when `-menu_backend gpui` is requested on macOS.
+/// Entry point when `-menu_backend gpui` is requested on desktop.
 /// Runs GPUI as the sole OS window and event loop with live 3D WGPU embedded.
 pub fn run_cnc_game_in_gpui(
     width: u32,
@@ -1572,6 +1613,8 @@ pub fn run_cnc_game_in_gpui(
             let bounds = Bounds::centered(None, size(px(width as f32), px(height as f32)), app);
             let err_slot = Arc::clone(&startup_error);
             let mut built_root: Option<Entity<GeneralsGpuiHostView>> = None;
+            let portable = !cfg!(target_os = "macos")
+                || std::env::var("GENERALS_GPUI_COMPOSITOR").as_deref() == Ok("portable");
             let opened = app.open_window(
                 WindowOptions {
                     window_bounds: Some(if cmd_args.last_window_mode_override() == Some(false) {
@@ -1580,7 +1623,12 @@ pub fn run_cnc_game_in_gpui(
                         WindowBounds::Windowed(bounds)
                     }),
                     window_min_size: Some(size(px(860.), px(600.))),
-                    window_background: WindowBackgroundAppearance::Transparent,
+                    window_background: if portable {
+                        WindowBackgroundAppearance::Opaque
+                    } else {
+                        WindowBackgroundAppearance::Transparent
+                    },
+                    app_id: Some("generals".into()),
                     titlebar: Some(gpui::TitlebarOptions {
                         title: Some(SharedString::from(
                             "Command & Conquer: Generals — Zero Hour",
@@ -1591,7 +1639,7 @@ pub fn run_cnc_game_in_gpui(
                 },
                 |window, cx| {
                     let host_view = cx.new(|cx| {
-                        match GeneralsGpuiHostView::new(window, cx, cmd_args, archive_images, rx) {
+                        match GeneralsGpuiHostView::new(window, portable, cx, cmd_args, archive_images, rx) {
                             Ok(view) => {
                                 let entity = cx.entity().downgrade();
                                 window.on_window_should_close(cx, move |_window, cx| {
@@ -1618,6 +1666,8 @@ pub fn run_cnc_game_in_gpui(
                                     deployment_paint: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
+                                    portable: None,
+                                    #[cfg(target_os = "macos")]
                                     icon_dark: None,
                                     layout_scale: WindowLayoutScale::default(),
                                     last_physical_size: (width, height),

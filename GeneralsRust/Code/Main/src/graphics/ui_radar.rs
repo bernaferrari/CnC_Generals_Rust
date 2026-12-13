@@ -39,7 +39,7 @@ impl NativeRadarFrame {
     pub(crate) fn project_hint(&self, position: glam::Vec3) -> Option<glam::Vec2> {
         self.camera.project_world(position)
     }
-    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    #[cfg(gpui_menu_native)]
     pub(crate) fn presentation(&self) -> Option<&RadarPresentation> {
         self.radar.as_deref()
     }

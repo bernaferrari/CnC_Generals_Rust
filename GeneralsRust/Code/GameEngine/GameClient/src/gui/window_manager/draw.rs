@@ -300,31 +300,15 @@ impl WindowManager {
         if effectively_hidden {
             return;
         }
-        if draw_context.delegated_windows.contains(&window_borrow.get_id()) {
-            if see_thru {
-                return;
-            }
-            // W3DLeftHUDDraw gives a readable movie priority. An allocated
-            // handle alone does not imply that a decoded frame is ready.
-            let radar_draw = window_borrow.has_radar_draw_callback();
-            if radar_draw && crate::gui::w3d_gadget_draw::draw_video_buffer(
-                &window_borrow,
-                window_borrow.instance_data(),
-                draw_context,
-            ) {
-                return;
-            }
-            let projected = draw_context.renderer.as_deref_mut()
-                .is_some_and(|renderer| renderer.mark_projected_control(window_borrow.get_id()));
-            if radar_draw {
-                if let Some(context) = context
-                    && let Some(radar) = context.radar.filter(|radar| radar.is_radar_shown())
-                {
-                    (context.admit)(radar);
-                }
-            } else if projected && let Some(WindowWidget::PushButton(button)) = window_borrow.widget() {
-                // W3DPushButton.cpp clears drawClock at draw, never during
-                // layout, asset resolution or an interrupted frame's snapshot.
+        let native = draw_context.delegated_windows.contains(&window_borrow.get_id());
+        if native && !window_borrow.has_radar_draw_callback() {
+            if !see_thru
+                && draw_context.renderer.as_deref_mut().is_some_and(|renderer| {
+                    renderer.mark_projected_control(window_borrow.get_id())
+                })
+                && let Some(WindowWidget::PushButton(button)) = window_borrow.widget()
+            {
+                // W3DPushButton.cpp consumes the clock only at draw time.
                 let _ = button.consume_clock_request();
             }
             return;
@@ -334,7 +318,24 @@ impl WindowManager {
         let is_listbox = (window_borrow.get_style() & GWS_SCROLL_LISTBOX) != 0;
 
         if !see_thru {
-            window_borrow.draw_with_radar(context.as_deref_mut(), draw_context);
+            if !native {
+                window_borrow.draw_with_radar(context.as_deref_mut(), draw_context);
+            } else if !crate::gui::w3d_gadget_draw::draw_video_buffer(
+                &window_borrow,
+                window_borrow.instance_data(),
+                draw_context,
+            ) {
+                // W3DLeftHUDDraw replaces just the radar callback. Movie
+                // frames have priority. Children and the border always follow.
+                if let Some(renderer) = draw_context.renderer.as_deref_mut() {
+                    renderer.mark_projected_control(window_borrow.get_id());
+                }
+                if let Some(context) = context.as_deref_mut()
+                    && let Some(radar) = context.radar.filter(|radar| radar.is_radar_shown())
+                {
+                    (context.admit)(radar);
+                }
+            }
         }
 
         if is_listbox && border {

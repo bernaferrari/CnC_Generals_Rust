@@ -1,4 +1,4 @@
-# Comparing GPUI and WND on macOS
+# Comparing GPUI and WND on desktop
 
 From `GeneralsRust`, build the offline debug binary once with your retail assets configured.
 
@@ -13,6 +13,12 @@ Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use
 | Original | Original | `./target/debug/generals --ui wnd` |
 | GPUI | Original | `./target/debug/generals --ui gpui --hud-backend wnd` |
 | GPUI | GPUI overlay | `./target/debug/generals --ui gpui` |
+
+The macOS host presents Metal directly under GPUI. Windows and Linux use the
+portable compositor, which transfers completed offscreen frames to GPUI with
+at most two outstanding GPU copies. A slow transfer can skip a displayed
+frame. It must never skip a simulation tick. On macOS, set
+`GENERALS_GPUI_COMPOSITOR=portable` to exercise the same path.
 
 For single-window testing on macOS, run `./scripts/run_gpui_macos.sh -win` after building. It wraps the debug executable in `GeneralsPlaytest.app` under the debug target directory and forwards extra game arguments. Select **GeneralsPlaytest** in the window-sharing tool. The launcher does not start sharing or request screen access.
 
@@ -83,7 +89,7 @@ For a live comparison, load a skirmish, open the roster and switch between a sma
 
 During a match with GPUI menus, press **Control + Shift + H** to switch the HUD in place. Close any menus first. The shortcut affects only the current session. To compare, select the Command Center, hover over a production command, and switch while the description is visible. The price, selection and queue should stay the same.
 
-WND is the default menu backend. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the macOS single-window host.
+WND is the default menu backend. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the single-window GPUI host.
 
 ## Offline presentation coverage
 
@@ -137,7 +143,7 @@ Add `--json` to inspect map names, script branches, action parameters and unreso
 
 ## Retail window inventory
 
-To classify every layout in the installed Zero Hour archive and inspect the offline widget trees, run this from `GeneralsRust` on the macOS host.
+To classify every layout in the installed Zero Hour archive and inspect the offline widget trees, run this from `GeneralsRust` on a desktop host.
 
 ```sh
 GENERALS_RETAIL_CONTENT_ROOT="$GENERALS_RETAIL_DIR" cargo test --locked -p generals_main --no-default-features --features gpui-menu --lib gpui_menu_host::layout_inventory:: --include-ignored --nocapture --test-threads=1
@@ -160,13 +166,18 @@ Save and load controls are resolved within the live layout by decorated name. Th
 
 ## Desktop icons
 
-The source is `Code/Main/assets/icons/generals.svg`. Builds use the checked-in
-exports. To rebuild them on macOS, install `@resvg/resvg-js@2.6.2` on the Node
-module path and run `node Code/Main/assets/icons/render.cjs` with `iconutil`
-available.
+Open `Code/Main/assets/icons/Generals.icon` in Apple Icon Composer. The star,
+wings and chevron are separate SVG layers. The macOS launcher compiles the
+document with Xcode's `actool` when it changes. AppKit handles the layered
+Dock and Finder icon, including the selected appearance. Older Xcode versions
+and unbundled launches use the flat ICNS fallback.
 
-The macOS debug launcher bundles the Finder icon. The running Dock icon
-follows the window appearance. Native Windows builds embed a multiresolution
+The other desktop exports use the same three layers on `desktop-template.svg`.
+To regenerate the flat SVG, PNG, ICO and ICNS files, install
+`@resvg/resvg-js@2.6.2` on the Node module path and run
+`node Code/Main/assets/icons/render.cjs` with macOS `iconutil` available.
+
+Native Windows builds embed a multiresolution
 ICO and update the running window and taskbar icons with theme changes.
 On Linux, put `generals` on PATH and run `scripts/install_linux_launcher.sh`
 to install the user desktop entry and hicolor icons. Desktops that report theme
