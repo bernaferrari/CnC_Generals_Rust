@@ -33,11 +33,12 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | Replays | Recording list, map information, playback and named copy, delete and overwrite prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
 | Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Promotions and outcomes | Rank progress, available points, faction insignia, purchased powers and victory, defeat or observer banners | Rank thresholds, purchase eligibility, original artwork, callbacks and animation timing |
 | Mission overlays | Scripted popups, military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
 
-The GPUI flag switches presentation. Both modes still instantiate WND layouts and use their controls, callbacks and game state. Of the 37 offline layouts, 23 have dedicated GPUI menu, loading or dialog views. Thirteen use GPUI to paint the ordered WND draw commands. InGamePopupMessage uses the dialog view when modal and the paint path otherwise. Removing the WND implementation would break both modes.
+Both modes instantiate the original WND layouts. WND owns input, focus, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child, missing required image or active per-button clock leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
 
 WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
@@ -73,7 +74,17 @@ To classify every layout in the installed Zero Hour archive and inspect the offl
 GENERALS_RETAIL_CONTENT_ROOT="$GENERALS_RETAIL_DIR" cargo test --locked -p generals_main --no-default-features --features gpui-menu --lib gpui_menu_host::layout_inventory:: --include-ignored --nocapture --test-threads=1
 ```
 
-The English retail archive contains 80 layouts. The test parses 921 authored windows across 37 offline layouts. Ten are shell screens, five are loading screens, eight are dialogs, thirteen use the original paint callbacks and one scripted popup switches between modal input and ordinary painting. Forty network layouts, two Windows IME overlays and an unused marketing screen are classified separately. The inventory also instantiates MessageBox, QuitMessageBox and InGamePopupMessage and checks body text, visible actions and modal routing. These checks alone cannot prove runtime visibility, clipping, animation or input behavior.
+The English retail archive contains 80 layouts. The test parses 921 authored windows across 37 offline layouts. Forty network layouts, two Windows IME overlays and an unused marketing screen are classified separately.
+
+| Offline layouts | Count | Presentation |
+| --- | ---: | --- |
+| Shell, loading and dialogs | 23 | Ten shell screens, five loading screens and eight dialogs use GPUI views. |
+| Gameplay panels | 5 | GeneralsExpPoints, Defeat, LocalDefeat, ObserverQuit and Victorious use dedicated snapshots. |
+| HUD | 6 | ControlBar, ControlBarPopupDescription, Diplomacy and the three faction shortcut bars combine GPUI controls and ordered window painting. |
+| InGamePopupMessage | 1 | Modal messages use the dialog view. Nonmodal notices use a gameplay panel. |
+| ReplayControl and BlankWindow | 2 | The original transparent replay input window and reset backdrop retain ordered painting. |
+
+The inventory instantiates the message boxes, notices, promotions and outcome panels against retail layouts. It checks routing, visible actions, text and artwork selection. Live checks still matter for clipping, input and animation.
 
 ## Checking a build
 

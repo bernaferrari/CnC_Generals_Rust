@@ -279,8 +279,10 @@ impl GameLogic {
             -3.0 * game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL,
         );
         object.set_allow_bouncing(true);
+        // SlowDeathBehavior.cpp:284 faces the horizontal force. C++ +Y
+        // becomes host +Z, but a positive glam Y rotation turns +X toward -Z.
         let transform = glam::Mat4::from_translation(object.get_position())
-            * glam::Mat4::from_rotation_y(force.y.atan2(force.x));
+            * glam::Mat4::from_rotation_y((-force.y).atan2(force.x));
         if !self.set_owned_object_transform_with_effects(id, transform, self.frame, effects)
             || !self.spawn_identity_matches(id, birth.0, birth.1)
         {

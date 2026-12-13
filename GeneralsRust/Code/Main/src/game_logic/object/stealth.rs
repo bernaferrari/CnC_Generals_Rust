@@ -627,6 +627,20 @@ impl Object {
         )
     }
 
+    /// Drawable::drawHealing uses the last actual heal, independent of
+    /// how long a healer has reserved this object.
+    pub(crate) fn should_show_healing_icon(&self, now: u32) -> bool {
+        use game_engine::common::system::kind_of::KindOfMask;
+        const DISPLAY_FRAMES: u32 = 3 * 30;
+        !self.status.sold
+            && self.health.current != self.health.maximum
+            && now > DISPLAY_FRAMES
+            && self.last_healing_timestamp.is_some_and(|last| now.wrapping_sub(last) <= DISPLAY_FRAMES)
+            && !self.get_template().receiving_client_template.as_ref().is_some_and(|template| {
+                template.authored_kind_of_bits() & KindOfMask::NO_HEAL_ICON.bits() != 0
+            })
+    }
+
     /// C++ `Drawable::xfer` overlay keepTillFrame still active at `now`.
     pub fn overlay_icon_active(&self, names: &[&str], now: u32) -> bool {
         self.drawable_overlay_icons.iter().any(|icon| {
@@ -1171,6 +1185,29 @@ mod stealth_grant_tests {
             "altitude must not shrink 2D range, got {d}"
         );
         assert!(a.distance(b) > 400.0);
+    }
+
+    #[test]
+    fn healing_icon_uses_actual_heal_and_three_second_window() {
+        let mut unit = Object::new(
+            ThingTemplate::new("TestTank"),
+            super::ObjectId(6),
+            super::Team::USA,
+        );
+        unit.health.current = 50.0;
+        unit.health.maximum = 100.0;
+        unit.sole_healing_benefactor_expiration_frame = 999;
+        assert!(!unit.should_show_healing_icon(100));
+        unit.last_healing_timestamp = Some(51);
+        assert!(!unit.should_show_healing_icon(90));
+        assert!(unit.should_show_healing_icon(91));
+        assert!(unit.should_show_healing_icon(141));
+        assert!(!unit.should_show_healing_icon(142));
+        unit.status.sold = true;
+        assert!(!unit.should_show_healing_icon(95));
+        unit.status.sold = false;
+        unit.health.current = unit.health.maximum;
+        assert!(!unit.should_show_healing_icon(95));
     }
 
     #[test]

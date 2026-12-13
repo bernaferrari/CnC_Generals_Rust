@@ -631,17 +631,27 @@ impl BasicDrawable {
         self.overlay_data.contained_infantry_count = infantry_count;
     }
 
+    fn clear_healing_icons(&mut self) {
+        if let Some(info) = &mut self.icon_info {
+            info.clear_icon(IconType::DefaultHeal);
+            info.clear_icon(IconType::StructureHeal);
+            info.clear_icon(IconType::VehicleHeal);
+        }
+    }
+
     pub fn draw_healing(&mut self, _health_region: &IRegion2D) {
         // Wave 983: host empty dual-world → presentation healing residual.
         if dual_world_registry_unavailable() {
-            // Wave 1114: dual healing residual fail-closed on dead presentation.
-            if self.presentation_health_pct <= 0.0 {
-                self.overlay_data.show_healing = false;
-                self.overlay_data.healing_icon_type = 0;
-                return;
+            let healing = self.presentation_health_pct > 0.0
+                && self.presentation_show_healing
+                && !self.presentation_kind_names.iter().any(|name| {
+                    name.eq_ignore_ascii_case("NoHealIcon") || name.eq_ignore_ascii_case("NO_HEAL_ICON")
+                });
+            self.overlay_data.show_healing = healing;
+            self.overlay_data.healing_icon_type = if healing { self.presentation_healing_icon_type } else { 0 };
+            if !healing {
+                self.clear_healing_icons();
             }
-            self.overlay_data.show_healing = self.presentation_show_healing;
-            self.overlay_data.healing_icon_type = self.presentation_healing_icon_type;
             return;
         }
 
@@ -661,6 +671,7 @@ impl BasicDrawable {
 
         if obj_guard.is_kind_of(generals_sim::kind_of::classic::KindOf::NoHealIcon) {
             self.overlay_data.show_healing = false;
+            self.clear_healing_icons();
             return;
         }
 
@@ -695,11 +706,7 @@ impl BasicDrawable {
             }
         } else {
             // Kill any existing healing icon (matches C++ else branch)
-            if let Some(ref mut icon_info) = self.icon_info {
-                icon_info.clear_icon(IconType::DefaultHeal);
-                icon_info.clear_icon(IconType::StructureHeal);
-                icon_info.clear_icon(IconType::VehicleHeal);
-            }
+            self.clear_healing_icons();
         }
     }
 
@@ -977,6 +984,7 @@ impl BasicDrawable {
         };
 
         if is_dead {
+            self.clear_healing_icons();
             self.mark_overlay_visible_if_any_chrome();
             return;
         }

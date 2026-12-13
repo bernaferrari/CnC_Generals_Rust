@@ -6,9 +6,10 @@ use game_client::gui::window_script::{WindowDefinition, parse_window_script};
 const SHELL: &str = "MainMenu SinglePlayerMenu DifficultySelect ReplayMenu ChallengeMenu CreditsMenu SkirmishGameOptionsMenu SaveLoad MapSelectMenu SkirmishMapSelectMenu";
 const LOADING: &str = "ChallengeLoadScreen LegalPage MultiplayerLoadScreen ShellGameLoadScreen SinglePlayerLoadScreen";
 const DIALOG: &str = "OptionsMenu QuitMenu QuitMessageBox QuitNoSave MessageBox PopupSaveLoad PopupReplay ScoreScreen";
-// These layouts use the existing authored winRepaint path. ReplayControl
-// includes SEE_THRU controls. BlankWindow covers synchronous resets.
-const PAINT: &str = "ControlBar ControlBarPopupDescription Diplomacy GeneralsExpPoints GenPowersShortcutBarChina GenPowersShortcutBarGLA GenPowersShortcutBarUS ReplayControl BlankWindow Defeat LocalDefeat ObserverQuit Victorious";
+const PANELS: &str = "GeneralsExpPoints Defeat LocalDefeat ObserverQuit Victorious";
+const HUD: &str = "ControlBar ControlBarPopupDescription Diplomacy GenPowersShortcutBarChina GenPowersShortcutBarGLA GenPowersShortcutBarUS";
+// ReplayControl is intentionally transparent. BlankWindow covers synchronous resets.
+const PAINT: &str = "ReplayControl BlankWindow";
 const NETWORK: &str = "CRCMismatch DisconnectScreen DownloadMenu EstablishConnectionsScreen GameInfoWindow GameSpyGameOptionsMenu GameSpyLoadScreen GameSpyLoginProfile GameSpyLoginQuick LanGameOptionsMenu LanLobbyMenu LanMapSelectMenu MapTransferScreen NetworkDirectConnect PopupBuddyListNotification PopupCommunicator PopupGameSpyCreateGame PopupHostGame PopupJoinGame PopupLadderDetails PopupLadderSelect PopupLocaleSelect PopupPlayerInfo RCBuddiesMenu RCBuddyRequestMenu RCGameDetailsMenu RCLocalPlayerMenu RCNonBuddiesMenu RCNoProfileMenu WOLBuddyOverlay WOLCustomLobby WOLLadderScreen WOLLoginMenu WOLMapSelectMenu WOLMessageWindow WOLQuickMatchMenu WOLStatusMenu WOLWelcomeMenu InGameChat MOTD";
 // Windows IME overlays and an unused marketing screen in the retail archive.
 const OTHER: &str = "IMECandidateWindow IMEStatusWindow MarketingScreen";
@@ -96,7 +97,9 @@ fn retail_window_inventory() {
         ("shell", SHELL),
         ("loading", LOADING),
         ("dialog", DIALOG),
-        ("modal or paint", "InGamePopupMessage"),
+        ("modal or panel", "InGamePopupMessage"),
+        ("panel", PANELS),
+        ("hud", HUD),
         ("paint", PAINT),
         ("network", NETWORK),
         ("other", OTHER),
@@ -132,10 +135,32 @@ fn retail_window_inventory() {
                 check_alert_projection(&scratch, name);
             }
         }
+        #[cfg(target_os = "macos")]
+        if matches!(group, "panel" | "modal or panel") {
+            super::hud::check_retail_panel(&scratch, &file);
+        }
+        if file == "replaycontrol.wnd" {
+            for root in &layout.windows {
+                assert!(
+                    root.status
+                        .contains(game_client::gui::WindowStatus::SEE_THRU)
+                );
+                assert!(root.children.iter().all(|child| {
+                    child
+                        .status
+                        .contains(game_client::gui::WindowStatus::SEE_THRU)
+                }));
+            }
+        }
         let widgets = layout
             .windows
             .iter()
-            .map(|root| check_gadget(root, group != "paint"))
+            .map(|root| {
+                check_gadget(
+                    root,
+                    matches!(group, "shell" | "loading" | "dialog" | "modal or panel"),
+                )
+            })
             .sum::<usize>();
         println!("{group:16} {widgets:4} {path}");
         count += 1;

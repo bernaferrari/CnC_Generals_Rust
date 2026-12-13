@@ -186,10 +186,7 @@ impl GameLogic {
             bomb_type,
             bomb_timer_seconds: bomb_seconds,
             weapon_bonus_enthusiastic: object.weapon_bonus_enthusiastic,
-            show_healing: (object.sole_healing_benefactor_expiration_frame > frame
-                && object.sole_healing_benefactor_expiration_frame != 0)
-                || object
-                    .overlay_icon_active(&["DefaultHeal", "StructureHeal", "VehicleHeal"], frame),
+            show_healing: object.should_show_healing_icon(frame),
             healing_icon_type: if object.is_kind_of(KindOf::Structure) {
                 1
             } else if object.is_kind_of(KindOf::Vehicle) {

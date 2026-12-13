@@ -146,7 +146,7 @@ fn unit_render_input_world_matrix_applies_mesh_scale() {
         template_name: "T".into(),
         model_key: "M".into(),
         physics_visual_local: None,
-        structure_topple_matrix: None,
+        object_pose: None,
         #[cfg(feature = "game_client")]
         specialized_draw: None,
         draw_models: Default::default(),
@@ -376,28 +376,66 @@ End
 }
 
 #[test]
-fn nonfatal_shock_still_supplies_exploded_draw_bits_when_the_source_has_none() {
+fn shock_tumble_keeps_the_completed_infantry_transform_in_the_draw() {
+    use crate::game_logic::{GameLogic, Team};
+    let mut logic = GameLogic::new();
+    logic.admit_object_ini_sources([("tumble.ini".into(), r#"
+Object TumblingInfantry
+ KindOf = INFANTRY
+ Body = ActiveBody ModuleTag_Body
+  MaxHealth = 100
+  InitialHealth = 100
+ End
+ Draw = W3DModelDraw ModuleTag_Draw
+  DefaultConditionState
+   Model = Trooper_SKN
+  End
+ End
+End
+"#.into())]).unwrap();
+    let id = logic.create_object("TumblingInfantry", Team::GLA, glam::Vec3::ZERO).unwrap();
+    let pose = glam::Mat4::from_rotation_y(0.4) * glam::Mat4::from_rotation_x(0.7);
+    assert!(logic.set_registered_object_transform(id, pose));
+    let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    assert!(logic.set_registered_object_transform(id, glam::Mat4::IDENTITY));
+    let input = frame.unit_render_inputs().into_iter().find(|row| row.id == id).unwrap();
+    assert!(input.world_matrix_with_mesh_scale(1.).abs_diff_eq(pose, 1e-6));
+}
+
+#[test]
+fn shock_and_airborne_motion_never_invent_death_poses() {
     use crate::game_logic::host_enum_table_residual::{
-        exploded_bouncing_model_bit, exploded_flailing_model_bit,
+        exploded_bouncing_model_bit, exploded_flailing_model_bit, splatted_model_bit,
+        stunned_flailing_model_bit, stunned_model_bit,
     };
     let flail = 1u128 << exploded_flailing_model_bit();
     let bounce = 1u128 << exploded_bouncing_model_bit();
+    let splat = 1u128 << splatted_model_bit();
+    let stunned = 1u128 << stunned_model_bit();
+    let airborne_stun = 1u128 << stunned_flailing_model_bit();
+    let poses = flail | bounce | splat | stunned | airborne_stun;
     let mut input = unit_render_input_fixture();
     input.shock_was_airborne = true;
-    assert_eq!(
-        input.model_condition_bits_with_combat_flags() & (flail | bounce),
-        flail
-    );
     input.shock_allow_bounce = true;
+    assert_eq!(input.model_condition_bits_with_combat_flags() & poses, 0);
+
+    // Object.cpp:1834 and PhysicsUpdate.cpp:768–769 swap the surviving
+    // victim's stunned pose on first ground contact.
+    input.shock_stun_frames = 3;
     assert_eq!(
-        input.model_condition_bits_with_combat_flags() & (flail | bounce),
-        bounce
+        input.model_condition_bits_with_combat_flags() & poses,
+        airborne_stun
     );
     input.shock_grounded_once = true;
-    assert_eq!(
-        input.model_condition_bits_with_combat_flags() & (flail | bounce),
-        0
-    );
+    assert_eq!(input.model_condition_bits_with_combat_flags() & poses, stunned);
+
+    // An unrelated death after landing is not a fall kill. An explicit
+    // SPLATTED from the physics damage callback must still pass through.
+    input.shock_stun_frames = 0;
+    input.destroyed = true;
+    assert_eq!(input.model_condition_bits_with_combat_flags() & poses, 0);
+    input.model_condition_bits |= splat;
+    assert_eq!(input.model_condition_bits_with_combat_flags() & poses, splat);
 }
 
 #[test]
@@ -450,7 +488,7 @@ fn unit_render_input_fixture() -> UnitRenderInput {
         template_name: "T".into(),
         model_key: "M".into(),
         physics_visual_local: None,
-        structure_topple_matrix: None,
+        object_pose: None,
         #[cfg(feature = "game_client")]
         specialized_draw: None,
         draw_models: Default::default(),

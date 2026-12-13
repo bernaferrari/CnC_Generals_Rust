@@ -125,7 +125,7 @@ impl DrawableState {
         position: usize,
     ) {
         if let Some(basic) = drawable.downcast_ref::<BasicDrawable>() {
-            basic.register_restored_disabled_icon(&self.anim2d);
+            basic.register_restored_hud_icons(&self.anim2d);
         }
         self.native_drawable_order.insert(position, id);
         self.drawable_map.insert(id, drawable);

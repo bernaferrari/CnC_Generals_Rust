@@ -305,7 +305,11 @@ End";
     );
     assert_eq!(wreck.movement.velocity, initial_velocity);
     assert_eq!(wreck.get_position().y, 1.0);
-    assert!((wreck.get_orientation() - force.z.atan2(force.x)).abs() < 1e-6);
+    // Compare the transformed forward axis to the actual horizontal fling.
+    // Testing the raw C++ yaw here would miss the X/Y/Z to X/Z/Y reflection.
+    let expected_forward = Vec3::new(force.x, 0.0, force.z).normalize();
+    let forward = wreck.get_transform_matrix().transform_vector3(Vec3::X);
+    assert!(forward.abs_diff_eq(expected_forward, 1e-6));
     assert_eq!(wreck.physics_motion.extra_bounciness, -1.0);
     assert!(wreck.physics_motion.allow_to_fall && wreck.shock.allow_bounce);
     assert_ne!(

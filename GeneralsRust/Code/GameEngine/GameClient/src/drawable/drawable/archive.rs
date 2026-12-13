@@ -205,7 +205,7 @@ impl BasicDrawable {
             &std::sync::Arc<std::sync::Mutex<game_engine::common::audio::AudioManager>>,
         >,
         native_receiving_context: bool,
-        disabled_content: DisabledIconContent<'_>,
+        icon_content: DrawableIconContent<'_>,
     ) -> Result<(), String> {
         self.id = DrawableId(archive.drawable_id);
         self.drawable_info.set_drawable_id(archive.drawable_id);
@@ -280,7 +280,7 @@ impl BasicDrawable {
         self.drawable_info.shroud_status_object_id = archive.shroud_status_object_id;
         self.expiration_frame = archive.expiration_frame;
 
-        self.icon_info = IconInfo::from_archive(&archive.icons, disabled_content)?;
+        self.icon_info = IconInfo::from_archive(&archive.icons, icon_content)?;
 
         if self.hidden || self.hidden_by_stealth {
             self.update_hidden_status();

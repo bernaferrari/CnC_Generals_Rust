@@ -88,10 +88,10 @@ pub struct PresentationFrame {
     /// Host game mode residual (restart/save metadata).
     pub game_mode: crate::game_logic::GameMode,
     pub objects: Vec<RenderableObject>,
-    /// Completed canonical pose of a retained StructureTopple actor. This is
+    /// Completed poses for actors whose orientation needs more than yaw. This is
     /// a presentation copy, never a second writable simulation transform.
     #[serde(skip)]
-    pub(crate) structure_topple_transforms: std::collections::HashMap<ObjectId, glam::Mat4>,
+    pub(crate) object_poses: std::collections::HashMap<ObjectId, super::FrozenObjectPose>,
     /// Direct Object-to-Drawable sources for deferred death and rubble visuals.
     /// GameClient owns the transient bindings.
     #[serde(skip)]

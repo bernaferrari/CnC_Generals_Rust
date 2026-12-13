@@ -1194,13 +1194,8 @@ impl Object {
         } else if self.shock.stun_frames > 0 {
             bits |= 1u128 << MC_BIT_STUNNED;
         }
-        // FREEFALL residual: airborne while stunned (C++ IS_IN_FREEFALL path).
-        use crate::game_logic::host_enum_table_residual::MC_BIT_FREEFALL;
-        bits &= !(1u128 << MC_BIT_FREEFALL);
-        let airborne = self.get_position().y > 0.05 || self.movement.velocity.y > 1.0;
-        if airborne && self.shock.stun_frames > 0 && self.shock.was_airborne {
-            bits |= 1u128 << MC_BIT_FREEFALL;
-        }
+        // Physics contact owns FREEFALL. A shock can launch a stunned unit
+        // without setting IS_IN_FREEFALL (PhysicsUpdate.cpp:774–778).
         // After first ground contact, prefer STUNNED over FLAILING even if frames high.
         if self.shock.grounded_once && self.shock.stun_frames > 0 {
             use crate::game_logic::host_enum_table_residual::{

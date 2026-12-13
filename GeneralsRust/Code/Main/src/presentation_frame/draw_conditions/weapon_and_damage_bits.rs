@@ -28,33 +28,12 @@ impl DrawConditionFacts {
             // armed-rider transports.
             let _ = self.armed;
         }
-        {
-            use crate::game_logic::host_enum_table_residual::{
-                exploded_bouncing_model_bit, exploded_flailing_model_bit, jetafterburner_model_bit,
-                splatted_model_bit,
-            };
-            let flail = 1u128 << exploded_flailing_model_bit();
-            let bounce = 1u128 << exploded_bouncing_model_bit();
-            let splat = 1u128 << splatted_model_bit();
-            // SlowDeathBehavior.cpp:286,395–403 owns these flags through flail
-            // and landing. Shockwave only supplies a pose when none is authored.
-            if bits & (flail | bounce | splat) == 0
-                && (self.shock_stun_frames > 0 || self.shock_was_airborne)
-            {
-                if self.shock_was_airborne && self.shock_allow_bounce && !self.shock_grounded_once {
-                    bits |= bounce;
-                } else if self.shock_was_airborne && !self.shock_grounded_once {
-                    bits |= flail;
-                } else if self.shock_grounded_once && self.destroyed {
-                    bits |= splat;
-                } else if self.shock_stun_frames > 0 {
-                    bits |= flail;
-                }
-            }
-            // Keep live JETAFTERBURNER from PauseBeforeTakeoff; crash still forces it.
-            if self.jet_slow_death_active {
-                bits |= 1u128 << jetafterburner_model_bit();
-            }
+        // SlowDeathBehavior.cpp:286,395–403 and PhysicsUpdate.cpp:865–866
+        // own EXPLODED_FLAILING, EXPLODED_BOUNCING and SPLATTED. Keep those
+        // bits from the object. Airborne motion or permission to bounce alone
+        // cannot select a death animation. Shock uses STUNNED_* below.
+        if self.jet_slow_death_active {
+            bits |= 1u128 << crate::game_logic::host_enum_table_residual::jetafterburner_model_bit();
         }
         // Wave 520: AnimationSteeringUpdate CENTER/LEFT/RIGHT turn model-condition residual.
         {

@@ -108,21 +108,11 @@ impl Object {
     pub const SHOCK_MAX_PITCH: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_PITCH;
     pub const SHOCK_MAX_ROLL: f32 = generals_sim::shock::DEFAULT_SHOCK_MAX_ROLL;
 
-    /// C++ PhysicsBehavior::applyRandomRotation residual.
-    ///
-    /// Adds random yaw/pitch/roll rates and immediately kicks orientation yaw
-    /// so the tumble is observable without a full rigid-body integrator.
-    /// C++ PhysicsUpdate.cpp:357-358: STICK_TO_GROUND early-return only.
-    /// Infantry/Structure still tumble unless that flag is set.
+    /// PhysicsUpdate.cpp:355–372 only accumulates rates. The physics tick
+    /// applies them to the existing transform once, after friction and with
+    /// PitchRollYawFactor (PhysicsUpdate.cpp:711–735). A yaw-only rebuild at
+    /// impact loses any previous tumble and advances the pose a frame early.
     pub fn apply_shock_random_rotation(&mut self) {
-        self.apply_shock_random_rotation_with_operation(0, &mut Default::default())
-    }
-
-    pub fn apply_shock_random_rotation_with_operation(
-        &mut self,
-        operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) {
         if self.physics_motion.stick_to_ground {
             return;
         }
@@ -133,28 +123,11 @@ impl Object {
         let yaw_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
         let pitch_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
         let roll_m = game_engine::common::random_value::get_game_logic_random_value(-1, 1) as f32;
-        // C++ PhysicsUpdate.cpp:366-372: rates scale by the authored module
-        // data m_shockMaxYaw/Pitch/Roll, not the retail defaults — objects
-        // with INI overrides tumble at their own angular rates. The state owner
-        // accumulates the rates and enables bounce; Main keeps the transform kick.
-        let Some(rotation) = self
-            .shock
-            .apply_random_rotation(self.physics_motion.stick_to_ground, yaw_m, pitch_m, roll_m)
-        else {
-            return;
-        };
-        // Immediate yaw kick first (set_orientation rebuilds yaw-only).
-        let ori = self.get_orientation() + self.shock.yaw_rate;
-        self.set_orientation_with_effects(ori, operation_effects);
-        // Then apply this increment of pitch/roll onto the transform so
-        // upside-down kill can see integrated up-Y, not a synthetic scalar.
-        let pryf = self.pitch_roll_yaw_factor;
-        self.apply_physics_ypr_with_effects(
-            0.0,
-            rotation.pitch * pryf,
-            rotation.roll * pryf,
-            operation_frame,
-            operation_effects,
+        let _ = self.shock.apply_random_rotation(
+            self.physics_motion.stick_to_ground,
+            yaw_m,
+            pitch_m,
+            roll_m,
         );
     }
 
@@ -166,7 +139,7 @@ impl Object {
         &mut self,
         force: glam::Vec3,
         operation_frame: u32,
-        operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        _operation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
         if !self.is_alive() {
             return false;
@@ -187,7 +160,7 @@ impl Object {
         let resisted = self.shock.resisted_force(force);
         self.apply_physics_force(resisted, operation_frame);
         // C++ Object.cpp:1829 applyRandomRotation — shared logic stream draws.
-        self.apply_shock_random_rotation_with_operation(operation_frame, operation_effects);
+        self.apply_shock_random_rotation();
         self.shock.arm_no_duration_stun();
         self.ensure_locomotor_surfaces();
         // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is

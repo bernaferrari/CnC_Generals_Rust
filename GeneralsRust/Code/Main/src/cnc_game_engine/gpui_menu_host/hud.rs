@@ -6,6 +6,10 @@ use gpui_kit::{Div, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb
 use gpui_kit::{RenderImage, relative};
 use std::{collections::HashMap, sync::Arc};
 
+mod panels;
+#[cfg(test)]
+pub(super) use panels::check_retail_panel;
+
 type Artwork = Arc<RenderImage>;
 
 /// Reuse the last decoded atlas across adjacent cameos. Only the small cropped
@@ -73,6 +77,7 @@ impl HudArt {
 pub(crate) struct Hud {
     pub(crate) delegated: Vec<i32>,
     size: (i32, i32),
+    panels: Vec<panels::Panel>,
     icons: Vec<Icon>,
     production: Option<(Rect, u8, i32)>,
     cash: Option<(Rect, String, i32)>,
@@ -607,7 +612,7 @@ impl CnCGameEngine {
         let mut hud = std::mem::take(&mut host.hud_scratch);
         let mut roster_layout = host.roster_layout.take();
         let mut resize = None;
-        if visible && self.current_state == GameState::InGame && host.hud_enabled {
+        if visible && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat) && host.hud_enabled {
             let mut can_decode = true;
             let client = &self.game_client;
             client
@@ -637,6 +642,16 @@ impl CnCGameEngine {
                     {
                         hud.read_observers(&list.borrow(), &manager.fetch_game_text("Team:0"));
                     }
+                    let local_emblem = || {
+                        use crate::game_logic::Team;
+                        let player = self.game_logic.get_player(self.game_logic.local_player_id()?)?;
+                        super::save_browser::emblem(match player.team {
+                            Team::USA => "USA",
+                            Team::China => "China",
+                            Team::GLA => "GLA",
+                            Team::Neutral => return None,
+                        })
+                    };
                     let modern_skirmish = !host.classic_buttons
                         && self.game_logic.game_mode() == crate::game_logic::GameMode::Skirmish;
                     for handle in manager.get_window_list().iter().rev() {
@@ -644,17 +659,9 @@ impl CnCGameEngine {
                         if !host.classic_buttons && root.get_name() == "Diplomacy.wnd:Parent"
                             && let Some(mut briefing) = MissionBriefing::read(&root)
                         {
-                            use crate::game_logic::Team;
                             briefing.title = crate::gpui_menu::save_map_label_with_text(
                                 self.game_logic.get_current_map_name(), |key| manager.fetch_game_text(key));
-                            if let Some(player) = self.game_logic.local_player_id().and_then(|id| self.game_logic.get_player(id)) {
-                                briefing.emblem = super::save_browser::emblem(match player.team {
-                                    Team::USA => "USA",
-                                    Team::China => "China",
-                                    Team::GLA => "GLA",
-                                    Team::Neutral => "",
-                                }).and_then(&mut resolve);
-                            }
+                            briefing.emblem = local_emblem().and_then(&mut resolve);
                             hud.delegated.push(briefing.id);
                             hud.briefing = Some(briefing);
                             continue;
@@ -735,6 +742,13 @@ impl CnCGameEngine {
                             }
                             hud.delegated.push(roster.id);
                             hud.roster = Some(roster);
+                            continue;
+                        }
+                        if !host.classic_buttons
+                            && let Some(panel) = panels::Panel::read(&root, manager, local_emblem, &mut resolve)
+                        {
+                            hud.delegated.push(panel.id);
+                            hud.panels.push(panel);
                             continue;
                         }
                         hud.visit(&root, &mut resolve);
@@ -855,135 +869,20 @@ impl Hud {
         win: &GameWindow,
         resolve: &mut impl FnMut(&str) -> Option<Artwork>,
     ) {
-        let Some(WindowWidget::PushButton(button)) = win.widget() else {
+        let Some(icon) = Icon::read(win, resolve) else {
             return;
         };
-        let data = win.instance_data();
-        // W3DPushButton.cpp:53–111,372–405 draws the localized label and
-        // its state-dependent shadow between the cameo and the clock. Let
-        // Surface project that complete callback, including shortcut counts.
-        if !data.text.is_empty() || !data.text_label.is_empty() {
-            return;
-        }
-        let state = data.state;
-        let status = win.get_status();
-        let overlays = status.contains(WindowStatus::USE_OVERLAY_STATES);
-        // WND skips SEE_THRU and still visits children. Delegating the whole
-        // subtree would hide child windows or a live video behind a still.
-        if status.contains(WindowStatus::SEE_THRU)
-            || data.video_buffer.is_some()
-            || win
-                .children()
-                .iter()
-                .any(|child| !child.borrow().is_hidden())
-        {
-            return;
-        }
-        // W3DPushButton.cpp:292-368. Only the overlay system reuses the
-        // enabled image when a command is unavailable. Other controls have
-        // their own selected, highlighted and disabled artwork.
-        let enabled = win.is_enabled() && !state.contains(WindowState::DISABLED);
-        let selected = state.contains(WindowState::SELECTED);
-        let hilited = state.contains(WindowState::HILITED);
-        let bank = if overlays {
-            &data.enabled_draw_data
-        } else if !enabled {
-            &data.disabled_draw_data
-        } else if hilited || selected {
-            &data.hilite_draw_data
-        } else {
-            &data.enabled_draw_data
-        };
-        let index = usize::from(!overlays && selected);
-        if !overlays && bank[if selected { 3 } else { 5 }].image.is_some() {
-            return;
-        }
-        let image_name = bank[index]
-            .image
-            .as_ref()
-            .map(|art| art.name.as_str())
-            .or_else(|| {
-                if overlays {
-                    win.get_user_data::<CommandButton>()
-                        .map(|cmd| cmd.button_image.as_str())
-                } else {
-                    None
-                }
-            });
-        let Some(image) = image_name
-            .filter(|name| !name.is_empty())
-            .and_then(&mut *resolve)
-        else {
-            return;
-        };
-        let style = button.style();
-        let overlay = if let Some(name) = style.overlay_image.as_deref() {
-            let Some(image) = resolve(name) else { return };
-            Some(image)
-        } else {
-            None
-        };
-        let flash = if status.contains(WindowStatus::FLASHING) {
-            let Some(art) = resolve("Cameo_push") else {
-                return;
-            };
-            Some(art)
-        } else {
-            None
-        };
-        // The flash is independent of the paired interaction overlays.
-        let interaction = if overlays && enabled && (selected || hilited) {
-            let Some(push) = resolve("Cameo_push") else {
-                return;
-            };
-            let Some(hover) = resolve("Cameo_hilited") else {
-                return;
-            };
-            Some(if selected { push } else { hover })
-        } else {
-            None
-        };
-
-        // Snapshot only. The delegated WND callback consumes drawClock at
-        // the same point as W3DPushButton.cpp:394-412, even if a frame skips.
-        let clock = button
-            .clock_request()
-            .map(|(mode, percent, color)| IconClock {
-                mode,
-                percent,
-                color: u32::from_be_bytes([color.r, color.g, color.b, color.a]),
-            });
         if win.get_name() == "ControlBar.wnd:ButtonQueue01"
-            && style.clock_mode == ClockMode::Inverse
+            && let Some(WindowWidget::PushButton(button)) = win.widget()
+            && button.style().clock_mode == ClockMode::Inverse
         {
             self.production = Some((
                 Rect::from_window(win),
-                style.clock_progress.min(100),
+                button.style().clock_progress.min(100),
                 win.get_id(),
             ));
         }
-        let disabled = overlays && !enabled && !status.contains(WindowStatus::NOT_READY);
-        let keep_color = status.contains(WindowStatus::ALWAYS_COLOR);
-        let color = style.border_color;
-        self.icons.push(Icon {
-            id: win.get_id(),
-            bounds: Rect::from_window(win),
-            image,
-            offset: (data.image_offset.x, data.image_offset.y),
-            grayscale: disabled && !keep_color,
-            dim: disabled && keep_color,
-            overlay,
-            clock,
-            flash,
-            interaction,
-            border: if style.draw_border {
-                Some(u32::from_be_bytes([0, color.r, color.g, color.b]))
-            } else {
-                overlays.then_some(0x758797)
-            },
-            hot: overlays && enabled && hilited,
-            pressed: overlays && enabled && (button.is_pressed() || selected),
-        });
+        self.icons.push(icon);
         self.delegated.push(win.get_id());
     }
 
@@ -992,6 +891,9 @@ impl Hud {
         let h: f32 = window.viewport_size().height.into();
         let sx = w / self.size.0 as f32;
         let sy = h / self.size.1 as f32;
+        if let Some(panel) = self.panels.iter().find(|panel| panel.id == id) {
+            return panel.paint(layer, sx, sy);
+        }
         if let Some(briefing) = self.briefing.as_ref().filter(|briefing| briefing.id == id) {
             return briefing.paint(layer, sx, sy);
         }
@@ -1012,65 +914,7 @@ impl Hud {
                     .text_size(px(font * 0.86)).child(row.team.clone()))));
         }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
-            let aspect = (icon.bounds.2 as f32 * sx).max(1.) / (icon.bounds.3 as f32 * sy).max(1.);
-            let full_overlay = |art: &Artwork| {
-                img(art.clone())
-                    .absolute()
-                    .inset_0()
-                    .size_full().aspect_ratio(aspect)
-                    .object_fit(ObjectFit::Fill)
-            };
-            let focus = icon.hot;
-            let wash = if icon.pressed {
-                0x07142180
-            } else if focus {
-                0xffd89c20
-            } else {
-                0
-            };
-            layer = layer.child(
-                icon.bounds
-                    .layer(sx, sy)
-                    .overflow_hidden()
-                    .when_some(icon.border, |el, color| {
-                        el.bg(rgb(0x08111a)).border_1().border_color(rgb(if focus {
-                            0xffd38a
-                        } else {
-                            color
-                        }))
-                    })
-                    .child(
-                        img(icon.image.clone())
-                            .absolute()
-                            .left(px(icon.offset.0 as f32 * sx))
-                            .top(px(icon.offset.1 as f32 * sy))
-                            .size_full().aspect_ratio(aspect)
-                            .opacity(image_opacity(1., icon.grayscale))
-                            .grayscale(icon.grayscale)
-                            .object_fit(ObjectFit::Fill),
-                    )
-                    .when(icon.dim, |el| {
-                        // ALWAYS_COLOR retains 144/255 of the original RGB.
-                        el.child(div().absolute().inset_0().bg(rgba(0x0000006f)))
-                    })
-                    .children(icon.overlay.iter().map(full_overlay))
-                    .children(icon.clock.map(IconClock::layer))
-                    .children(icon.flash.iter().map(full_overlay))
-                    .children(icon.interaction.iter().map(full_overlay))
-                    .when(wash != 0, |el| {
-                        el.child(div().absolute().inset_0().bg(rgba(wash)))
-                    })
-                    .when(focus, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .bottom_0()
-                                .w_full()
-                                .h(px(2.))
-                                .bg(rgb(0xffd38a)),
-                        )
-                    }),
-            );
+            layer = icon.paint(layer, sx, sy);
         }
         if let Some((bounds, percent, _)) = self.production.as_ref().filter(|p| p.2 == id) {
             layer = layer.child(
@@ -1169,6 +1013,196 @@ impl Hud {
             );
         }
         layer
+    }
+}
+
+impl Icon {
+    fn read(
+        win: &GameWindow,
+        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+    ) -> Option<Self> {
+        let Some(WindowWidget::PushButton(button)) = win.widget() else {
+            return None;
+        };
+        let data = win.instance_data();
+        // W3DPushButton.cpp:53–111,372–405 draws the localized label and
+        // its state-dependent shadow between the cameo and the clock. Let
+        // Surface project that complete callback, including shortcut counts.
+        if !data.text.is_empty() || !data.text_label.is_empty() {
+            return None;
+        }
+        let state = data.state;
+        let status = win.get_status();
+        let overlays = status.contains(WindowStatus::USE_OVERLAY_STATES);
+        // WND skips SEE_THRU and still visits children. Delegating the whole
+        // subtree would hide child windows or a live video behind a still.
+        if status.contains(WindowStatus::SEE_THRU)
+            || data.video_buffer.is_some()
+            || win
+                .children()
+                .iter()
+                .any(|child| !child.borrow().is_hidden())
+        {
+            return None;
+        }
+        // W3DPushButton.cpp:292-368. Only the overlay system reuses the
+        // enabled image when a command is unavailable. Other controls have
+        // their own selected, highlighted and disabled artwork.
+        let enabled = win.is_enabled() && !state.contains(WindowState::DISABLED);
+        let selected = state.contains(WindowState::SELECTED);
+        let hilited = state.contains(WindowState::HILITED);
+        let bank = if overlays {
+            &data.enabled_draw_data
+        } else if !enabled {
+            &data.disabled_draw_data
+        } else if hilited || selected {
+            &data.hilite_draw_data
+        } else {
+            &data.enabled_draw_data
+        };
+        let index = usize::from(!overlays && selected);
+        if !overlays && bank[if selected { 3 } else { 5 }].image.is_some() {
+            return None;
+        }
+        let image_name = bank[index]
+            .image
+            .as_ref()
+            .map(|art| art.name.as_str())
+            .or_else(|| {
+                if overlays {
+                    win.get_user_data::<CommandButton>()
+                        .map(|cmd| cmd.button_image.as_str())
+                } else {
+                    None
+                }
+            });
+        let Some(image) = image_name
+            .filter(|name| !name.is_empty())
+            .and_then(&mut *resolve)
+        else {
+            return None;
+        };
+        let style = button.style();
+        let overlay = if let Some(name) = style.overlay_image.as_deref() {
+            let Some(image) = resolve(name) else { return None };
+            Some(image)
+        } else {
+            None
+        };
+        let flash = if status.contains(WindowStatus::FLASHING) {
+            let Some(art) = resolve("Cameo_push") else {
+                return None;
+            };
+            Some(art)
+        } else {
+            None
+        };
+        // The flash is independent of the paired interaction overlays.
+        let interaction = if overlays && enabled && (selected || hilited) {
+            let Some(push) = resolve("Cameo_push") else {
+                return None;
+            };
+            let Some(hover) = resolve("Cameo_hilited") else {
+                return None;
+            };
+            Some(if selected { push } else { hover })
+        } else {
+            None
+        };
+
+        // Snapshot only. The delegated WND callback consumes drawClock at
+        // the same point as W3DPushButton.cpp:394-412, even if a frame skips.
+        let clock = button
+            .clock_request()
+            .map(|(mode, percent, color)| IconClock {
+                mode,
+                percent,
+                color: u32::from_be_bytes([color.r, color.g, color.b, color.a]),
+            });
+        let disabled = overlays && !enabled && !status.contains(WindowStatus::NOT_READY);
+        let keep_color = status.contains(WindowStatus::ALWAYS_COLOR);
+        let color = style.border_color;
+        Some(Self {
+            id: win.get_id(),
+            bounds: Rect::from_window(win),
+            image,
+            offset: (data.image_offset.x, data.image_offset.y),
+            grayscale: disabled && !keep_color,
+            dim: disabled && keep_color,
+            overlay,
+            clock,
+            flash,
+            interaction,
+            border: if style.draw_border {
+                Some(u32::from_be_bytes([0, color.r, color.g, color.b]))
+            } else {
+                overlays.then_some(0x758797)
+            },
+            hot: overlays && enabled && hilited,
+            pressed: overlays && enabled && (button.is_pressed() || selected),
+        })
+    }
+
+    fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
+        let aspect = (self.bounds.2 as f32 * sx).max(1.) / (self.bounds.3 as f32 * sy).max(1.);
+        let full_overlay = |art: &Artwork| {
+            img(art.clone())
+                .absolute()
+                .inset_0()
+                .size_full().aspect_ratio(aspect)
+                .object_fit(ObjectFit::Fill)
+        };
+        let focus = self.hot;
+        let wash = if self.pressed {
+            0x07142180
+        } else if focus {
+            0xffd89c20
+        } else {
+            0
+        };
+        layer.child(
+            self.bounds
+                .layer(sx, sy)
+                .overflow_hidden()
+                .when_some(self.border, |el, color| {
+                    el.bg(rgb(0x08111a)).border_1().border_color(rgb(if focus {
+                        0xffd38a
+                    } else {
+                        color
+                    }))
+                })
+                .child(
+                    img(self.image.clone())
+                        .absolute()
+                        .left(px(self.offset.0 as f32 * sx))
+                        .top(px(self.offset.1 as f32 * sy))
+                        .size_full().aspect_ratio(aspect)
+                        .opacity(image_opacity(1., self.grayscale))
+                        .grayscale(self.grayscale)
+                        .object_fit(ObjectFit::Fill),
+                )
+                .when(self.dim, |el| {
+                    // ALWAYS_COLOR retains 144/255 of the original RGB.
+                    el.child(div().absolute().inset_0().bg(rgba(0x0000006f)))
+                })
+                .children(self.overlay.iter().map(full_overlay))
+                .children(self.clock.map(IconClock::layer))
+                .children(self.flash.iter().map(full_overlay))
+                .children(self.interaction.iter().map(full_overlay))
+                .when(wash != 0, |el| {
+                    el.child(div().absolute().inset_0().bg(rgba(wash)))
+                })
+                .when(focus, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .w_full()
+                            .h(px(2.))
+                            .bg(rgb(0xffd38a)),
+                    )
+                }),
+        )
     }
 }
 

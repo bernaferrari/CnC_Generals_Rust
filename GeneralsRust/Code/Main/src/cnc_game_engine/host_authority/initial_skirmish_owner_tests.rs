@@ -482,9 +482,18 @@ fn actual_client_game_info_capture_survives_foreign_setup_and_original_archive_r
             let dir = tempfile::tempdir().unwrap();
             let mut saves = SaveFileManager::with_save_directory(dir.path());
             saves.init().unwrap();
+            source.admit_retail_rank_catalog_for_test();
+            let expected_ranks = source.authored_ranks();
+            assert_eq!(expected_ranks.rank_level_count(), 5);
             save(&mut saves, "client", &source);
             let expected_definitions = definitions(&source);
             let previous = restore_fixture_native(&mut saves, "client", &mut source);
+            assert_eq!(source.authored_ranks(), expected_ranks);
+            let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(
+                source.as_mut(), 0,
+            ).unwrap();
+            assert_eq!(frame.local_rank_level, 1);
+            assert_eq!(frame.local_rank_progress_percent, 0);
             let restored = source.as_ref();
             assert_skirmish_restart(restored);
             assert_eq!(

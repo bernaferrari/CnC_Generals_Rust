@@ -270,3 +270,57 @@ fn float_update_uses_receiving_water_when_foreign_core_services_are_published() 
         },
     );
 }
+
+/// ShellMapMD has three different sources of ship motion. FloatUpdate.cpp:78–116
+/// gates the water snap only. Locomotor.cpp:1862–1887, 2288–2317 handles the
+/// transports, and the stationary hulls use their own model animation.
+#[test]
+#[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+fn retail_shell_ship_motion_uses_the_authored_modules() {
+    use crate::game_logic::GameMode;
+    use crate::parallel_harness::RetailWorldDefinitions;
+    use generals_sim::object::locomotor_definition::{LocomotorAppearance, LocomotorBehaviorZ};
+
+    let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+    let mut world = definitions.boot_skirmish_world().expect("retail world");
+    world.with_own_services_mut(|world| {
+        world.start_new_game(GameMode::Shell).expect("start shell");
+        assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+        world.update();
+    });
+
+    let mut fishing = None;
+    let mut transports = 0;
+    let mut hulls = 0;
+    for (id, object) in world.host_objects().registered() {
+        match object.get_template().name.as_str() {
+            "BoatAsianFishing" => {
+                assert!(fishing.replace((*id, object.get_position())).is_none());
+                assert!(!object.float_update.as_ref().expect("fishing boat sway").enabled);
+            }
+            "AmphibiousTransport" => {
+                transports += 1;
+                assert!(object.float_update.is_none());
+                assert_eq!(object.loco_appearance, LocomotorAppearance::Hover);
+                assert_eq!(object.loco_behavior_z, LocomotorBehaviorZ::SurfaceRelativeHeight);
+                assert_eq!(object.loco_preferred_height, 4.0);
+            }
+            "AmericaVehicleBattleShip" => {
+                hulls += 1;
+                assert!(object.float_update.is_none());
+            }
+            _ => {}
+        }
+    }
+    assert_eq!((transports, hulls), (2, 2));
+    let (id, original) = fishing.expect("ShellMapMD fishing boat");
+    for frame in [1, 31, 90, 160] {
+        world.frame = frame;
+        world.update_float_update();
+        let boat = world.host_object(id).unwrap();
+        let sway = boat.float_update.as_ref().unwrap();
+        assert_eq!(boat.get_position(), original, "disabled water snap");
+        assert!((sway.yaw - (frame as f32 * 0.0291).sin() * 0.05).abs() < 1e-6);
+        assert!((sway.pitch - (frame as f32 * 0.0515).sin() * 0.05).abs() < 1e-6);
+    }
+}

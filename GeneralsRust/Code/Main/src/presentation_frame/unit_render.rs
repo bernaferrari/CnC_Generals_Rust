@@ -83,6 +83,22 @@ fn authored_projectile_clip_subobject_visibility(
     directives
 }
 
+/// Drawable.cpp:4278 reads the Object's full transform. Keep the reason
+/// for using a matrix so only a structure topple can alter collapse flags.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum FrozenObjectPose {
+    Topple(glam::Mat4),
+    Tumble(glam::Mat4),
+}
+
+impl FrozenObjectPose {
+    pub(crate) fn matrix(self) -> glam::Mat4 {
+        match self {
+            Self::Topple(matrix) | Self::Tumble(matrix) => matrix,
+        }
+    }
+}
+
 /// Snapshot-owned unit mesh/position/selection/FOW input for the main unit render pass.
 ///
 /// Built only from `PresentationFrame` — no live `GameLogic` or shroud borrow.
@@ -108,7 +124,7 @@ pub struct UnitRenderInput {
     /// Local transform completed once by the driving visual owner. Matrix
     /// reads never advance locomotor state or consume client randomness.
     pub physics_visual_local: Option<glam::Mat4>,
-    pub(crate) structure_topple_matrix: Option<glam::Mat4>,
+    pub(crate) object_pose: Option<FrozenObjectPose>,
     #[cfg(feature = "game_client")]
     pub specialized_draw:
         Option<std::rc::Rc<game_client::core::PresentationSpecializedDrawSnapshot>>,
@@ -416,7 +432,7 @@ impl UnitRenderInput {
             draw_playback_identity: ro.draw_playback_identity.clone(),
             draw_animation_completion_targets: Vec::new(),
             physics_visual_local: None,
-            structure_topple_matrix: None,
+            object_pose: None,
             #[cfg(feature = "game_client")]
             specialized_draw: None,
             projectile_clip_statuses: ro.projectile_clip_statuses,
@@ -811,10 +827,10 @@ impl UnitRenderInput {
         let mut base = glam::Mat4::from_translation(self.position)
             * glam::Mat4::from_rotation_y(self.orientation)
             * fall;
-        if let Some(matrix) = self.structure_topple_matrix {
+        if let Some(pose) = self.object_pose {
             // The authoritative original incremental transform already carries
             // the fall. Do not rotate the aggregate lean a second time.
-            base = matrix;
+            base = pose.matrix();
             base.w_axis = self.position.extend(1.0);
         }
         // Drawable.cpp2639-2647 and1380: Object * instance * Physics.
@@ -895,12 +911,13 @@ impl UnitRenderInput {
             radar_active: self.radar_active,
             radar_extend_complete: self.radar_extend_complete,
             second_life: self.second_life,
-            shock_allow_bounce: self.shock_allow_bounce,
             shock_grounded_once: self.shock_grounded_once,
             shock_stun_frames: self.shock_stun_frames,
-            shock_was_airborne: self.shock_was_airborne,
             stored_supplies: self.stored_supplies,
-            structure_topple_matrix: self.structure_topple_matrix,
+            structure_topple_matrix: match self.object_pose {
+                Some(FrozenObjectPose::Topple(matrix)) => Some(matrix),
+                _ => None,
+            },
             topple_lean_radians: self.topple_lean_radians,
             under_construction: self.under_construction,
             user_1: self.user_1,

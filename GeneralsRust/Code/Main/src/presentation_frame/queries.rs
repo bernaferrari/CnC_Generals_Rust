@@ -310,8 +310,7 @@ impl PresentationFrame {
                     self.world_env.night_model_condition,
                     self.frame.0,
                 );
-                input.structure_topple_matrix =
-                    self.structure_topple_transforms.get(&object.id).copied();
+                input.object_pose = self.object_poses.get(&object.id).copied();
                 if self.local_viewer_uses_friendly_stealth_look(object) {
                     // Leftover setEffectiveOpacity result lives on the host
                     // (SetVisionCamo / camo_friendly_opacity), including mines.

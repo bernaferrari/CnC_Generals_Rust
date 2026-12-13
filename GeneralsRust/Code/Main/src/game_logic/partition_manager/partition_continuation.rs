@@ -605,6 +605,10 @@ mod tests {
                 // C++ PhysicsBehavior::applyForce accumulates acceleration for the
                 // next Euler step; velocity is unchanged until integration runs.
                 assert!(owner.objects[&victim].physics_accel.length_squared() > 0.);
+                // Shock arms rates. Only the next physics step changes the
+                // pose and publishes the resulting partition update.
+                owner.objects.get_mut(&victim).unwrap().integrate_physics_force_phase(0);
+                owner.tick_shock_stun_all();
                 assert!(
                     owner
                         .partition_manager
@@ -632,6 +636,10 @@ mod tests {
                 // PhysicsBehavior::applyShock, which accumulates acceleration for the
                 // next Euler step (Weapon.cpp ordering); velocity follows integration.
                 assert!(object.physics_accel.y > 0.);
+                // Shock arms rates. Only the next physics step changes the
+                // pose and publishes the resulting partition update.
+                owner.objects.get_mut(&bus).unwrap().integrate_physics_force_phase(0);
+                owner.tick_shock_stun_all();
                 assert!(
                     owner
                         .partition_manager

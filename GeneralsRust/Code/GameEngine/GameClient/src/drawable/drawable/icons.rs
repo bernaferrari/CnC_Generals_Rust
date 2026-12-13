@@ -4,19 +4,46 @@ use super::*;
 use crate::system::{Anim2D, Anim2DCollection};
 use game_engine::common::ascii_string::AsciiString;
 use game_engine::common::ini::{Anim2DTemplate, get_anim2d_collection};
-use parking_lot::{Mutex, RwLock};
 pub use generals_presentation::drawable_archive::{DrawableIconArchive, IconType};
+use parking_lot::{Mutex, RwLock};
 use std::any::Any;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Definition available to this drawable's receiving HUD and archive reader.
-#[derive(Clone, Copy)]
-pub(crate) enum DisabledIconContent<'a> {
-    Compatibility,
-    Receiving(Option<&'a Arc<RwLock<Anim2DTemplate>>>),
+// Drawable.cpp:266-268, 3260-3294, 3642-3658. These animations are
+// owned by the drawable until their condition ends, not by a frame timer.
+const RETAINED_ICONS: [IconType; 4] = [
+    IconType::DefaultHeal,
+    IconType::StructureHeal,
+    IconType::VehicleHeal,
+    IconType::Disabled,
+];
+
+#[derive(Default)]
+pub(crate) struct DrawableIconTemplates(HashMap<IconType, Arc<RwLock<Anim2DTemplate>>>);
+
+impl DrawableIconTemplates {
+    pub(crate) fn admit(
+        templates: &game_engine::common::ini::ini_animation::OwnedAnim2DTemplates,
+    ) -> Self {
+        Self(
+            RETAINED_ICONS
+                .into_iter()
+                .filter_map(|kind| {
+                    let template = templates.detached_template(kind.name())?;
+                    Some((kind, Arc::new(RwLock::new(template))))
+                })
+                .collect(),
+        )
+    }
 }
 
+/// Definitions available to this drawable's receiving HUD and archive reader.
+#[derive(Clone, Copy)]
+pub(crate) enum DrawableIconContent<'a> {
+    Compatibility,
+    Receiving(&'a DrawableIconTemplates),
+}
 
 /// Icon information for drawable objects
 #[derive(Debug, Clone)]
@@ -61,7 +88,7 @@ impl IconInfo {
             .keep_till_frame
             .iter()
             .filter(|(kind, frame)| {
-                **frame <= current_frame && !(**kind == IconType::Disabled && **frame == 0)
+                **frame <= current_frame && !(**frame == 0 && RETAINED_ICONS.contains(*kind))
             })
             .map(|(icon_type, _)| *icon_type)
             .collect();
@@ -70,7 +97,6 @@ impl IconInfo {
             self.clear_icon(icon_type);
         }
     }
-
 
     /// Capture icons in the fixed C++ Drawable xfer order.
     pub fn capture_archive(&self) -> Result<Vec<DrawableIconArchive>, String> {
@@ -98,17 +124,23 @@ impl IconInfo {
     /// before the saved continuation is applied.
     pub fn from_archive(
         entries: &[DrawableIconArchive],
-        disabled_content: DisabledIconContent<'_>,
+        icon_content: DrawableIconContent<'_>,
     ) -> Result<Option<Self>, String> {
         if entries.is_empty() {
             return Ok(None);
         }
         let mut info = Self::new();
         for entry in entries {
-            let mut icon = match (entry.icon_type, disabled_content) {
-                (IconType::Disabled, DisabledIconContent::Receiving(template)) => {
-                    let template = template
-                        .filter(|template| template.read().get_name().as_str() == entry.template_name)
+            let icon = match (entry.icon_type, icon_content) {
+                (kind, DrawableIconContent::Receiving(templates))
+                    if RETAINED_ICONS.contains(&kind) =>
+                {
+                    let template = templates
+                        .0
+                        .get(&kind)
+                        .filter(|template| {
+                            template.read().get_name().as_str() == entry.template_name
+                        })
                         .ok_or_else(|| {
                             format!(
                                 "Unknown receiving Anim2D template '{}'",
@@ -127,7 +159,8 @@ impl IconInfo {
             };
             icon.anim.lock().apply_archive_state(entry.anim);
             info.icons.insert(entry.icon_type, Arc::new(icon));
-            info.keep_till_frame.insert(entry.icon_type, entry.keep_till_frame);
+            info.keep_till_frame
+                .insert(entry.icon_type, entry.keep_till_frame);
         }
         Ok(Some(info))
     }
@@ -143,26 +176,27 @@ impl BasicDrawable {
         }
     }
 
-    pub(crate) fn disabled_icon_for_draw(
+    pub(crate) fn hud_icon_for_draw(
         &mut self,
+        kind: IconType,
         collection: &Arc<Mutex<Anim2DCollection>>,
-        content: DisabledIconContent<'_>,
+        content: DrawableIconContent<'_>,
         client_random: &mut game_engine::common::random_value::RandomState,
     ) -> Option<&Anim2DIcon> {
         use std::collections::hash_map::Entry;
         let icons = self.get_icon_info_mut();
-        let stored = match icons.icons.entry(IconType::Disabled) {
+        let stored = match icons.icons.entry(kind) {
             Entry::Occupied(entry) => entry.into_mut(),
             Entry::Vacant(entry) => {
                 let icon = match content {
-                    DisabledIconContent::Receiving(template) => Anim2DIcon::new(
-                        Arc::clone(template?),
+                    DrawableIconContent::Receiving(templates) => Anim2DIcon::new(
+                        Arc::clone(templates.0.get(&kind)?),
                         Some(Arc::clone(collection)),
                         client_random,
                     ),
-                    DisabledIconContent::Compatibility => {
+                    DrawableIconContent::Compatibility => {
                         Anim2DIcon::from_template_name_in_collection(
-                            "Disabled",
+                            kind.name(),
                             Some(Arc::clone(collection)),
                             client_random,
                         )
@@ -175,9 +209,13 @@ impl BasicDrawable {
         stored.as_any().downcast_ref::<Anim2DIcon>()
     }
 
-    pub(crate) fn register_restored_disabled_icon(&self, collection: &Arc<Mutex<Anim2DCollection>>) {
-        if let Some(icon) = self.icon_info.as_ref().and_then(|icons| icons.icons.get(&IconType::Disabled)) {
-            icon.attach_to_anim2d_collection(collection);
+    pub(crate) fn register_restored_hud_icons(&self, collection: &Arc<Mutex<Anim2DCollection>>) {
+        if let Some(info) = &self.icon_info {
+            for kind in RETAINED_ICONS {
+                if let Some(icon) = info.icons.get(&kind) {
+                    icon.attach_to_anim2d_collection(collection);
+                }
+            }
         }
     }
 }
@@ -253,37 +291,55 @@ impl Anim2DIcon {
 
     pub(crate) fn draw_above_health_bar(
         &self,
-        left: i32,
-        top: i32,
-        receiving: Option<(
-            &RwLock<Anim2DTemplate>,
-            &mut crate::display::image::ImageCollection,
-        )>,
+        region: &IRegion2D,
+        kind: IconType,
+        content: DrawableIconContent<'_>,
+        images: Option<&mut crate::display::image::ImageCollection>,
         renderer: &mut crate::gui::UIRenderer,
     ) {
-        use crate::gui::ui_renderer::UIRect;
-
-        // Drawable.cpp:3642-3658 draws the current image at authored size.
         // SCALE_ICONS_WITH_ZOOM_ML is disabled in the retail build.
         let mut anim = self.anim.lock();
-        if let Some((template, images)) = receiving {
-            let dimensions = template
-                .read()
-                .get_frame_name(anim.get_current_frame())
-                .and_then(|name| images.find_image_by_name(name))
-                .map(|image| (image.get_image_width(), image.get_image_height()));
-            if let Some((width, height)) = dimensions {
-                anim.draw_sized_with_receiving_images(
-                    UIRect::new(left as f32, (top - height) as f32, width as f32, height as f32),
-                    images,
-                    renderer,
-                );
+        match content {
+            DrawableIconContent::Receiving(templates) => {
+                let (Some(template), Some(images)) = (templates.0.get(&kind), images) else {
+                    return;
+                };
+                let dimensions = template
+                    .read()
+                    .get_frame_name(anim.get_current_frame())
+                    .and_then(|name| images.find_image_by_name(name))
+                    .map(|image| (image.get_image_width(), image.get_image_height()));
+                if let Some((width, height)) = dimensions {
+                    let (x, y) = icon_position(region, kind, width, height);
+                    anim.draw_sized_with_receiving_images(
+                        crate::gui::ui_renderer::UIRect::new(
+                            x as f32,
+                            y as f32,
+                            width as f32,
+                            height as f32,
+                        ),
+                        images,
+                        renderer,
+                    );
+                }
             }
-        } else {
-            let height = anim.get_current_frame_height() as i32;
-            anim.draw(left, top - height, renderer);
+            DrawableIconContent::Compatibility => {
+                let width = anim.get_current_frame_width() as i32;
+                let height = anim.get_current_frame_height() as i32;
+                let (x, y) = icon_position(region, kind, width, height);
+                anim.draw(x, y, renderer);
+            }
         }
     }
+}
+
+fn icon_position(region: &IRegion2D, kind: IconType, width: i32, height: i32) -> (i32, i32) {
+    let x = if kind == IconType::Disabled {
+        region.lo.x
+    } else {
+        (region.lo.x as f32 + region.width() as f32 * 0.75 - width as f32 * 0.5) as i32
+    };
+    (x, region.lo.y - height)
 }
 
 impl Icon for Anim2DIcon {
@@ -319,5 +375,81 @@ impl Icon for Anim2DIcon {
 
     fn attach_to_anim2d_collection(&self, collection: &Arc<Mutex<Anim2DCollection>>) {
         Anim2D::attach_to_collection(&self.anim, collection);
+    }
+}
+
+#[cfg(test)]
+mod retained_icon_tests {
+    use super::*;
+    use game_engine::common::ini::ini_animation::OwnedAnim2DTemplates;
+
+    #[test]
+    fn receiving_heals_reuse_their_animation_and_resume_on_the_restored_clock() {
+        crate::test_support::ensure_ambient_host();
+        let source = RETAINED_ICONS.map(|kind| format!(
+            "Animation {}\n NumberImages = 2\n Image = Frame0\n Image = Frame1\n AnimationMode = LOOP\n AnimationDelay = 100\n End\n", kind.name()
+        )).concat();
+        let definitions = OwnedAnim2DTemplates::default()
+            .overlay_ini_text(&source, &|name| matches!(name, "Frame0" | "Frame1"))
+            .unwrap();
+        let templates = DrawableIconTemplates::admit(&definitions);
+        let content = DrawableIconContent::Receiving(&templates);
+        let mut drawable = BasicDrawable::new(DrawableId(77));
+        let collection = Arc::new(Mutex::new(Anim2DCollection::new()));
+        let mut random = Default::default();
+        for kind in RETAINED_ICONS {
+            let first = drawable
+                .hud_icon_for_draw(kind, &collection, content, &mut random)
+                .unwrap();
+            let animation = Arc::clone(&first.anim);
+            let next = drawable
+                .hud_icon_for_draw(kind, &collection, content, &mut random)
+                .unwrap();
+            assert!(Arc::ptr_eq(&next.anim, &animation));
+        }
+        collection.lock().update_at(3);
+        let saved = drawable.get_icon_info().unwrap().capture_archive().unwrap();
+        assert_eq!(saved.len(), RETAINED_ICONS.len());
+        assert!(saved.iter().all(|entry| entry.anim.current_frame == 1));
+
+        let mut restored = BasicDrawable::new(DrawableId(78));
+        restored.icon_info = IconInfo::from_archive(&saved, content).unwrap();
+        let resumed = Arc::new(Mutex::new(Anim2DCollection::new()));
+        restored.register_restored_hud_icons(&resumed);
+        restored.get_icon_info_mut().update(4);
+        let capture = || restored.get_icon_info().unwrap().capture_archive().unwrap();
+        assert_eq!(capture(), saved);
+        collection.lock().update_at(6);
+        assert_eq!(capture(), saved);
+        resumed.lock().update_at(6);
+        assert!(capture().iter().all(|entry| entry.anim.current_frame == 0));
+
+        let missing = DrawableIconTemplates::default();
+        let empty = DrawableIconContent::Receiving(&missing);
+        assert!(IconInfo::from_archive(&saved, empty).is_err());
+        let mut unrelated = BasicDrawable::new(DrawableId(79));
+        assert!(
+            unrelated
+                .hud_icon_for_draw(IconType::StructureHeal, &resumed, empty, &mut random)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn heal_frames_keep_authored_size_and_follow_three_quarters_of_bar_width() {
+        for (width, expected_x) in [(40, 121), (80, 151)] {
+            let region = IRegion2D::new(ICoord2D::new(100, 60), ICoord2D::new(100 + width, 64));
+            for kind in [
+                IconType::DefaultHeal,
+                IconType::VehicleHeal,
+                IconType::StructureHeal,
+            ] {
+                assert_eq!(icon_position(&region, kind, 18, 12), (expected_x, 48));
+            }
+            assert_eq!(
+                icon_position(&region, IconType::Disabled, 18, 12),
+                (100, 48)
+            );
+        }
     }
 }

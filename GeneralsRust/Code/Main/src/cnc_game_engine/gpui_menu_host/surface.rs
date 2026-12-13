@@ -273,6 +273,11 @@ impl Surface {
     }
 
     fn push(&mut self, draw: &WindowPaint<'_>, indexed: &mut bool) -> Option<()> {
+        // GPUI composites images with source-over alpha. WGPU's additive
+        // pass needs the actual destination and cannot be baked into a sprite.
+        if draw.blend == UIBlendMode::Additive {
+            return None;
+        }
         let clip = draw.clip;
         if let Some((label, family, bold)) = draw.text {
             let mut label = label.clone();
@@ -665,6 +670,17 @@ mod tests {
             surface.retired.clear();
             assert!(!surface.finish_frame(enabled));
         }
+    }
+
+    #[test]
+    fn additive_blending_keeps_the_destination_aware_wgpu_pass() {
+        let mut surface = Surface::default();
+        let draw = WindowPaint {
+            vertices: &[], indices: &[], texture: None, video: None,
+            text: None, blend: UIBlendMode::Additive, clip: None,
+        };
+        assert!(surface.push(&draw, &mut false).is_none());
+        assert!(surface.next.is_empty());
     }
 
     #[test]

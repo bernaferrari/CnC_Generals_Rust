@@ -164,12 +164,31 @@ pub fn add_skill_points_residual(
 /// ControlBar rank progress residual:
 /// `((skill - levelDown) * 100) / (levelUp - levelDown)` when span > 0.
 pub fn rank_progress_percent_residual(state: &RankSkillStateResidual) -> i32 {
-    let span = state.level_up - state.level_down;
-    if span <= 0 || state.level_up == i32::MAX {
-        return RANK_PROGRESS_FULL_PERCENT_RESIDUAL;
+    // Player uses INT_MAX as the next threshold at maximum rank.
+    let span = i64::from(state.level_up) - i64::from(state.level_down);
+    if span <= 0 {
+        return 0;
     }
-    let raw = (state.skill_points - state.level_down) * RANK_PROGRESS_FULL_PERCENT_RESIDUAL;
-    (raw / span).clamp(0, RANK_PROGRESS_FULL_PERCENT_RESIDUAL)
+    let earned = i64::from(state.skill_points) - i64::from(state.level_down);
+    let full = i64::from(RANK_PROGRESS_FULL_PERCENT_RESIDUAL);
+    ((earned * full) / span).clamp(0, full) as i32
+}
+
+#[test]
+fn rank_progress_resets_at_final_promotion() {
+    let mut state = RankSkillStateResidual {
+        rank_level: 4,
+        skill_points: 4000,
+        science_purchase_points: 1,
+        level_down: 3000,
+        level_up: 5000,
+    };
+    assert_eq!(rank_progress_percent_residual(&state), 50);
+    state.rank_level = 5;
+    state.level_down = 5000;
+    state.skill_points = 5000;
+    state.level_up = i32::MAX;
+    assert_eq!(rank_progress_percent_residual(&state), 0);
 }
 
 

@@ -456,7 +456,7 @@ fn repulsor_activity_publishes_while_the_object_owns_its_deadline() {
 }
 
 #[test]
-fn healing_icon_uses_the_receiving_benefactor_deadline() {
+fn healing_icon_uses_the_receiving_heal_time_independently_of_the_benefactor() {
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("SoleHeal");
     logic
@@ -484,6 +484,14 @@ fn healing_icon_uses_the_receiving_benefactor_deadline() {
         o.sole_healing_benefactor = Some(dozer);
         o.sole_healing_benefactor_expiration_frame = 900;
     }
+    logic.frame = 120;
+    assert!(!actor(&publish(&mut logic), tgt).show_healing);
+    {
+        let o = logic.host_object_mut(tgt).expect("o");
+        o.health.current = 50.0;
+        o.health.maximum = 100.0;
+        o.last_healing_timestamp = Some(100);
+    }
     let frame = publish(&mut logic);
     let row = actor(&frame, tgt);
     assert!(row.show_healing);
@@ -495,6 +503,8 @@ fn healing_icon_uses_the_receiving_benefactor_deadline() {
         .host_object_mut(tgt)
         .unwrap()
         .sole_healing_benefactor_expiration_frame = 0;
+    assert!(actor(&publish(&mut logic), tgt).show_healing);
+    logic.frame = 191;
     assert!(!actor(&publish(&mut logic), tgt).show_healing);
     assert!(actor(&frame, tgt).show_healing);
 }

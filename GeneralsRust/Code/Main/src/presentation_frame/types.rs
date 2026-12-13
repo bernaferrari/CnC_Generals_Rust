@@ -307,7 +307,7 @@ pub struct RenderableObject {
     /// Live RemoteDemoCharge planter bond (mine_data) for SPECIAL_REMOTE_CHARGES.
     #[serde(default)]
     pub(crate) remote_charge_planter: Option<ObjectId>,
-    /// Wave 983: healing icon residual (sole-benefactor / heal timer).
+    /// Whether Drawable::drawHealing would show the icon this frame.
     #[serde(default)]
     pub show_healing: bool,
     #[serde(default)]

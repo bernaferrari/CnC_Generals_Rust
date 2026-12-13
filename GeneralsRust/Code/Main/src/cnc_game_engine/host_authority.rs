@@ -2601,6 +2601,20 @@ impl CnCGameEngine {
         Ok((info, terrain_visual))
     }
 
+    /// Restores start with the receiving installation's Rank.ini, just like
+    /// a fresh skirmish. Map overrides belong to the world being replaced.
+    fn new_restore_world(
+        live_services: &gamelogic::system::engine_stores::WorldServices,
+    ) -> crate::game_logic::GameLogic {
+        let mut ranks = live_services.common().ini.rank.read().clone();
+        ranks.reset();
+        let candidate = crate::game_logic::GameLogic::in_application(
+            &live_services.common().application,
+        );
+        *candidate.world_services.common().ini.rank.write() = ranks;
+        candidate
+    }
+
     /// Existing logical-only archives may have no authored map. Their checked
     /// saved grid is legitimate logical data, not a guessed native water map.
     fn restore_mapless_logical_save(
@@ -2629,9 +2643,7 @@ impl CnCGameEngine {
         let definitions = live
             .team_factory
             .detached_definition_catalog(definition_names.as_deref())?;
-        let mut candidate = crate::game_logic::GameLogic::in_application(
-            &live.world_services.common().application,
-        );
+        let mut candidate = Self::new_restore_world(&live.world_services);
         let stage = HostRuntimeWorldStage::begin(
             &candidate.world_services,
         );
@@ -2965,9 +2977,7 @@ impl CnCGameEngine {
 
         // The candidate owns map and snapshot state. Hold legacy Core team
         // callbacks on that candidate for the native commit preflight.
-        let mut staged = crate::game_logic::GameLogic::in_application(
-            &live_services.common().application,
-        );
+        let mut staged = Self::new_restore_world(live_services);
         if let Some(assets) = application_assets {
             staged.lend_application_assets_for_restore(assets);
         }

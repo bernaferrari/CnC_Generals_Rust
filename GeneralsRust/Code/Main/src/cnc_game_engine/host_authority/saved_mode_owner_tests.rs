@@ -213,7 +213,11 @@ fn actual_mapless_replay_writer_load_selects_saved_observer_without_bootstrap_ow
                 rows
             };
             let peer_before = roster(&peer);
+            receiving.admit_retail_rank_catalog_for_test();
+            let expected_ranks = receiving.authored_ranks();
+            assert_eq!(expected_ranks.rank_level_count(), 5);
             saves.load_game("mapless_replay", &mut receiving).unwrap();
+            assert_eq!(receiving.authored_ranks(), expected_ranks);
             assert_eq!(receiving.game_mode(), GameMode::Replay);
             assert_eq!(receiving.get_current_frame(), 123);
             assert_eq!(receiving.replay_observer_player_id(), Some(saved_observer));

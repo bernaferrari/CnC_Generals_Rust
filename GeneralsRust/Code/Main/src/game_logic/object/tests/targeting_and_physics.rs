@@ -1844,15 +1844,16 @@ fn shock_applies_random_rotation_and_optional_freefall_bit() {
         let mut tmpl = ThingTemplate::new("RotVic");
         tmpl.add_kind_of(KindOf::Vehicle);
         let mut o = Object::new(tmpl, ObjectId(7), Team::USA);
-        let ori0 = o.get_orientation();
-        o.shock.yaw_rate = 0.0;
+        o.apply_physics_ypr(0.3, 0.2, -0.1);
+        let initial = o.get_transform_matrix();
         assert!(o.apply_shock_wave_impulse(glam::Vec3::new(30.0, 20.0, 10.0)));
+        assert!(o.shock.yaw_rate.abs() > 1e-6);
+        assert_eq!(o.get_transform_matrix(), initial, "impact only arms rates");
         o.integrate_physics_force_phase(0);
-        // Random rotation residual should change rates and/or orientation.
-        let rotated = (o.get_orientation() - ori0).abs() > 1e-6
-            || o.shock.yaw_rate.abs() > 1e-6
-            || o.shock.pitch_rate.abs() > 1e-6;
-        assert!(rotated, "shock applies rotation residual");
+        assert_eq!(o.get_transform_matrix(), initial, "force admission preserves pose");
+        let mut health_events = crate::game_logic::HostHealthEvents::default();
+        o.tick_shock_stun(0, &mut health_events);
+        assert_ne!(o.get_transform_matrix().x_axis, initial.x_axis);
         // C++ never sets MODELCONDITION_FREEFALL from shock: IS_IN_FREEFALL is only
         // raised through PhysicsBehavior::setIsInFreeFall by non-shock systems
         // (PhysicsUpdate.h:164), so even a strong upward toss must not show it.

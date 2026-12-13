@@ -459,12 +459,19 @@ impl PresentationFrame {
         let mut objects = Vec::with_capacity(logic.host_objects().registered_len());
         let mut direct_host_drawables = Vec::with_capacity(logic.host_objects().registered_len());
         let mut native_ghost_scale_sources = std::collections::HashMap::new();
-        let mut structure_topple_transforms = std::collections::HashMap::new();
+        let mut object_poses = std::collections::HashMap::new();
         let mut beacon_templates = game_engine::common::fast_hash::FxHashMap::default();
         for (obj, fow_visibility, drawable_shroud) in frozen_object_shrouds {
             // These facts also belong to registered Objects with hidden meshes.
             if obj.structure_topple_data.is_some() {
-                structure_topple_transforms.insert(obj.id, obj.get_transform_matrix());
+                object_poses.insert(obj.id, super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
+            } else if obj.is_kind_of(KindOf::Infantry) {
+                // PhysicsUpdate.cpp:711–735 integrates pitch and roll on the
+                // object itself. The usual yaw reconstruction loses this tilt.
+                let pose = obj.get_transform_matrix();
+                if pose.y_axis.truncate() != Vec3::Y {
+                    object_poses.insert(obj.id, super::FrozenObjectPose::Tumble(pose));
+                }
             }
             let remembers_ghost = obj.is_kind_of(KindOf::Immobile)
                 && !obj.get_template().default_draw_without_fog_memory;
@@ -731,17 +738,7 @@ impl PresentationFrame {
                 airborne_target: obj.status.airborne_target,
                 producer_id: obj.producer_id,
                 remote_charge_planter: obj.remote_charge_planter(),
-                show_healing: {
-                    // C++ HEALING_ICON_DISPLAY_TIME residual via sole-benefactor
-                    // claim window, plus Drawable::xfer keepTillFrame icons.
-                    let now = logic.get_current_frame() as u32;
-                    (obj.sole_healing_benefactor_expiration_frame > now
-                        && obj.sole_healing_benefactor_expiration_frame != 0)
-                        || obj.overlay_icon_active(
-                            &["DefaultHeal", "StructureHeal", "VehicleHeal"],
-                            now,
-                        )
-                },
+                show_healing: obj.should_show_healing_icon(logic.get_current_frame() as u32),
                 healing_icon_type: if obj.is_kind_of(KindOf::Structure) {
                     1
                 } else if obj.is_kind_of(KindOf::Vehicle) {
@@ -2037,7 +2034,7 @@ impl PresentationFrame {
             ai_difficulty: logic.get_difficulty(),
             game_mode: logic.game_mode(),
             objects,
-            structure_topple_transforms,
+            object_poses,
             direct_host_drawables,
             #[cfg(feature = "game_client")]
             host_physics_visuals,

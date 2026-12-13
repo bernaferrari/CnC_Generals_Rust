@@ -383,8 +383,8 @@ fn structure_topple_saved_future_preserves_actual_phase_fx_and_incremental_matri
             let frozen =
                 crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut receiving, 0).unwrap();
             assert_eq!(
-                frozen.structure_topple_transforms.get(&id),
-                Some(&receiving.host_object(id).unwrap().get_transform_matrix()),
+                frozen.object_poses.get(&id).map(|pose| pose.matrix()),
+                Some(receiving.host_object(id).unwrap().get_transform_matrix()),
                 "renderer reads the completed owner matrix, not another lean reconstruction"
             );
             for frame in 6..24 {

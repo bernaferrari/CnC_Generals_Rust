@@ -13,8 +13,7 @@ impl PresentationFrame {
                     self.world_env.night_model_condition,
                     self.frame.0,
                 );
-                input.structure_topple_matrix =
-                    self.structure_topple_transforms.get(&input.id).copied();
+                input.object_pose = self.object_poses.get(&input.id).copied();
                 if !direct.visual_template_name.trim().is_empty() {
                     input.template_name = direct.visual_template_name.clone();
                     input.receiving_draw_models = direct.receiving_visual_draw_models.clone();

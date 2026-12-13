@@ -798,33 +798,38 @@ client_random: &mut self.client_random,
 
         if let Some(renderer) = self.ui_renderer.as_mut() {
             let drawables = &mut self.drawables.state;
-            let content = self.owned_world_animations.disabled_icon_content(self.input_authority);
+            let content = self.owned_world_animations.drawable_icon_content(self.input_authority);
             for (id, overlay) in &overlays {
-                let disabled = if overlay.show_disabled && overlay.health_region.is_some() {
-                    drawables
-                        .drawable_map
-                        .get_mut(id)
+                use crate::drawable::drawable::IconType;
+                let Some(region) = overlay.health_region else {
+                    continue;
+                };
+                let mut draw_icon = |kind, renderer: &mut crate::gui::UIRenderer, random: &mut game_engine::common::random_value::RandomState| {
+                    let Some(drawable) = drawables.drawable_map.get_mut(id)
                         .and_then(|drawable| drawable.downcast_mut::<BasicDrawable>())
-                        .and_then(|drawable| {
-                            drawable.disabled_icon_for_draw(
-                                &drawables.anim2d,
-                                content,
-                                &mut self.client_random,
-                            )
-                        })
-                } else {
-                    None
-                };
-                let disabled = match (disabled, content) {
-                    (Some(icon), DisabledIconContent::Receiving(Some(template))) => {
-                        self.receiving_ui_images.as_mut().map(|images| {
-                            (icon, Some((template.as_ref(), images)))
-                        })
+                    else {
+                        return;
+                    };
+                    if let Some(icon) = drawable.hud_icon_for_draw(
+                        kind, &drawables.anim2d, content, random,
+                    ) {
+                        icon.draw_above_health_bar(
+                            &region, kind, content, self.receiving_ui_images.as_mut(), renderer,
+                        );
                     }
-                    (Some(icon), DisabledIconContent::Compatibility) => Some((icon, None)),
-                    _ => None,
                 };
-                draw_overlay_anim2d_icons(renderer, overlay, disabled, &mut self.client_random);
+                if overlay.show_healing {
+                    let heal = match overlay.healing_icon_type {
+                        1 => IconType::StructureHeal,
+                        2 => IconType::VehicleHeal,
+                        _ => IconType::DefaultHeal,
+                    };
+                    draw_icon(heal, renderer, &mut self.client_random);
+                }
+                draw_overlay_anim2d_icons(renderer, overlay, &mut self.client_random);
+                if overlay.show_disabled {
+                    draw_icon(IconType::Disabled, renderer, &mut self.client_random);
+                }
             }
         }
     }
@@ -935,17 +940,10 @@ fn draw_cpp_construct_percent(
     let _ = renderer.draw_text(&layout, 0.0);
 }
 
-/// C++ `Anim2D::draw` for drawable HUD icons (`Drawable.cpp` heal/bomb/disabled/enthusiastic/emoticon).
+/// C++ `Anim2D::draw` for remaining drawable HUD icons (`Drawable.cpp` bomb/enthusiastic/emoticon).
 fn draw_overlay_anim2d_icons(
     renderer: &mut crate::gui::ui_renderer::UIRenderer,
     overlay: &crate::drawable::drawable::DrawableOverlayData,
-    disabled: Option<(
-        &crate::drawable::drawable::Anim2DIcon,
-        Option<(
-            &parking_lot::RwLock<game_engine::common::ini::ini_animation::Anim2DTemplate>,
-            &mut crate::display::image::ImageCollection,
-        )>,
-    )>,
     client_random: &mut game_engine::common::random_value::RandomState,
 ) {
     use crate::drawable::drawable::{Anim2DIcon, ICoord2D, Vector3};
@@ -981,17 +979,6 @@ fn draw_overlay_anim2d_icons(
         );
     };
 
-    if overlay.show_healing {
-        let (name, scale) = match overlay.healing_icon_type {
-            1 => ("StructureHeal", 0.33),
-            2 => ("VehicleHeal", 0.7),
-            _ => ("DefaultHeal", 0.7),
-        };
-        let size = bar_w * scale;
-        let x = lo.x as f32 + bar_w * 0.75 - size * 0.5;
-        let y = lo.y as f32 - size;
-        try_icon(renderer, name, x, y, size, [0.35, 1.0, 0.45, 0.95]);
-    }
     if overlay.show_bombed {
         let (name, scale) = match overlay.bomb_type {
             2 => ("BombRemote", 0.65),
@@ -1005,9 +992,6 @@ fn draw_overlay_anim2d_icons(
         if overlay.bomb_type == 1 {
             try_icon(renderer, "BombRemote", x, y, size, [1.0, 0.45, 0.1, 0.95]);
         }
-    }
-    if let Some((icon, receiving)) = disabled {
-        icon.draw_above_health_bar(lo.x, lo.y, receiving, renderer);
     }
     if overlay.show_enthusiastic {
         let name = if overlay.show_subliminal {
