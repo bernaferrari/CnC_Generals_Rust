@@ -18,6 +18,8 @@ enum PendingCameraOptions {
     ReplayPreference { use_camera: bool, checked: bool },
 }
 pub struct CameraOptionsInputContext<'a> {
+    pub modern_camera: Option<bool>,
+    pub projected_window: Option<crate::gui::callbacks::ProjectedWindowSize>,
     preferences: &'a mut game_engine::common::user_preferences::UserPreferences,
     rules: game_engine::common::ini::ini_game_data::CameraInputRules,
     pending: Option<PendingCameraOptions>,
@@ -29,6 +31,8 @@ impl<'a> CameraOptionsInputContext<'a> {
         rules: game_engine::common::ini::ini_game_data::CameraInputRules,
     ) -> Self {
         Self {
+            modern_camera: None,
+            projected_window: None,
             preferences,
             rules,
             pending: None,
@@ -56,6 +60,9 @@ impl<'a> CameraOptionsInputContext<'a> {
                 );
             }
             Some(PendingCameraOptions::Accept(scroll)) => {
+                if let Some(modern) = self.modern_camera {
+                    self.preferences.set_bool("ModernCamera", modern);
+                }
                 crate::gui::callbacks::menu_callbacks::complete_options_accept_with_preferences(
                     self.preferences,
                     scroll,
@@ -82,10 +89,11 @@ impl<'a> CameraOptionsInputContext<'a> {
                         let _ = self.preferences.load(path);
                     }
                 }
-                let observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
+                let mut observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
                     self.rules,
                     self.preferences,
                 );
+                observation.projected_window = self.projected_window;
                 let window_id = window.borrow().get_id() as u32;
                 let _ = effects.with_main_menu(|menu, effects| {
                     menu.select_options_with_camera_input(window_id, observation, effects)
@@ -101,10 +109,11 @@ impl<'a> CameraOptionsInputContext<'a> {
                         let _ = self.preferences.load(path);
                     }
                 }
-                let observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
+                let mut observation = crate::gui::callbacks::OptionsCameraInputObservation::observe(
                     self.rules,
                     self.preferences,
                 );
+                observation.projected_window = self.projected_window;
                 let _ = crate::gui::callbacks::quit_menu::select_quit_options_with_camera_input(
                     control_id,
                     observation,

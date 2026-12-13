@@ -2146,6 +2146,7 @@ impl ControlBar {
             self.special_power_shortcuts[i]
                 .command_name
                 .clone_from(&entry.command_name);
+            log::trace!("HUD clock shortcut={i} {entry:?}");
             self.special_power_shortcuts[i].availability = entry.availability;
             self.special_power_shortcuts[i].multiplier_count = entry.ready_count;
             self.special_power_shortcuts[i].is_hidden =
@@ -2345,16 +2346,11 @@ impl ControlBar {
         leftover_hide_window(&parent_name, hidden, receiving_manager);
         if let Some(win) = leftover_find_window(&button_name, receiving_manager) {
             let mut win = win.borrow_mut();
-            // W3DPushButton.cpp consumes this request once. Rearm it each
-            // update and discard a skipped draw if this slot changes hands.
             if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) = win.widget_mut() {
-                if !hidden && availability == CommandAvailability::NotReady
-                    && let Some(percent) = inverse_clock_percent
-                {
-                    button.set_inverse_clock(percent, self.build_up_clock_color);
-                } else {
-                    button.clear_clock();
-                }
+                let clock = inverse_clock_percent.filter(|_| {
+                    !hidden && availability == CommandAvailability::NotReady
+                });
+                button.set_control_bar_clock(clock, self.build_up_clock_color);
             }
             if hidden {
                 let _ = win.set_text("");

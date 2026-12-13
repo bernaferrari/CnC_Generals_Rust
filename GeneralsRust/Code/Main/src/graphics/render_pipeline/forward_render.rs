@@ -46,6 +46,65 @@ use game_client::effects::ParticleRenderer;
 #[cfg(feature = "game_client")]
 use game_client::system::smudge::get_smudge_manager;
 
+fn mesh_cache_key(key: &mut String, item: &RenderItem) {
+    key.clear();
+    key.push_str(&item.model_name);
+    key.push_str("::");
+    push_usize_ascii(key, item.mesh_index);
+    key.push_str("::");
+    key.push_str(&item.material_key);
+}
+
+impl RenderPipeline {
+    /// W3DView::pickDrawable casts against visible geometry. Resolve the
+    /// empty space around towers and rooflines using the last submitted
+    /// rigid meshes, without loading assets or reading back GPU data.
+    pub(crate) fn building_pick(
+        &self, id: ObjectID, start: Vec3, end: Vec3, fallback: f32,
+    ) -> Option<f32> {
+        rigid_building_pick(&self.render_items, &self.forward_pass.mesh_cache, id, start, end, fallback)
+    }
+}
+
+pub(super) fn rigid_building_pick(
+    items: &[RenderItem],
+    cache: &HashMap<String, Arc<MeshModelClass>>,
+    id: ObjectID,
+    start: Vec3,
+    end: Vec3,
+    fallback: f32,
+) -> Option<f32> {
+    use ww3d_renderer_3d::{LineSegment, render_object_system::RayCollisionTestClass};
+    use ww3d_renderer_3d::rendering::mesh_system::MeshGeometryClass;
+
+    let mut tested = false;
+    let mut nearest = None::<f32>;
+    let mut key = String::new();
+    for item in items {
+        if item.owner != RenderItemOwner::Object(id) || item.presentation_opacity <= 0.0 {
+            continue;
+        }
+        mesh_cache_key(&mut key, item);
+        let Some(model) = cache.get(&key) else { continue };
+        if model.triangles.is_empty() || model.get_flag(MeshGeometryClass::SKIN) {
+            continue;
+        }
+        let matrix = item.world_matrix * item.mesh_local_transform;
+        if matrix.determinant().abs() < f32::EPSILON {
+            continue;
+        }
+        let inverse = matrix.inverse();
+        let segment = LineSegment::new(inverse.transform_point3(start), inverse.transform_point3(end));
+        let mut ray = RayCollisionTestClass::new(segment, 1);
+        tested = true;
+        if model.cast_ray(&mut ray) {
+            let t = ray.result.fraction;
+            nearest = Some(nearest.map_or(t, |old| old.min(t)));
+        }
+    }
+    if tested { nearest } else { Some(fallback) }
+}
+
 impl ForwardPass {
     /// Retire work belonging to an attempt that never acquired its own frame.
     pub(super) fn discard_unsubmitted_frame_work(&mut self) {
@@ -1474,12 +1533,7 @@ impl ForwardPass {
         graphics_system: &GraphicsSystem,
         item: &RenderItem,
     ) -> Result<Option<Arc<MeshModelClass>>> {
-        self.mesh_cache_key.clear();
-        self.mesh_cache_key.push_str(&item.model_name);
-        self.mesh_cache_key.push_str("::");
-        push_usize_ascii(&mut self.mesh_cache_key, item.mesh_index);
-        self.mesh_cache_key.push_str("::");
-        self.mesh_cache_key.push_str(&item.material_key);
+        mesh_cache_key(&mut self.mesh_cache_key, item);
         if let Some(model) = self.mesh_cache.get(self.mesh_cache_key.as_str()) {
             return Ok(Some(Arc::clone(model)));
         }

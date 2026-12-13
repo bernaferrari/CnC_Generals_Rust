@@ -208,8 +208,9 @@ pub fn transform_model_exit_offset(
         }
         v.normalize()
     };
-    // Right = cross(up, forward) with up = +Y.
-    let right = glam::Vec3::Y.cross(f).normalize_or_zero();
+    // W3D model (x, y, z) maps to host (x, z, y). At identity the
+    // second INI axis must point along +Z, just like the rendered building.
+    let right = f.cross(glam::Vec3::Y);
     let (lx, ly, lz) = local;
     // INI X → forward, INI Y → right residual, INI Z → up.
     producer_pos + f * lx + right * ly + glam::Vec3::Y * lz
@@ -556,9 +557,8 @@ fn parse_ini_u32_token(raw: &str) -> Option<u32> {
 /// Retail Object INI `ProductionUpdate` door fields (canonical template identity).
 /// Values are authored INI tokens, not name-family guesses.
 ///
-/// `GLAArmsDealer` is a war-factory with `NumDoorAnimations = 1` (not matched by
-/// a `warfactory` substring). Barracks keep door-1 so existing spawn harnesses
-/// that never load Object INI stay gated; empty modules parse to 0 when INI is live.
+/// FactionBuilding.ini omits NumDoorAnimations on all three barracks.
+/// Leave them at the zero-door default from ProductionUpdate.cpp:79-91.
 const RETAIL_PRODUCTION_DOOR_INI: &[(&str, &str, &str, &str, &str)] = &[
     ("AmericaCommandCenter", "1", "1500", "3000", "1500"),
     ("ChinaCommandCenter", "1", "3000", "3000", "3000"),
@@ -567,11 +567,6 @@ const RETAIL_PRODUCTION_DOOR_INI: &[(&str, &str, &str, &str, &str)] = &[
     ("ChinaWarFactory", "1", "4000", "2000", "5000"),
     ("GLAArmsDealer", "1", "2000", "3000", "2000"),
     ("AmericaAirfield", "4", "2000", "3000", "2000"),
-    ("AmericaBarracks", "1", "0", "0", "0"),
-    // FactionBuilding.ini ChinaBarracks only authors QuantityModifier.
-    // ProductionUpdate.cpp:79-91 leaves omitted NumDoorAnimations at zero.
-    ("ChinaBarracks", "0", "0", "0", "0"),
-    ("GLABarracks", "1", "0", "0", "0"),
 ];
 
 const GENERAL_OBJECT_PREFIXES: &[&str] = &[
@@ -1623,17 +1618,23 @@ mod omitted_barracks_door_tests {
     use super::*;
 
     #[test]
-    fn china_barracks_omitted_door_matches_cpp_default_and_explicit_factory_keeps_gate() {
+    fn barracks_omitted_door_matches_cpp_default_and_explicit_factory_keeps_gate() {
         // The parsed omitted fields and fallback have the same C++ defaults;
         // compare the actual fallback without depending on ambient assets.
         let parsed = parse_production_door_ini_fields(|_| None);
-        let fallback = retail_production_door_ini("ChinaBarracks");
-        assert_eq!(fallback, parsed);
-        assert_eq!(fallback.num_door_animations, 0);
-        assert!(production_door_allows_spawn(
-            fallback.num_door_animations,
-            0
-        ));
+        for name in [
+            "AmericaBarracks",
+            "ChinaBarracks",
+            "GLABarracks",
+            "AirF_AmericaBarracks",
+            "Infa_ChinaBarracks",
+            "Slth_GLABarracks",
+        ] {
+            let fallback = retail_production_door_ini(name);
+            assert_eq!(fallback, parsed, "{name}");
+            assert_eq!(fallback.num_door_animations, 0);
+            assert!(production_door_allows_spawn(fallback.num_door_animations, 0));
+        }
         let explicit = parse_production_door_ini_fields(|field| match field {
             "NumDoorAnimations" => Some("1"),
             "DoorOpeningTime" => Some("3250"),

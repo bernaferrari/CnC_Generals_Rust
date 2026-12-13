@@ -283,6 +283,10 @@ pub(super) struct GpuiMenuHost {
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
     pub(super) in_process_mode: bool,
+    pub(super) projected_window: Option<game_client::gui::callbacks::ProjectedWindowSize>,
+    pub(super) modern_camera: bool,
+    pub(super) pending_modern_camera: bool,
+    pub(super) requested_window_size: Option<(i32, i32)>,
     #[cfg(target_os = "macos")]
     pub(super) prepared_map: Option<super::start_game::PreparedMap>,
     /// True while an in-process GPUI menu overlay is currently visible.
@@ -721,6 +725,7 @@ impl CnCGameEngine {
         }
         // The native gadget owns the restart versus surrender decision.
         let mut pending_rate = None;
+        let mut pending_camera = None;
         let dispatch = || {
             let mut owner_action = None;
             let handled = self.with_receiving_menu_effects(|effects| {
@@ -778,6 +783,10 @@ impl CnCGameEngine {
                     MenuAction::SetSlider { name, value } => {
                         game_client::gui::game_window::set_named_menu_slider(&name, value, effects)
                     }
+                    MenuAction::Select { name, index } if name == CAMERA_STYLE && layout == "optionsmenu.wnd" => {
+                        pending_camera = [true, false].get(index).copied();
+                        pending_camera.is_some()
+                    }
                     MenuAction::Select { name, index } if name == RENDER_LIMIT && layout == "optionsmenu.wnd" => {
                         pending_rate = super::render_limit::RATES.get(index).copied();
                         pending_rate.is_some()
@@ -792,12 +801,38 @@ impl CnCGameEngine {
                     let used = self.activate_gpui_owner_button(&name)?;
                     if used {
                         match name.as_str() {
-                            "OptionsMenu.wnd:ButtonAccept" => self.render_limit.accept()
-                                .map_err(|err| format!("Cannot save frame rate limit: {err}"))?,
-                            "OptionsMenu.wnd:ButtonDefaults" => self.render_limit.pending = super::render_limit::DEFAULT_RATE,
+                            "OptionsMenu.wnd:ButtonAccept" => {
+                                if let Some(host) = self.gpui_menu.as_mut()
+                                    && let Some(display) = host.projected_window
+                                    && let Some(size) = game_client::gui::callbacks::ProjectedWindowSize::saved(
+                                        self.ui_manager.options_preferences_mut(),
+                                    )
+                                    && size != display.current
+                                {
+                                    host.requested_window_size = Some(size);
+                                }
+                                if let Some(host) = self.gpui_menu.as_mut() {
+                                    let restore_limit = host.modern_camera && !host.pending_modern_camera;
+                                    host.modern_camera = host.pending_modern_camera;
+                                    if restore_limit {
+                                        self.restore_legacy_camera_height_limit();
+                                    }
+                                }
+                                self.render_limit.accept()
+                                    .map_err(|err| format!("Cannot save frame rate limit: {err}"))?;
+                            }
+                            "OptionsMenu.wnd:ButtonDefaults" => {
+                                self.render_limit.pending = super::render_limit::DEFAULT_RATE;
+                                if let Some(host) = self.gpui_menu.as_mut() {
+                                    host.pending_modern_camera = true;
+                                }
+                            }
                             "OptionsMenu.wnd:ButtonBack" | "MainMenu.wnd:ButtonOptions"
                             | "QuitMenu.wnd:ButtonOptions" | "QuitNoSave.wnd:ButtonOptions" => {
                                 self.render_limit.cancel();
+                                if let Some(host) = self.gpui_menu.as_mut() {
+                                    host.pending_modern_camera = host.modern_camera;
+                                }
                             }
                             _ => {}
                         }
@@ -811,6 +846,9 @@ impl CnCGameEngine {
             Some(services) => gamelogic::system::engine_stores::with_world_services(&services, dispatch),
             None => dispatch(),
         }?;
+        if handled && let Some(modern) = pending_camera && let Some(host) = self.gpui_menu.as_mut() {
+            host.pending_modern_camera = modern;
+        }
         if handled && let Some(rate) = pending_rate {
             self.render_limit.pending = rate;
         }
@@ -1023,6 +1061,19 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             layout.sections.iter_mut().find(|section| section.area == OptionsArea::Display)
         })
     {
+        if engine.gpui_menu.as_ref().is_some_and(|host| host.projected_window.is_some()) {
+            for row in &mut display.rows {
+                if matches!(screen.controls.get(row.index), Some(MenuControl::Choices(combo))
+                    if combo.name == "OptionsMenu.wnd:ComboBoxResolution")
+                {
+                    row.caption = Some(if engine.is_windowed {
+                        "Window resolution".into()
+                    } else {
+                        "Resolution when windowed".into()
+                    });
+                }
+            }
+        }
         let rates = super::render_limit::RATES;
         let selected = rates.iter().position(|&rate| rate == engine.render_limit.pending).unwrap_or(0);
         let items: Vec<_> = rates.iter().map(|&rate| MenuChoice {
@@ -1035,6 +1086,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         display.rows.push(OptionsRow {
             index: screen.controls.len(),
             caption: Some("Frame rate limit".into()),
+            hint: None,
             compact: false,
         });
         screen.controls.push(MenuControl::Choices(MenuChoices {
@@ -1046,9 +1098,43 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             items,
         }));
     }
+    if let MenuProjection::Active(screen) = &mut result
+        && let Some(host) = engine.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+        && let Some(section) = screen.options.as_mut().and_then(|layout| {
+            layout.sections.iter_mut().find(|section| section.area == OptionsArea::Controls)
+        })
+    {
+        section.rows.insert(0, OptionsRow {
+            index: screen.controls.len(),
+            caption: Some("Camera controls".into()),
+            hint: Some(if host.pending_modern_camera {
+                "Right-drag to move the terrain. Zoom out up to 50% farther."
+            } else {
+                "Hold and drag the right mouse button to pan continuously."
+            }.into()),
+            compact: false,
+        });
+        let selected = usize::from(!host.pending_modern_camera);
+        let items: Vec<_> = ["Modern", "Legacy"].into_iter().map(|text| MenuChoice {
+            text: text.into(),
+            enabled: true,
+            swatch_rgb: None,
+            icon_name: None,
+            icon: None,
+        }).collect();
+        screen.controls.push(MenuControl::Choices(MenuChoices {
+            name: CAMERA_STYLE.into(),
+            current_text: items[selected].text.clone(),
+            caption: None,
+            selected: Some(selected),
+            enabled: true,
+            items,
+        }));
+    }
     result
 }
 
+const CAMERA_STYLE: &str = "GPUI:CameraStyle";
 const RENDER_LIMIT: &str = "GPUI:RenderLimit";
 const CAREER_STATS: [&str; 4] = ["BestStreak", "Streak", "Wins", "Losses"];
 
@@ -1481,7 +1567,7 @@ impl ControlProjection {
                     }
                 }
                 let compact = matches!(self.controls[index], MenuControl::Action { checkbox: true, .. });
-                OptionsRow { index, caption, compact }
+                OptionsRow { index, caption, compact, hint: None }
             }).collect();
             OptionsSection { area, heading: manager.fetch_game_text(area.heading_key()), rows }
         }).collect();

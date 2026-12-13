@@ -1,11 +1,29 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+/// InGameUI.cpp points local +X along the terrain drag. In the Y-up
+/// renderer a positive hull yaw turns +X toward -Z.
+fn placement_drag_yaw(dx: f32, dz: f32) -> f32 {
+    game_engine::common::system::geometry::coord2d_to_angle(dx, -dz)
+}
+
+#[test]
+fn placement_drag_points_the_hull_along_the_ground_drag() {
+    for drag in [Vec3::X, -Vec3::X, Vec3::Z, -Vec3::Z, Vec3::new(-3., 0., 4.)] {
+        let yaw = placement_drag_yaw(drag.x, drag.z);
+        let front = glam::Mat4::from_rotation_y(yaw).transform_vector3(Vec3::X);
+        assert!(front.abs_diff_eq(drag.normalize(), 1e-5));
+    }
+}
+
 impl CnCGameEngine {
     /// C++ `GameWinBlockInput` `GWM_LEFT_UP` (`GameWindow.cpp:1480-1491`):
     /// release over the control bar cancels the marquee without applying
     /// the area selection.
     pub(in crate::cnc_game_engine) fn cancel_area_select_from_control_bar(&mut self) {
+        if self.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some()) {
+            self.clear_structure_placement_anchor();
+        }
         self.is_dragging = false;
         self.selection_start = None;
         self.selection_start_screen = None;
@@ -160,6 +178,16 @@ impl CnCGameEngine {
         object.destroyed || object.health_current <= 0.0 || object.sold
     }
 
+    /// InGameUI.cpp:1395 uses the press point for both the ghost and its
+    /// footprint. In modern mode keep that ground point even if the view pans.
+    pub(in crate::cnc_game_engine) fn placement_origin(
+        &self,
+        anchor: Option<StructurePlacementAnchor>,
+    ) -> Vec3 {
+        placement_ground_point(anchor, self.mouse_world_position, self.modern_camera_enabled(),
+            |screen| self.screen_to_terrain(screen))
+    }
+
     /// C++ PlaceEventTranslator RAW_MOUSE_POSITION: `setPlacementEnd` after 5px.
     pub(in crate::cnc_game_engine) fn update_anchored_placement_from_cursor(&mut self) {
         let Some(anchor) = self
@@ -178,18 +206,14 @@ impl CnCGameEngine {
             return;
         }
         self.mirror_structure_placement_end();
-        let start_world = self
-            .screen_to_terrain(anchor.screen)
-            .unwrap_or(anchor.world);
+        let start_world = self.placement_origin(Some(anchor));
         let end_world = self.mouse_world_position;
         let wdx = end_world.x - start_world.x;
         let wdz = end_world.z - start_world.z;
         if wdx.abs() <= f32::EPSILON && wdz.abs() <= f32::EPSILON {
             return;
         }
-        self.apply_structure_placement_angle(
-            game_engine::common::system::geometry::coord2d_to_angle(wdx, wdz),
-        );
+        self.apply_structure_placement_angle(placement_drag_yaw(wdx, wdz));
     }
 
     fn mirror_structure_placement_end(&mut self) {
@@ -785,19 +809,14 @@ impl CnCGameEngine {
                 self.place_structure_from_ui(&template, end);
                 return;
             }
-            // Reproject the screen anchor if the camera moved since the press.
-            let start_world = self
-                .screen_to_terrain(anchor.screen)
-                .unwrap_or(anchor.world);
+            let start_world = self.placement_origin(Some(anchor));
             let dx = end.x - start_world.x;
             let dz = end.z - start_world.z;
             if placement_screen_drag_exceeds_threshold(drag_dx, drag_dy)
                 && (dx.abs() > f32::EPSILON || dz.abs() > f32::EPSILON)
             {
                 self.mirror_structure_placement_end();
-                self.apply_structure_placement_angle(
-                    game_engine::common::system::geometry::coord2d_to_angle(dx, dz),
-                );
+                self.apply_structure_placement_angle(placement_drag_yaw(dx, dz));
             }
             let line_end = (line_build
                 && (drag_dx * drag_dx + drag_dy * drag_dy).sqrt() > DRAG_TOLERANCE_PX)
@@ -1286,5 +1305,36 @@ impl CnCGameEngine {
                         | crate::game_logic::GameMode::Skirmish
                 )
             )
+    }
+}
+
+fn placement_ground_point(
+    anchor: Option<StructurePlacementAnchor>,
+    cursor: Vec3,
+    modern: bool,
+    project: impl FnOnce((f32, f32)) -> Option<Vec3>,
+) -> Vec3 {
+    match anchor {
+        None => cursor,
+        Some(press) if modern => press.world,
+        Some(press) => project(press.screen).unwrap_or(press.world),
+    }
+}
+
+#[test]
+fn placement_drag_rotates_at_press_and_releases_back_to_hover() {
+    let press = StructurePlacementAnchor {
+        screen: (240., 200.),
+        world: Vec3::new(100., 2., 120.),
+    };
+    let cursor = Vec3::new(380., 4., 240.);
+    let shifted = press.world + Vec3::X * 30.;
+    for modern in [false, true] {
+        assert_eq!(placement_ground_point(None, cursor, modern, |_| unreachable!()), cursor);
+        assert_eq!(placement_ground_point(Some(press), cursor, modern, |pixel| {
+            assert_eq!(pixel, press.screen);
+            Some(shifted)
+        }), if modern { press.world } else { shifted });
+        assert_eq!(placement_ground_point(Some(press), cursor, modern, |_| None), press.world);
     }
 }

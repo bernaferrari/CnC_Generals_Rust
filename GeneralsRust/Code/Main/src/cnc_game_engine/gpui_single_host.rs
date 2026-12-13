@@ -213,6 +213,19 @@ impl GeneralsGpuiHostView {
             cmd_args.get_option_value("hud_backend").map(String::as_str),
         ));
 
+        if let Some(host) = engine.gpui_menu.as_mut() {
+            host.modern_camera = engine.ui_manager.options_preferences_mut()
+                .get_bool_or("ModernCamera", true);
+            host.pending_modern_camera = host.modern_camera;
+        }
+        if cmd_args.width.is_none() && cmd_args.height.is_none()
+            && let Some(host) = engine.gpui_menu.as_mut()
+        {
+            host.requested_window_size = game_client::gui::callbacks::ProjectedWindowSize::saved(
+                engine.ui_manager.options_preferences_mut(),
+            );
+        }
+
         let game_focus = cx.focus_handle();
         game_focus.focus(window, cx);
 
@@ -334,6 +347,52 @@ impl GeneralsGpuiHostView {
         };
         let scale_changed = gpui_host.scale_factor() != scale;
         let fullscreen = window.is_fullscreen();
+        // GPUI and AppKit size the content view in logical points. The
+        // existing resize notification below remains the sole place that
+        // changes the WGPU target, HUD layout and input scale.
+        if let Some(host) = self.engine.as_mut().and_then(|engine| engine.gpui_menu.as_mut()) {
+            let current = (
+                f32::from(viewport.width).round() as i32,
+                f32::from(viewport.height).round() as i32,
+            );
+            if host.projected_window.is_none() || scale_changed
+                || (phys_w, phys_h) != self.last_physical_size
+                || gpui_host.is_fullscreen() != fullscreen
+            {
+                let limit = window.display(cx).map_or(current, |display| {
+                    let visible = display.visible_bounds().size;
+                    let title = (f32::from(window.bounds().size.height) - f32::from(viewport.height))
+                        .max(32.);
+                    ((f32::from(visible.width) as i32).max(860),
+                     ((f32::from(visible.height) - title) as i32).max(600))
+                });
+                let windowed = if fullscreen {
+                    host.requested_window_size.or_else(|| host.projected_window.map(|w| w.current))
+                        .unwrap_or((1280.min(limit.0), 800.min(limit.1)))
+                } else {
+                    current
+                };
+                host.projected_window = Some(game_client::gui::callbacks::ProjectedWindowSize {
+                    current: windowed,
+                    limit,
+                });
+            }
+            if let Some(display) = host.projected_window.as_mut()
+                && let Some((width, height)) = host.requested_window_size
+            {
+                let target = (width.min(display.limit.0), height.min(display.limit.1));
+                if fullscreen {
+                    // Native fullscreen always follows the display. Remember
+                    // the selected size for the next return to windowed mode.
+                    display.current = target;
+                } else {
+                    host.requested_window_size = None;
+                    if target != current {
+                        window.resize(size(px(target.0 as f32), px(target.1 as f32)));
+                    }
+                }
+            }
+        }
         if gpui_host.is_fullscreen() != fullscreen && let Some(engine) = self.engine.as_mut() {
             // The green AppKit button can change modes without a game command.
             engine.is_windowed = !fullscreen;

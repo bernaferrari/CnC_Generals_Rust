@@ -2521,7 +2521,7 @@ impl CnCGameEngine {
             // legacy GameClient singleton.
             let rmb_scroll_anchor =
                 crate::cnc_game_engine::options_bridge::active_rmb_scroll_anchor_overlay(
-                    self.draw_rmb_scroll_anchor,
+                    self.draw_rmb_scroll_anchor && !self.modern_camera_enabled(),
                     self.is_rmb_scrolling,
                     self.rmb_scroll_anchor,
                     (display_w as f32, display_h as f32),

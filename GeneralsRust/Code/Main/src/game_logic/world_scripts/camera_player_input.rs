@@ -23,10 +23,22 @@ impl GameLogic {
         steps: f32,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
-        if !steps.is_finite() {
+        let max = self.session_view.camera.settings.maximum();
+        self.admit_player_camera_height_step_with_limit(steps, max, effects)
+    }
+
+    /// An optional host camera range only affects this player input. Scripted
+    /// motion, map defaults, reset and the authored camera settings stay intact.
+    pub(crate) fn admit_player_camera_height_step_with_limit(
+        &mut self,
+        steps: f32,
+        max: f32,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Result<(), String> {
+        if !steps.is_finite() || !max.is_finite() {
             return Err("nonfinite player camera height step".into());
         }
-        let (min, max) = self.session_view.camera.settings.bounds();
+        let (min, _) = self.session_view.camera.settings.bounds();
         let goal = self.session_view.camera.native_camera.desired() + steps * 10.;
         self.session_view
             .camera

@@ -522,11 +522,11 @@ fn queue_head_allowed_to_build_recheck_cancels_script_disallowed_unit() {
 }
 
 #[test]
-fn door_gated_spawn_waits_for_waiting_open() {
+fn completed_ranger_leaves_barracks_without_a_door_cycle() {
     use crate::game_logic::host_production_buildable_command_residual::{
         producer_num_door_animations, production_door_allows_spawn,
     };
-    assert_eq!(producer_num_door_animations("AmericaBarracks"), 1);
+    assert_eq!(producer_num_door_animations("AmericaBarracks"), 0);
     assert_eq!(producer_num_door_animations("AmericaAirfield"), 4);
     assert_eq!(producer_num_door_animations("TestBarracks"), 0);
     assert!(!production_door_allows_spawn(1, 0));
@@ -582,17 +582,11 @@ fn door_gated_spawn_waits_for_waiting_open() {
         .filter(|o| o.template_name == "AmericaInfantryRanger")
         .count();
     assert_eq!(
-        after_units, before_units,
-        "spawn must wait for WAITING_OPEN when NumDoorAnimations > 0"
+        after_units,
+        before_units + 1,
+        "the completed ranger should leave on the first production tick"
     );
-    let phase = logic
-        .host_object(bid)
-        .map(|o| o.production_doors.phases[0])
-        .unwrap_or(0);
-    assert!(
-        phase == 1 || phase == 2,
-        "door cycle must start when head is ready, phase={phase}"
-    );
+    assert_eq!(logic.host_object(bid).unwrap().production_doors.phases[0], 0);
 }
 
 #[test]

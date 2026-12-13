@@ -199,6 +199,9 @@ pub struct SelectedObjectCommandFacts {
     pub object_id: u32,
     pub context: SelectedContextFacts,
     pub availability: PresentationAvailabilityResidual,
+    /// Cooldowns are per module. The object's aggregate cannot identify a
+    /// particular command or distinguish two powers on one command center.
+    pub special_power_module_states: Vec<generals_presentation::SpecialPowerModulePresentationState>,
     pub special_power_ready: bool,
     pub ignored_in_gui: bool,
 }

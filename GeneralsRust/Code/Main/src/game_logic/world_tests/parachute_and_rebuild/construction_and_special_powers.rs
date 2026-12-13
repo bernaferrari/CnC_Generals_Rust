@@ -763,7 +763,7 @@ fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
     let grid = &mut world.pathfinding_system.grid;
     let cell = grid.world_to_grid(glam::Vec3::new(20.0, 0.0, -5.0));
     grid.set_cell_type(cell, PathfindCellType::Impassable);
-    let check = |angle| {
+    let check = |world: &GameLogic, angle| {
         world.legal_build_code_at_angle_for_builder_ex(
             Team::USA,
             glam::Vec3::ZERO,
@@ -773,8 +773,20 @@ fn structure_placement_checks_fine_samples_inside_the_rotated_footprint() {
             0,
         )
     };
-    assert_eq!(check(0.0), LBC_RESTRICTED_TERRAIN);
-    assert_eq!(check(std::f32::consts::FRAC_PI_2), LBC_OK);
+    assert_eq!(check(&world, 0.0), LBC_RESTRICTED_TERRAIN);
+    assert_eq!(check(&world, std::f32::consts::FRAC_PI_2), LBC_OK);
+
+    // A quarter turn alone cannot detect a mirrored rectangle. Sample a
+    // point on the rotated long side that the opposite yaw leaves clear.
+    let yaw = std::f32::consts::FRAC_PI_4;
+    let sample = glam::Mat4::from_rotation_y(yaw)
+        .transform_point3(glam::Vec3::new(20.0, 0.0, -5.0));
+    let grid = &mut world.pathfinding_system.grid;
+    grid.set_cell_type(cell, PathfindCellType::Clear);
+    let diagonal = grid.world_to_grid(sample);
+    grid.set_cell_type(diagonal, PathfindCellType::Impassable);
+    assert_eq!(check(&world, yaw), LBC_RESTRICTED_TERRAIN);
+    assert_eq!(check(&world, -yaw), LBC_OK);
 }
 
 #[test]

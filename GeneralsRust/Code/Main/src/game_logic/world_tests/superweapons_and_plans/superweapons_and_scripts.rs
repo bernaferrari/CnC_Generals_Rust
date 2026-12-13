@@ -1687,9 +1687,9 @@ fn china_barracks_quantity_modifier_spawns_two_redguards_residual() {
     );
     assert!(
         logic.host_objects().registered_values().any(|o| {
-            o.template_name.contains("Redguard") && o.is_alive() && o.can_path_through_units
+            o.template_name.contains("Redguard") && o.is_alive() && !o.can_path_through_units
         }),
-        "Queue exit must aiFollowExitProductionPath (can_path_through_units)"
+        "the direct exit must restore ordinary unit collision"
     );
     let _ = VeterancyLevel::Rookie;
 }
@@ -1741,6 +1741,8 @@ fn queue_factory_exit_follows_snapped_production_path() {
         )
         .expect("redguard");
 
+    // An active map normally defers A*. The first exit leg is direct.
+    logic.force_map_loaded_for_path_test(true);
     logic.record_production_spawn_completion(
         uid,
         bid,
@@ -1767,9 +1769,16 @@ fn queue_factory_exit_follows_snapped_production_path() {
         )
     };
     assert!(
-        can_path,
-        "FollowExitProductionPath sets can_path_through_units"
+        !can_path,
+        "AIUpdate::computePath clears can_path_through_units after the direct leg"
     );
+    assert_eq!(path.len(), 3, "start, natural exit, repeated natural exit");
+    assert_eq!(index, 1);
+    assert_eq!(dest, Some(path[1]));
+    assert!(path[1].z < 100.0, "exit must stay on the authored Y:-25 side");
+    let unit = logic.host_object(uid).unwrap();
+    assert!(!unit.waiting_for_path && unit.status.moving);
+    assert_eq!(unit.ignored_obstacle_id, Some(bid));
     assert!(
         matches!(ai_state, AIState::Moving),
         "exit must start AIFollowExitProductionPath / Moving, got {:?}",

@@ -64,6 +64,13 @@ impl<'a> NativeAudioService<'a> {
         &mut self,
         world: &mut crate::game_logic::GameLogic,
     ) -> Result<(), String> {
+        // Loading music is issued by MenuAudio, outside the script receipts.
+        // Complete the handoff even if this save has no playable track.
+        let mut device = self
+            .device
+            .lock()
+            .map_err(|_| "receiving native music device poisoned".to_owned())?;
+        device.stop_music_for_instance(self.instance);
         let Some((interpreter, player)) = world.script_interpreter().zip(world.local_player_id())
         else {
             return Ok(());
@@ -78,37 +85,30 @@ impl<'a> NativeAudioService<'a> {
             logic: &world.logic_random,
             audio: &mut world.session_view.audio_random,
         };
-        let handle = {
-            let mut device = self
-                .device
-                .lock()
-                .map_err(|_| "receiving native music device poisoned".to_owned())?;
-            let Some(info) = device
-                .find_audio_event_info(&track)
-                .filter(|info| info.sound_type == AudioType::Music)
-            else {
-                log::warn!("Saved music track {track:?} is unavailable on the receiving device");
-                return Ok(());
-            };
-            let mut event = AudioEventRts::with_event_name(&track);
-            event.admit_instance(self.instance);
-            event.set_player_index(player as i32);
-            event.set_volume(info.volume);
-            event.set_audio_event_info(info);
-            let Some(mut event) = device.prepare_audio_event_with_selection(&event, &mut selection)?
-            else {
-                return Ok(());
-            };
-            event.admit_script_policy(world.queued_audio_events.policy());
-            let handle = device.add_prepared_audio_event_with_locality(&event, &locality);
-            if Self::is_playback_receipt(handle) {
-                // The app's device may still carry the old match or loading
-                // track. Replace only this session's music before the mixer
-                // starts the new request.
-                device.stop_music_for_handles(self.receipts, false);
-            }
-            handle
+        let Some(info) = device
+            .find_audio_event_info(&track)
+            .filter(|info| info.sound_type == AudioType::Music)
+        else {
+            log::warn!("Saved music track {track:?} is unavailable on the receiving device");
+            return Ok(());
         };
+        let mut event = AudioEventRts::with_event_name(&track);
+        event.admit_instance(self.instance);
+        event.set_player_index(player as i32);
+        event.set_volume(info.volume);
+        event.set_audio_event_info(info);
+        let Some(mut event) = device.prepare_audio_event_with_selection(&event, &mut selection)?
+        else {
+            return Ok(());
+        };
+        event.admit_script_policy(world.queued_audio_events.policy());
+        let handle = device.add_prepared_audio_event_with_locality(&event, &locality);
+        drop(device);
+        if Self::is_playback_receipt(handle) {
+            log::info!("Restoring saved music {track:?} for player {player} (handle {handle})");
+        } else {
+            log::debug!("Saved music {track:?} was not admitted (status {handle})");
+        }
         self.record(handle);
         Ok(())
     }
@@ -938,6 +938,18 @@ mod music_completion_tests {
         world.begin_saved_snapshot_admission().unwrap();
         subsystems.get_mut::<AudioManagerSubsystem>().unwrap().reset().unwrap();
         let mut audio = NativeAudioService::receiving(&mut subsystems).unwrap();
+        // LoadScreen.cpp starts its own track after reset and queues a fade
+        // during teardown. Its handles never enter the script receipt list.
+        let loading = {
+            let mut mixer = device.lock().unwrap();
+            let locality = crate::game_logic::audio_dispatch_impl::receiving_submission_locality(-1, None);
+            let loading = mixer.add_audio_event_for_instance(
+                &AudioEventRts::with_event_name("Shell"), &locality, audio.instance,
+            );
+            mixer.process_request_list();
+            mixer.queue_music_fade_for_instance(audio.instance);
+            loading
+        };
         pending_map_music()
             .admit_after_restore(&mut world, Some(&mut audio))
             .unwrap();
@@ -961,8 +973,52 @@ mod music_completion_tests {
         assert!(![old_music, peer_music, old_click, queued_music].contains(&resumed));
         mixer.process_request_list();
         let played = playback.lock().unwrap();
-        assert_eq!(played.starts, [old_music, peer_music, old_click, resumed, ambient]);
-        assert_eq!(played.stops, [old_music, old_click, queued_music]);
+        assert_eq!(mixer.fading_audio_count(), 0);
+        assert_eq!(played.starts, [old_music, peer_music, old_click, loading, resumed, ambient]);
+        assert_eq!(played.stops, [old_music, old_click, queued_music, loading]);
+    }
+
+    #[test]
+    fn silent_restore_retires_fading_and_queued_loading_music_only() {
+        use crate::game_logic::{GameLogic, Player, Team};
+        let (device, playback) = recording_device();
+        let instance = AudioInstance::default();
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(5, Team::USA, "Local", true));
+        assert!(world.select_local_player(Some(5)));
+        assert!(world.script_interpreter().unwrap().current_track_name().is_empty());
+        let locality = crate::game_logic::audio_dispatch_impl::receiving_submission_locality(-1, None);
+        let (loading, click) = {
+            let mut mixer = device.lock().unwrap();
+            let loading = mixer.add_audio_event_for_instance(
+                &AudioEventRts::with_event_name("Shell"), &locality, &instance,
+            );
+            mixer.process_request_list();
+            mixer.queue_music_fade_for_instance(&instance);
+            mixer.process_request_list();
+            assert_eq!(mixer.fading_audio_count(), 1);
+            mixer.add_audio_event_for_instance(
+                &AudioEventRts::with_event_name("Game_USA_11"), &locality, &instance,
+            );
+            let click = mixer.add_audio_event_for_instance(
+                &AudioEventRts::with_event_name("GUIClick"), &locality, &instance,
+            );
+            (loading, click)
+        };
+        NativeAudioService {
+            device: &device,
+            instance: &instance,
+            receipts: &mut Vec::new(),
+            queued_events: &mut Vec::new(),
+        }
+        .resume_saved_music(&mut world)
+        .unwrap();
+        let mut mixer = device.lock().unwrap();
+        mixer.process_request_list();
+        assert_eq!(mixer.fading_audio_count(), 0);
+        let played = playback.lock().unwrap();
+        assert_eq!(played.starts, [loading, click]);
+        assert_eq!(played.stops, [loading]);
     }
 
     #[test]

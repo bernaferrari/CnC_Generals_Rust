@@ -105,6 +105,30 @@ impl<'a> CameraInputLoan<'a> {
         }
         Ok(false)
     }
+    pub(super) fn modern_zoom(
+        &mut self,
+        steps: f32,
+        world: &mut GameLogic,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> Result<(), String> {
+        let camera = &world.session_view.camera;
+        let (min, max) = camera.settings.bounds();
+        let limit = max * 1.5;
+        let current = camera.native_camera.desired();
+        let next = current + steps * 10.;
+        // Ignore sub-pixel inertia at a limit. Rebuilding the native view
+        // for a no-op would consume camera shake and cancel scripted motion.
+        if steps == 0. || !next.is_finite() || next == current
+            || camera.camera_slave_mode.is_some() || world.cinematic_letterbox()
+            || (camera.native_camera.zoom_limited()
+                && ((steps > 0. && current >= limit) || (steps < 0. && current <= min)))
+        {
+            return Ok(());
+        }
+        self.modes
+            .note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::Set);
+        world.admit_player_camera_height_step_with_limit(steps, limit, effects)
+    }
     pub(in crate::cnc_game_engine) fn delivered_wheel(
         &mut self,
         delta: &winit::event::MouseScrollDelta,

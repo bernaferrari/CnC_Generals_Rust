@@ -38,8 +38,8 @@ fn owned_tracer_lifetime_uses_cpp_rounding_per_client() {
     let mut peer = GameClient::new().unwrap();
     let mut request = crate::fx_list::FxTracerRequest {
         template: "Tracer",
-        primary: Coord3D::new(0.0, 0.0, 0.0),
-        secondary: Coord3D::new(40.0, 0.0, 0.0),
+        primary: Coord3D::new(17.0, 50.0, 4.0),
+        secondary: Coord3D::new(17.0, 10.0, 4.0),
         speed: 10.0,
         length: 10.0,
         width: 1.0,
@@ -50,6 +50,17 @@ fn owned_tracer_lifetime_uses_cpp_rounding_per_client() {
     first.borrow_native_drawable_owner().create_owned_tracer(&template, &request).unwrap();
     request.frame = 20;
     peer.borrow_native_drawable_owner().create_owned_tracer(&template, &request).unwrap();
+
+    // A second snapshot while paused or rendering faster than simulation
+    // must neither shift the visible segment nor fade it twice.
+    for frame in [10, 10, 11, 11] {
+        let line = first.owned_tracer_geometry(frame).remove(0);
+        let step = (frame - 9) as f32;
+        let y = 50.0 - 10.0 * step;
+        assert_eq!((line.start.x, line.start.y, line.start.z), (17.0, y, 4.0));
+        assert_eq!((line.end.x, line.end.y, line.end.z), (17.0, y - 10.0, 4.0));
+        assert_eq!(line.opacity, 1.0 - 0.25 * step);
+    }
 
     // REAL_TO_INT_CEIL(3.0) is 4, not mathematical ceil's 3.
     assert_eq!(first.owned_tracer_geometry(13).len(), 1);

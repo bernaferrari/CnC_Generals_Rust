@@ -1190,6 +1190,13 @@ impl PresentationFrame {
                 draw_models,
                 mesh_scale,
                 selection_radius: obj.selection_radius.max(5.0),
+                pick_box_half_extents: {
+                    let g = obj.geometry_info();
+                    (is_structure && g.authored
+                        && matches!(g.geom_type, crate::game_logic::HostGeometryType::Box)
+                        && g.major_radius > 0. && g.minor_radius > 0.)
+                        .then_some([g.major_radius, g.minor_radius])
+                },
                 health_box_width: obj.get_health_box_dimensions().1,
                 health_box_z_offset: obj.health_box_world_z_offset(),
                 max_height_above_position: {

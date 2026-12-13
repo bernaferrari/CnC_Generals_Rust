@@ -552,40 +552,30 @@ impl GameLogic {
                             // above by matching entity-first ready events.
                             for _ in 0..completed.quantity {
                                 let rally = completion_rally;
-                                // Spawn slightly offset from the building facing to reduce clumping.
-                                let forward = obj.thing().get_direction_vector();
-                                let base =
-                                    obj.get_position() + forward * obj.selection_radius.max(10.0);
-                                // Deterministic jitter based on template bytes (simple FNV-1a).
-                                let mut hash: u32 = 0x811c9dc5;
-                                for &b in completed_template.as_bytes() {
-                                    hash ^= b as u32;
-                                    hash = hash.wrapping_mul(0x01000193);
-                                }
-                                let angle = (hash as f32) * 0.001;
-                                let radius = 3.0 + (hash as f32 % 5.0);
-                                let jitter = Vec3::new(angle.cos(), 0.0, angle.sin()) * radius;
-                                let mut spawn_pos = base + jitter;
-                                if let Some(exit) = exit_metadata {
-                                    spawn_pos = crate::game_logic::host_production_buildable_command_residual::transform_model_exit_offset(
-                                        obj.get_position(),
-                                        forward,
-                                        (
-                                            exit.unit_create_point[0],
-                                            exit.unit_create_point[1],
-                                            exit.unit_create_point[2],
-                                        ),
-                                    );
-                                }
-                                // Wave 735: under sole-tick, GameWorld ready-log pose/rally
-                                // and template are authoritative for the completion spawn.
-                                // Wave 736: queue each GW pre-spawned entity bind in
-                                // the same order as its unit completion.
-                                let completed_name = completed_template.clone();
-                                {}
+                                let spawn_pos = if let Some(exit) = exit_metadata {
+                                    // Transform_Vector uses the entire building pose.
+                                    // W3D's model Y is host Z, including its sign.
+                                    let [x, y, z] = exit.unit_create_point;
+                                    obj.thing().transform_point(Vec3::new(x, z, y))
+                                } else {
+                                    // Legacy templates without an exit module.
+                                    let forward = obj.thing().get_direction_vector();
+                                    let base =
+                                        obj.get_position() + forward * obj.selection_radius.max(10.0);
+                                    // Deterministic jitter based on template bytes (simple FNV-1a).
+                                    let mut hash: u32 = 0x811c9dc5;
+                                    for &b in completed_template.as_bytes() {
+                                        hash ^= b as u32;
+                                        hash = hash.wrapping_mul(0x01000193);
+                                    }
+                                    let angle = (hash as f32) * 0.001;
+                                    let radius = 3.0 + (hash as f32 % 5.0);
+                                    let jitter = Vec3::new(angle.cos(), 0.0, angle.sin()) * radius;
+                                    base + jitter
+                                };
                                 unit_completions.push((
                                     obj.team,
-                                    completed_name,
+                                    completed_template.clone(),
                                     spawn_pos,
                                     rally,
                                     id,
@@ -1300,7 +1290,39 @@ impl GameLogic {
             unit.set_adjust_destinations(false);
             unit.set_can_path_through_units(true);
         }
-        self.path_approach_with_state_ignoring(unit_id, path[0], AIState::Moving, ignore_producer);
+        // AIUpdate.cpp:1598-1633,1674-1683. The first leg out of a
+        // barracks is a two-node quick path, even if the start cell is
+        // inside the building. An ordinary search can pick a side door
+        // or reject the route. Only later rally legs use pathfinding.
+        let infantry_exit = self.objects.get(&unit_id).and_then(|unit| {
+            (ignore_producer.is_some()
+                && unit.is_kind_of(crate::game_logic::KindOf::Infantry)
+                && unit.can_move()
+                && unit.locomotor_surfaces != crate::game_logic::object::LOCO_SURFACE_AIR)
+                .then(|| (unit.get_position(), unit.pathfind_layer))
+        });
+        if let Some((start, layer)) = infantry_exit {
+            let nodes = crate::game_logic::PathfindingSystem::leftover_compute_quick_path_nodes(
+                start, path[0],
+            );
+            let mut route = crate::game_logic::pathfinding::PathRoute::from_coords(nodes);
+            route.set_node_layer(0, Some(layer));
+            route.set_node_layer(1, Some(1)); // LAYER_GROUND
+            if let Some(unit) = self.objects.get_mut(&unit_id) {
+                unit.requested_destination = Some(path[0]);
+                unit.is_final_goal = path.len() == 1;
+                unit.ignored_obstacle_id = ignore_producer;
+            }
+            self.apply_computed_unit_path(unit_id, start, path[0], route, false);
+            self.start_move_sound(unit_id);
+        } else {
+            self.path_approach_with_state_ignoring(
+                unit_id,
+                path[0],
+                AIState::Moving,
+                ignore_producer,
+            );
+        }
         for &wp in path.iter().skip(1) {
             // The A*-installed end and the authored snapped point can differ
             // only in ground Y; C++ path cells live on the 2D ground grid
@@ -1359,7 +1381,8 @@ impl GameLogic {
                 unit.movement.target_position = Some(node);
                 {}
             }
-            unit.set_can_path_through_units(true);
+            // computeQuickPath consumes the temporary pass-through flag.
+            unit.set_can_path_through_units(infantry_exit.is_none());
             unit.ignored_obstacle_id = ignore_producer;
             unit.is_attack_path = false;
             unit.last_command_source =
@@ -1524,7 +1547,19 @@ impl GameLogic {
                 // transformed Z only when AllowAirborneCreation is set.
                 // creationInAir is pre-snap Y != ground (QueueProductionExitUpdate.cpp:69-73).
                 let queue_exit = producer_exit_metadata.is_some_and(|exit| exit.is_queue());
-                let ground_y = self.terrain_height_at(spawn_pos);
+                // DefaultProductionExitUpdate.cpp:64-73 uses the building's
+                // layer for both the initial height and pathfinding registration.
+                let exit_layer = producer_exit_metadata
+                    .filter(|exit| exit.is_default())
+                    .and_then(|_| self.objects.get(&producer_id))
+                    .map(|producer| producer.pathfind_layer);
+                let ground_y = self.terrain_height_at(spawn_pos).map(|height| {
+                    exit_layer.map_or(height, |layer| {
+                        self.pathfinding_system
+                            .grid
+                            .layer_height_clipped(spawn_pos, layer, height)
+                    })
+                });
                 let creation_in_air = queue_exit && ground_y.is_some_and(|h| spawn_pos.y != h);
                 let snap_spawn_z = !producer_exit_metadata
                     .is_some_and(|exit| exit.is_queue() && exit.allow_airborne_creation);
@@ -1535,6 +1570,9 @@ impl GameLogic {
                 }
                 if !self.set_owned_object_position_with_effects(new_id, spawn_pos, pose_frame, ui) {
                     continue;
+                }
+                if let Some(layer) = exit_layer {
+                    self.set_owned_pathfinder_layer(new_id, layer);
                 }
                 // C++ QueueProductionExitUpdate.cpp:91-105: kick after snap when
                 // creationInAir (not AllowAirborneCreation). startingForce =
@@ -1581,7 +1619,6 @@ impl GameLogic {
                     })
                     .unwrap_or((crate::game_logic::LOCO_SURFACE_GROUND, false, None, 0, true));
                 let mut natural = if let Some(prod) = self.objects.get(&producer_id) {
-                    let f = prod.thing().get_direction_vector();
                     if let Some(exit) = producer_exit_metadata {
                         let point = if exit.is_supply_center() {
                             exit.natural_rally_point
@@ -1590,13 +1627,11 @@ impl GameLogic {
                                 generals_sim::pathfinding::PATHFIND_CELL_SIZE_F,
                             )
                         };
-                        crate::game_logic::host_production_buildable_command_residual::transform_model_exit_offset(
-                            prod.get_position(),
-                            f,
-                            (point[0], point[1], point[2]),
-                        )
+                        let [x, y, z] = point;
+                        prod.thing().transform_point(Vec3::new(x, z, y))
                     } else {
-                        prod.get_position() + f * prod.selection_radius.max(10.0)
+                        prod.get_position()
+                            + prod.thing().get_direction_vector() * prod.selection_radius.max(10.0)
                     }
                 } else {
                     spawn_pos

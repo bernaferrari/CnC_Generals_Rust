@@ -119,7 +119,11 @@ impl<'a> NativeUiDraw<'a> {
                 ww3d_renderer_3d::Error::InvalidOperation("native UI has no receiving Shell".into())
             })?
         };
-        self.renderer.begin_overlay_frame();
+        if self.loading {
+            self.renderer.begin_overlay_frame();
+        } else {
+            self.renderer.begin_presentation_overlay_frame();
+        }
         let mut cleanup = UiFrameCleanup::new(&mut *self.renderer);
         let renderer = &mut *cleanup.renderer;
         // C++ creates the ControlBar during gameplay UI initialization. A

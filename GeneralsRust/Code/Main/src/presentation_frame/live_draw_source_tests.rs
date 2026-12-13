@@ -353,3 +353,47 @@ fn draw_conditions_preserve_host_bits_and_match_cpp_model_condition_parity() {
         let _ = AIState::Idle;
     }
 }
+
+#[test]
+fn active_slot_shot_pose_overrides_reload_then_holds_through_ready_tick() {
+    use crate::game_logic::host_enum_table_residual::{
+        MC_BIT_BETWEEN_FIRING_SHOTS_B, MC_BIT_FIRING_B, MC_BIT_RELOADING_B,
+    };
+    let mut world = receiving_world(0);
+    let obj = world.host_object_mut(ObjectId(42)).unwrap();
+    obj.active_weapon_slot = 1;
+    obj.secondary_weapon = Some(crate::game_logic::Weapon {
+        last_fire_frame: 15,
+        ..Default::default()
+    });
+    obj.status.attacking = true;
+    obj.status.is_aiming_weapon = true;
+    obj.status.is_firing_weapon = true;
+    let fire = 1u128 << MC_BIT_FIRING_B;
+    let reload = 1u128 << MC_BIT_RELOADING_B;
+    let between = 1u128 << MC_BIT_BETWEEN_FIRING_SHOTS_B;
+    let phases = fire | reload | between;
+    for (frame, status, expected) in [
+        (15, WeaponFireStatus::ReloadingClip, fire),
+        (16, WeaponFireStatus::ReloadingClip, reload),
+        (17, WeaponFireStatus::ReadyToFire, between),
+    ] {
+        world.frame = frame;
+        let obj = world.host_object_mut(ObjectId(42)).unwrap();
+        obj.weapon_fire_status = status;
+        obj.sync_weapon_model_conditions_from_status();
+        let live = world.current_native_slave_source(ObjectId(42), 0).unwrap();
+        assert_eq!(live.condition_bits & phases, expected, "live frame {frame}");
+        let snapshot = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let frozen = snapshot
+            .native_resident_drawable_inputs()
+            .into_iter()
+            .find(|input| input.id == ObjectId(42))
+            .unwrap();
+        assert_eq!(
+            frozen.model_condition_bits_with_combat_flags() & phases,
+            expected,
+            "frozen frame {frame}"
+        );
+    }
+}

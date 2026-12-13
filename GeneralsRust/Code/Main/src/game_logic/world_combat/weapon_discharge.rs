@@ -107,61 +107,14 @@ impl GameLogic {
                 locally_controlled,
             )
         });
-        if let (Some(capture), Some(plan)) = (pending.as_ref(), visual_plan.as_ref()) {
-            self.play_dispatch_fire_fx_with_effects(source, capture, plan, presentation_effects);
-        } else if let Some(capture) = pending.as_ref().filter(|capture| {
-            capture.source_gate(locally_controlled).fx_route()
-                == Some(crate::presentation_frame::FrozenWeaponVisualFxRoute::BroadcastWithFireFx)
-        }) {
-            // Without a frozen Drawable plan, retain the receiving barrel or
-            // source-position FireFX fallback.
-            if !capture.selected_fx_name.is_empty() {
-                // C++ Weapon.cpp:923-926 plays at the fired barrel's FX-bone
-                // world matrix; the source position is only the no-topology
-                // fallback. Contact weapons detonate at the victim instead.
-                let fire_fx_bone = if capture.is_contact_weapon {
-                    None
-                } else {
-                    self.weapon_fire_fx_bone_world(
-                        source,
-                        capture.weapon_slot,
-                        capture.fired_barrel,
-                    )
-                };
-                let pos = fire_fx_bone
-                    .as_ref()
-                    .map(|(pos, _)| *pos)
-                    .unwrap_or_else(|| {
-                        Vec3::new(
-                            capture.source_pos[0],
-                            capture.source_pos[1],
-                            capture.source_pos[2],
-                        )
-                    });
-                let target = capture.target_pos.map(|p| Vec3::new(p[0], p[1], p[2]));
-                let matrix = self
-                    .objects
-                    .get(&source)
-                    .map(|o| o.get_transform_matrix())
-                    .map(|m| match fire_fx_bone {
-                        Some((_, bone_yaw)) => m * glam::Mat4::from_rotation_y(bone_yaw),
-                        None => m,
-                    });
-                let _ = self.spawn_receiving_weapon_fire_fx_with_effects(
-                    pos,
-                    target,
-                    capture.logic_frame,
-                    source,
-                    capture.target_id,
-                    &capture.selected_fx_name,
-                    "",
-                    "",
-                    "",
-                    capture.weapon_speed,
-                    capture.damage_radius,
-                    matrix,
-                    presentation_effects,
-                );
+        if let Some(capture) = pending.as_ref() {
+            use crate::presentation_frame::FrozenWeaponVisualFxRoute;
+            let route = match &visual_plan {
+                Some(plan) => Some(plan.fx_route),
+                None => capture.source_gate(locally_controlled).fx_route(),
+            };
+            if route == Some(FrozenWeaponVisualFxRoute::BroadcastWithFireFx) {
+                self.play_dispatch_fire_fx_with_effects(source, capture, presentation_effects);
             }
         }
         let event = crate::game_logic::host_weapon_discharge_log::HostWeaponDischargeEvent {
@@ -268,13 +221,8 @@ impl GameLogic {
         &mut self,
         source: ObjectId,
         capture: &super::weapon_visual_capture::PendingWeaponVisualDispatchCapture,
-        plan: &crate::presentation_frame::FrozenWeaponVisualDispatchPlan,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) {
-        use crate::presentation_frame::FrozenWeaponVisualFxRoute;
-        if plan.fx_route != FrozenWeaponVisualFxRoute::BroadcastWithFireFx {
-            return;
-        }
         if capture.selected_fx_name.is_empty() {
             return;
         }
@@ -283,34 +231,25 @@ impl GameLogic {
             capture.source_pos[1],
             capture.source_pos[2],
         );
-        let target_pos = self.resolved_visual_target_pos(capture);
-        // C++ Weapon.cpp:923-926 plays at the fired barrel's FX-bone world
-        // matrix; the source position is only the no-topology fallback.
-        // Contact weapons detonate at the victim instead.
-        let fire_fx_bone = if capture.is_contact_weapon {
+        // The cached and fallback Draw paths must use the same target
+        // center and the same world matrix for the effect and its origin.
+        let target_pos = (capture.target_pos.is_some()
+            || capture.target_id.is_some_and(|id| self.objects.contains_key(&id)))
+            .then(|| self.resolved_visual_target_pos(capture));
+        let bone = if capture.is_contact_weapon {
             None
         } else {
             self.weapon_fire_fx_bone_world(source, capture.weapon_slot, capture.fired_barrel)
         };
         let where_pos = if capture.is_contact_weapon {
-            target_pos
+            target_pos.unwrap_or(source_pos)
         } else {
-            fire_fx_bone
-                .as_ref()
-                .map(|(pos, _)| *pos)
-                .unwrap_or(source_pos)
+            bone.map_or(source_pos, |matrix| matrix.w_axis.truncate())
         };
-        let matrix = self
-            .objects
-            .get(&source)
-            .map(|o| o.get_transform_matrix())
-            .map(|m| match fire_fx_bone {
-                Some((_, bone_yaw)) => m * glam::Mat4::from_rotation_y(bone_yaw),
-                None => m,
-            });
+        let matrix = bone.or_else(|| self.objects.get(&source).map(|o| o.get_transform_matrix()));
         let _ = self.spawn_receiving_weapon_fire_fx_with_effects(
             where_pos,
-            Some(target_pos),
+            target_pos,
             capture.logic_frame,
             source,
             capture.target_id,

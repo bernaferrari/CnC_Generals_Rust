@@ -82,16 +82,15 @@ impl GameLogic {
     /// the cached per-condition barrel counts prove the barrel topology
     /// exists, the selected Draw models supply the authored FX-bone base,
     /// and this world's bound asset owner supplies the selected Draw bone
-    /// offset. Returns the
-    /// host Y-up world position plus the bone's Z-rotation (the caller
-    /// composes it onto the source object matrix). `None` means no cached
+    /// offset. Returns the complete host Y-up world matrix, matching
+    /// W3DModelDraw.cpp:3703-3708. `None` means no cached
     /// topology or no FX bone: callers must fall back to the source position.
     pub(in super::super) fn weapon_fire_fx_bone_world(
         &self,
         source: ObjectId,
         weapon_slot: WeaponSlotType,
         fired_barrel: u8,
-    ) -> Option<(Vec3, f32)> {
+    ) -> Option<glam::Mat4> {
         let object = self.objects.get(&source)?;
         if object.template_name.trim().is_empty()
             || object
@@ -148,9 +147,7 @@ impl GameLogic {
             let bones = manager
                 .pristine_bones_for_selected_draw(&fx_draw, scale, bone_name, 0, 1)
                 .ok()?;
-            let matrix = bones.first()?;
-            let cols = matrix.to_cols_array();
-            Some((matrix.w_axis.truncate(), cols[1].atan2(cols[0])))
+            bones.first().copied()
         };
         let mut pose = None;
         for index in (1..=u32::from(fired_barrel) + 1).rev() {
@@ -160,20 +157,14 @@ impl GameLogic {
                 break;
             }
         }
-        let (bone_local, bone_yaw) = pose.or_else(|| pristine_pose(&fx_base))?;
+        let bone_local = pose.or_else(|| pristine_pose(&fx_base))?;
         drop(manager);
 
-        // C++ Z-up bone offset → host Y-up, then yaw-rotate into world space
-        // (same mapping as the FIREPOINT helpers in `drones_and_garrison`).
-        let local = Vec3::new(bone_local.x, bone_local.z, bone_local.y);
-        let (sin, cos) = object.get_orientation().sin_cos();
-        let world = object.get_position()
-            + Vec3::new(
-                local.x * cos - local.z * sin,
-                local.y,
-                local.x * sin + local.z * cos,
-            );
-        Some((world, bone_yaw))
+        // Convert W3D local coordinates to host Y-up once. Use the same
+        // object transform as the model. Positive host yaw turns +X toward
+        // -Z, and swapping Y/Z reverses the local rotation's handedness.
+        let local = generals_sim::combat::projectile_flight::swap_transform_yz(bone_local);
+        Some(object.get_transform_matrix() * local)
     }
 }
 
@@ -259,6 +250,19 @@ End
     }
 
     #[test]
+    fn weapon_fire_fx_bone_follows_rotated_model_in_host_space() {
+        let (mut world, id) = fire_fx_world("RotatedModel", [10.0, 2.0, 3.0]);
+        let pose = glam::Mat4::from_translation(Vec3::new(20.0, 10.0, 40.0))
+            * glam::Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        assert!(world.set_registered_object_transform(id, pose));
+        let visual = world
+            .weapon_fire_fx_bone_world(id, WeaponSlotType::Primary, 0)
+            .unwrap();
+        assert!(visual.w_axis.truncate().abs_diff_eq(Vec3::new(22.0, 13.0, 30.0), 1e-5));
+        assert!(visual.x_axis.abs_diff_eq(pose.x_axis, 1e-5));
+    }
+
+    #[test]
     fn weapon_fire_fx_bone_uses_the_bound_world_assets_with_a_published_peer() {
         let (owner, owner_id) = fire_fx_world("OwnerGunHlod", [10.0, 20.0, 30.0]);
         let (mut foreign, foreign_id) = fire_fx_world("ForeignGunHlod", [40.0, 50.0, 60.0]);
@@ -268,7 +272,7 @@ End
             owner.weapon_fire_fx_bone_world(owner_id, WeaponSlotType::Primary, 0)
         });
         assert_eq!(
-            owner_pose.map(|(position, _)| position),
+            owner_pose.map(|matrix| matrix.w_axis.truncate()),
             Some(Vec3::new(10.0, 30.0, 20.0)),
             "foreign-active publication must not replace the owner world's decoded W3D"
         );
@@ -278,7 +282,7 @@ End
             foreign.weapon_fire_fx_bone_world(foreign_id, WeaponSlotType::Primary, 0)
         });
         assert_eq!(
-            foreign_pose.map(|(position, _)| position),
+            foreign_pose.map(|matrix| matrix.w_axis.truncate()),
             Some(Vec3::new(40.0, 60.0, 50.0)),
             "the peer world's own bound assets must win in the opposite direction"
         );

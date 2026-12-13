@@ -187,7 +187,7 @@ impl DrawConditionFacts {
                     matches!(self.object_type, PresentationObjectType::Infantry) && self.moving;
                 let using_weapon = if infantry_moving {
                     false
-                } else if self.is_firing_weapon {
+                } else if self.fired_this_frame() || self.is_firing_weapon {
                     true
                 } else if !self.attacking {
                     false

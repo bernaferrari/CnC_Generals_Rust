@@ -1356,6 +1356,7 @@ impl PresentationFrame {
                         ..Default::default()
                     },
                     availability: self.control_bar_object_availability(Some(object)),
+                    special_power_module_states: object.special_power_module_states.clone(),
                     special_power_ready: object.special_power_ready,
                     ignored_in_gui: Self::object_has_kind(
                         object,

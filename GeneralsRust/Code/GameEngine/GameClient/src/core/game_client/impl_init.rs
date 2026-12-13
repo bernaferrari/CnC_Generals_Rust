@@ -588,6 +588,9 @@ impl GameClient {
         self.command_hints.clear();
         self.receiving_draw_icon_ui = true;
         self.drawable_icon_camera = None;
+        if let Some(renderer) = self.ui_renderer.as_mut() {
+            renderer.clear_client_presentation();
+        }
         self.startup_sizzle_pending = false;
 
         // C++ parity: show a blank transition window while subsystems reset.

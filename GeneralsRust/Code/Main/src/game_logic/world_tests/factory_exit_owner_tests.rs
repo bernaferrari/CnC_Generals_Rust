@@ -52,7 +52,7 @@ fn wait_for_open_door() {
     logic
         .admit_object_ini_sources([(
             "fixture-objects.ini".into(),
-            "Object AmericaBarracks\nEnd\nObject DoorGateRanger\nEnd\n".into(),
+            "Object AmericaWarFactory\nEnd\nObject DoorGateRanger\nEnd\n".into(),
         )])
         .expect("fixture Object content admitted before NewGame");
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
@@ -62,19 +62,16 @@ fn wait_for_open_door() {
         player.power_consumed = 0;
     }
     install_infantry_template(&mut logic, "DoorGateRanger");
-    // Retail producers author ProductionUpdate NumDoorAnimations (C++
-    // ProductionUpdate door cycle gates spawn on WAITING_OPEN); the host
-    // door table resolves retail names (AmericaBarracks: 1 door). The
-    // invented name resolved 0 doors and bypassed the door gate entirely.
-    let mut producer = ThingTemplate::new("AmericaBarracks");
+    // Use an authored single-door factory. Barracks have no production door.
+    let mut producer = ThingTemplate::new("AmericaWarFactory");
     producer.set_health(500.0);
     producer.add_kind_of(KindOf::Structure);
-    producer.add_kind_of(KindOf::FSBarracks);
+    producer.add_kind_of(KindOf::FSWarFactory);
     logic
         .templates
-        .insert("AmericaBarracks".to_string(), producer);
+        .insert("AmericaWarFactory".to_string(), producer);
     let producer_id = logic
-        .create_object("AmericaBarracks", Team::USA, glam::Vec3::new(8.0, 0.0, 8.0))
+        .create_object("AmericaWarFactory", Team::USA, glam::Vec3::new(8.0, 0.0, 8.0))
         .expect("producer");
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
@@ -201,6 +198,7 @@ fn admit_full_batch() {
     let hold_open_until = logic.get_frame().saturating_add(100);
     {
         let producer = logic.host_object_mut(producer_id).expect("producer object");
+        producer.pathfind_layer = 2;
         let building = ready_queue("DoorBatchRanger", 2);
         // C++ QuantityModifier loop is only reached after an exit is available.
         producer.production_doors.phases[0] = 2;
@@ -220,6 +218,7 @@ fn admit_full_batch() {
         2,
         "one terminal QuantityModifier update must create every member"
     );
+    assert!(spawned.iter().all(|unit| unit.pathfind_layer == 2));
     assert!(
         spawned
             .iter()
@@ -275,7 +274,7 @@ fn queue_exit_delay() {
     );
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
     let producer_id = logic
-        .create_object("QueueSoleProducer", Team::China, glam::Vec3::ZERO)
+        .create_object("QueueSoleProducer", Team::China, glam::Vec3::new(100.0, 0.0, 100.0))
         .expect("producer");
     let hold_open_until = logic.get_frame().saturating_add(100);
     {
@@ -299,6 +298,14 @@ fn queue_exit_delay() {
         1,
         "fresh Queue InitialBurst=0 releases one member"
     );
+    let first = logic
+        .host_objects()
+        .registered_values()
+        .find(|object| object.template_name == "QueueSoleRanger")
+        .unwrap();
+    // At yaw zero, INI Y:-25 must exit on the same side as the W3D doorway.
+    let pos = first.get_position();
+    assert!((pos.x - 100.0).abs() < 0.01 && (pos.z - 75.0).abs() < 0.01, "{pos:?}");
     let runtime = logic
         .host_object(producer_id)
         .unwrap()

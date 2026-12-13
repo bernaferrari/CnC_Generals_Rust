@@ -133,16 +133,12 @@ pub(super) fn pick_widened_context_target(
 
 fn pick_widened_context_target_along_ray(
     frame: &crate::presentation_frame::PresentationFrame,
-    ray_start: glam::Vec3,
-    ray_end: glam::Vec3,
-    player_team: Option<crate::game_logic::Team>,
     profile: HostContextPickProfile,
-    now_logic_frame: u32,
+    hit: impl Fn(&crate::presentation_frame::RenderableObject) -> Option<f32>,
 ) -> Option<ObjectId> {
     if !profile_has_widened_bits(profile) {
         return None;
     }
-    let ray_dir = ray_end - ray_start;
     let mut best: Option<(ObjectId, f32)> = None;
     for o in &frame.objects {
         if o.destroyed {
@@ -155,13 +151,7 @@ fn pick_widened_context_target_along_ray(
             continue;
         }
 
-        let Some(t) = crate::pick_ray::object_hit_along_ray(
-            o,
-            frame.frame.0,
-            now_logic_frame,
-            ray_start,
-            ray_dir,
-        ) else {
+        let Some(t) = hit(o) else {
             continue;
         };
         if best.is_none_or(|(_, best_t)| t < best_t) {
@@ -173,24 +163,11 @@ fn pick_widened_context_target_along_ray(
 
 fn closer_presentation_pick_along_ray(
     frame: &crate::presentation_frame::PresentationFrame,
-    ray_start: glam::Vec3,
-    ray_end: glam::Vec3,
-    now_logic_frame: u32,
+    hit: impl Fn(&crate::presentation_frame::RenderableObject) -> Option<f32>,
     standard: Option<ObjectId>,
     extra: Option<ObjectId>,
 ) -> Option<ObjectId> {
-    let ray_dir = ray_end - ray_start;
-    let hit_t = |id: ObjectId| {
-        frame.objects.iter().find(|o| o.id == id).and_then(|o| {
-            crate::pick_ray::object_hit_along_ray(
-                o,
-                frame.frame.0,
-                now_logic_frame,
-                ray_start,
-                ray_dir,
-            )
-        })
-    };
+    let hit_t = |id: ObjectId| frame.objects.iter().find(|o| o.id == id).and_then(&hit);
     match (standard, extra) {
         (Some(s), Some(e)) if s != e => {
             let st = hit_t(s).unwrap_or(f32::MAX);
@@ -446,30 +423,21 @@ impl CnCGameEngine {
         if hover_force_attackable {
             profile.include_force_attackable = true;
         }
-        let standard = crate::pick_ray::pick_object_id_along_camera_ray_ex(
-            frame,
-            ray_start,
-            ray_end,
-            player_team,
-            prioritize_enemy_targets,
-            now_logic_frame,
+        let ray_dir = ray_end - ray_start;
+        let hit = |object: &crate::presentation_frame::RenderableObject| {
+            let t = crate::pick_ray::object_hit_along_ray(
+                object, frame.frame.0, now_logic_frame, ray_start, ray_dir,
+            )?;
+            if object.pick_box_half_extents.is_some() {
+                return self.render_pipeline.building_pick(object.id, ray_start, ray_end, t);
+            }
+            Some(t)
+        };
+        let standard = crate::pick_ray::pick_with_hits(
+            frame, ray_start, ray_dir, player_team, prioritize_enemy_targets, hit,
         );
-        let extra = pick_widened_context_target_along_ray(
-            frame,
-            ray_start,
-            ray_end,
-            player_team,
-            profile,
-            now_logic_frame,
-        );
-        closer_presentation_pick_along_ray(
-            frame,
-            ray_start,
-            ray_end,
-            now_logic_frame,
-            standard,
-            extra,
-        )
+        let extra = pick_widened_context_target_along_ray(frame, profile, hit);
+        closer_presentation_pick_along_ray(frame, hit, standard, extra)
         .filter(|&id| !self.host_object_id_blocked_by_opaque_hud(id))
         .map(|id| self.remap_ignored_in_gui_pick(frame, id))
     }
@@ -2035,11 +2003,8 @@ mod idle_worker_selection_tests {
         assert_eq!(
             pick_widened_context_target_along_ray(
                 &frame,
-                camera,
-                glam::Vec3::ZERO,
-                Some(Team::USA),
                 armed,
-                frame.frame.0
+                |o| crate::pick_ray::object_hit_along_ray(o, frame.frame.0, frame.frame.0, camera, -camera),
             ),
             Some(id)
         );

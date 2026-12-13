@@ -35,6 +35,42 @@ pub(super) fn mouse_wheel_detents(delta: &winit::event::MouseScrollDelta) -> f32
     }
 }
 
+/// Preserve fractional trackpad distances across event coalescing. One
+/// physical wheel notch or forty logical points moves twenty world units.
+fn modern_zoom_steps(delta: &winit::event::MouseScrollDelta) -> f32 {
+    match delta {
+        winit::event::MouseScrollDelta::LineDelta(_, lines) => -2. * lines,
+        winit::event::MouseScrollDelta::PixelDelta(point) => -point.y as f32 / 20.,
+    }
+}
+
+/// Translating the camera by the difference between two ray intersections
+/// keeps the grabbed terrain point under the cursor at any heading or zoom.
+/// Both rays use one horizontal plane so bumps cannot change the drag speed.
+fn terrain_drag(
+    view: Mat4,
+    projection: Mat4,
+    viewport: (f32, f32),
+    plane: f32,
+    previous: (f32, f32),
+    current: (f32, f32),
+) -> Option<Vec3> {
+    let (w, h) = viewport;
+    if w <= 0. || h <= 0. || previous == current {
+        return None;
+    }
+    let hit = |(x, y): (f32, f32)| {
+        let pixel = (x.clamp(0., w), y.clamp(0., h));
+        let (near, far) = unproject_mouse_ray(view, projection, pixel, w, h)?;
+        let ray = far - near;
+        let t = (plane - near.y) / ray.y;
+        (ray.y < -PICK_RAY_EPSILON && (0.0..=1.0).contains(&t))
+            .then_some(near + ray * t)
+    };
+    let delta = hit(previous)? - hit(current)?;
+    Some(Vec3::new(delta.x, 0., delta.z))
+}
+
 /// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor sub-case
 /// (`InGameUI.cpp:2595-2607`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +81,74 @@ enum MoveToHintCursorClass {
 }
 
 impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn modern_camera_enabled(&self) -> bool {
+        #[cfg(gpui_menu_native)]
+        {
+            self.gpui_menu.as_ref().is_some_and(|host| host.in_process_mode && host.modern_camera)
+        }
+        #[cfg(not(gpui_menu_native))]
+        false
+    }
+
+    /// Accepting Legacy while zoomed out should ease back to the map limit
+    /// even before the next wheel gesture. Never reset a scripted view.
+    pub(in crate::cnc_game_engine) fn restore_legacy_camera_height_limit(&mut self) {
+        if !matches!(self.current_state, GameState::InGame | GameState::Paused)
+            || self.presentation_or_boot_in_replay_game()
+            || !self.lookat_input_enabled()
+            || !self.host_camera_movement_finished()
+            || !self.game_logic.camera_movement_finished()
+            || self.game_logic.cinematic_letterbox()
+        {
+            return;
+        }
+        let camera = &mut self.game_logic.session_view.camera;
+        let (min, max) = camera.settings.bounds();
+        if camera.camera_slave_mode.is_none() && camera.native_camera.zoom_limited()
+            && camera.native_camera.desired() > max
+        {
+            camera.native_camera.set_height(max, min, max);
+            camera.invalidate_constraints();
+        }
+    }
+
+    fn drag_terrain_to_cursor(&mut self) {
+        let Some(previous) = self.rmb_scroll_anchor else { return };
+        if previous == self.mouse_position
+            || !matches!(self.current_state, GameState::InGame | GameState::Paused)
+            || !self.lookat_input_enabled()
+            || self.game_logic.cinematic_letterbox()
+            || self.game_logic.session_view.camera.camera_slave_mode.is_some()
+        {
+            return;
+        }
+        // The click tolerance is shared with selection. Once the drag starts,
+        // returning to the press pixel must never fire a right-click command.
+        if let Some((x, y)) = self.rmb_deselect_down_screen {
+            if host_screen_drag_is_click(self.mouse_position.0 - x, self.mouse_position.1 - y) {
+                return;
+            }
+            self.rmb_deselect_down_screen = None;
+        }
+        self.rmb_scroll_anchor = Some(self.mouse_position);
+        let camera = &self.game_logic.session_view.camera;
+        let Some(delta) = terrain_drag(
+            camera.view_matrix,
+            camera.projection_matrix,
+            self.tactical_viewport_size(),
+            self.mouse_world_position.y,
+            previous,
+            self.mouse_position,
+        ) else { return };
+        if delta.length_squared() > f32::EPSILON {
+            self.cancel_scripted_camera_from_player_scroll();
+            self.game_logic.session_view.target += delta;
+            if let Err(err) = self.set_native_camera_transform() {
+                log::error!("terrain drag camera transform: {err}");
+            }
+        }
+    }
+
     pub(in crate::cnc_game_engine) fn handle_mouse_wheel(
         &mut self,
         delta: &winit::event::MouseScrollDelta,
@@ -67,9 +171,14 @@ impl CnCGameEngine {
 
         // C++ LookAtXlat wheel -> View::zoomIn/Out: HAG +/- 10wu per detent,
         // W3DView clamps to GameData Min/MaxCameraHeight when zoomLimited.
+        let modern = self.modern_camera_enabled();
         let (admitted, result) =
             self.with_native_camera_input_effects(|world, effects, mut input| {
-                input.delivered_wheel(delta, world, effects)
+                if modern {
+                    (true, input.modern_zoom(modern_zoom_steps(delta), world, effects))
+                } else {
+                    input.delivered_wheel(delta, world, effects)
+                }
             });
         if let Err(error) = result {
             log::error!("receiving wheel camera setters: {error}");
@@ -77,6 +186,13 @@ impl CnCGameEngine {
         if admitted && matches!(self.current_state, GameState::InGame | GameState::Paused) {
             self.update_mouse_world_position();
             self.sync_context_mouse_cursor();
+        }
+
+        // A trackpad can deliver inertia during a secondary click. Keep
+        // the current gesture captured until its own button-up, with no
+        // absolute anchor to pull the view back after zooming.
+        if modern && self.is_rmb_scrolling {
+            return;
         }
 
         // C++ LookAtXlat.cpp:333-358 MSG_RAW_MOUSE_WHEEL falls through into
@@ -217,6 +333,9 @@ impl CnCGameEngine {
                     screen_scroll.x += edge_dx * horizontal_scroll_speed_factor * edge_step;
                     screen_scroll.y += edge_dy * vertical_scroll_speed_factor * edge_step;
                 }
+                // A terrain drag runs on delivered cursor events. Repainting
+                // with a stationary pointer must never move the camera.
+                LookAtScrollType::Rmb if self.modern_camera_enabled() => {}
                 LookAtScrollType::Rmb => {
                     if let Some(mut anchor) = self.rmb_scroll_anchor {
                         if self.move_rmb_scroll_anchor {
@@ -321,17 +440,22 @@ impl CnCGameEngine {
             self.camera_zoom_out_held,
         );
         let zoom_steps = game_engine::common::game_common::LOGICFRAMES_PER_SECOND as f32 * dt;
+        let modern_zoom = zoom_in != zoom_out && self.modern_camera_enabled();
         if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
             input.held_keys(
                 left,
                 right,
-                zoom_in,
-                zoom_out,
+                zoom_in && !modern_zoom,
+                zoom_out && !modern_zoom,
                 rotate_delta,
                 zoom_steps,
                 world,
                 effects,
-            )
+            )?;
+            if modern_zoom {
+                input.modern_zoom(if zoom_in { -zoom_steps } else { zoom_steps }, world, effects)?;
+            }
+            Ok::<(), String>(())
         }) {
             log::error!("receiving held camera setters: {error}");
         }
@@ -960,7 +1084,7 @@ impl CnCGameEngine {
         if self.host_is_selecting() || self.is_rmb_scrolling {
             return;
         }
-        if self.look_at_modes.scroll_type.is_scrolling() {
+        if self.look_at_modes.scroll_type.is_scrolling() && !self.modern_camera_enabled() {
             return;
         }
         if !self.lookat_input_enabled() {
@@ -1024,10 +1148,17 @@ impl CnCGameEngine {
     }
     /// The cursor event is admitted once; idle update_camera never calls this.
     pub(in crate::cnc_game_engine) fn admit_delivered_camera_cursor(&mut self) {
-        // Only MMB motion can invoke the native angle setter from this event.
-        // RMB and free motion already publish their screen pixel in Main.
         if !self.is_mmb_rotating {
+            if self.is_rmb_scrolling && self.modern_camera_enabled() {
+                self.drag_terrain_to_cursor();
+            }
             return;
+        }
+        // Rotation takes precedence when the buttons overlap. Rebase the
+        // drag here so releasing MMB cannot apply the same motion twice.
+        if self.is_rmb_scrolling && self.modern_camera_enabled() {
+            self.rmb_scroll_anchor = Some(self.mouse_position);
+            self.rmb_deselect_down_screen = None;
         }
         let position = self.mouse_position;
         let in_match = matches!(self.current_state, GameState::InGame | GameState::Paused);
@@ -1141,5 +1272,40 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn clear_look_at_host_modes(&mut self) {
         self.apply_look_at_reset_modes();
+    }
+}
+
+#[cfg(test)]
+mod modern_camera_tests {
+    use super::*;
+
+    #[test]
+    fn modern_camera_drag_keeps_ground_under_pointer_at_any_heading() {
+        let viewport = (1280., 720.);
+        let projection = Mat4::perspective_rh(0.9, 1280. / 720., 1., 4000.);
+        let origin = Vec3::new(1000., 35., 1500.);
+        for eye in [Vec3::new(0., 350., 360.), Vec3::new(-650., 540., 0.)] {
+            let view = Mat4::look_at_rh(origin + eye, origin, Vec3::Y);
+            let start = (640., 360.);
+            let end = (770., 460.);
+            let movement = terrain_drag(view, projection, viewport, origin.y, start, end).unwrap();
+            assert_eq!(movement.y, 0.);
+            let moved_view = Mat4::look_at_rh(origin + eye + movement, origin + movement, Vec3::Y);
+            let pixel = (projection * moved_view).project_point3(origin);
+            assert!(((pixel.x + 1.) * 640. - end.0).abs() < 0.25);
+            assert!(((1. - pixel.y) * 360. - end.1).abs() < 0.25);
+            assert!(terrain_drag(moved_view, projection, viewport, origin.y, end, end).is_none());
+            assert!(terrain_drag(view, projection, viewport, 2000., start, end).is_none());
+        }
+    }
+
+    #[test]
+    fn modern_zoom_preserves_coalesced_trackpad_distance_and_wheel_direction() {
+        use winit::event::MouseScrollDelta::{LineDelta, PixelDelta};
+        let pixels = |dy| modern_zoom_steps(&PixelDelta(winit::dpi::PhysicalPosition::new(0., dy)));
+        assert_eq!(pixels(40.), modern_zoom_steps(&LineDelta(0., 1.)));
+        assert_eq!(pixels(40.), 40. * pixels(1.));
+        assert_eq!(pixels(-40.), 2.);
+        assert_eq!(pixels(0.), 0.);
     }
 }

@@ -177,11 +177,12 @@ impl DrawConditionFacts {
                     matches!(self.object_type, PresentationObjectType::Infantry) && self.moving;
                 if self.attacking
                     && !infantry_moving
+                    && !self.fired_this_frame()
                     && self.weapon_fire_status == Some(WeaponFireStatus::PreAttack)
                 {
                     bits |= 1u128 << pre_b;
                 }
-                if infantry_moving || (!self.attacking && !self.is_firing_weapon) {
+                if infantry_moving || (!self.attacking && !self.is_firing_weapon && !self.fired_this_frame()) {
                     use crate::game_logic::host_enum_table_residual::{
                         MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
                         MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B,
@@ -248,6 +249,7 @@ impl DrawConditionFacts {
                     && self.continuous_fire_coast_until_frame > self.logic_frame
                     && self.continuous_fire_coast_until_frame > 0;
                 if !infantry_moving
+                    && !self.fired_this_frame()
                     && (coast
                         || (self.attacking
                             && self.weapon_fire_status == Some(WeaponFireStatus::ReloadingClip)))

@@ -226,6 +226,43 @@ fn leftover_presentation_battle_plan_active(
             && (opts & CommandOption::OptionThree as u32) != 0)
 }
 
+impl ControlBar {
+    // ControlBarCommand.cpp:1393–1427 queries the selected object by power
+    // template. A shortcut can legitimately have a different source object.
+    fn selected_power_module(
+        &self,
+        object_id: u32,
+        command: &CommandButton,
+    ) -> Option<&generals_presentation::SpecialPowerModulePresentationState> {
+        if command.command_type != CommandType::DoSpecialPower || command.special_power.is_empty() {
+            return None;
+        }
+        self.presentation_selected_objects
+            .get(&object_id)?
+            .special_power_module_states
+            .iter()
+            .find(|state| state.template_name.eq_ignore_ascii_case(&command.special_power))
+    }
+
+    fn power_module_availability(
+        &self,
+        command: &CommandButton,
+        state: &generals_presentation::SpecialPowerModulePresentationState,
+    ) -> CommandAvailability {
+        if !state.ready {
+            return CommandAvailability::NotReady;
+        }
+        let is_detonate_button = (command.options & CommandOption::ContextmodeCommand as u32) == 0;
+        if (state.detonate_without_charges && is_detonate_button) || state.in_use {
+            return CommandAvailability::Restricted;
+        }
+        if leftover_presentation_battle_plan_active(&self.presentation_availability, command) {
+            return CommandAvailability::Active;
+        }
+        CommandAvailability::Available
+    }
+}
+
 fn leftover_presentation_clock_availability(
     bar: &ControlBar,
     command: &CommandButton,
@@ -244,21 +281,7 @@ fn leftover_presentation_clock_availability(
                     .find(|state| state.template_name.eq_ignore_ascii_case(&command.special_power))
             });
             if let Some(state) = exact {
-                if !state.ready {
-                    return CommandAvailability::NotReady;
-                }
-                let is_detonate_button =
-                    (command.options & CommandOption::ContextmodeCommand as u32) == 0;
-                if state.detonate_without_charges && is_detonate_button {
-                    return CommandAvailability::Restricted;
-                }
-                if state.in_use {
-                    return CommandAvailability::Restricted;
-                }
-                if leftover_presentation_battle_plan_active(residual, command) {
-                    return CommandAvailability::Active;
-                }
-                return CommandAvailability::Available;
+                return bar.power_module_availability(command, state);
             }
             let ready = entry
                 .map(|e| e.special_power_ready)
@@ -339,6 +362,45 @@ mod presentation_availability_tests {
             command_set_name: String::new(),
             hotkey_group: -1,
             caption: String::new(),
+        }
+    }
+
+    #[test]
+    fn selected_module_clock_uses_this_objects_frozen_timer_at_every_update() {
+        crate::test_support::ensure_ambient_host();
+        let mut bar = ControlBar::new();
+        let context = SelectedContextFacts { controllable: true, ..Default::default() };
+        bar.apply_presentation_selected_context(context);
+        // The legacy object aggregate can remain at 0% across a restored match.
+        bar.sync_upgrades_and_specials_from_presentation(&[], None, false, 60.0, 60.0);
+        let mut command = button(CommandType::DoSpecialPower);
+        command.special_power = "SpecialPowerSpySatellite".into();
+        let module = |name: &str, progress| generals_presentation::SpecialPowerModulePresentationState {
+            template_name: name.into(),
+            ready: progress == 1.0,
+            percent_ready: progress,
+            in_use: false,
+            detonate_without_charges: false,
+        };
+        let source = |object_id, progress| SelectedObjectCommandFacts {
+            object_id,
+            context,
+            availability: Default::default(),
+            special_power_ready: false,
+            ignored_in_gui: false,
+            special_power_module_states: vec![
+                module("Unrelated", 0.0),
+                module("specialpowerspysatellite", progress),
+            ],
+        };
+        for (progress, clock) in [(0.0, Some(0)), (0.5, Some(50)), (1.0, None)] {
+            bar.apply_presentation_selected_objects(vec![source(8, 0.25), source(7, progress)]);
+            assert_eq!(
+                bar.get_command_availability(&command, 7, 1).unwrap(),
+                if clock.is_some() { CommandAvailability::NotReady } else { CommandAvailability::Available }
+            );
+            assert_eq!(bar.command_not_ready_clock(&command, 7), clock);
+            assert_eq!(bar.command_not_ready_clock(&command, 8), Some(25));
         }
     }
 

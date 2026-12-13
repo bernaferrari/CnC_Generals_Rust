@@ -957,16 +957,13 @@ impl Hud {
         let Some(icon) = Icon::read(win, localize, resolve) else {
             return;
         };
+        // The bar and the radial shade must come from the same sample.
         if win.get_name() == "ControlBar.wnd:ButtonQueue01"
-            && let Some(WindowWidget::PushButton(button)) = win.widget()
-            && button.style().clock_mode == ClockMode::Inverse
+            && let Some(IconClock { mode: ClockMode::Inverse, percent, .. }) = icon.clock
         {
-            self.production = Some((
-                Rect::from_window(win),
-                button.style().clock_progress.min(100),
-                win.get_id(),
-            ));
+            self.production = Some((icon.bounds.clone(), percent, icon.id));
         }
+        log::trace!("HUD icon {} clock {:?}", win.get_name(), icon.clock.map(|c| c.percent));
         self.icons.push(icon);
         self.delegated.push(win.get_id());
     }
@@ -1168,8 +1165,8 @@ impl Icon {
             None
         };
 
-        // Snapshot only. The delegated WND callback consumes drawClock at
-        // the same point as W3DPushButton.cpp:394-412, even if a frame skips.
+        // Snapshot only. A delegated draw consumes one-shot requests, while
+        // production and cooldowns stay valid through all host repaints.
         let clock = button
             .clock_request()
             .map(|(mode, percent, color)| IconClock {
@@ -1383,6 +1380,29 @@ mod tests {
         next.visit(&win, &str::to_owned, &mut sample_art);
         assert_eq!(next.icons[0].clock.unwrap().percent, 37);
         assert_eq!(next.icons[0].id, 91);
+    }
+
+    #[test]
+    fn queue_and_power_shading_survive_repaints_until_the_next_client_sample() {
+        for name in ["ControlBar.wnd:ButtonQueue01", "ControlBar.wnd:ButtonCommand12", "ShortcutButton"] {
+            let mut win = queue_slot();
+            win.set_name(name);
+            if name == "ShortcutButton" {
+                win.set_status(WindowStatus::SHORTCUT_BUTTON);
+            }
+            for sample in [Some(0), Some(37), Some(99), None, Some(2)] {
+                let Some(WindowWidget::PushButton(button)) = win.widget_mut() else { panic!() };
+                button.set_control_bar_clock(sample, game_client::gui::gadgets::Color::RED);
+                for _ in 0..4 {
+                    let mut hud = Hud::default();
+                    hud.visit(&win, &str::to_owned, &mut sample_art);
+                    assert_eq!(hud.icons[0].clock.map(|c| c.percent), sample);
+                    assert_eq!(hud.production.map(|p| p.1), sample.filter(|_| name.ends_with("Queue01")));
+                    let Some(WindowWidget::PushButton(button)) = win.widget() else { panic!() };
+                    assert_eq!(button.consume_clock_request().map(|clock| clock.1), sample);
+                }
+            }
+        }
     }
 
     #[test]

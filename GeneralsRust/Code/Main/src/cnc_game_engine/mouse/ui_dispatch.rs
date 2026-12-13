@@ -525,11 +525,19 @@ impl CnCGameEngine {
         &mut self,
         name: &str,
     ) -> Result<bool, String> {
+        let projected_window = self.gpui_menu.as_ref().and_then(|host| host.projected_window);
+        let modern_camera = self.gpui_menu.as_ref().map(|host| host.pending_modern_camera);
         self.with_native_window_input(
             self.receiving_control_bar_callback_observation(),
             false,
             game_client::gui::control_bar::HostControlBarInputProvenance::InjectedOrUnknown,
-            |owner, context| owner.activate_projected_menu_button(name, context),
+            |owner, context| {
+                if let Some(options) = context.camera_options.as_mut() {
+                    options.projected_window = projected_window;
+                    options.modern_camera = modern_camera;
+                }
+                owner.activate_projected_menu_button(name, context)
+            },
         )
     }
 

@@ -70,6 +70,18 @@ mod motion_and_containment_bits;
 mod weapon_and_damage_bits;
 
 impl DrawConditionFacts {
+    fn fired_this_frame(&self) -> bool {
+        use crate::game_logic::host_enum_table_residual::{
+            MC_BIT_FIRING_A, MC_BIT_FIRING_B, MC_BIT_FIRING_C,
+        };
+        let bit = match self.active_weapon_slot {
+            WeaponSlotType::Primary => MC_BIT_FIRING_A,
+            WeaponSlotType::Secondary => MC_BIT_FIRING_B,
+            WeaponSlotType::Tertiary => MC_BIT_FIRING_C,
+        };
+        self.model_condition_bits & (1u128 << bit) != 0
+    }
+
     pub(super) fn bits(&self) -> u128 {
         let bits = self.motion_and_containment_bits(self.model_condition_bits);
         let bits = self.weapon_and_damage_bits(bits);

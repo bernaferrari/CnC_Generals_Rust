@@ -224,6 +224,18 @@ fn exact_parsed_structure_power_for_button(
     parsed_structure_superweapon_matches_button(requested, &parsed).then_some(parsed)
 }
 
+/// A command center can expose several independent timers. An unrelated
+/// ready power must never replace the named command when its timer is busy.
+fn selected_module_for_button<'a>(
+    requested: &crate::command_system::SpecialPowerType,
+    modules: &'a [generals_presentation::SpecialPowerModulePresentationState],
+) -> Option<(crate::command_system::SpecialPowerType, &'a generals_presentation::SpecialPowerModulePresentationState)> {
+    modules.iter().find_map(|module| {
+        let parsed = crate::command_system::special_power_type_from_template_name(&module.template_name)?;
+        Some((exact_parsed_structure_power_for_button(requested, parsed)?, module))
+    })
+}
+
 /// The real GUARD_AREA cursor query borrows only its driving match.
 fn owned_radius_cursor_guard_range(
     world: &crate::game_logic::GameLogic,
@@ -846,9 +858,9 @@ impl CnCGameEngine {
             return;
         };
         let (template, source, facing) = (placement.template.clone(), placement.source, placement.facing);
-        let loc = self.mouse_world_position;
+        let loc = self.placement_origin(placement.anchor);
         let team = self.local_team_for_ui();
-        let legal = self.host_legal_build_code_at_for_preview(team, loc, &template, source)
+        let legal = self.host_legal_build_code_at_for_preview(team, loc, &template, source, facing)
             == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
         if self.game_hud().construction_panel.pending_structure_placement() != Some(template.as_str()) {
             let (_, footprint) = self.game_logic.placement_preview_facts(&template);
@@ -2530,7 +2542,18 @@ impl CnCGameEngine {
         }
 
         // C++ confirms canMakeUnit before isLocationLegalToBuild.
-        let lbc = self.host_legal_build_code_at_for_builder(team, location, &template, builder_id);
+        // The player can turn the footprint without moving the cursor. Recheck
+        // the released orientation even if a preview was cached this frame.
+        let lbc = self.with_native_camera_input_effects(|logic, effects, _| {
+            use crate::game_logic::host_production_buildable_command_residual::{
+                LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK, LOCAL_LEGAL_IGNORE_STEALTHED,
+            };
+            logic.legal_build_code_at_angle_for_builder_ex_with_effects(
+                team, location, &template, orientation, builder_id,
+                LOCAL_LEGAL_IGNORE_STEALTHED | LOCAL_LEGAL_FAIL_STEALTHED_WITHOUT_FEEDBACK,
+                effects,
+            )
+        });
 
         if lbc != LBC_OK {
             if self.pending_structure_placement.is_none() {
@@ -2925,9 +2948,21 @@ impl CnCGameEngine {
                 let selected = self.ui_selected_ids(player_id);
                 let requested = power_type.clone();
                 let mut resolved = None;
-                // Pass 1: honor named button power when ready on selection.
-                // Prefer presentation special_power_ready residual; live host is fallback.
                 for id in &selected {
+                    if let Some(object) = self.presentation_ro(*id) {
+                        if object.destroyed || object.health_current <= 0.0 || object.under_construction {
+                            continue;
+                        }
+                        if let Some((power, module)) = selected_module_for_button(
+                            &requested, &object.special_power_module_states,
+                        ) {
+                            if module.ready && !module.in_use && !module.detonate_without_charges {
+                                resolved = Some(power);
+                                break;
+                            }
+                            continue;
+                        }
+                    }
                     if self.ui_special_power_ready(*id) {
                         if let Some(p) = self.ui_special_power_type_if_ready(*id) {
                             if let Some(parsed) =
@@ -2950,8 +2985,11 @@ impl CnCGameEngine {
                         break;
                     }
                 }
-                // Pass 2: any ready superweapon structure (generic Command_SpecialPower / V).
-                if resolved.is_none() {
+                // Only the generic hotkey has no specific module identity.
+                if resolved.is_none() && matches!(
+                    command_name.trim().to_ascii_lowercase().replace('_', "").as_str(),
+                    "commandspecialpower" | "commanddospecialpower" | "specialpower" | "dospecialpower"
+                ) {
                     for id in &selected {
                         if let Some(p) = self.ui_special_power_type_if_ready(*id) {
                             resolved = Some(p);
@@ -3391,6 +3429,28 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn selected_satellite_uses_its_own_timer_in_a_multi_power_command_center() {
+        use crate::command_system::SpecialPowerType;
+        let module = |name: &str, ready: bool| generals_presentation::SpecialPowerModulePresentationState {
+            template_name: name.into(),
+            ready,
+            percent_ready: if ready { 1. } else { 0. },
+            in_use: false,
+            detonate_without_charges: false,
+        };
+        for ready in [true, false] {
+            let modules = [
+                module("SuperweaponDaisyCutter", !ready),
+                module("SpecialPowerSpySatellite", ready),
+            ];
+            let (power, selected) = selected_module_for_button(&SpecialPowerType::SpySatellite, &modules).unwrap();
+            assert_eq!(power, SpecialPowerType::SpySatellite);
+            assert_eq!(selected.ready, ready);
+            assert!(selected_module_for_button(&SpecialPowerType::SpySatellite, &modules[..1]).is_none());
+        }
     }
 
     #[test]

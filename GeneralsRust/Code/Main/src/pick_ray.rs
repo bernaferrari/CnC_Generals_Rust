@@ -123,6 +123,44 @@ fn ray_vertical_capsule_hit_t(
     best
 }
 
+/// Clip the camera segment to a building in hull-local coordinates. A
+/// capsule adds an entire footprint radius above the roof, obscuring units
+/// on the far side even when the cursor is over empty sky above the building.
+fn building_hit_t(
+    origin: Vec3,
+    direction: Vec3,
+    yaw: f32,
+    [major, minor]: [f32; 2],
+    height: f32,
+) -> Option<f32> {
+    let (s, c) = yaw.sin_cos();
+    let local = |v: Vec3| Vec3::new(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
+    let start = local(origin);
+    let delta = local(direction);
+    let mut near = 0.0_f32;
+    let mut far = 1.0_f32;
+    for (p, d, min, max) in [
+        (start.y, delta.y, 0., height),
+        (start.x, delta.x, -major, major),
+        (start.z, delta.z, -minor, minor),
+    ] {
+        if d.abs() <= f32::EPSILON {
+            if p < min || p > max {
+                return None;
+            }
+            continue;
+        }
+        let a = (min - p) / d;
+        let b = (max - p) / d;
+        near = near.max(a.min(b));
+        far = far.min(a.max(b));
+        if near > far {
+            return None;
+        }
+    }
+    Some(near)
+}
+
 /// Fine pick volume for one frozen object, optionally led forward to
 /// `now_logic_frame` (see [`extrapolated_pick_position`]).
 pub fn object_hit_along_ray(
@@ -139,6 +177,9 @@ pub fn object_hit_along_ray(
     let radius = presentation_mesh_pick_radius(object.selection_radius);
     let height = object.max_height_above_position;
     if height > 0.0 && height.is_finite() {
+        if let Some(extents) = object.pick_box_half_extents {
+            return building_hit_t(ray_start - center, ray_dir, object.orientation, extents, height);
+        }
         // Coarse broad-phase: the capsule's bounding sphere. A miss here is a
         // miss everywhere; a hit falls through to the exact capsule.
         let half = height * 0.5;
@@ -213,6 +254,19 @@ pub fn pick_object_id_along_camera_ray_ex(
     now_logic_frame: u32,
 ) -> Option<ObjectId> {
     let ray_dir = ray_end - ray_start;
+    pick_with_hits(frame, ray_start, ray_dir, player_team, prioritize_enemy_targets, |object| {
+        object_hit_along_ray(object, frame.frame.0, now_logic_frame, ray_start, ray_dir)
+    })
+}
+
+pub(crate) fn pick_with_hits(
+    frame: &PresentationFrame,
+    ray_start: Vec3,
+    ray_dir: Vec3,
+    player_team: Option<Team>,
+    prioritize_enemy_targets: bool,
+    hit: impl Fn(&RenderableObject) -> Option<f32>,
+) -> Option<ObjectId> {
     let cands: Vec<_> = frame
         .objects
         .iter()
@@ -225,8 +279,7 @@ pub fn pick_object_id_along_camera_ray_ex(
             if frame.box_pick_hides_non_local(object) {
                 return None;
             }
-            let t =
-                object_hit_along_ray(object, frame.frame.0, now_logic_frame, ray_start, ray_dir)?;
+            let t = hit(object)?;
             let selectable = UnitControlSystem::presentation_is_selectable(object);
             let attackable = UnitControlSystem::presentation_is_attackable(object);
             let priority = if prioritize_enemy_targets {
@@ -391,10 +444,6 @@ mod tests {
 
     #[test]
     fn click_beside_a_long_structure_no_longer_over_picks_it() {
-        // Contract (b): the old radius max(selection_radius,
-        // health_box_width*0.5) fattened a 100x20wu structure to a 60wu
-        // origin sphere; a capsule on the authored bounding circle (≈51wu)
-        // leaves the near-miss ray unpicked.
         use crate::game_logic::{GameLogic, HostGeometryType, KindOf, ThingTemplate};
         use crate::presentation_frame::PresentationFrame;
 
@@ -432,8 +481,47 @@ mod tests {
         assert_eq!(
             pick_object_id_along_camera_ray(&frame, camera, beside, Some(Team::USA), false),
             None,
-            "capsule on the authored extents must not pick the near-miss"
+            "box on the authored extents must not pick the near-miss"
         );
+    }
+
+    #[test]
+    fn dozer_behind_a_command_center_is_pickable_above_the_roof() {
+        use crate::game_logic::{GameLogic, HostGeometryType, KindOf, ThingTemplate};
+        let mut logic = GameLogic::new();
+        let mut spawn = |name: &str, kind, position, major, minor, height| {
+            let mut t = ThingTemplate::new(name);
+            t.set_health(1000.);
+            t.add_kind_of(kind);
+            t.add_kind_of(KindOf::Selectable);
+            t.geometry_info.authored = true;
+            t.geometry_info.geom_type = HostGeometryType::Box;
+            t.geometry_info.major_radius = major;
+            t.geometry_info.minor_radius = minor;
+            t.geometry_info.height = height;
+            logic.templates.insert(name.into(), t);
+            logic.create_object(name, Team::USA, position).unwrap()
+        };
+        let center = spawn("HQ", KindOf::Structure, Vec3::ZERO, 60., 70., 49.);
+        let dozer = spawn("Dozer", KindOf::Vehicle, Vec3::new(0., 0., -130.), 15., 10., 15.);
+        let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let eye = Vec3::new(0., 200., 70.);
+        for command in [false, true] {
+            let pick = |end| pick_object_id_along_camera_ray(&frame, eye, end, Some(Team::USA), command);
+            assert_eq!(pick(Vec3::new(0., 0., -130.)), Some(dozer));
+            assert_eq!(pick(Vec3::ZERO), Some(center));
+        }
+    }
+
+    #[test]
+    fn rotated_building_pick_uses_the_hull_axes_and_segment_limits() {
+        let yaw = std::f32::consts::FRAC_PI_4;
+        let hit = |z, length| building_hit_t(
+            Vec3::new(20., 50., z), -Vec3::Y * length, yaw, [40., 8.], 20.,
+        );
+        assert_eq!(hit(-20., 60.), Some(0.5));
+        assert_eq!(hit(20., 60.), None);
+        assert_eq!(hit(-20., 10.), None);
     }
 
     #[test]

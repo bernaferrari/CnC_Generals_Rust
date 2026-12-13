@@ -1,5 +1,8 @@
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
 
+#[path = "road_surface.rs"]
+mod road_surface;
+
 impl TerrainVisualImpl {
     /// Initialize WGPU resources
     pub fn init_gpu_resources(
@@ -954,6 +957,22 @@ impl TerrainVisualImpl {
                 } else {
                     RoadDiffuseMode::AuthoredRoad
                 };
+                let mut upload = |mut vertices: Vec<RoadVertex>, mut indices: Vec<u32>| {
+                    if let Some(map) = height_map
+                        && !matches!(road.road_type, RoadType::WoodenBridge { .. })
+                    {
+                        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes };
+                        road_surface::conform(&ground, &mut vertices, &mut indices);
+                    }
+                    Self::apply_road_vertex_static_diffuse(
+                        &mut vertices,
+                        height_map,
+                        global_lights,
+                        ambient_color,
+                        diffuse_mode,
+                    );
+                    road_batches.append(texture_name, diffuse_mode, &vertices, indices.into_iter());
+                };
                 let kind = segment
                     .properties
                     .texture_override
@@ -982,19 +1001,9 @@ impl TerrainVisualImpl {
                         &[],
                     ) {
                         if !verts.is_empty() && !indices.is_empty() {
-                            let mut gpu_vertices = fill_road_gpu_upload_vertices(&verts);
-                            Self::apply_road_vertex_static_diffuse(
-                                &mut gpu_vertices,
-                                height_map,
-                                global_lights,
-                                ambient_color,
-                                diffuse_mode,
-                            );
-                            road_batches.append(
-                                texture_name,
-                                diffuse_mode,
-                                &gpu_vertices,
-                                indices.iter().map(|&index| u32::from(index)),
+                            upload(
+                                fill_road_gpu_upload_vertices(&verts),
+                                indices.into_iter().map(u32::from).collect(),
                             );
                             return;
                         }
@@ -1029,19 +1038,7 @@ impl TerrainVisualImpl {
                     }
                 }
 
-                Self::apply_road_vertex_static_diffuse(
-                    &mut gpu_vertices,
-                    height_map,
-                    global_lights,
-                    ambient_color,
-                    diffuse_mode,
-                );
-                road_batches.append(
-                    texture_name,
-                    diffuse_mode,
-                    &gpu_vertices,
-                    indices.iter().copied(),
-                );
+                upload(gpu_vertices, indices.to_vec());
             });
 
         self.road_meshes = road_batches.finish();

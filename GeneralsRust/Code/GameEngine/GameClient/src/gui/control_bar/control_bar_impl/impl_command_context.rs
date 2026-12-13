@@ -119,22 +119,17 @@ impl ControlBar {
             if !receiving_frame {
                 self.set_portrait_by_object_id(None);
             }
-            if let Some(percent) = first_progress {
-                if let Some(win) =
-                    receiving_manager.find_window_by_name("ControlBar.wnd:ButtonQueue01")
-                {
-                    if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
-                        win.borrow_mut().widget_mut()
-                    {
-                        button.set_inverse_clock(
-                            (percent * 100.0).clamp(0.0, 100.0) as u8,
-                            self.build_up_clock_color,
-                        );
-                    }
-                }
-            }
         } else if !receiving_frame {
             self.set_portrait_by_object_id(Some(obj_id));
+        }
+        if let Some(win) = receiving_manager.find_window_by_name("ControlBar.wnd:ButtonQueue01")
+            && let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
+                win.borrow_mut().widget_mut()
+        {
+            let clock = first_progress
+                .filter(|_| queue_visible)
+                .map(|percent| (percent * 100.0).clamp(0.0, 100.0) as u8);
+            button.set_control_bar_clock(clock, self.build_up_clock_color);
         }
 
         let context = &self.context;
@@ -152,6 +147,12 @@ impl ControlBar {
             } else {
                 None
             };
+            if !button.special_power.is_empty() {
+                log::trace!(
+                    "HUD clock source={obj_id} command={} power={} state={availability:?} progress={clock:?}",
+                    button.command_name, button.special_power,
+                );
+            }
             let name = button.command_name.clone();
             let bs = self
                 .button_states
@@ -297,6 +298,12 @@ impl ControlBar {
         // no controlling player) and preserves the documented ownerless/host
         // fallbacks.
         if let Some(result) = self.exact_control_bar_command_result(command, obj_id, player_id) {
+            if !command.special_power.is_empty() {
+                log::trace!(
+                    "HUD clock source={obj_id} power={} logic frame={} status={result:?}",
+                    command.special_power, self.control_bar_logic_frame(),
+                );
+            }
             return Ok(Self::exact_control_bar_availability(result.availability));
         }
         if let Some(facts) = self.presentation_selected_context {
@@ -338,9 +345,11 @@ impl ControlBar {
             if let Some(avail) = leftover_presentation_stop_or_rail(self, command) {
                 return Ok(avail);
             }
-            let catalog_entry = crate::presentation_translator_residual::translator_catalog_entry(obj_id);
+            if let Some(state) = self.selected_power_module(obj_id, command) {
+                return Ok(self.power_module_availability(command, state));
+            }
             return Ok(if Self::command_uses_ready_clock(command) {
-                self.presentation_typed_availability(command, catalog_entry.as_ref())
+                self.presentation_typed_availability(command, None)
             } else {
                 CommandAvailability::Available
             });
@@ -856,7 +865,12 @@ impl ControlBar {
         ) {
             return result.inverse_clock_percent;
         }
-        if self.presentation_selected_context.is_none() {
+        if self.presentation_selected_context.is_some() {
+            if let Some(state) = self.selected_power_module(obj_id, command) {
+                return (!state.ready)
+                    .then(|| (state.percent_ready * 100.0).clamp(0.0, 100.0) as u8);
+            }
+        } else {
             if let Some(obj_arc) = OBJECT_REGISTRY.get_object(obj_id) {
                 if let Ok(obj) = obj_arc.read() {
                     return match command.command_type {
@@ -868,19 +882,15 @@ impl ControlBar {
                     };
                 }
             }
-        }
-        // Live host: OBJECT_REGISTRY is empty. C++ ControlBarCommand.cpp:1404-1407
-        if matches!(command.command_type, CommandType::DoSpecialPower) {
-            if let Some(entry) =
-                crate::presentation_translator_residual::translator_catalog_entry(obj_id)
-            {
-                if let Some(state) = entry
+            if matches!(command.command_type, CommandType::DoSpecialPower)
+                && let Some(entry) =
+                    crate::presentation_translator_residual::translator_catalog_entry(obj_id)
+                && let Some(state) = entry
                     .special_power_module_states
                     .iter()
                     .find(|state| state.template_name.eq_ignore_ascii_case(&command.special_power))
-                {
-                    return Some((state.percent_ready * 100.0).clamp(0.0, 100.0) as u8);
-                }
+            {
+                return Some((state.percent_ready * 100.0).clamp(0.0, 100.0) as u8);
             }
         }
         // GadgetButtonDrawInverseClock(applyToWin, getPercentReady()*100, color).
@@ -910,6 +920,13 @@ impl ControlBar {
                 let Some(win) = receiving_manager.find_window_by_name(&win_name) else {
                     continue;
                 };
+                // Clear the previous command before any early exit for an
+                // empty, hidden or rebound slot.
+                if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
+                    win.borrow_mut().widget_mut()
+                {
+                    button.clear_clock();
+                }
                 if win.borrow().is_hidden() {
                     continue;
                 }
@@ -947,7 +964,7 @@ impl ControlBar {
                             if let Some(crate::gui::game_window::WindowWidget::PushButton(button)) =
                                 window.widget_mut()
                             {
-                                button.set_inverse_clock(*percent, self.build_up_clock_color);
+                                button.set_control_bar_clock(Some(*percent), self.build_up_clock_color);
                             }
                         }
                     }

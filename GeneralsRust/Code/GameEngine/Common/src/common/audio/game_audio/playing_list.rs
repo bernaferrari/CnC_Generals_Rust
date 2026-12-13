@@ -253,6 +253,25 @@ impl AudioManager {
             .unwrap_or_else(|| self.active_audio_events.values().any(is_sensitive))
     }
 
+    /// Retire loading and constructor music at the saved-world handoff.
+    /// The load screen and scripts have separate receipt lists but share one
+    /// audio instance. A deferred fade must not target the incoming song.
+    pub fn stop_music_for_instance(&mut self, instance: &AudioInstance) {
+        self.cancel_music_fades_for_instance(instance);
+        let handles: Vec<_> = self
+            .active_audio_events
+            .values()
+            .chain(self.fading_audio.iter().map(|fade| &fade.event))
+            .chain(self.pending_play_events())
+            .filter(|event| {
+                event.belongs_to_instance(instance)
+                    && event.get_audio_event_info().is_some_and(|info| info.sound_type == AudioType::Music)
+            })
+            .map(AudioEventRts::get_playing_handle)
+            .collect();
+        self.stop_music_for_handles(&handles, false);
+    }
+
     pub fn stop_music_for_handles(&mut self, handles: &[AudioHandle], fade: bool) {
         if handles.is_empty() {
             return;

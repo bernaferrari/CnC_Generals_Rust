@@ -4,12 +4,13 @@ use generals_sim::weapon::WeaponSlotType;
 
 /// Same initial condition bank used by the frozen Drawable producer.
 pub(super) fn current_base_condition_bits(
-    _logic: &GameLogic,
+    logic: &GameLogic,
     obj: &crate::game_logic::Object,
 ) -> u128 {
-    base_condition_bits_from_object(obj)
+    base_condition_bits_from_object(obj, logic.get_frame())
 }
-pub(super) fn base_condition_bits_from_object(obj: &crate::game_logic::Object) -> u128 {
+
+fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) -> u128 {
     let health = obj.health.current;
     let destroyed = obj.status.destroyed || health <= 0.01;
     let mut bits = obj.model_condition_bits;
@@ -54,6 +55,51 @@ pub(super) fn base_condition_bits_from_object(obj: &crate::game_logic::Object) -
         bits &= !(1u128 << MC_BIT_DISGUISED);
     }
 
+    // Object.cpp:4702-4740. A committed shot overrides even an immediate
+    // reload. The AI firing flag can span multiple frames, so it cannot
+    // identify that single animation frame. Zero is the unfired sentinel.
+    if !destroyed
+        && let Some(slot) = obj.weapon_slot(obj.active_weapon_slot)
+    {
+        use crate::game_logic::host_enum_table_residual::{
+            MC_BIT_BETWEEN_FIRING_SHOTS_A, MC_BIT_BETWEEN_FIRING_SHOTS_B,
+            MC_BIT_BETWEEN_FIRING_SHOTS_C, MC_BIT_FIRING_A, MC_BIT_FIRING_B,
+            MC_BIT_FIRING_C, MC_BIT_PREATTACK_A, MC_BIT_PREATTACK_B, MC_BIT_PREATTACK_C,
+            MC_BIT_RELOADING_A, MC_BIT_RELOADING_B, MC_BIT_RELOADING_C,
+        };
+        use crate::game_logic::WeaponFireStatus;
+        let (pre, fire, between, reload) = match obj.active_weapon_slot {
+            1 => (
+                MC_BIT_PREATTACK_B,
+                MC_BIT_FIRING_B,
+                MC_BIT_BETWEEN_FIRING_SHOTS_B,
+                MC_BIT_RELOADING_B,
+            ),
+            2 => (
+                MC_BIT_PREATTACK_C,
+                MC_BIT_FIRING_C,
+                MC_BIT_BETWEEN_FIRING_SHOTS_C,
+                MC_BIT_RELOADING_C,
+            ),
+            _ => (
+                MC_BIT_PREATTACK_A,
+                MC_BIT_FIRING_A,
+                MC_BIT_BETWEEN_FIRING_SHOTS_A,
+                MC_BIT_RELOADING_A,
+            ),
+        };
+        bits &= !(1u128 << fire);
+        if frame != 0 && slot.last_fire_frame == frame {
+            bits &= !((1u128 << pre) | (1u128 << between) | (1u128 << reload));
+            bits |= 1u128 << fire;
+        } else if obj.status.attacking
+            && obj.weapon_fire_status == WeaponFireStatus::ReadyToFire
+            && (obj.status.is_aiming_weapon || obj.status.is_firing_weapon)
+        {
+            // Hold the between-shots pose through a ready tick during a burst.
+            bits |= 1u128 << between;
+        }
+    }
     bits
 }
 
@@ -187,7 +233,7 @@ pub(super) fn object_condition_facts(
         jammed: obj.status.weapons_jammed,
         jet_slow_death_active: obj.jet_slow_death.is_some(),
         logic_frame: frame,
-        model_condition_bits: base_condition_bits_from_object(obj),
+        model_condition_bits: base_condition_bits_from_object(obj, frame),
         moving: obj.status.moving,
         moving_backwards: obj.moving_backwards,
         object_type: PresentationObjectType::from_host(obj.object_type),

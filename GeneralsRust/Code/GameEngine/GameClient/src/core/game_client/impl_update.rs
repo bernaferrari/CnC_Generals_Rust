@@ -2537,6 +2537,9 @@ impl GameClient {
         self.sync_superweapon_strip_from_logic();
         // C++ InGameUI::preDraw/postDraw + Drawable::drawIconUI submit.
         let _ = self.draw_live_ingame_hud(prepared.frames.logic_frame);
+        if let Some(renderer) = self.ui_renderer.as_mut() {
+            renderer.finish_client_presentation();
+        }
 
         // C++ DisplayStringManager after drawable/effects residual.
         self.update_display_string_manager()?;

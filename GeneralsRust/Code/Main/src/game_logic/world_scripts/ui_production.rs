@@ -1759,7 +1759,7 @@ impl GameLogic {
         for resolution in [3.0 * MAP_XY_FACTOR, MAP_XY_FACTOR] {
             let result = visit_footprint_samples(
                 (shape.x, shape.z),
-                shape.angle,
+                placement_plane_angle(shape.angle),
                 (shape.major, depth),
                 circular,
                 resolution,
@@ -2092,7 +2092,7 @@ impl GameLogic {
                         if let Err(error) = terrain.flatten_terrain_box_at_with_effects(
                             pos.x,
                             pos.z,
-                            angle,
+                            placement_plane_angle(angle),
                             geom.major_radius,
                             geom.minor_radius,
                             &mut accepted_height,
@@ -3345,6 +3345,12 @@ fn object_matches_prereq_template(obj: &Object, required: &str) -> bool {
     owned.is_equivalent_to(wanted.as_ref())
 }
 
+/// Host rotation about +Y sends local +X toward -Z. The C++ footprint,
+/// sample and terrain helpers rotate in the (X, Z) plane toward +Z.
+fn placement_plane_angle(host_yaw: f32) -> f32 {
+    -host_yaw
+}
+
 /// One 2-D placement shape for the C++ collision-test math
 /// (`PartitionFilterWouldCollide::allow`, PartitionManager.cpp:5149-5172).
 struct PlacementShape {
@@ -3377,8 +3383,7 @@ impl PlacementShape {
     /// C++ `rectToFourPoints` (PartitionManager.cpp:787-810): the four
     /// corners of the oriented box (y-axis of the C++ code is the port z).
     fn to_four_points(&self) -> [(f32, f32); 4] {
-        let c = self.angle.cos();
-        let s = self.angle.sin();
+        let (s, c) = placement_plane_angle(self.angle).sin_cos();
         let exc = self.major * c;
         let eyc = self.minor * c;
         let exs = self.major * s;
@@ -3400,8 +3405,7 @@ impl PlacementShape {
         } else {
             self.minor
         };
-        let c = (-self.angle).cos();
-        let s = (-self.angle).sin();
+        let (s, c) = (-placement_plane_angle(self.angle)).sin_cos();
         let px = x - self.x;
         let pz = z - self.z;
         let nx = (px * c - pz * s).abs();
@@ -3509,9 +3513,10 @@ fn factory_exit_shape(shape: &PlacementShape, width: f32) -> Option<PlacementSha
     }
     let half = width / 2.0;
     let offset = shape.major + half;
+    let (s, c) = placement_plane_angle(shape.angle).sin_cos();
     Some(PlacementShape {
-        x: shape.x + shape.angle.cos() * offset,
-        z: shape.z + shape.angle.sin() * offset,
+        x: shape.x + c * offset,
+        z: shape.z + s * offset,
         // C++ keeps the source geometry type for the exit rectangle, so its
         // vertical position and max-height-above carry over unchanged.
         y: shape.y,
@@ -3652,3 +3657,43 @@ mod production_player_policy_owner_tests;
 #[cfg(test)]
 #[path = "production_facility_cache_tests.rs"]
 mod production_facility_cache_tests;
+
+#[test]
+fn placement_corners_and_factory_clearance_follow_the_rendered_yaw() {
+    use crate::game_logic::HostGeometryType;
+    use glam::{Mat4, Vec3};
+
+    let center = Vec3::new(110.0, 0.0, 90.0);
+    for angle in [0.63_f32, -0.63, std::f32::consts::FRAC_PI_2] {
+        let transform = Mat4::from_translation(center) * Mat4::from_rotation_y(angle);
+        let shape = PlacementShape {
+            x: center.x,
+            z: center.z,
+            y: center.y,
+            height: 10.0,
+            angle,
+            geom_type: HostGeometryType::Box,
+            major: 30.0,
+            minor: 5.0,
+        };
+        let corners = shape.to_four_points();
+        for x in [-shape.major, shape.major] {
+            for z in [-shape.minor, shape.minor] {
+                let p = transform.transform_point3(Vec3::new(x, 0.0, z));
+                assert!(corners.iter().any(|&(cx, cz)| {
+                    (cx - p.x).abs() < 0.0001 && (cz - p.z).abs() < 0.0001
+                }));
+            }
+        }
+        let inside = transform.transform_point3(Vec3::X * 25.0);
+        let outside = transform.transform_point3(Vec3::Z * 10.0);
+        assert!(shape.contains_rotated_point(inside.x, inside.z));
+        assert!(!shape.contains_rotated_point(outside.x, outside.z));
+
+        let exit = factory_exit_shape(&shape, 20.0).unwrap();
+        let front = transform.transform_point3(Vec3::X * 40.0);
+        let back = transform.transform_point3(Vec3::NEG_X * 40.0);
+        assert!(exit.contains_rotated_point(front.x, front.z));
+        assert!(!exit.contains_rotated_point(back.x, back.z));
+    }
+}

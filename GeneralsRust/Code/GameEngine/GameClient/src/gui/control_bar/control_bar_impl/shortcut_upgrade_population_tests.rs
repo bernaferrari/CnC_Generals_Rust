@@ -207,7 +207,7 @@ fn actual_shortcut_population_observes_each_receiving_upgrade_operation() {
 }
 
 #[test]
-fn receiving_shortcut_rearms_inverse_clock_and_clears_reused_slot() {
+fn receiving_shortcut_retains_inverse_clock_across_repaints_and_clears_reused_slot() {
     use crate::gui::gadgets::button::{ClockMode, PushButton};
     use crate::gui::game_window::{WindowStatus, WindowWidget};
     use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
@@ -252,8 +252,10 @@ fn receiving_shortcut_rearms_inverse_clock_and_clears_reused_slot() {
         bar.populate_receiving_shortcuts(&frame, &mut manager);
         assert!(window.borrow().get_status().contains(WindowStatus::NOT_READY));
         assert!(!window.borrow().is_enabled());
-        assert_eq!(take_clock(), Some((ClockMode::Inverse, 50, bar.build_up_clock_color)));
-        assert_eq!(take_clock(), None);
+        // Four repaints per client update at 120 Hz.
+        for _ in 0..4 {
+            assert_eq!(take_clock(), Some((ClockMode::Inverse, 50, bar.build_up_clock_color)));
+        }
     }
     // Skip a repaint, then change which object owns the shortcut.
     bar.populate_receiving_shortcuts(&frame, &mut manager);

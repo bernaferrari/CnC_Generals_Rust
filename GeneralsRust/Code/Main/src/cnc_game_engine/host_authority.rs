@@ -1055,6 +1055,7 @@ impl CnCGameEngine {
         loc: glam::Vec3,
         template: &str,
         builder: Option<crate::game_logic::ObjectId>,
+        facing: f32,
     ) -> u32 {
         let frame = self
             .host_match_logic_frame
@@ -1070,6 +1071,7 @@ impl CnCGameEngine {
             use std::hash::{Hash, Hasher};
             let mut h = std::collections::hash_map::DefaultHasher::new();
             template.hash(&mut h);
+            facing.to_bits().hash(&mut h);
             1u64.hash(&mut h); // preview vs confirm
             h.finish()
         };
@@ -1087,11 +1089,13 @@ impl CnCGameEngine {
         let terrain = None;
         let code = self
             .game_logic
-            .legal_build_code_at_for_preview_with_effects(
+            .legal_build_code_at_angle_for_builder_ex_with_effects(
                 team,
                 loc,
                 template,
+                facing,
                 builder,
+                crate::game_logic::host_production_buildable_command_residual::LOCAL_LEGAL_IGNORE_STEALTHED,
                 &mut crate::game_logic::ScriptPresentationEffects {
                     pristine_bones: Some(self.application_assets.as_ref()),
                     script_events: None,

@@ -119,6 +119,15 @@ impl Default for ButtonStyle {
     }
 }
 
+// W3DPushButton consumes a request once per client update. The host can
+// repaint a control-bar snapshot several times before the next update.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClockLifetime {
+    Off,
+    Once,
+    UntilUpdated,
+}
+
 /// Push button gadget with comprehensive interaction support
 pub struct PushButton {
     // Base gadget properties
@@ -137,7 +146,7 @@ pub struct PushButton {
 
     // Visual styling
     style: ButtonStyle,
-    clock_consumed: Cell<bool>,
+    clock_lifetime: Cell<ClockLifetime>,
 
     // Event handling
     callback: Option<ButtonCallback>,
@@ -175,7 +184,7 @@ impl PushButton {
             triggers_on_mouse_down: false,
 
             style: ButtonStyle::default(),
-            clock_consumed: Cell::new(true),
+            clock_lifetime: Cell::new(ClockLifetime::Off),
 
             callback: None,
             right_click_callback: None,
@@ -196,9 +205,9 @@ impl PushButton {
         &self.style
     }
 
-    /// Return the current one-frame clock request if it has not been consumed.
+    /// Read the current clock without advancing its lifetime.
     pub fn clock_request(&self) -> Option<(ClockMode, u8, Color)> {
-        if self.clock_consumed.get() || self.style.clock_mode == ClockMode::None {
+        if self.clock_lifetime.get() == ClockLifetime::Off || self.style.clock_mode == ClockMode::None {
             return None;
         }
         Some((
@@ -212,11 +221,12 @@ impl PushButton {
     ///
     /// C++ `W3DPushButton` clears `drawClock` after drawing. The Rust draw
     /// callback receives an immutable window, so the consumed bit is interior
-    /// mutable while the style data remains ordinary button state.
+    /// mutable while the style data remains ordinary button state. Control-bar
+    /// snapshots expire at the next update instead of the first repaint.
     pub fn consume_clock_request(&self) -> Option<(ClockMode, u8, Color)> {
         let request = self.clock_request();
-        if request.is_some() {
-            self.clock_consumed.set(true);
+        if self.clock_lifetime.get() == ClockLifetime::Once {
+            self.clock_lifetime.set(ClockLifetime::Off);
         }
         request
     }
@@ -328,7 +338,7 @@ impl PushButton {
         self.style.clock_mode = ClockMode::Normal;
         self.style.clock_progress = progress.min(100);
         self.style.clock_color = color;
-        self.clock_consumed.set(false);
+        self.clock_lifetime.set(ClockLifetime::Once);
         self
     }
 
@@ -337,7 +347,7 @@ impl PushButton {
         self.style.clock_mode = ClockMode::Normal;
         self.style.clock_progress = progress.min(100);
         self.style.clock_color = color;
-        self.clock_consumed.set(false);
+        self.clock_lifetime.set(ClockLifetime::Once);
     }
 
     /// Configure inverse clock (shows remaining progress)
@@ -345,7 +355,7 @@ impl PushButton {
         self.style.clock_mode = ClockMode::Inverse;
         self.style.clock_progress = progress.min(100);
         self.style.clock_color = color;
-        self.clock_consumed.set(false);
+        self.clock_lifetime.set(ClockLifetime::Once);
         self
     }
 
@@ -354,14 +364,25 @@ impl PushButton {
         self.style.clock_mode = ClockMode::Inverse;
         self.style.clock_progress = progress.min(100);
         self.style.clock_color = color;
-        self.clock_consumed.set(false);
+        self.clock_lifetime.set(ClockLifetime::Once);
+    }
+
+    /// Publish the current production or cooldown state for both renderers.
+    /// A ready, hidden or rebound slot must publish None.
+    pub fn set_control_bar_clock(&mut self, percent: Option<u8>, color: Color) {
+        if let Some(percent) = percent {
+            self.set_inverse_clock(percent, color);
+            self.clock_lifetime.set(ClockLifetime::UntilUpdated);
+        } else {
+            self.clear_clock();
+        }
     }
 
     /// Clear clock display
     pub fn clear_clock(&mut self) {
         self.style.clock_mode = ClockMode::None;
         self.style.clock_progress = 0;
-        self.clock_consumed.set(true);
+        self.clock_lifetime.set(ClockLifetime::Off);
     }
 
     /// Set overlay image
@@ -1005,9 +1026,9 @@ impl PushButtonBuilder {
         button.right_click_callback = self.right_click_callback;
         button.accepts_right_click = self.accepts_right_click;
         button.style = self.style;
-        button
-            .clock_consumed
-            .set(button.style.clock_mode == ClockMode::None);
+        if button.style.clock_mode != ClockMode::None {
+            button.clock_lifetime.set(ClockLifetime::Once);
+        }
         button.user_data = self.user_data;
         button.triggers_on_mouse_down = self.triggers_on_mouse_down;
 

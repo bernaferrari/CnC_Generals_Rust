@@ -10,6 +10,82 @@ mod tests {
     use std::sync::{Arc, RwLock};
 
     #[test]
+    fn projected_detail_presets_and_custom_use_the_same_receiving_combo() {
+        use crate::gui::gadgets::{ComboBox, ListBox};
+        use crate::gui::game_window::{ComboBoxLinks, select_named_menu_item};
+
+        crate::test_support::ensure_ambient_host();
+        const NAME: &str = "OptionsMenu.wnd:ComboBoxDetail";
+        let mut manager = WindowManager::new();
+        let mut menu = OptionsMenu::new();
+        menu.init_ids();
+        let owner = manager
+            .test_create_window_with_id(None, 0, 0, 500, 300, menu.parent_id)
+            .unwrap();
+        let id = menu.combo_detail_id;
+        let combo = manager
+            .test_create_window_with_id(Some(&owner), 0, 0, 120, 20, id)
+            .unwrap();
+        let list = manager
+            .test_create_window_with_id(Some(&combo), 0, 20, 120, 80, 3)
+            .unwrap();
+        list.borrow_mut().set_widget(WindowWidget::ListBox(ListBox::new(3, 0, 20, 120, 80)));
+        list.borrow_mut().hide(true, &mut manager).unwrap();
+        {
+            let mut combo = combo.borrow_mut();
+            combo.set_widget(WindowWidget::ComboBox(ComboBox::new(id as u32, 0, 0, 120, 20)));
+            combo.set_name(NAME);
+            combo.set_owner(Some(&owner));
+            combo.set_combobox_links(ComboBoxLinks { drop_down: 4, edit_box: 2, list_box: 3 });
+        }
+        let panel = manager
+            .test_create_window_with_id(Some(&owner), 0, 0, 400, 200, menu.advanced_window_id)
+            .unwrap();
+        panel.borrow_mut().hide(true, &mut manager).unwrap();
+        let props = manager
+            .test_create_window_with_id(Some(&panel), 0, 0, 24, 24, menu.check_props_id)
+            .unwrap();
+        props.borrow_mut().set_widget(WindowWidget::CheckBox(
+            crate::gui::gadgets::CheckBox::new(menu.check_props_id as u32, 0, 0, 24),
+        ));
+        props.borrow_mut().set_owner(Some(&owner));
+        let cancel = menu.button_advanced_back_id;
+        let accept = menu.button_advanced_accept_id;
+        let mut messages = Vec::new();
+        let mut effects = WindowEventEffects::new(&mut messages);
+        let labels = ["High", "Medium", "Low", "Custom"].map(str::to_owned);
+        OptionsMenu::set_combo_items(id, &labels, 1, &mut manager, &mut effects);
+        let menu = RefCell::new(menu);
+        owner.borrow_mut().set_system_callback_with_message_sink(
+            move |window, msg, data1, data2, effects| {
+                menu.borrow_mut().system_with_effects(window, msg, data1, data2, effects)
+            },
+        );
+        effects.manager = Some(&mut manager);
+        let selected = || combo.borrow_mut().combo_box_mut().unwrap().selected_index();
+        for index in [0, 2, 1, 3] {
+            assert!(select_named_menu_item(NAME, index, &mut effects));
+            assert_eq!(selected(), Some(index));
+            assert_eq!(panel.borrow().is_hidden(), index != 3);
+        }
+        effects.send_system_message_to_rc(
+            &props,
+            WindowMessage::User(crate::gui::game_window::GBM_SET_SELECTION),
+            1,
+            0,
+        );
+        assert!(props.borrow_mut().check_box_mut().unwrap().is_checked());
+        effects.send_system_message_to_rc(&owner, WindowMessage::GadgetSelected, cancel as usize, 0);
+        assert_eq!(selected(), Some(1));
+        assert!(panel.borrow().is_hidden());
+        assert!(select_named_menu_item(NAME, 3, &mut effects));
+        assert!(!panel.borrow().is_hidden());
+        effects.send_system_message_to_rc(&owner, WindowMessage::GadgetSelected, accept as usize, 0);
+        assert_eq!(selected(), Some(3));
+        assert!(panel.borrow().is_hidden());
+    }
+
+    #[test]
     fn option_combo_labels_use_the_receiving_client_catalog() {
         let manager_with_locale = |detail, aliasing| {
             let mut text = GameText::default();
@@ -29,9 +105,41 @@ mod tests {
     }
 }
 
+/// The macOS host changes its content size in logical points. This is
+/// independent of the classic fullscreen adapter's 4:3 backbuffer modes.
+#[derive(Clone, Copy, Debug)]
+pub struct ProjectedWindowSize {
+    pub current: (i32, i32),
+    pub limit: (i32, i32),
+}
+
+impl ProjectedWindowSize {
+    const KEY: &'static str = "WindowResolution";
+
+    pub fn saved(preferences: &UserPreferences) -> Option<(i32, i32)> {
+        let mut parts = preferences.get_string(Self::KEY)?.split_whitespace();
+        let w = parts.next()?.parse().ok()?;
+        let h = parts.next()?.parse().ok()?;
+        (parts.next().is_none() && w >= 860 && h >= 600).then_some((w, h))
+    }
+
+    fn populate(self, modes: &mut Vec<(i32, i32)>) {
+        modes.extend([
+            (860, 600), (960, 600), (1024, 768), (1152, 720), (1280, 720),
+            (1280, 800), (1366, 768), (1440, 900), (1600, 900), (1680, 1050),
+            (1920, 1080), (1920, 1200), (2560, 1440), (2560, 1600), (3840, 2160),
+        ].into_iter().filter(|&(w, h)| w <= self.limit.0 && h <= self.limit.1));
+        // Preserve a hand-resized or externally provided size verbatim.
+        modes.push(self.current);
+        modes.sort_unstable();
+        modes.dedup();
+    }
+}
+
 /// Immutable observation at native ShowOptions, never a mutable input authority.
 #[derive(Clone, Copy, Debug)]
 pub struct OptionsCameraInputObservation {
+    pub(crate) projected_window: Option<ProjectedWindowSize>,
     pub scroll_factor: f32,
     pub default_scroll_factor: f32,
     pub save_camera: bool,
@@ -43,6 +151,7 @@ impl OptionsCameraInputObservation {
         preferences: &UserPreferences,
     ) -> Self {
         Self {
+            projected_window: None,
             scroll_factor: rules.keyboard_scroll_factor(preferences),
             default_scroll_factor: rules.keyboard_default_scroll_factor,
             save_camera: preferences.save_camera_in_replays(),
@@ -70,6 +179,7 @@ pub(super) fn set_owned_options_scroll(layout: &WindowLayout, value: f32, range:
 }
 /// Options Menu implementation
 pub struct OptionsMenu {
+    projected_window: Option<ProjectedWindowSize>,
     // Keep WND callbacks on the same profile even when they run after native dispatch.
     pub(crate) preferences_path: Option<String>,
     pub(super) residual_action: ResidualOptionsMenuAction,
@@ -126,6 +236,7 @@ pub struct OptionsMenu {
 impl OptionsMenu {
     pub fn new() -> Self {
         Self {
+            projected_window: None,
             preferences_path: None,
             residual_action: ResidualOptionsMenuAction::None,
             pending_host_apply: None,
@@ -219,17 +330,13 @@ impl OptionsMenu {
     pub(super) fn checkbox_value(
         id: i32,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &crate::gui::game_window::WindowEventEffects<'_>,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> bool {
-        Self::find_window(id, receiving_manager, effects)
-            .and_then(|window| {
-                let guard = window.borrow();
-                match guard.widget() {
-                    Some(WindowWidget::CheckBox(check_box)) => Some(check_box.is_checked()),
-                    _ => None,
-                }
+        Self::find_window(id, receiving_manager, effects).is_some_and(|window| {
+            effects.with_window_mut(&window, |window| {
+                matches!(window.widget(), Some(WindowWidget::CheckBox(check)) if check.is_checked())
             })
-            .unwrap_or(false)
+        })
     }
 
     pub(super) fn set_slider_value(
@@ -312,14 +419,13 @@ impl OptionsMenu {
     pub(super) fn combo_selected_index(
         id: i32,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &crate::gui::game_window::WindowEventEffects<'_>,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> Option<usize> {
-        Self::find_window(id, receiving_manager, effects).and_then(|window| {
-            let guard = window.borrow();
-            match guard.widget() {
-                Some(WindowWidget::ComboBox(combo_box)) => combo_box.selected_index(),
-                _ => None,
-            }
+        let window = Self::find_window(id, receiving_manager, effects)?;
+        // GCM_SELECTED is synchronous. The sender is still on the input stack.
+        effects.with_window_mut(&window, |window| match window.widget() {
+            Some(WindowWidget::ComboBox(combo_box)) => combo_box.selected_index(),
+            _ => None,
         })
     }
 
@@ -337,9 +443,10 @@ impl OptionsMenu {
     }
 
     pub(super) fn default_resolution_index(&self) -> usize {
+        let default = if self.projected_window.is_some() { (1280, 800) } else { (800, 600) };
         self.resolution_modes
             .iter()
-            .position(|mode| *mode == (800, 600))
+            .position(|mode| *mode == default)
             .unwrap_or(0)
     }
 
@@ -504,6 +611,10 @@ impl OptionsMenu {
         // C++ OptionsMenu enumerates TheDisplay->getDisplayModeCount/Description
         // (4:3, >=800x600, >=24-bit).
         self.resolution_modes.clear();
+        if let Some(window) = self.projected_window {
+            window.populate(&mut self.resolution_modes);
+            return;
+        }
         let count = crate::display::display_fx::display_mode_count();
         for i in 0..count {
             if let Some((w, h, _)) = crate::display::display_fx::display_mode_description(i) {
@@ -655,6 +766,7 @@ impl OptionsMenu {
                 }
             }
         };
+        let resolution = self.projected_window.map_or(resolution, |window| window.current);
         let resolution_index = self
             .resolution_modes
             .iter()
@@ -1006,7 +1118,7 @@ impl OptionsMenu {
             effects,
         );
         Self::set_checkbox(self.check_props_id, true, receiving_manager, effects);
-        if !Self::in_active_match(effects) {
+        if self.projected_window.is_some() || !Self::in_active_match(effects) {
             let recommended = game_engine::common::game_lod::find_static_lod_level();
             Self::set_combo_selected(
                 self.combo_detail_id,
@@ -1088,7 +1200,17 @@ impl OptionsMenu {
             })
             .unwrap_or_else(|| pref.get_int_or("AntiAliasing", 0));
         let in_active_match = Self::in_active_match(effects);
-        let resolution = if in_active_match {
+        // Only Accept writes a window size. Keep it out of the classic
+        // adapter's change-and-confirm path, including while a match is paused.
+        let resolution = if self.projected_window.is_some() && host.is_none() {
+            let selected = effects.with_manager(|manager, effects| {
+                Self::combo_selected_index(self.combo_resolution_id, manager, effects)
+            });
+            if let Some(&(width, height)) = selected.and_then(|i| self.resolution_modes.get(i)) {
+                pref.set_string(ProjectedWindowSize::KEY, format!("{width} {height}"));
+            }
+            old_resolution
+        } else if in_active_match {
             old_resolution
         } else {
             host.as_ref()
@@ -1323,7 +1445,7 @@ impl OptionsMenu {
         let texture_reduction = 2 - texture_resolution;
         let detail_name = Self::detail_name_from_index(detail_index);
 
-        if !in_active_match {
+        if !in_active_match && self.projected_window.is_none() {
             pref.set_string("Resolution", format!("{} {}", resolution.0, resolution.1));
         }
         pref.set_int("AntiAliasing", anti_aliasing);
@@ -1622,6 +1744,7 @@ impl OptionsMenu {
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         self.init_ids();
+        self.projected_window = observation.and_then(|view| view.projected_window);
         self.ignore_selected = true;
         effects.with_manager(|manager, effects| {
             self.parent = manager.get_window_by_id(self.parent_id);
@@ -1652,12 +1775,12 @@ impl OptionsMenu {
                 Self::set_window_enabled(self.combo_online_ip_id, false, receiving_manager, effects)
             });
             effects.with_manager(|receiving_manager, effects| {
-                Self::set_window_enabled(self.combo_detail_id, false, receiving_manager, effects)
+                Self::set_window_enabled(self.combo_detail_id, self.projected_window.is_some(), receiving_manager, effects)
             });
             effects.with_manager(|receiving_manager, effects| {
                 Self::set_window_enabled(
                     self.combo_resolution_id,
-                    false,
+                    self.projected_window.is_some(),
                     receiving_manager,
                     effects,
                 )
@@ -1792,7 +1915,7 @@ impl MenuCallbacks for OptionsMenu {
 
     fn system_with_effects(
         &mut self,
-        _window: &mut GameWindow,
+        window: &mut GameWindow,
         msg: WindowMessage,
         data1: WindowMsgData,
         data2: WindowMsgData,
@@ -1801,26 +1924,25 @@ impl MenuCallbacks for OptionsMenu {
         match msg {
             WindowMessage::Create | WindowMessage::Destroy => WindowMsgHandled::Handled,
             WindowMessage::InputFocus => write_input_focus_response(data1, data2, true),
-            WindowMessage::GadgetValueChanged => {
-                if self.ignore_selected {
-                    return WindowMsgHandled::Handled;
-                }
-                if data1 as i32 == self.combo_detail_id
-                    && effects.with_manager(|receiving_manager, effects| {
-                        Self::combo_selected_index(self.combo_detail_id, receiving_manager, effects)
-                    }) == Some(3)
-                {
-                    effects.with_manager(|receiving_manager, effects| {
-                        Self::set_window_hidden(
-                            self.advanced_window_id,
-                            false,
-                            receiving_manager,
-                            effects,
-                        )
+            // OptionsMenu.cpp:1938–1954 opens the advanced panel on Custom.
+            // The owner and the combo are both borrowed during this callback.
+            WindowMessage::User(crate::gui::GCM_SELECTED)
+            | WindowMessage::GadgetValueChanged
+            | WindowMessage::GadgetSelected if data1 as i32 == self.combo_detail_id => {
+                if !self.ignore_selected {
+                    effects.with_lent_window(window, |effects| {
+                        effects.with_manager(|manager, effects| {
+                            if Self::combo_selected_index(self.combo_detail_id, manager, effects)
+                                == Some(3)
+                            {
+                                Self::set_window_hidden(self.advanced_window_id, false, manager, effects);
+                            }
+                        });
                     });
                 }
                 WindowMsgHandled::Handled
             }
+            WindowMessage::GadgetValueChanged => WindowMsgHandled::Handled,
             WindowMessage::GadgetSelected => {
                 if self.ignore_selected {
                     return WindowMsgHandled::Handled;
@@ -1854,55 +1976,38 @@ impl MenuCallbacks for OptionsMenu {
                         let mut global = runtime_global_data::write();
                         global.firewall_behavior = 0;
                     }
-                } else if control_id == self.button_advanced_accept_id {
-                    effects.with_manager(|receiving_manager, effects| {
-                        Self::set_window_hidden(
-                            self.advanced_window_id,
-                            true,
-                            receiving_manager,
-                            effects,
-                        )
-                    });
-                } else if control_id == self.button_advanced_back_id {
-                    effects.with_manager(|receiving_manager, effects| {
-                        Self::set_combo_selected(
-                            self.combo_detail_id,
-                            self.initial_detail_index,
-                            receiving_manager,
-                            effects,
-                        )
-                    });
-                    effects.with_manager(|receiving_manager, effects| {
-                        Self::set_window_hidden(
-                            self.advanced_window_id,
-                            true,
-                            receiving_manager,
-                            effects,
-                        )
+                } else if control_id == self.button_advanced_accept_id
+                    || control_id == self.button_advanced_back_id
+                {
+                    effects.with_lent_window(window, |effects| {
+                        effects.with_manager(|manager, effects| {
+                            if control_id == self.button_advanced_back_id {
+                                Self::set_combo_selected(
+                                    self.combo_detail_id,
+                                    self.initial_detail_index,
+                                    manager,
+                                    effects,
+                                );
+                            }
+                            if let Some(panel) =
+                                Self::find_window(self.advanced_window_id, manager, effects)
+                            {
+                                let mut lent: Vec<_> = effects.lent_windows.iter_mut()
+                                    .map(|window| &mut **window)
+                                    .collect();
+                                let _ = manager.hide_window_with_lent(&panel, true, None, &mut lent);
+                            }
+                        });
                     });
                 } else if control_id == self.button_keyboard_options_id {
                     queue_shell_push(effects, "Menus/KeyboardOptionsMenu.wnd", false);
-                } else if control_id == self.combo_detail_id
-                    && effects.with_manager(|receiving_manager, effects| {
-                        Self::combo_selected_index(self.combo_detail_id, receiving_manager, effects)
-                    }) == Some(3)
-                {
-                    effects.with_manager(|receiving_manager, effects| {
-                        Self::set_window_hidden(
-                            self.advanced_window_id,
-                            false,
-                            receiving_manager,
-                            effects,
-                        )
-                    });
                 } else {
-                    self.apply_immediate_checkbox_effect(
-                        control_id,
-                        effects.with_manager(|receiving_manager, effects| {
-                            Self::checkbox_value(control_id, receiving_manager, effects)
-                        }),
-                        effects,
-                    );
+                    let checked = effects.with_lent_window(window, |effects| {
+                        effects.with_manager(|manager, effects| {
+                            Self::checkbox_value(control_id, manager, effects)
+                        })
+                    });
+                    self.apply_immediate_checkbox_effect(control_id, checked, effects);
                 }
                 WindowMsgHandled::Handled
             }
@@ -1952,5 +2057,39 @@ mod profile_tests {
         preferences.set_int("MusicVolume", 45);
         assert!(preferences.write());
         assert_eq!(menu.load_preferences().get_int("MusicVolume"), Some(45));
+    }
+}
+
+#[cfg(test)]
+mod projected_window_tests {
+    use super::*;
+
+    #[test]
+    fn projected_window_modes_fit_display_and_retain_custom_sizes() {
+        let mut menu = OptionsMenu::new();
+        menu.projected_window = Some(ProjectedWindowSize {
+            current: (1111, 722),
+            limit: (1440, 860),
+        });
+        menu.load_resolution_modes();
+        assert!(menu.resolution_modes.contains(&(1111, 722)));
+        assert!(menu.resolution_modes.contains(&(1280, 720)));
+        assert!(!menu.resolution_modes.contains(&(1440, 900)));
+        assert_eq!(menu.resolution_modes[menu.default_resolution_index()], (1280, 800));
+        menu.load_resolution_modes();
+        assert!(menu.resolution_modes.windows(2).all(|pair| pair[0] < pair[1]));
+    }
+
+    #[test]
+    fn projected_size_is_separate_from_classic_resolution_and_rejects_invalid_values() {
+        let mut pref = UserPreferences::new();
+        pref.set_string("Resolution", "1024 768".into());
+        for bad in ["", "1280", "1920 1080 extra", "800 600", "1280 -1"] {
+            pref.set_string(ProjectedWindowSize::KEY, bad.into());
+            assert_eq!(ProjectedWindowSize::saved(&pref), None);
+        }
+        pref.set_string(ProjectedWindowSize::KEY, "1280 800".into());
+        assert_eq!(ProjectedWindowSize::saved(&pref), Some((1280, 800)));
+        assert_eq!(pref.get_string_or("Resolution", ""), "1024 768");
     }
 }

@@ -65,6 +65,7 @@ pub struct W3DTracerDraw {
     line_end: Coord3D,
     /// C++ `Line3DClass` world transform (independent of drawable after create).
     line_transform: Option<Matrix3D>,
+    last_geometry_frame: Option<u32>,
     scene_line_id: Option<SceneLineId>,
     scene_line_submission: Option<std::sync::Weak<dyn SceneSubmission>>,
     hidden: bool,
@@ -91,6 +92,7 @@ impl W3DTracerDraw {
             line_start: Coord3D::origin(),
             line_end: Coord3D::origin(),
             line_transform: None,
+            last_geometry_frame: None,
             scene_line_id: None,
             scene_line_submission: None,
             hidden: false,
@@ -150,6 +152,7 @@ impl W3DTracerDraw {
             self.line_transform = Some(*transform_mtx);
         }
 
+        self.last_geometry_frame = Some(current_frame);
         self.apply_expiration_decay(current_frame);
 
         // C++ `pos.Translate(Vector3(m_speedInDistPerFrame, 0, 0))` on the Line3D
@@ -419,6 +422,12 @@ impl TracerDrawInterface for W3DTracerDraw {
         transform_mtx: &Matrix3D,
         current_frame: u32,
     ) -> Option<SceneLineDesc> {
+        // Native presentation can publish multiple snapshots of one logic
+        // frame. Reuse an existing draw until the drawable transform resets.
+        // The original draw-module path still advances on every actual draw.
+        if self.line_transform.is_some() && self.last_geometry_frame == Some(current_frame) {
+            return Some(self.current_geometry());
+        }
         Some(W3DTracerDraw::draw_geometry_at_frame(
             self,
             transform_mtx,

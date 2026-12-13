@@ -937,6 +937,10 @@ pub struct RenderableObject {
     pub mesh_scale: f32,
     /// Cull / selection radius for presentation-only draw (no live GameLogic re-read).
     pub selection_radius: f32,
+    /// Local half extents of an authored box. The selection radius includes
+    /// the diagonal and is much too generous for picking beside a building.
+    #[serde(default)]
+    pub pick_box_half_extents: Option<[f32; 2]>,
     /// C++ getHealthBoxDimensions width (geometry major+minor clamp).
     #[serde(default)]
     pub health_box_width: f32,

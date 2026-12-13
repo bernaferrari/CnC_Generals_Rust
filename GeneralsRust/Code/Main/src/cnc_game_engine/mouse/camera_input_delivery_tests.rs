@@ -328,3 +328,27 @@ fn mouse_activity_uses_paused_logic_while_middle_click_duration_uses_client_fram
 
     // Outer Engine calls must use that same owner domain for cursor/scroll.
 }
+
+#[test]
+fn modern_zoom_is_bounded_and_preserves_legacy_map_defaults() {
+    let mut world = owner();
+    let mut client = GameClient::new().unwrap();
+    let (mut modes, mut rotating, mut anchor) = (LookAtHostModes::default(), false, None);
+    let mut input = loan(&mut client, &mut modes, &mut rotating, &mut anchor);
+    let mut effects = ScriptPresentationEffects::default();
+    let (min, max) = world.session_view.camera.settings.bounds();
+    input.modern_zoom(1000., &mut world, &mut effects).unwrap();
+    assert_eq!(world.session_view.camera.native_camera.desired(), max * 1.5);
+    assert_eq!(world.session_view.camera.settings.bounds(), (min, max));
+    let at_limit = world.capture_camera_continuation().unwrap();
+    input.modern_zoom(0.05, &mut world, &mut effects).unwrap();
+    assert_eq!(world.capture_camera_continuation().unwrap(), at_limit);
+    world.set_cinematic_letterbox(true);
+    input.modern_zoom(-1., &mut world, &mut effects).unwrap();
+    assert_eq!(world.session_view.camera.native_camera.desired(), max * 1.5);
+    world.set_cinematic_letterbox(false);
+    input.modern_zoom(-1000., &mut world, &mut effects).unwrap();
+    assert_eq!(world.session_view.camera.native_camera.desired(), min);
+    world.admit_player_camera_height_step(1000., &mut effects).unwrap();
+    assert_eq!(world.session_view.camera.native_camera.desired(), max);
+}

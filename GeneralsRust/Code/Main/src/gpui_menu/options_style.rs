@@ -33,6 +33,8 @@ pub(crate) struct OptionsRow {
     pub index: usize,
     pub caption: Option<String>,
     pub compact: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -212,7 +214,13 @@ pub(super) fn render(
                         .text_color(colors.foreground)
                         .child(SharedString::from(caption.clone()))
                 }))
-                .child(element);
+                .child(element)
+                .children(row.hint.as_ref().map(|hint| {
+                    div()
+                        .text_xs()
+                        .text_color(colors.muted_foreground)
+                        .child(SharedString::from(hint.clone()))
+                }));
             if row.compact {
                 compact_rows.push(cell);
             } else {

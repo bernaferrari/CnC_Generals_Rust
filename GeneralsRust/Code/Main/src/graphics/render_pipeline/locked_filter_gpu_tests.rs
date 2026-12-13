@@ -564,3 +564,25 @@ fn type_two_sea_mirrors_visible_meshes_and_clears_departed_objects() {
     assert_eq!(terrain.visible_sea_level(Mat4::IDENTITY), None);
     assert!(terrain.sea_mirror_targets(Mat4::IDENTITY).is_none());
 }
+
+#[test]
+fn building_pick_leaves_space_beside_an_animated_tower_for_the_unit_behind() {
+    use super::forward_render::rigid_building_pick;
+    let mut tower = item(7, "tower", Vec3::new(4., 0., 0.));
+    tower.set_mesh_local_transform(Mat4::from_translation(Vec3::Y));
+    let key = format!("{}::{}::{}", tower.model_name, tower.mesh_index, tower.material_key);
+    let cache = HashMap::from([(key, triangle("tower", Vec3::ONE))]);
+    let pick = |x, id| {
+        rigid_building_pick(
+            std::slice::from_ref(&tower),
+            &cache,
+            ObjectID(id),
+            Vec3::new(x, 1., 1.),
+            Vec3::new(x, 1., 0.),
+            0.2,
+        )
+    };
+    assert_eq!(pick(4., 7), Some(0.5));
+    assert_eq!(pick(4.2, 7), None);
+    assert_eq!(pick(4., 9), Some(0.2));
+}

@@ -248,14 +248,8 @@ fn structure_placement_model_transform(
 /// C++ `addFactionBibDrawable` local corners are ground-plane (x, y, 0).
 /// TerrainVisual overlay uploads `[corner.x, height, corner.z]`, so map C++ Y → world Z.
 fn structure_placement_bib_transform(world_x: f32, world_z: f32, facing_radians: f32) -> Mat4 {
-    let c = facing_radians.cos();
-    let s = facing_radians.sin();
-    Mat4::from_cols(
-        glam::Vec4::new(c, 0.0, s, 0.0),
-        glam::Vec4::new(-s, 0.0, c, 0.0),
-        glam::Vec4::new(0.0, 1.0, 0.0, 0.0),
-        glam::Vec4::new(world_x, 0.0, world_z, 1.0),
-    )
+    let hull = structure_placement_model_transform(world_x, 0.0, world_z, facing_radians);
+    Mat4::from_cols(hull.x_axis, hull.z_axis, hull.y_axis, hull.w_axis)
 }
 
 /// Authored W3D key for the building being placed (never a footprint circle).
@@ -3000,6 +2994,13 @@ End
         let p = t.transform_point3(Vec3::new(-10.0, -5.0, 0.0));
         assert!((p.x - 90.0).abs() < 1e-4);
         assert!((p.z - 195.0).abs() < 1e-4);
+
+        for angle in [-0.8, 1.3] {
+            let bib = structure_placement_bib_transform(100., 200., angle);
+            let hull = structure_placement_model_transform(100., 0., 200., angle);
+            let corner = bib.transform_point3(Vec3::new(-10., -5., 0.));
+            assert!(corner.abs_diff_eq(hull.transform_point3(Vec3::new(-10., 0., -5.)), 1e-5));
+        }
     }
 
     #[test]

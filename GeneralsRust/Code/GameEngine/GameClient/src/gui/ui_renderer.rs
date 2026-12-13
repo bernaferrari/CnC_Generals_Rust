@@ -608,6 +608,7 @@ pub struct UIRenderer {
 
     // Command batching
     frame_buffers: UIFrameBuffers,
+    presentation: UIFrameBuffers,
     projection: WindowProjection,
     screen_hud: Option<Box<ScreenHud>>,
     diagnostics: UiDiagnosticsState,
@@ -1327,6 +1328,7 @@ impl UIRenderer {
             view_projection: Mat4::IDENTITY,
             current_time: 0.0,
             frame_buffers: UIFrameBuffers::default(),
+            presentation: UIFrameBuffers::default(),
             projection: WindowProjection::default(),
             screen_hud: None,
             diagnostics: UiDiagnosticsState::default(),
@@ -1420,10 +1422,53 @@ impl UIRenderer {
         self.frame_buffers.begin_overlay();
     }
 
+    /// Main can present the same Client postDraw several times. Retire even
+    /// an empty replacement so completed buildings immediately lose the label.
+    /// Only swap queued data, leaving the GPU upload scratch on the renderer.
+    pub(crate) fn finish_client_presentation(&mut self) {
+        self.clear_client_presentation();
+        let src = &mut self.frame_buffers;
+        let dst = &mut self.presentation;
+        std::mem::swap(&mut dst.queued_vertices, &mut src.queued_vertices);
+        std::mem::swap(&mut dst.queued_indices, &mut src.queued_indices);
+        std::mem::swap(&mut dst.queued_draws, &mut src.queued_draws);
+        std::mem::swap(&mut dst.draw_commands, &mut src.draw_commands);
+    }
+
+    pub(crate) fn clear_client_presentation(&mut self) {
+        if !self.presentation.queued_draws.is_empty() {
+            // Retained glyph quads address atlas pages. Age them only when
+            // their last possible repaint is over, even at 120+ Hz.
+            self.text_atlas.end_frame();
+        }
+        self.presentation.clear_all();
+    }
+
+    /// Replay the completed Client batch before the per-present windows,
+    /// cursor and display layers. Sorting and GPUI projection mutate only
+    /// the working copy, never the saved command order or texture handles.
+    pub fn begin_presentation_overlay_frame(&mut self) {
+        self.begin_overlay_frame();
+        let src = &self.presentation;
+        let dst = &mut self.frame_buffers;
+        let vertex_base = dst.queued_vertices.len() as u32;
+        let index_base = dst.queued_indices.len() as u32;
+        dst.queued_vertices.extend_from_slice(&src.queued_vertices);
+        dst.queued_indices.extend(src.queued_indices.iter().map(|i| i + vertex_base));
+        dst.queued_draws.extend(src.queued_draws.iter().cloned().map(|mut draw| {
+            draw.index_start += index_base;
+            draw
+        }));
+        dst.draw_commands.extend_from_slice(&src.draw_commands);
+    }
+
     /// Enable projection for exactly this host and world. The default path
     /// queues the same calls on the normal WGPU frame.
     pub fn set_screen_hud_projection(&mut self, world_epoch: Option<u64>) {
         if self.screen_hud.as_ref().map(|hud| hud.world_epoch) != world_epoch {
+            // A render-only wake may be the first frame after Ctrl+Shift+H.
+            // The classic batch includes screen text that GPUI now owns.
+            self.clear_client_presentation();
             self.screen_hud = world_epoch.map(|world_epoch| Box::new(ScreenHud {
                 world_epoch,
                 ..Default::default()
@@ -2344,7 +2389,9 @@ impl UIRenderer {
         self.projection.labels.clear();
         self.projection.video.clear();
         self.frame_buffers.end();
-        self.text_atlas.end_frame();
+        if self.presentation.queued_draws.is_empty() {
+            self.text_atlas.end_frame();
+        }
     }
 
     /// Current screen size in pixels.
@@ -3014,6 +3061,41 @@ mod video_texture_reuse_tests {
         ))
         .ok()?;
         Some((Arc::new(device), Arc::new(queue)))
+    }
+
+    #[test]
+    fn client_presentation_survives_render_only_frames_without_replaying_windows() {
+        crate::test_support::ensure_ambient_host();
+        let Some((device, queue)) = test_device_and_queue() else { return };
+        let mut ui = UIRenderer::new(device, queue, TextureFormat::Bgra8Unorm).unwrap();
+        ui.draw_text_simple("Building: 42%", Vec2::new(140., 90.), 12., [1.; 4]).unwrap();
+        let label = ui.frame_buffers.queued_vertices.clone();
+        assert!(!label.is_empty());
+        ui.finish_client_presentation();
+        for _ in 0..5 {
+            ui.begin_presentation_overlay_frame();
+            assert_eq!(ui.queued_draw_command_count(), 1);
+            assert_eq!(ui.frame_buffers.queued_vertices[0].position, label[0].position);
+            assert_eq!(ui.frame_buffers.queued_vertices[0].tex_coord, label[0].tex_coord);
+            ui.begin_window_projection();
+            ui.draw_rect(UIRect::new(0., 0., 20., 20.), [1.; 4], 0.);
+            ui.project_windows(|_| true);
+            assert_eq!(ui.queued_draw_command_count(), 1);
+            ui.end_frame();
+        }
+        ui.finish_client_presentation();
+        ui.begin_presentation_overlay_frame();
+        assert_eq!(ui.queued_draw_command_count(), 0);
+        ui.end_frame();
+
+        for backend in [Some(8), None, Some(8), Some(9)] {
+            ui.draw_rect(UIRect::new(0., 0., 20., 20.), [1.; 4], 0.);
+            ui.finish_client_presentation();
+            ui.set_screen_hud_projection(backend);
+            ui.begin_presentation_overlay_frame();
+            assert_eq!(ui.queued_draw_command_count(), 0, "stale HUD after switch to {backend:?}");
+            ui.end_frame();
+        }
     }
 
     #[test]
