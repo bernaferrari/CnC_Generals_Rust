@@ -557,6 +557,11 @@ impl Shell {
         // Always clear the flag when turning shell-map off; background work still
         // requires an active shell (matches C++ presentation while shell is up).
         self.shell_map_on = false;
+        // The host already covers the map restart behind its live menu.
+        if effects.menu_host.as_deref().is_some_and(|host| host.host_presents_startup) {
+            self.clear_background = false;
+            return;
+        }
         if !self.is_shell_active {
             return;
         }

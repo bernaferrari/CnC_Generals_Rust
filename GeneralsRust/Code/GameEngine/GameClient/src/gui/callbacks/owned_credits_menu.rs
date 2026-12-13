@@ -38,18 +38,40 @@ fn queue_pop(effects: &mut WindowEventEffects<'_>) {
             }
         });
 }
-pub(crate) fn init(layout: &WindowLayout, effects: &mut WindowEventEffects<'_>) {
-    effects.request_shell_map(false);
-    let Some(parent) = parent(layout) else {
-        log::warn!("receiving Credits layout has no parent window");
-        return;
-    };
-    let mut credits = CreditsManager::new();
+// Keep the original file untouched, including localized text, columns,
+ // colors, spacing and scroll timing. Restore the parser’s initial style.
+fn with_port_credit(source: &str) -> String {
+    let mut lines = source.lines();
+    let mut result = String::with_capacity(source.len() + 200);
+    for line in lines.by_ref() {
+        result.push_str(line);
+        result.push('\n');
+        if line.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("Credits") {
+            result.push_str(concat!(
+                "Style = MINORTITLE\nText = \"Rewritten in Rust in 2026 by\"\n",
+                "Style = TITLE\nText = \"Bernardo Ferrari\"\nBlank\nBlank\n",
+                "Text = \"Original Game Credits\"\nBlank\nStyle = NORMAL\n"
+            ));
+            for entry in lines {
+                result.push_str(entry);
+                result.push('\n');
+            }
+            break;
+        }
+    }
+    result
+}
+
+pub(crate) fn load_roll(effects: &mut WindowEventEffects<'_>) -> CreditsManager {
     const PATH: &str = "Data/INI/Credits.ini";
+    let mut credits = CreditsManager::new();
     let loaded = effects.with_manager_ref(|manager| {
-        match manager.read_ui_definition(PATH)? {
-            Some(content) => credits.load_content(&content, |key| manager.fetch_game_text(key)),
-            None => credits.load_from_path(PATH)?,
+        let source = manager.read_ui_definition(PATH)?.or_else(|| std::fs::read_to_string(PATH).ok());
+        if let Some(content) = source {
+            credits.load_content(&with_port_credit(&content), |key| manager.fetch_game_text(key));
+        } else if let Err(err) = credits.load_from_path(PATH) {
+            credits.load_content(&with_port_credit("Credits\nEnd"), str::to_owned);
+            return Err(err);
         }
         Ok::<_, String>(())
     });
@@ -57,6 +79,39 @@ pub(crate) fn init(layout: &WindowLayout, effects: &mut WindowEventEffects<'_>) 
         log::warn!("credits load failed: {error}");
     }
     credits.init();
+    credits
+}
+
+/// GPUI drives the same roll and soundtrack without a CreditsMenu.wnd parent.
+pub fn open_roll(effects: &mut WindowEventEffects<'_>) -> CreditsManager {
+    // The native roll is opaque. Tearing down the background here would send
+    // Menu -> Loading -> Menu and discard this roll as it starts.
+    let roll = load_roll(effects);
+    start_credits_music(effects);
+    roll
+}
+
+pub fn close_roll(effects: &mut WindowEventEffects<'_>) {
+    stop_credits_music(effects);
+}
+
+#[test]
+fn port_credit_precedes_untouched_retail_lines() {
+    let original = "ScrollRate = 2\nStyle = COLUMN\nText = CREDITS:Team\nText = Name\nEnd\n";
+    let text = with_port_credit(&format!("; data\n Credits ; staff\n{original}"));
+    assert!(text.ends_with(original));
+    assert!(text.find("Rewritten in Rust in 2026 by").unwrap() < text.find("Bernardo Ferrari").unwrap());
+    assert!(text.find("Bernardo Ferrari").unwrap() < text.find("Original Game Credits").unwrap());
+    assert!(text.find("Original Game Credits").unwrap() < text.find("CREDITS:Team").unwrap());
+}
+
+pub(crate) fn init(layout: &WindowLayout, effects: &mut WindowEventEffects<'_>) {
+    effects.request_shell_map(false);
+    let Some(parent) = parent(layout) else {
+        log::warn!("receiving Credits layout has no parent window");
+        return;
+    };
+    let credits = load_roll(effects);
     parent
         .borrow_mut()
         .set_user_data(CreditsWindowState { credits });

@@ -77,7 +77,11 @@ impl HudArt {
             }
             &self.page.as_ref()?.1
         };
-        let image = super::crop_menu_artwork(source, page).map(gpui_image);
+        let image = super::crop_menu_artwork(source, page).map(|mut image| {
+            let top = (source.get_uv().min.y * page.height() as f32).round() as u32;
+            super::surface::flatten_command_well(source.get_filename(), top, &mut image);
+            gpui_image(image)
+        });
         self.images.insert(name.to_owned(), image.clone());
         image
     }
@@ -88,6 +92,7 @@ pub(crate) struct Hud {
     pub(crate) delegated: Vec<i32>,
     size: (i32, i32),
     panels: Vec<panels::Panel>,
+    pub(super) outcome: Option<panels::Banner>,
     icons: Vec<Icon>,
     scheme_images: Vec<scheme_image::SchemeImage>,
     production: Option<(Rect, u8, i32)>,
@@ -713,6 +718,16 @@ impl CnCGameEngine {
         let Some(host) = self.gpui_menu.as_mut() else {
             return false;
         };
+        // The backend switch is independent of temporary pause/menu visibility.
+        // Opt in before the next script action can request an outcome window.
+        let native = host.hud_enabled;
+        if self.game_client.window_manager_owner_ref()
+            .with_manager_ref(|manager| manager.host_draws_outcomes() != native)
+        {
+            self.game_client.with_window_event_effects(None, |effects| {
+                effects.with_manager(|manager, effects| manager.set_host_draws_outcomes(native, effects));
+            });
+        }
         // A restored match can bind the same names to different atlas pages.
         if host.hud_art.world_epoch != self.host_direct_visual_world_epoch {
             host.hud_art.world_epoch = self.host_direct_visual_world_epoch;
@@ -757,6 +772,7 @@ impl CnCGameEngine {
                             }).or_else(||super::decode_menu_page(filename,&self.application_assets))
                         })
                     };
+                    hud.outcome = panels::Banner::read(manager, &mut resolve);
                     if host.surface.radar.hero_reticle.is_none() {
                         host.surface.radar.hero_reticle = resolve("HeroReticle");
                     }
@@ -911,7 +927,7 @@ impl CnCGameEngine {
                         }
                     }
                     if modern_production && !host.classic_buttons
-                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty()
+                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
                         && let Some(frame) = self.last_presentation_frame.as_ref()
                         && let Some(alert) = host.damage.as_ref()
                     {
@@ -919,7 +935,7 @@ impl CnCGameEngine {
                             frame.frame.0, &self.game_logic.session_view.camera);
                     }
                     if active && host.modern_camera && !host.classic_buttons
-                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty()
+                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
                         && let Some(preview) = self.pending_structure_placement.as_ref()
                     {
                         hud.placement = Some(placement::PlacementHint::read(
@@ -937,7 +953,7 @@ impl CnCGameEngine {
                             (bounds.0..bounds.0 + bounds.2).contains(&x)
                                 && (bounds.1..bounds.1 + bounds.3).contains(&y)
                         });
-                        if hud.panels.is_empty() && hud.placement.is_none() {
+                        if hud.panels.is_empty() && hud.outcome.is_none() && hud.placement.is_none() {
                             if !expanded && hud.tip.is_none()
                                 && let Some((cash, _, _)) = hud.cash.as_ref()
                                 && let Some(player) = self.game_logic.get_player(self.current_player_id)

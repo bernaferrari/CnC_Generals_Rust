@@ -36,7 +36,7 @@ use crate::gui::callbacks::message_box::{
     ex_message_box_ok_cancel, message_box_ok, message_box_ok_cancel, quit_message_box_yes_no,
 };
 use crate::gui::campaign_launch_host_bridge::{
-    HostCampaignLaunchDescriptor, MenuHostRequest, QueuedMenuHostRequest,
+    HostCampaignLaunchDescriptor, MenuHostRequest, MenuLaunchSource, QueuedMenuHostRequest,
 };
 use crate::gui::campaign_manager::GameDifficulty as CampaignDifficulty;
 use crate::gui::game_window::{
@@ -468,6 +468,84 @@ fn network_compat<'a>(
         .network_compat()
 }
 
+
+/// A native confirmation already closed its own UI. Preserve the script
+/// hook and clear messages without popping an unrelated shell layout.
+pub fn quit_native_shell(effects: &mut WindowEventEffects<'_>) {
+    if !effects.menu_lifecycle_pending() {
+        MainMenu::perform_quit_now(effects, false);
+    }
+}
+
+/// MainMenu.cpp separates selecting a side from committing its difficulty.
+/// In the native shell these are one semantic request. Only the Challenge
+/// roster still needs a shell layout. An ordinary campaign has no animation
+/// to finish and must never enqueue a WND shutdown receipt.
+pub fn launch_native_campaign(
+    side: &str,
+    difficulty: u8,
+    challenge: bool,
+    effects: &mut WindowEventEffects<'_>,
+) -> Result<(), String> {
+    launch_campaign_from_profile(side, difficulty, challenge, effects, "Options.ini")
+}
+
+fn launch_campaign_from_profile(
+    side: &str,
+    difficulty: u8,
+    challenge: bool,
+    effects: &mut WindowEventEffects<'_>,
+    profile: &str,
+) -> Result<(), String> {
+    let diff = match difficulty {
+        0 => GameDifficulty::Easy,
+        1 => GameDifficulty::Normal,
+        2 => GameDifficulty::Hard,
+        _ => return Err("Unknown campaign difficulty".into()),
+    };
+    if effects.menu_lifecycle_pending() {
+        return Ok(());
+    }
+    if effects.menu_host.is_none() || effects.menu_world.is_none() {
+        return Err("Campaign host unavailable".into());
+    }
+    if !MainMenu::is_first_cd_present() {
+        return Err(MainMenuError::CDCheckFailed.to_string());
+    }
+    let manager = effects.campaign_manager.as_deref_mut()
+        .ok_or_else(|| "Campaign manager unavailable".to_string())?;
+    if !challenge {
+        let valid = matches!(side, "USA" | "GLA" | "China")
+            && manager.find_campaign(side)
+                .and_then(|campaign| campaign.get_next_mission(None))
+                .is_some_and(|mission| !mission.map_name.is_empty());
+        if !valid {
+            return Err(format!("Missing first mission for {side}"));
+        }
+        manager.set_campaign(side);
+    } else if effects.window_manager_owner.is_none() {
+        return Err("Challenge roster unavailable".into());
+    }
+    manager.set_game_difficulty(MainMenu::to_campaign_difficulty(diff));
+    MainMenu::record_campaign_difficulty(diff, effects, profile);
+    if challenge {
+        MainMenu::execute_action(
+            PendingMainMenuAction::PushShellScreen("Menus/ChallengeMenu.wnd"),
+            None,
+            effects,
+            None,
+        );
+    } else {
+        let descriptor = MainMenu::campaign_descriptor(effects)
+            .ok_or_else(|| MainMenuError::CampaignNotSelected.to_string())?;
+        effects.request_menu_host(MenuHostRequest::StartCampaign {
+            descriptor,
+            clear_previous: effects.menu_world().in_game,
+            source: MenuLaunchSource::MainMenu,
+        });
+    }
+    Ok(())
+}
 
 impl MainMenu {
     fn hide_receiving_window_with_lent(
@@ -1491,7 +1569,7 @@ impl MainMenu {
             }
             PendingMainMenuAction::LaunchWorldBuilder => Self::launch_world_builder(effects),
             PendingMainMenuAction::QuitRequest => Self::perform_quit_request(effects),
-            PendingMainMenuAction::QuitNow => Self::perform_quit_now(effects),
+            PendingMainMenuAction::QuitNow => Self::perform_quit_now(effects, true),
             PendingMainMenuAction::Focus(id) => Self::focus_window(id, effects),
             PendingMainMenuAction::CampaignCdDialog(diff) => {
                 Self::show_campaign_cd_dialog(diff, effects)
@@ -1537,11 +1615,13 @@ impl MainMenu {
             .push((PendingMainMenuAction::QuitNow, None));
     }
 
-    fn perform_quit_now(effects: &mut WindowEventEffects<'_>) {
+    fn perform_quit_now(effects: &mut WindowEventEffects<'_>, pop_layout: bool) {
         effects.request_menu_host(MenuHostRequest::SignalUiInteract(
             THE_SHELL_HOOK_NAMES[SHELL_SCRIPT_HOOK_MAIN_MENU_EXIT_SELECTED as usize],
         ));
-        queue_shell_pop(effects);
+        if pop_layout {
+            queue_shell_pop(effects);
+        }
         effects.request_menu_host(MenuHostRequest::Quit);
         if effects.menu_world().in_game {
             effects
@@ -2033,6 +2113,18 @@ impl MainMenu {
         Self::setup_game_start(&mut state, map_name, diff, effects, None);
     }
 
+    fn record_campaign_difficulty(
+        diff: GameDifficulty,
+        effects: &mut WindowEventEffects<'_>,
+        profile: &str,
+    ) {
+        let mut prefs = UserPreferences::new();
+        let _ = prefs.load(profile);
+        prefs.set_int("CampaignDifficulty", diff as i32);
+        let _ = prefs.write();
+        effects.request_menu_host(MenuHostRequest::SetDifficulty(diff as i32));
+    }
+
     /// Prepare campaign game
     /// Port of prepareCampaignGame() - C++ lines 275-286
     fn prepare_campaign_game(
@@ -2049,11 +2141,7 @@ impl MainMenu {
             campaign_manager.set_game_difficulty(Self::to_campaign_difficulty(diff));
             campaign_manager.get_current_map().unwrap_or_default()
         };
-        let mut prefs = UserPreferences::new();
-        let _ = prefs.load("Options.ini");
-        prefs.set_int("CampaignDifficulty", diff as i32);
-        let _ = prefs.write();
-        effects.request_menu_host(MenuHostRequest::SetDifficulty(diff as i32));
+        Self::record_campaign_difficulty(diff, effects, "Options.ini");
 
         state.button_pushed = false;
         Self::transition_reverse(
@@ -2160,18 +2248,8 @@ impl MainMenu {
         });
     }
 
-    /// Do game start
-    /// Port of doGameStart() - C++ lines 306-321
-    fn do_game_start(
-        state: &mut MainMenuState,
-        layout: &dyn std::any::Any,
-        effects: &mut WindowEventEffects<'_>,
-    ) -> MainMenuResult<()> {
-        state.start_game = false;
-
-        let Some(campaign_manager) = effects.campaign_manager.as_deref_mut() else {
-            return Ok(());
-        };
+    fn campaign_descriptor(effects: &WindowEventEffects<'_>) -> Option<HostCampaignLaunchDescriptor> {
+        let campaign_manager = effects.campaign_manager.as_deref()?;
         let (difficulty, rank_points, campaign_name, campaign_player_faction, map_name) = {
             let campaign = campaign_manager.get_current_campaign();
             (
@@ -2191,7 +2269,7 @@ impl MainMenu {
         // identity at the moment this exact MSG_NEW_GAME is enqueued; a later
         // HUD faction is not a valid substitute.  Normal campaigns do not
         // select a challenge template here.
-        let descriptor = HostCampaignLaunchDescriptor {
+        Some(HostCampaignLaunchDescriptor {
             map_name,
             campaign_name,
             campaign_player_faction,
@@ -2203,6 +2281,20 @@ impl MainMenu {
             difficulty_code: difficulty,
             rank_points,
             max_fps: None,
+        })
+    }
+
+    /// Do game start
+    /// Port of doGameStart() - C++ lines 306-321
+    fn do_game_start(
+        state: &mut MainMenuState,
+        layout: &dyn std::any::Any,
+        effects: &mut WindowEventEffects<'_>,
+    ) -> MainMenuResult<()> {
+        state.start_game = false;
+
+        let Some(descriptor) = Self::campaign_descriptor(effects) else {
+            return Ok(());
         };
         let clear_previous = effects.menu_world().in_game;
         let source_layout = layout

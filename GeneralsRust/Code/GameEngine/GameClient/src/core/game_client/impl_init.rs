@@ -124,6 +124,7 @@ impl GameClient {
             message_stream: crate::message_stream::message_stream::MessageStream::new(),
             input_authority,
             shell_game_first_load: true,
+            host_startup_notice: None,
             window_videos: crate::gui::window_video_manager::ClientWindowVideos::new(),
             load_screen_runtime: crate::gui::load_screen::LoadScreenRuntime::default(),
             load_screen_messages: Vec::new(),
@@ -325,6 +326,47 @@ impl GameClient {
                 Some(&mut *hooks),
             )
         })?
+    }
+
+    /// Set once before display initialization. The original client and a WND
+    /// host keep their own startup layouts, including the hidden replay tree.
+    pub fn set_host_presents_startup(&mut self, enabled: bool) {
+        self.menu_host.host_presents_startup =
+            enabled && self.input_authority == ClientInputAuthority::NativeHosted;
+    }
+
+    pub fn host_presents_startup(&self) -> bool {
+        self.menu_host.host_presents_startup
+    }
+
+    /// ShellGameLoadScreen and the low-memory LegalPage use this same label.
+    /// A native host displays it without sleeping on the window event thread.
+    pub fn begin_host_startup_notice(&mut self, play_intro: bool) {
+        if !self.host_presents_startup() || !self.shell_game_first_load {
+            return;
+        }
+        self.shell_game_first_load = false;
+        if !play_intro {
+            return;
+        }
+        let text = self.ensure_game_text_store();
+        let (notice, found) = text.write().unwrap_or_else(|e| e.into_inner())
+            .fetch_with_exists_owned("GUI:EACopyright");
+        if found && !notice.trim().is_empty() {
+            self.host_startup_notice = Some((notice, Instant::now()));
+        }
+    }
+
+    pub fn host_startup_notice(&self) -> Option<&str> {
+        self.host_startup_notice.as_ref().map(|(text, _)| text.as_str())
+    }
+
+    pub fn host_startup_notice_active(&self) -> bool {
+        self.host_startup_notice.as_ref().is_some_and(|(_, start)| {
+            start.elapsed() < Duration::from_millis(u64::from(
+                crate::gui::load_screen::SHELL_GAME_LEGAL_HOLD_MILLIS,
+            ))
+        })
     }
 
     /// Admit effective settings to this client without publishing a recipient.
@@ -594,21 +636,25 @@ impl GameClient {
         self.startup_sizzle_pending = false;
 
         // C++ parity: show a blank transition window while subsystems reset.
-        let reset_background = self.with_window_event_effects(None, |effects| {
-            effects.with_manager(|manager, effects| {
-                manager
-                    .create_layout_with_windows("Menus/BlankWindow.wnd", effects)
-                    .ok()
-                    .map(|(layout, _)| {
-                        layout.borrow_mut().hide(manager, false);
-                        layout.borrow_mut().bring_forward(manager);
-                        if let Some(window) = layout.borrow().get_first_window() {
-                            window.borrow_mut().clear_status(WindowStatus::IMAGE);
-                        }
-                        layout
-                    })
+        let reset_background = if self.host_presents_startup() {
+            None
+        } else {
+            self.with_window_event_effects(None, |effects| {
+                effects.with_manager(|manager, effects| {
+                    manager
+                        .create_layout_with_windows("Menus/BlankWindow.wnd", effects)
+                        .ok()
+                        .map(|(layout, _)| {
+                            layout.borrow_mut().hide(manager, false);
+                            layout.borrow_mut().bring_forward(manager);
+                            if let Some(window) = layout.borrow().get_first_window() {
+                                window.borrow_mut().clear_status(WindowStatus::IMAGE);
+                            }
+                            layout
+                        })
+                })
             })
-        });
+        };
 
         // GameClient.cpp:435 resets InGameUI before destroying Drawables.
         // Its popup clear destroys the WND before resuming the paired world
@@ -977,11 +1023,17 @@ impl GameClient {
 
         {
             log::info!("init_display_subsystems: initializing IME manager");
-            self.with_window_event_effects(None, |effects| {
-                effects.with_manager(|manager, effects| {
-                    crate::gui::ime_manager::initialize_receiving_ime(manager, effects)
-                })
-            });
+            if self.host_presents_startup() {
+                // The WND candidate list is also created on demand if an
+                // original text control is opened later.
+                self.window_manager_owner.with_manager(|manager| self.ime.reset(manager));
+            } else {
+                self.with_window_event_effects(None, |effects| {
+                    effects.with_manager(|manager, effects| {
+                        crate::gui::ime_manager::initialize_receiving_ime(manager, effects)
+                    })
+                });
+            }
         }
 
         {
@@ -1568,14 +1620,20 @@ impl GameClient {
         if let Some(handle) = self.visual_world.as_ref() {
             ui.bind_logic_world(handle.world_services());
         }
-        // InGameUI.cpp:1157 creates this layout unconditionally. Recorder's
-        // initControls only changes the visibility of the existing window.
+        // InGameUI.cpp creates the transport eagerly. The native shell can
+        // defer the hidden WND transport until a replay actually needs it.
+        if !self.host_presents_startup() {
+            self.ensure_replay_transport();
+        }
+        Ok(())
+    }
+
+    fn ensure_replay_transport(&mut self) {
         self.with_window_event_effects(None, |effects| {
             effects.with_manager(|manager, effects| {
                 crate::gui::callbacks::replay_controls::create_replay_control(manager, effects)
             })
         });
-        Ok(())
     }
 
     fn ensure_receiving_in_game_ui(&mut self) {
@@ -2106,6 +2164,9 @@ impl GameClient {
     }
 
     pub fn admit_replay_control_visibility(&mut self, hidden: bool) {
+        if self.host_presents_startup() && !hidden {
+            self.ensure_replay_transport();
+        }
         self.window_manager_owner.with_manager(|manager| {
             crate::gui::callbacks::replay_controls::apply_replay_control_visibility_owned(
                 manager, hidden,
@@ -2201,6 +2262,75 @@ mod native_world_install_tests {
 #[cfg(test)]
 mod load_screen_latch_owner_tests {
     use super::GameClient;
+
+    #[test]
+    fn hosted_startup_and_reset_do_not_construct_hidden_layouts() {
+        let mut client = GameClient::new_with_input_authority(
+            super::ClientInputAuthority::NativeHosted,
+        ).unwrap();
+        client.set_host_presents_startup(true);
+        let owner = client.window_manager_owner();
+        owner.with_manager(|manager| {
+            manager.bind_layout_source(|path| panic!("unexpected startup layout {path}"));
+        });
+        client.init_display_subsystems_with_startup_content(None, &Default::default(), None).unwrap();
+        client.init_receiving_in_game_ui().unwrap();
+        client.admit_replay_control_visibility(true);
+        client.ensure_shell_visible(None).unwrap();
+        client.activate_shell_after_startup().unwrap();
+        let mut audio = crate::gui::menu_audio::SilentMenuAudio::new();
+        client.with_load_screen_hooks(&mut audio, |hooks| {
+            hooks.ensure_background_window().unwrap();
+            hooks.begin_load_screen(generals_game_domain::primitives::GAME_SHELL, false).unwrap();
+            hooks.end_load_screen();
+        }).unwrap();
+        client.with_receiving_shell(None, |shell, effects| {
+            shell.set_shell_active(true);
+            shell.apply_shell_map_presentation(true, effects);
+            shell.apply_shell_map_presentation(false, effects);
+        }).unwrap();
+        client.reset().unwrap();
+        assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 0);
+        assert!(client.host_presents_startup());
+        owner.with_manager(|manager| {
+            manager.bind_layout_source(|path| {
+                assert_eq!(path, "Window/ReplayControl.wnd");
+                Ok(Some(concat!(
+                    "FILE_VERSION = 2;\nWINDOW\nWINDOWTYPE = USER;\n",
+                    "NAME = \"ReplayControl.wnd:ParentReplayControl\";\n",
+                    "STATUS = ENABLED+HIDDEN+SEE_THRU;\nEND\n",
+                ).into()))
+            });
+        });
+        client.admit_replay_control_visibility(false);
+        client.admit_replay_control_visibility(false);
+        owner.with_manager_ref(|manager| {
+            let replay = manager.find_window_by_name("ReplayControl.wnd:ParentReplayControl").unwrap();
+            assert!(!replay.borrow().is_hidden());
+            assert_eq!(manager.window_count(), 1);
+        });
+    }
+
+    #[test]
+    fn host_legal_notice_is_localized_and_quick_start_does_not_block() {
+        let make_client = || {
+            let mut client = GameClient::new_with_input_authority(
+                super::ClientInputAuthority::NativeHosted,
+            ).unwrap();
+            client.set_host_presents_startup(true);
+            client.ensure_game_text_store().write().unwrap()
+                .replace_map_strings("GUI:EACopyright\n\"Local notice\"\nEND\n");
+            client
+        };
+        let mut regular = make_client();
+        let mut quick = make_client();
+        regular.begin_host_startup_notice(true);
+        quick.begin_host_startup_notice(false);
+        assert_eq!(regular.host_startup_notice(), Some("Local notice"));
+        assert!(regular.host_startup_notice_active());
+        assert!(quick.host_startup_notice().is_none());
+        assert!(!quick.host_startup_notice_active());
+    }
 
     #[test]
     fn replay_controls_load_after_early_window_events_and_follow_the_recorder() {

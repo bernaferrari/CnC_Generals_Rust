@@ -146,6 +146,8 @@ impl QueuedMenuHostRequest {
 /// Receiving-client transport only. Campaign runtime state stays in CampaignManager.
 #[derive(Default)]
 pub struct MenuHostMailbox {
+    /// The hosting window can own its splash and reset cover before a shell exists.
+    pub(crate) host_presents_startup: bool,
     requests: Vec<QueuedMenuHostRequest>,
     pub(crate) options: crate::gui::options_host_bridge::HostOptionsBridge,
     shell_map: ShellMapSettings,

@@ -2850,7 +2850,7 @@ impl GameClient {
     }
 
     fn should_activate_shell_after_startup(&self) -> bool {
-        self.menu_host.shell_map_settings().initial_file.is_empty()
+        !self.host_presents_startup() && self.menu_host.shell_map_settings().initial_file.is_empty()
     }
 
     fn activate_shell_after_startup(&mut self) -> GameClientResult<()> {
@@ -2988,7 +2988,7 @@ impl GameClient {
                 global.allow_exit_out_of_movies = true;
                 global.after_intro = false;
                 drop(global);
-                if low_res_movies {
+                if low_res_movies && !self.host_presents_startup() {
                     self.show_low_memory_legal_page(&mut display)?;
                 }
                 drop(display);

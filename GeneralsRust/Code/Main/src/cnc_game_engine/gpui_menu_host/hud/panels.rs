@@ -1,5 +1,6 @@
 //! Read a complete, immutable panel before taking over its paint slot.
-//! WND owns visibility, focus, localization, hit testing and callbacks.
+//! Passive script banners use only layout data. WND retains focus, hit
+//! testing and callbacks for interactive or customized panels.
 //! Unknown visible children or unavailable artwork keep the whole original
 //! draw, so a partially decoded panel never swallows a working control.
 use super::*;
@@ -14,9 +15,88 @@ pub(super) struct Panel {
 
 #[derive(PartialEq)]
 enum Content {
-    Banner(Rect, Artwork),
+    Banner(Banner),
     Notice(Label, Action),
     Promotions(Promotions),
+}
+
+#[derive(PartialEq)]
+pub(in crate::cnc_game_engine::gpui_menu_host) struct Banner {
+    bounds: Rect,
+    image: Rect,
+    face: BannerFace,
+}
+
+#[derive(PartialEq)]
+enum BannerFace {
+    Image(Artwork),
+    Caption(String),
+}
+
+impl Banner {
+    pub(super) fn read(
+        manager: &WindowManager,
+        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+    ) -> Option<Self> {
+        let banner = manager.outcome_banner()?;
+        let rect = |(x, y, w, h)| Rect(x, y, w, h);
+        Some(Self {
+            bounds: rect(banner.frame),
+            image: rect(banner.image),
+            face: match resolve(banner.artwork) {
+                Some(art) => BannerFace::Image(art),
+                None => {
+                    // A missing atlas must never leave a player guessing the result.
+                    let label = manager.fetch_game_text(match banner.artwork {
+                        "Victorious" => "GUI:Victory",
+                        "Defeated" => "GUI:Defeat",
+                        _ => "GUI:GameOver",
+                    });
+                    BannerFace::Caption(if label.is_empty() || label.starts_with("MISSING:") {
+                        banner.artwork.to_owned()
+                    } else {
+                        label
+                    })
+                }
+            },
+        })
+    }
+
+    pub(in crate::cnc_game_engine::gpui_menu_host) fn paint(
+        &self,
+        layer: Div,
+        sx: f32,
+        sy: f32,
+    ) -> Div {
+        let aspect = (self.image.2 as f32 * sx).max(1.) / (self.image.3 as f32 * sy).max(1.);
+        layer
+            .child(
+                self.bounds
+                    .layer(sx, sy)
+                    .bg(rgb(0x081625))
+                    .border_1()
+                    .border_color(rgb(0x8499ad)),
+            )
+            .child(match &self.face {
+                BannerFace::Image(art) => self.image.layer(sx, sy).child(
+                    img(art.clone())
+                        .size_full()
+                        .aspect_ratio(aspect)
+                        .object_fit(ObjectFit::Fill),
+                ),
+                BannerFace::Caption(label) => self
+                    .image
+                    .layer(sx, sy)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_center()
+                    .font_weight(FontWeight::BOLD)
+                    .text_size(px((self.image.3 as f32 * sy * 0.22).clamp(16., 54.)))
+                    .text_color(rgb(0xffdc94))
+                    .child(label.clone()),
+            })
+    }
 }
 
 #[derive(PartialEq)]
@@ -337,7 +417,11 @@ impl Panel {
                     return None;
                 }
                 let image = win.instance_data().enabled_draw_data[0].image.as_ref()?;
-                Content::Banner(Rect::from_window(&win), resolve(&image.name)?)
+                Content::Banner(Banner {
+                    bounds: Rect::from_window(root),
+                    image: Rect::from_window(&win),
+                    face: BannerFace::Image(resolve(&image.name)?),
+                })
             }
             _ => return None,
         };
@@ -351,25 +435,7 @@ impl Panel {
     pub(super) fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
         match &self.content {
             Content::Promotions(view) => view.paint(layer, &self.bounds, sx, sy),
-            Content::Banner(rect, art) => {
-                let aspect = (rect.2 as f32 * sx).max(1.) / (rect.3 as f32 * sy).max(1.);
-                layer
-                    .child(
-                        self.bounds
-                            .layer(sx, sy)
-                            .bg(rgb(0x081625))
-                            .border_1()
-                            .border_color(rgb(0x8499ad)),
-                    )
-                    .child(
-                        rect.layer(sx, sy).child(
-                            img(art.clone())
-                                .size_full()
-                                .aspect_ratio(aspect)
-                                .object_fit(ObjectFit::Fill),
-                        ),
-                    )
-            }
+            Content::Banner(banner) => banner.paint(layer, sx, sy),
             Content::Notice(message, button) => layer
                 .child(
                     self.bounds
@@ -458,6 +524,40 @@ pub(in crate::cnc_game_engine::gpui_menu_host) fn check_retail_panel(
     let panel = Panel::read(&root, &manager, || None, &mut resolve)
         .unwrap_or_else(|| panic!("missing GPUI snapshot for {file}: {}", root.get_name()));
     assert_eq!(panel.id, root.get_id());
+    if let Content::Banner(original) = &panel.content {
+        // Parse exactly the same retail file without creating widgets. Compare
+        // its final geometry, then switch HUD backend with the banner open.
+        let mut native = WindowManager::new();
+        WindowEventEffects::with_standalone(|effects| {
+            native.set_host_draws_outcomes(true, effects);
+            native.create_script_message_window(script.to_str().unwrap(), effects);
+            assert!(native.get_window_list().is_empty(), "{file}");
+            let banner = Banner::read(&native, &mut |name| {
+                assert_eq!(name, assets[0]);
+                Some(art.clone())
+            })
+            .unwrap_or_else(|| panic!("missing native {file}"));
+            assert_eq!(banner.bounds, original.bounds);
+            assert_eq!(banner.image, original.image);
+            assert!(
+                matches!(Banner::read(&native, &mut |_| None).unwrap().face, BannerFace::Caption(label) if !label.is_empty())
+            );
+            native.set_screen_size(3840, 2160);
+            let resized = Banner::read(&native, &mut |_| Some(art.clone())).unwrap();
+            assert!(resized.bounds.2 > original.bounds.2);
+            native.set_host_draws_outcomes(false, effects);
+            assert!(native.outcome_banner().is_none());
+            let materialized = native.get_window_list()[0].clone();
+            assert_eq!(Rect::from_window(&materialized.borrow()), resized.bounds);
+            native.destroy_script_message_window(effects);
+            assert!(native.get_window_list().is_empty());
+            native.set_host_draws_outcomes(true, effects);
+            native.create_script_message_window(script.to_str().unwrap(), effects);
+            assert!(native.outcome_banner().is_some());
+            native.destroy_script_message_window(effects);
+            assert!(native.outcome_banner().is_none());
+        });
+    }
     match (file, panel.content) {
         ("generalsexppoints.wnd", Content::Promotions(view)) => {
             assert_eq!(view.icons.len(), 1);

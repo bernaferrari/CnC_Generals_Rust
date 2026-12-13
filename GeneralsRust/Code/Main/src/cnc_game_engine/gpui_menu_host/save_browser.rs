@@ -1,11 +1,11 @@
-//! GPUI presentation of PopupSaveLoad.cpp. Both pause commands open the same
-//! receiving WND, keeping its row identities and confirmation callbacks intact.
+//! A native shell gallery owns its inventory and confirmations. The in-match
+//! popup and original interface retain their existing WND callback paths.
 use super::{
     CnCGameEngine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen, active_menu,
 };
 use crate::gpui_menu::{SavePreview, save_map_label_with_text};
-use game_client::core::GameClient;
 use crate::save_load::{AvailableGameInfo, SaveFileType};
+use game_client::core::GameClient;
 use std::path::PathBuf;
 
 const SAVE: &str = "QuitMenu.wnd:ButtonSave";
@@ -17,6 +17,7 @@ const FULL: &str = "saveload.wnd";
 
 #[derive(Default)]
 pub(super) struct SaveBrowser {
+    native: Option<NativeGallery>,
     saving: bool,
     showing_main: bool,
     latest: Option<SaveCard>,
@@ -75,7 +76,9 @@ pub(super) fn emblem(faction: &str) -> Option<&'static str> {
 
 pub(super) fn gallery_map_label(client: &GameClient, map: &str) -> String {
     save_map_label_with_text(map, |key| {
-        client.window_manager_owner_ref().with_manager_ref(|manager| manager.fetch_game_text(key))
+        client
+            .window_manager_owner_ref()
+            .with_manager_ref(|manager| manager.fetch_game_text(key))
     })
 }
 
@@ -131,6 +134,195 @@ impl SaveCard {
     }
 }
 
+const LIST: &str = "SaveLoad.wnd:ListboxGames";
+const LOAD_SLOT: &str = "SaveLoad.wnd:ButtonLoad";
+const DELETE: &str = "SaveLoad.wnd:ButtonDelete";
+const CONFIRM: &str = "SaveLoad.wnd:ButtonDeleteConfirm";
+const CANCEL: &str = "SaveLoad.wnd:ButtonDeleteCancel";
+const BACK: &str = "SaveLoad.wnd:ButtonBack";
+
+struct NativeSave {
+    card: SaveCard,
+    title: String,
+    detail: String,
+}
+
+#[derive(Default)]
+struct NativeGallery {
+    rows: Vec<NativeSave>,
+    selected: usize,
+    deleting: Option<String>,
+    error: Option<String>,
+}
+
+impl SaveBrowser {
+    pub(super) fn close_native_saves(&mut self) {
+        self.native = None;
+    }
+}
+
+impl NativeGallery {
+    fn screen(&self) -> MenuScreen {
+        let selected = self.rows.get(self.selected);
+        let mut controls = Vec::with_capacity(self.rows.len() + 3);
+        let mut current_save = None;
+        if self.deleting.is_some() {
+            controls.push(command(CANCEL, "Cancel", true));
+            controls.push(command(CONFIRM, "Delete", true));
+            current_save = selected.map(|row| row.card.preview.clone());
+        } else {
+            for (index, row) in self.rows.iter().enumerate() {
+                controls.push(MenuControl::SaveRow {
+                    action: MenuAction::Select {
+                        name: LIST.into(),
+                        index,
+                    },
+                    text: row.title.clone(),
+                    detail: row.detail.clone(),
+                    new_save: false,
+                    preview: row.card.preview.clone(),
+                    enabled: true,
+                    selected: Some(self.selected == index),
+                });
+            }
+            controls.push(command(LOAD_SLOT, "Load game", selected.is_some()));
+            controls.push(command(DELETE, "Delete", selected.is_some()));
+            controls.push(command(BACK, "Back", true));
+        }
+        MenuScreen {
+            layout: FULL.into(),
+            controls,
+            shell_backdrop: None,
+            shell_logo: None,
+            campaign_emblems: Default::default(),
+            frame_art: None,
+            button_art: None,
+            options: None,
+            elapsed_seconds: None,
+            save_mode: Some(false),
+            continue_save: None,
+            current_save,
+            save_error: self.error.clone(),
+            capacity_warning: None,
+        }
+    }
+
+    // A confirmation is single-use and names a file from this snapshot.
+    // No list movement, including a second click, may retarget it.
+    fn confirm_delete(&mut self) -> Option<String> {
+        let target = self.deleting.take()?;
+        (self.rows.get(self.selected)?.card.slot == target).then_some(target)
+    }
+}
+
+impl CnCGameEngine {
+    pub(super) fn open_native_saves(&mut self) -> Result<(), String> {
+        let mut gallery = NativeGallery::default();
+        match self.save_file_manager.list_saves() {
+            Ok(saves) => {
+                let labels = crate::save_load::popup_save_load_entries(&saves);
+                gallery.rows = saves
+                    .into_iter()
+                    .zip(labels)
+                    .map(|(save, label)| {
+                        let path = self.save_file_manager.get_save_path(&save.filename);
+                        NativeSave {
+                            card: SaveCard::new(save, path, &self.game_client),
+                            title: label.description,
+                            detail: format!("{} · {}", label.display_time, label.display_date),
+                        }
+                    })
+                    .collect();
+            }
+            Err(error) => {
+                log::warn!("Cannot open save gallery: {error}");
+                gallery.error = Some("Couldn’t read saved games. Go back and try again.".into());
+            }
+        }
+        let browser = &mut self.gpui_menu.as_mut().ok_or("Missing GPUI host")?.browser;
+        browser.showing_main = false;
+        browser.native = Some(gallery);
+        Ok(())
+    }
+
+    pub(super) fn native_saves_screen(&self) -> Option<MenuScreen> {
+        Some(self.gpui_menu.as_ref()?.browser.native.as_ref()?.screen())
+    }
+
+    fn handle_native_save(&mut self, action: &MenuAction) -> Result<(), String> {
+        let Some(host) = self.gpui_menu.as_mut() else {
+            return Ok(());
+        };
+        let Some(gallery) = host.browser.native.as_mut() else {
+            return Ok(());
+        };
+        if gallery.deleting.is_some() {
+            match action {
+                MenuAction::Press(name) if name == CANCEL => gallery.deleting = None,
+                MenuAction::Press(name) if name == CONFIRM => {
+                    let Some(slot) = gallery.confirm_delete() else {
+                        return Ok(());
+                    };
+                    match self.save_file_manager.delete_existing_save(&slot) {
+                        Ok(()) => {
+                            gallery.rows.remove(gallery.selected);
+                            gallery.selected =
+                                gallery.selected.min(gallery.rows.len().saturating_sub(1));
+                        }
+                        Err(error) => {
+                            log::warn!("Cannot delete {slot}: {error}");
+                            gallery.error = Some("Couldn’t delete this save.".into());
+                        }
+                    }
+                }
+                _ => {}
+            }
+            return Ok(());
+        }
+        match action {
+            MenuAction::Press(name) if name == BACK => host.browser.close_native_saves(),
+            MenuAction::Select { name, index } if name == LIST && *index < gallery.rows.len() => {
+                gallery.selected = *index;
+                gallery.error = None;
+            }
+            MenuAction::RenameSave { index, value } if *index == gallery.selected => {
+                let Some(row) = gallery.rows.get_mut(*index) else {
+                    return Ok(());
+                };
+                match self.save_file_manager.rename_save(&row.card.slot, value) {
+                    Ok(()) => {
+                        row.title = value.trim().into();
+                        gallery.error = None;
+                    }
+                    Err(error) => {
+                        log::warn!("Cannot rename {}: {error}", row.card.slot);
+                        gallery.error =
+                            Some("Couldn’t rename this save. The original is unchanged.".into());
+                    }
+                }
+            }
+            MenuAction::Press(name) if name == DELETE => {
+                gallery.deleting = gallery
+                    .rows
+                    .get(gallery.selected)
+                    .map(|row| row.card.slot.clone());
+                gallery.error = None;
+            }
+            MenuAction::Press(name) if name == LOAD_SLOT => {
+                let Some(row) = gallery.rows.get(gallery.selected) else {
+                    return Ok(());
+                };
+                let slot = row.card.slot.clone();
+                if !self.queue_gpui_restore(&slot, None) {
+                    self.load_game_from_ui(&slot)?;
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 impl CnCGameEngine {
     /// Build WND and GPUI rows from the same inventory snapshot. A rename or
     /// delete must never resolve a display index by re-reading the directory.
@@ -168,6 +360,10 @@ impl CnCGameEngine {
         let Some(host) = self.gpui_menu.as_ref().filter(|h| !h.classic_buttons) else {
             return Ok(false);
         };
+        if layout == FULL && host.browser.native.is_some() {
+            self.handle_native_save(action)?;
+            return Ok(true);
+        }
         match action {
             MenuAction::RenameSave { index, value } => {
                 if !matches!(layout, FULL | POPUP) {
@@ -222,7 +418,9 @@ impl CnCGameEngine {
                 Ok(false)
             }
             MenuAction::Press(name) if layout == "mainmenu.wnd" && name.ends_with("LoadGame") => {
-                self.refresh_save_cards(false)?;
+                if !host.in_process_mode || !self.game_client.host_presents_startup() {
+                    self.refresh_save_cards(false)?;
+                }
                 Ok(false)
             }
             _ => Ok(false),
@@ -233,6 +431,9 @@ impl CnCGameEngine {
         let Some(host) = self.gpui_menu.as_mut().filter(|h| !h.classic_buttons) else {
             return;
         };
+        if screen.layout == FULL && host.browser.native.is_some() {
+            return;
+        }
         let main = (screen.layout == "mainmenu.wnd")
             .then(|| {
                 screen
@@ -398,5 +599,68 @@ impl CnCGameEngine {
         } else {
             current
         };
+    }
+}
+
+#[cfg(test)]
+mod native_gallery_tests {
+    use super::*;
+
+    fn save(slot: &str, title: &str) -> NativeSave {
+        NativeSave {
+            card: SaveCard {
+                slot: slot.into(),
+                preview: SavePreview {
+                    map: title.into(),
+                    ..Default::default()
+                },
+            },
+            title: title.into(),
+            detail: String::new(),
+        }
+    }
+
+    #[test]
+    fn empty_gallery_only_allows_returning_to_the_shell() {
+        let screen = NativeGallery::default().screen();
+        assert!(screen.controls.iter().any(|control| {
+            matches!(control, MenuControl::Action { enabled: true, .. })
+                && press(control) == Some(BACK)
+        }));
+        assert!(screen.controls.iter().all(|control| matches!(
+            control,
+            MenuControl::Action { enabled: false, .. }
+        ) || press(control) == Some(BACK)));
+    }
+
+    #[test]
+    fn delete_confirmation_replaces_row_actions_and_preserves_the_exact_slot() {
+        let mut gallery = NativeGallery {
+            rows: vec![save("a", "First"), save("b", "Second")],
+            selected: 1,
+            ..Default::default()
+        };
+        assert_eq!(gallery.confirm_delete(), None);
+        let screen = gallery.screen();
+        assert!(matches!(
+            &screen.controls[1],
+            MenuControl::SaveRow {
+                action: MenuAction::Select { index: 1, .. },
+                selected: Some(true),
+                ..
+            }
+        ));
+        gallery.deleting = Some("b".into());
+        let screen = gallery.screen();
+        assert_eq!(
+            screen.controls.iter().filter_map(press).collect::<Vec<_>>(),
+            [CANCEL, CONFIRM]
+        );
+        assert_eq!(screen.current_save.unwrap().map, "Second");
+        assert_eq!(gallery.confirm_delete().as_deref(), Some("b"));
+        assert_eq!(gallery.confirm_delete(), None);
+        gallery.deleting = Some("b".into());
+        gallery.rows.swap(0, 1);
+        assert_eq!(gallery.confirm_delete(), None);
     }
 }

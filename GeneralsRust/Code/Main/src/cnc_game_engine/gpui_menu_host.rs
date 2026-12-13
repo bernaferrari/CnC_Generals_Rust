@@ -1,4 +1,4 @@
-//! Projects the active offline menu into the native GPUI renderer.
+//! Projects the active menu into the native GPUI renderer.
 mod hud;
 mod loading_video;
 mod radar;
@@ -6,6 +6,12 @@ pub(crate) mod surface;
 mod restore;
 mod save_browser;
 mod play_options;
+pub(super) mod native_shell;
+mod navigation;
+mod lan;
+#[cfg(feature = "network")]
+mod direct;
+mod startup;
 pub(in crate::cnc_game_engine) const GRID_KEYS: &[u8; 14] = b"qawsedrftgyhuj";
 pub(in crate::cnc_game_engine) fn hud_input_available(manager: &WindowManager) -> bool {
     manager.modal_window().is_none() && manager.get_capture().is_none()
@@ -294,6 +300,8 @@ pub(super) struct GpuiMenuHost {
     pub(super) fork_prompt: bool,
     pub(super) transport_error: Option<String>,
     pub(super) session_epoch: Option<u64>,
+    navigation: navigation::Navigation,
+    lan: lan::LanLobby,
     play: PlayOptions,
     draft: PlayOptions,
     pub(super) requested_window_size: Option<(i32, i32)>,
@@ -724,6 +732,9 @@ impl CnCGameEngine {
         if self.handle_save_action(layout, &mut action)? {
             return Ok(());
         }
+        if self.handle_native_action(layout, &action)? {
+            return Ok(());
+        }
         // Shell layouts survive world changes. Reinitializing a returning
         // layout (e.g. ScoreScreen -> Skirmish) must use the same name keys
         // as the shell tick that created its controls. Only live match
@@ -777,6 +788,7 @@ impl CnCGameEngine {
                     return false;
                 }
                 match action {
+                    MenuAction::Lan(_) => false,
                     MenuAction::DismissCredits => {
                         game_client::gui::callbacks::owned_credits_menu::dismiss_credits(effects)
                     }
@@ -1037,7 +1049,11 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     {
         return MenuProjection::Transitioning;
     }
-    let mut result = result;
+    let mut result = if matches!(result, MenuProjection::Transitioning) {
+        engine.native_page().unwrap_or(result)
+    } else {
+        result
+    };
     if let MenuProjection::Active(screen) = &mut result
         && screen.layout == "challengeloadscreen.wnd"
         && let Some(pending) = &engine.pending_match_start

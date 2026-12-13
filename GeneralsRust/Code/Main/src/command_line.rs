@@ -536,7 +536,7 @@ impl CommandLineArgs {
             match backend.as_deref() {
                 Some("wnd") => {}
                 Some("gpui") if cfg!(gpui_menu_native) => {}
-                Some("gpui") => anyhow::bail!("The GPUI menu requires an offline desktop build with the gpui-menu feature (Linux, macOS, or Windows)"),
+                Some("gpui") => anyhow::bail!("The GPUI menu requires a desktop build with the gpui-menu feature (Linux, macOS, or Windows)"),
                 _ => anyhow::bail!("-menu_backend requires wnd or gpui"),
             }
         }
@@ -696,9 +696,9 @@ impl CommandLineArgs {
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
         #[cfg(gpui_menu_native)]
-        println!("    --ui <wnd|gpui>           Select both menus and HUD (GPUI requires an offline desktop build)");
+        println!("    --ui <wnd|gpui>           Select both menus and HUD");
         println!("    -hud_backend <wnd|gpui>   Select the match HUD (Ctrl+Shift+H toggles in GPUI)");
-        println!("    -menu_backend <wnd|gpui>  Select the offline menu renderer");
+        println!("    -menu_backend <wnd|gpui>  Select the menu renderer");
         println!("    -config <FILE>         Use specific config file");
         println!("    -loglevel <LEVEL>      Set log level (error, warn, info, debug, trace)");
         println!("    -noaudio               Disable audio system");

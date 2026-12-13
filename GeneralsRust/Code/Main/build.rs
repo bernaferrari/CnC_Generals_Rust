@@ -12,7 +12,6 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(gpui_menu_native)");
     if matches!(target_os.as_str(), "linux" | "macos" | "windows")
         && env::var_os("CARGO_FEATURE_GPUI_MENU").is_some()
-        && env::var_os("CARGO_FEATURE_NETWORK").is_none()
     {
         println!("cargo:rustc-cfg=gpui_menu_native");
     }

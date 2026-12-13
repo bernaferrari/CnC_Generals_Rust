@@ -156,6 +156,7 @@ impl WindowManager {
             self.root_windows.len(),
             self.layouts.len()
         );
+        self.script_banner = None;
         // Add all root windows to destroy queue
         for window in self.root_windows.drain(..) {
             self.destroy_queue.push_back(window);

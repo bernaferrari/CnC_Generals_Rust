@@ -230,6 +230,7 @@ struct GeneralsGpuiHostView {
     services: Option<crate::subsystem_manager::ApplicationServices>,
     menu_view: Option<Entity<MenuView>>,
     menu_visible: bool,
+    startup_art: Option<Arc<gpui::RenderImage>>,
     awaiting_main_menu: bool,
     deployment_paint: Option<Instant>,
     menu_events: Receiver<MenuEvent>,
@@ -312,6 +313,7 @@ impl GeneralsGpuiHostView {
             ))
             .map_err(|err| format!("{err:?}"))?,
         );
+        let startup_art = engine.startup_art();
         engine.gpui_menu = Some(GpuiMenuHost::new_in_process(
             services.user_data_root(),
             cmd_args.get_option_value("hud_backend").map(String::as_str),
@@ -360,6 +362,7 @@ impl GeneralsGpuiHostView {
             services: Some(services),
             menu_view: None,
             menu_visible: false,
+            startup_art,
             awaiting_main_menu: true,
             deployment_paint: None,
             menu_events,
@@ -525,7 +528,11 @@ impl GeneralsGpuiHostView {
         }
         gpui_host.update_metrics(phys_w, phys_h, scale, fullscreen);
 
-        if let Some(title) = gpui_host.take_pending_title() {
+        // Progress is already visible on the startup art. Keep the native
+        // title stable while the loader reports individual asset names.
+        if let Some(title) = gpui_host.take_pending_title()
+            && !(self.awaiting_main_menu && title.contains(" - Loading "))
+        {
             window.set_window_title(&title);
         }
         if gpui_host.take_pending_fullscreen_toggle() {
@@ -549,6 +556,10 @@ impl GeneralsGpuiHostView {
                 StartupLoadState::InProgress { .. }
             )
         {
+            if engine.game_client.host_startup_notice_active() {
+                cx.notify();
+                return true;
+            }
             if let Err(err) = engine.update_startup_loading() {
                 error!("GPUI single-host startup loading error: {err:#}");
                 self.init_error = Some(format!("{err:#}"));
@@ -684,6 +695,9 @@ impl GeneralsGpuiHostView {
                 MenuProjection::Active(screen) => {
                     if screen.layout == "mainmenu.wnd" {
                         self.awaiting_main_menu = false;
+                        if let Some(art) = self.startup_art.take() {
+                            let _ = window.drop_image(art);
+                        }
                     }
                     if let Some(menu) = &self.menu_view {
                         menu.update(cx, |view, cx| {
@@ -1270,37 +1284,7 @@ impl GeneralsGpuiHostView {
                 || (self.awaiting_main_menu && !self.menu_visible
                     && engine.current_state == super::GameState::Menu))
         {
-            return div()
-                .size_full()
-                .bg(rgba(0x070f1cff))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(rgba(0xe0b86cff))
-                        .child("COMMAND & CONQUER"),
-                )
-                .child(
-                    div()
-                        .text_2xl()
-                        .text_color(rgba(0xedf2faff))
-                        .child("GENERALS: ZERO HOUR"),
-                )
-                .child(
-                    div().w(px(320.)).max_w_full().mt_3().child(
-                        crate::gpui_menu::render_progress(
-                            "Loading game assets…",
-                            (engine.startup_last_reported_progress.clamp(0.0, 1.0) * 100.0)
-                                .round() as u8,
-                            &gpui_kit::base::Theme::global(cx).tokens.colors,
-                        ),
-                    ),
-                )
-                .into_any_element();
+            return engine.startup_screen(window, self.startup_art.clone()).into_any_element();
         }
 
         if let Some(restore) = self.engine.as_mut()
@@ -1662,6 +1646,7 @@ pub fn run_cnc_game_in_gpui(
                                     services: None,
                                     menu_view: None,
                                     menu_visible: false,
+                                    startup_art: None,
                                     awaiting_main_menu: true,
                                     deployment_paint: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,

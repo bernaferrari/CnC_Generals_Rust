@@ -519,12 +519,17 @@ impl CnCGameEngine {
                 .window_manager_owner()
                 .with_manager(|manager| manager.set_screen_size(logical_w as i32, logical_h as i32));
 
+            let native = self.game_client.host_presents_startup();
+            #[cfg(gpui_menu_native)]
+            if native && !self.shell_menu_active {
+                self.reset_native_navigation();
+            }
             let screens = self
                 .with_receiving_menu_shell(|shell, effects| -> Result<usize, String> {
                     game_client::system::SubsystemInterface::init(shell)
                         .map_err(|err| format!("Shell subsystem init failed: {err}"))?;
                     shell.show_shell_map(true, effects);
-                    if shell.get_screen_count() == 0 {
+                    if !native && shell.get_screen_count() == 0 {
                         shell
                             .push("Menus/MainMenu.wnd", false, effects)
                             .map_err(|err| format!("Shell::push MainMenu failed: {err}"))?;
@@ -533,7 +538,7 @@ impl CnCGameEngine {
                         top.bring_forward_with_effects(effects);
                     }
                     let screens = shell.get_screen_count();
-                    if screens == 0 {
+                    if !native && screens == 0 {
                         return Err("Shell::push returned Ok but screen stack is empty".into());
                     }
                     shell.set_shell_active(true);
@@ -541,10 +546,14 @@ impl CnCGameEngine {
                 })?
                 .ok_or_else(|| "Shell activation has no receiving Shell".to_string())??;
             self.shell_menu_active = true;
-            info!(
-                "Shell menu activated from Menus/MainMenu.wnd (screens={})",
-                screens
-            );
+            if native {
+                let roots = self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                    manager.get_window_list().iter().map(|root| root.borrow().get_name().to_owned()).collect::<Vec<_>>()
+                });
+                info!("Native GPUI shell activated (layouts={screens}, WND roots={roots:?})");
+            } else {
+                info!("Shell menu activated from Menus/MainMenu.wnd (screens={screens})");
+            }
         }
         Ok(())
     }

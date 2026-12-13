@@ -198,20 +198,43 @@ fn parse_level(level: &str) -> LevelFilter {
 /// 6. Initialize subsystems in correct order
 /// 7. Run game loop (GameMain)
 /// 8. Clean shutdown
-#[cfg(feature = "network")]
-#[cfg_attr(target_arch = "wasm32", tokio::main(flavor = "current_thread"))]
-#[cfg_attr(not(target_arch = "wasm32"), tokio::main)]
-async fn main() {
-    run_application(Vec::new()).await;
-}
-
-#[cfg(all(not(feature = "network"), not(target_arch = "wasm32")))]
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     #[cfg(gpui_menu_native)]
     if generals_main::gpui_menu::run_child_if_requested() {
         return;
     }
-    pollster::block_on(run_application(Vec::new()));
+    run_desktop(run_application(Vec::new()));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_desktop<T>(application: impl std::future::Future<Output = T>) -> T {
+    // Synchronous callbacks run on the UI thread. Expose a handle for network
+    // tasks without driving Tokio on this thread, where LAN setup and live
+    // sessions must be able to call Handle::block_on and Runtime::block_on.
+    #[cfg(feature = "network")]
+    let runtime = tokio::runtime::Runtime::new().expect("create network runtime");
+    #[cfg(feature = "network")]
+    let _entered = runtime.enter();
+    pollster::block_on(application)
+}
+
+#[cfg(all(test, feature = "network", not(target_arch = "wasm32")))]
+#[test]
+fn desktop_callbacks_can_drive_both_network_runtimes() {
+    run_desktop(async {
+        let handle = tokio::runtime::Handle::current();
+        let worker = tokio::spawn(async { 42 });
+        assert_eq!(handle.block_on(worker).unwrap(), 42);
+        let session = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        assert_eq!(session.block_on(async { 7 }), 7);
+    });
+}
+
+#[cfg(all(feature = "network", target_arch = "wasm32"))]
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+    run_application(Vec::new()).await;
 }
 
 #[cfg(all(not(feature = "network"), target_arch = "wasm32"))]

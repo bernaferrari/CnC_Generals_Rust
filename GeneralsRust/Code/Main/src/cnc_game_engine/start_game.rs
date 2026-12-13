@@ -2498,10 +2498,12 @@ impl CnCGameEngine {
         // before GlobalData overrides disappear. GameLogic reset may run again.
         self.game_logic.session_view.camera.settings =
             self.game_logic.session_view.camera.settings.reset_seed();
-        info!("GameEngine::reset — BlankWindow overlay + resetAll + MP network teardown");
+        info!("GameEngine::reset — resetting subsystems and retiring the previous match");
 
         #[cfg(feature = "game_client")]
-        let blank_layout = {
+        let blank_layout = if self.game_client.host_presents_startup() {
+            None
+        } else {
             use game_client::gui::game_window::WindowStatus;
             self.game_client.with_window_event_effects(None, |effects| {
                 effects.with_manager(|manager, effects| {

@@ -52,6 +52,7 @@ pub struct GameClient {
     input_authority: ClientInputAuthority,
     /// C++ shell-game load-screen first-load latch for this receiving client.
     shell_game_first_load: bool,
+    host_startup_notice: Option<(String, Instant)>,
     window_videos: crate::gui::window_video_manager::ClientWindowVideos,
     load_screen_runtime: crate::gui::load_screen::LoadScreenRuntime,
     load_screen_messages: Vec<crate::message_stream::game_message::GameMessage>,

@@ -424,7 +424,7 @@ impl CnCGameEngine {
         self.game_logic
             .prepare_native_command_difficulty(dispatch.difficulty_code);
         #[cfg(feature = "game_client")]
-        {
+        if !self.game_client.host_presents_startup() {
             if self.source_new_game_background.is_none() {
                 let mut created = None;
                 let facts = self.receiving_menu_world_facts();

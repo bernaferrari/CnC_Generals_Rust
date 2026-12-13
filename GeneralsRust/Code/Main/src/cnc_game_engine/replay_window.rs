@@ -159,13 +159,7 @@ impl CnCGameEngine {
             .game_logic
             .replay_pending
             .initialize_replay_controls_owned();
-        self.game_client
-            .window_manager_owner()
-            .with_manager(|manager| {
-                game_client::gui::callbacks::replay_controls::apply_replay_control_visibility_owned(
-                    manager, hidden,
-                );
-            });
+        self.game_client.admit_replay_control_visibility(hidden);
     }
 
     /// Same source message-stream phase used by EOF/stop, not an end-frame effect queue.

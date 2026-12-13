@@ -1326,6 +1326,10 @@ impl CnCGameEngine {
                     game_client::core::game_client::ClientInputAuthority::NativeHosted,
                 )
                 .map_err(|e| anyhow::anyhow!("Failed to create GameClient: {e}"))?;
+            #[cfg(gpui_menu_native)]
+            client.set_host_presents_startup(
+                window.as_gpui().is_some() && !crate::gpui_menu::classic_style(),
+            );
             client.bind_options_preferences_path(&camera_options_path)
                 .map_err(anyhow::Error::msg)?;
             client.bind_native_audio_instance(
@@ -1890,6 +1894,21 @@ impl CnCGameEngine {
         engine
             .window
             .set_title("Command & Conquer Generals Zero Hour - Loading...");
+        #[cfg(gpui_menu_native)]
+        if engine.game_client.host_presents_startup() {
+            // During construction the GPUI view has no engine yet. Preserve
+            // logical sizing and progress without constructing a hidden WND.
+            let (width, height) = super::types::logical_window_extent_for_mode(&engine.window, false);
+            engine.game_client.window_manager_owner_ref().with_manager(|manager| {
+                manager.set_screen_size(width as i32, height as i32);
+            });
+            let play_intro = {
+                let global = game_engine::common::global_data::read();
+                global.writable.play_intro && global.writable.play_sizzle
+            };
+            engine.game_client.begin_host_startup_notice(play_intro);
+            engine.loading_overlay_active = true;
+        }
         engine
             .ensure_shell_loading_overlay()
             .map_err(anyhow::Error::msg)?;

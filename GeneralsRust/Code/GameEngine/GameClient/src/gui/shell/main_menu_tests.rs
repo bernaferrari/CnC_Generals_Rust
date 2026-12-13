@@ -104,6 +104,64 @@ mod tests {
     }
 
     #[test]
+    fn native_campaign_queues_one_start_without_wnd_or_transition_receipt() {
+        use crate::gui::campaign_launch_host_bridge::{MenuHostMailbox, MenuWorldFacts};
+        use crate::gui::campaign_manager::CampaignManager;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Options.ini");
+        let profile = path.to_str().unwrap();
+        let mut manager = CampaignManager::new();
+        let campaign = manager.new_campaign("China".into());
+        campaign.first_mission = "First".into();
+        campaign.player_faction_name = "FactionCN".into();
+        campaign.new_mission("First".into()).map_name = "Maps/Example.map".into();
+        let mut mailbox = MenuHostMailbox::default();
+        let mut messages = Vec::new();
+        let mut effects = WindowEventEffects::new(&mut messages);
+        effects.campaign_manager = Some(&mut manager);
+        effects.menu_world = Some(MenuWorldFacts { in_game: true, ..Default::default() });
+        effects.menu_host = Some(&mut mailbox);
+        assert!(launch_campaign_from_profile("USA", 1, false, &mut effects, profile).is_err());
+        assert!(launch_campaign_from_profile("China", 3, false, &mut effects, profile).is_err());
+        assert!(!path.exists());
+        launch_campaign_from_profile("China", 2, false, &mut effects, profile).unwrap();
+        launch_campaign_from_profile("China", 1, false, &mut effects, profile).unwrap();
+        let mut requests = mailbox.take_requests().into_iter().map(|r| r.into_parts());
+        assert!(matches!(requests.next(), Some((MenuHostRequest::SetDifficulty(2), None))));
+        let Some((MenuHostRequest::StartCampaign {
+            descriptor, clear_previous: true, source: MenuLaunchSource::MainMenu,
+        }, None)) = requests.next() else { panic!("expected a native campaign launch") };
+        assert_eq!(descriptor.campaign_name, "china");
+        assert_eq!(descriptor.campaign_player_faction, "FactionCN");
+        assert_eq!(descriptor.map_name, "Maps/Example.map");
+        assert_eq!(descriptor.difficulty_code, 2);
+        assert!(requests.next().is_none());
+        let mut saved = UserPreferences::new();
+        assert!(saved.load(profile));
+        assert_eq!(saved.get_int("CampaignDifficulty"), Some(2));
+    }
+
+    #[test]
+    fn native_quit_requests_the_exit_hook_before_quitting_once() {
+        use crate::gui::campaign_launch_host_bridge::{MenuHostMailbox, MenuWorldFacts};
+
+        let mut mailbox = MenuHostMailbox::default();
+        let mut messages = Vec::new();
+        let mut effects = WindowEventEffects::new(&mut messages);
+        effects.menu_world = Some(MenuWorldFacts { in_game: true, ..Default::default() });
+        effects.menu_host = Some(&mut mailbox);
+        quit_native_shell(&mut effects);
+        quit_native_shell(&mut effects);
+        let mut requests = mailbox.take_requests().into_iter().map(|r| r.into_parts());
+        assert!(matches!(requests.next(), Some((MenuHostRequest::SignalUiInteract(hook), None))
+            if hook == THE_SHELL_HOOK_NAMES[SHELL_SCRIPT_HOOK_MAIN_MENU_EXIT_SELECTED as usize]));
+        assert!(matches!(requests.next(), Some((MenuHostRequest::Quit, None))));
+        assert!(requests.next().is_none());
+        assert_eq!(messages.len(), 1);
+    }
+
+    #[test]
     fn normal_campaign_start_mirrors_selected_map_to_both_global_data_residences() {
         crate::test_support::ensure_ambient_host();
         with_campaign_start_global_data_restored(|| {

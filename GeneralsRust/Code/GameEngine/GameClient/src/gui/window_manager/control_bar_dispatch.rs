@@ -44,7 +44,7 @@ impl<'a> CameraOptionsInputContext<'a> {
         self.terrain_lod = Some(receiver);
         self
     }
-    fn open_observation(&mut self) -> crate::gui::callbacks::OptionsCameraInputObservation {
+    pub fn open_observation(&mut self) -> crate::gui::callbacks::OptionsCameraInputObservation {
         if let Some(path) = self.preferences.configured_path().and_then(|p| p.to_str()).map(str::to_owned) {
             let _ = self.preferences.load(&path);
         }

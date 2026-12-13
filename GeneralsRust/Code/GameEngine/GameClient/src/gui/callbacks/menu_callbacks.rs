@@ -562,11 +562,7 @@ impl MenuCallbacks for CreditsMenu {
 
         show_shell_map_if_available(false, effects);
 
-        let mut credits = crate::credits::CreditsManager::new();
-        if let Err(err) = credits.load_from_path("Data/INI/Credits.ini") {
-            warn!("Failed to load credits data: {}", err);
-        }
-        credits.init();
+        let credits = super::owned_credits_menu::load_roll(effects);
         self.credits = Some(credits);
 
         self.parent_id =

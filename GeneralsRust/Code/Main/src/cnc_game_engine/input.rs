@@ -1890,6 +1890,14 @@ impl CnCGameEngine {
         let visual_speed = self.presentation_or_boot_visual_speed();
         let visual_dt = dt * visual_speed.max(0.0);
 
+        #[cfg(gpui_menu_native)]
+        {
+            self.tick_native_credits()?;
+            if self.current_state == GameState::Menu && self.gpui_menu.is_some() {
+                self.tick_lan()?;
+            }
+        }
+
         // Diagnostic: log first few Menu update_internal calls
         if matches!(self.current_state, GameState::Menu) && self.menu_world_frames_rendered < 5 {
             debug!(

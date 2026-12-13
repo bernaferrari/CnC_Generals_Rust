@@ -115,7 +115,7 @@ fn bounds(points: impl Iterator<Item = [f32; 2]>) -> UIRect {
 // The retail command bars bake a second rounded bevel into the scanlines
 // beneath the command grid. Extend the clean interior to the metal trim on
 // the GPUI cache copy only. Coordinates are in the original 1024 x 256 atlas.
-fn flatten_command_well(file: &str, top: u32, image: &mut image::DynamicImage) {
+pub(super) fn flatten_command_well(file: &str, top: u32, image: &mut image::DynamicImage) {
     let Some(pixels) = image.as_mut_rgba8() else { return };
     let file = file.rsplit(['/', '\\']).next().unwrap_or_default();
     let (left, right) = match (top, pixels.dimensions()) {
@@ -499,7 +499,9 @@ impl Surface {
     }
 
     pub(crate) fn render_with_hud(&self, window: &Window, hud: Option<&Hud>) -> Option<Div> {
-        if self.current.is_empty() || self.size.0 == 0 || self.size.1 == 0 {
+        if (self.current.is_empty() && hud.is_none_or(|hud| hud.outcome.is_none()))
+            || self.size.0 == 0 || self.size.1 == 0
+        {
             return None;
         }
         let sx = f32::from(window.viewport_size().width) / self.size.0 as f32;
@@ -669,6 +671,9 @@ impl Surface {
         if let Some(hud) = hud {
             layer = hud.paint_placement(layer, window);
             layer = hud.paint_damage(layer, sx, sy);
+            if let Some(banner) = &hud.outcome {
+                layer = banner.paint(layer, sx, sy);
+            }
             layer = hud.paint_pointer(layer, window);
         }
         Some(layer)

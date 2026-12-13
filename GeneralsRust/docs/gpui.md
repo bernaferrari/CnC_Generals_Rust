@@ -1,9 +1,9 @@
 # Comparing GPUI and WND on desktop
 
-From `GeneralsRust`, build the offline debug binary once with your retail assets configured.
+From `GeneralsRust`, build the debug binary with your retail assets configured. The default features include networking.
 
 ```sh
-cargo build --locked -p generals_main --bin generals --no-default-features --features gpui-menu
+cargo +1.100.0 build --locked -p generals_main --bin generals --features gpui-menu,network
 ```
 
 Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use the same binary and save format. An explicit `-menu_backend` or `-hud_backend` takes precedence over the preset in either order.
@@ -91,11 +91,21 @@ During a match with GPUI menus, press **Control + Shift + H** to switch the HUD 
 
 WND is the default menu backend. With GPUI menus, the HUD follows the menu style unless explicitly selected. Set `GENERALS_GPUI_STYLE=classic` for the classic GPUI style. The GPUI HUD requires the single-window GPUI host.
 
+## Local multiplayer
+
+Open **Multiplayer → Direct 1v1** in the modern GPUI shell. Use two computers on the same LAN with the same game version and map files. Enter the other computer’s displayed IPv4 address on each computer. Choose the same map and compare the eight-digit codes before both pressing **Start game**. Each computer needs UDP port 8088 available. The game waits up to 60 seconds for players to load.
+
+Direct setup assigns Player 1 to the lower IPv4 address and Player 2 to the higher one. Both use random factions and the same deterministic seed. The code compares setup choices, including the map CRC when available. It does not confirm that the peer has connected.
+
+**Host game** and **Join game** use the experimental LAN lobby. The current discovery and lobby listeners can compete for port 8086, and a guest may receive an incomplete roster. The UI requires a complete roster, installed map and readiness before starting a lobby match. Internet matchmaking is unavailable.
+
+For an offline build use `--no-default-features --features gpui-menu`. The Multiplayer page explains why LAN play is unavailable.
+
 ## Offline presentation coverage
 
 | Area | GPUI presentation | Original behavior retained |
 | --- | --- | --- |
-| Shell | Main menu, Solo Play with campaign insignias, difficulty, general roster, skirmish, map selection, options, honors and credits | WND actions, order, availability and selection |
+| Shell | Main menu, Solo Play with campaign insignias, difficulty, general roster, skirmish, map selection, options, honors and credits | Shared campaign and exit requests, authored child-screen actions |
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
 | Replays | Recording list, map information, playback and named copy, delete and overwrite prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
@@ -107,7 +117,19 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 
 GPUI owns focus, scrolling, gestures and presentation. GameClient routes each projected press through `menu_button_route`. Ordinary buttons use the existing gadget directly. Options, restart and replay actions borrow the current game’s services for the callback. A rejected press ends there. Keep gameplay decisions in that shared callback so switching UI cannot change an order, spend money twice or confirm the wrong dialog.
 
-Both modes instantiate the original WND layouts. GPUI handles menu hit testing and resolves button, checkbox and radio actions by control identity. It checks visibility, capture and modal scope before dispatching to the original gadget. Options, replay loading and restart use the named gadget with the current host’s preferences, recorder and game state. They no longer simulate clicks at WND coordinates. Skirmish start markers accept right clicks only when the original button enables them. WND retains the match hit targets, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child or missing required image leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
+Modern GPUI owns startup, the main, Solo Play, difficulty, Multiplayer and saved-game pages, the
+exit confirmation and the credits roll. Their action IDs retain the decorated
+retail names so keyboard navigation, save previews and artwork work across
+both backends. These IDs do not require a corresponding window instance.
+The receiving game still owns campaign launch, saved games, music and exit.
+
+Opening Options, skirmish, the general roster or the replay browser still admits
+an authored child layout. Match control state, promotions and interactive
+mission dialogs also use WND. Static outcome banners read the original
+geometry without creating a widget tree. Classic GPUI and WND retain the
+original shell for comparison.
+
+For projected layouts, GPUI handles menu hit testing and resolves button, checkbox and radio actions by control identity. It checks visibility, capture and modal scope before dispatching to the original gadget. Options, replay loading and restart use the named gadget with the current host’s preferences, recorder and game state. They no longer simulate clicks at WND coordinates. Skirmish start markers accept right clicks only when the original button enables them. WND retains the match hit targets, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child or missing required image leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
 
 WGPU supplies the 3D scene and annotations. The final unit text pass draws group numbers and formation letters once using the same projected health region as the icon pass. Both UI modes use this pass. GPUI handles menu composition and projects the original window paint commands for the match HUD. GPUI receives clipped atlas rectangles, rotation, tint and opacity directly from DrawImage, including the control bar frame and meters. The renderer builds triangles for a rejected image at its original position in the draw order. The control bar projects button captions, shortcut counts, three-piece button artwork and delivery progress directly. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
 
@@ -119,7 +141,7 @@ In the modern replay library, use Up and Down to move through recordings or Home
 
 The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, clicking a name or its faction icon selects the same player. The label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
 
-Credits use the installed Credits.ini and game text. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
+The credits lead with the 2026 Rust rewrite by Bernardo Ferrari. Original Game Credits then uses the installed Credits.ini and localized game text in its original order. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
 
 Restart Mission goes through the original confirmation gadget in both modes. For a loaded skirmish, the new match takes its map, player slots, resolved armies, start positions and rules from the saved initial setup.
 

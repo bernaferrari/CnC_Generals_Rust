@@ -1,4 +1,5 @@
 //! Native menu presentation. The game process owns the receiving menu and world.
+pub(crate) mod lan;
 pub(crate) mod menu_button;
 pub(crate) mod options_style;
 pub(crate) mod score;
@@ -36,6 +37,7 @@ const MAX_MESSAGE: usize = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuAction {
+    Lan(lan::LanAction),
     Press(String),
     RightPress(String),
     ChallengeHover { name: String, entering: bool },
@@ -50,6 +52,7 @@ pub(crate) enum MenuAction {
 impl MenuAction {
     fn element_id(&self) -> SharedString {
         match self {
+            Self::Lan(action) => action.element_id(),
             Self::DismissCredits => SharedString::from("credits-back"),
             Self::RenameSave { index, .. } => SharedString::from(format!("rename/{index}")),
             Self::EditText => SharedString::from("text-edit"),
@@ -204,6 +207,7 @@ pub(crate) struct ChallengeCard {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum MenuControl {
+    Lan(Box<lan::LanScreen>),
     LoadingBriefing(Box<LoadingBriefing>),
     ChallengeRoster(Vec<ChallengeCard>),
     Label(String),
@@ -267,6 +271,7 @@ pub(crate) enum MenuControl {
 impl MenuControl {
     fn permits(&self, requested: &MenuAction) -> bool {
         match (self, requested) {
+            (Self::Lan(screen), MenuAction::Lan(action)) => screen.permits(action),
             (Self::Credits(_), MenuAction::DismissCredits) => true,
             (Self::ChallengeRoster(cards), MenuAction::Press(name) | MenuAction::ChallengeHover { name, .. }) => {
                 cards.iter().any(|card| card.enabled && card.name == *name)
@@ -490,6 +495,7 @@ impl MenuScreen {
     fn escape_action(&self) -> Option<MenuAction> {
         // The original screens handle Escape by selecting these authored buttons.
         let candidates: &[&str] = match self.layout.as_str() {
+            lan::LAYOUT => return Some(MenuAction::Lan(lan::LanAction::Back)),
             "creditsmenu.wnd" => {
                 let action = MenuAction::DismissCredits;
                 return self
@@ -607,7 +613,11 @@ fn activate(cx: &App, revision: u64, action: MenuAction, edits: Vec<MenuTextEdit
 }
 
 fn notify_text_edit(cx: &App, revision: u64, edit: MenuTextEdit) {
-    activate(cx, revision, MenuAction::EditText, vec![edit]);
+    // LAN drafts stay local until the player submits an action. Announcing each keystroke
+    // to the legacy shell could replace an in-progress edit with an echo.
+    if !lan::is_field(&edit.name) {
+        activate(cx, revision, MenuAction::EditText, vec![edit]);
+    }
 }
 
 fn write_message(mut writer: impl Write, message: &impl Serialize) -> io::Result<()> {
@@ -881,6 +891,7 @@ impl MenuView {
             s.options.as_ref().and_then(|layout| layout.sections.first()).map(|s| s.area)
         };
         self.current_layout() != screen.layout || areas(&self.frame.screen) != areas(screen)
+            || lan::phase(&self.frame.screen) != lan::phase(screen)
             // Save description and confirmation overlays replace the focused
             // button inside the same layout. Restore keyboard focus immediately.
             || (matches!(screen.layout.as_str(), "saveload.wnd" | "popupsaveload.wnd")
@@ -918,7 +929,9 @@ impl MenuView {
     }
 
     pub(crate) fn focus_menu(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.classic && let Some(field) = self.text_fields.get("PopupReplay.wnd:TextEntryReplayName") {
+        if let Some(field) = self.text_fields.get(lan::ADDRESS) {
+            field.update(cx, |input, cx| input.focus_and_select(window, cx));
+        } else if !self.classic && let Some(field) = self.text_fields.get("PopupReplay.wnd:TextEntryReplayName") {
             field.update(cx, |input, cx| input.focus_and_select(window, cx));
         } else {
             self.focus.focus(window, cx);
@@ -940,7 +953,11 @@ impl MenuView {
                     .text_fields
                     .entry(text.name.clone())
                     .or_insert_with(|| {
-                        cx.new(|cx| text_input::TextInput::new(text, revision, cx.focus_handle()))
+                        let field = cx.new(|cx| text_input::TextInput::new(text, revision, cx.focus_handle()));
+                        if lan::affects_buttons(&text.name) {
+                            cx.observe(&field, |_, _, cx| cx.notify()).detach();
+                        }
+                        field
                     });
                 input.update(cx, |input, cx| input.sync(text, revision, cx));
             }
@@ -1003,7 +1020,8 @@ impl Render for MenuView {
         });
         let options = self.frame.screen.options.as_ref();
         let skirmish_screen = self.frame.screen.uses_skirmish_layout();
-        let structured_screen = shell_screen
+        let structured_screen = self.current_layout() == lan::LAYOUT
+            || shell_screen
             || options.is_some()
             || score.is_some()
             || skirmish_screen
@@ -1046,6 +1064,13 @@ impl Render for MenuView {
             )
             .on_key_down(cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+                if key == "enter" && view.current_layout() == lan::LAYOUT
+                    && lan::submit_field(view, event.is_held, window, cx)
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if let Some(scroll) = &replay_keys
                     && replay::handle_key(view, event, scroll, window, cx)
                 {
@@ -1132,6 +1157,9 @@ impl Render for MenuView {
                 }
             }));
 
+        if let Some(MenuControl::Lan(screen)) = self.frame.screen.controls.first() {
+            return pane.child(lan::render(self, screen, window, cx)).into_any_element();
+        }
         if !self.classic && let Some(saving) = self.frame.screen.save_mode {
             return pane.child(save_gallery::render(self, saving, window, cx)).into_any_element();
         }
@@ -1154,6 +1182,7 @@ impl Render for MenuView {
                 }
             };
             let (event, alternate, text, enabled, selected, checkbox) = match control {
+                MenuControl::Lan(_) => return div().into_any_element(),
                 MenuControl::ScreenTitle(text) => {
                     return div()
                         .when(!loading_screen && !alert_dialog, |d| d.px_2().py_1())

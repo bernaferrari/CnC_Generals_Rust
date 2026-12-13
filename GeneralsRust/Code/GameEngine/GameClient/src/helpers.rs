@@ -283,6 +283,9 @@ impl generals_presentation::hooks::LoadScreenHooks for GameClientLoadScreenHooks
     }
 
     fn ensure_background_window(&mut self) -> Result<(), String> {
+        if self.client.host_presents_startup() {
+            return Ok(());
+        }
         let existing = self.client.prepare_background_layout.clone();
         let layout = self.client.with_window_event_effects_and_menu_audio(
             None,
@@ -347,6 +350,14 @@ impl generals_presentation::hooks::LoadScreenHooks for GameClientLoadScreenHooks
                 active.kind,
                 &mut self.client.load_screen_runtime_mut(&mut *self.menu_audio),
             );
+        }
+        // The hosted splash and navigation survive shell-map restarts.
+        // Do not schedule the WND main menu at end_load_screen either.
+        if game_mode == generals_game_domain::primitives::GAME_SHELL
+            && self.client.host_presents_startup()
+        {
+            self.pending_game_mode = None;
+            return Ok(());
         }
         self.pending_game_mode = Some(game_mode);
         let Some(kind) = select_load_screen(request) else {

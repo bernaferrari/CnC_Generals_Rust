@@ -127,6 +127,11 @@ impl CnCGameEngine {
         frame: &crate::presentation_frame::PresentationFrame,
         selection: &[crate::ui::UnitDisplayInfo],
     ) {
+        // A looping shell map has a local player but no playable HUD. Binding
+        // its faction would build the shortcut bar behind the host menu.
+        if frame.game_mode == GameMode::Shell && self.game_client.host_presents_startup() {
+            return;
+        }
         self.update_owned_control_bar_animations();
         // InGameUI.cpp:1821 updates the ControlBar once, with selection,
         // observer roster, and video state all delivered to the same bar.

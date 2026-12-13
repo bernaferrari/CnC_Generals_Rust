@@ -88,6 +88,14 @@ impl WindowManager {
         filename: &str,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> WindowResult<(Rc<RefCell<WindowLayout>>, WindowLayoutInfo)> {
+        let definition = self.read_layout_definition(filename)?;
+        self.instantiate_layout_definition(filename, &definition, effects)
+    }
+
+    pub(super) fn read_layout_definition(
+        &self,
+        filename: &str,
+    ) -> WindowResult<WindowLayoutDefinition> {
         let name = filename.replace('\\', "/");
         let virtual_path = if name.to_ascii_lowercase().starts_with("window/") {
             name
@@ -95,7 +103,7 @@ impl WindowManager {
             format!("Window/{name}")
         };
         let source = self.read_ui_definition(&virtual_path);
-        let definition = match source {
+        match source {
             Ok(Some(text)) => crate::gui::window_script::parse_window_script_text(&text),
             Ok(None) => parse_window_script(&resolve_window_script_path(filename)?),
             Err(error) => {
@@ -103,8 +111,7 @@ impl WindowManager {
                 return Err(WindowError::GeneralFailure);
             }
         }
-        .map_err(|_| WindowError::GeneralFailure)?;
-        self.instantiate_layout_definition(filename, &definition, effects)
+        .map_err(|_| WindowError::GeneralFailure)
     }
     pub fn create_windows_from_script_with_effects(
         &mut self,
@@ -202,7 +209,7 @@ impl WindowManager {
     /// One creation kernel for both script APIs. Failed Rust construction has
     /// no returned layout handle, so remove its partial tree before returning.
     /// Successful window/Create/ScriptCreate order is unchanged.
-    fn instantiate_layout_definition(
+    pub(super) fn instantiate_layout_definition(
         &mut self,
         filename: &str,
         layout_def: &WindowLayoutDefinition,

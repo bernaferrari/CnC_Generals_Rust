@@ -128,6 +128,7 @@ mod reentry;
 mod menu_shell_flags;
 mod script_callbacks;
 mod script_message_window;
+pub use script_message_window::OutcomeBanner;
 mod transition_access;
 mod types;
 pub(crate) use transition_access::TransitionWindowAccess;
@@ -182,6 +183,8 @@ pub struct WindowManager {
     /// Non-owning C++ `ScriptActions::m_messageWindow` equivalent. The actual
     /// target remains owned by this manager's window registry/layout.
     script_message_window: Option<Weak<RefCell<GameWindow>>>,
+    host_draws_outcomes: bool,
+    script_banner: Option<Box<script_message_window::ScriptBanner>>,
     /// C++ `TheGameText` of the GameClient that owns this manager.
     game_text: Option<std::sync::Arc<std::sync::RwLock<GameText>>>,
     /// Owning client's Skirmish / LAN `GameInfo` lobbies for C++ `TheGameInfo`
@@ -352,6 +355,8 @@ impl WindowManager {
             hot_keys: Default::default(),
             replay_menu: None,
             script_message_window: None,
+            host_draws_outcomes: false,
+            script_banner: None,
             game_text: None,
             skirmish_setup: None,
             lan_setup: None,
