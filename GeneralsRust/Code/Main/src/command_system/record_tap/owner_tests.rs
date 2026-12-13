@@ -451,3 +451,37 @@ fn replay_ai_power_uses_loaded_template_and_original_caster() {
         power_type: SpecialPowerType::SpySatellite, source_object_id: 265, ..
     }));
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn replay_seek_reopens_without_disturbing_the_visible_reader() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = inputs(directory.path(), "Maps/Rewind.map", 73);
+    let mut writer = ReplayPendingState::default();
+    writer.reset_recorder_owned(owner.clone());
+    let filename = write_file(&mut writer, 7, 100.0);
+    let mut live = ReplayPendingState::default();
+    live.reset_recorder_owned(owner.clone());
+    assert!(live.playback_file_owned(filename.clone(), false).unwrap());
+    assert_eq!(live.recorder_owned().current_replay_frame_count(), 4);
+    live.take_lifecycle_messages_owned();
+    live.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
+    live.flush_owned(2, &mut VecDeque::new(), 0, 7, None);
+    assert_eq!(live.take_camera(), Some(pose(7, 100.0)));
+    let mut rewind = live.reopen_for_seek().unwrap();
+    assert!(live.take_lifecycle_messages_owned().is_empty());
+    assert!(
+        matches!(rewind.take_lifecycle_messages_owned().as_slice(), [message]
+        if matches!(message.get_type(), GameMessageType::NewGame))
+    );
+    rewind.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
+    rewind.flush_owned(2, &mut VecDeque::new(), 0, 7, None);
+    assert_eq!(rewind.take_camera(), Some(pose(7, 100.0)));
+    std::fs::remove_file(owner.replay_directory.join(filename)).unwrap();
+    assert!(live.reopen_for_seek().is_err());
+    live.flush_owned(4, &mut VecDeque::new(), 0, 7, None);
+    assert_eq!(live.take_camera(), Some(pose(7, 110.0)));
+    live.reset_recorder_owned(owner);
+    assert_eq!(live.recorder_owned().current_replay_frame_count(), 0);
+    assert_eq!(live.recorder_owned().get_current_replay_filename(), "");
+}

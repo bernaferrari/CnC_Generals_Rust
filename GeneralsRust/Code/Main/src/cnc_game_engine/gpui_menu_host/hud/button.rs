@@ -270,3 +270,111 @@ mod tests {
         assert_eq!(Face::widths(9, 4, 6), (4, 0, 5));
     }
 }
+
+fn slot_key(name: &str) -> Option<char> {
+    let suffix = name.strip_prefix("ControlBar.wnd:ButtonCommand")?;
+    if suffix.len() != 2 {
+        return None;
+    }
+    let index = suffix.parse::<usize>().ok()?.checked_sub(1)?;
+    super::super::GRID_KEYS
+        .get(index)
+        .map(|v| char::from(v.to_ascii_uppercase()))
+}
+
+pub(super) fn grid_key(win: &GameWindow) -> Option<char> {
+    if !super::super::grid_button_available(win) {
+        return None;
+    }
+    slot_key(win.get_name())
+}
+
+impl Icon {
+    pub(super) fn paint_grid_key(&self, layer: Div, key: char, sx: f32, sy: f32) -> Div {
+        let size = (self.bounds.3 as f32 * sy * 0.36).clamp(12., 20.);
+        layer.child(
+            self.bounds.layer(sx, sy).child(
+                div()
+                    .absolute()
+                    .bottom(px(1.))
+                    .left(px(1.))
+                    .size(px(size))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(rgba(0x03111ee6))
+                    .text_size(px(size * 0.7))
+                    .line_height(px(size))
+                    .text_color(rgb(0xf7e3ae))
+                    .font_weight(FontWeight::BOLD)
+                    .child(key.to_string()),
+            ),
+        )
+    }
+}
+
+impl Tip {
+    // The original help text already includes queue, parking and unit-limit
+    // messages. Fill silent cases and quantify only a real cash shortfall.
+    pub(super) fn read_command_notice(&mut self, win: &GameWindow, cash: u32) {
+        use crate::game_logic::host_production_buildable_command_residual::*;
+        let Some(cmd) = win.get_user_data::<CommandButton>() else {
+            return;
+        };
+        if cmd.object.is_empty() || slot_key(win.get_name()).is_none() {
+            return;
+        }
+        self.notice = match cmd.presentation_can_make_status {
+            Some(CANMAKE_NO_MONEY) => cmd
+                .presentation_build_cost
+                .and_then(|cost| cost.checked_sub(cash))
+                .filter(|&gap| gap != 0)
+                .map(|gap| format!("Need ${gap} more")),
+            Some(CANMAKE_FACTORY_IS_DISABLED) => Some("Production disabled".into()),
+            Some(CANMAKE_NO_PREREQ) if !self.body.to_ascii_lowercase().contains("requires") => {
+                Some("Requirements not met".into())
+            }
+            _ => None,
+        };
+    }
+}
+
+#[test]
+fn grid_badges_preserve_retail_column_order_and_skip_disabled_slots() {
+    for (i, key) in "QAWSEDRFTGYHUJ".chars().enumerate() {
+        let mut win = GameWindow::new();
+        win.set_name(&format!("ControlBar.wnd:ButtonCommand{:02}", i + 1));
+        win.set_status_exact(WindowStatus::ENABLED);
+        assert_eq!(grid_key(&win), Some(key));
+        win.instance_data_mut().state.insert(WindowState::DISABLED);
+        assert_eq!(grid_key(&win), None);
+    }
+    assert_eq!(slot_key("ControlBar.wnd:ButtonCommand00"), None);
+    assert_eq!(slot_key("ControlBar.wnd:ButtonCommand15"), None);
+    assert_eq!(slot_key("ControlBar.wnd:ButtonQueue01"), None);
+}
+
+#[test]
+fn command_notice_uses_the_live_quote_without_repeating_classic_help() {
+    use crate::game_logic::host_production_buildable_command_residual::*;
+    let mut win = GameWindow::new();
+    win.set_name("ControlBar.wnd:ButtonCommand07");
+    let mut command = CommandButton::default();
+    command.object = "Unit".into();
+    command.presentation_build_cost = Some(800);
+    command.presentation_can_make_status = Some(CANMAKE_NO_MONEY);
+    win.set_user_data(command.clone());
+    let mut tip = Tip::default();
+    tip.read_command_notice(&win, 350);
+    assert_eq!(tip.notice.as_deref(), Some("Need $450 more"));
+    tip.read_command_notice(&win, 810);
+    assert!(tip.notice.is_none());
+    command.presentation_can_make_status = Some(CANMAKE_FACTORY_IS_DISABLED);
+    win.set_user_data(command.clone());
+    tip.read_command_notice(&win, 810);
+    assert_eq!(tip.notice.as_deref(), Some("Production disabled"));
+    command.presentation_can_make_status = Some(CANMAKE_QUEUE_FULL);
+    win.set_user_data(command);
+    tip.read_command_notice(&win, 810);
+    assert!(tip.notice.is_none());
+}

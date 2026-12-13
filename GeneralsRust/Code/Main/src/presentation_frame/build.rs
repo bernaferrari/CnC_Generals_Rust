@@ -2010,6 +2010,8 @@ impl PresentationFrame {
         let (beacons, new_beacons) = crate::command_executor::freeze_host_beacon_positions(logic);
         let mut frame = Self {
             asset_owner: PresentationAssetOwner(application_assets),
+            health_bars: Default::default(),
+            high_contrast: false,
             render_memo: Default::default(),
             frame: LogicFrame(logic.get_frame()),
             money_audio_receipts: logic.economy_events.take_money_audio(),

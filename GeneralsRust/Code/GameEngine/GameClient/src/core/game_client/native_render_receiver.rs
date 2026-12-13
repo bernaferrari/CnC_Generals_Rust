@@ -776,6 +776,17 @@ pub struct NativeDisplayOverlay<'a> {
 impl NativeDisplayOverlay<'_> {
     /// W3DDisplay.cpp:1882-1928 draws these after the mouse, in this order.
     pub fn draw(&mut self, renderer: &mut crate::gui::UIRenderer, windowed: bool) {
+        self.draw_with_caption_scale(renderer, windowed, None);
+    }
+
+    /// Preserve authored movie timing and draw order. A supplied scale opts
+    /// into a contrast panel and reserves room for three wrapped lines.
+    pub fn draw_with_caption_scale(
+        &mut self,
+        renderer: &mut crate::gui::UIRenderer,
+        windowed: bool,
+        caption_scale: Option<f32>,
+    ) {
         use crate::gui::ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment};
 
         let (w, h) = renderer.screen_size();
@@ -798,13 +809,24 @@ impl NativeDisplayOverlay<'_> {
             let (family, _, bold) = GameClient::parse_cinematic_font_type(
                 font.filter(|name| !name.is_empty()).unwrap_or("Arial"),
             );
+            let (font_size, bounds, alignment) = if let Some(scale) = caption_scale {
+                let (width, height) = (w as f32, h as f32);
+                let size = font_size.max(height / 46.) * scale.clamp(1., 1.5);
+                let pad = size * 0.5;
+                let lines = (size * 3.8).min(height - 2. * pad).max(1.);
+                let top = (height - lines - 2. * pad).max(0.);
+                renderer.draw_rect(UIRect::new(0., top, width, height - top), [0., 0., 0., 0.82], 10_099.);
+                (size, UIRect::new(pad, top + pad, (width - 2. * pad).max(1.), lines), VerticalAlignment::Middle)
+            } else {
+                (font_size, UIRect::new(10., h as f32 * 0.9, (w as f32 - 20.).max(1.), font_size * 3.), VerticalAlignment::Top)
+            };
             let layout = TextLayout {
                 text: text.to_owned(),
                 font_size,
                 color: [1.; 4],
-                bounds: UIRect::new(10., h as f32 * 0.9, (w as f32 - 20.).max(1.), font_size * 3.),
+                bounds,
                 alignment: TextAlignment::Center,
-                vertical_alignment: VerticalAlignment::Top,
+                vertical_alignment: alignment,
                 word_wrap: true,
                 single_line: false,
             };

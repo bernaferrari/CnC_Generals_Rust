@@ -992,7 +992,26 @@ fn pack_health_bar_quads(
 
     for object in frame
         .drawable_objects()
-        .filter(|o| !o.destroyed && (o.selected || hovered_id == Some(o.id.0)))
+        .filter(|o| {
+            use crate::presentation_frame::HealthBars;
+            if o.destroyed {
+                return false;
+            }
+            if hovered_id == Some(o.id.0) {
+                return true;
+            }
+            match frame.health_bars {
+                HealthBars::Selected => o.selected,
+                HealthBars::Hover => false,
+                _ if o.selected => true,
+                _ => (o.is_unit || o.is_structure)
+                    && !o.sold && !o.masked && !o.disguised
+                    && o.contained_by.is_none()
+                    && !o.fow_visibility.fully_obscures_drawable()
+                    && !frame.local_viewer_hides_stealthed(o)
+                    && (frame.health_bars == HealthBars::Always || o.health_current < o.health_max),
+            }
+        })
     {
         // C++ bails when maxHealth == 0 or health == 0 (`Drawable.cpp:3860`).
         if object.health_max <= 0.0
@@ -1022,6 +1041,13 @@ fn pack_health_bar_quads(
             really_damaged,
             damaged,
         );
+
+        let (fill, outline) = if frame.high_contrast && !object.under_construction && !disabled_not_held {
+            let fill = if ratio > 0.5 { [0.2, 0.76, 1., 1.] } else { [1., 0.57, 0.05, 1.] };
+            (fill, [0.025, 0.05, 0.1, 1.])
+        } else {
+            (fill, outline)
+        };
 
         // Project the bar anchor (unit top + lift) into tactical-viewport
         // pixels; the viewport starts at target pixel (0,0) so the coordinates
@@ -1932,6 +1958,21 @@ mod presentation_selection_tests {
 
         // Clearing the mouseover (INVALID_DRAWABLE_ID) removes the hover bar.
         assert!(pack(&hover_only, None).0.is_empty());
+
+        let mut modern = snap.clone();
+        modern.apply_display_preferences(3, false, false);
+        assert!(pack(&modern, None).0.is_empty());
+        assert_eq!(pack(&modern, Some(hover_id.0)).0.len(), 180);
+        modern.apply_display_preferences(1, true, false);
+        assert_eq!(pack(&modern, None).0.len(), 360);
+        let row = modern.objects.iter_mut().find(|o| o.id == hover_id).unwrap();
+        row.health_current = row.health_max;
+        assert_eq!(pack(&modern, None).0.len(), 180);
+        modern.apply_display_preferences(2, true, false);
+        assert_eq!(pack(&modern, None).0.len(), 360);
+        modern.objects.iter_mut().find(|o| o.id == hover_id).unwrap().fow_visibility =
+            crate::fow_rendering::ObjectVisibility::FOGGED;
+        assert_eq!(pack(&modern, None).0.len(), 180);
 
         // Retail default: an install whose boot lacks the GameData block
         // falls open to the shipped `ShowObjectHealth = Yes`

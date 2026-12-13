@@ -1043,6 +1043,31 @@ if let Ok(mut list) = __arc_bind.write() {
     }
 
     #[test]
+    fn modern_common_production_preserves_other_multi_select_restrictions() {
+        use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;
+        crate::test_support::ensure_ambient_host();
+        let mut actions = ReceivingActionDefinitions::default();
+        for (name, command) in [("Train", "UNIT_BUILD"), ("Upgrade", "OBJECT_UPGRADE")] {
+            actions.buttons.new_command_button(name.into()).command = command.into();
+        }
+        let set = actions.sets.new_command_set("Factory".into());
+        set.set_button_at_position(0, "Train".into()).unwrap();
+        set.set_button_at_position(1, "Upgrade".into()).unwrap();
+        actions.sets.new_command_set("Other".into());
+        let mut bar = ControlBar::new();
+        bar.receiving_upgrade_actions = Some(Arc::new(actions));
+        let same = ["Factory".to_owned(), "Factory".to_owned()];
+        for enabled in [false, true, false] {
+            bar.set_shared_unit_production(enabled);
+            let slots = bar.receiving_multi_selection_commands(&same).unwrap();
+            assert_eq!(slots[0].command_name, if enabled { "Train" } else { "" });
+            assert!(slots[1].command_name.is_empty());
+            let mixed = ["Factory".to_owned(), "Other".to_owned()];
+            assert!(bar.receiving_multi_selection_commands(&mixed).unwrap()[0].command_name.is_empty());
+        }
+    }
+
+    #[test]
     fn receiving_exit_markers_follow_the_bar_and_preserve_passenger_identity() {
         use crate::display::image::{Image, get_mapped_image_collection};
         use game_engine::common::thing::receiving_module_content::ReceivingActionDefinitions;

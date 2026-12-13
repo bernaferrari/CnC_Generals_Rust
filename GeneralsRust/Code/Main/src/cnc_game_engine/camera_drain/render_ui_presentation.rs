@@ -154,6 +154,11 @@ impl CnCGameEngine {
             runtime_heightmap,
             with_victory,
         )?;
+        frame.apply_display_preferences(
+            self.modern_setting("ModernHealth", 0),
+            self.modern_setting("ModernContrast", 0) != 0,
+            self.modern_setting("ModernMotion", 0) != 0,
+        );
         if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(started) {
             timings.snapshot_build = started.elapsed();
         }

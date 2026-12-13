@@ -233,6 +233,7 @@ impl ControlBar {
             presentation_primary_command_set: String::new(),
             presentation_command_overrides: Default::default(),
             presentation_command_set_names: Vec::new(),
+            shared_unit_production: false,
             presentation_max_garrison: 0,
             presentation_garrisoned_count: 0,
             presentation_occupants: Vec::new(),

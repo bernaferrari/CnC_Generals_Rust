@@ -493,12 +493,21 @@ impl CnCGameEngine {
     ) -> Result<(), String> {
         // Wave 602: InGame logic+presentation residual.
         // Retail m_TiVOFastMode residual: extra logic steps while armed.
-        let ff_steps = replay_logic_step_count(self.replay_fast_forward);
+        // Seeking always runs whole 30 Hz simulation steps. Bound the batch
+        // so input, rendering and cancellation are serviced on long jumps.
+        let seeking = self.replay_seek_target.is_some() && self.game_logic.game_mode() == GameMode::Replay;
+        let (ff_steps, dt) = if seeking {
+            (16, game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL)
+        } else {
+            (replay_logic_step_count(self.replay_fast_forward), dt)
+        };
         // Windowed passes None: one C++-equivalent logic step per presented
         // frame, dropping any excess backlog after a stall.
         // Some(1) or Some(2) keep the carry, so every later frame runs that
         // many steps and the match stays in slow motion. Headless keeps Some(4).
-        let step_budget = if self.runtime_host_headless {
+        let step_budget = if seeking {
+            Some(1)
+        } else if self.runtime_host_headless {
             Some(4usize)
         } else {
             None

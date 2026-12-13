@@ -12,6 +12,11 @@ pub(super) struct Label {
 }
 
 impl UIRenderer {
+    /// Apply before rasterization so the glyph atlas retains native pixels.
+    pub fn set_construction_text_scale(&mut self, scale: f32) {
+        self.construction_text_scale = scale.clamp(1., 1.5);
+    }
+
     pub(crate) fn draw_construction_label(&mut self, center: Vec2, text: &str) {
         let first_draw = self.frame_buffers.queued_draws.len();
         if text.is_empty()
@@ -41,7 +46,7 @@ impl UIRenderer {
         );
         let mut labels = std::mem::take(&mut self.frame_buffers.construction);
         for label in labels.drain(..) {
-            let Some(slot) = self.construction_ink(&label.text, density.y) else {
+            let Some(slot) = self.construction_ink(&label.text, density.y * self.construction_text_scale) else {
                 continue;
             };
             let uv = slot.uv.unwrap_or(UIRect::new(0., 0., 1., 1.));

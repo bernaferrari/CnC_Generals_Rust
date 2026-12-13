@@ -321,7 +321,11 @@ impl SnapshotBuilder {
         super::super::player_team_chunks::validate_roster(&snapshot, &snapshot.player_team)?;
 
         if let Some(initial) = &game_logic.initial_skirmish_admission {
-            super::super::initial_skirmish::append_to_world(&mut snapshot, initial)?;
+            if let Some(origin) = game_logic.replay_fork_origin.as_deref() {
+                super::super::initial_skirmish::append_fork(&mut snapshot, origin, initial)?;
+            } else {
+                super::super::initial_skirmish::append_to_world(&mut snapshot, initial)?;
+            }
         }
 
         log::info!(
@@ -668,6 +672,11 @@ impl SnapshotBuilder {
         // partial restore. Production loading isolates this work in a candidate.
         game_logic.native_hulk_max_lifetime_override =
             snapshot.native_hulk_max_lifetime_override;
+        game_logic.replay_fork_origin =
+            super::super::initial_skirmish::fork_origin(snapshot).cloned().map(Box::new);
+        if game_logic.replay_fork_origin.is_some() {
+            game_logic.select_local_player(initial_skirmish.as_ref().and_then(|s| s.local_slot));
+        }
         game_logic.initial_skirmish_admission = initial_skirmish;
         game_logic.reset_victory_runtime_for_load();
         game_logic.clear_victory_observation();
@@ -767,6 +776,9 @@ impl SnapshotBuilder {
         // AI::xfer transfers its version alone. The admitted PlayerList
         // already owns build permissions, and each saved AI owns difficulty.
         self.restore_ai_players(&snapshot.ai_players, game_logic)?;
+        if game_logic.replay_fork_origin.is_some() {
+            crate::skirmish_config::saved_admission::sync_fork_controllers(game_logic);
+        }
         self.restore_special_power_strikes(&snapshot.special_power_strikes, game_logic)?;
         self.restore_combat_particles(&snapshot.combat_particles, game_logic)?;
         self.restore_host_upgrades(&snapshot.host_upgrades, game_logic)?;

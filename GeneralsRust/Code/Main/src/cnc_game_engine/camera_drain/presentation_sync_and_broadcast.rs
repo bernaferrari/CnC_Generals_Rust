@@ -407,12 +407,20 @@ impl CnCGameEngine {
         headless_step_budget: Option<usize>,
     ) -> std::result::Result<bool, String> {
         for _ in 0..ff_steps {
+            if self.replay_seek_target.is_some_and(|target| self.game_logic.frame >= target) {
+                self.replay_seek_target = None;
+                break;
+            }
             let (_, interrupted) =
                 self.drive_native_command_phase(dt, headless_step_budget, false)?;
             self.dispatch_game_logic_audio_events();
             if interrupted {
+                self.replay_seek_target = None;
                 return Ok(true);
             }
+        }
+        if self.replay_seek_target.is_some_and(|target| self.game_logic.frame >= target) {
+            self.replay_seek_target = None;
         }
         Ok(false)
     }
@@ -430,6 +438,9 @@ impl CnCGameEngine {
         // Client particle systems are created at their authored source point
         // (FXList.cpp:580-584); presentation frames only observe them.
         let mut pres = self.host_build_presentation(true)?;
+        self.clear_completed_builder_sites(&pres);
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        self.observe_modern_damage(&pres);
         // Presentation → audio subsystem directly (no GameLogic dual-write mid-frame).
         let audio_observer = self.receiving_audio_observer_target();
         let audio_n = pres.dispatch_audio_events_direct(

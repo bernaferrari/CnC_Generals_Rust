@@ -168,6 +168,7 @@ impl GameLogic {
             player_template_definitions: None,
             multiplayer_definitions: None,
             initial_skirmish_admission: None,
+            replay_fork_origin: None,
             object_ids: Default::default(),
             next_formation_id: 1,
             frame: 0,
@@ -987,6 +988,7 @@ impl GameLogic {
         self.command_overrides.clear();
         self.player_template_bindings.clear();
         self.initial_skirmish_admission = None;
+        self.replay_fork_origin = None;
         self.prepared_map_sides.reset();
         self.prepared_player_controllers = Default::default();
         self.object_ids = Default::default();

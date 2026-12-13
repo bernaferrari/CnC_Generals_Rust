@@ -103,6 +103,26 @@ impl CnCGameEngine {
         false
     }
 
+    pub(in crate::cnc_game_engine) fn modern_setting(&self, key: &str, fallback: i32) -> i32 {
+        #[cfg(gpui_menu_native)]
+        if let Some(host) = self.gpui_menu.as_ref().filter(|h| h.in_process_mode && h.modern_camera) {
+            return host.play_value(key);
+        }
+        let _ = key;
+        fallback
+    }
+
+    // Ctrl+Shift+A temporarily inverts the profile default. The permanent
+    // attack-move preference should never strand an unarmed builder.
+    pub(super) fn default_attack_move(&self, selected: &[crate::command_system::PresentationSelectedUnitHint]) -> bool {
+        self.sticky_auto_attack ^ (self.modern_setting("ModernAttackMove", 0) == 1
+            && selected.iter().any(|unit| unit.is_alive && unit.can_move && unit.can_attack))
+    }
+
+    pub(super) fn drag_threshold(&self) -> f32 {
+        self.modern_setting("ModernDrag", 0) as f32
+    }
+
     /// Accepting Legacy while zoomed out should ease back to the map limit
     /// even before the next wheel gesture. Never reset a scripted view.
     pub(in crate::cnc_game_engine) fn restore_legacy_camera_height_limit(&mut self) {
@@ -138,7 +158,7 @@ impl CnCGameEngine {
         // The click tolerance is shared with selection. Once the drag starts,
         // returning to the press pixel must never fire a right-click command.
         if let Some((x, y)) = self.rmb_deselect_down_screen {
-            if host_screen_drag_is_click(self.mouse_position.0 - x, self.mouse_position.1 - y) {
+            if (self.mouse_position.0 - x).abs().max((self.mouse_position.1 - y).abs()) <= self.drag_threshold() {
                 return;
             }
             self.rmb_deselect_down_screen = None;
@@ -149,7 +169,7 @@ impl CnCGameEngine {
             camera.view_matrix,
             camera.projection_matrix,
             self.tactical_viewport_size(),
-            self.mouse_world_position.y,
+            self.look_at_modes.grab_plane,
             previous,
             self.mouse_position,
         ) else { return };
@@ -171,7 +191,7 @@ impl CnCGameEngine {
     }
 
     /// GPUI reports logical points, the same units used for world picking.
-    pub(in crate::cnc_game_engine) fn modern_pan_pixels(&mut self, dx: f32, dy: f32) {
+    pub(in crate::cnc_game_engine) fn modern_pan_pixels(&mut self, dx: f32, dy: f32, plane: Option<f32>) {
         if !self.modern_navigation_available() || !dx.is_finite() || !dy.is_finite()
             || (dx == 0. && dy == 0.)
         {
@@ -182,7 +202,7 @@ impl CnCGameEngine {
         let (x, y) = self.mouse_position;
         let Some(delta) = terrain_drag(
             camera.view_matrix, camera.projection_matrix, (w, h),
-            self.mouse_world_position.y, (x - dx, y - dy), (x, y),
+            plane.unwrap_or(self.mouse_world_position.y), (x - dx, y - dy), (x, y),
         ) else { return };
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_scroll();
@@ -236,7 +256,7 @@ impl CnCGameEngine {
         camera.camera_yaw_radians = saved.yaw;
         camera.camera_pitch_radians = saved.pitch;
         camera.camera_zoom = saved.zoom;
-        camera.native_camera.set_height(height, min, max * 1.5);
+        camera.native_camera.set_height(height, min, max * MODERN_ZOOM_LIMIT);
         camera.invalidate_constraints();
         camera.scripted_camera_constraint_widen = None;
         if let Err(error) = self.set_native_camera_transform() {
@@ -299,7 +319,7 @@ impl CnCGameEngine {
         let camera = &self.game_logic.session_view.camera;
         let native = &camera.native_camera;
         let (min, max) = camera.settings.bounds();
-        let limit = max * 1.5;
+        let limit = max * MODERN_ZOOM_LIMIT;
         let (eye, look) = native.basis().pose(
             center, native.default_zoom(center.y, limit),
             camera.camera_pitch_radians, camera.camera_yaw_radians,
@@ -373,7 +393,7 @@ impl CnCGameEngine {
             if ground != terrain {
                 let (min, max) = camera.settings.bounds();
                 let adjusted = camera.native_camera.desired() + terrain - ground;
-                camera.native_camera.set_height(adjusted, min, max * 1.5);
+                camera.native_camera.set_height(adjusted, min, max * MODERN_ZOOM_LIMIT);
             }
         }
         self.look_at_modes.lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
@@ -404,7 +424,7 @@ impl CnCGameEngine {
         // W3DView clamps to GameData Min/MaxCameraHeight when zoomLimited.
         let modern = self.modern_camera_enabled();
         let (admitted, result) = if modern {
-            self.modern_zoom_at_cursor(modern_zoom_steps(delta));
+            self.modern_zoom_at_cursor(modern_zoom_steps(delta) * self.modern_setting("ModernWheel", 100) as f32 / 100.);
             (false, Ok(()))
         } else {
             self.with_native_camera_input_effects(|world, effects, mut input| {
@@ -492,8 +512,10 @@ impl CnCGameEngine {
         // Edge scrolling (C++ LookAt.cpp / LookAtXlat.cpp:267-291):
         // input enabled, !windowed, 3px TheDisplay band. Shell only skips RAW_KEY.
         // Chat/diplomacy/GameState never gate SCREENEDGE (score/diplomacy still pan).
+        let edge_speed = self.modern_setting("ModernEdges", 100) as f32 / 100.;
         let edge_allowed = input_enabled
-            && !self.modern_camera_enabled()
+            && edge_speed > 0.
+            && (!self.modern_camera_enabled() || (!ui_modal && !self.is_mmb_rotating && !self.is_rmb_scrolling))
             && !self.is_windowed
             && !self.runtime_host_headless
             && self.mouse_cursor_seen;
@@ -564,7 +586,7 @@ impl CnCGameEngine {
                 }
                 LookAtScrollType::ScreenEdge => {
                     let edge_step =
-                        SCROLL_AMT * keyboard_scroll_factor * scroll_dt * logic_frames_per_second;
+                        SCROLL_AMT * keyboard_scroll_factor * scroll_dt * logic_frames_per_second * edge_speed;
                     screen_scroll.x += edge_dx * horizontal_scroll_speed_factor * edge_step;
                     screen_scroll.y += edge_dy * vertical_scroll_speed_factor * edge_step;
                 }
@@ -1121,6 +1143,12 @@ impl CnCGameEngine {
                         ("GenericInvalid", CursorIcon::NotAllowed)
                     }
                     MoveToHintCursorClass::Selecting => ("Select", CursorIcon::Pointer),
+                    MoveToHintCursorClass::MoveTo if hover.is_none() && self.modern_camera_enabled()
+                        && !self.meta_force_move_held && self.default_attack_move(&context.selected_presentation) =>
+                        ("AttackMove", CursorIcon::Crosshair),
+                    MoveToHintCursorClass::MoveTo if hover.is_none() && self.use_alternate_mouse
+                        && !self.meta_force_move_held && self.modern_shift_order() =>
+                        ("Waypoint", CursorIcon::Cell),
                     MoveToHintCursorClass::MoveTo => ("Move", CursorIcon::AllScroll),
                 }
             }
@@ -1325,6 +1353,7 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
         self.look_at_modes
             .lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
         self.rmb_scroll_anchor = Some(self.mouse_position);
+        self.look_at_modes.grab_plane = self.mouse_world_position.y;
         // C++ :204-206: start only when `!isSelecting() && !m_isScrolling`.
         if self.host_is_selecting() || self.is_rmb_scrolling {
             return;

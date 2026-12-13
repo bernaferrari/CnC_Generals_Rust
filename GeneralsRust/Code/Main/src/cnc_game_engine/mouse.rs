@@ -37,6 +37,7 @@ pub(super) const SHAKE_MAX_OMEGA: f32 = 15.0 * std::f32::consts::TAU;
 pub(super) const SHAKE_END_OMEGA: f32 = std::f32::consts::TAU;
 
 /// C++ `Mouse.cpp` `m_dragTolerance` default / leftover `selection_xlat.rs` `DRAG_TOLERANCE`.
+const MODERN_ZOOM_LIMIT: f32 = 2.5;
 const DRAG_TOLERANCE_PX: f32 = 5.0;
 
 /// C++ `PlaceEventTranslator.cpp:307` Euclidean screen px (not 1wu world).
@@ -109,6 +110,8 @@ impl ScriptedCameraPlayerCancel {
 pub(super) struct LookAtHostModes {
     // Navigation history is local to the current match, never part of saves.
     previous_view: Option<(CameraViewLocation, f32)>,
+    // A grab follows the elevation at the press, even across cliffs.
+    grab_plane: f32,
     prev_cursor: Option<&'static str>,
     mouse_locked: bool,
     mmb_original_anchor: Option<(f32, f32)>,
@@ -650,12 +653,15 @@ fn placement_screen_drag_exceeds_threshold(dx: f32, dy: f32) -> bool {
 /// C++ `MetaEvent.cpp:601-608`: the release region is built from two integer
 /// client pixels. A click below tolerance collapses to its upper-left corner.
 fn left_release_region(down: (f32, f32), up: (f32, f32)) -> (Vec2, Vec2) {
+    left_release_with_threshold(down, up, host_mouse_drag_tolerance_px())
+}
+
+fn left_release_with_threshold(down: (f32,f32), up: (f32,f32), tolerance: f32) -> (Vec2,Vec2) {
     let down = Vec2::new(down.0, down.1).trunc();
     let up = Vec2::new(up.0, up.1).trunc();
     let lo = down.min(up);
     let mut hi = down.max(up);
     let delta = hi - lo;
-    let tolerance = host_mouse_drag_tolerance_px();
     if delta.x < tolerance && delta.y < tolerance {
         hi = lo;
     }
@@ -669,9 +675,13 @@ fn track_area_selection_motion(
     anchor: (f32, f32),
     cursor: (f32, f32),
 ) -> LeftMouseReleaseBehavior {
+    track_area_with_threshold(release, anchor, cursor, host_mouse_drag_tolerance_px())
+}
+
+fn track_area_with_threshold(release: LeftMouseReleaseBehavior, anchor: (f32,f32), cursor: (f32,f32), tolerance:f32) -> LeftMouseReleaseBehavior {
     let dx = cursor.0.trunc() - anchor.0.trunc();
     let dy = cursor.1.trunc() - anchor.1.trunc();
-    if is_point_click_drag(dx, dy) {
+    if dx.abs().max(dy.abs()) <= tolerance {
         return release;
     }
     match release {

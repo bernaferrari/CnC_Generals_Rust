@@ -338,14 +338,14 @@ fn modern_zoom_is_bounded_and_preserves_legacy_map_defaults() {
     let mut effects = ScriptPresentationEffects::default();
     let (min, max) = world.session_view.camera.settings.bounds();
     input.modern_zoom(1000., None, 0., &mut world, &mut effects).unwrap();
-    assert_eq!(world.session_view.camera.native_camera.desired(), max * 1.5);
+    assert_eq!(world.session_view.camera.native_camera.desired(), max * 2.5);
     assert_eq!(world.session_view.camera.settings.bounds(), (min, max));
     let at_limit = world.capture_camera_continuation().unwrap();
     input.modern_zoom(0.05, None, 0., &mut world, &mut effects).unwrap();
     assert_eq!(world.capture_camera_continuation().unwrap(), at_limit);
     world.set_cinematic_letterbox(true);
     input.modern_zoom(-1., None, 0., &mut world, &mut effects).unwrap();
-    assert_eq!(world.session_view.camera.native_camera.desired(), max * 1.5);
+    assert_eq!(world.session_view.camera.native_camera.desired(), max * 2.5);
     world.set_cinematic_letterbox(false);
     input.modern_zoom(-1000., None, 0., &mut world, &mut effects).unwrap();
     assert_eq!(world.session_view.camera.native_camera.desired(), min);

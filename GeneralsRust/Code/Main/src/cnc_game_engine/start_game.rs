@@ -560,6 +560,7 @@ impl CnCGameEngine {
     /// startup/restore candidates cannot write the receiving Engine; their
     /// reset is admitted at commit, before any saved Native continuation.
     pub(super) fn reset_replay_pacing_for_new_game(&mut self) {
+        self.replay_seek_target = None;
         self.replay_fast_forward = false;
     }
 
@@ -763,6 +764,7 @@ impl CnCGameEngine {
         // `seed_presentation_after_match_start` (no get_difficulty dual-read).
         // This does not skip load_map.
         self.pending_match_start = Some(PendingMatchStart {
+            replay_seek_target: None,
             request: HostStartRequest {
                 mode,
                 faction,
@@ -843,6 +845,7 @@ impl CnCGameEngine {
         };
         reset.map_err(|error| error.to_string())?;
         self.reset_replay_pacing_for_new_game();
+        self.replay_seek_target = pending.replay_seek_target;
         // Wave 843/844/871: clear prior match residuals until load completes.
         self.host_clear_match_residuals();
         let reset_elapsed = reset_started.elapsed();
@@ -1844,7 +1847,7 @@ impl CnCGameEngine {
         camera_orbit_pose(
             &self.game_logic.session_view.camera.native_camera,
             self.game_logic.session_view.target,
-            self.game_logic.session_view.impulse.offset,
+            self.game_logic.session_view.camera.displayed_shake(self.game_logic.session_view.impulse.offset),
             self.game_logic.session_view.camera.camera_zoom,
             self.game_logic.session_view.camera.camera_pitch_radians,
             self.game_logic.session_view.camera.camera_yaw_radians,
@@ -1868,7 +1871,9 @@ impl CnCGameEngine {
         self.game_logic.session_view.camera.view_matrix = camera_orbit_view(
             source,
             look,
-            self.game_logic.session_view.camera.camera_shake_rotation,
+            self.game_logic.session_view.camera.displayed_shake(
+                self.game_logic.session_view.camera.camera_shake_rotation,
+            ),
         );
     }
 
@@ -2488,6 +2493,7 @@ impl CnCGameEngine {
         reset_shell: bool,
     ) -> std::result::Result<(), NativeBoundaryFailure> {
         self.require_native_world_boundary("Engine reset")?;
+        self.planned_orders = Default::default();
         // Source Client/UI reset captures defaults from outgoing map rules,
         // before GlobalData overrides disappear. GameLogic reset may run again.
         self.game_logic.session_view.camera.settings =

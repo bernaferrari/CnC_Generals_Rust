@@ -666,6 +666,11 @@ impl Surface {
                 child
             });
         }
+        if let Some(hud) = hud {
+            layer = hud.paint_placement(layer, window);
+            layer = hud.paint_damage(layer, sx, sy);
+            layer = hud.paint_pointer(layer, window);
+        }
         Some(layer)
     }
 }

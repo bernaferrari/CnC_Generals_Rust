@@ -138,3 +138,27 @@ fn rejected_nonfinite_transform_inputs_do_not_advance_owner() {
         before
     );
 }
+
+#[test]
+fn modern_reduced_motion_suppresses_shake_without_stopping_its_clock() {
+    let mut view = SessionView::default();
+    view.camera.rebuild_projection();
+    view.target = Vec3::new(400., 0., 400.);
+    view.camera.reduced_motion = true;
+    view.impulse.offset = Vec3::new(1., 0., 3.);
+    view.camera.script_camera_shakers.push(ScriptCameraShaker::new(
+        Vec3::ZERO, 10000., 30., 0.1,
+    ));
+    view.set_camera_transform((Vec3::ZERO, Vec3::new(2000., 0., 2000.)), &mut |_| unreachable!())
+        .unwrap();
+    let stable = view.camera.view_matrix;
+    let elapsed = view.camera.script_camera_shakers[0].elapsed_seconds;
+    assert!(elapsed > 0.);
+    view.camera.camera_shake_rotation = Vec3::new(0.01, -0.02, 0.03);
+    view.commit_orbit_pose();
+    assert_eq!(stable, view.camera.view_matrix);
+    view.camera.reduced_motion = false;
+    view.commit_orbit_pose();
+    assert_ne!(stable, view.camera.view_matrix);
+    assert_eq!(view.camera.script_camera_shakers[0].elapsed_seconds, elapsed);
+}

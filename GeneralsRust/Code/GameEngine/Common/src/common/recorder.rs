@@ -69,6 +69,7 @@ pub struct Recorder {
 
     /// Current replay filename (valid during playback)
     current_replay_filename: String,
+    current_replay_frame_count: u32,
 
     /// CRC validation data
     crc_info: Option<CrcInfo>,
@@ -896,6 +897,7 @@ impl Recorder {
             next_frame: 0,
             original_game_mode: 0, // GAME_NONE
             current_replay_filename: String::new(),
+            current_replay_frame_count: 0,
             crc_info: None,
             was_desync: false,
             doing_analysis: false,
@@ -924,6 +926,8 @@ impl Recorder {
     /// Matches C++ RecorderClass::init() from Recorder.cpp:370-385
     pub fn init(&mut self) {
         self.original_game_mode = 0; // GAME_NONE
+        self.current_replay_filename.clear();
+        self.current_replay_frame_count = 0;
         self.mode = RecorderMode::None;
         self.file = None;
         self.filename.clear();
@@ -1945,6 +1949,7 @@ impl Recorder {
         }
 
         self.current_replay_filename = filename;
+        self.current_replay_frame_count = header.frame_duration;
         if self.owner_inputs.is_none() {
             self.init_controls();
         }
@@ -2381,6 +2386,12 @@ impl Recorder {
     /// Get current replay filename (playback only)
     pub fn get_current_replay_filename(&self) -> &str {
         &self.current_replay_filename
+    }
+
+    /// Completed logic frames reported by the active playback header.
+    /// Older and unfinished recordings may report zero.
+    pub fn current_replay_frame_count(&self) -> u32 {
+        self.current_replay_frame_count
     }
 
     // Helper methods for string I/O

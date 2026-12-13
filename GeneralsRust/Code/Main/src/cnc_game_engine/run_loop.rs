@@ -1288,6 +1288,19 @@ impl CnCGameEngine {
     // A render-only wake reuses the completed presentation. It never runs
     // the command phase, client update, audio, radar or script clock again.
     pub(super) fn window_tick_period(&self) -> Option<Duration> {
+        #[cfg(gpui_menu_native)]
+        if self.modern_camera_enabled() && !self.runtime_host_headless && self.fixed_logic_step.is_none()
+            && self.golden_capture.is_none() && !self.game_paused && self.get_state()==GameState::InGame
+            && self.live_multiplayer.is_none() && self.presentation_or_boot_visual_speed() <= 1.0
+        {
+            if self.presentation_or_boot_in_replay_game() {
+                return if self.replay_seek_target.is_some() || self.replay_fast_forward {None} else {Some(HEADLESS_LOGIC_INTERVAL)};
+            }
+            let speed = self.modern_setting("ModernSpeed",100);
+            if speed != 100 && matches!(self.presentation_or_live_game_mode(),GameMode::Skirmish|GameMode::SinglePlayer){
+                return Some(HEADLESS_LOGIC_INTERVAL.mul_f64(100. / speed as f64));
+            }
+        }
         if self.runtime_host_headless || self.fixed_logic_step.is_some()
             || self.golden_capture.is_some() || self.game_paused
             || self.get_state() != GameState::InGame

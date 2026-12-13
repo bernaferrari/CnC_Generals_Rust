@@ -2923,3 +2923,31 @@ fn laser_beam_archive_restores_deadlines_and_expires_only_the_receiving_objects(
         assert_eq!(source.objects.laser_beam(id), Some(lifetime));
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn autosave_rotation_protects_manual_overwrites_and_unreadable_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut manager = SaveFileManager::with_save_directory(directory.path());
+    let world = GameLogic::new();
+    for (number, seconds) in [(1, 9), (2, 5), (3, 7)] {
+        let slot = manager.next_autosave_slot(3).unwrap();
+        assert_eq!(slot, format!("autosave_{number:02}"));
+        let info = SaveGameInfo {
+            filename: slot.clone(),
+            save_type: SaveFileType::AutoSave,
+            save_date: UNIX_EPOCH + std::time::Duration::from_secs(seconds),
+            ..fixture_save_info()
+        };
+        manager.save_game(&slot, &world, &info).unwrap();
+    }
+    assert_eq!(manager.next_autosave_slot(3).unwrap(), "autosave_02");
+    manager.save_game("autosave_02", &world, &fixture_save_info()).unwrap();
+    assert_eq!(manager.next_autosave_slot(3).unwrap(), "autosave_03");
+    let bad = manager.get_save_path("autosave_01");
+    std::fs::write(&bad, b"protected").unwrap();
+    assert_eq!(manager.next_autosave_slot(2), None);
+    assert_eq!(std::fs::read(bad).unwrap(), b"protected");
+    assert_eq!(manager.load_game_snapshot("autosave_02").unwrap().save_info.save_type, SaveFileType::Normal);
+    assert_eq!(manager.load_game_snapshot("autosave_03").unwrap().save_info.save_type, SaveFileType::AutoSave);
+}

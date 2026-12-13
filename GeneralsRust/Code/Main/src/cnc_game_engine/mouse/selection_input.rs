@@ -32,10 +32,14 @@ fn right_release_is_click(
     camera_delta: f32,
     modern_order: bool,
 ) -> bool {
+    right_release_with_threshold(anchor, cursor, elapsed_ms, camera_delta, modern_order, host_mouse_drag_tolerance_px())
+}
+
+fn right_release_with_threshold(anchor: Option<(f32,f32)>, cursor: (f32,f32), elapsed_ms:u128, camera_delta:f32, modern_order:bool, tolerance:f32) -> bool {
     let Some((x, y)) = anchor else { return false };
     let (dx, dy) = (cursor.0 - x, cursor.1 - y);
     if modern_order {
-        host_screen_drag_is_click(dx, dy) && camera_delta <= host_mouse_drag_tolerance_3d()
+        dx.abs().max(dy.abs()) <= tolerance && camera_delta <= host_mouse_drag_tolerance_3d()
     } else {
         host_rmb_release_is_click(dx, dy, elapsed_ms, camera_delta)
     }
@@ -164,12 +168,13 @@ impl CnCGameEngine {
             .rmb_deselect_down_camera
             .map(|down| (self.game_logic.session_view.camera.camera_position - down).length())
             .unwrap_or(f32::MAX);
-        right_release_is_click(
+        right_release_with_threshold(
             self.rmb_deselect_down_screen,
             self.mouse_position,
             elapsed_ms,
             camera_delta,
             self.modern_camera_enabled() && self.use_alternate_mouse,
+            self.drag_threshold(),
         )
     }
 
@@ -188,10 +193,11 @@ impl CnCGameEngine {
             && self.pending_structure_placement.is_none()
             && let Some(anchor) = self.selection_start_screen
         {
-            self.left_click_release_behavior = track_area_selection_motion(
+            self.left_click_release_behavior = track_area_with_threshold(
                 self.left_click_release_behavior,
                 anchor,
                 self.mouse_position,
+                if self.modern_camera_enabled() { self.drag_threshold() } else { host_mouse_drag_tolerance_px() },
             );
         }
         self.sync_host_selecting_flag();
@@ -208,7 +214,7 @@ impl CnCGameEngine {
         }
     }
 
-    fn apply_structure_placement_angle(&mut self, angle: f32) {
+    pub(in crate::cnc_game_engine) fn apply_structure_placement_angle(&mut self, angle: f32) {
         if let Some(pending) = self.pending_structure_placement.as_mut() {
             pending.facing = angle;
         }
@@ -913,9 +919,10 @@ impl CnCGameEngine {
         let ctrl_down = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
         let alt_down = self.keys_pressed.contains(&Key::Named(NamedKey::Alt));
 
-        let (region_lo, region_hi) = left_release_region(
+        let (region_lo, region_hi) = left_release_with_threshold(
             selection_start_screen.unwrap_or(self.mouse_position),
             self.mouse_position,
+            if self.modern_camera_enabled() { self.drag_threshold() } else { host_mouse_drag_tolerance_px() },
         );
         if region_lo == region_hi {
             // C++'s SelectionXlat and CommandXlat both pick the same point
@@ -1178,7 +1185,7 @@ impl CnCGameEngine {
             ground_context_order(
                 destination,
                 self.host_selection_can_set_rally(),
-                self.sticky_auto_attack,
+                self.default_attack_move(&context.selected_presentation),
                 shift && self.use_alternate_mouse && self.modern_camera_enabled(),
             )
         };

@@ -346,6 +346,7 @@ pub struct ControlBar {
     presentation_command_overrides: generals_sim::command::ControlBarOverrides,
     /// Multi-select command-set names residual from PresentationFrame (ordered).
     presentation_command_set_names: Vec<String>,
+    shared_unit_production: bool,
     /// Structure inventory residual from PresentationFrame.
     presentation_max_garrison: usize,
     presentation_garrisoned_count: usize,

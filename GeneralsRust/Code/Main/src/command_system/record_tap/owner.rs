@@ -356,3 +356,32 @@ impl ReplayPendingState {
         apply_replay_messages(self, &output);
     }
 }
+
+#[cfg(feature = "game_client")]
+impl ReplayPendingState {
+    /// Prepare an independent reader from the same profile without consuming
+    /// any commands, random state or UI effects on the visible replay.
+    pub(crate) fn reopen_for_seek(&self) -> Result<Self, String> {
+        let old = self.recorder_owned();
+        if !old.is_playback() || old.get_current_replay_filename().is_empty() {
+            return Err("There is no active replay to rewind.".into());
+        }
+        let mut reader = Self::default();
+        reader.reset_recorder_owned(old.owner_inputs().ok_or("Replay profile unavailable.")?.clone());
+        if !reader.playback_file_owned(old.get_current_replay_filename().to_owned(), false)
+            .map_err(|error| format!("Could not reopen the replay: {error}"))?
+        {
+            return Err("The replay file is no longer readable.".into());
+        }
+        let new = reader.recorder_owned();
+        let a = old.get_game_info();
+        let b = new.get_game_info();
+        if old.current_replay_frame_count() != new.current_replay_frame_count()
+            || old.get_game_mode() != new.get_game_mode()
+            || a.seed != b.seed || a.map != b.map || a.map_crc != b.map_crc
+        {
+            return Err("The replay file has changed. Reopen it from the replay library.".into());
+        }
+        Ok(reader)
+    }
+}

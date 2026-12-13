@@ -130,7 +130,7 @@ impl<'a> CameraInputLoan<'a> {
         let view = &world.session_view;
         let camera = &view.camera;
         let (min, max) = camera.settings.bounds();
-        let limit = max * 1.5;
+        let limit = max * MODERN_ZOOM_LIMIT;
         let current = camera.native_camera.desired();
         if steps == 0. || !steps.is_finite() || !terrain.is_finite()
             || camera.camera_slave_mode.is_some() || world.cinematic_letterbox()
@@ -154,7 +154,7 @@ impl<'a> CameraInputLoan<'a> {
             let (eye, _) = camera.native_camera.basis().pose(
                 view.target, zoom, camera.camera_pitch_radians, camera.camera_yaw_radians,
             );
-            zoom_anchor_delta(camera.camera_position, eye + view.impulse.offset, point)
+            zoom_anchor_delta(camera.camera_position, eye + camera.displayed_shake(view.impulse.offset), point)
         }).unwrap_or(Vec3::ZERO);
         self.modes.note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::Set);
         world.cancel_scripted_camera_from_player_set();

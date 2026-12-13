@@ -895,6 +895,7 @@ impl MenuView {
         if self.current_layout() != screen.layout {
             self.options_area = options_style::OptionsArea::Display;
             self.map_capacity = None;
+            self.gallery = Default::default();
         }
         self.frame.revision = self.frame.revision.saturating_add(1);
         self.shell_backdrop_ready = screen.shell_backdrop_is_ready();
@@ -1053,7 +1054,7 @@ impl Render for MenuView {
                     return;
                 }
                 if !view.classic && view.frame.screen.save_mode.is_some()
-                    && ((key == "enter" && event.is_held) || save_gallery::handle_key(view, key, window, cx)) {
+                    && ((key == "enter" && event.is_held) || save_gallery::handle_key(view, event, window, cx)) {
                     window.prevent_default();
                     cx.stop_propagation();
                     return;
@@ -1114,7 +1115,12 @@ impl Render for MenuView {
                 }
             }))
             .on_action(cx.listener(|view, _: &Cancel, window, cx| {
-                if view.gallery.dismiss() {
+                if view.gallery.dismiss()
+                    || (view.frame.screen.save_mode.is_some()
+                        && view.text_fields.is_empty()
+                        && !save_gallery::confirming(&view.frame.screen)
+                        && view.gallery.clear_search(cx))
+                {
                     view.focus.focus(window, cx);
                     cx.notify();
                 } else if view.open_picker.take().is_some() {
@@ -3660,6 +3666,7 @@ pub fn run_child_if_requested() -> bool {
                                 if model.replaces_controls(&frame.screen) {
                                     if model.current_layout() != frame.screen.layout {
                                         model.options_area = options_style::OptionsArea::Display;
+                                        model.gallery = Default::default();
                                     }
                                     model.gallery.reset_overlay();
                                     model.open_picker = None;

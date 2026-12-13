@@ -7,7 +7,10 @@ fn isolated(name: &str, run: impl FnOnce()) {
     crate::game_logic::game_logic::pose_owner_tests::isolated_at(module_path!(), name, run);
 }
 fn map() -> String {
-    crate::game_logic::script_loader::find_map_file("Lone Eagle")
+    std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT")
+        .and_then(|root| crate::parallel_harness::explicit_retail_install(std::path::Path::new(&root)).ok())
+        .and_then(|install| crate::parallel_harness::explicit_retail_map(&install).ok())
+        .or_else(|| crate::game_logic::script_loader::find_map_file("Lone Eagle"))
         .expect("licensed Lone Eagle required")
         .to_string_lossy()
         .into_owned()
@@ -798,6 +801,68 @@ fn actual_random_color_client_input_keeps_native_archive_and_nonfirst_local_auth
             );
             assert_eq!(persisted(&source), before);
             assert_eq!(persisted(&peer), peer_before);
+        },
+    );
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn replay_fork_retail_skirmish_retains_live_roster_and_restores_branch() {
+    isolated(
+        "replay_fork_retail_skirmish_retains_live_roster_and_restores_branch",
+        || {
+            use crate::ai::AIDifficulty;
+            use crate::cnc_game_engine::replay_fork::take_control;
+            let mut source = Box::new(world());
+            for _ in 0..15 {
+                source.update();
+            }
+            source.prepare_native_command_mode(GameMode::Replay);
+            source.apply_replay_observer_as_local_player();
+            let frame = source.frame;
+            let bases: Vec<_> = source
+                .host_objects()
+                .registered_values()
+                .filter(|o| {
+                    o.owner_player_id == Some(0)
+                        && o.is_kind_of(crate::game_logic::KindOf::CommandCenter)
+                })
+                .map(|o| o.id)
+                .collect();
+            let count = source.host_objects().registered_len();
+            let cash = source.get_player(1).unwrap().effective_supplies();
+            assert_eq!(
+                take_control(&mut source, Some(1), AIDifficulty::Hard).unwrap(),
+                1
+            );
+            assert_eq!(source.frame, frame);
+            assert_eq!(source.host_objects().registered_len(), count);
+            assert_eq!(source.get_player(1).unwrap().effective_supplies(), cash);
+            assert_eq!(source.local_player_id(), Some(1));
+            assert!(!source.ai_manager_contains_player(1));
+            assert_eq!(source.host_ai_difficulty(0), Some(AIDifficulty::Hard));
+            assert!(source.is_host_ai_active(0));
+            assert!(source.get_player(0).unwrap().map_side.is_skirmish_ai);
+            for _ in 0..15 {
+                source.update();
+            }
+            assert!(source.ai_manager.ai_players[&0].initialized_on_map());
+            assert!(
+                bases
+                    .iter()
+                    .all(|&id| source.host_object(id).is_some_and(|o| o.is_alive()))
+            );
+            assert!(source.frame > frame);
+            let directory = tempfile::tempdir().unwrap();
+            let mut saves = SaveFileManager::with_save_directory(directory.path());
+            save(&mut saves, "practice", &source);
+            let previous = restore_fixture_native(&mut saves, "practice", &mut source);
+            assert_eq!(source.frame, previous.frame);
+            assert_eq!(source.game_mode(), GameMode::Skirmish);
+            assert_eq!(source.local_player_id(), Some(1));
+            assert!(source.get_player(1).unwrap().is_human);
+            assert!(source.is_host_ai_active(0));
+            assert_eq!(source.host_ai_difficulty(0), Some(AIDifficulty::Hard));
         },
     );
 }

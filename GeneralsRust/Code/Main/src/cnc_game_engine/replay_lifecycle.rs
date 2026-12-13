@@ -25,6 +25,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn reset_receiving_recorder_at_engine_boundary(&mut self) {
+        self.replay_seek_target = None;
         let map = self.game_logic.get_current_map_name().to_owned();
         let seed = self.game_logic.logic_base_seed;
         self.game_logic

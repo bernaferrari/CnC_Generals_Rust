@@ -29,7 +29,7 @@ pub(crate) struct NativeUiDraw<'a> {
     hints: Vec<game_client::gui::command_hints::CommandHint>,
     client_frame: u32,
     loading: bool,
-    display_overlay: Option<(NativeDisplayOverlay<'a>, bool)>,
+    display_overlay: Option<(NativeDisplayOverlay<'a>, bool, Option<f32>)>,
     ui: Option<&'a mut game_client::core::subsystems::InGameUISubsystem>,
     receiving_power: Option<game_client::gui::window_draw_context::ReceivingPowerObservation>,
 }
@@ -73,8 +73,9 @@ impl<'a> NativeUiDraw<'a> {
         mut self,
         overlay: NativeDisplayOverlay<'a>,
         windowed: bool,
+        caption_scale: Option<f32>,
     ) -> Self {
-        self.display_overlay = Some((overlay, windowed));
+        self.display_overlay = Some((overlay, windowed, caption_scale));
         self
     }
     pub(crate) fn with_receiving_ui(
@@ -223,8 +224,8 @@ impl<'a> NativeUiDraw<'a> {
         }
         // Keep the final layers inside the same projection as the HUD so
         // full-screen video and captions cover delegated controls too.
-        if let Some((overlay, windowed)) = self.display_overlay.as_mut() {
-            overlay.draw(renderer, *windowed);
+        if let Some((overlay, windowed, caption_scale)) = self.display_overlay.as_mut() {
+            overlay.draw_with_caption_scale(renderer, *windowed, *caption_scale);
         }
         #[cfg(all(gpui_menu_native, target_os = "macos"))]
         if let Some((surface, _)) = self.surface.as_mut() {

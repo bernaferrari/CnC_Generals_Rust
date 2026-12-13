@@ -20,7 +20,7 @@ Use `-win` or `-fullscreen` to select the initial window mode. The macOS green w
 
 In GPUI, Display settings remain available while paused. Detail offers the original presets and Custom opens the advanced settings. Window resolution sets the content size in logical points. The list includes the current size and presets that fit the display. Fullscreen keeps native display density and applies the selected window size on return to windowed mode. An explicit startup width or height takes precedence over the saved size. The WND menu retains the original in-match restrictions.
 
-In **Options → Controls → Control style**, choose **Modern** or **Legacy** and press Accept to save the choice for this profile. The setting uses `ModernCamera` and defaults to Modern in the GPUI host. The WND host keeps the original controls. Zoom follows the terrain or bridge under the pointer, up to 1.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
+In **Options → Controls → Control style**, choose **Modern** or **Legacy** and press Accept to save the choice for this profile. The setting uses `ModernCamera` and defaults to Modern in the GPUI host. The WND host keeps the original controls. Zoom follows the terrain or bridge under the pointer, up to 2.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
 
 **Right-click orders** defaults to on in Modern and off in Legacy. Turn it off to keep left-click orders with the Modern camera. Each style remembers its own choice (`ModernRightClickOrders` or the original `UseAlternateMouse`). Loading a save in GPUI keeps the local order button.
 
@@ -28,7 +28,12 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | --- | --- |
 | Select units | Left-click or drag a box |
 | Give a context order or set a factory rally point | Right-click without dragging |
-| Queue ground moves | Shift + right-click on terrain |
+| Queue moves or contextual orders | Hold Shift while issuing orders |
+| Copy a building | Q over your own building, or Alt + Q in Grid mode |
+| Rotate the preview | R or Shift + R |
+| Queue five units | Shift-click the training button |
+| Inspect all production | Hover over the cash display |
+| Toggle tactical pause when enabled | P |
 | Cancel building placement and keep the builder selected | Right-click |
 | Pan | Two-finger scroll, middle-drag, right-drag, or Space + left drag |
 | Rotate the camera | Alt + middle drag |
@@ -48,7 +53,25 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 
 With Modern selected, **Options → Shortcuts** uses group 1 as an example. The same shortcuts work for 0 through 9. When a settings tab has keyboard focus, Up and Down switch tabs.
 
-Group jumps preserve zoom and favor the main squad when a scout splits off. Command + 3 takes you back. Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
+Group jumps preserve zoom and favor the main squad when a scout splits off. Command + 3 takes you back. Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Fullscreen edge scrolling is opt-in under Gameplay.
+
+### Modern play
+
+**Options → Gameplay** controls autosave interval and retention, ground orders, simulation speed, tactical pause, contextual tips, edge scrolling, drag tolerance, wheel sensitivity, trackpad sensitivity and keyboard layout. Autosave is off by default. Its intervals use elapsed simulation time and rotate only designated autosave slots. Frame rate remains a separate Display preference.
+
+**Key bindings** swaps letter shortcuts in Classic shortcuts mode. The same swap applies to modified letter shortcuts. Grid follows the two visible command rows from left to right with QWERTYU and ASDFGHJ. WASD swaps those four letters with the arrow keys for camera movement. The original actions remain accessible on the arrows. Text entry retains the normal keyboard layout.
+
+**Accessibility** offers health bar visibility, team contrast, offscreen damage alerts, reduced motion, pointer highlights and separate battlefield text and cinematic caption sizes.
+
+The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
+
+Click a group above the cash display to recall it. In a mixed selection, click a portrait to isolate a unit, Shift-click to remove it, Ctrl-click to isolate that type, or Ctrl+Shift-click to remove the type. Multiple selected factories share a training batch across available queues.
+
+### Replay practice
+
+Load a skirmish replay in the Modern GPUI HUD. Choose a player from the roster, pause or use the time bar, then choose **Take control** and an opponent difficulty. With no explicit player, the recorded local slot is preferred when playable. Practice starts from the current world and can be saved separately. The source recording stays intact.
+
+Seeking forward applies recorded commands in bounded batches. Seeking backward reopens the recording and reconstructs the match from its original seed, so a long rewind can take time. The progress bar depends on a known replay duration. The takeover requires a surviving player and opponent and does not enable network play.
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 

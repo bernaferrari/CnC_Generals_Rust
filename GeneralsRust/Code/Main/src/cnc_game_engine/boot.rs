@@ -1299,6 +1299,7 @@ impl CnCGameEngine {
             rotation: Default::default(),
             camera_yaw_frame: 0,
             camera_shake_rotation: Vec3::ZERO,
+            reduced_motion: false,
             script_camera_shakers: Vec::new(),
             camera_slave_mode: None,
             view_matrix,
@@ -1447,6 +1448,7 @@ impl CnCGameEngine {
             last_ui_state: None,
             resource_manager,
             save_file_manager,
+            autosave_clock: Default::default(),
             look_at_modes: super::mouse::LookAtHostModes::default(),
             render_limit: super::render_limit::RenderLimit::load(application_paths.root()),
             fps_limiter: super::fps_limiter::FpsLimiterState::new(
@@ -1456,6 +1458,8 @@ impl CnCGameEngine {
             fps_limiter_last_tick: None,
             startup_fps_rollback: None,
             keys_pressed: HashSet::new(),
+            #[cfg(feature = "game_client")]
+            pending_bar_inputs: Vec::new(),
             mouse_position: (0.0, 0.0),
             mouse_cursor_seen: false,
 
@@ -1476,6 +1480,7 @@ impl CnCGameEngine {
                 }
             },
             sticky_waypoint_mode: false,
+            planned_orders: Default::default(),
             sticky_auto_attack: false,
             use_alternate_mouse,
             is_dragging: false,
@@ -1511,6 +1516,7 @@ impl CnCGameEngine {
             meta_force_move_held: false,
             camera_tracking_selection: false,
             replay_fast_forward,
+            replay_seek_target: None,
             diplomacy_panel: crate::ui::DiplomacyPanel::new(),
             chat_panel: crate::ui::ChatPanel::new(),
             current_player_id: 0,

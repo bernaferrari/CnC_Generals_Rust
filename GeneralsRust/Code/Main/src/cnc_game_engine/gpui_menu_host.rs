@@ -10,6 +10,22 @@ pub(crate) mod surface;
 #[cfg(target_os = "macos")]
 mod restore;
 mod save_browser;
+mod play_options;
+#[cfg(target_os = "macos")]
+pub(in crate::cnc_game_engine) const GRID_KEYS: &[u8; 14] = b"qawsedrftgyhuj";
+#[cfg(target_os = "macos")]
+pub(in crate::cnc_game_engine) fn hud_input_available(manager: &WindowManager) -> bool {
+    manager.modal_window().is_none() && manager.get_capture().is_none()
+        && manager.get_grab_window().is_none()
+}
+#[cfg(target_os = "macos")]
+pub(in crate::cnc_game_engine) fn grid_button_available(win: &GameWindow) -> bool {
+    use game_client::gui::game_window::WindowState;
+    win.is_enabled() && !win.is_hidden()
+        && !win.get_status().intersects(WindowStatus::NO_INPUT | WindowStatus::NOT_READY)
+        && !win.instance_data().state.contains(WindowState::DISABLED)
+}
+use play_options::PlayOptions;
 use super::{CnCGameEngine, GameState};
 use self::save_browser::gallery_map_label;
 use crate::gpui_menu::options_style::{CAMERA_STYLE, OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
@@ -279,6 +295,12 @@ pub(super) struct GpuiMenuHost {
     #[cfg(target_os = "macos")]
     hud_scratch: hud::Hud,
     #[cfg(target_os = "macos")]
+    damage: Option<hud::damage::Alert>,
+    #[cfg(target_os = "macos")]
+    portrait_page: usize,
+    #[cfg(target_os = "macos")]
+    squad_pressed: bool,
+    #[cfg(target_os = "macos")]
     roster_layout: Option<hud::RosterLayout>,
     /// True when GPUI owns the single application window and composites menus
     /// directly in-process over the live 3D `wgpu` subview (no child process).
@@ -286,6 +308,13 @@ pub(super) struct GpuiMenuHost {
     pub(super) projected_window: Option<game_client::gui::callbacks::ProjectedWindowSize>,
     pub(super) modern_camera: bool,
     pub(super) pending_modern_camera: bool,
+    pub(super) tips_seen: u8,
+    pub(super) freeze: bool,
+    pub(super) fork_prompt: bool,
+    pub(super) transport_error: Option<String>,
+    pub(super) session_epoch: Option<u64>,
+    play: PlayOptions,
+    draft: PlayOptions,
     pub(super) requested_window_size: Option<(i32, i32)>,
     #[cfg(target_os = "macos")]
     pub(super) prepared_map: Option<super::start_game::PreparedMap>,
@@ -294,6 +323,19 @@ pub(super) struct GpuiMenuHost {
 }
 
 impl GpuiMenuHost {
+    pub(super) fn read_play_options(&mut self, prefs: &game_engine::common::user_preferences::UserPreferences) {
+        self.play = PlayOptions::read(prefs);
+        self.draft = self.play.clone();
+    }
+
+    pub(super) fn play_value(&self, key: &str) -> i32 {
+        self.play.value(key)
+    }
+
+    pub(super) fn mapped_letter(&self, key: &str) -> Option<&'static str> {
+        self.play.mapped(key)
+    }
+
     pub(super) fn new(user_data_root: Option<&Path>) -> Self {
         Self {
             user_data_root: user_data_root.map(Path::to_path_buf),
@@ -707,6 +749,7 @@ impl CnCGameEngine {
         let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
             && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
         use game_client::gui::game_window::{MenuButtonRoute, menu_button_route};
+        let mut pending_play = None;
         let mut pending_rate = None;
         let mut pending_camera = None;
         let mut reset_controls = false;
@@ -754,6 +797,10 @@ impl CnCGameEngine {
                     MenuAction::SetSlider { name, value } => {
                         game_client::gui::game_window::set_named_menu_slider(&name, value, effects)
                     }
+                    MenuAction::Select { name, index } if layout == "optionsmenu.wnd" && name.starts_with("GPUI:Play:") => {
+                        pending_play = Some((name, index));
+                        true
+                    }
                     MenuAction::Select { name, index } if name == CAMERA_STYLE && layout == "optionsmenu.wnd" => {
                         pending_camera = [true, false].get(index).copied();
                         pending_camera.is_some()
@@ -785,6 +832,16 @@ impl CnCGameEngine {
                                 if let Some(host) = self.gpui_menu.as_mut() {
                                     let restore_limit = host.modern_camera && !host.pending_modern_camera;
                                     host.modern_camera = host.pending_modern_camera;
+                                    if !host.modern_camera || host.draft.value("ModernPlanning")==0 {
+                                        host.freeze=false;
+                                        host.fork_prompt=false;
+                                    }
+                                    let prefs = self.ui_manager.options_preferences_mut();
+                                    host.draft.save(prefs);
+                                    if !prefs.write() {
+                                        return Err("Cannot save gameplay settings".to_string());
+                                    }
+                                    host.play = host.draft.clone();
                                     if restore_limit {
                                         self.restore_legacy_camera_height_limit();
                                     }
@@ -797,12 +854,14 @@ impl CnCGameEngine {
                                 self.render_limit.pending = super::render_limit::DEFAULT_RATE;
                                 if let Some(host) = self.gpui_menu.as_mut() {
                                     host.pending_modern_camera = true;
+                                    host.draft = PlayOptions::default();
                                 }
                             }
                             MenuButtonRoute::CancelOptions | MenuButtonRoute::OpenOptions => {
                                 self.render_limit.cancel();
                                 if let Some(host) = self.gpui_menu.as_mut() {
                                     host.pending_modern_camera = host.modern_camera;
+                                    host.draft = host.play.clone();
                                 }
                             }
                             _ => {}
@@ -818,6 +877,11 @@ impl CnCGameEngine {
             None => dispatch(),
         }?;
         if handled && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode) {
+            if let Some((name, index)) = pending_play {
+                if !host.draft.select(&name["GPUI:Play:".len()..], index) {
+                    return Err("Invalid gameplay setting".into());
+                }
+            }
             let switched = pending_camera.is_some_and(|modern| modern != host.pending_modern_camera);
             if let Some(modern) = pending_camera {
                 host.pending_modern_camera = modern;
@@ -1119,6 +1183,9 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             enabled: true,
             items,
         }));
+        if let Some(options) = screen.options.as_mut() {
+            host.draft.project(&mut screen.controls, &mut options.sections, host.pending_modern_camera);
+        }
         // Keep all editable controls visible together at 960 × 600.
         // The guide reads the draft, without adding synthetic WND gadgets.
         if screen.controls.iter().any(crate::gpui_menu::options_style::shows_camera_reference)

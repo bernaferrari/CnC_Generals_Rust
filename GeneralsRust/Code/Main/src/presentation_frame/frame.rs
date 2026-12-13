@@ -42,6 +42,11 @@ impl PartialEq for FrameControlBarBridge {
 pub struct PresentationFrame {
     #[serde(skip)]
     pub(crate) asset_owner: PresentationAssetOwner,
+    /// Local display preferences are never part of a recorded match.
+    #[serde(skip)]
+    pub(crate) health_bars: HealthBars,
+    #[serde(skip)]
+    pub(crate) high_contrast: bool,
     /// Render-scoped memo of pure per-frame derivations (see `RenderMemo`).
     #[serde(skip)]
     pub(crate) render_memo: super::render_memo::RenderMemo,
@@ -538,4 +543,72 @@ impl PresentationFrame {
         !self.world_anims.is_empty()
     }
 
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum HealthBars {
+    #[default]
+    Selected,
+    Damaged,
+    Always,
+    Hover,
+}
+
+impl PresentationFrame {
+    /// Only change the display snapshot. Never identify disguised units or
+    /// concealed garrisons by their true relationship to the local player.
+    pub(crate) fn apply_display_preferences(
+        &mut self,
+        bars: i32,
+        high_contrast: bool,
+        reduce_motion: bool,
+    ) {
+        self.health_bars = match bars {
+            1 => HealthBars::Damaged,
+            2 => HealthBars::Always,
+            3 => HealthBars::Hover,
+            _ => HealthBars::Selected,
+        };
+        self.high_contrast = high_contrast;
+        if !high_contrast && !reduce_motion {
+            return;
+        }
+        let color = |frame: &Self, object: &RenderableObject| {
+            if !high_contrast
+                || object.owner_player_id.is_none()
+                || object.team == crate::game_logic::Team::Neutral
+                || object.disguised
+                || object.stealth_garrison_occupant_count != 0
+            {
+                None
+            } else if frame.is_owned_by_local(object) {
+                Some([0.10, 0.56, 1.0, 1.])
+            } else if frame.is_allied_with_local(object) {
+                Some([0.20, 0.90, 0.92, 1.])
+            } else if frame.is_enemy_of_local(object) {
+                Some([1., 0.48, 0.05, 1.])
+            } else {
+                None
+            }
+        };
+        let apply = |object: &mut RenderableObject, color: Option<[f32; 4]>| {
+            if let Some(color) = color {
+                object.team_color = color;
+            }
+            if reduce_motion {
+                object.selection_flash_remaining = 0;
+                object.selection_flash_color = None;
+            }
+        };
+        for index in 0..self.objects.len() {
+            let tint = color(self, &self.objects[index]);
+            apply(&mut self.objects[index], tint);
+        }
+        // A retained Drawable may outlive its gameplay row. Its own disguise
+        // state must govern its tint even when an ordinary row still exists.
+        for index in 0..self.direct_host_drawables.len() {
+            let tint = color(self, &self.direct_host_drawables[index].object);
+            apply(&mut self.direct_host_drawables[index].object, tint);
+        }
+    }
 }

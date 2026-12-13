@@ -14,6 +14,12 @@ impl CnCGameEngine {
         if !decision.update_views && !decision.fast_camera_only {
             return Ok(false);
         }
+        let reduce_motion = self.modern_setting("ModernMotion", 0) != 0;
+        let view = &mut self.game_logic.session_view;
+        if view.camera.reduced_motion != reduce_motion {
+            view.camera.reduced_motion = reduce_motion;
+            view.commit_orbit_pose();
+        }
         let mut followed = false;
         if decision.update_views {
             // Follow precedes the pause-gated scalar movements. Position/yaw

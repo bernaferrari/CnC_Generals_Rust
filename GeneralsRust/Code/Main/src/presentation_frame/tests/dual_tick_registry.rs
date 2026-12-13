@@ -874,6 +874,67 @@ fn unit_render_inputs_keep_resident_direct_destroyed_drawable_without_duplicate(
 }
 
 #[test]
+fn modern_display_preferences_style_retained_models_without_identifying_disguises() {
+    let mut logic = GameLogic::new();
+    let cfg = golden_skirmish_config("RetainedDisplayPreferences");
+    logic
+        .admit_object_ini_sources([(
+            "fixture-objects.ini".into(),
+            "Object RetainedUnit\nEnd\n".into(),
+        )])
+        .expect("fixture Object content admitted before NewGame");
+    crate::skirmish_config::lobby_definition_tests::start_slot_skirmish(&mut logic, &cfg)
+        .expect("config");
+    let mut template = ThingTemplate::new("RetainedUnit");
+    template.set_health(40.0);
+    template.add_kind_of(KindOf::Infantry);
+    logic.templates.insert("RetainedUnit".into(), template);
+    let id = logic
+        .create_object("RetainedUnit", Team::China, glam::Vec3::ONE)
+        .unwrap();
+    let mut snap = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+    snap.objects.retain(|o| o.id != id);
+    let direct = snap
+        .direct_host_drawables
+        .iter_mut()
+        .find(|d| d.object.id == id)
+        .unwrap();
+    let original = [0.4, 0.4, 0.4, 1.0];
+    direct.object.team_color = original;
+    direct.object.owner_player_id = Some(snap.local_player_id);
+    direct.object.selection_flash_remaining = 12;
+    direct.object.selection_flash_color = Some([1., 1., 1.]);
+    let mut disguised = snap.clone();
+    disguised
+        .direct_host_drawables
+        .iter_mut()
+        .find(|d| d.object.id == id)
+        .unwrap()
+        .object
+        .disguised = true;
+
+    snap.apply_display_preferences(0, true, true);
+    let input = snap
+        .unit_render_inputs()
+        .into_iter()
+        .find(|u| u.id == id)
+        .unwrap();
+    assert_eq!(input.team_color, [0.10, 0.56, 1.0, 1.]);
+    assert_eq!(input.selection_flash_remaining, 0);
+    assert_eq!(input.selection_flash_color, None);
+
+    disguised.apply_display_preferences(0, true, false);
+    let object = &disguised
+        .direct_host_drawables
+        .iter()
+        .find(|d| d.object.id == id)
+        .unwrap()
+        .object;
+    assert_eq!(object.team_color, original);
+    assert_eq!(object.selection_flash_remaining, 12);
+}
+
+#[test]
 fn retained_drawable_uses_the_receiving_visual_identity_until_physical_removal() {
     let mut logic = GameLogic::new();
     let cfg = golden_skirmish_config("DirectHostVisualRoster");

@@ -5,11 +5,14 @@ use gpui::{Animation, AnimationExt, AnyElement, ClickEvent, Div, component::Icon
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub(super) const RENAME_FIELD: &str = "save-gallery-rename";
+pub(super) const SEARCH_FIELD: &str = "save-gallery-search";
 const GOLD: u32 = 0xffd38a;
 const MUTED: u32 = 0xb3c0cf;
 
 #[derive(Default)]
 pub(super) struct Gallery {
+    search: Option<Entity<text_input::TextInput>>,
+    order: SaveOrder,
     managing: Option<usize>,
     rename: Option<(usize, Entity<text_input::TextInput>)>,
     hovered: Option<usize>,
@@ -18,7 +21,75 @@ pub(super) struct Gallery {
     invalid_name: bool,
 }
 
+#[derive(Copy, Clone, Default, PartialEq, Eq)]
+enum SaveOrder {
+    #[default]
+    Newest,
+    Oldest,
+    Name,
+    Map,
+}
+
+impl SaveOrder {
+    fn next(self) -> Self {
+        match self {
+            Self::Newest => Self::Oldest,
+            Self::Oldest => Self::Name,
+            Self::Name => Self::Map,
+            Self::Map => Self::Newest,
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Newest => "Newest first",
+            Self::Oldest => "Oldest first",
+            Self::Name => "Name A–Z",
+            Self::Map => "Map A–Z",
+        }
+    }
+}
+
 impl Gallery {
+    fn query<'a>(&self, cx: &'a App) -> &'a str {
+        self.search
+            .as_ref()
+            .map_or("", |input| input.read(cx).value().trim())
+    }
+
+    pub(super) fn clear_search(&mut self, cx: &App) -> bool {
+        if self.query(cx).is_empty() {
+            return false;
+        }
+        self.search = None;
+        self.hovered = None;
+        true
+    }
+
+    fn search_field(&mut self, cx: &mut Context<MenuView>) -> Entity<text_input::TextInput> {
+        self.search
+            .get_or_insert_with(|| {
+                let field = MenuText {
+                    name: SEARCH_FIELD.into(),
+                    label: "Search saves".into(),
+                    value: String::new(),
+                    placeholder: "Search by name, map or faction".into(),
+                    enabled: true,
+                    max_bytes: 128,
+                    validation: ValidationMode::None,
+                };
+                let input = cx.new(|cx| text_input::TextInput::new(&field, 0, cx.focus_handle()));
+                cx.observe(&input, |view, _, cx| {
+                    view.gallery.hovered = None;
+                    view.gallery.managing = None;
+                    cx.notify();
+                })
+                .detach();
+                input
+            })
+            .clone()
+    }
+
     pub(super) fn reset_overlay(&mut self) {
         self.dismiss();
         self.hovered = None;
@@ -88,6 +159,43 @@ fn slots(screen: &MenuScreen) -> Vec<Slot<'_>> {
         .collect()
 }
 
+// The projection retains each original row action, even on later pages.
+// Filtering cannot silently redirect overwrite or delete to a different slot.
+fn filter_and_sort(rows: &mut Vec<Slot<'_>>, query: &str, order: SaveOrder) {
+    let query = query.trim().to_lowercase();
+    if !query.is_empty() {
+        rows.retain(|slot| {
+            if slot.new {
+                return false;
+            }
+            let text = [
+                slot.title,
+                slot.detail,
+                &slot.preview.map,
+                &slot.preview.faction,
+                &slot.preview.mode,
+            ]
+            .join(" ")
+            .to_lowercase();
+            query.split_whitespace().all(|word| text.contains(word))
+        });
+    }
+    rows.sort_by_cached_key(|slot| {
+        let name = match order {
+            SaveOrder::Name => slot.title.to_lowercase(),
+            SaveOrder::Map => slot.preview.map.to_lowercase(),
+            _ => String::new(),
+        };
+        let time = slot.preview.timestamp;
+        let stamp = if order == SaveOrder::Oldest {
+            time
+        } else {
+            time.map(|t| u64::MAX - t)
+        };
+        (!slot.new, name, stamp.is_none(), stamp)
+    });
+}
+
 fn button(screen: &MenuScreen, suffix: &str) -> Option<MenuAction> {
     screen.controls.iter().find_map(|control| match control {
         MenuControl::Action {
@@ -97,6 +205,16 @@ fn button(screen: &MenuScreen, suffix: &str) -> Option<MenuAction> {
         } if name.rsplit(':').next() == Some(suffix) => Some(action.clone()),
         _ => None,
     })
+}
+
+pub(super) fn confirming(screen: &MenuScreen) -> bool {
+    [
+        "ButtonLoadConfirm",
+        "ButtonOverwriteConfirm",
+        "ButtonDeleteConfirm",
+    ]
+    .into_iter()
+    .any(|name| button(screen, name).is_some())
 }
 
 fn primary(screen: &MenuScreen) -> Option<MenuAction> {
@@ -187,9 +305,9 @@ fn grid(w: f32, h: f32) -> Grid {
     } else {
         1
     };
-    let rows = if h >= 620. { 2 } else { 1 };
+    let rows = if h >= 668. { 2 } else { 1 };
     let image_h = ((width - 48.) / cols as f32 * 0.54)
-        .min((h - 234.) / rows as f32 - 94.)
+        .min((h - 286.) / rows as f32 - 94.)
         .clamp(76., 194.);
     Grid {
         cols,
@@ -225,10 +343,11 @@ fn target(key: &str, pos: usize, len: usize, grid: Grid) -> Option<usize> {
 
 pub(super) fn handle_key(
     view: &mut MenuView,
-    key: &str,
+    event: &gpui::KeyDownEvent,
     window: &mut Window,
     cx: &mut Context<MenuView>,
 ) -> bool {
+    let key = event.keystroke.key.as_str();
     if view.gallery.invalid_name && key != "enter" {
         view.gallery.invalid_name = false;
         cx.notify();
@@ -246,24 +365,65 @@ pub(super) fn handle_key(
         }
         return false;
     }
-    if key == "f2" {
-        start_rename(view, window, cx);
-        return true;
-    }
+
     if view.gallery.managing.is_some() {
         return false;
     }
     let screen = &view.frame.screen;
     // A separate key press confirms the load. Repeats are filtered by the
     // parent so holding Enter cannot dismiss the unsaved progress warning.
-    if key == "enter" && view.focus.is_focused(window)
+    if key == "enter"
+        && view.focus.is_focused(window)
         && let Some(action) = button(screen, "ButtonLoadConfirm")
     {
         activate(cx, view.frame.revision, action, Vec::new());
         return true;
     }
-    let rows = slots(screen);
-    let Some(pos) = rows.iter().position(|s| s.selected) else {
+    if confirming(screen) {
+        return false;
+    }
+    if let Some(search) = &view.gallery.search
+        && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)
+        && key == "f"
+    {
+        search.update(cx, |input, cx| input.focus_and_select(window, cx));
+        return true;
+    }
+    let editing = view
+        .gallery
+        .search
+        .as_ref()
+        .is_some_and(|search| search.read(cx).can_submit(window));
+    if editing && !matches!(key, "enter" | "down" | "up") {
+        return false;
+    }
+    let mut rows = slots(screen);
+    filter_and_sort(&mut rows, view.gallery.query(cx), view.gallery.order);
+    let pos = rows.iter().position(|s| s.selected);
+    if editing || pos.is_none() {
+        if matches!(
+            key,
+            "enter" | "down" | "up" | "home" | "end" | "left" | "right"
+        ) {
+            if let Some(row) = if matches!(key, "end" | "up") {
+                rows.last()
+            } else {
+                rows.first()
+            } {
+                view.focus.focus(window, cx);
+                if !row.selected {
+                    activate(cx, view.frame.revision, row.action.clone(), Vec::new());
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+    if key == "f2" {
+        start_rename(view, window, cx);
+        return true;
+    }
+    let Some(pos) = pos else {
         return false;
     };
     let viewport = window.viewport_size();
@@ -793,9 +953,14 @@ pub(super) fn render(
         return stage.child(d).into_any_element();
     }
     let screen = &view.frame.screen;
-    let rows = slots(screen);
+    let mut rows = slots(screen);
+    let full_len = rows.len();
+    let has_saves = rows.iter().any(|row| !row.new);
+    let search = has_saves.then(|| view.gallery.search_field(cx));
+    let filtering = !view.gallery.query(cx).is_empty();
+    filter_and_sort(&mut rows, view.gallery.query(cx), view.gallery.order);
     if rows.len() <= grid.cols {
-        grid.image_h = (f32::from(viewport.height) - 310.)
+        grid.image_h = (f32::from(viewport.height) - 362.)
             .clamp(90., if rows.len() == 1 { 224. } else { 184. });
     }
     let selected = rows.iter().position(|s| s.selected);
@@ -834,13 +999,17 @@ pub(super) fn render(
                     div()
                         .text_lg()
                         .text_color(rgb(0xf2f5fa))
-                        .child("No saved games"),
+                        .child(if filtering {
+                            "No matching saves"
+                        } else {
+                            "No saved games"
+                        }),
                 )
-                .child(
-                    div()
-                        .text_sm()
-                        .child("Save a game from the pause menu to see it here."),
-                ),
+                .child(div().text_sm().child(if filtering {
+                    "Try a different name, map or faction."
+                } else {
+                    "Save a game from the pause menu to see it here."
+                })),
         );
     }
     for chunk in visible.chunks(grid.cols) {
@@ -965,9 +1134,9 @@ pub(super) fn render(
         )));
     }
     let heading = if saving { "Save game" } else { "Load game" };
-    let width = if rows.len() <= 1 {
+    let width = if full_len <= 1 {
         grid.width.min(490.)
-    } else if rows.len() == 2 {
+    } else if full_len == 2 {
         grid.width.min(760.)
     } else {
         grid.width
@@ -1012,6 +1181,43 @@ pub(super) fn render(
                 .child(div().flex_1())
                 .child(paging),
         )
+        .children(search.map(|field| {
+            let mut bar = div()
+                .flex()
+                .items_center()
+                .flex_shrink_0()
+                .px_4()
+                .pt_3()
+                .gap_2()
+                .child(div().flex_1().min_w(px(0.)).child(field));
+            if filtering {
+                bar = bar.child(command(
+                    "clear-save-search",
+                    "Clear",
+                    None,
+                    Style::Quiet,
+                    cx,
+                    |view, window, cx| {
+                        view.gallery.clear_search(cx);
+                        view.focus.focus(window, cx);
+                        cx.notify();
+                    },
+                ));
+            }
+            bar.child(command(
+                "sort-saves",
+                view.gallery.order.label(),
+                None,
+                Style::Quiet,
+                cx,
+                |view, window, cx| {
+                    view.gallery.dismiss();
+                    view.gallery.order = view.gallery.order.next();
+                    view.focus.focus(window, cx);
+                    cx.notify();
+                },
+            ))
+        }))
         .children(screen.save_error.as_ref().map(|error| {
             div()
                 .px_4()
@@ -1119,6 +1325,61 @@ mod tests {
             metadata(&preview, "Expansion"),
             "Lone Eagle  ·  China  ·  Skirmish"
         );
+    }
+
+    #[test]
+    fn save_gallery_search_and_sort_preserve_original_row_actions() {
+        let fixture = [
+            ("New save", "", None),
+            ("Zulu", "Alpine", Some(15)),
+            ("Água", "Dust", Some(25)),
+            ("Bravo", "Alpine", Some(5)),
+        ];
+        let fields = fixture.map(|(name, map, stamp)| {
+            (
+                name,
+                SavePreview {
+                    map: map.into(),
+                    timestamp: stamp,
+                    faction: "China".into(),
+                    ..Default::default()
+                },
+            )
+        });
+        let actions: Vec<_> = (0..4)
+            .map(|index| MenuAction::Select {
+                name: "SaveLoad.wnd:ListboxGames".into(),
+                index,
+            })
+            .collect();
+        let mut rows: Vec<_> = fields
+            .iter()
+            .enumerate()
+            .map(|(index, (title, preview))| Slot {
+                index,
+                action: &actions[index],
+                title,
+                detail: "",
+                preview,
+                new: index == 0,
+                selected: index == 1,
+            })
+            .collect();
+        let indices = |rows: &[Slot<'_>]| rows.iter().map(|s| s.index).collect::<Vec<_>>();
+        filter_and_sort(&mut rows, "", SaveOrder::Newest);
+        assert_eq!(indices(&rows), [0, 2, 1, 3]);
+        filter_and_sort(&mut rows, "", SaveOrder::Oldest);
+        assert_eq!(indices(&rows), [0, 3, 1, 2]);
+        let mut unicode = rows.clone();
+        filter_and_sort(&mut unicode, " ÁGUa  ", SaveOrder::Map);
+        assert_eq!(indices(&unicode), [2]);
+        assert!(!unicode[0].selected);
+        filter_and_sort(&mut rows, "CHINA alpi", SaveOrder::Name);
+        assert_eq!(indices(&rows), [3, 1]);
+        assert_eq!(rows[0].action, &actions[3]);
+        assert!(rows[1].selected);
+        filter_and_sort(&mut rows, "not found", SaveOrder::Newest);
+        assert!(rows.is_empty());
     }
 
     #[test]

@@ -924,6 +924,33 @@ impl SaveFileManager {
         return browser_slots::exists(&path).unwrap_or(false);
     }
 
+    /// Prefer an unused profile slot, then the oldest automatic checkpoint.
+    /// A manual save made over an autosave is promoted to Normal and protected.
+    /// Never assume an unreadable file is ours, or delete older slots on shrink.
+    pub(crate) fn next_autosave_slot(&self, count: i32) -> Option<String> {
+        let mut oldest = None;
+        for number in 1..=count.clamp(1, 10) {
+            let slot = format!("autosave_{number:02}");
+            #[cfg(not(target_arch = "wasm32"))]
+            match std::fs::symlink_metadata(self.get_save_path(&slot)) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(slot),
+                Ok(metadata) if metadata.is_file() => {}
+                _ => continue,
+            }
+            #[cfg(target_arch = "wasm32")]
+            if matches!(browser_slots::exists(&self.get_save_path(&slot)), Ok(false)) {
+                return Some(slot);
+            }
+            if let Ok(info) = self.get_save_info(&slot)
+                && info.save_type == SaveFileType::AutoSave
+                && oldest.as_ref().is_none_or(|(date, _)| info.save_date < *date)
+            {
+                oldest = Some((info.save_date, slot));
+            }
+        }
+        oldest.map(|(_, slot)| slot)
+    }
+
     /// Get save file info without loading the entire file
     pub fn get_save_info(&self, filename: &str) -> SaveLoadResult<SaveGameInfo> {
         let save_path = self.get_save_path(filename);

@@ -7,12 +7,16 @@ use gpui_kit::{RenderImage, relative};
 use std::{collections::HashMap, sync::Arc};
 
 mod button;
+pub(super) mod damage;
+mod economy;
 mod observer_stats;
 mod panels;
+mod placement;
 mod power;
 mod rank;
 mod scheme_image;
 mod selection_grid;
+mod squads;
 #[cfg(test)]
 pub(super) use panels::check_retail_panel;
 
@@ -93,7 +97,15 @@ pub(crate) struct Hud {
     rank_progress: Option<i32>,
     rank_meter: Option<rank::Meter>,
     selection_grid: Option<selection_grid::SelectionGrid>,
+    squads: squads::Squads,
     cash: Option<(Rect, String, i32)>,
+    economy: economy::Economy,
+    text_scale: f32,
+    pointer_radius: f32,
+    damage: Option<damage::Marker>,
+    placement: Option<placement::PlacementHint>,
+    grid_keys: bool,
+    idle_button: Option<(Rect, i32)>,
     status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
     observers: Vec<ObserverLabel>,
@@ -563,6 +575,7 @@ struct Icon {
     id: i32,
     bounds: Rect,
     face: button::Face,
+    grid_key: Option<char>,
     caption: Option<button::Caption>,
     offset: (i32, i32),
     grayscale: bool,
@@ -673,6 +686,7 @@ struct Tip {
     name: String,
     cost: String,
     body: String,
+    notice: Option<String>,
 }
 
 impl CnCGameEngine {
@@ -686,6 +700,15 @@ impl CnCGameEngine {
         let active = visible
             && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
             && self.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
+        let modern_production = active && self.modern_production_enabled();
+        let grid_keys = modern_production && self.modern_setting("ModernKeys", 0) == 1;
+        let text_scale = self.battlefield_text_scale();
+        let reduced_motion = self.modern_setting("ModernMotion", 0) != 0;
+        let pointer_radius = match self.modern_setting("ModernCursor", 0) {
+            1 => 15.,
+            2 => 24.,
+            _ => 0.,
+        };
         let power_sample = if active { self.receiving_power_observation() } else { None };
         let Some(host) = self.gpui_menu.as_mut() else {
             return false;
@@ -717,6 +740,11 @@ impl CnCGameEngine {
                         return;
                     }
                     hud.power_sample = power_sample;
+                    hud.grid_keys = grid_keys;
+                    hud.text_scale = text_scale;
+                    if !self.game_logic.cinematic_letterbox() {
+                        hud.pointer_radius = pointer_radius;
+                    }
                     // Use the same per-match sample as the promotions panel. The
                     // legacy callback consults the standalone player list.
                     hud.rank_progress = self.last_presentation_frame.as_ref().map(|frame| {
@@ -864,6 +892,71 @@ impl CnCGameEngine {
                         }
                         hud.visit(&root, &|key| manager.fetch_game_text(key), &mut resolve);
                     }
+                    if modern_production && !host.classic_buttons
+                        && let Some(tip) = hud.tip.as_mut()
+                        && let Some(hovered) = manager.find_tooltip_window_at_point(
+                            self.mouse_position.0 as i32, self.mouse_position.1 as i32)
+                        && let Some(frame) = self.last_presentation_frame.as_ref()
+                    {
+                        tip.read_command_notice(&hovered.borrow(), frame.local_supplies);
+                    }
+                    if reduced_motion {
+                        for icon in &mut hud.icons {
+                            icon.flash = None;
+                        }
+                    }
+                    if modern_production && !host.classic_buttons
+                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty()
+                        && let Some(frame) = self.last_presentation_frame.as_ref()
+                        && let Some(alert) = host.damage.as_ref()
+                    {
+                        hud.damage = alert.marker(self.host_direct_visual_world_epoch,
+                            frame.frame.0, &self.game_logic.session_view.camera);
+                    }
+                    if active && host.modern_camera && !host.classic_buttons
+                        && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty()
+                        && let Some(preview) = self.pending_structure_placement.as_ref()
+                    {
+                        hud.placement = Some(placement::PlacementHint::read(
+                            preview.preview_code, preview.anchor.is_some(), |key| manager.fetch_game_text(key),
+                        ));
+                    }
+                    if modern_production && !host.classic_buttons
+                        && hud.roster.is_none() && hud.briefing.is_none()
+                        && (hud.idle_button.is_some() || hud.cash.is_some())
+                        && let Some(frame) = self.last_presentation_frame.as_ref()
+                    {
+                        let (x, y) = self.mouse_position;
+                        let expanded = hud.cash.as_ref().is_some_and(|(bounds, _, _)| {
+                            let (x, y) = (x as i32, y as i32);
+                            (bounds.0..bounds.0 + bounds.2).contains(&x)
+                                && (bounds.1..bounds.1 + bounds.3).contains(&y)
+                        });
+                        if hud.panels.is_empty() && hud.placement.is_none() {
+                            if !expanded && hud.tip.is_none()
+                                && let Some((cash, _, _)) = hud.cash.as_ref()
+                                && let Some(player) = self.game_logic.get_player(self.current_player_id)
+                            {
+                                hud.squads.groups(frame, player, cash, hud.size.0);
+                            }
+                            if let Some(grid) = hud.selection_grid.as_ref() {
+                                if frame.selected.len() <= 12 {
+                                    host.portrait_page = 0;
+                                }
+                                hud.squads.portraits(frame, &grid.bounds, host.portrait_page, &mut resolve);
+                            }
+                            hud.squads.hover(self.mouse_position);
+                        }
+                        hud.economy = economy::Economy::read(frame, expanded, |item| {
+                            let upgrade = item.is_upgrade.then(|| self.game_logic.upgrade_template(&item.template_name)).flatten();
+                            let label = upgrade.as_ref().map(|u| u.get_display_name().as_str())
+                                .or_else(|| self.game_logic.get_templates().get(&item.template_name)
+                                    .map(|template| template.display_name.as_str()))
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or(&item.template_name);
+                            crate::assets::ini_parser::display_label_text(label, |key| manager.fetch_game_text(key))
+                        });
+                    }
                 });
         }
         let changed = host.hud != hud;
@@ -908,8 +1001,7 @@ impl Hud {
         x: i32,
         y: i32,
     ) -> Option<String> {
-        if self.observers.is_empty() || manager.modal_window().is_some()
-            || manager.get_capture().is_some() || manager.get_grab_window().is_some()
+        if self.observers.is_empty() || !super::hud_input_available(manager)
         {
             return None;
         }
@@ -1064,9 +1156,15 @@ impl Hud {
         localize: &impl Fn(&str) -> String,
         resolve: &mut impl FnMut(&str) -> Option<Artwork>,
     ) {
-        let Some(icon) = Icon::read(win, localize, resolve) else {
+        let Some(mut icon) = Icon::read(win, localize, resolve) else {
             return;
         };
+        if self.grid_keys {
+            icon.grid_key = button::grid_key(win);
+        }
+        if win.get_name() == "ControlBar.wnd:ButtonIdleWorker" {
+            self.idle_button = Some((icon.bounds.clone(), icon.id));
+        }
         // The bar and the radial shade must come from the same sample.
         if win.get_name() == "ControlBar.wnd:ButtonQueue01"
             && let Some(IconClock { mode: ClockMode::Inverse, percent, .. }) = icon.clock
@@ -1076,6 +1174,22 @@ impl Hud {
         log::trace!("HUD icon {} clock {:?}", win.get_name(), icon.clock.map(|c| c.percent));
         self.icons.push(icon);
         self.delegated.push(win.get_id());
+    }
+
+    pub(super) fn paint_pointer(&self, layer: Div, window: &Window) -> Div {
+        if self.pointer_radius <= 0. {
+            return layer;
+        }
+        let at = window.mouse_position();
+        let radius = px(self.pointer_radius);
+        // Leave the native cursor and its hotspot intact. The dark outer
+        // stroke stays legible on sand, the inner stroke on dark terrain.
+        layer.child(div().absolute()
+            .left(at.x - radius).top(at.y - radius)
+            .size(radius + radius).rounded_full()
+            .border_1().border_color(rgba(0x04111de8))
+            .child(div().size_full().rounded_full()
+                .border_2().border_color(rgba(0xffe69af8))))
     }
 
     pub(super) fn paint_control(&self, mut layer: Div, window: &Window, id: i32) -> Div {
@@ -1111,11 +1225,21 @@ impl Hud {
         }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
             layer = icon.paint(layer, sx, sy);
+            if let Some(key) = icon.grid_key {
+                layer = icon.paint_grid_key(layer, key, sx, sy);
+            }
+            if let Some((bounds, _)) = self.idle_button.as_ref().filter(|(_, button)| *button == id) {
+                layer = self.economy.paint_idle(layer, bounds, sx, sy);
+            }
         }
         if let Some(image) = self.scheme_images.iter().find(|image| image.id == id) {
             return image.paint(layer, sx, sy);
         }
         if let Some(grid) = self.selection_grid.as_ref().filter(|grid| grid.id == id) {
+            if self.squads.has_portraits() {
+                layer = layer.child(grid.bounds.layer(sx, sy).bg(rgb(0x061421)));
+                return self.squads.paint(layer, sx, sy, false);
+            }
             return grid.paint(layer, sx, sy);
         }
         if let Some(meter) = self.power_meter.as_ref().filter(|meter| meter.id == id) {
@@ -1154,14 +1278,15 @@ impl Hud {
                     .justify_center()
                     .overflow_hidden()
                     .text_center()
-                    .text_size(px((bounds.3 as f32 * sy * 0.65).clamp(10., 14.)))
+                    .text_size(px((bounds.3 as f32 * sy * 0.65).clamp(10., 14.) * self.text_scale.max(1.)))
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(rgb(0xe5f3fc))
                     .child(text.clone()),
             );
         }
-        let scale = hud_reading_scale(w, h);
+        let scale = hud_reading_scale(w, h) * self.text_scale.max(1.);
         if let Some((bounds, text, _)) = self.cash.as_ref().filter(|label| label.2 == id) {
+            layer = self.squads.paint(layer, sx, sy, true);
             layer = layer.child(
                 bounds
                     .layer(sx, sy)
@@ -1173,6 +1298,7 @@ impl Hud {
                     .text_color(rgb(0xffe1a8))
                     .child(text.clone()),
             );
+            layer = self.economy.paint_queue(layer, bounds, text, sx, sy, scale);
         }
         if let Some(tip) = self.tip.as_ref().filter(|tip| tip.id == id) {
             let bottom = (h - tip.bottom_edge as f32 * sy).clamp(12., (h - 90.).max(12.));
@@ -1220,6 +1346,11 @@ impl Hud {
                                 .text_color(rgb(0xc5d1dd))
                                 .child(tip.body.clone()),
                         )
+                    })
+                    .when_some(tip.notice.as_ref(), |el, notice| {
+                        el.child(div().text_size(px(13. * scale)).line_height(px(17. * scale))
+                            .font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xffbc87))
+                            .child(notice.clone()))
                     }),
             );
         }
@@ -1326,6 +1457,7 @@ impl Icon {
             id: win.get_id(),
             bounds: Rect::from_window(win),
             face,
+            grid_key: None,
             caption,
             offset: (data.image_offset.x, data.image_offset.y),
             grayscale: disabled && !keep_color,

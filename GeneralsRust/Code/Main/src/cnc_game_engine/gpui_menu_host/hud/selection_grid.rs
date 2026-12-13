@@ -5,7 +5,7 @@ use super::*;
 #[derive(PartialEq)]
 pub(super) struct SelectionGrid {
     pub(super) id: i32,
-    bounds: Rect,
+    pub(super) bounds: Rect,
     fill: u32,
     border: u32,
     lines: u32,

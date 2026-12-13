@@ -81,6 +81,7 @@ impl super::SessionCamera {
         sample: &mut dyn FnMut(&CameraSlaveModeRequest) -> SlaveCameraSample,
     ) -> Result<(), String> {
         self.advance_transform_shakers(*target, impulse);
+        let impulse = self.displayed_shake(impulse);
         let (eye, look) = super::pose::camera_orbit_pose(
             &self.native_camera,
             *target,
@@ -91,7 +92,7 @@ impl super::SessionCamera {
             self.camera_fx_pitch,
             self.constraint_bounds(),
         );
-        let view = super::pose::camera_orbit_view(eye, look, self.camera_shake_rotation);
+        let view = super::pose::camera_orbit_view(eye, look, self.displayed_shake(self.camera_shake_rotation));
         if let Some(mode) = self.camera_slave_mode.as_ref() {
             match sample(mode) {
                 SlaveCameraSample::Pose(world) => {

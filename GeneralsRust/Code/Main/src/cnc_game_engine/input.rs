@@ -764,6 +764,12 @@ impl CnCGameEngine {
         let lookat_locked = self.look_at_modes.look_at_host_mouse_locked();
         let scrolling_lmb =
             self.look_at_modes.look_at_host_is_scrolling() && matches!(button, MouseButton::Left);
+        #[cfg(all(gpui_menu_native, target_os = "macos"))]
+        if button == MouseButton::Left && (!pressed || !lookat_locked)
+            && self.squad_hud_press(x, y, pressed)
+        {
+            return Ok(());
+        }
         let wnd_used_raw = if lookat_locked && !scrolling_lmb {
             false
         } else {
@@ -2133,7 +2139,17 @@ impl CnCGameEngine {
                 );
             }
 
-            if Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
+            // A planning pause keeps the command/UI path live, freezing only offline steps.
+            #[cfg(all(gpui_menu_native, target_os = "macos"))]
+            let planning = self.live_multiplayer.is_none()
+                && self.replay_seek_target.is_none()
+                && self.gpui_menu.as_ref().is_some_and(|h| {
+                    h.modern_camera && h.hud_enabled && (h.freeze || h.fork_prompt)
+                });
+            #[cfg(not(all(gpui_menu_native, target_os = "macos")))]
+            let planning = false;
+            if !planning && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
+                self.issue_ready_orders();
                 // Wave 602: host InGame logic+shadow+presentation residual via helper.
                 if let Err(error) = self.host_run_ingame_logic_presentation_frame(dt) {
                     error!("Native simulation/presentation could not be published: {error}");
@@ -2154,6 +2170,7 @@ impl CnCGameEngine {
         self.host_tick_post_presentation_client_residuals(visual_dt, dt);
         // Wave 599: defeat/alliance/victory broadcast residual via host helper.
         self.host_broadcast_match_outcome_residuals();
+        self.tick_autosave();
         if let Some((timings, started)) = self.runtime_host_update_timings.as_mut().zip(hud_started) {
             timings.hud_and_post_update = started.elapsed();
         }
@@ -2349,11 +2366,15 @@ impl CnCGameEngine {
                         .then(|| self.game_client.get_drawable_for_object(hovered))
                         .flatten()
                         .map(|_| ObjectId(hovered));
-                    crate::presentation_frame::waypoint_overlay::capture(
-                        &self.game_logic,
-                        in_waypoint_mode,
-                        hovered,
-                    )
+                    if self.modern_camera_enabled() && !in_waypoint_mode {
+                        self.modern_order_paths(hovered)
+                    } else {
+                        crate::presentation_frame::waypoint_overlay::capture(
+                            &self.game_logic,
+                            in_waypoint_mode,
+                            hovered,
+                        )
+                    }
                 })
                 .unwrap_or_default();
             self.render_pipeline.stage_native_waypoint_overlay(
@@ -2677,6 +2698,12 @@ impl CnCGameEngine {
             );
             #[cfg(not(target_arch = "wasm32"))]
             let viewport = self.render_pipeline.tactical_viewport();
+            let text_scale = self.battlefield_text_scale();
+            let caption_scale = match self.modern_setting("ModernCaptions", 0) {
+                1 => Some(1.),
+                2 => Some(1.35),
+                _ => None,
+            };
             let (render_pipeline, graphics_system, game_client) = (
                 &mut self.render_pipeline,
                 &mut self.graphics_system,
@@ -2699,6 +2726,7 @@ impl CnCGameEngine {
             let menu_projected = capture_shell_backdrop.is_some()
                 || self.gpui_menu.as_ref().is_some_and(|menu| menu.renders_in_process_overlay());
             let mut ui_draw = ui_renderer.map(|renderer| {
+                renderer.set_construction_text_scale(text_scale);
                 let draw = crate::graphics::ui_render_pass::NativeUiDraw::new(
                     renderer,
                     window_owner,
@@ -2706,7 +2734,7 @@ impl CnCGameEngine {
                     mouse,
                     ime,
                 )
-                .with_display_overlay(display_overlay, self.is_windowed)
+                .with_display_overlay(display_overlay, self.is_windowed, caption_scale)
                 .with_command_hints(command_hints, client_frame)
                 .with_receiving_power_observation(receiving_power)
                 .with_receiving_ui(receiving_ui);
@@ -3816,5 +3844,15 @@ impl CnCGameEngine {
             }
         }
         Ok(reset)
+    }
+}
+
+impl CnCGameEngine {
+    pub(super) fn battlefield_text_scale(&self) -> f32 {
+        match self.modern_setting("ModernText", 0) {
+            1 => 1.15,
+            2 => 1.3,
+            _ => 1.,
+        }
     }
 }

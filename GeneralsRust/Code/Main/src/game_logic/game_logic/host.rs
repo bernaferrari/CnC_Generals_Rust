@@ -217,6 +217,11 @@ pub struct GameLogic {
     pub(crate) initial_skirmish_admission:
         Option<Box<crate::skirmish_config::saved_admission::SavedSkirmishAdmission>>,
 
+    /// Script layout is determined by the replay's original controllers, even
+    /// after a player takes over a different seat in the running match.
+    pub(crate) replay_fork_origin:
+        Option<Box<crate::skirmish_config::saved_admission::SavedSkirmishAdmission>>,
+
     /// Object ID counter
     pub(super) object_ids: generals_sim::object::ObjectIds,
     /// C++ TheAI next formation id residual (starts at 1; 0 = none).

@@ -10,11 +10,34 @@ use game_engine::common::system::skirmish_game_info::SkirmishGameInfo;
 pub(crate) enum InitialAdmissionRecord {
     Native(SavedSkirmishAdmission),
     Original(SkirmishGameInfo),
+    // Appended to preserve discriminants of existing native and original saves.
+    Fork {
+        origin: Box<SavedSkirmishAdmission>,
+        branch: SavedSkirmishAdmission,
+    },
 }
 
 impl InitialAdmissionRecord {
     pub(super) fn validate(&self) -> SaveLoadResult<()> {
         match self {
+            Self::Fork { origin, branch } => {
+                origin.validate().map_err(SaveLoadError::Corrupted)?;
+                branch.validate().map_err(SaveLoadError::Corrupted)?;
+                let mut expected = origin.config.clone();
+                for (old, new) in expected.slots.iter_mut().zip(&branch.config.slots) {
+                    old.is_human = new.is_human;
+                    old.ai_difficulty.clone_from(&new.ai_difficulty);
+                }
+                if expected != branch.config
+                    || branch.local_slot.is_none()
+                    || branch.source.is_some()
+                {
+                    return Err(SaveLoadError::Corrupted(
+                        "invalid replay branch roster".into(),
+                    ));
+                }
+                Ok(())
+            }
             Self::Native(value) => value.validate().map_err(SaveLoadError::Corrupted),
             Self::Original(value) => value.validate().map_err(SaveLoadError::Corrupted),
         }
@@ -31,7 +54,10 @@ fn admission_record(world: &WorldSnapshot) -> SaveLoadResult<Option<&InitialAdmi
 
 pub(crate) fn read(world: &WorldSnapshot) -> SaveLoadResult<Option<Box<SavedSkirmishAdmission>>> {
     Ok(match admission_record(world)? {
-        Some(InitialAdmissionRecord::Native(value)) => Some(Box::new(value.clone())),
+        Some(
+            InitialAdmissionRecord::Native(value)
+            | InitialAdmissionRecord::Fork { branch: value, .. },
+        ) => Some(Box::new(value.clone())),
         _ => None,
     })
 }
@@ -50,7 +76,10 @@ pub(crate) fn read_for_restore_with_settings(
     multiplayer: Option<&MultiplayerSettings>,
 ) -> SaveLoadResult<Option<Box<SavedSkirmishAdmission>>> {
     match admission_record(world)? {
-        Some(InitialAdmissionRecord::Native(value)) => Ok(Some(Box::new(value.clone()))),
+        Some(
+            InitialAdmissionRecord::Native(value)
+            | InitialAdmissionRecord::Fork { branch: value, .. },
+        ) => Ok(Some(Box::new(value.clone()))),
         Some(InitialAdmissionRecord::Original(source)) => {
             let source = source.clone();
             let admission = match definitions {
@@ -76,10 +105,34 @@ pub(crate) fn read_for_restore_with_settings(
 
 pub(crate) fn source(world: &WorldSnapshot) -> SaveLoadResult<Option<SkirmishGameInfo>> {
     Ok(match admission_record(world)? {
-        Some(InitialAdmissionRecord::Native(value)) => value.source.clone(),
+        Some(
+            InitialAdmissionRecord::Native(value)
+            | InitialAdmissionRecord::Fork { branch: value, .. },
+        ) => value.source.clone(),
         Some(InitialAdmissionRecord::Original(value)) => Some(value.clone()),
         None => None,
     })
+}
+
+pub(crate) fn fork_origin(world: &WorldSnapshot) -> Option<&SavedSkirmishAdmission> {
+    match world.initial_skirmish.as_deref()? {
+        InitialAdmissionRecord::Fork { origin, .. } => Some(origin),
+        _ => None,
+    }
+}
+
+pub(super) fn append_fork(
+    world: &mut WorldSnapshot,
+    origin: &SavedSkirmishAdmission,
+    branch: &SavedSkirmishAdmission,
+) -> SaveLoadResult<()> {
+    set_admission(
+        world,
+        InitialAdmissionRecord::Fork {
+            origin: Box::new(origin.clone()),
+            branch: branch.clone(),
+        },
+    )
 }
 
 pub(crate) fn append_to_world(

@@ -6,6 +6,7 @@
 //! `CAMetalLayer`, giving `wgpu` a native zero-copy Metal surface for the live
 //! 3D shell and battlefield while GPUI composites crisp menus directly on top.
 
+mod transport;
 use super::gpui_menu_host::{GpuiMenuHost, MenuProjection};
 use super::host_window::{GpuiNativeHostWindow, HostWindow};
 use super::input::MouseInputOrigin;
@@ -134,6 +135,7 @@ impl WindowLayoutScale {
 #[derive(Default)]
 struct HandTool {
     held: bool,
+    plane: f32,
     used: bool,
     anchor: Option<(NativeButton, gpui::Point<gpui::Pixels>)>,
 }
@@ -236,6 +238,8 @@ struct GeneralsGpuiHostView {
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
     hand: HandTool,
+    // Hold the translated identity until key-up, including across modifier changes.
+    translated: std::collections::HashMap<String, Option<(PhysicalKey, Key)>>,
     last_cursor: gpui::CursorStyle,
     init_error: Option<String>,
     _activation_sub: Option<gpui::Subscription>,
@@ -310,6 +314,7 @@ impl GeneralsGpuiHostView {
             host.modern_camera = engine.ui_manager.options_preferences_mut()
                 .get_bool_or("ModernCamera", true);
             host.pending_modern_camera = host.modern_camera;
+            host.read_play_options(engine.ui_manager.options_preferences_mut());
             engine.use_alternate_mouse = game_client::gui::callbacks::menu_callbacks::right_click_orders(
                 engine.ui_manager.options_preferences_mut(), host.modern_camera,
             );
@@ -335,6 +340,7 @@ impl GeneralsGpuiHostView {
                 forward_activation(engine, active);
             }
             if !active {
+                view.translated.clear();
                 view.cancel_mouse_capture();
             } else if !view.menu_visible {
                 view.forward_modifiers(window.modifiers());
@@ -357,6 +363,7 @@ impl GeneralsGpuiHostView {
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
             hand: HandTool::default(),
+            translated: Default::default(),
             last_cursor: gpui::CursorStyle::Arrow,
             init_error: None,
             _activation_sub: Some(activation_sub),
@@ -608,6 +615,14 @@ impl GeneralsGpuiHostView {
 
         let started = Instant::now();
         let projection = if let Some(engine) = self.engine.as_mut() {
+            if let Some(host) = engine.gpui_menu.as_mut()
+                && host.session_epoch != Some(engine.host_direct_visual_world_epoch)
+            {
+                host.session_epoch = Some(engine.host_direct_visual_world_epoch);
+                host.freeze = engine.replay_seek_target.is_some();
+                host.fork_prompt = false;
+                host.transport_error = None;
+            }
             let hud_world = (engine.current_state == super::GameState::InGame
                 && engine.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled))
                 .then_some(engine.host_direct_visual_world_epoch);
@@ -630,6 +645,7 @@ impl GeneralsGpuiHostView {
                 cx.notify();
                 return true;
             }
+            engine.offer_context_tip();
             let projection = engine.project_in_process_gpui_menu();
             if let Some(host) = engine.gpui_menu.as_mut()
                 && host.loading_video.finish(window, &projection)
@@ -668,6 +684,7 @@ impl GeneralsGpuiHostView {
                         self.last_modifiers = gpui::Modifiers::default();
                         if let Some(engine) = self.engine.as_mut() {
                             engine.keys_pressed.clear();
+                            self.translated.clear();
                             engine.game_client.reset_keyboard_keys();
                         }
                         cx.notify();
@@ -797,7 +814,7 @@ impl GeneralsGpuiHostView {
         let Some(engine) = self.engine.as_mut() else { return };
         match navigation {
             Navigation::Pan(x, y) if x.is_finite() && y.is_finite() && (x != 0. || y != 0.) => {
-                engine.modern_pan_pixels(x, y);
+                engine.modern_pan_pixels(x, y, self.hand.anchor.map(|_| self.hand.plane));
             }
             Navigation::Zoom(steps) if steps.is_finite() && steps != 0. => {
                 engine.modern_zoom_at_cursor(steps);
@@ -885,6 +902,10 @@ impl GeneralsGpuiHostView {
             });
             if world && self.hand.wants_pan(button, self.last_modifiers.alt) {
                 self.forward_cursor(position);
+                self.hand.plane = self
+                    .engine
+                    .as_ref()
+                    .map_or(0., |engine| engine.mouse_world_position.y);
                 self.hand.begin_drag(button, position);
                 return;
             }
@@ -939,7 +960,16 @@ impl GeneralsGpuiHostView {
             if matches!(engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32), Ok(false))
                 && self.can_navigate(true)
             {
-                self.navigate(gesture);
+                let factor = self
+                    .engine
+                    .as_ref()
+                    .and_then(|e| e.gpui_menu.as_ref())
+                    .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
+                self.navigate(match gesture {
+                    Navigation::Pan(x, y) => Navigation::Pan(x * factor, y * factor),
+                    Navigation::Zoom(z) => Navigation::Zoom(z * factor),
+                    other => other,
+                });
             }
             return;
         }
@@ -1007,10 +1037,94 @@ impl GeneralsGpuiHostView {
         {
             if !repeat {
                 host.hud_enabled = !host.hud_enabled;
+                host.freeze = false;
+                host.fork_prompt = false;
             }
             return;
         }
-        if let Some((physical, logical)) = map_gpui_keystroke(keystroke) {
+        let mapped = if !pressed {
+            self.translated
+                .remove(&keystroke.key)
+                .unwrap_or_else(|| map_gpui_keystroke(keystroke))
+        } else if let Some(held) = self.translated.get(&keystroke.key) {
+            held.clone()
+        } else if !repeat
+            && engine.modern_camera_enabled()
+            && engine.communicator_accepts_key()
+            && engine.lookat_input_enabled()
+            && !engine.chat_panel.is_open()
+            && !engine.game_client.diplomacy().is_active()
+            && !engine.control_bar.get_science_state().is_visible
+            && engine.current_state == super::GameState::InGame
+        {
+            let layout = engine.modern_setting("ModernKeys", 0);
+            let key = keystroke.key.as_str();
+            let mut translated = keystroke.clone();
+            let plain = !mods.control && !mods.alt && !mods.shift;
+            let replacement = match layout {
+                0 => engine.gpui_menu.as_ref().and_then(|h| h.mapped_letter(key)),
+                2 if plain => wasd_swap(key),
+                _ => None,
+            };
+            if let Some(replacement) = replacement {
+                translated.key = replacement.into();
+            }
+            if translated.key == "p"
+                && !mods.alt
+                && !mods.shift
+                && !mods.control
+                && engine.modern_setting("ModernPlanning", 0) == 1
+                && !engine.presentation_or_boot_in_replay_game()
+                && engine.live_multiplayer.is_none()
+                && !engine.game_logic.cinematic_letterbox()
+                && let Some(host) = engine.gpui_menu.as_mut().filter(|h| h.hud_enabled)
+            {
+                host.freeze = !host.freeze;
+                self.translated.insert(keystroke.key.clone(), None);
+                return;
+            }
+            if translated.key == "r"
+                && !mods.control
+                && !mods.alt
+                && self.held_buttons.is_empty()
+                && let Some(pending) = engine.pending_structure_placement.as_ref()
+            {
+                let quarter = std::f32::consts::FRAC_PI_2;
+                let angle = pending.facing + if mods.shift { quarter } else { -quarter };
+                engine.apply_structure_placement_angle(angle.rem_euclid(std::f32::consts::TAU));
+                engine.sync_pending_structure_placement_cursor();
+                self.translated.insert(keystroke.key.clone(), None);
+                return;
+            }
+            let pick = translated.key == "q"
+                && !mods.control
+                && !mods.shift
+                && (mods.alt || layout != 1)
+                && self.held_buttons.is_empty()
+                && self.hand.anchor.is_none()
+                && !engine.host_pixel_blocked_by_opaque_window(engine.mouse_position)
+                && engine.pick_construction();
+            let grid = !pick
+                && layout == 1
+                && !mods.control
+                && !mods.alt
+                && self.held_buttons.is_empty()
+                && !engine.selected_objects.is_empty()
+                && grid_slot(key).is_some_and(|slot| engine.activate_grid_command(slot));
+            let mapped = if pick || grid {
+                None
+            } else {
+                map_gpui_keystroke(&translated)
+            };
+            if pick || grid || replacement.is_some_and(|k| k != key) {
+                self.translated
+                    .insert(keystroke.key.clone(), mapped.clone());
+            }
+            mapped
+        } else {
+            map_gpui_keystroke(keystroke)
+        };
+        if let Some((physical, logical)) = mapped {
             // Enter/Escape can dismiss a menu before the physical key
             // comes up. Only gameplay presses own repeats and releases.
             if (repeat || !pressed) && !engine.keys_pressed.contains(&logical) {
@@ -1213,12 +1327,17 @@ impl Render for GeneralsGpuiHostView {
                     }),
                 );
         }
-        viewport
+        let viewport = viewport
             .on_pinch(cx.listener(|view, ev: &gpui::PinchEvent, _, _| {
                 if view.hand.anchor.is_none() && view.can_navigate(false) {
                     view.forward_cursor(ev.position);
                     if view.can_navigate(true) {
-                        view.navigate(Navigation::Zoom(-ev.delta * 10.));
+                        let factor = view
+                            .engine
+                            .as_ref()
+                            .and_then(|e| e.gpui_menu.as_ref())
+                            .map_or(1., |host| host.play_value("ModernTouch") as f32 / 100.);
+                        view.navigate(Navigation::Zoom(-ev.delta * 10. * factor));
                     }
                 }
             }))
@@ -1267,7 +1386,12 @@ impl Render for GeneralsGpuiHostView {
             }))
             .on_modifiers_changed(cx.listener(|view, ev: &gpui::ModifiersChangedEvent, _, _| {
                 view.forward_modifiers(ev.modifiers);
-            }))
+            }));
+        div()
+            .relative()
+            .size_full()
+            .child(viewport)
+            .children(self.transport(cx))
             .into_any_element()
     }
 }
@@ -1282,6 +1406,41 @@ fn map_winit_cursor(icon: Option<winit::window::CursorIcon>) -> gpui::CursorStyl
         Some(CursorIcon::Grabbing) => gpui::CursorStyle::ClosedHand,
         Some(CursorIcon::Text) => gpui::CursorStyle::IBeam,
         _ => gpui::CursorStyle::Arrow,
+    }
+}
+
+fn grid_slot(key: &str) -> Option<usize> {
+    let [k] = key.as_bytes() else { return None };
+    // ControlBar.wnd numbers top then bottom within each column.
+    super::gpui_menu_host::GRID_KEYS
+        .iter()
+        .position(|v| v == k)
+        .map(|i| i + 1)
+}
+
+fn wasd_swap(key: &str) -> Option<&'static str> {
+    [("w", "up"), ("s", "down"), ("a", "left"), ("d", "right")]
+        .into_iter()
+        .find_map(|(k, dir)| {
+            if key == k {
+                Some(dir)
+            } else if key == dir {
+                Some(k)
+            } else {
+                None
+            }
+        })
+}
+
+#[test]
+fn modern_grid_and_camera_follow_the_authored_columns() {
+    for (column, (top, bottom)) in "qwertyu".chars().zip("asdfghj".chars()).enumerate() {
+        assert_eq!(grid_slot(&top.to_string()), Some(2 * column + 1));
+        assert_eq!(grid_slot(&bottom.to_string()), Some(2 * column + 2));
+    }
+    assert_eq!(grid_slot("left"), None);
+    for key in ["w", "a", "s", "d"] {
+        assert_eq!(wasd_swap(wasd_swap(key).unwrap()), Some(key));
     }
 }
 
@@ -1455,6 +1614,7 @@ pub fn run_cnc_game_in_gpui(
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
                                     hand: HandTool::default(),
+                                    translated: Default::default(),
                                     last_cursor: gpui::CursorStyle::Arrow,
                                     init_error: Some(err),
                                     _activation_sub: None,

@@ -27,6 +27,60 @@ pub(crate) struct SavedSkirmishAdmission {
     /// complete original stream can be emitted for this native admission.
     pub local_slot_from_client: bool,
 }
+
+/// The map's original scripts remain installed. Only the runtime controller
+/// and the PlayerList used by client and script queries change at takeover.
+pub(crate) fn sync_fork_controllers(world: &mut GameLogic) {
+    use gamelogic::player::{GameDifficulty, PlayerType};
+
+    let Some(branch) = world.initial_skirmish_admission.as_deref() else {
+        return;
+    };
+    let slots: Vec<_> = branch
+        .config
+        .slots
+        .iter()
+        .filter(|slot| slot.is_active)
+        .map(|slot| {
+            (
+                slot.slot_index as u32,
+                slot.is_human,
+                match slot.ai_difficulty.as_deref() {
+                    Some("Easy") => GameDifficulty::Easy,
+                    Some("Hard" | "Brutal") => GameDifficulty::Hard,
+                    _ => GameDifficulty::Normal,
+                },
+            )
+        })
+        .collect();
+    for (id, human, level) in slots {
+        let Some(player) = world.get_player_mut(id) else {
+            continue;
+        };
+        if player.is_observer || player.team == crate::game_logic::Team::Neutral {
+            continue;
+        }
+        player.is_human = human;
+        player.map_side.is_skirmish_ai = !human;
+        if let Ok(list) = world.world_services.players().read()
+            && let Some(core) = list.get_player(id as i32)
+            && let Ok(mut player) = core.write()
+        {
+            player.set_player_type(
+                if human {
+                    PlayerType::Human
+                } else {
+                    PlayerType::Computer
+                },
+                !human,
+            );
+            if !human {
+                player.set_difficulty(level);
+            }
+        }
+    }
+}
+
 fn resolved_original_color(slot: &SkirmishSlotConfig, color: i32) -> bool {
     color >= 0
         || (matches!(

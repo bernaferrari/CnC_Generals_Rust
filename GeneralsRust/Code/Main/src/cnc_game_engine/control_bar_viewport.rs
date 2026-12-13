@@ -57,6 +57,7 @@ impl CnCGameEngine {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let receiving_callback_observation = self.receiving_control_bar_callback_observation();
         let game_ending = self.game_logic.owned_script_game_ending();
+        self.control_bar.set_shared_unit_production(self.modern_production_enabled());
         self.control_bar.set_receiving_upgrade_definitions(
             &self.game_logic.upgrade_definitions,
             self.game_logic

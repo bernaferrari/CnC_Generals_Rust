@@ -100,6 +100,7 @@ mod fps_limiter;
 mod render_limit;
 mod golden_capture;
 mod host_authority;
+mod autosave;
 pub(crate) mod save_preview;
 pub(crate) mod runtime_world_stage;
 mod hotkeys;
@@ -111,6 +112,8 @@ mod map_cache_io;
 mod menu_audio;
 #[cfg(feature = "game_client")]
 mod minimap_bridge;
+mod modern_builders;
+mod modern_orders;
 mod mouse;
 mod startup_definition_source;
 mod startup_ini_content;
@@ -146,6 +149,8 @@ pub mod multi_instance;
 pub(crate) mod gpui_menu_host;
 #[cfg(all(gpui_menu_native, target_os = "macos"))]
 mod gpui_single_host;
+#[cfg(all(gpui_menu_native, target_os = "macos"))]
+mod quick_build;
 mod run_loop;
 mod runtime;
 mod runtime_host;
@@ -209,6 +214,8 @@ mod camera_continuation;
 pub(crate) use camera_continuation::NativeCameraContinuation;
 
 mod replay_lifecycle;
+#[cfg(feature = "game_client")]
+mod replay_fork;
 
 #[cfg(feature = "game_client")]
 mod replay_window;

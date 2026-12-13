@@ -576,6 +576,57 @@ impl AIPlayer {
         self.queue_front_base_defense(None);
     }
 
+    /// Take over an existing base without running newMap, which intentionally
+    /// destroys and respawns the starting command center in a fresh skirmish.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn adopt_replay_base(&mut self, world: &GameLogic) {
+        self.skirmish_new_map_applied = true;
+        let mut buildings: Vec<_> = world
+            .host_objects()
+            .registered_values()
+            .filter(|o| {
+                o.owner_player_id == Some(self.player_id)
+                    && o.is_alive()
+                    && o.is_kind_of(KindOf::Structure)
+            })
+            .collect();
+        buildings.sort_unstable_by_key(|o| (!o.is_kind_of(KindOf::CommandCenter), o.id.0));
+        let Some(origin) = buildings.first().map(|o| o.get_position()).or_else(|| {
+            world
+                .host_objects()
+                .registered_values()
+                .filter(|o| o.owner_player_id == Some(self.player_id) && o.is_alive())
+                .min_by_key(|o| o.id.0)
+                .map(|o| o.get_position())
+        }) else {
+            return;
+        };
+        self.relocate_base(origin);
+        let data = AiDataView::from_world(world);
+        if let Some(entries) = self.authored_skirmish_build_pads(world, &data)
+            && let Some(pads) = self.prepare_skirmish_new_map(world, &data, origin, entries)
+        {
+            self.building_queue
+                .extend(pads.into_iter().map(|(pad, _)| pad));
+        }
+        for building in buildings {
+            let Some(pad) = self.building_queue.iter_mut().find(|pad| {
+                pad.object_id.is_none()
+                    && (pad
+                        .template_name
+                        .eq_ignore_ascii_case(&building.template_name)
+                        || (building.is_kind_of(KindOf::CommandCenter)
+                            && Self::template_is_command_center(world, &pad.template_name)))
+            }) else {
+                continue;
+            };
+            pad.position = building.get_position();
+            pad.object_id = Some(building.id);
+            pad.is_built = true;
+        }
+        self.compute_center_and_radius_of_base(world);
+    }
+
     pub(crate) fn initialized_on_map(&self) -> bool {
         self.skirmish_new_map_applied
     }

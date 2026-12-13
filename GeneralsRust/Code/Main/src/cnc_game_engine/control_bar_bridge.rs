@@ -9,7 +9,7 @@
 
 use super::*;
 use game_client::gui::control_bar::{
-    HostControlBarRequest, HostControlBarTarget, QueueProductionType,
+    HostControlBarPublishedRequest, HostControlBarRequest, HostControlBarTarget, QueueProductionType,
     take_host_control_bar_published_requests,
 };
 use game_engine::common::message_stream::CommandType as LegacyCommandType;
@@ -56,7 +56,38 @@ fn popup_acknowledgement_matches_active_generation(
     popup_generation != 0 && active_popup_generation == Some(popup_generation)
 }
 
+/// Keep click-time modifiers with each callback, even when multiple input
+/// events arrive before a single simulation tick.
+pub(super) struct CapturedBarInput {
+    published: HostControlBarPublishedRequest,
+    quantity: u32,
+}
+
+impl CapturedBarInput {
+    fn new(published: HostControlBarPublishedRequest, keys: &HashSet<Key>) -> Self {
+        let quantity = if keys.contains(&Key::Named(NamedKey::Control)) {
+            9 // C++ DEFAULT_PRODUCTION_QUEUE_LIMIT.
+        } else if keys.contains(&Key::Named(NamedKey::Shift)) {
+            5
+        } else {
+            1
+        };
+        Self { published, quantity }
+    }
+}
+
 impl CnCGameEngine {
+    /// Defer validation and execution to the ordinary authority boundary.
+    pub(super) fn capture_control_bar_inputs(&mut self) {
+        let Some(ui) = self.game_client.in_game_ui_subsystem_mut() else {
+            return;
+        };
+        for request in take_host_control_bar_published_requests(ui) {
+            self.pending_bar_inputs
+                .push(CapturedBarInput::new(request, &self.keys_pressed));
+        }
+    }
+
     /// Drain Control Bar work at the single-authority boundary.
     ///
     /// Requests are validated against the immutable presentation snapshot
@@ -64,11 +95,9 @@ impl CnCGameEngine {
     /// stale UI context, an enemy id, or a legacy object id from being treated
     /// as an authority command merely because it reached this queue.
     pub(crate) fn host_tick_control_bar_bridge(&mut self) {
-        let requests = take_host_control_bar_published_requests(
-            self.game_client
-                .in_game_ui_subsystem_mut()
-                .expect("native host bridge requires its receiving UI"),
-        );
+        // Include requests published outside a native input callback.
+        self.capture_control_bar_inputs();
+        let requests = std::mem::take(&mut self.pending_bar_inputs);
         if requests.is_empty() {
             return;
         }
@@ -93,7 +122,7 @@ impl CnCGameEngine {
         // executor drains published requests mode-agnostically. Nothing here
         // may disable the bridge or swallow a queued request: the first click
         // of a LAN/Internet session is a command like any other.
-        for published in requests {
+        for CapturedBarInput { published, quantity } in requests {
             if !world_input_enabled
                 && !matches!(
                     &published.request,
@@ -117,6 +146,7 @@ impl CnCGameEngine {
             self.host_apply_control_bar_request(
                 published.request,
                 published.input_provenance.is_physical_window_mouse_input(),
+                quantity,
             );
         }
     }
@@ -125,6 +155,7 @@ impl CnCGameEngine {
         &mut self,
         request: HostControlBarRequest,
         physical_os_input: bool,
+        quantity: u32,
     ) {
         match request {
             HostControlBarRequest::SelectNextIdleWorker => {
@@ -151,10 +182,7 @@ impl CnCGameEngine {
                     return;
                 }
                 self.host_set_selection(player_id, producers);
-                self.queue_unit_production_from_ui(
-                    &template_name,
-                    self.host_control_bar_production_quantity(),
-                );
+                self.queue_unit_production_from_ui(&template_name, quantity);
                 self.interactive_playability.note_control_bar_production(
                     self.host_control_bar_evidence_eligible(physical_os_input),
                 );
@@ -1005,18 +1033,6 @@ impl CnCGameEngine {
             && host_control_bar_bridge_is_offline_product_mode(self.host_match_game_mode)
     }
 
-    fn host_control_bar_production_quantity(&self) -> u32 {
-        let ctrl = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
-        let shift = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-        if ctrl {
-            9 // C++ DEFAULT_PRODUCTION_QUEUE_LIMIT.
-        } else if shift {
-            5
-        } else {
-            1
-        }
-    }
-
     fn host_control_bar_command_allows_empty_selection(
         &self,
         command_type: LegacyCommandType,
@@ -1372,6 +1388,29 @@ pub(crate) fn resolve_host_queue_cancel_index(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modern_production_quantity_stays_with_each_input_across_modifier_changes() {
+        use game_client::gui::control_bar::{CommandSourceType, HostControlBarInputProvenance};
+        let published = HostControlBarPublishedRequest {
+            request: HostControlBarRequest::Production {
+                command_name: "Train".into(),
+                template_name: "Worker".into(),
+                player_id: 0,
+                producer_ids: vec![1],
+                source: CommandSourceType::FromUser,
+            },
+            input_provenance: HostControlBarInputProvenance::PhysicalWindowMouseInput,
+        };
+        let mut keys = HashSet::from([Key::Named(NamedKey::Shift)]);
+        let shifted = CapturedBarInput::new(published.clone(), &keys);
+        keys.insert(Key::Named(NamedKey::Control));
+        let full = CapturedBarInput::new(published.clone(), &keys);
+        keys.clear();
+        let single = CapturedBarInput::new(published.clone(), &keys);
+        assert_eq!([shifted.quantity, full.quantity, single.quantity], [5, 9, 1]);
+        assert_eq!(shifted.published, published);
+    }
 
     #[test]
     fn popup_pause_ownership_releases_only_the_pause_it_created() {

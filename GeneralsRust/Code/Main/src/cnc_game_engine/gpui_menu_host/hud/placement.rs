@@ -1,0 +1,109 @@
+//! One transient placement instruction or the current reason for rejection.
+//! The preview and click both resolve the same local build code.
+use super::*;
+use crate::cnc_game_engine::ui_commands::placement_error;
+use crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+
+#[derive(PartialEq)]
+pub(super) struct PlacementHint {
+    text: String,
+    blocked: bool,
+}
+
+impl PlacementHint {
+    pub(super) fn read(code: u32, dragging: bool, localize: impl Fn(&str) -> String) -> Self {
+        if code == LBC_OK {
+            let text = if dragging {
+                "Release to build   ·   Shift to place another"
+            } else {
+                "Drag to rotate   ·   Shift to queue"
+            };
+            return Self {
+                text: text.into(),
+                blocked: false,
+            };
+        }
+        let (key, fallback) = placement_error(code);
+        let translated = localize(key);
+        let message = translated.trim();
+        let text = if message.is_empty() || message == key || message.starts_with("MISSING:") {
+            fallback
+        } else {
+            message
+        };
+        Self {
+            text: text.into(),
+            blocked: true,
+        }
+    }
+}
+
+impl Hud {
+    pub(in crate::cnc_game_engine::gpui_menu_host) fn paint_placement(
+        &self,
+        layer: Div,
+        window: &Window,
+    ) -> Div {
+        let Some(hint) = &self.placement else {
+            return layer;
+        };
+        let w = f32::from(window.viewport_size().width);
+        let h = f32::from(window.viewport_size().height);
+        let unit = hud_reading_scale(w, h);
+        let accent = if hint.blocked { 0xffaa79 } else { 0x9ce9e2 };
+        // Fixed position clear of the moving ghost and central resource strip.
+        let bottom = self.cash.as_ref().map_or(h * 0.28, |(bounds, _, _)| {
+            h * (1. - bounds.1 as f32 / self.size.1 as f32)
+        });
+        layer.child(
+            div()
+                .absolute()
+                .left(px(w * 0.1))
+                .w(px(w * 0.8))
+                .bottom(px(bottom + 12. * unit))
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .max_w(px(w * 0.8))
+                        .bg(rgba(0x061622eb))
+                        .border_l_2()
+                        .border_color(rgb(accent))
+                        .px(px(13. * unit))
+                        .py(px(6. * unit))
+                        .text_size(px(13. * unit))
+                        .line_height(px(17. * unit))
+                        .text_color(rgb(if hint.blocked { accent } else { 0xeaf6ff }))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_center()
+                        .child(hint.text.clone()),
+                ),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game_logic::host_production_buildable_command_residual::*;
+    #[test]
+    fn placement_hint_tracks_legal_preview_and_localized_blockers() {
+        let legal = PlacementHint::read(LBC_OK, false, |_| panic!());
+        assert!(!legal.blocked);
+        assert_ne!(
+            legal.text,
+            PlacementHint::read(LBC_OK, true, |_| panic!()).text
+        );
+        let translated = PlacementHint::read(LBC_NOT_FLAT_ENOUGH, false, |key| {
+            assert_eq!(key, "GUI:CantBuildNotFlatEnough");
+            "  Terreno inclinado  ".into()
+        });
+        assert!(translated.blocked);
+        assert_eq!(translated.text, "Terreno inclinado");
+        let missing = PlacementHint::read(LBC_OBJECTS_IN_THE_WAY, false, |key| {
+            format!("MISSING: {key}")
+        });
+        assert!(missing.blocked);
+        assert_eq!(missing.text, "Clear the construction site");
+    }
+}

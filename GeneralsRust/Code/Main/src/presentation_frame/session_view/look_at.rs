@@ -100,7 +100,7 @@ impl SessionView {
         let (eye, look) = super::camera::pose::camera_orbit_pose(
             &self.camera.native_camera,
             self.target,
-            self.impulse.offset,
+            self.camera.displayed_shake(self.impulse.offset),
             self.camera.camera_zoom,
             self.camera.camera_pitch_radians,
             self.camera.camera_yaw_radians,
@@ -109,6 +109,6 @@ impl SessionView {
         );
         self.camera.camera_position = eye;
         self.camera.view_matrix =
-            super::camera::pose::camera_orbit_view(eye, look, self.camera.camera_shake_rotation);
+            super::camera::pose::camera_orbit_view(eye, look, self.camera.displayed_shake(self.camera.camera_shake_rotation));
     }
 }

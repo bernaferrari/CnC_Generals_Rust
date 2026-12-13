@@ -264,6 +264,27 @@ fn select_next_idle_worker_target(
     Some(targets[(index + 1) % targets.len()])
 }
 
+/// Both the Modern badge and the cycle command use this predicate. Retail
+/// worker cycling also admits harvesters and hackers, which cannot build.
+pub(super) fn modern_idle_builder(
+    frame: &crate::presentation_frame::PresentationFrame,
+    worker: &crate::presentation_frame::RenderableObject,
+) -> bool {
+    worker.is_mobile
+        && !worker.destroyed
+        && !worker.sold
+        && !worker.disabled
+        && !worker.idle_worker_removed
+        && !worker.is_dozer_task_pending
+        && !worker.under_construction
+        && worker.move_destination.is_none()
+        && worker.attack_target.is_none()
+        && worker.ai_state_ordinal == 0
+        && frame.is_owned_by_local(worker)
+        && crate::unit_control::UnitControlSystem::presentation_is_selectable(worker)
+        && super::ui_commands::object_is_construct_builder(worker)
+}
+
 /// Build the stable local idle-worker list from frozen host data without
 /// reading legacy GameLogic globals.  C++ selects a containing object when an
 /// idle worker is contained, so validate and retain that selectable container
@@ -271,6 +292,7 @@ fn select_next_idle_worker_target(
 fn idle_worker_selection_targets_from_presentation(
     frame: &crate::presentation_frame::PresentationFrame,
     team: crate::game_logic::Team,
+    builders_only: bool,
 ) -> Vec<IdleWorkerSelectionTarget> {
     use crate::presentation_frame::PresentationFrame;
     use crate::unit_control::UnitControlSystem;
@@ -279,6 +301,13 @@ fn idle_worker_selection_targets_from_presentation(
         .objects
         .iter()
         .filter_map(|worker| {
+            if builders_only {
+                return modern_idle_builder(frame, worker).then_some(IdleWorkerSelectionTarget {
+                    worker_id: worker.id,
+                    selection_id: worker.id,
+                    focus_position: worker.position,
+                });
+            }
             let idle_worker = worker.team == team
                 && !worker.destroyed
                 && !worker.sold
@@ -528,7 +557,9 @@ impl CnCGameEngine {
             };
             (
                 frame.local_player_id,
-                idle_worker_selection_targets_from_presentation(frame, frame.local_team()),
+                idle_worker_selection_targets_from_presentation(
+                    frame, frame.local_team(), self.modern_production_enabled(),
+                ),
             )
         };
         let Some(target) = select_next_idle_worker_target(&targets, &self.selected_objects) else {
@@ -1042,6 +1073,7 @@ impl CnCGameEngine {
             return;
         }
         let mut any = false;
+        self.planned_orders.clear_for(&selected);
         for id in selected {
             if self.host_clear_unit_movement_path(id) {
                 any = true;
@@ -1827,6 +1859,40 @@ mod idle_worker_selection_tests {
             selection_id: ObjectId(selected),
             focus_position: glam::Vec3::new(x, 0.0, x + 10.0),
         }
+    }
+
+    #[test]
+    fn modern_production_idle_cycle_skips_other_owners_busy_dozer_and_supply_vehicle() {
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("Dozer");
+        template.add_kind_of(KindOf::Selectable);
+        template.add_kind_of(KindOf::Vehicle);
+        template.set_health(80.);
+        logic.templates.insert("Dozer".into(), template);
+        let id = logic.create_object("Dozer", Team::USA, glam::Vec3::ZERO).unwrap();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let worker = frame.objects.iter_mut().find(|o| o.id == id).unwrap();
+        worker.owner_player_id = Some(0);
+        worker.is_mobile = true;
+        worker.ai_state_ordinal = 0;
+        worker.selectable = true;
+        let mut keeper = worker.clone();
+        let mut other = keeper.clone();
+        other.owner_player_id = Some(1);
+        other.id = ObjectId(22);
+        let mut busy = keeper.clone();
+        busy.is_dozer_task_pending = true;
+        busy.id = ObjectId(23);
+        let mut supply = keeper.clone();
+        supply.template_name = "SupplyTruck".into();
+        supply.id = ObjectId(24);
+        keeper.selected = false;
+        frame.objects = vec![keeper, other, busy, supply];
+        let cycle = idle_worker_selection_targets_from_presentation(&frame, Team::USA, true);
+        assert_eq!(cycle.len(), 1);
+        assert_eq!(cycle[0].worker_id, id);
     }
 
     #[test]

@@ -2041,6 +2041,10 @@ fn get_window_under_cursor_discards_disabled_ignore_enabled_hit_like_cpp() {
         .set_status_exact(WindowStatus::empty());
 
     assert!(manager.get_window_under_cursor(10, 10, true).is_none());
+    disabled.borrow_mut().set_tooltip("Requires a Power Plant");
+    let help = manager.find_tooltip_window_at_point(10, 10).unwrap();
+    assert!(std::rc::Rc::ptr_eq(&disabled, &help));
+    assert!(manager.get_window_under_cursor(10, 10, false).is_none());
 }
 
 #[test]

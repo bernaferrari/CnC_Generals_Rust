@@ -327,6 +327,7 @@ impl CnCGameEngine {
             drop(context);
             drop(terrain_lod);
             drop(replay_version);
+            self.capture_control_bar_inputs();
             self.complete_receiving_menu_event_messages(emitted_messages)?;
             if let Some(step) = replay_operation.take() {
                 step.complete(self)?;
@@ -537,6 +538,27 @@ impl CnCGameEngine {
         )
     }
 
+    /// The physical grid has the same button identity and gadget checks as
+    /// a projected menu click. Consume a disabled grid key rather than letting
+    /// the same letter run an unrelated classic shortcut.
+    #[cfg(all(gpui_menu_native, target_os = "macos"))]
+    pub(in crate::cnc_game_engine) fn activate_grid_command(&mut self, slot: usize) -> bool {
+        use crate::cnc_game_engine::gpui_menu_host::{GRID_KEYS, grid_button_available, hud_input_available};
+        if !(1..=GRID_KEYS.len()).contains(&slot) || !self.modern_production_enabled() {
+            return false;
+        }
+        let name = format!("ControlBar.wnd:ButtonCommand{slot:02}");
+        if self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+            hud_input_available(manager) && manager.find_window_by_name(&name)
+                .is_some_and(|win| grid_button_available(&win.borrow()))
+        }) {
+            if let Err(error) = self.activate_gpui_owner_button(&name) {
+                log::warn!("Grid command {name} was not admitted: {error}");
+            }
+        }
+        true
+    }
+
     /// Borrow the same preferences, recorder and completion hooks as WND.
     /// The projected control already won hit testing in the toolkit.
     #[cfg(all(gpui_menu_native, feature = "game_client"))]
@@ -669,6 +691,7 @@ impl CnCGameEngine {
         drop(context);
         drop(terrain_lod);
         drop(replay_version);
+        self.capture_control_bar_inputs();
         self.complete_receiving_menu_event_messages(emitted_messages)?;
         if let Some(step) = replay_operation.take() {
             step.complete(self)?;

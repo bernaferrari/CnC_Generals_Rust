@@ -140,6 +140,7 @@ impl TextInput {
         // Save names are committed with the confirmation, keeping cancel inert
         // and preventing an echo from moving the caret during mid-name edits.
         if self.field.name != super::save_gallery::RENAME_FIELD
+            && self.field.name != super::save_gallery::SEARCH_FIELD
             && !matches!(self.field.name.as_str(), "PopupSaveLoad.wnd:EntryDesc" | "SaveLoad.wnd:EntryDesc")
             && let Some(edit) = self.edit()
         {

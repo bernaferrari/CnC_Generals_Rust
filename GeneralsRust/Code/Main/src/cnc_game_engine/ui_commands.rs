@@ -1,6 +1,19 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+pub(super) fn placement_error(code: u32) -> (&'static str, &'static str) {
+    use crate::game_logic::host_production_buildable_command_residual::*;
+    match code {
+        LBC_RESTRICTED_TERRAIN => ("GUI:CantBuildRestrictedTerrain", "Choose buildable terrain"),
+        LBC_NOT_FLAT_ENOUGH => ("GUI:CantBuildNotFlatEnough", "Find flatter ground"),
+        LBC_OBJECTS_IN_THE_WAY => ("GUI:CantBuildObjectsInTheWay", "Clear the construction site"),
+        LBC_NO_CLEAR_PATH => ("GUI:CantBuildNoClearPath", "The builder cannot reach this site"),
+        LBC_SHROUD => ("GUI:CantBuildShroud", "Scout this area first"),
+        LBC_TOO_CLOSE_TO_SUPPLIES => ("GUI:CantBuildTooCloseToSupplies", "Move farther from the supplies"),
+        _ => ("GUI:CantBuildThere", "Choose another site"),
+    }
+}
+
 /// C++ `TheGameText->fetch("GUI:MaxSelectionSize").format(count)`; the caller
 /// fetches `template` from its receiving GameClient's catalog.
 fn format_max_selection_size_message(template: &str, max: i32) -> String {
@@ -88,7 +101,7 @@ fn play_host_illegal_place_feedback(
 /// `PresentationFrame::alive_construct_builder_ids` — `KindOf::Dozer` or
 /// `KindOf::Worker`, or a template named *dozer/worker/crane/construction*.
 /// The arm pick, place confirm, and nearest fallback all share this.
-fn object_is_construct_builder(o: &crate::presentation_frame::RenderableObject) -> bool {
+pub(super) fn object_is_construct_builder(o: &crate::presentation_frame::RenderableObject) -> bool {
     use crate::game_logic::KindOf;
     if crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::Dozer)
         || crate::presentation_frame::PresentationFrame::object_has_kind(o, KindOf::Worker)
@@ -409,15 +422,22 @@ impl CnCGameEngine {
             // C++ CommandXlat.cpp:1505-1629 — invalid DO_COMMAND stays armed.
             return;
         }
-        let _ = self.pending_map_command.take();
-        if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
-            ui.clear_attack_move_to_mode();
+        // Repeated Shift-clicks extend the same attack-move or repair
+        // sequence. A normal click or explicit cancellation leaves targeting.
+        let repeat = self.modern_shift_order() && matches!(kind,
+            PendingMapCommand::AttackMove | PendingMapCommand::UnitAbility(PendingUnitAbility::Repair)
+        );
+        if !repeat {
+            let _ = self.pending_map_command.take();
+            if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+                ui.clear_attack_move_to_mode();
+            }
+            self.clear_radius_cursor_overlays();
         }
         // C++ GUICommandTranslator.cpp:471-473: keep selection for one
         // alternate-mouse blank LMB after a completed non-context GUI command.
         self.host_set_prevent_left_click_deselection(true);
 
-        self.clear_radius_cursor_overlays();
         let command_type = match kind {
             PendingMapCommand::AttackMove => crate::command_system::CommandType::AttackMoveTo {
                 destination: location,
@@ -860,8 +880,11 @@ impl CnCGameEngine {
         let (template, source, facing) = (placement.template.clone(), placement.source, placement.facing);
         let loc = self.placement_origin(placement.anchor);
         let team = self.local_team_for_ui();
-        let legal = self.host_legal_build_code_at_for_preview(team, loc, &template, source, facing)
-            == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+        let code = self.host_legal_build_code_at_for_preview(team, loc, &template, source, facing);
+        let legal = code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+        if let Some(placement) = self.pending_structure_placement.as_mut() {
+            placement.preview_code = code;
+        }
         if self.game_hud().construction_panel.pending_structure_placement() != Some(template.as_str()) {
             let (_, footprint) = self.game_logic.placement_preview_facts(&template);
             self.game_hud_mut().construction_panel.arm_structure_placement_with_facts(template, facing, footprint);
@@ -919,6 +942,7 @@ impl CnCGameEngine {
             source,
             facing,
             anchor: None,
+            preview_code: crate::game_logic::host_production_buildable_command_residual::LBC_OK,
         });
         #[cfg(feature = "game_client")]
         if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
@@ -1173,7 +1197,7 @@ impl CnCGameEngine {
     /// The command queue is the single user-input FIFO, so this selection keeps
     /// its exact position relative to move/attack/control-bar commands admitted
     /// before or after it; the logic-frame command phase performs the writeback.
-    fn host_admit_selection_command(
+    pub(super) fn host_admit_selection_command(
         &mut self,
         player_id: u32,
         ids: Vec<crate::game_logic::ObjectId>,
@@ -1977,7 +2001,9 @@ impl CnCGameEngine {
     #[inline]
     pub(super) fn host_admit_user_command(&mut self, command: crate::command_system::GameCommand) {
         self.host_play_input_command_voice(&command);
-        self.host_queue_command(command);
+        if let Some(command) = self.plan_user_order(command) {
+            self.host_queue_command(command);
+        }
     }
 
     /// Legacy/test-only: queue a GameCommand then flush with Command SFX.
@@ -2463,10 +2489,7 @@ impl CnCGameEngine {
         location: glam::Vec3,
         line_end: Option<glam::Vec3>,
     ) {
-        use crate::game_logic::host_production_buildable_command_residual::{
-            LBC_NO_CLEAR_PATH, LBC_NOT_FLAT_ENOUGH, LBC_OBJECTS_IN_THE_WAY, LBC_OK,
-            LBC_RESTRICTED_TERRAIN, LBC_SHROUD, LBC_TOO_CLOSE_TO_SUPPLIES,
-        };
+        use crate::game_logic::host_production_buildable_command_residual::LBC_OK;
 
         let template = resolve_ui_structure_template_name(template_name);
         if template.is_empty()
@@ -2562,15 +2585,7 @@ impl CnCGameEngine {
                 self.clear_structure_placement_anchor();
             }
             // C++ InGameUI::displayCantBuildMessage resolves the chosen label.
-            let cpp_key = match lbc {
-                LBC_RESTRICTED_TERRAIN => "GUI:CantBuildRestrictedTerrain",
-                LBC_NOT_FLAT_ENOUGH => "GUI:CantBuildNotFlatEnough",
-                LBC_OBJECTS_IN_THE_WAY => "GUI:CantBuildObjectsInTheWay",
-                LBC_NO_CLEAR_PATH => "GUI:CantBuildNoClearPath",
-                LBC_SHROUD => "GUI:CantBuildShroud",
-                LBC_TOO_CLOSE_TO_SUPPLIES => "GUI:CantBuildTooCloseToSupplies",
-                _ => "GUI:CantBuildThere",
-            };
+            let (cpp_key, _) = placement_error(lbc);
             let (msg, _) = self.receiving_game_text(cpp_key);
             self.host_push_info_message(&msg);
             if let Some(id) = builder_id {
@@ -2625,6 +2640,11 @@ impl CnCGameEngine {
         self.host_set_prevent_left_click_deselection(true);
         self.play_sound_effect(SoundType::Command);
 
+        // Keep the same builder and facing for consecutive Shift placements.
+        if self.modern_shift_order() && line_end.is_none() {
+            self.arm_structure_placement(template_name, builder_id);
+            self.apply_structure_placement_angle(orientation);
+        }
         let command_type = match line_end {
             Some(end) => crate::command_system::CommandType::DozerConstructLineFacing {
                 template_name: template,
@@ -2833,6 +2853,15 @@ impl CnCGameEngine {
         }
     }
 
+    pub(super) fn modern_production_enabled(&self) -> bool {
+        self.modern_camera_enabled()
+            && self.live_multiplayer.is_none()
+            && matches!(
+                self.game_logic.game_mode(),
+                crate::game_logic::GameMode::SinglePlayer | crate::game_logic::GameMode::Skirmish
+            )
+    }
+
     pub(super) fn queue_unit_production_from_ui(&mut self, template_name: &str, quantity: u32) {
         if template_name.trim().is_empty() || quantity == 0 {
             return;
@@ -2852,11 +2881,55 @@ impl CnCGameEngine {
             .copied()
             .filter(|&id| self.ui_object_can_produce(id))
             .collect();
-        let units = if producers.is_empty() {
-            selected
-        } else {
-            producers
-        };
+        if self.modern_production_enabled() && producers.len() > 1 {
+            let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+            let lanes = producers.iter().filter_map(|&id| {
+                let producer = self.presentation_ro(id)?;
+                if !frame.is_owned_by_local(producer) || producer.sold || producer.disabled {
+                    return None;
+                }
+                // Multiple clicks during a planning pause share a frozen frame.
+                // Include commands already admitted but not executed yet.
+                let mut depth = producer.production_queue.len();
+                for queued in &self.game_logic.command_queue {
+                    if queued.player_id == player_id && queued.selected_units.contains(&id) {
+                        use crate::command_system::CommandType;
+                        match &queued.command_type {
+                            CommandType::QueueUnitCreate { quantity, .. } => {
+                                depth = depth.saturating_add(*quantity as usize);
+                            }
+                            CommandType::QueueUpgrade { .. } => depth = depth.saturating_add(1),
+                            CommandType::CancelProductionAtIndex { .. } => depth = depth.saturating_sub(1),
+                            _ => {}
+                        }
+                    }
+                }
+                Some((id, depth, producer.production_paused))
+            });
+            let batches = distribute_training(lanes, quantity);
+            // QueueUnitCreate in retail replays has no factory ID. Bracket each
+            // batch with the same silent selection messages a player can issue.
+            // UI selection never changes and replay follows the same FIFO.
+            if !batches.is_empty() {
+                for (id, count) in batches {
+                    self.host_admit_selection_command(player_id, vec![id], false);
+                    self.admit_training(player_id, vec![id], template_name, count);
+                }
+                self.host_admit_selection_command(player_id, selected, false);
+            }
+            return;
+        }
+        let units = if producers.is_empty() { selected } else { producers };
+        self.admit_training(player_id, units, template_name, quantity);
+    }
+
+    fn admit_training(
+        &mut self,
+        player_id: u32,
+        units: Vec<crate::game_logic::ObjectId>,
+        template_name: &str,
+        quantity: u32,
+    ) {
         self.host_admit_user_command(crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::QueueUnitCreate {
                 template_name: template_name.to_string(),
@@ -3596,3 +3669,52 @@ mod tests {
 #[cfg(test)]
 #[path = "ui_commands/guard_owner_tests.rs"]
 mod guard_owner_tests;
+
+/// A Modern click is one order across the selected factories. Preserve the
+/// assignment order so a partly affordable batch still goes to the shortest
+/// queues first. A paused queue is a last resort. The simulation still applies
+/// authored queue limits, prerequisite checks and actual costs per unit.
+fn distribute_training(
+    lanes: impl Iterator<Item = (crate::game_logic::ObjectId, usize, bool)>,
+    quantity: u32,
+) -> Vec<(crate::game_logic::ObjectId, u32)> {
+    use crate::game_logic::host_production_buildable_command_residual::MAX_BUILD_QUEUE_BUTTONS_RESIDUAL as LIMIT;
+    let mut lanes: Vec<_> = lanes.collect();
+    let mut batches = Vec::new();
+    for _ in 0..quantity.min(LIMIT as u32) {
+        let Some((id, queued, _)) = lanes.iter_mut()
+            .filter(|(_, queued, _)| *queued < LIMIT)
+            .min_by_key(|(_, queued, paused)| (*paused, *queued))
+        else {
+            // Preserve the authoritative queue-full message for stale clicks.
+            if batches.is_empty() && let Some((id, _, _)) = lanes.first() {
+                batches.push((*id, 1));
+            }
+            break;
+        };
+        *queued += 1;
+        if let Some((previous, count)) = batches.last_mut() && *previous == *id {
+            *count += 1;
+        } else {
+            batches.push((*id, 1));
+        }
+    }
+    batches
+}
+
+#[cfg(test)]
+mod modern_production_tests {
+    use super::distribute_training;
+    use crate::game_logic::ObjectId;
+
+    #[test]
+    fn modern_production_assigns_five_total_in_shortest_queue_order() {
+        let (a, b, c) = (ObjectId(4), ObjectId(7), ObjectId(8));
+        let lanes = [(a, 2, false), (b, 0, false), (c, 0, true)];
+        assert_eq!(distribute_training(lanes.into_iter(), 1), [(b, 1)]);
+        assert_eq!(distribute_training(lanes.into_iter(), 5), [(b, 2), (a, 1), (b, 1), (a, 1)]);
+        assert_eq!(distribute_training([(a, 8, false), (b, 9, false), (c, 7, true)].into_iter(), 5),
+            [(a, 1), (c, 2)]);
+        assert!(distribute_training(std::iter::empty(), 5).is_empty());
+    }
+}

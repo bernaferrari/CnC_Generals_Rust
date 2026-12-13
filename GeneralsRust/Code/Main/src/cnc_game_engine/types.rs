@@ -534,6 +534,7 @@ impl HostStartRequest {
 /// skip it). Physical five-flag `playable_claim` is unchanged.
 #[derive(Debug, Clone)]
 pub(super) struct PendingMatchStart {
+    pub(super) replay_seek_target: Option<u32>,
     pub(super) request: HostStartRequest,
     pub(super) interactive_start_from_menu: bool,
     /// Source MSG_NEW_GAME follows its own ordered ClearGameData, if any.
@@ -638,6 +639,7 @@ pub(crate) struct PendingStructurePlacement {
     pub(super) source: Option<crate::game_logic::ObjectId>,
     pub(super) facing: f32,
     pub(super) anchor: Option<StructurePlacementAnchor>,
+    pub(super) preview_code: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1093,6 +1095,7 @@ pub struct CnCGameEngine {
     pub(crate) last_ui_state: Option<GameUIState>,
     pub(crate) resource_manager: ResourceManager,
     pub(crate) save_file_manager: SaveFileManager,
+    pub(super) autosave_clock: super::autosave::AutosaveClock,
 
     // Camera system
     pub(in crate::cnc_game_engine) look_at_modes: super::mouse::LookAtHostModes,
@@ -1106,6 +1109,8 @@ pub struct CnCGameEngine {
 
     // Input state
     pub(crate) keys_pressed: HashSet<Key>,
+    #[cfg(feature = "game_client")]
+    pub(super) pending_bar_inputs: Vec<super::control_bar_bridge::CapturedBarInput>,
     pub(crate) mouse_position: (f32, f32),
     /// True after a real OS/inject cursor move. Boot default (0,0) must not
     /// edge-scroll the camera off the map (C++ uses the live Win32 cursor).
@@ -1123,6 +1128,7 @@ pub struct CnCGameEngine {
     pub(super) eva_recipient: super::eva_delivery::EvaRecipient,
     /// C++ sticky waypoint mode residual (Alt hold still works; Z toggles).
     pub(crate) sticky_waypoint_mode: bool,
+    pub(super) planned_orders: super::modern_orders::PlannedOrders,
     /// Sticky auto-attack residual (Ctrl+Shift+A): convert plain moves to attack-move.
     pub(crate) sticky_auto_attack: bool,
     /// C++ `GlobalData::m_useAlternateMouse`, consumed by Main's sole
@@ -1187,6 +1193,7 @@ pub struct CnCGameEngine {
     pub(crate) camera_tracking_selection: bool,
     /// Retail TOGGLE_FAST_FORWARD_REPLAY residual (TiVO fast mode).
     pub(crate) replay_fast_forward: bool,
+    pub(crate) replay_seek_target: Option<u32>,
     /// Retail DIPLOMACY KEY_TAB residual panel.
     pub(crate) diplomacy_panel: crate::ui::DiplomacyPanel,
     /// Retail CHAT_EVERYONE / CHAT_ALLIES residual panel.

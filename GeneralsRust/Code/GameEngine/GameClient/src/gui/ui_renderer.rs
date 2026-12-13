@@ -592,6 +592,7 @@ pub struct UIRenderer {
     /// canvas may exceed the layout bounds so real glyph extents are never
     /// clipped.
     text_atlas: text_atlas::TextAtlas,
+    construction_text_scale: f32,
 
     // Textures and samplers
     default_texture: Arc<TextureView>,
@@ -1313,6 +1314,7 @@ impl UIRenderer {
             texture_bind_group_layout,
             font_runtime: Mutex::new(FontRuntime::new(font_system, text_buffer)),
             text_atlas: text_atlas::TextAtlas::default(),
+            construction_text_scale: 1.,
             texture_bind_groups: HashMap::new(),
             vertex_buffer,
             index_buffer,

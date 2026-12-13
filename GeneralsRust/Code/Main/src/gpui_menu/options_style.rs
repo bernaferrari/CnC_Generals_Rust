@@ -14,6 +14,9 @@ pub(crate) enum OptionsArea {
     Advanced,
     Footer,
     Shortcuts,
+    Play,
+    Keys,
+    Access,
 }
 
 impl OptionsArea {
@@ -24,7 +27,7 @@ impl OptionsArea {
             Self::Controls => "GUI:ControlOptions",
             Self::Network => "GUI:NetworkOptions",
             Self::Advanced => "GUI:AdvanceDisplayOptions",
-            Self::Footer | Self::Shortcuts => "",
+            Self::Footer | Self::Shortcuts | Self::Play | Self::Keys | Self::Access => "",
         }
     }
 }
@@ -87,7 +90,8 @@ impl OptionsLayout {
                 OptionsArea::Display | OptionsArea::Advanced => "icons/monitor.svg",
                 OptionsArea::Audio => "icons/volume-2.svg",
                 OptionsArea::Controls => "icons/mouse.svg",
-                OptionsArea::Shortcuts => "icons/keyboard.svg",
+                OptionsArea::Access => "icons/monitor.svg",
+                OptionsArea::Play | OptionsArea::Keys | OptionsArea::Shortcuts => "icons/keyboard.svg",
                 OptionsArea::Network => "icons/globe.svg",
                 OptionsArea::Footer => "icons/ellipsis.svg",
             };
@@ -253,6 +257,8 @@ fn camera_reference(right_orders: bool) -> AnyElement {
                 ("Pan", "Right or middle drag, Space + left drag or two-finger scroll"),
                 ("Rotate", "Alt + middle drag"),
                 ("Zoom", "Pinch or scroll the mouse wheel"),
+                ("Build", "Q over your building to copy · Alt + Q in grid mode"),
+                ("Rotate site", "R or Shift + R to turn a quarter turn"),
             ].into_iter().map(|(label, gesture)| {
                 div().flex().items_center().gap_2()
                     .child(div().w(px(58.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
@@ -302,6 +308,10 @@ pub(super) fn render(
     if let Some(section) = section {
         if section.area == OptionsArea::Shortcuts {
             content = content.child(camera_reference(right_orders));
+        }
+        if section.area == OptionsArea::Keys {
+            content = content.child(div().text_xs().text_color(colors.muted_foreground)
+                .child("Changing a letter swaps its shortcuts with the other key, including modified shortcuts."));
         }
         let mut full_rows = Vec::new();
         let mut compact_rows = Vec::new();

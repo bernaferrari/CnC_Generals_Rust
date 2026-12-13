@@ -221,8 +221,12 @@ impl CnCGameEngine {
     pub(super) fn commit_native_world_epoch(&mut self, epoch: u64) {
         debug_assert_eq!(epoch, self.next_native_world_epoch());
         #[cfg(feature = "game_client")]
-        self.control_bar.clear_observer_target_owned();
+        {
+            self.control_bar.clear_observer_target_owned();
+            self.pending_bar_inputs.clear();
+        }
         self.host_direct_visual_world_epoch = epoch;
+        self.autosave_clock = Default::default();
         self.native_display.reset_world(epoch);
     }
     #[cfg(feature = "game_client")]
@@ -1980,6 +1984,8 @@ impl CnCGameEngine {
                     .capture(),
             )
         });
+        // Queued local gestures must not target recycled IDs in the loaded world.
+        self.planned_orders = Default::default();
         if let Some(camera) = camera_continuation {
             self.admit_camera_continuation(camera);
             if let Some((owned, timing, registers)) = owned_camera {
@@ -3069,7 +3075,11 @@ impl CnCGameEngine {
             staged.require_native_drawable_owner();
         }
         if let Some(initial) = &initial_skirmish {
-            initial.admit(&mut staged)?;
+            // The map's script tables are laid out for the recorded lineup.
+            // Restore the branch's controllers only after that foundation exists.
+            crate::save_load::snapshot::initial_skirmish::fork_origin(snapshot)
+                .unwrap_or(initial)
+                .admit(&mut staged)?;
         }
         // Detached receiving seed; no live settings change on failed load.
         staged.session_view.camera.settings = camera_settings.reset_seed();
@@ -3733,7 +3743,7 @@ impl CnCGameEngine {
 
     /// Empty UI names: `GUI:MissionSave` while a campaign is live, else
     /// C++ `setEditDescription` map-leaf / campaign+number.
-    fn default_ui_save_description(&mut self, map_name: &str) -> String {
+    pub(super) fn default_ui_save_description(&mut self, map_name: &str) -> String {
         #[cfg(feature = "game_client")]
         let campaign_state = Some(
             self.game_client

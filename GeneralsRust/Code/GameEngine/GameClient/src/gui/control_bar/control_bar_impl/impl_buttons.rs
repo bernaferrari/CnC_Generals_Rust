@@ -204,6 +204,15 @@ impl ControlBar {
         Ok(())
     }
 
+    /// Allow a common training cameo in offline Modern controls. The usual
+    /// intersection still requires every producer to offer it in the same slot.
+    pub fn set_shared_unit_production(&mut self, enabled: bool) {
+        if self.shared_unit_production != enabled {
+            self.shared_unit_production = enabled;
+            self.mark_ui_dirty();
+        }
+    }
+
     /// Intersect the selected objects' sets using this bar's definition owner.
     fn receiving_multi_selection_commands(&self, names: &[String]) -> Option<Vec<CommandButton>> {
         let actions = self.receiving_upgrade_actions.as_deref()?;
@@ -232,6 +241,9 @@ impl ControlBar {
                 if !saw_first {
                     if definition.is_some_and(|button| {
                         (button.options_bits & CommandOption::OkForMultiSelect as u32) != 0
+                            || (self.shared_unit_production
+                                && map_gui_command_to_command_type(&button.command)
+                                    == CommandType::QueueUnitCreate)
                     }) {
                         *shared = candidate.map(str::to_owned);
                     }

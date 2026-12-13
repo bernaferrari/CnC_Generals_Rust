@@ -92,7 +92,10 @@ impl ForwardPass {
             let ribbon_start = vertices.len() as u32;
             append_ribbon(&path, eye, &mut vertices);
             let mut nodes = Vec::new();
-            if let Some(model) = node_model {
+            // The factory already owns the flag at this endpoint.
+            if let Some(model) = node_model
+                && path.style != crate::presentation_frame::waypoint_overlay::WaypointPathStyle::Rally
+            {
                 for &goal in path.goals.iter().filter(|goal| goal.is_finite()) {
                     for (index, node) in model.meshes.iter().enumerate() {
                         let mut item = RenderItem::new_unbound_client_drawable(

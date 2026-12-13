@@ -669,7 +669,9 @@ impl WindowManager {
         }
     }
 
-    pub(crate) fn find_tooltip_window_at_point(
+    /// Tooltips may describe disabled controls. Use this for presentation only,
+    /// never for input admission or command dispatch.
+    pub fn find_tooltip_window_at_point(
         &self,
         x: i32,
         y: i32,
