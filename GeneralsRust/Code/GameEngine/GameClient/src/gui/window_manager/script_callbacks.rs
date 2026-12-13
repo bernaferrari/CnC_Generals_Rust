@@ -1454,6 +1454,7 @@ impl WindowManager {
                             }
                         },
                     );
+                    window.mark_parent_forwarding_callback();
                 }
                 "PassSelectedButtonsToParentSystem" => {
                     window.set_system_callback_with_message_sink(

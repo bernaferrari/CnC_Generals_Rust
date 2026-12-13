@@ -115,7 +115,6 @@ impl CnCGameEngine {
                 crate::game_logic::GameMode::Multiplayer
                     | crate::game_logic::GameMode::Internet
                     | crate::game_logic::GameMode::Lan
-                    | crate::game_logic::GameMode::Replay
             )
         )
     }

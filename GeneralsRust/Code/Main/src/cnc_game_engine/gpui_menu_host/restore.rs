@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn older_saves_use_only_local_map_art() {
         use super::super::save_map_path;
-        for path in ["Alpine", "Alpine.map", r"Maps\Alpine\Alpine.map"] {
+        for path in ["Alpine", "Alpine.map", r"Maps\Alpine", r"Maps\Alpine\Alpine.map"] {
             assert_eq!(
                 save_map_path(path).as_deref(),
                 Some("Maps/Alpine/Alpine.map")

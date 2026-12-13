@@ -99,6 +99,67 @@ mod tests {
     }
 
     #[test]
+    fn replay_observer_controls_restore_for_active_offline_player() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        owner.with_manager(|wm| {
+            let general = wm.test_create_window(None, 0, 0, 16, 16).unwrap();
+            general.borrow_mut().set_name(BUTTON_GENERAL);
+            let worker = wm.test_create_window(None, 0, 0, 16, 16).unwrap();
+            worker.borrow_mut().set_name("ControlBar.wnd:ButtonIdleWorker");
+            let beacon = wm.test_create_window(None, 0, 0, 16, 16).unwrap();
+            beacon.borrow_mut().set_name("ControlBar.wnd:ButtonPlaceBeacon");
+            let mut bar = ControlBar::new();
+            bar.set_observer_mode(true);
+            bar.apply_player_scheme_controls(wm);
+            bar.gen_star_flash = true;
+            bar.science_state.live_science_purchase_points = Some(2);
+            bar.update_star_image(wm);
+            assert!(!bar.gen_star_flash);
+            assert!(!general.borrow().is_enabled());
+            assert!(worker.borrow().is_hidden());
+            assert!(beacon.borrow().is_hidden());
+
+            bar.set_observer_mode(false);
+            bar.apply_player_scheme_controls(wm);
+            assert!(general.borrow().is_enabled());
+            assert!(!worker.borrow().is_hidden());
+            assert!(beacon.borrow().is_hidden());
+        });
+    }
+
+    #[test]
+    fn replay_captures_both_frame_origins_without_moving_the_bar() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let manager = game_engine::common::ini::ensure_control_bar_scheme_manager();
+        manager.write().clear();
+        owner.with_manager(|wm| {
+            wm.set_screen_size(640, 480);
+            let parent = wm.test_create_window(None, 0, 332, 640, 148).unwrap();
+            parent.borrow_mut().set_name(CONTROL_BAR_PARENT);
+            let marker = wm.test_create_window(Some(&parent), 6, 144, 4, 4).unwrap();
+            marker.borrow_mut().set_name("ControlBar.wnd:BackgroundMarker");
+            let mut bar = ControlBar::new();
+            let mut viewport = OwnedViewport { display: (640, 480), height: 480 };
+            for stage in [ControlBarStage::Default, ControlBarStage::Low] {
+                bar.switch_control_bar_stage_on_window_owned(
+                    stage, &mut viewport, true, Some(parent.clone()), wm,
+                );
+                let scheme = manager.read();
+                assert!(scheme.marker_base_captured());
+                let background = scheme.get_background_marker_pos();
+                let foreground = scheme.get_foreground_marker_pos();
+                assert_eq!((background.x, background.y), (6, 476));
+                assert_eq!((foreground.x, foreground.y), (6, 476));
+                assert_eq!(parent.borrow().get_position(), (0, 332));
+                assert_eq!(viewport.height, 480);
+            }
+        });
+        manager.write().clear();
+    }
+
+    #[test]
     fn low_stage_keeps_cpp_default_marker_base_before_first_draw() {
         crate::test_support::ensure_ambient_host();
         let owner = crate::gui::window_manager::WindowManagerOwner::new();

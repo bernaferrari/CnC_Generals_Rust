@@ -322,7 +322,12 @@ impl WindowManager {
         self.game_text = Some(store);
     }
 
-    /// Bind the receiving client's virtual file reader for authored WND scripts.
+    /// Read a WND script or a companion definition from this client's mounts.
+    pub(crate) fn read_ui_definition(&self, path: &str) -> Result<Option<String>, String> {
+        self.layout_source.as_ref().map_or(Ok(None), |read| read(path))
+    }
+
+    /// Bind the receiving client's virtual file reader for authored UI definitions.
     pub fn bind_layout_source(
         &mut self,
         source: impl Fn(&str) -> Result<Option<String>, String> + 'static,

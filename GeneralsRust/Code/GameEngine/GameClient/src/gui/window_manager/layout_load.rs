@@ -94,10 +94,7 @@ impl WindowManager {
         } else {
             format!("Window/{name}")
         };
-        let source = self
-            .layout_source
-            .as_ref()
-            .map_or(Ok(None), |read| read(&virtual_path));
+        let source = self.read_ui_definition(&virtual_path);
         let definition = match source {
             Ok(Some(text)) => crate::gui::window_script::parse_window_script_text(&text),
             Ok(None) => parse_window_script(&resolve_window_script_path(filename)?),

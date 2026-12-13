@@ -128,6 +128,12 @@ fn save_map_path(source: &str) -> Option<String> {
     } else {
         path
     };
+    // Recorder headers store the map directory without the repeated filename.
+    let path = match path.split_once('/') {
+        Some((root, dir)) if root.eq_ignore_ascii_case("Maps") && !dir.is_empty()
+            && !dir.contains(['/', '.']) => format!("{root}/{dir}/{dir}.map"),
+        _ => path,
+    };
     let mut parts = path.split('/');
     (parts.next()?.eq_ignore_ascii_case("Maps")
         && parts.all(|s| !matches!(s, "" | "." | ".."))
@@ -325,7 +331,6 @@ impl GpuiMenuHost {
     ) {
         let scene = screen.uses_shell_scene() || screen.uses_skirmish_layout();
         if self.unavailable
-            || screen.layout == "creditsmenu.wnd"
             || screen.layout == "scorescreen.wnd"
         {
             return;
@@ -641,16 +646,20 @@ impl CnCGameEngine {
                 &self.game_logic.world_services,
                 &self.application_assets,
             );
-            if let Some(prepared) = &menu.prepared_map
+            let battlefield = menu.prepared_map.as_ref().map(|prepared| &prepared.map_name)
+                .or_else(|| self.pending_match_start.as_ref()
+                    .filter(|pending| pending.request.mode == super::GameMode::Replay)
+                    .map(|pending| &pending.request.map));
+            if let Some(map_name) = battlefield
                 && let Some(MenuControl::LoadingBriefing(info)) = screen.controls.iter_mut()
                     .find(|control| matches!(control, MenuControl::LoadingBriefing(_)))
             {
                 // The retail backdrop has baked-in empty frames at the WND
                 // coordinates. Use the shell logo above the GPUI map card.
                 screen.shell_backdrop = None;
-                info.battlefield = save_map_label(&prepared.map_name);
+                info.battlefield = save_map_label(map_name);
                 if info.map.image.is_none()
-                    && let Some(path) = save_map_path(&prepared.map_name)
+                    && let Some(path) = save_map_path(map_name)
                     && let Some(cache) = menu.menu_artwork.as_mut()
                 {
                     let dest = cache.directory.path().join(format!("{}.png", cache.images.len()));
@@ -659,16 +668,24 @@ impl CnCGameEngine {
                             &self.application_assets, dest)
                     }).clone();
                 }
+                // ShellGameLoadScreen has no WND map rectangle for replays.
+                if (info.map.width == 0 || info.map.height == 0)
+                    && let Some(path) = &info.map.image
+                    && let Ok((width, height)) = image::image_dimensions(path)
+                {
+                    info.map.width = width;
+                    info.map.height = height;
+                }
             }
             menu.set_in_process_overlay_active(true);
         }
         MenuProjection::Active(screen)
     }
 
-    /// OptionsMenu.cpp reads the active game's preferences and applies terrain
-    /// detail immediately. Only native WM dispatch lends both to the callback.
+    /// Native WM dispatch lends OptionsMenu its live preferences, and
+    /// ReplayMenu its receiving recorder and playback completion callback.
     /// Use the original gadget's coordinates without moving the gameplay cursor.
-    fn press_gpui_options_gadget(&mut self, name: &str) -> Result<bool, String> {
+    fn press_gpui_native_gadget(&mut self, name: &str) -> Result<bool, String> {
         let Some((x, y)) = self.named_gadget_center_if_hittable(name) else {
             return Ok(false);
         };
@@ -702,9 +719,26 @@ impl CnCGameEngine {
             .then(|| std::sync::Arc::clone(&self.game_logic.world_services));
         let opening_save = matches!(layout, "saveload.wnd" | "popupsaveload.wnd")
             && matches!(&action, MenuAction::Press(name) if name.ends_with(":ButtonSave"));
+        let replay_load = layout == "replaymenu.wnd"
+            && matches!(&action, MenuAction::Press(name) if name == "ReplayMenu.wnd:ButtonLoadReplay");
+        // Copy, delete, overwrite and unrelated OK dialogs keep their
+        // ordinary callbacks. Replay version and restart prompts need the recorder.
+        let replay_ok = layout == "messagebox.wnd"
+            && matches!(&action, MenuAction::Press(name) if matches!(name.as_str(),
+                "MessageBox.wnd:ButtonOk" | "MessageBox.wnd:ButtonYes"))
+            && self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                use game_client::gui::callbacks::message_box::WindowMessageBoxData;
+                manager.modal_window().is_some_and(|modal| {
+                    modal.borrow().get_user_data::<std::rc::Rc<WindowMessageBoxData>>()
+                        .is_some_and(|data| data.has_owned_replay())
+                })
+            });
+        if matches!(layout, "quitnosave.wnd" | "messagebox.wnd" | "quitmessagebox.wnd") {
+            log::debug!("GPUI {layout} action={action:?} recorder confirmation={replay_ok}");
+        }
         let mut pending_rate = None;
         let dispatch = || {
-            let mut options_click = None;
+            let mut native_click = None;
             let handled = self.with_receiving_menu_effects(|effects| {
                 for edit in edits {
                     if !game_client::gui::game_window::set_named_menu_text(
@@ -724,15 +758,16 @@ impl CnCGameEngine {
                             game_client::gui::reveal_main_menu_first_input_like_cpp(effects);
                         }
                         // Release the edits' manager borrow before native dispatch.
-                        if name.starts_with("OptionsMenu.wnd:")
+                        if replay_load || replay_ok || name.starts_with("OptionsMenu.wnd:")
                             || matches!(
                                 name.as_str(),
                                 "MainMenu.wnd:ButtonOptions"
                                     | "QuitMenu.wnd:ButtonOptions"
                                     | "QuitNoSave.wnd:ButtonOptions"
+                                    | "QuitNoSave.wnd:ButtonRestart"
                             )
                         {
-                            options_click = Some(name);
+                            native_click = Some(name);
                             return true;
                         }
                         game_client::gui::dispatch_os_click_named_window(&name, effects)
@@ -757,9 +792,9 @@ impl CnCGameEngine {
                     }
                 }
             })?;
-            match options_click {
+            match native_click {
                 Some(name) => {
-                    let used = self.press_gpui_options_gadget(&name)?;
+                    let used = self.press_gpui_native_gadget(&name)?;
                     if used {
                         match name.as_str() {
                             "OptionsMenu.wnd:ButtonAccept" => self.render_limit.accept()
@@ -1560,6 +1595,30 @@ fn capture_loading_window(briefing: &mut crate::gpui_menu::LoadingBriefing, wind
     }
 }
 
+// ReplayMenu.cpp stores the filename separately. The listbox pads column
+// zero with an integer, and columns 1–3 hold time, version and map.
+fn replay_row(
+    name: &str,
+    item: &game_client::gui::gadgets::ListBoxItem,
+    row: usize,
+    enabled: bool,
+    selected: bool,
+) -> MenuControl {
+    let detail = [3, 1, 2].into_iter().filter_map(|column| match item.column_data.get(column) {
+        Some(ListBoxItemData::Text(value)) if !value.trim().is_empty() => Some(value.trim()),
+        _ => None,
+    }).collect::<Vec<_>>().join(" · ");
+    // Use the receiving replay policy's verdict. Comparing the version
+    // string alone would miss executable and INI mismatches.
+    let gray = game_client::gui::shell::replay_menu::Color::gray();
+    let mismatch = item.text_color.is_some_and(|c| (c.r, c.g, c.b) == (gray.r, gray.g, gray.b));
+    MenuControl::ReplayRow {
+        action: MenuAction::Select { name: name.into(), index: row },
+        text: item.text.clone(), detail, mismatch,
+        enabled: enabled && item.enabled, selected: Some(selected),
+    }
+}
+
 fn collect_controls(
     window: &GameWindow,
     parent_enabled: bool,
@@ -1707,13 +1766,7 @@ fn collect_controls(
         }
         Some(WindowWidget::CheckBox(button)) => Some((button.label(), Some(button.is_checked()))),
         Some(WindowWidget::StaticText(label)) => {
-            // InGamePopupMessageInit writes the widget directly, leaving
-            // the authored "Static Text" in the instance data.
-            let text = if text.is_empty() || name == "InGamePopupMessage.wnd:StaticTextMessage" {
-                label.text()
-            } else {
-                text
-            };
+            let text = if text.is_empty() { label.text() } else { text };
             if !text.is_empty() && matches!(name,
                 "MessageBox.wnd:StaticTextTitle" | "QuitMessageBox.wnd:StaticTextTitle")
             {
@@ -1772,6 +1825,12 @@ fn collect_controls(
                 return None;
             }
             for (row, item) in list.items().iter().enumerate() {
+                if matches!(name, "ReplayMenu.wnd:ListboxReplayFiles" | "PopupReplay.wnd:ListboxGames") {
+                    projection.push(window, area, replay_row(
+                        name, item, row, enabled, list.selected_indices().contains(&row),
+                    ));
+                    continue;
+                }
                 let columns: Vec<_> = item
                     .column_data
                     .iter()
@@ -1930,6 +1989,35 @@ fn collect_controls(
 fn position_thousandths(origin: i32, button_size: i32, container_size: i32) -> u16 {
     let center = i64::from(origin) + i64::from(button_size) / 2;
     (center * 1_000 / i64::from(container_size)).clamp(0, 1_000) as u16
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+    use game_client::gui::{Color, gadgets::ListBoxItem};
+
+    #[test]
+    fn replay_rows_preserve_filename_selection_and_compatibility() {
+        let mut item = ListBoxItem::new(0, "Match · two").with_color(Color::new(128, 128, 128, 255));
+        item.column_data = vec![
+            ListBoxItemData::Integer(0),
+            ListBoxItemData::Text("11:05 PM".into()),
+            ListBoxItemData::Text("1.04".into()),
+            ListBoxItemData::Text("Lone Eagle".into()),
+        ];
+        for list in ["ReplayMenu.wnd:ListboxReplayFiles", "PopupReplay.wnd:ListboxGames"] {
+            let row = replay_row(list, &item, 7, true, true);
+            assert!(matches!(row, MenuControl::ReplayRow {
+                action: MenuAction::Select { name, index: 7 }, text, detail,
+                mismatch: true, selected: Some(true), enabled: true,
+            } if name == list && text == "Match · two" && detail == "Lone Eagle · 11:05 PM · 1.04"));
+        }
+        item.column_data.clear();
+        item.text_color = Some(Color::white());
+        assert!(matches!(replay_row("PopupReplay.wnd:ListboxGames", &item, 0, false, false),
+            MenuControl::ReplayRow { text, detail, mismatch: false, enabled: false, .. }
+                if text == "Match · two" && detail.is_empty()));
+    }
 }
 
 #[cfg(test)]

@@ -224,14 +224,9 @@ pub fn in_game_popup_message_init(
         }
         display.set_word_wrap(data.width - 14);
         let (_, text_height) = display.get_size();
-        {
-            let mut text = text.borrow_mut();
-            if let Some(widget) = text.static_text_mut() {
-                widget.set_text(data.message.clone());
-            } else {
-                let _ = text.set_text(&data.message);
-            }
-        }
+        // InGamePopupMessage.cpp:93. WND draws the instance text, while
+        // the projected modal can read the widget. Update both together.
+        let _ = text.borrow_mut().set_text(&data.message);
         let (button_w, button_h) = button.borrow().get_size();
         let _ = parent.borrow_mut().set_position(data.x, data.y);
         effects.with_receiving_manager(manager, |effects| {
@@ -352,6 +347,72 @@ mod tests {
         state.begin_instance();
         state
     }
+    #[test]
+    fn popup_init_replaces_authored_text_in_both_window_and_widget() {
+        use crate::gui::{WindowWidget, gadgets::StaticText};
+        crate::test_support::ensure_ambient_host();
+        for pause in [false, true] {
+            WindowEventEffects::with_standalone(|effects| {
+                let label = effects.with_manager(|manager, effects| {
+                    let id = |name: &str| {
+                        NameKeyGenerator::name_to_key(&format!("InGamePopupMessage.wnd:{name}"))
+                            as i32
+                    };
+                    let parent = manager
+                        .create_window_with_id(
+                            None,
+                            0,
+                            0,
+                            240,
+                            100,
+                            id("InGamePopupMessageParent"),
+                            effects,
+                        )
+                        .unwrap();
+                    let label = manager
+                        .create_window_with_id(
+                            Some(&parent),
+                            0,
+                            0,
+                            236,
+                            60,
+                            id("StaticTextMessage"),
+                            effects,
+                        )
+                        .unwrap();
+                    manager
+                        .create_window_with_id(Some(&parent), 0, 0, 60, 20, id("ButtonOk"), effects)
+                        .unwrap();
+                    label
+                        .borrow_mut()
+                        .set_widget(WindowWidget::StaticText(StaticText::new(1, 0, 0, 236, 60)));
+                    label.borrow_mut().set_text("Static Text").unwrap();
+                    label
+                });
+                let message = "Proteja a base.";
+                effects.with_popup_message(|state, _| {
+                    *state = active(1);
+                    let data = state.data.as_mut().unwrap();
+                    data.message = message.into();
+                    data.width = 240;
+                    data.pause = pause;
+                });
+                let layout = WindowLayout::new("InGamePopupMessage.wnd".into());
+                in_game_popup_message_init(&layout, None, effects);
+                let label = label.borrow();
+                assert_eq!(label.get_text(), message);
+                let Some(WindowWidget::StaticText(widget)) = label.widget() else {
+                    panic!("popup label missing");
+                };
+                assert_eq!(widget.text(), message);
+                assert_eq!(
+                    effects.with_manager_ref(|manager| manager.modal_window().is_some()),
+                    pause
+                );
+            });
+        }
+    }
+
     #[test]
     fn repeated_acknowledgement_is_published_once() {
         crate::test_support::ensure_ambient_host();

@@ -938,19 +938,22 @@ impl ControlBar {
         self.science_state.live_rank_progress_percent = Some(percent);
         self.science_state.live_skill_points = Some(skill_points);
         self.science_state.live_rank_level = Some(rank_level);
+        // The first client tick may precede the initial native roster. Restore
+        // the constructor's flash once when the initial points arrive.
+        if self.science_state.live_science_purchase_points.is_none()
+            && science_purchase_points > 0
+            && !self.science_state.is_visible
+        {
+            self.gen_star_flash = true;
+        }
         self.science_state.live_science_purchase_points = Some(science_purchase_points);
         self.science_state.rank_level = rank_level;
         self.science_state.available_points = science_purchase_points;
         self.science_state.rank_title_label = format!("SCIENCE:Rank{rank_level}");
         self.science_state.experience_progress = (percent as f32 / 100.0).clamp(0.0, 1.0);
         leftover_set_progress(GEN_EXP_PROGRESS, percent, receiving_manager);
-        // C++ getStarImage / onPlayerSciencePurchasePointsChanged.
-        if science_purchase_points > 0 {
-            self.gen_star_flash = true;
-            if self.last_flashed_at_point_value < science_purchase_points {
-                self.last_flashed_at_point_value = science_purchase_points;
-            }
-        }
+        // A repeated presentation snapshot is not a rank/point event.
+        // showPurchaseScience must stay acknowledged until the next callback.
         self.leftover_apply_purchase_science_windows(receiving_manager);
     }
 
@@ -1181,13 +1184,13 @@ impl ControlBar {
         parent: Option<std::rc::Rc<std::cell::RefCell<crate::gui::GameWindow>>>,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        if replay || stage == ControlBarStage::Squished {
+        if stage == ControlBarStage::Squished {
             return;
         }
         let Some(parent) = parent else {
             return;
         };
-        if stage == ControlBarStage::Default {
+        if !replay && stage == ControlBarStage::Default {
             (Self::reveal_ingame_command_window_owned)(receiving_manager);
         }
         let button = leftover_find_window(BUTTON_LARGE, receiving_manager);
@@ -1196,6 +1199,11 @@ impl ControlBar {
         self.capture_control_bar_position_owned(&parent);
         if let Some(marker) = marker {
             self.capture_control_bar_marker_owned(&marker.borrow(), &parent);
+        }
+        // ControlBar.cpp:1222-1225 records both layer origins during init,
+        // even in playback. Only the stage change is suppressed at :2981.
+        if replay {
+            return;
         }
         let mut button = button.as_ref().map(|button| button.borrow_mut());
         self.switch_control_bar_stage_with_button_owned(
@@ -1439,6 +1447,7 @@ impl ControlBar {
                 .as_ref()
                 .map_or(0x6400_0000, |scheme| scheme.command_bar_border_color);
         }
+        self.general_button_images = None;
         let Some(scheme) = scheme else {
             self.set_command_bar_border_colors(None, None, None, None);
             return;
@@ -1541,6 +1550,13 @@ impl ControlBar {
                 bind_slot(&mut data.hilite_draw_data[0].image, hilite);
                 bind_slot(&mut data.hilite_draw_data[1].image, pushed);
                 bind_slot(&mut data.disabled_draw_data[0].image, disabled);
+                if window_name == BUTTON_GENERAL {
+                    self.general_button_images = data.enabled_draw_data[0]
+                        .image
+                        .clone()
+                        .zip(data.hilite_draw_data[0].image.clone())
+                        .map(|(normal, highlight)| [normal, highlight]);
+                }
             }
             // C++ positions each button at scheme UL * resMultiplier minus the
             // parent screen position, and sizes it LR-UL * resMultiplier plus
@@ -1702,6 +1718,7 @@ impl ControlBar {
         } else {
             let _ = self.switch_to_context(ControlBarState::None, None, receiving_manager, effects);
         }
+        self.apply_player_scheme_controls(receiving_manager);
         self.switch_control_bar_stage_on_window_owned(
             ControlBarStage::Default,
             viewport,
@@ -1749,16 +1766,28 @@ impl ControlBar {
             let _ = self.switch_to_context(ControlBarState::None, None, receiving_manager, effects);
         }
 
-        // C++ setControlBarSchemeByPlayer (ControlBar.cpp:2756-2761): the
-        // beacon-placement button only exists in LAN/Internet multiplayer;
-        // hide it in skirmish, single-player, and observer sessions.
+        self.apply_player_scheme_controls(receiving_manager);
+    }
+
+    // ControlBar.cpp:2740-2765. Restore the active player's controls when
+    // the same layout is reused after observing a match.
+    fn apply_player_scheme_controls(
+        &self,
+        receiving_manager: &mut crate::gui::window_manager::WindowManager,
+    ) {
+        let observer = self.observer_mode;
         let game_mode = self.control_bar_game_mode();
-        leftover_hide_window(
-            "ControlBar.wnd:ButtonPlaceBeacon",
-            game_mode != generals_game_domain::primitives::GAME_LAN
-                && game_mode != generals_game_domain::primitives::GAME_INTERNET,
-            receiving_manager,
+        let online = matches!(
+            game_mode,
+            generals_game_domain::primitives::GAME_LAN
+                | generals_game_domain::primitives::GAME_INTERNET
         );
+        leftover_hide_window("ControlBar.wnd:ButtonPlaceBeacon", observer || !online, receiving_manager);
+        leftover_hide_window("ControlBar.wnd:ButtonIdleWorker", observer, receiving_manager);
+        if !observer {
+            leftover_hide_window(BUTTON_GENERAL, false, receiving_manager);
+        }
+        leftover_enable_window(BUTTON_GENERAL, !observer, receiving_manager);
     }
 
     // ---------------------------------------------------------------------------
@@ -1819,6 +1848,9 @@ impl ControlBar {
         ui: &mut crate::core::subsystems::InGameUISubsystem,
         purchase_points: i32,
     ) {
+        // Native callbacks can precede this tick's frozen presentation.
+        // getStarImage must already see the points that armed the flash.
+        self.science_state.live_science_purchase_points = Some(purchase_points);
         if self.last_flashed_at_point_value <= purchase_points && ui.get_input_enabled() {
             leftover_transition_group("ControlBarArrow", receiving_manager);
         }
@@ -3165,6 +3197,63 @@ mod science_vec_gate_tests {
             );
         });
         assert!(!bar.science_state.is_visible);
+    }
+
+    #[test]
+    fn promotion_star_acknowledges_unspent_points_until_another_notification() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let mut bar = ControlBar::new();
+        let world = gamelogic::system::engine_stores::new_world_services();
+        bar.bind_logic_world(Some(&world));
+        crate::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            owner.with_manager(|manager| {
+                let button = manager.create_window(None, 0, 0, 64, 24, effects).unwrap();
+                button.borrow_mut().set_name(BUTTON_GENERAL);
+                let image = |name: &str| crate::gui::game_window::Image {
+                    name: name.into(),
+                    width: 64,
+                    height: 24,
+                };
+                bar.general_button_images = Some([image("Normal"), image("Highlight")]);
+                let displayed = || {
+                    button
+                        .borrow()
+                        .get_enabled_draw_data(0)
+                        .unwrap()
+                        .image
+                        .unwrap()
+                        .name
+                };
+
+                bar.update_star_image(manager);
+                bar.sync_rank_progress_from_presentation(25, 100, 1, 1, manager);
+                bar.current_frame = LOGICFRAMES_PER_SECOND / 2;
+                bar.update_star_image(manager);
+                assert_eq!(displayed(), "Normal");
+                bar.current_frame += 1;
+                bar.update_star_image(manager);
+                assert_eq!(displayed(), "Highlight");
+
+                bar.show_purchase_science_receiving(false, manager, effects);
+                for _ in 0..2 {
+                    bar.sync_rank_progress_from_presentation(25, 100, 1, 1, manager);
+                    bar.update_star_image(manager);
+                    assert_eq!(displayed(), "Normal");
+                    bar.hide_purchase_science(manager);
+                }
+
+                bar.on_receiving_player_rank_or_points_changed(manager, effects.ui_mut(), 2);
+                bar.update_star_image(manager);
+                assert_eq!(displayed(), "Highlight");
+                bar.on_receiving_player_rank_or_points_changed(manager, effects.ui_mut(), 1);
+                bar.update_star_image(manager);
+                assert_eq!(displayed(), "Normal");
+                bar.sync_rank_progress_from_presentation(25, 100, 1, 1, manager);
+                bar.update_star_image(manager);
+                assert_eq!(displayed(), "Normal");
+            });
+        });
     }
 
     #[test]

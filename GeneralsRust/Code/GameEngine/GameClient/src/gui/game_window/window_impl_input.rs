@@ -550,6 +550,14 @@ impl GameWindow {
                 && let Some(owner) = target_owner.as_ref()
             {
                 let key = game_engine::common::name_key_generator::NameKeyGenerator::name_to_key;
+                // Retail ReplayMenu has two forwarding panels, MessageBox
+                // has one. Follow only the callbacks that unconditionally
+                // forward this notification, never skip a custom handler.
+                let mut owner = owner.clone();
+                while owner.borrow().callbacks.passes_messages_to_parent {
+                    let Some(parent) = owner.borrow().get_parent() else { break };
+                    owner = parent;
+                }
                 let owner_ref = owner.borrow();
                 let action = if owner_ref.callbacks.replay_menu_system
                     && msg == WindowMessage::GadgetSelected
@@ -1152,12 +1160,15 @@ impl GameWindow {
                                     .and_then(|listbox| listbox.selected_indices().first().copied())
                                     .map(|index| index as i32)
                                     .unwrap_or(-1);
-                                let _ = owner.borrow_mut().send_system_message(
-                                    WindowMessage::User(GLM_SELECTED),
-                                    self.id as WindowMsgData,
-                                    selected as WindowMsgData,
-                                    effects,
-                                );
+                                // PopupReplay reads the selected row synchronously
+                                // while copying its name into the text entry.
+                                let id = self.id;
+                                effects.with_lent_window(self, |effects| {
+                                    let _ = effects.send_system_message_to_rc(
+                                        &owner, WindowMessage::User(GLM_SELECTED),
+                                        id as WindowMsgData, selected as WindowMsgData,
+                                    );
+                                });
                             }
                         }
                         return WindowMsgHandled::Handled;

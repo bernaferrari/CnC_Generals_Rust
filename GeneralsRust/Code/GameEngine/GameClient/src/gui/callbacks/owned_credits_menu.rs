@@ -45,7 +45,15 @@ pub(crate) fn init(layout: &WindowLayout, effects: &mut WindowEventEffects<'_>) 
         return;
     };
     let mut credits = CreditsManager::new();
-    if let Err(error) = credits.load_from_path("Data/INI/Credits.ini") {
+    const PATH: &str = "Data/INI/Credits.ini";
+    let loaded = effects.with_manager_ref(|manager| {
+        match manager.read_ui_definition(PATH)? {
+            Some(content) => credits.load_content(&content, |key| manager.fetch_game_text(key)),
+            None => credits.load_from_path(PATH)?,
+        }
+        Ok::<_, String>(())
+    });
+    if let Err(error) = loaded {
         log::warn!("credits load failed: {error}");
     }
     credits.init();

@@ -213,6 +213,7 @@ impl ControlBar {
             portrait_state: PortraitDisplayState::default(),
             science_state: SciencePurchaseState::default(),
             receiving_purchase_sciences: None,
+            general_button_images: None,
             gen_star_flash: true,
             last_flashed_at_point_value: -1,
             radar_attack_glow_on: false,

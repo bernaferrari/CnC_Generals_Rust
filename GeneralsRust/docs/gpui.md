@@ -24,13 +24,16 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | --- | --- | --- |
 | Shell | Main menu, Solo Play with campaign insignias, difficulty, general roster, skirmish, map selection, options, honors and credits | WND actions, order, availability and selection |
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
+| Replays | Recording list, map information, playback and file prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
-| Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, flashes and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
-| Mission overlays | Military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
+| Control bar | Frame, portraits, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Mission overlays | Scripted popups, military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
 
 WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
+
+Credits use the installed Credits.ini and game text. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
 
 Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. Older saves use the map preview when available. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
 
@@ -48,7 +51,7 @@ To inventory the installed English Zero Hour missions, run the following from `G
 python3 -B Code/Main/scripts/inventory_mission_ui.py "$GENERALS_RETAIL_DIR" --check-retail
 ```
 
-Add `--json` to inspect map names, script branches, action parameters and unresolved labels. The inventory includes dormant scripts. It checks the installed data independently of whether a player reaches a branch. Verify playback in the focused game window by watching a campaign introduction and both general portraits in Challenge, then check that the map starts.
+Add `--json` to inspect map names, script branches, action parameters and unresolved labels. The inventory includes dormant scripts. In the English retail archive, eight unresolved labels belong to disabled scripts with no references. Three more are in a disabled group shadowed by an earlier group of the same name. Inspect the script and group offsets again for modified maps. It checks the installed data independently of whether a player reaches a branch. Verify playback in the focused game window by watching a campaign introduction and both general portraits in Challenge, then check that the map starts.
 
 ## Checking a build
 

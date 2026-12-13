@@ -149,41 +149,20 @@ impl ControlBar {
         highlight: bool,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
-        let candidates = if highlight {
-            [
-                "GenStarHighlight",
-                "ButtonGeneralHilite",
-                "ControlBarGeneralHighlight",
-                "SSChevronStarOn",
-            ]
-        } else {
-            [
-                "GenStarEnable",
-                "ButtonGeneralEnable",
-                "ControlBarGeneralEnable",
-                "SSChevronStar",
-            ]
+        let Some(images) = &self.general_button_images else {
+            return;
         };
-        for name in candidates {
-            if leftover_mapped_image(name).is_some() {
-                leftover_set_enabled_image(BUTTON_GENERAL, name, receiving_manager);
-                return;
-            }
-        }
-        if !highlight {
-            if let Some(win) = leftover_find_window(BUTTON_GENERAL, receiving_manager) {
-                // Copy the image out of the owned draw data first: the
-                // `win.borrow()` guard in a nested if-let lives until the
-                // whole block ends, so a nested `borrow_mut` panics
-                // ("RefCell already borrowed") on the live path.
-                let image = win
-                    .borrow()
-                    .get_enabled_draw_data(0)
-                    .and_then(|data| data.image);
-                if let Some(image) = image {
-                    let _ = win.borrow_mut().set_enabled_image(0, image);
-                }
-            }
+        let Some(win) = leftover_find_window(BUTTON_GENERAL, receiving_manager) else {
+            return;
+        };
+        let image = &images[usize::from(highlight)];
+        let mut win = win.borrow_mut();
+        if win.instance_data().enabled_draw_data[0]
+            .image
+            .as_ref()
+            .is_none_or(|current| current.name != image.name)
+        {
+            let _ = win.set_enabled_image(0, image.clone());
         }
     }
 
@@ -191,6 +170,12 @@ impl ControlBar {
         &mut self,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
+        // Observed players' unspent points never enable local promotions.
+        if self.observer_mode {
+            self.gen_star_flash = false;
+            self.leftover_apply_button_general_image(false, receiving_manager);
+            return;
+        }
         // C++ getStarImage: flash while sciencePurchasePoints > 0.
         // Leftover PlayerList is empty on the live host — use presentation SPP.
         let leftover_points = if let Some(port) = self.player_status_port() {
@@ -213,11 +198,12 @@ impl ControlBar {
             self.science_state.live_science_purchase_points.unwrap_or(0)
         };
 
+        // ControlBar.cpp:1623-1626 only disarms the star here. Opening
+        // promotions acknowledges it even while unspent points remain.
         if self.last_flashed_at_point_value > current_points || current_points <= 0 {
             self.gen_star_flash = false;
         } else {
             self.last_flashed_at_point_value = current_points;
-            self.gen_star_flash = true;
         }
 
         if !self.gen_star_flash {

@@ -1091,6 +1091,43 @@ End
     }
 
     #[test]
+    fn closing_the_only_score_screen_reveals_the_running_shell() {
+        crate::test_support::ensure_ambient_host();
+        let mut shell = Shell::new();
+        shell.init().unwrap();
+        shell.screen_stack.push(Box::new(TestLayout::new(
+            "Menus/ScoreScreen.wnd",
+            false,
+            StdRc::new(StdRefCell::new(Vec::new())),
+        )));
+        shell.pending_pop = true;
+        WindowEventEffects::with_standalone(|effects| {
+            effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
+                in_shell_game: true,
+                ..Default::default()
+            });
+            shell.shutdown_complete(None, false, effects).unwrap();
+        });
+        assert_eq!(shell.top_filename(), Some("Menus/MainMenu.wnd"));
+    }
+
+    #[test]
+    fn reset_destroys_each_screen_without_restarting_the_main_menu() {
+        crate::test_support::ensure_ambient_host();
+        let events = StdRc::new(StdRefCell::new(Vec::new()));
+        let mut shell = Shell::new();
+        shell.init().unwrap();
+        for name in ["main.wnd", "replay.wnd"] {
+            shell.screen_stack.push(Box::new(TestLayout::new(name, false, events.clone())));
+        }
+        WindowEventEffects::with_standalone(|effects| shell.reset_receiving(effects)).unwrap();
+        assert_eq!(events.borrow().as_slice(), [
+            "shutdown:replay.wnd", "destroy:replay.wnd",
+            "shutdown:main.wnd", "destroy:main.wnd",
+        ]);
+    }
+
+    #[test]
     fn test_pop_immediate_runs_shutdown_before_destroy() {
         crate::test_support::ensure_ambient_host();
         let test_owner = crate::gui::window_manager::WindowManagerOwner::new();
@@ -1119,6 +1156,7 @@ End
                 .position(|event| event == "destroy:top.wnd")
                 .unwrap();
             assert!(shutdown_index < destroy_index);
+            assert_eq!(event_log.last().unwrap(), "init:first.wnd");
             assert_eq!(shell.get_screen_count(), 1);
         }
     }

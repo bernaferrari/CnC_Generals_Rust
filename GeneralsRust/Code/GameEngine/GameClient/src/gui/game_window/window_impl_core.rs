@@ -36,6 +36,7 @@ impl GameWindow {
                 main_menu_system: false,
                 quit_menu_system: false,
                 replay_menu_system: false,
+                passes_messages_to_parent: false,
                 owned_radar_draw: false,
                 owned_control_bar_tooltip: false,
             },
@@ -1829,6 +1830,7 @@ impl GameWindow {
         self.callbacks.main_menu_system = false;
         self.callbacks.quit_menu_system = false;
         self.callbacks.replay_menu_system = false;
+        self.callbacks.passes_messages_to_parent = false;
     }
 
     /// Set the synchronous callback used when the driving message pass supplies
@@ -1860,6 +1862,7 @@ impl GameWindow {
         self.callbacks.main_menu_system = false;
         self.callbacks.quit_menu_system = false;
         self.callbacks.replay_menu_system = false;
+        self.callbacks.passes_messages_to_parent = false;
     }
 
     /// Get system callback.
@@ -1877,6 +1880,7 @@ impl GameWindow {
         self.callbacks.main_menu_system = false;
         self.callbacks.quit_menu_system = false;
         self.callbacks.replay_menu_system = false;
+        self.callbacks.passes_messages_to_parent = false;
     }
 
     /// Set tooltip callback
@@ -2003,6 +2007,10 @@ impl GameWindow {
         );
         (result, notification)
     }
+    pub(crate) fn mark_parent_forwarding_callback(&mut self) {
+        self.callbacks.passes_messages_to_parent = true;
+    }
+
     pub(crate) fn mark_replay_menu_system_callback(&mut self) {
         self.callbacks.replay_menu_system = true;
     }

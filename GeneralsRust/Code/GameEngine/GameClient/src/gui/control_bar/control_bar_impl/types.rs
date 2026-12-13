@@ -316,6 +316,8 @@ pub struct ControlBar {
     science_state: SciencePurchaseState,
     /// Frozen purchase buttons supplied by this bar's driving match.
     receiving_purchase_sciences: Option<[Vec<ScienceButtonState>; 3]>,
+    /// ControlBarScheme.cpp:413 supplies the normal and highlighted images.
+    general_button_images: Option<[crate::gui::game_window::Image; 2]>,
     gen_star_flash: bool,
     last_flashed_at_point_value: i32,
     radar_attack_glow_on: bool,

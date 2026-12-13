@@ -9,9 +9,9 @@ use game_engine::common::language::Language;
 
 use crate::color::{Color, game_get_color_components, game_make_color};
 use crate::global_language::get_global_language_data;
-use crate::gui::display_string::DisplayStringHandle;
-use crate::gui::display_string::get_display_string_manager;
-use crate::gui::font::{FontDesc, get_font_library};
+use crate::gui::display_string::{DisplayString, DisplayStringHandle};
+use crate::gui::font::{FontDesc, GameFont};
+use std::sync::Arc;
 
 const CREDIT_SPACE_OFFSET: i32 = 2;
 
@@ -166,7 +166,12 @@ impl CreditsManager {
             .ok_or_else(|| format!("Credits file '{}' not found in known locations", path))?;
         let content = fs::read_to_string(&path)
             .map_err(|err| format!("Failed to read credits file: {err}"))?;
-        self.parse_content(&content);
+        self.load_content(&content, |key| Language::get_localized_string(key));
+        Ok(())
+    }
+
+    pub(crate) fn load_content(&mut self, content: &str, localize: impl Fn(&str) -> String) {
+        self.parse_content(content, localize);
         self.scroll_rate = self.scroll_rate.max(1);
         self.scroll_rate_per_frames = self.scroll_rate_per_frames.max(1);
         let __lang = get_global_language_data();
@@ -175,10 +180,9 @@ impl CreditsManager {
             self.position_font = global.credits_position_font.clone();
             self.normal_font = global.credits_normal_font.clone();
         }
-        if let Ok(font) = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(&self.normal_font) {
+        if let Ok(font) = GameFont::new(self.normal_font.clone()) {
             self.normal_font_height = font.height;
         }
-        Ok(())
     }
 
     pub fn update(&mut self, screen_size: (i32, i32)) {
@@ -198,15 +202,12 @@ impl CreditsManager {
         let offset_end = if self.scroll_down { 0 } else { 1 };
         let direction = if self.scroll_down { 1 } else { -1 };
 
-        let mut last_height = 0;
-        let mut last_y = 0;
+        let mut y_test = 0;
         let mut kept = VecDeque::with_capacity(self.displayed_lines.len());
         while let Some(index) = self.displayed_lines.pop_front() {
             if let Some(line) = self.credit_lines.get_mut(index) {
                 line.pos_y += self.scroll_rate * direction;
-                last_height = line.height;
-                last_y = line.pos_y;
-                let y_test = line.pos_y + (line.height + CREDIT_SPACE_OFFSET) * offset_end;
+                y_test = line.pos_y + (line.height + CREDIT_SPACE_OFFSET) * offset_end;
                 let remove =
                     (self.scroll_down && y_test > end) || (!self.scroll_down && y_test < end);
                 if remove {
@@ -218,7 +219,8 @@ impl CreditsManager {
         }
         self.displayed_lines = kept;
 
-        let y_test = last_y + (last_height + CREDIT_SPACE_OFFSET) * offset_start;
+        // Credits.cpp tests the trailing edge retained from the loop.
+        // Using the next line's origin here admits one line per frame.
         if !((self.scroll_down && y_test >= start) || (!self.scroll_down && y_test <= start)) {
             return;
         }
@@ -316,7 +318,7 @@ impl CreditsManager {
                 second,
                 y_thousandths: ((i64::from(line.pos_y) * 1_000) / i64::from(height)) as u16,
                 rgba: u32::from_be_bytes([r, g, b, alpha]),
-                emphasized: matches!(line.style, CreditStyle::Title),
+                emphasized: matches!(line.style, CreditStyle::Title | CreditStyle::Position),
             })
         })
     }
@@ -330,10 +332,14 @@ impl CreditsManager {
     }
 
     pub fn add_text(&mut self, text: &str) {
+        self.add_line(Self::to_display_text(text, &|key| Language::get_localized_string(key)));
+    }
+
+    fn add_line(&mut self, text: String) {
         match self.current_style {
             CreditStyle::Title | CreditStyle::Position | CreditStyle::Normal => {
                 let mut line = CreditsLine::new(self.current_style);
-                line.text = self.to_display_text(text);
+                line.text = text;
                 self.credit_lines.push(line);
             }
             CreditStyle::Column => {
@@ -343,13 +349,12 @@ impl CreditsManager {
                     .is_none_or(|line| line.style != CreditStyle::Column || line.done);
                 if needs_new {
                     let mut line = CreditsLine::new(CreditStyle::Column);
-                    line.text = self.to_display_text(text);
+                    line.text = text;
                     line.use_second = true;
                     self.credit_lines.push(line);
                 } else {
-                    let second_text = self.to_display_text(text);
                     if let Some(line) = self.credit_lines.last_mut() {
-                        line.second_text = second_text;
+                        line.second_text = text;
                         line.done = true;
                     }
                 }
@@ -358,7 +363,7 @@ impl CreditsManager {
         }
     }
 
-    fn parse_content(&mut self, content: &str) {
+    fn parse_content(&mut self, content: &str, localize: impl Fn(&str) -> String) {
         self.credit_lines.clear();
         self.credit_index = 0;
         self.displayed_lines.clear();
@@ -418,7 +423,7 @@ impl CreditsManager {
                             self.current_style = style;
                         }
                     }
-                    "Text" => self.add_text(value),
+                    "Text" => self.add_line(Self::to_display_text(value, &localize)),
                     _ => {}
                 }
             }
@@ -432,147 +437,53 @@ impl CreditsManager {
         offset_start: i32,
         display_width: i32,
     ) {
-        let title_color = self.title_color;
-        let position_color = self.position_color;
-        let normal_color = self.normal_color;
-        let title_font = self.title_font.clone();
-        let position_font = self.position_font.clone();
-        let normal_font = self.normal_font.clone();
-        let normal_font_height = self.normal_font_height;
         let Some(line) = self.credit_lines.get_mut(line_index) else {
             return;
         };
-        Self::prepare_line(
-            line,
-            start,
-            offset_start,
-            display_width,
-            title_color,
-            position_color,
-            normal_color,
-            normal_font_height,
-            &title_font,
-            &position_font,
-            &normal_font,
-        );
-    }
-
-    fn prepare_line(
-        line: &mut CreditsLine,
-        start: i32,
-        offset_start: i32,
-        display_width: i32,
-        title_color: Color,
-        position_color: Color,
-        normal_color: Color,
-        normal_font_height: i32,
-        title_font: &FontDesc,
-        position_font: &FontDesc,
-        normal_font: &FontDesc,
-    ) {
-        let mut display_strings = get_display_string_manager();
-        match line.style {
-            CreditStyle::Title => {
-                line.color = title_color;
-                if !line.text.is_empty() {
-                    let mut display = display_strings.new_display_string();
-                    let font = get_font_library().lock().unwrap_or_else(|e| e.into_inner()).get_font(title_font).unwrap_or_else(|_| {
-                        get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                            .get_font(normal_font)
-                            .expect("Font library not initialized")
-                    });
-                    display.borrow_mut().set_font(font);
-                    display.borrow_mut().set_text(line.text.clone());
-                    let (width, height) = display.borrow_mut().get_size();
-                    line.height = height;
-                    line.pos_x = display_width / 2 - width / 2;
-                    line.pos_y = start + line.height * offset_start;
-                    line.display_string = Some(display);
+        let (desc, color) = match line.style {
+            CreditStyle::Title => (&self.title_font, self.title_color),
+            CreditStyle::Position => (&self.position_font, self.position_color),
+            _ => (&self.normal_font, self.normal_color),
+        };
+        line.color = color;
+        line.height = self.normal_font_height;
+        // Each scrolling line owns its display strings. The standalone
+        // library accessor has no initialized font cache in a hosted game.
+        if line.style != CreditStyle::Blank {
+            let font = GameFont::new(desc.clone())
+                .or_else(|_| GameFont::new(self.normal_font.clone()))
+                .map(Arc::new)
+                .ok();
+            let make_string = |text: &str| {
+                let mut display = DisplayString::new();
+                if let Some(font) = &font {
+                    display.set_font(font.clone());
                 }
+                display.set_text(text.to_owned());
+                let size = display.get_size();
+                (DisplayStringHandle::new(std::cell::RefCell::new(display)), size)
+            };
+            if !line.text.is_empty() {
+                let (display, (width, height)) = make_string(&line.text);
+                line.height = height;
+                line.pos_x = display_width / 2 - width / 2;
+                line.display_string = Some(display);
             }
-            CreditStyle::Position => {
-                line.color = position_color;
-                if !line.text.is_empty() {
-                    let mut display = display_strings.new_display_string();
-                    let font = get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                        .get_font(position_font)
-                        .unwrap_or_else(|_| {
-                            get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                                .get_font(normal_font)
-                                .expect("Font library not initialized")
-                        });
-                    display.borrow_mut().set_font(font);
-                    display.borrow_mut().set_text(line.text.clone());
-                    let (width, height) = display.borrow_mut().get_size();
-                    line.height = height;
-                    line.pos_x = display_width / 2 - width / 2;
-                    line.pos_y = start + line.height * offset_start;
-                    line.display_string = Some(display);
-                }
-            }
-            CreditStyle::Normal => {
-                line.color = normal_color;
-                if !line.text.is_empty() {
-                    let mut display = display_strings.new_display_string();
-                    let font = get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                        .get_font(normal_font)
-                        .expect("Font library not initialized");
-                    display.borrow_mut().set_font(font);
-                    display.borrow_mut().set_text(line.text.clone());
-                    let (width, height) = display.borrow_mut().get_size();
-                    line.height = height;
-                    line.pos_x = display_width / 2 - width / 2;
-                    line.pos_y = start + line.height * offset_start;
-                    line.display_string = Some(display);
-                }
-            }
-            CreditStyle::Column => {
-                line.color = normal_color;
-                if !line.text.is_empty() {
-                    let mut display = display_strings.new_display_string();
-                    let font = get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                        .get_font(normal_font)
-                        .expect("Font library not initialized");
-                    display.borrow_mut().set_font(font);
-                    display.borrow_mut().set_text(line.text.clone());
-                    let (width, height) = display.borrow_mut().get_size();
-                    line.height = height;
-                    line.pos_x = display_width / 2 - width / 2;
-                    line.pos_y = start + line.height * offset_start;
-                    line.display_string = Some(display);
-                }
-                if line.use_second && !line.second_text.is_empty() {
-                    let mut display = display_strings.new_display_string();
-                    let font = get_font_library().lock().unwrap_or_else(|e| e.into_inner())
-                        .get_font(normal_font)
-                        .expect("Font library not initialized");
-                    display.borrow_mut().set_font(font);
-                    display.borrow_mut().set_text(line.second_text.clone());
-                    let (width, height) = display.borrow_mut().get_size();
-                    line.height = height;
-                    line.pos_x = display_width / 2 - width / 2;
-                    line.pos_y = start + line.height * offset_start;
-                    line.second_display_string = Some(display);
-                }
-            }
-            CreditStyle::Blank => {
-                line.height = normal_font_height;
-                line.pos_y = start + line.height * offset_start;
+            if line.use_second && !line.second_text.is_empty() {
+                let (display, (_, height)) = make_string(&line.second_text);
+                line.height = height;
+                line.second_display_string = Some(display);
             }
         }
+        line.pos_y = start + line.height * offset_start;
     }
 
     fn free_display_strings(line: &mut CreditsLine) {
-        let mut manager = get_display_string_manager();
-        if let Some(display) = line.display_string.take() {
-            manager.free_display_string(display);
-        }
-        if let Some(display) = line.second_display_string.take() {
-            manager.free_display_string(display);
-        }
+        line.display_string = None;
+        line.second_display_string = None;
     }
 
-    fn to_display_text(&self, text: &str) -> String {
+    fn to_display_text(text: &str, localize: &impl Fn(&str) -> String) -> String {
         let trimmed = text.trim();
         if trimmed.eq_ignore_ascii_case("<BLANK>") {
             return String::new();
@@ -581,7 +492,7 @@ impl CreditsManager {
             return trimmed.trim_matches('"').to_string();
         }
         if trimmed.contains(':') {
-            return Language::get_localized_string(trimmed);
+            return localize(trimmed);
         }
         trimmed.to_string()
     }
@@ -904,6 +815,42 @@ mod os_wnd_tests {
             menus.receiving_menus(crate::core::game_client::ClientInputAuthority::NativeHosted),
         );
         operation(&mut effects, &owner);
+    }
+
+    #[test]
+    fn mounted_credits_keep_localized_headings_columns_and_cpp_line_spacing() {
+        crate::test_support::ensure_ambient_host();
+        let mut roll = CreditsManager::new();
+        roll.load_content(
+            "Credits\nScrollDown = NO\nScrollRate = 2\nScrollRateEveryFrames = 2\n\
+             Style = MINORTITLE\nText = CREDITS:Team\nStyle = COLUMN\nText = Left\nText = Right\nEnd",
+            |key| {
+                assert_eq!(key, "CREDITS:Team");
+                "Studio".into()
+            },
+        );
+        roll.init();
+        let size = (800, 600);
+        roll.update(size);
+        assert_eq!(roll.visible_lines(600).count(), 0);
+        roll.update(size);
+        let heading = roll.visible_lines(600).next().unwrap();
+        assert!(heading.emphasized);
+        assert_eq!(heading.text, "Studio");
+        let spacing = roll.credit_lines[0].height + CREDIT_SPACE_OFFSET;
+        assert!(spacing > 2);
+        for _ in 0..2 * ((spacing + 1) / 2) - 1 {
+            roll.update(size);
+            assert_eq!(roll.visible_lines(600).count(), 1);
+        }
+        roll.update(size);
+        let row = roll.visible_lines(600).nth(1).unwrap();
+        assert_eq!((row.text, row.second), ("Left", Some("Right")));
+        for _ in 0..800 {
+            roll.update(size);
+        }
+        assert!(roll.is_finished());
+        assert_eq!(roll.visible_lines(600).count(), 0);
     }
 
     #[test]

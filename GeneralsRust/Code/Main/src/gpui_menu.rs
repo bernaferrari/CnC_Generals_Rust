@@ -222,6 +222,14 @@ pub(crate) enum MenuControl {
         map_path: String,
         image: Option<PathBuf>,
     },
+    ReplayRow {
+        action: MenuAction,
+        text: String,
+        detail: String,
+        mismatch: bool,
+        enabled: bool,
+        selected: Option<bool>,
+    },
     SaveRow {
         action: MenuAction,
         text: String,
@@ -259,7 +267,9 @@ impl MenuControl {
             (Self::SaveRow { action: MenuAction::Select { index, .. }, new_save: false,
                 enabled: true, selected: Some(true), .. }, MenuAction::RenameSave { index: requested, value }) =>
                 index == requested && save_gallery::valid_name(value),
-            (Self::MapTile { action, enabled: true, .. } | Self::SaveRow { action, enabled: true, .. }, _) => action == requested,
+            (Self::MapTile { action, enabled: true, .. }
+                | Self::ReplayRow { action, enabled: true, .. }
+                | Self::SaveRow { action, enabled: true, .. }, _) => action == requested,
             (
                 Self::MapPreview(MapPreview { positions, .. }),
                 MenuAction::Press(name) | MenuAction::RightPress(name),
@@ -1107,7 +1117,7 @@ impl Render for MenuView {
                     return render_map_preview(preview, index, revision, &colors, sidebar, cx);
                 }
                 MenuControl::Credits(lines) => {
-                    return render_credits(lines, revision, &colors);
+                    return render_credits(lines, revision, &colors, self.frame.screen.shell_logo.as_deref());
                 }
                 MenuControl::Progress { label, percent } => {
                     return render_progress(label, *percent, &colors);
@@ -1151,7 +1161,8 @@ impl Render for MenuView {
                         cx,
                     );
                 }
-                MenuControl::SaveRow { action, text, enabled, selected, .. } =>
+                MenuControl::ReplayRow { action, text, enabled, selected, .. }
+                | MenuControl::SaveRow { action, text, enabled, selected, .. } =>
                     (action, &None, text, enabled, selected, false),
                 MenuControl::Action {
                     action,
@@ -1303,8 +1314,9 @@ impl Render for MenuView {
                     button_short_name, text, *enabled, self.frame.screen.continue_save.as_ref(),
                     self.frame.screen.campaign_emblems.get(button_short_name).map(PathBuf::as_path),
                 )
-            } else if file_browser && list_row {
+            } else if (file_browser && list_row) || matches!(control, MenuControl::ReplayRow { .. }) {
                 let (title, detail, new_save) = match control {
+                    MenuControl::ReplayRow { detail, .. } => (text.as_str(), detail.as_str(), false),
                     MenuControl::SaveRow { detail, new_save, .. } => (text.as_str(), detail.as_str(), *new_save),
                     _ => {
                         let (title, detail) = text.split_once(" · ").unwrap_or((text.as_str(), ""));
@@ -1327,6 +1339,11 @@ impl Render for MenuView {
                         .children((!detail.is_empty() && (new_save || replay || compact)).then(|| div().truncate().text_xs()
                             .text_color(colors.muted_foreground)
                             .child(SharedString::from(detail.to_owned())))))
+                    .children(matches!(control, MenuControl::ReplayRow { mismatch: true, .. }).then(|| {
+                        div().flex_shrink_0().rounded_sm().px_2().py_1().text_xs()
+                            .bg(rgba(0xffbd5820)).text_color(rgb(0xffd58e))
+                            .child("Version mismatch")
+                    }))
                     .children(clock.map(|seconds| div().flex().items_center().gap_2().text_sm()
                         .text_color(rgb(0xffda94))
                         .child(gpui_kit::component::Icon::default().path("icons/clock.svg").size(px(15.)))
@@ -1382,6 +1399,12 @@ impl Render for MenuView {
                     gpui::accesskit::Role::Button
                 })
                 .aria_label(match control {
+                    MenuControl::ReplayRow { detail, mismatch, .. } => {
+                        let mut label = text.clone();
+                        if !detail.is_empty() { label.push_str(&format!(", {detail}")); }
+                        if *mismatch { label.push_str(", Version mismatch"); }
+                        label
+                    }
                     MenuControl::SaveRow { detail, .. } if !detail.is_empty() => format!("{text}, {detail}"),
                     _ => text.clone(),
                 })
@@ -1498,6 +1521,9 @@ impl Render for MenuView {
                         } else {
                             rgba(0x0b152540)
                         })
+                })
+                .when(matches!(control, MenuControl::ReplayRow { .. }), |row| {
+                    row.flex_shrink_0().min_h(px(54.))
                 })
                 .when(save_browser && list_row, |row| {
                     let new_save = matches!(control, MenuControl::SaveRow { new_save: true, .. });
@@ -1662,7 +1688,7 @@ impl Render for MenuView {
             let mut progress = Vec::new();
             for (index, row) in self.frame.screen.rows().into_iter().enumerate() {
                 if matches!(&row, MenuRow::Control(MenuControl::LoadingBriefing(info))
-                    if info.slots.is_empty() && info.map.image.is_none() && info.map.positions.is_empty()
+                    if info.battlefield.is_empty() && info.slots.is_empty() && info.map.image.is_none() && info.map.positions.is_empty()
                         && info.commanders.iter().all(|c| c == &LoadPersona::default())) {
                     continue;
                 }
@@ -1684,6 +1710,10 @@ impl Render for MenuView {
                     .child(div().w(px(660.)).max_w_full().max_h_full().flex().flex_col()
                         .gap_3().bg(rgba(0x081524f5)).border_1().border_color(rgb(0x42627d))
                         .p(px(if compact { 16. } else { 22. })).shadow_lg()
+                        .when(shell && self.frame.screen.controls.iter().any(|control|
+                            matches!(control, MenuControl::LoadingBriefing(info) if !info.battlefield.is_empty())),
+                            |card| card.child(div().text_xs().font_weight(FontWeight::BOLD)
+                                .text_color(rgb(0xffd68c)).child("LOADING REPLAY")))
                         .when(!shell, |card| card.child(div().text_xs().font_weight(FontWeight::BOLD)
                             .text_color(rgb(0xffd68c)).child(if self.frame.screen.layout == "multiplayerloadscreen.wnd" {
                                 "LOADING BATTLEFIELD"
@@ -1923,6 +1953,7 @@ impl Render for MenuView {
                     })
                 );
                 if matches!(&row, MenuRow::Control(MenuControl::Action { action: MenuAction::Select { .. }, .. }
+                    | MenuControl::ReplayRow { .. }
                     | MenuControl::SaveRow { new_save: false, .. })) {
                     file_count += 1;
                 }
@@ -2508,12 +2539,22 @@ fn render_map_preview(
         .into_any_element()
 }
 
-fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> gpui::AnyElement {
+fn render_credits(
+    lines: &[CreditLine],
+    revision: u64,
+    colors: &ColorTokens,
+    logo: Option<&std::path::Path>,
+) -> gpui::AnyElement {
+    use gpui_kit::{linear_color_stop, linear_gradient};
     div()
         .flex()
         .flex_col()
         .size_full()
-        .bg(rgba(0x050b16ff))
+        .bg(linear_gradient(
+            145.,
+            linear_color_stop(rgb(0x0c2036), 0.),
+            linear_color_stop(rgb(0x030812), 0.85),
+        ))
         .child(
             div()
                 .relative()
@@ -2527,13 +2568,14 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
                         .text_color(gpui::rgba(line.rgba))
                         .text_center();
                     let row = if line.emphasized {
-                        row.text_lg().font_weight(FontWeight::BOLD)
+                        row.text_base().line_height(px(19.)).font_weight(FontWeight::SEMIBOLD)
                     } else {
-                        row.text_sm()
+                        row.text_sm().line_height(px(16.))
                     };
                     if let Some(second) = &line.second {
+                        // Credits.cpp centers columns on the screen thirds.
                         row.flex()
-                            .px_8()
+                            .px(gpui::relative(1. / 6.))
                             .child(div().flex_1().child(SharedString::from(line.text.clone())))
                             .child(div().flex_1().child(SharedString::from(second.clone())))
                     } else {
@@ -2546,22 +2588,25 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
                 .flex()
                 .items_center()
                 .justify_between()
-                .px_6()
-                .py_3()
-                .bg(rgba(0x0a1426ee))
+                .flex_shrink_0()
+                .p_3()
+                .bg(rgb(0x0a1527))
                 .border_t_1()
-                .border_color(rgba(0x5268d866))
+                .border_color(rgba(0x6287a7a0))
                 .child(
                     div()
                         .id(MenuAction::DismissCredits.element_id())
                         .tab_index(0)
                         .cursor_pointer()
-                        .rounded_sm()
-                        .px_5()
-                        .py_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_4()
+                        .h(px(44.))
+                        .aria_label("Back")
                         .border_1()
-                        .border_color(rgba(0x5268d8aa))
-                        .bg(rgba(0x101d32ee))
+                        .border_color(rgba(0x6287a7a0))
+                        .bg(rgba(0x0e1b2eee))
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(colors.foreground)
@@ -2571,11 +2616,16 @@ fn render_credits(lines: &[CreditLine], revision: u64, colors: &ColorTokens) -> 
                         .hover(|style| {
                             style.bg(colors.accent).border_color(colors.primary)
                         })
-                        .child("Back")
+                        .child(gpui_kit::component::Icon::default()
+                            .path("icons/arrow-left.svg").size(px(18.)))
+                        .child("BACK")
                         .on_click(move |_, _, cx| {
                             activate(cx, revision, MenuAction::DismissCredits, Vec::new())
                         }),
-                ),
+                )
+                .children(logo.map(|path| {
+                    img(path).w(px(160.)).h(px(44.)).object_fit(ObjectFit::Contain)
+                })),
         )
         .into_any_element()
 }
@@ -3389,6 +3439,19 @@ pub fn run_child_if_requested() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replay_mismatch_is_selectable_and_cannot_rename_a_save() {
+        let select = MenuAction::Select { name: "ReplayMenu.wnd:ListboxReplayFiles".into(), index: 2 };
+        let row = MenuControl::ReplayRow {
+            action: select.clone(), text: "Match · two".into(), detail: "Lone Eagle · 1.04".into(),
+            mismatch: true, enabled: true, selected: Some(true),
+        };
+        assert!(row.permits(&select));
+        assert!(!row.permits(&MenuAction::RenameSave { index: 2, value: "Test".into() }));
+        let wire = serde_json::to_vec(&row).unwrap();
+        assert_eq!(serde_json::from_slice::<MenuControl>(&wire).unwrap(), row);
+    }
 
     fn empty_screen(layout: &str) -> MenuScreen {
         MenuScreen {

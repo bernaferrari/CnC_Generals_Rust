@@ -433,7 +433,12 @@ impl GeneralsGpuiHostView {
         }
 
         if let Some(engine) = self.engine.as_mut() {
-            if engine.gpui_menu.as_ref().is_some_and(|host| host.prepared_map.is_some()) {
+            // The replay card is projected before admission, while skirmish
+            // waits for the resolved roster. Give both thumbnails a paint.
+            if engine.gpui_menu.as_ref().is_some_and(|host| host.prepared_map.is_some())
+                || (self.menu_visible && engine.pending_match_start.as_ref()
+                    .is_some_and(|start| start.request.mode == super::GameMode::Replay))
+            {
                 self.deployment_paint = Some(Instant::now());
                 cx.notify();
                 return true;

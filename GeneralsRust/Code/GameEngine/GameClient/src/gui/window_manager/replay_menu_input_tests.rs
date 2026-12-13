@@ -51,9 +51,15 @@ fn confirmation(
     parent.borrow_mut().set_user_data(std::rc::Rc::new(
         WindowMessageBoxData::default().with_owned_replay(playback),
     ));
+    // The shipped MessageBox nests the OK button in a forwarding panel.
+    let panel = manager.test_create_window(Some(&parent), 0, 0, 200, 100).unwrap();
+    manager.bind_window_callbacks(&mut panel.borrow_mut(), &WindowDefinition {
+        system_callback: "PassMessagesToParentSystem".into(),
+        ..Default::default()
+    });
     let id = key("MessageBox.wnd:ButtonOk") as i32;
     let button = manager
-        .test_create_window_with_id(Some(&parent), 10, 10, 40, 20, id)
+        .test_create_window_with_id(Some(&panel), 10, 10, 40, 20, id)
         .unwrap();
     button
         .borrow_mut()

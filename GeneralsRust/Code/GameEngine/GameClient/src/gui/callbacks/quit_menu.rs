@@ -534,7 +534,11 @@ fn toggle_quit_menu_with_selected(
         TheControlBar::hide_purchase_science(effects.ui_mut());
 
         let in_multiplayer = TheGameLogic::is_in_multiplayer_game();
-        let in_replay = TheGameLogic::is_in_replay_game();
+        let in_replay = effects.menu_world
+            .filter(|facts| facts.in_game)
+            .map_or_else(TheGameLogic::is_in_replay_game, |facts| {
+                facts.game_mode == gamelogic::system::game_logic::GAME_REPLAY
+            });
         if in_multiplayer || in_replay {
             if effects.with_quit_menu(|state| state.no_save_quit_menu_layout.is_none()) {
                 let created = effects.with_manager(|manager, effects| {
@@ -661,7 +665,7 @@ fn toggle_quit_menu_with_selected(
             if let Some(restart) = restart_button.as_ref() {
                 let _ = restart.borrow_mut().enable(true);
             }
-            if !TheGameLogic::is_in_replay_game() {
+            if !in_replay {
                 if let Some(restart) = restart_button.as_ref() {
                     let _ = restart
                         .borrow_mut()
@@ -848,7 +852,15 @@ fn quit_menu_system_with_camera_input(
                     },
                 );
             } else if control_id == button_restart {
-                if TheGameLogic::is_in_multiplayer_game() {
+                if effects.menu_world.is_some_and(|facts| {
+                    facts.game_mode == gamelogic::system::game_logic::GAME_REPLAY
+                }) {
+                    // Named dispatch can reach QuitMenuSystem directly. Retain
+                    // the same recorder decision as a native button click.
+                    effects.queue_window_operation(|manager, effects| {
+                        super::message_box::restart_confirmation_in(manager, effects);
+                    });
+                } else if TheGameLogic::is_in_multiplayer_game() {
                     queue_quit_confirmation(
                         "GUI:SurrenderConfirmationTitle",
                         "GUI:SurrenderConfirmation",
@@ -1458,6 +1470,57 @@ mod os_wnd_tests {
             assert!(effects.emitted_messages.iter().any(|message| {
                 matches!(message.get_type(), GameMessageType::ClearGameData)
             }));
+        });
+    }
+
+    #[test]
+    fn receiving_playback_restart_confirmation_belongs_to_the_recorder() {
+        crate::test_support::ensure_ambient_host();
+        with_fixture(|effects| {
+            effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
+                in_game: true,
+                game_mode: gamelogic::system::game_logic::GAME_REPLAY,
+                ..effects.menu_world()
+            });
+            TheGameLogic::set_intro_movie_playing(false);
+            assert_eq!(
+                toggle_quit_menu_receiving(false, effects, None),
+                QuitMenuToggleResult::ToggledQuitMenu
+            );
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "QuitNoSave.wnd:ButtonRestart", effects
+            ));
+            effects.with_manager(|manager, _| {
+                let modal = manager.modal_window().expect("restart confirmation");
+                assert!(modal.borrow().get_user_data::<std::rc::Rc<
+                    crate::gui::callbacks::message_box::WindowMessageBoxData
+                >>().is_some_and(|data| data.has_owned_replay()));
+            });
+        });
+    }
+
+    #[test]
+    fn receiving_playback_uses_no_save_menu_and_can_resume() {
+        crate::test_support::ensure_ambient_host();
+        with_fixture(|effects| {
+            effects.menu_world = Some(crate::gui::campaign_launch_host_bridge::MenuWorldFacts {
+                in_game: true,
+                game_mode: gamelogic::system::game_logic::GAME_REPLAY,
+                ..effects.menu_world()
+            });
+            TheGameLogic::set_intro_movie_playing(false);
+            assert_eq!(
+                toggle_quit_menu_receiving(false, effects, None),
+                QuitMenuToggleResult::ToggledQuitMenu
+            );
+            assert!(is_quit_menu_visible(effects));
+            assert!(effects.with_manager(|manager, _| {
+                manager.find_window_by_name("QuitMenu.wnd:ButtonSaveLoad").is_none()
+            }));
+            assert!(crate::gui::dispatch_os_click_named_window(
+                "QuitNoSave.wnd:ButtonReturn", effects
+            ));
+            assert!(!is_quit_menu_visible(effects));
         });
     }
 

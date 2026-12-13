@@ -73,7 +73,10 @@ impl WindowMessageBoxData {
             Some(super::replay_menu::ingress::ReplayMenuStep::Restart);
         self
     }
-    pub(crate) fn has_owned_replay(&self) -> bool {
+    /// True while this dialog holds a playback or restart decision for the
+    /// receiving game. Native menu hosts use this to route acceptance through
+    /// the owning recorder without consuming the decision during projection.
+    pub fn has_owned_replay(&self) -> bool {
         self.owned_replay.borrow().is_some()
     }
     pub(crate) fn take_owned_replay(&self) -> Option<super::replay_menu::ingress::ReplayMenuStep> {
@@ -922,6 +925,8 @@ pub(crate) fn restart_confirmation_in(
     manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
+    let title = manager.fetch_game_text("GUI:RestartConfirmationTitle");
+    let body = manager.fetch_game_text("GUI:RestartConfirmation");
     if let Some(window) = gogo_message_box_in(
         manager,
         -1,
@@ -929,8 +934,8 @@ pub(crate) fn restart_confirmation_in(
         -1,
         -1,
         MSG_BOX_YES | MSG_BOX_NO,
-        &crate::game_text::GameText::fetch("GUI:RestartConfirmationTitle"),
-        &crate::game_text::GameText::fetch("GUI:RestartConfirmation"),
+        &title,
+        &body,
         None,
         None,
         None,

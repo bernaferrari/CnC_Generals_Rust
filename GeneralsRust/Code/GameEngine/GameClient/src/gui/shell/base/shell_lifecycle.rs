@@ -193,6 +193,14 @@ impl Shell {
         &mut self,
         effects: &mut WindowEventEffects<'_>,
     ) -> Result<(), ShellError> {
+        self.pop_immediate_inner(false, effects)
+    }
+
+    fn pop_immediate_inner(
+        &mut self,
+        replacing_stack: bool,
+        effects: &mut WindowEventEffects<'_>,
+    ) -> Result<(), ShellError> {
         if self.screen_stack.is_empty() {
             return Err(ShellError::EmptyStack);
         }
@@ -212,7 +220,7 @@ impl Shell {
             top.run_shutdown_with_effects(&mut immediate_pop, effects)?;
         }
 
-        self.do_pop(false, effects)?;
+        self.do_pop(replacing_stack, effects)?;
 
         effects.ime_mut().detach();
 
@@ -358,9 +366,16 @@ impl Shell {
             self.pending_push = false;
             self.pending_push_name.clear();
         } else if self.pending_pop {
-            // Do the pop
+            // A replay replaces the whole stack. Its shell map can finish
+            // starting while ScoreScreen is still the sole screen.
+            let return_to_shell = !impending_push && self.screen_stack.len() == 1
+                && self.top_filename().is_some_and(|name| name.eq_ignore_ascii_case("Menus/ScoreScreen.wnd"))
+                && effects.menu_world.is_some_and(|facts| facts.in_shell_game);
             self.do_pop(impending_push, effects)?;
             self.pending_pop = false;
+            if return_to_shell {
+                self.show_main_menu_after_shell_game_start(effects)?;
+            }
         }
 
         if self.clear_background {
@@ -675,10 +690,10 @@ impl Shell {
 
         effects.ime_mut().detach();
 
-        // Pop all screens. The local test layouts don't model the C++ callback chain,
-        // so we use the immediate pop path to keep the stack teardown deterministic here.
+        // No underlying screen becomes active during a full reset. Reinitializing
+        // MainMenu here would queue a shell map over the admitted replay.
         while !self.screen_stack.is_empty() {
-            self.pop_immediate(effects)?;
+            self.pop_immediate_inner(true, effects)?;
         }
 
         // Reset animation manager

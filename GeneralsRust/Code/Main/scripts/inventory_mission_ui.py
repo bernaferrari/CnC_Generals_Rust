@@ -2,12 +2,14 @@
 """Inventory actual Zero Hour mission UI actions, without launching the game.
 
 Run python3 Code/Main/scripts/inventory_mission_ui.py /path/to/ZeroHour [--json].
-Counts include both script branches and initially dormant scripts. This tests
-the data contract, not whether a player will trigger each action or see it.
+Counts include both script branches and initially dormant scripts. For missing
+strings, check whether the script or its group is permanently disabled under
+the shipped map's name lookups. External changes and restored state are outside
+this static analysis. A possible path does not prove a condition will fire.
 """
 
 import argparse
-from collections import Counter
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
@@ -101,7 +103,8 @@ def unpack_map(data):
 
 
 class Reader:
-    def __init__(self, data):
+    def __init__(self, data, offset=0):
+        self.offset = offset
         self.data = data
         self.pos = 0
 
@@ -122,7 +125,9 @@ class Reader:
         while self.pos < len(self.data):
             name = toc[self.number()]
             version = self.number(2)
-            yield name, version, Reader(self.take(self.number()))
+            size = self.number()
+            offset = self.offset + self.pos
+            yield name, version, Reader(self.take(size), offset)
 
 
 def scripts(data):
@@ -163,35 +168,81 @@ def skip_sides(reader, version):
             skip_dict(reader)
 
 
-def actions(reader, toc, templates, script="", enabled=True):
-    # Scripts.cpp / Sim/src/scripting/chunk_codec.rs. Do not count raw TOC
-    # strings: one interned action can have many uses, or none at all.
+def actions(reader, toc, templates, groups, side=None, group=None, script=None):
+    # Scripts.cpp appends groups AT_END. Keep duplicate names in file order.
+    side_index = 0
     for label, version, r in reader.chunks(toc):
         if label == "SidesList":
             skip_sides(r, version)
+        elif label == "ScriptList":
+            yield from actions(r, toc, templates, groups, side_index)
+            side_index += 1
+            continue
         elif label == "ScriptGroup":
-            r.text()
-            active = r.number(1)
-            if version >= 2:
-                r.take(1)
-            yield from actions(r, toc, templates, script, enabled and bool(active))
+            name = r.text()
+            entry = dict(
+                name=name,
+                side=side,
+                offset=r.offset,
+                active=bool(r.number(1)),
+                subroutine=version >= 2 and bool(r.number(1)),
+            )
+            groups[name].append(entry)
+            yield from actions(r, toc, templates, groups, side, entry)
             continue
         elif label == "Script":
             name = r.text()
             for _ in range(3):
                 r.text()
-            active = r.number(1)
-            r.take(9 if version >= 2 else 5)
-            yield from actions(r, toc, templates, name, enabled and bool(active))
+            active, _, easy, normal, hard, subroutine = r.take(6)
+            if version >= 2:
+                r.take(4)
+            owner = dict(
+                name=name,
+                side=side,
+                offset=r.offset,
+                active=bool(active),
+                group=group,
+                subroutine=bool(subroutine),
+                difficulties=[bool(easy), bool(normal), bool(hard)],
+            )
+            yield from actions(r, toc, templates, groups, side, group, owner)
             continue
         elif label in ("ScriptAction", "ScriptActionFalse"):
             ordinal = r.number()
             kind = toc[r.number() >> 8] if version >= 2 else templates[ordinal]
-            yield kind, script, label == "ScriptActionFalse", enabled, r
+            yield kind, script, label == "ScriptActionFalse", r
             continue
-        elif label not in ("PlayerScriptsList", "ScriptList"):
+        elif label != "PlayerScriptsList":
             continue
-        yield from actions(r, toc, templates, script, enabled)
+        yield from actions(r, toc, templates, groups, side, group, script)
+
+
+def activation_evidence(raw, owner, groups, references):
+    """Conservative exclusion. Inspect both action branches, including dormant callers."""
+    name, group = owner["name"], owner["group"]
+    # Check length-prefixed references outside parsed actions too (team and
+    # unit hooks). One occurrence is the script's declaration itself.
+    encoded = name.encode("latin1")
+    occurrences = raw.count(struct.pack("<H", len(encoded)) + encoded)
+    matches = groups[group["name"]] if group else []
+    reason = "possible"
+    if occurrences == 1 and not references[name]:
+        if not owner["active"]:
+            reason = "disabled script without references"
+        elif group and not group["active"] and group["offset"] != matches[0]["offset"]:
+            # ScriptEngine::findGroup returns the first declaration, even
+            # if already active. An enabled sibling script cannot enable
+            # this second group by enabling its own script name.
+            reason = "disabled group shadowed by earlier declaration"
+    return dict(
+        status=reason,
+        owner=owner,
+        script_name_occurrences=occurrences,
+        direct_references=references[name],
+        matching_groups=matches,
+        group_references=references[group["name"]] if group else [],
+    )
 
 
 def parameters(reader):
@@ -255,10 +306,14 @@ def csf_labels(data):
 
 
 def inventory(root):
-    templates = {
-        t["ordinal"]: t["internal_name"]
-        for t in json.loads(TEMPLATES.read_text())
-        if t["kind"] == "action"
+    definitions = [t for t in json.loads(TEMPLATES.read_text()) if t["kind"] == "action"]
+    templates = {t["ordinal"]: t["internal_name"] for t in definitions}
+    # Parameter::SCRIPT and SCRIPT_SUBROUTINE also cover team/unit sequential actions.
+    targets = {
+        t["internal_name"]: i
+        for t in definitions
+        for i, kind in enumerate(t["parameters"])
+        if kind in (2, 13)
     }
     ini = {
         name.lower(): bytes(data).decode("latin1")
@@ -296,18 +351,25 @@ def inventory(root):
         if name.lower().endswith("/map.str")
     }
     all_totals, campaign_totals = Counter(), Counter()
-    maps, unresolved = {}, set()
+    maps, unresolved = {}, []
     action_count = 0
     for path, data in entries.items():
         if not path.lower().endswith(".map"):
             continue
         playable = path.lower() in missions
         map_labels = local.get(path.lower().rsplit("/", 1)[0], set())
-        events = []
+        events, missing = [], []
+        groups, references = defaultdict(list), defaultdict(list)
         try:
             toc, reader = scripts(data)
-            for kind, script, otherwise, enabled, payload in actions(reader, toc, templates):
+            for kind, owner, otherwise, payload in actions(reader, toc, templates, groups):
                 action_count += 1
+                script = owner["name"]
+                if playable and kind in targets and kind != "DISABLE_SCRIPT":
+                    target = parameters(payload)[targets[kind]]
+                    references[target].append(
+                        dict(script=script, action=kind, otherwise=otherwise, offset=payload.offset)
+                    )
                 if kind not in UI_ACTIONS:
                     continue
                 args = parameters(payload)
@@ -316,7 +378,8 @@ def inventory(root):
                         action=kind,
                         script=script,
                         otherwise=otherwise,
-                        initially_enabled=enabled,
+                        initially_enabled=owner["active"]
+                        and (owner["group"] is None or owner["group"]["active"]),
                         args=args,
                     )
                 )
@@ -333,9 +396,18 @@ def inventory(root):
                             1 if kind in ("DISPLAY_COUNTER", "DISPLAY_COUNTDOWN_TIMER") else 0
                         ]
                         if label.lower() not in labels and label.lower() not in map_labels:
-                            unresolved.add(
-                                f"{path} {label} ({script}, initially enabled={enabled})"
-                            )
+                            missing.append((owner, label, payload.offset))
+            if missing:
+                raw = bytes(reader.data)
+                for owner, label, offset in missing:
+                    unresolved.append(
+                        dict(
+                            map=path,
+                            label=label,
+                            action_offset=offset,
+                            **activation_evidence(raw, owner, groups, references),
+                        )
+                    )
         except (KeyError, IndexError, ValueError, struct.error) as error:
             raise ValueError(f"{path}: {error}") from error
         maps[path.lower()] = dict(campaign=playable, events=events)
@@ -347,7 +419,17 @@ def inventory(root):
         video_count=len(intros),
         missing_maps=sorted(missions.keys() - maps.keys()),
         missing_movies=sorted(k for k in intros if video.get(k) not in movies),
-        unresolved_labels=sorted(unresolved),
+        unresolved_labels=unresolved,
+        provenance=dict(
+            scripts="MapsZH.big, CkMp payload offsets in decompressed maps",
+            campaigns="INIZH.big/Data/INI/Campaign.ini",
+            localization=[
+                "EnglishZH.big/Data/English/generals.csf",
+                "MapsZH.big/Maps/<map>/map.str",
+            ],
+            cpp="GameLogic/ScriptEngine/Scripts.cpp:857, ScriptEngine.cpp:5562,6269,6797,6931",
+            rust="Sim/src/scripting/chunk_codec.rs:108, side_scripts/mod.rs:91,489-535",
+        ),
     )
 
 
@@ -362,6 +444,10 @@ def check_retail(report):
         "mission movies": (report["video_count"], 37),
         "missing maps": (report["missing_maps"], []),
         "missing movies": (report["missing_movies"], []),
+        "potentially reachable missing labels": (
+            [item["label"] for item in report["unresolved_labels"] if item["status"] == "possible"],
+            [],
+        ),
     }
     for key, expected in (
         ("SHOW_MILITARY_CAPTION", 262),
@@ -405,10 +491,27 @@ def main():
         for key, count in report["campaign_totals"].items():
             print(f"{key:30} {count:9} {report['archive_totals'][key]:9}")
         print(f"{report['video_count']} mission and Challenge movie references")
-        for key in ("missing_maps", "missing_movies", "unresolved_labels"):
+        for key in ("missing_maps", "missing_movies"):
             print(f"{len(report[key])} {key.replace('_', ' ')}")
             for item in report[key]:
                 print(f"  {item}")
+        print(
+            f"{len(report['unresolved_labels'])} unresolved labels in {report['provenance']['scripts']}"
+        )
+        for item in report["unresolved_labels"]:
+            owner = item["owner"]
+            print(
+                f"  {item['map']} @ {item['action_offset']} {item['label']} "
+                f"({owner['name']}, {item['status']})"
+            )
+            if item["matching_groups"]:
+                group = owner["group"]
+                first = item["matching_groups"][0]
+                callers = [ref["script"] for ref in item["group_references"]]
+                print(
+                    f"    {group['name']} @ {group['offset']}, first @ {first['offset']}, "
+                    f"referenced by {callers}"
+                )
     if args.check_retail:
         check_retail(report)
 

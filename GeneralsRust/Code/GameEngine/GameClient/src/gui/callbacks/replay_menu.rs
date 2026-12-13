@@ -275,8 +275,8 @@ fn confirm_delete_replay(
     if state.menu.get_selected_index() < 0 {
         drop(state);
         let _ = message_box_ok(
-            &GameText::fetch("GUI:NoFileSelected"),
-            &GameText::fetch("GUI:PleaseSelectAFile"),
+            &receiving_manager.fetch_game_text("GUI:NoFileSelected"),
+            &receiving_manager.fetch_game_text("GUI:PleaseSelectAFile"),
             None,
             receiving_manager,
             effects,
@@ -290,8 +290,8 @@ fn confirm_delete_replay(
         populate_replay_listbox(&mut state);
     });
     let _ = message_box_yes_no(
-        &GameText::fetch("GUI:DeleteFile"),
-        &GameText::fetch("GUI:AreYouSureDelete"),
+        &receiving_manager.fetch_game_text("GUI:DeleteFile"),
+        &receiving_manager.fetch_game_text("GUI:AreYouSureDelete"),
         Some(yes),
         None,
         receiving_manager,
@@ -309,8 +309,8 @@ fn confirm_copy_replay(
     if state.menu.get_selected_index() < 0 {
         drop(state);
         let _ = message_box_ok(
-            &GameText::fetch("GUI:NoFileSelected"),
-            &GameText::fetch("GUI:PleaseSelectAFile"),
+            &receiving_manager.fetch_game_text("GUI:NoFileSelected"),
+            &receiving_manager.fetch_game_text("GUI:PleaseSelectAFile"),
             None,
             receiving_manager,
             effects,
@@ -324,8 +324,8 @@ fn confirm_copy_replay(
         populate_replay_listbox(&mut state);
     });
     let _ = message_box_yes_no(
-        &GameText::fetch("GUI:CopyReplay"),
-        &GameText::fetch("GUI:AreYouSureCopy"),
+        &receiving_manager.fetch_game_text("GUI:CopyReplay"),
+        &receiving_manager.fetch_game_text("GUI:AreYouSureCopy"),
         Some(yes),
         None,
         receiving_manager,
@@ -466,17 +466,17 @@ pub fn replay_menu_system(
                 queue_shell_pop(effects);
                 return WindowMsgHandled::Handled;
             }
-            if control_id == state.button_delete_id {
+            if control_id == state.button_delete_id || control_id == state.button_copy_id {
+                // Creating MessageBox.wnd relinks the roots, including the
+                // currently borrowed replay parent. Wait for dispatch to return.
+                let delete = control_id == state.button_delete_id;
                 drop(state);
-                effects.with_manager(|receiving_manager, effects| {
-                    confirm_delete_replay(state_handle.clone(), receiving_manager, effects)
-                });
-                return WindowMsgHandled::Handled;
-            }
-            if control_id == state.button_copy_id {
-                drop(state);
-                effects.with_manager(|receiving_manager, effects| {
-                    confirm_copy_replay(state_handle.clone(), receiving_manager, effects)
+                effects.queue_window_operation(move |manager, effects| {
+                    if delete {
+                        confirm_delete_replay(state_handle, manager, effects);
+                    } else {
+                        confirm_copy_replay(state_handle, manager, effects);
+                    }
                 });
                 return WindowMsgHandled::Handled;
             }
@@ -579,6 +579,42 @@ use crate::gui::game_window::WindowEventEffects;
                 _ => None,
             });
         assert_eq!(selected, Some(1));
+    }
+
+    #[test]
+    fn replay_file_prompts_wait_for_the_parent_callback_to_return() {
+        crate::test_support::ensure_ambient_host();
+        for button in [21, 22] {
+            let owner = crate::gui::window_manager::WindowManagerOwner::new();
+            let attempts = Rc::new(std::cell::Cell::new(0));
+            let parent = owner.with_manager(|manager| {
+                let parent = manager.test_create_window(None, 0, 0, 400, 300).unwrap();
+                let state = replay_menu_state(manager);
+                state.borrow_mut().button_copy_id = 21;
+                state.borrow_mut().button_delete_id = 22;
+                parent.borrow_mut().set_user_data(state);
+                let observed = attempts.clone();
+                let root = Rc::downgrade(&parent);
+                manager.bind_layout_source(move |name| {
+                    assert!(name.ends_with("MessageBox.wnd"));
+                    assert!(root.upgrade().unwrap().try_borrow_mut().is_ok());
+                    observed.set(observed.get() + 1);
+                    Err("stop before opening the test dialog".into())
+                });
+                parent
+            });
+            let mut messages = Vec::new();
+            let mut effects = WindowEventEffects::new(&mut messages);
+            effects.window_manager_owner = Some(&owner);
+            assert_eq!(
+                replay_menu_system(&mut parent.borrow_mut(), WindowMessage::GadgetSelected,
+                    button, 0, &mut effects),
+                WindowMsgHandled::Handled
+            );
+            assert_eq!(attempts.get(), 0);
+            owner.complete_window_callbacks(&mut effects);
+            assert_eq!(attempts.get(), 1);
+        }
     }
 
     #[test]

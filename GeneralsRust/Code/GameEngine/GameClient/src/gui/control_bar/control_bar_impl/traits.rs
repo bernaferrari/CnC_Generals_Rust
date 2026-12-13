@@ -55,6 +55,7 @@ impl ControlBar {
         self.portrait_state = PortraitDisplayState::default();
         self.science_state = SciencePurchaseState::default();
         self.receiving_purchase_sciences = None;
+        self.general_button_images = None;
         self.gen_star_flash = true;
         self.last_flashed_at_point_value = -1;
         self.radar_attack_glow_on = false;
