@@ -30,6 +30,7 @@ pub struct QuitMenuState {
     no_save_quit_menu_layout: Option<Rc<RefCell<WindowLayout>>>,
     save_load_layout: Option<Rc<RefCell<WindowLayout>>>,
     is_visible: bool,
+    host_owned: bool,
     residual_visible: bool,
     residual_action: u8,
     quit_confirmation_window: Option<Rc<RefCell<GameWindow>>>,
@@ -46,7 +47,7 @@ pub struct QuitMenuState {
 
 impl QuitMenuState {
     pub(crate) fn is_visible(&self) -> bool {
-        self.is_visible && self.quit_menu_layout.is_some()
+        self.is_visible && (self.host_owned || self.quit_menu_layout.is_some())
     }
 }
 
@@ -148,6 +149,7 @@ pub fn destroy_quit_menu(effects: &mut crate::gui::game_window::WindowEventEffec
             state.save_load_layout.take(),
         );
         state.quit_menu_layout = None;
+        state.host_owned = false;
         state.is_visible = false;
         layouts
     });
@@ -443,6 +445,26 @@ fn toggle_quit_menu_with_selected(
         return QuitMenuToggleResult::Suppressed;
     }
 
+    if effects.menu_host.as_deref().is_some_and(|host| host.host_presents_startup) {
+        // The same request can arrive from the keyboard or the control bar.
+        // Keep a single visibility receipt for the host pause bridge.
+        let visible = effects.with_quit_menu(|state| {
+            state.host_owned = true;
+            state.is_visible = !state.is_visible;
+            state.is_visible
+        });
+        if visible {
+            effects.ui_mut().set_cursor_arrow();
+            TheControlBar::hide_purchase_science(effects.ui_mut());
+            effects.with_manager(|manager, effects| {
+                let _ = hide_diplomacy(false, manager, effects);
+                let _ = hide_in_game_chat(false, manager, effects);
+            });
+        }
+        effects.ui_mut().set_quit_menu_visible(visible);
+        return QuitMenuToggleResult::ToggledQuitMenu;
+    }
+
     let owner = effects
         .window_manager_owner
         .expect("QuitMenu requires receiving Shell owner")
@@ -706,12 +728,21 @@ fn toggle_quit_menu_with_selected(
     QuitMenuToggleResult::ToggledQuitMenu
 }
 
-/// True only while a live `QuitMenu.wnd` / `QuitNoSave.wnd` callback layout is
-/// visible. This deliberately excludes the residual smoke-test latch: Main
-/// uses it to keep its authoritative offline simulation pause in step with a
-/// real WND callback.
+/// Both the native host and the legacy layout publish this pause receipt.
 pub fn is_quit_menu_visible(effects: &mut WindowEventEffects<'_>) -> bool {
-    effects.with_quit_menu(|state| state.is_visible && state.quit_menu_layout.is_some())
+    effects.with_quit_menu(|state| state.is_visible())
+}
+
+pub fn confirm_host_exit(effects: &mut WindowEventEffects<'_>) {
+    if effects.with_quit_menu(|state| state.host_owned && state.is_visible()) {
+        exit_quit_menu(effects);
+    }
+}
+
+pub fn confirm_host_surrender(effects: &mut WindowEventEffects<'_>) {
+    if effects.with_quit_menu(|state| state.host_owned && state.is_visible()) {
+        surrender_quit_menu(effects);
+    }
 }
 
 pub fn quit_menu_system(

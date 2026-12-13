@@ -45,7 +45,7 @@ impl CnCGameEngine {
 
     /// C++ `GameState::findNextSaveFilename` LOWEST_NUMBER `%08d.sav`.
     #[cfg(feature = "game_client")]
-    fn next_popup_save_slot(&self) -> String {
+    pub(in crate::cnc_game_engine) fn next_popup_save_slot(&self) -> String {
         for index in 0..=99_999_999 {
             let slot = format!("{index:08}");
             if !self.save_file_manager.save_exists(&slot) {
@@ -214,6 +214,8 @@ impl CnCGameEngine {
         physical_evidence_eligible: bool,
         result: Result<(), String>,
     ) {
+        #[cfg(gpui_menu_native)]
+        self.finish_native_popup_gallery(result.is_ok());
         match result {
             Ok(()) => {
                 // PopupSaveLoad.cpp::doLoadGame retires the in-match

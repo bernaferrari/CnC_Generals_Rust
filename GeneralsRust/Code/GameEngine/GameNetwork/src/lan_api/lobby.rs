@@ -9,7 +9,9 @@ use crate::error::{NetworkError, NetworkResult};
 use crate::lan_api::crypto::LanCrypto;
 use crate::lan_api::discovery::GameAnnouncement;
 use crate::lan_api::game_info::GameState;
-use crate::lan_api::messages::PlayerInfo;
+use crate::lan_api::messages::{
+    LanMessageType, LobbyRoster, MAX_DATAGRAM, MessagePayload, PlayerInfo, RosterPlayer,
+};
 use crate::lan_api::{
     ChatMessage, ChatType, GameDiscovery, GameOptions, LanBridgeEvent, LanConfig, LanEventSender,
     LanGameInfo, LanMessage, LanPlayer,
@@ -20,8 +22,8 @@ use chrono::Utc;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::net::UdpSocket as AsyncUdpSocket;
 use tokio::sync::{Notify, RwLock};
@@ -128,6 +130,8 @@ pub struct LanLobby {
     public_endpoint: Option<SocketAddr>,
     /// Current game we're in (if any; owner task only)
     current_game: Option<LanGameInfo>,
+    roster_sequence: u32,
+    last_roster: NetworkInstant,
     /// Whether we're hosting (owner task only)
     is_hosting: bool,
     /// Game identifier currently advertised via discovery (if any; owner task only)
@@ -168,6 +172,8 @@ impl LanLobby {
             preferred_local_ip: None,
             public_endpoint: None,
             current_game: None,
+            roster_sequence: 0,
+            last_roster: NetworkInstant::now(),
             is_hosting: false,
             hosted_game_id: None,
             local_player: None,
@@ -261,21 +267,21 @@ impl LanLobby {
 
     /// Initialize UDP socket
     async fn init_socket(&mut self) -> NetworkResult<()> {
-        // Prefer the configured base port when available to match discovery semantics.
-        let socket =
-            match AsyncUdpSocket::bind(SocketAddr::from(([0, 0, 0, 0], self.config.base_port)))
+        // Direct-connect requests always target the advertised lobby port.
+        // Binding an ephemeral port here would create an unreachable host.
+        let ip = self
+            .preferred_local_ip
+            .unwrap_or(IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED));
+        let socket = Arc::new(
+            AsyncUdpSocket::bind(SocketAddr::new(ip, self.config.base_port))
                 .await
-            {
-                Ok(sock) => Arc::new(sock),
-                Err(primary_err) => Arc::new(AsyncUdpSocket::bind("0.0.0.0:0").await.map_err(
-                    |fallback_err| {
-                        NetworkError::transport(format!(
-                            "Failed to bind UDP socket ({}); fallback also failed: {}",
-                            primary_err, fallback_err
-                        ))
-                    },
-                )?),
-            };
+                .map_err(|error| {
+                    NetworkError::transport(format!(
+                        "Could not open LAN lobby at {ip}:{}: {error}",
+                        self.config.base_port
+                    ))
+                })?,
+        );
         socket
             .set_broadcast(true)
             .map_err(|e| NetworkError::transport(format!("Failed to enable broadcast: {}", e)))?;
@@ -405,6 +411,11 @@ impl LanLobby {
             NetworkError::transport(format!("Failed to serialize LAN message: {}", err))
         })?;
         let payload = self.crypto.encode(&bytes, target).await;
+        if payload.len() > MAX_DATAGRAM {
+            return Err(NetworkError::invalid_command(
+                "LAN message exceeds datagram limit",
+            ));
+        }
         socket.send_to(&payload, target).await.map_err(|err| {
             NetworkError::transport(format!("Failed to send LAN message: {}", err))
         })?;
@@ -471,9 +482,182 @@ impl LanLobby {
         self.local_player.as_ref().map(|player| player.ip)
     }
 
+    pub(super) fn from_host(&self, sender: SocketAddr) -> bool {
+        !self.is_hosting
+            && self
+                .current_game
+                .as_ref()
+                .is_some_and(|g| SocketAddr::new(g.host_ip, g.port) == sender)
+    }
+
+    pub(super) fn member(&self, sender: SocketAddr, game_name: &str) -> bool {
+        self.current_game.as_ref().is_some_and(|g| {
+            g.name == game_name
+                && g.get_player_by_ip(sender.ip())
+                    .is_some_and(|p| p.port == sender.port())
+        })
+    }
+
+    pub(super) fn host_left(&mut self) {
+        self.current_game = None;
+        self.local_player = None;
+        self.state = LobbyState::MainLobby;
+        self.roster_sequence = 0;
+        *self.runtime.game_start_timer.lock() = None;
+    }
+
+    pub(super) fn mark_started(&mut self) {
+        if let Some(game) = &mut self.current_game {
+            game.state = GameState::InProgress;
+            self.state = LobbyState::Starting;
+        }
+    }
+
+    // The C++ game-options payload includes the slot list. Keep the slots and
+    // their ready flags together with the map so guests never combine two maps.
+    pub(super) async fn publish_roster(&mut self) -> NetworkResult<()> {
+        if !self.is_hosting {
+            return Ok(());
+        }
+        self.last_roster = NetworkInstant::now();
+        let Some(game) = &self.current_game else {
+            return Ok(());
+        };
+        if game.player_count < 2 {
+            return Ok(());
+        }
+        let Some(info) = self.player_info().await else {
+            return Ok(());
+        };
+        let players = game
+            .slots
+            .iter()
+            .filter_map(|s| {
+                let player = s.player.as_ref()?;
+                Some(RosterPlayer {
+                    slot: s.slot_number,
+                    name: player.name.clone(),
+                    endpoint: SocketAddr::new(player.ip, player.port),
+                    accepted: s.has_accepted,
+                    has_map: s.has_map,
+                    color: s.color,
+                    faction: s.faction.clone(),
+                    team: s.team,
+                })
+            })
+            .collect();
+        let roster = LobbyRoster {
+            game_id: game.game_id,
+            players,
+            options: game.options.clone(),
+            map_crc: game.map_crc,
+            starting: game.has_started(),
+        };
+        let mut packet = LanMessage::new(
+            LanMessageType::GameOptions,
+            info,
+            MessagePayload::LobbyRoster(roster),
+        );
+        self.roster_sequence = self.roster_sequence.wrapping_add(1).max(1);
+        packet.set_sequence(self.roster_sequence);
+        self.send_to_remote_players(&packet).await
+    }
+
+    pub(super) fn apply_roster(
+        &mut self,
+        sender: SocketAddr,
+        seq: u32,
+        roster: &LobbyRoster,
+    ) -> Option<(LanGameInfo, bool)> {
+        if self.is_hosting || seq == 0 {
+            return None;
+        }
+        let local = self.local_endpoint?;
+        let joining = self.current_game.is_none();
+        let previous = if joining {
+            &self.join_request.as_ref()?.game
+        } else {
+            if seq <= self.roster_sequence {
+                return None;
+            }
+            self.current_game.as_ref()?
+        };
+        if previous.game_id != roster.game_id
+            || sender != SocketAddr::new(previous.host_ip, previous.port)
+            || roster.players.len() > previous.slots.len()
+            || roster.players.len() > previous.max_players as usize
+            || roster.options.to_string().ok()?.len() > super::messages::MAX_OPTIONS_LENGTH
+        {
+            return None;
+        }
+        let mut game = previous.clone();
+        for slot in &mut game.slots {
+            slot.clear_player();
+        }
+        game.player_count = 0;
+        game.options = roster.options.clone();
+        game.map_crc = roster.map_crc;
+        if roster.starting {
+            game.state = GameState::InProgress;
+        }
+        for row in &roster.players {
+            if row.name.trim().is_empty()
+                || row.name.len() > super::messages::MAX_PLAYER_NAME_LENGTH
+                || row.endpoint.port() == 0
+                || row.endpoint.ip().is_unspecified()
+                || row.endpoint.ip().is_multicast()
+                || game.get_player_by_ip(row.endpoint.ip()).is_some()
+                || (row.slot == 0) != (row.endpoint == sender)
+            {
+                return None;
+            }
+            let slot = game.slots.get_mut(usize::from(row.slot))?;
+            if slot.player.is_some() {
+                return None;
+            }
+            let mut player = if row.slot == 0 {
+                LanPlayer::new_host(row.name.clone(), sender.ip(), sender.port())
+            } else {
+                LanPlayer::new(row.name.clone(), row.endpoint.ip(), row.endpoint.port())
+            };
+            player.set_state(super::PlayerState::InGameSetup);
+            player.set_accepted(row.accepted);
+            player.set_has_map(row.has_map);
+            slot.set_player(player);
+            slot.color = row.color;
+            slot.faction = row.faction.clone();
+            slot.team = row.team;
+            game.player_count += 1;
+        }
+        game.get_host()?;
+        let me = game.get_player_by_ip(local.ip())?;
+        if me.port != local.port() || me.is_host() {
+            return None;
+        }
+        self.local_player = Some(me.clone());
+        self.join_request = None;
+        self.pending_direct_connect = None;
+        self.state = if game.has_started() {
+            LobbyState::Starting
+        } else {
+            LobbyState::GameLobby
+        };
+        self.roster_sequence = seq;
+        self.current_game = Some(game.clone());
+        Some((game, joining))
+    }
+
     pub(super) async fn update_player_acceptance(&mut self, ip: IpAddr, accepted: bool) {
         if let Some(game) = self.current_game.as_mut() {
             if game.set_player_accepted(ip, accepted) {
+                if let Some(player) = game
+                    .slots
+                    .iter_mut()
+                    .filter_map(|s| s.player.as_mut())
+                    .find(|p| p.ip == ip)
+                {
+                    player.set_accepted(accepted);
+                }
                 game.update_player_last_heard(ip);
             }
         }
@@ -482,6 +666,14 @@ impl LanLobby {
     pub(super) async fn update_player_map_status(&mut self, ip: IpAddr, has_map: bool) {
         if let Some(game) = self.current_game.as_mut() {
             if game.set_player_has_map(ip, has_map) {
+                if let Some(player) = game
+                    .slots
+                    .iter_mut()
+                    .filter_map(|s| s.player.as_mut())
+                    .find(|p| p.ip == ip)
+                {
+                    player.set_has_map(has_map);
+                }
                 game.update_player_last_heard(ip);
             }
         }
@@ -493,12 +685,23 @@ impl LanLobby {
         is_public: bool,
     ) {
         if let Some(game) = self.current_game.as_mut() {
+            let new_map = game.options.map_name != options.map_name
+                || game.options.custom_rules.get("map_crc") != options.custom_rules.get("map_crc");
+            game.map_crc = options
+                .custom_rules
+                .get("map_crc")
+                .and_then(|value| value.parse().ok());
             game.options = options.clone();
             game.is_public = is_public;
             for slot in &mut game.slots {
-                if let Some(player) = slot.player.as_ref() {
+                if let Some(player) = slot.player.as_mut() {
                     if !player.is_host() {
                         slot.has_accepted = false;
+                        player.set_accepted(false);
+                        if new_map {
+                            slot.has_map = false;
+                            player.set_has_map(false);
+                        }
                     }
                 }
             }
@@ -574,6 +777,9 @@ impl LanLobby {
                 NetworkError::invalid_command("No active game to add players".to_string())
             })?;
 
+            if game.has_started() || game.is_full() {
+                return Err(NetworkError::invalid_command("Game unavailable"));
+            }
             let slot = game
                 .add_player(player)
                 .map_err(|err| NetworkError::invalid_command(err))?;
@@ -693,8 +899,6 @@ impl LanLobby {
 
     /// Start socket receiver task
     async fn start_socket_receiver(&mut self) {
-        const MAX_DATAGRAM: usize = 1400;
-
         let socket = Arc::clone(&self.socket);
         let bridge_tx = self.bridge_tx.clone();
         let runtime = Arc::clone(&self.runtime);
@@ -702,7 +906,7 @@ impl LanLobby {
         let crypto = self.crypto.clone();
 
         let handle = tokio::spawn(async move {
-            let mut buffer = vec![0u8; MAX_DATAGRAM];
+            let mut buffer = vec![0u8; MAX_DATAGRAM + 1];
 
             loop {
                 let socket_instance = {
@@ -736,7 +940,7 @@ impl LanLobby {
                 match recv_result {
                     Ok((len, sender)) => {
                         trace!("Received lobby message from {} ({} bytes)", sender, len);
-                        if len == 0 {
+                        if len == 0 || len > MAX_DATAGRAM {
                             continue;
                         }
 
@@ -821,6 +1025,7 @@ impl LanLobby {
         game.add_player(host_player.clone())
             .map_err(|e| NetworkError::generic(format!("Failed to add host to game: {}", e)))?;
 
+        self.roster_sequence = 0;
         self.current_game = Some(game.clone());
         self.local_player = Some(host_player);
         self.is_hosting = true;
@@ -899,7 +1104,7 @@ impl LanLobby {
             let host_ip = target_ip.unwrap_or(game.host_ip);
             let request = LanMessage::request_join(info, host_ip, 0, 0, String::new())
                 .map_err(NetworkError::invalid_command)?;
-            let target_addr = SocketAddr::new(host_ip, self.config.base_port);
+            let target_addr = SocketAddr::new(host_ip, game.port);
             self.send_to(&request, target_addr).await?;
             debug!("Join request sent for game: {}", game.name);
         } else {
@@ -968,14 +1173,14 @@ impl LanLobby {
                         let leave = LanMessage::request_game_leave(info, game.name.clone())
                             .map_err(NetworkError::invalid_command)?;
                         if self.is_hosting {
-                            let _ = self.broadcast_message(&leave).await;
+                            let _ = self.send_to_remote_players(&leave).await;
                         } else {
-                            let target = SocketAddr::new(game.host_ip, self.config.base_port);
+                            let target = SocketAddr::new(game.host_ip, game.port);
                             let _ = self.send_to(&leave, target).await;
                         }
                     }
 
-                    self.current_game = None;
+                    self.host_left();
                     self.is_hosting = false;
                     if let Some(game_id) = self.hosted_game_id.take() {
                         if self.networking_enabled {
@@ -1041,13 +1246,17 @@ impl LanLobby {
         let local_ip = local_player.ip;
 
         self.update_player_acceptance(local_ip, accepted).await;
+        self.publish_roster().await?;
 
-        if let Some(game) = self.current_game.as_ref() {
-            if let Some(info) = self.player_info().await {
-                let message = LanMessage::set_accept(info, game.name.clone(), accepted)
-                    .map_err(NetworkError::invalid_command)?;
-                self.send_to_game_participants(&message).await?;
-            }
+        if !self.is_hosting
+            && let Some(game) = &self.current_game
+            && let Some(info) = self.player_info().await
+        {
+            let mut message = LanMessage::set_accept(info, game.name.clone(), accepted)
+                .map_err(NetworkError::invalid_command)?;
+            // A delayed acknowledgement for an old map cannot ready the guest.
+            message.set_sequence(game.map_crc.unwrap_or_default());
+            self.send_to_host(&message).await?;
         }
 
         self.emit_lobby_event(LobbyEvent::PlayerAccepted(local_ip, accepted))
@@ -1068,15 +1277,20 @@ impl LanLobby {
         let local_ip = local_player.ip;
 
         self.update_player_map_status(local_ip, has_map).await;
+        self.publish_roster().await?;
 
-        if let Some(game) = self.current_game.as_ref() {
-            if let Some(info) = self.player_info().await {
-                let map_crc = game.map_crc.unwrap_or(0);
-                let message =
-                    LanMessage::map_availability(info, game.name.clone(), map_crc, has_map)
-                        .map_err(NetworkError::invalid_command)?;
-                self.send_to_game_participants(&message).await?;
-            }
+        if !self.is_hosting
+            && let Some(game) = &self.current_game
+            && let Some(info) = self.player_info().await
+        {
+            let message = LanMessage::map_availability(
+                info,
+                game.name.clone(),
+                game.map_crc.unwrap_or_default(),
+                has_map,
+            )
+            .map_err(NetworkError::invalid_command)?;
+            self.send_to_host(&message).await?;
         }
 
         self.emit_lobby_event(LobbyEvent::PlayerMapStatus(local_ip, has_map))
@@ -1113,7 +1327,8 @@ impl LanLobby {
         }
 
         // Update state
-        self.state = LobbyState::Starting;
+        self.mark_started();
+        self.publish_roster().await?;
         if let Some(info) = self.player_info().await {
             let message = LanMessage::game_start(info);
             self.send_to_remote_players(&message).await?;
@@ -1189,7 +1404,12 @@ impl LanLobby {
         let chat_message =
             LanMessage::chat(info.clone(), game.name.clone(), message.clone(), chat_type)
                 .map_err(NetworkError::invalid_command)?;
-        self.send_to_game_participants(&chat_message).await?;
+        for player in game.get_players() {
+            if player.ip != info.ip {
+                self.send_to(&chat_message, SocketAddr::new(player.ip, player.port))
+                    .await?;
+            }
+        }
 
         let mut chat_log = ChatMessage::new(info.name.clone(), info.ip, message.clone(), chat_type);
         chat_log.game_context = Some(game.name.clone());
@@ -1218,7 +1438,7 @@ impl LanLobby {
         &mut self,
         options: GameOptions,
         is_public: bool,
-        target_ip: Option<IpAddr>,
+        _target_ip: Option<IpAddr>,
     ) -> NetworkResult<()> {
         info!("Requesting game options update");
 
@@ -1229,19 +1449,38 @@ impl LanLobby {
             ));
         }
 
+        if options
+            .to_string()
+            .map_err(|e| NetworkError::invalid_command(e.to_string()))?
+            .len()
+            > super::messages::MAX_OPTIONS_LENGTH
+        {
+            return Err(NetworkError::invalid_command("LAN game options too long"));
+        }
         let announce_after = {
             let game = self
                 .current_game
                 .as_mut()
                 .ok_or_else(|| NetworkError::invalid_command("No active game".to_string()))?;
+            let new_map = game.options.map_name != options.map_name
+                || game.options.custom_rules.get("map_crc") != options.custom_rules.get("map_crc");
+            game.map_crc = options
+                .custom_rules
+                .get("map_crc")
+                .and_then(|value| value.parse().ok());
             game.options = options.clone();
             game.is_public = is_public;
 
             // Reset all non-host acceptance state when options change
             for slot in &mut game.slots {
-                if let Some(player) = slot.player.as_ref() {
+                if let Some(player) = slot.player.as_mut() {
                     if !player.is_host() {
                         slot.has_accepted = false;
+                        player.set_accepted(false);
+                        if new_map {
+                            slot.has_map = false;
+                            player.set_has_map(false);
+                        }
                     }
                 }
             }
@@ -1249,17 +1488,9 @@ impl LanLobby {
             Some(game.clone())
         };
 
-        if let Some(info) = self.player_info().await {
-            let message = LanMessage::game_options(info, options.clone(), is_public)
-                .map_err(NetworkError::invalid_command)?;
-
-            if let Some(target_ip) = target_ip {
-                let addr = SocketAddr::new(target_ip, self.config.base_port);
-                self.send_to(&message, addr).await?;
-            } else {
-                self.send_to_remote_players(&message).await?;
-            }
-        }
+        // A map change invalidates every guest's readiness, so every guest
+        // needs the complete new state even for a targeted refresh.
+        self.publish_roster().await?;
 
         if self.networking_enabled {
             if let Some(game) = announce_after {
@@ -1406,6 +1637,10 @@ impl LanLobby {
             .await;
         }
 
+        // Refresh snapshots so a dropped UDP roster cannot leave a guest stuck.
+        if self.is_hosting && self.last_roster.elapsed() >= Duration::from_secs(1) {
+            self.publish_roster().await?;
+        }
         // Update current game if we have one
         if let Some(game) = self.current_game.as_mut() {
             game.update_last_heard();
@@ -1450,12 +1685,12 @@ impl LanLobby {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DiscoveryConfig;
     use crate::connection::ConnectionManager;
     use crate::error::{NetworkError, NetworkResult};
-    use crate::lan_api::{lan_event_channel, LanEventReceiver, LanEventSender, LanMessageType};
-    use crate::security::encryption::{self, EncryptedPacket};
+    use crate::lan_api::{LanEventReceiver, LanEventSender, LanMessageType, lan_event_channel};
     use crate::security::SecurityManager;
-    use crate::DiscoveryConfig;
+    use crate::security::encryption::{self, EncryptedPacket};
     use rustls::crypto::ring;
     use std::net::{IpAddr, Ipv4Addr};
     use std::sync::Arc;
@@ -1554,7 +1789,7 @@ mod tests {
             enable_broadcast: true,
             broadcast_addr: Ipv4Addr::LOCALHOST,
             mdns_service: format!("_encrypted_{}._udp.local", base_port),
-            base_port,
+            base_port: base_port.checked_add(1).unwrap_or(base_port - 1),
             resend_interval: Duration::from_secs(1),
             stale_after: Duration::from_secs(3),
         }

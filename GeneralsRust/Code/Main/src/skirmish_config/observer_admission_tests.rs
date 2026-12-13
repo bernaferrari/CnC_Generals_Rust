@@ -57,22 +57,21 @@ fn original_observer() -> SkirmishGameInfo {
 }
 #[test]
 fn appended_observer_variant_preserves_historical_selection_discriminants() {
-    assert_eq!(
-        generals_save::codec::encode(&SkirmishPlayerTemplateSelection::Random).unwrap(),
-        [1, 0, 0, 0]
-    );
-    assert_eq!(
-        generals_save::codec::encode(&SkirmishPlayerTemplateSelection::Observer).unwrap(),
-        [2, 0, 0, 0]
-    );
+    use generals_save::codec::{decode_exact, encode};
+    // The archive uses bincode 2 standard varints. Check complete records
+    // in both directions, including the exact selection's signed index.
     let exact = SkirmishPlayerTemplateSelection::Exact {
         template_name: "FactionAmerica".into(),
         template_index: 2,
     };
-    assert_eq!(
-        &generals_save::codec::encode(&exact).unwrap()[..4],
-        &[0, 0, 0, 0]
-    );
+    for (value, bytes) in [
+        (exact, &b"\x00\x0eFactionAmerica\x04"[..]),
+        (SkirmishPlayerTemplateSelection::Random, &[1][..]),
+        (SkirmishPlayerTemplateSelection::Observer, &[2][..]),
+    ] {
+        assert_eq!(encode(&value).unwrap(), bytes);
+        assert_eq!(decode_exact::<SkirmishPlayerTemplateSelection>(bytes).unwrap(), value);
+    }
 }
 #[test]
 fn occupied_observer_precedes_synthetic_replay_observer_and_takes_taken_player_start() {

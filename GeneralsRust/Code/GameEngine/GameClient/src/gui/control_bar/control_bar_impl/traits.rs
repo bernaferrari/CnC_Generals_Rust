@@ -6,6 +6,7 @@ impl ControlBar {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> Result<(), Box<dyn Error>> {
+        if self.native_hud { return Ok(()); }
         log::info!("Initializing Control Bar");
         self.ensure_generals_exp_layout(receiving_manager, effects);
         leftover_ensure_named_window(WIN_U_ATTACK, receiving_manager, effects);

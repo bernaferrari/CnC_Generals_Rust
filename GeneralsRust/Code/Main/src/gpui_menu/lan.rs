@@ -85,18 +85,15 @@ pub(super) fn phase(screen: &MenuScreen) -> Option<LanPhase> {
 }
 
 pub(super) fn affects_buttons(name: &str) -> bool {
-    matches!(name, NAME | ADDRESS)
+    matches!(name, NAME | ADDRESS | CHAT)
 }
 
 pub(super) fn is_field(name: &str) -> bool {
-    name == CHAT || affects_buttons(name)
+    affects_buttons(name)
 }
 
 fn valid_name(name: &str) -> bool {
-    !name.trim().is_empty()
-        && name.len() <= 16
-        && name.chars().count() <= 12
-        && !name.chars().any(char::is_control)
+    !name.trim().is_empty() && name.len() <= 12 && !name.chars().any(char::is_control)
 }
 
 fn valid_address(address: &str) -> bool {
@@ -110,7 +107,7 @@ impl LanScreen {
         let mut controls = Vec::new();
         if self.phase == LanPhase::Setup {
             for (name, label, value, placeholder, max_bytes) in [
-                (NAME, "Player name", &self.name, "Your name", 16),
+                (NAME, "Player name", &self.name, "Your name", 12),
                 (
                     ADDRESS,
                     "Other player’s IP address",
@@ -135,7 +132,7 @@ impl LanScreen {
                 name: CHAT.into(),
                 label: "Lobby chat".into(),
                 value: String::new(),
-                placeholder: "Message the lobby · Enter to send".into(),
+                placeholder: "Message the lobby".into(),
                 enabled: true,
                 max_bytes: CHAT_LIMIT,
                 validation: ValidationMode::None,
@@ -219,6 +216,25 @@ fn field_value(view: &MenuView, field: &str, cx: &App) -> String {
         .unwrap_or_default()
 }
 
+fn chat_action(view: &MenuView, cx: &App) -> Option<LanAction> {
+    let edit = view.text_fields.get(CHAT)?.read(cx).edit()?;
+    let text = edit.value.trim();
+    (!text.is_empty()).then(|| LanAction::Chat(text.into()))
+}
+
+fn send_chat(view: &MenuView, window: &mut Window, cx: &mut Context<MenuView>) {
+    if let Some(action) = chat_action(view, cx)
+        && submit(view, action, cx)
+        && let Some(field) = view.text_fields.get(CHAT)
+    {
+        field.update(cx, |input, cx| {
+            let end = input.value().encode_utf16().count();
+            input.replace_text_in_range(Some(0..end), "", window, cx);
+            input.focus_and_select(window, cx);
+        });
+    }
+}
+
 pub(super) fn submit_field(
     view: &MenuView,
     held: bool,
@@ -229,11 +245,8 @@ pub(super) fn submit_field(
         if !field.read(cx).can_submit(window) {
             return false;
         }
-        if !held && submit(view, LanAction::Chat(field_value(view, CHAT, cx)), cx) {
-            field.update(cx, |input, cx| {
-                let end = input.value().encode_utf16().count();
-                input.replace_text_in_range(Some(0..end), "", window, cx);
-            });
+        if !held {
+            send_chat(view, window, cx);
         }
         return true;
     }
@@ -256,7 +269,8 @@ pub(super) fn submit_field(
     if !held {
         submit(
             view,
-            LanAction::Direct {
+            LanAction::Join {
+                name: field_value(view, NAME, cx),
                 address: field_value(view, ADDRESS, cx),
             },
             cx,
@@ -338,44 +352,64 @@ fn setup(
     let name = field_value(view, NAME, cx);
     let address = field_value(view, ADDRESS, cx);
     let invalid = !address.is_empty() && !valid_address(&address);
-    let hint = if !name.is_empty() && !valid_name(&name) {
-        "Use 1–12 characters, up to 16 bytes."
-    } else {
-        "To join, enter the host’s IP in the address field. Players and maps may not always sync."
-    };
-    div().flex().flex_shrink_0().gap_3()
-        .when(narrow, |d| d.flex_col())
-        .child(section(narrow)
-            .child(caption("DIRECT 1v1").text_color(rgb(0xe6bc76)))
-            .child(div().when(!narrow, |d| d.flex_1()).text_color(rgb(0xc0d3e3))
-                .child("Connect two computers on the same network. Each player enters the other’s address."))
-            .child(div().flex().flex_col().gap_1()
-                .child(caption("OTHER PLAYER’S IP ADDRESS"))
-                .children(view.text_fields.get(ADDRESS).cloned())
-                .when(invalid, |d| d.child(div().text_xs().text_color(rgb(0xf1ce91))
-                    .child("Use an IPv4 address without a port."))))
-            .child(button(screen, LanAction::Direct { address: address.clone() }, "Set up 1v1", "icons/play.svg", true, cx)))
-        .child(section(narrow)
-            .child(caption("LAN LOBBY   ·   EXPERIMENTAL"))
-            .child(div().when(!narrow, |d| d.flex_1()).text_color(rgb(0xc0d3e3)).child(hint))
-            .child(div().flex().flex_col().gap_1().child(caption("PLAYER NAME"))
-                .children(view.text_fields.get(NAME).cloned()))
-            .child(div().flex().gap_2().flex_wrap()
-                .child(button(screen, LanAction::Host { name: name.clone() }, "Host lobby", "icons/flag.svg", false, cx))
-                .child(button(screen, LanAction::Join {name, address}, "Join lobby", "icons/arrow-right.svg", false, cx))))
+    let invalid_name = !valid_name(&name);
+    div().flex().flex_col().flex_shrink_0().gap_3()
+        .child(div().flex().gap_3().when(narrow, |d| d.flex_col())
+            .child(section(narrow)
+                .child(caption("HOST A GAME").text_color(rgb(0xe6bc76)))
+                .child(div().when(!narrow, |d| d.flex_1()).text_color(rgb(0xc0d3e3))
+                    .child("Choose a battlefield and share your LAN address with the other players."))
+                .child(div().flex().flex_col().gap_1()
+                    .child(caption("YOUR NAME"))
+                    .children(view.text_fields.get(NAME).cloned())
+                    .when(invalid_name, |d| d.child(div().text_xs().text_color(rgb(0xf1ce91))
+                        .child("Enter a player name up to 12 bytes long."))))
+                .child(button(screen,LanAction::Host{name:name.clone()},"Host lobby","icons/flag.svg",true,cx)))
+            .child(section(narrow)
+                .child(caption("JOIN A GAME").text_color(rgb(0xe6bc76)))
+                .child(div().when(!narrow, |d| d.flex_1()).text_color(rgb(0xc0d3e3))
+                    .child("Use the host’s LAN address to join the lobby with your player name."))
+                .child(div().flex().flex_col().gap_1()
+                    .child(caption("HOST IP ADDRESS"))
+                    .children(view.text_fields.get(ADDRESS).cloned())
+                    .when(invalid, |d| d.child(div().text_xs().text_color(rgb(0xf1ce91))
+                        .child("Use an IPv4 address without a port."))))
+                .child(button(screen, LanAction::Join {name,address:address.clone()}, "Join lobby", "icons/arrow-right.svg", true, cx))))
+        .child(div().flex().gap_3().items_center().when(narrow, |d|d.flex_col().items_start())
+            .child(div().flex_1().text_xs().text_color(rgb(0xacc2d7)).child("For a manual match without a lobby, enter the other player’s address above."))
+            .child(button(screen,LanAction::Direct {address},"Direct 1v1","icons/play.svg",false,cx)))
         .into_any_element()
 }
 
-fn map_target(screen: &LanScreen, key: &str) -> Option<usize> {
+fn map_target(screen: &LanScreen, columns: usize, key: &str) -> Option<usize> {
     let mut available =
         (0..screen.maps.len()).filter(|&i| screen.permits(&LanAction::SelectMap(i)));
     match key {
         "home" => available.next(),
         "end" => available.next_back(),
-        "up" => available.rfind(|&i| screen.map.is_none_or(|m| i < m)),
-        "down" => available.find(|&i| screen.map.is_none_or(|m| i > m)),
+        "left" => available.rfind(|&i| screen.map.is_none_or(|m| i < m)),
+        "right" => available.find(|&i| screen.map.is_none_or(|m| i > m)),
+        "up" => available.rfind(|&i| {
+            screen
+                .map
+                .is_none_or(|m| i < m && i % columns == m % columns)
+        }),
+        "down" => available.find(|&i| {
+            screen
+                .map
+                .is_none_or(|m| i > m && i % columns == m % columns)
+        }),
         _ => None,
     }
+}
+
+// Each tile has a 20 px title, 16 px padding and two 1 px borders.
+// Count complete rows including the 8 px gutters and gallery focus outline.
+fn gallery_size(viewport: f32) -> (f32, f32) {
+    let space = (viewport - 424.).clamp(182., 470.);
+    let rows = if space >= 342. { 3. } else { 2. };
+    let preview = ((space + 6.) / rows - 46.).floor().min(110.);
+    (rows * (preview + 46.) - 6., preview)
 }
 
 fn lobby(
@@ -386,118 +420,82 @@ fn lobby(
 ) -> AnyElement {
     let current = screen.map.and_then(|i| screen.maps.get(i));
     let mut maps = section(narrow).child(caption("BATTLEFIELD"));
-    if let Some(map) = current {
-        maps = maps.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .children(map.image.as_deref().map(|path| {
-                    img(path)
-                        .w(px(72.))
-                        .h(px(60.))
-                        .rounded_sm()
-                        .object_fit(ObjectFit::Cover)
-                }))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .gap_1()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .truncate()
-                                .child(skirmish::map_label(&map.name).0.to_owned()),
-                        )
-                        .child(caption(format!("{} players", map.players))),
-                ),
-        );
-    } else {
-        maps = maps.child(if screen.picks_map() {
-            "Choose an installed map"
-        } else {
-            "Waiting for the host to choose a map"
-        });
-    }
     if screen.picks_map() {
+        let columns = match f32::from(window.viewport_size().width) {
+            w if w >= 904. => 3,
+            w if w < 404. => 1,
+            _ => 2,
+        };
+        let (height, preview) = gallery_size(f32::from(window.viewport_size().height));
         let scroll = window
             .use_keyed_state("lan-map-scroll", cx, |_, _| ScrollHandle::default())
             .read(cx)
             .clone();
+        let keyboard_scroll = scroll.clone();
         let mut choices = div()
             .flex()
             .flex_col()
-            .gap_1()
-            .h(px(154.))
-            .relative()
-            .vertical_scrollbar(&scroll)
+            .gap_2()
+            .h(px(height))
             .id("lan-maps")
             .track_scroll(&scroll)
             .overflow_y_scroll()
             .tab_index(0)
-            .aria_label("Choose a map with the up and down arrows".to_string())
+            .role(gpui::accesskit::Role::ListBox)
+            .aria_label("Choose a battlefield with the arrow keys".to_string())
             .border_1()
             .border_color(rgba(0))
-            .focus(|d| d.border_color(rgb(0xe6bc76)))
+            .focus_visible(|d| d.border_color(rgb(0xe6bc76)))
             .on_key_down(
                 cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
                     if let Some(MenuControl::Lan(page)) = view.frame.screen.controls.first()
-                        && let Some(index) = map_target(page, &event.keystroke.key)
+                        && let Some(index) = map_target(page, columns, &event.keystroke.key)
                     {
-                        scroll.scroll_to_item(index);
+                        keyboard_scroll.scroll_to_item(index / columns);
                         submit(view, LanAction::SelectMap(index), cx);
                         window.prevent_default();
                         cx.stop_propagation();
                     }
                 }),
             );
-        for (index, map) in screen.maps.iter().enumerate() {
-            let action = LanAction::SelectMap(index);
-            let selected = screen.map == Some(index);
-            let enabled = screen.permits(&action);
-            choices = choices.child(
-                div()
-                    .id(action.element_id())
-                    .role(gpui::accesskit::Role::Button)
-                    .aria_label(format!(
-                        "{} · {} players",
-                        skirmish::map_label(&map.name).0,
-                        map.players
-                    ))
-                    .flex()
-                    .items_center()
-                    .min_h(px(32.))
-                    .px_2()
-                    .gap_2()
-                    .rounded_sm()
-                    .border_1()
-                    .bg(rgb(if selected { 0x283a4b } else { 0x102237 }))
-                    .border_color(rgba(if selected { 0xe6bc7699 } else { 0x00000000 }))
-                    .when(!enabled, |d| d.opacity(0.4))
-                    .when(enabled, |d| {
-                        d.cursor_pointer()
-                            .hover(|d| d.bg(rgb(0x253c52)))
-                            .focus(|d| d.border_color(rgb(0xe6bc76)))
-                            .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
-                                submit(view, LanAction::SelectMap(index), cx);
-                            }))
-                    })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .truncate()
-                            .child(skirmish::map_label(&map.name).0.to_owned()),
-                    )
-                    .child(caption(format!("{}P", map.players))),
-            );
+        for (row_index, pair) in screen.maps.chunks(columns).enumerate() {
+            let mut row = div().flex().flex_shrink_0().gap_2();
+            for (column, map) in pair.iter().enumerate() {
+                let index = row_index * columns + column;
+                let action = LanAction::SelectMap(index);
+                let selected = screen.map == Some(index);
+                let name = skirmish::map_label(&map.name).0;
+                let label = format!("{name} ({})", map.players);
+                let tile =
+                    skirmish::map_tile_with_height(&label, map.image.as_deref(), selected, preview)
+                        .flex_1()
+                        .id(action.element_id())
+                        .role(gpui::accesskit::Role::ListBoxOption)
+                        .aria_label(format!("{name} · {} players", map.players))
+                        .aria_selected(selected);
+                row = row.child(if screen.permits(&action) {
+                    tile.cursor_pointer()
+                        .hover(|d| d.border_color(rgb(0xffdd9a)).bg(rgb(0x1d3449)))
+                        .on_click(cx.listener(move |view, _: &ClickEvent, _, cx| {
+                            submit(view, LanAction::SelectMap(index), cx);
+                        }))
+                } else {
+                    tile.opacity(0.4)
+                });
+            }
+            for _ in pair.len()..columns {
+                row = row.child(div().flex_1());
+            }
+            choices = choices.child(row);
         }
-        maps = maps.child(choices);
+        maps = maps.child(div().relative().child(choices).vertical_scrollbar(&scroll));
+    } else if let Some(map) = current {
+        let label = format!("{} ({})", skirmish::map_label(&map.name).0, map.players);
+        maps = maps.child(skirmish::map_tile(&label, map.image.as_deref(), false));
+    } else {
+        maps = maps.child("Waiting for the host to choose a map");
     }
-    let roster = section(narrow)
+    let roster = section(true).when(!narrow, |d| d.w(px(244.)))
         .when(screen.phase == LanPhase::Direct, |d| {
             d.child(caption("MATCH SETUP"))
                 .child(div().font_weight(FontWeight::SEMIBOLD).text_color(rgb(0xf1ce91)).child(screen.status.clone()))
@@ -511,10 +509,11 @@ fn lobby(
                 .flex()
                 .items_center()
                 .gap_2()
-                .min_h(px(24.))
-                .when(screen.phase != LanPhase::Direct, |d| {
-                    d.child(div().size(px(7.)).rounded_full().bg(rgb(color)))
-                })
+                .min_h(px(32.))
+                .border_l_2()
+                .border_color(if player.local { rgba(0xf4cd83ff) } else { rgba(0) })
+                .pl_2()
+                .when(player.local, |d| d.text_color(rgb(0xffdc99)).font_weight(FontWeight::SEMIBOLD))
                 .child(
                     div()
                         .flex_1()
@@ -522,7 +521,6 @@ fn lobby(
                         .truncate()
                         .child(player.name.clone()),
                 )
-                .children(player.local.then(|| caption("YOU")))
                 .when(screen.phase != LanPhase::Direct, |d| {
                     d.child(
                         div()
@@ -548,6 +546,12 @@ fn chat(
     window: &mut Window,
     cx: &mut Context<MenuView>,
 ) -> AnyElement {
+    let can_send = chat_action(view, cx).is_some_and(|action| screen.permits(&action));
+    let lines = if f32::from(window.viewport_size().height) < 640. {
+        2.
+    } else {
+        3.
+    };
     let state = window.use_keyed_state("lan-chat-scroll", cx, |_, _| {
         (ScrollHandle::default(), 0, None)
     });
@@ -565,29 +569,74 @@ fn chat(
         .flex_shrink_0()
         .gap_2()
         .when(!screen.messages.is_empty(), |body| {
+            // A scrollbar inside the scrolling content moves with the messages.
+            // Keep the thumb in a stationary layer over the viewport.
             body.child(
                 div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .max_h(px(76.))
                     .relative()
-                    .vertical_scrollbar(&scroll)
-                    .id("lan-chat-history")
-                    .track_scroll(&scroll)
-                    .overflow_y_scroll()
-                    .children(screen.messages.iter().map(|(name, message)| {
+                    .child(
                         div()
                             .flex()
-                            .flex_shrink_0()
-                            .gap_2()
-                            .items_start()
-                            .child(caption(name.clone()).flex_shrink_0())
-                            .child(div().flex_1().min_w(px(0.)).child(message.clone()))
-                    })),
+                            .flex_col()
+                            .line_height(px(22.))
+                            .max_h(px(lines * 22.))
+                            .pr_3()
+                            .id("lan-chat-history")
+                            .track_scroll(&scroll)
+                            .overflow_y_scroll()
+                            .children(screen.messages.iter().map(|(name, message)| {
+                                div()
+                                    .flex()
+                                    .flex_shrink_0()
+                                    .gap_2()
+                                    .items_start()
+                                    .child(
+                                        caption(name.clone()).line_height(px(22.)).flex_shrink_0(),
+                                    )
+                                    .child(div().flex_1().min_w(px(0.)).child(message.clone()))
+                            })),
+                    )
+                    .vertical_scrollbar(&scroll),
             )
         })
-        .children(view.text_fields.get(CHAT).cloned())
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
+                        .children(view.text_fields.get(CHAT).cloned()),
+                )
+                .child(
+                    div()
+                        .id("lan-send")
+                        .role(gpui::accesskit::Role::Button)
+                        .aria_label("Send message".to_string())
+                        .size(px(40.))
+                        .flex_shrink_0()
+                        .rounded_sm()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .border_1()
+                        .border_color(rgb(if can_send { 0xffdfa0 } else { 0x344c63 }))
+                        .bg(rgb(if can_send { 0xe6bc76 } else { 0x13243b }))
+                        .text_color(rgb(if can_send { 0x101b27 } else { 0x819bb4 }))
+                        .when(can_send, |d| {
+                            d.tab_index(0)
+                                .cursor_pointer()
+                                .hover(|d| d.bg(rgb(0xffdc9a)))
+                                .focus_visible(|d| d.border_color(rgb(0xffffff)))
+                                .on_click(cx.listener(|view, _: &ClickEvent, window, cx| {
+                                    send_chat(view, window, cx)
+                                }))
+                        })
+                        .child(Icon::default().path("icons/send.svg").size(px(18.))),
+                ),
+        )
         .into_any_element()
 }
 
@@ -598,7 +647,8 @@ pub(super) fn render(
     cx: &mut Context<MenuView>,
 ) -> AnyElement {
     let size = window.viewport_size();
-    let width = (f32::from(size.width) - 32.).clamp(280., 820.);
+    let width =
+        (f32::from(size.width) - 32.).clamp(280., if screen.picks_map() { 924. } else { 820. });
     let narrow = width < 610.;
     let playing = matches!(screen.phase, LanPhase::Hosting | LanPhase::Joined);
     let title = match screen.phase {
@@ -626,10 +676,9 @@ pub(super) fn render(
     }
     content = match screen.phase {
         LanPhase::Setup => content.child(setup(view, screen, narrow, cx)),
-        LanPhase::Direct => content.child(lobby(screen, narrow, window, cx)),
-        LanPhase::Hosting | LanPhase::Joined => content
-            .child(lobby(screen, narrow, window, cx))
-            .child(chat(view, screen, window, cx)),
+        LanPhase::Direct | LanPhase::Hosting | LanPhase::Joined => {
+            content.child(lobby(screen, narrow, window, cx))
+        }
         LanPhase::Unavailable | LanPhase::Connecting => content,
     };
     let back = match screen.phase {
@@ -730,6 +779,16 @@ pub(super) fn render(
                         ),
                 )
                 .child(content)
+                .when(playing, |panel| {
+                    // Keep the composer accessible while the roster and maps scroll.
+                    panel.child(
+                        div()
+                            .flex_shrink_0()
+                            .px_4()
+                            .pb_4()
+                            .child(chat(view, screen, window, cx)),
+                    )
+                })
                 .child(footer),
         )
         .into_any_element()
@@ -748,7 +807,7 @@ mod tests {
         };
         assert!(screen.permits(&join("Comandante", "192.168.1.20")));
         assert!(screen.permits(&join("指揮官", "192.168.1.2")));
-        for name in ["  ", "abcdefghijklm", "小小小小小小", "bad\nname"] {
+        for name in ["  ", "abcdefghijklm", "小小小小小", "bad\nname"] {
             assert!(!screen.permits(&join(name, "192.168.1.20")));
             assert!(!screen.permits(&LanAction::Host { name: name.into() }));
         }
@@ -836,6 +895,16 @@ mod tests {
     }
 
     #[test]
+    fn gallery_fits_whole_rows_at_every_window_height() {
+        for height in 400..=2160 {
+            let (total, preview) = gallery_size(height as f32);
+            let rows = (total + 6.) / (preview + 46.);
+            assert!(rows == 2. || rows == 3.);
+            assert!((48. ..=110.).contains(&preview));
+        }
+    }
+
+    #[test]
     fn map_navigation_skips_ineligible_maps_and_stops_at_edges() {
         let mut screen = LanScreen {
             phase: LanPhase::Hosting,
@@ -849,15 +918,17 @@ mod tests {
             map: Some(1),
             ..Default::default()
         };
-        assert_eq!(map_target(&screen, "up"), None);
-        assert_eq!(map_target(&screen, "down"), Some(3));
+        assert_eq!(map_target(&screen, 3, "right"), Some(3));
+        assert_eq!(map_target(&screen, 3, "down"), None);
+        assert_eq!(map_target(&screen, 2, "up"), None);
+        assert_eq!(map_target(&screen, 2, "down"), Some(3));
         screen.map = Some(3);
-        assert_eq!(map_target(&screen, "down"), None);
-        assert_eq!(map_target(&screen, "up"), Some(1));
-        assert_eq!(map_target(&screen, "home"), Some(1));
-        assert_eq!(map_target(&screen, "end"), Some(3));
+        assert_eq!(map_target(&screen, 2, "down"), None);
+        assert_eq!(map_target(&screen, 2, "up"), Some(1));
+        assert_eq!(map_target(&screen, 2, "home"), Some(1));
+        assert_eq!(map_target(&screen, 2, "end"), Some(3));
         screen.phase = LanPhase::Joined;
-        assert_eq!(map_target(&screen, "home"), None);
+        assert_eq!(map_target(&screen, 2, "home"), None);
     }
 
     #[test]

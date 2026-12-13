@@ -114,6 +114,7 @@ pub mod menus;
 pub mod options_host_bridge;
 pub mod process_animate_window;
 pub mod shell;
+pub mod native_skirmish;
 pub mod skirmish_preferences;
 pub mod skirmish_setup;
 pub mod ui_globals;

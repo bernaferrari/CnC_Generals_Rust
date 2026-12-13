@@ -179,6 +179,26 @@ pub(super) fn set_owned_options_scroll(layout: &WindowLayout, value: f32, range:
         }
     }
 }
+/// Editable values shared by the original and native Options screens.
+#[derive(Clone, Debug)]
+pub struct NativeOptionsValues {
+    pub base: HostOptionsApply,
+    pub use_shadow_volumes: bool,
+    pub use_shadow_decals: bool,
+    pub use_cloud_map: bool,
+    pub use_light_map: bool,
+    pub show_soft_water_edge: bool,
+    pub extra_animations: bool,
+    pub no_dynamic_lod: bool,
+    pub unlock_fps: bool,
+    pub heat_effects: bool,
+    pub building_occlusion: bool,
+    pub show_props: bool,
+    pub send_delay: bool,
+    pub texture_resolution: i32,
+    pub particle_cap: i32,
+}
+
 /// Options Menu implementation
 pub struct OptionsMenu {
     projected_window: Option<ProjectedWindowSize>,
@@ -639,30 +659,28 @@ impl OptionsMenu {
     ) {
         self.populate_controls_with_camera_input(None, receiving_manager, effects);
     }
-    pub(super) fn populate_controls_with_camera_input(
+    // OptionsMenu.cpp reads the same installed preferences and live defaults
+    // for the two presentations. No window is required for this observation.
+    fn read_options(
         &mut self,
-        owned: Option<(&WindowLayout, &OptionsCameraInputObservation)>,
-        receiving_manager: &mut crate::gui::window_manager::WindowManager,
-        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
-    ) {
-        self.load_resolution_modes();
-
-        let pref = self.load_preferences();
-
+        observation: Option<&OptionsCameraInputObservation>,
+        pref: &UserPreferences,
+        effects: &WindowEventEffects<'_>,
+    ) -> NativeOptionsValues {
         let global = runtime_global_data::read();
 
-        let alternate_mouse = owned.and_then(|(_, view)| view.right_click_orders)
+        let alternate_mouse = observation.and_then(|view| view.right_click_orders)
             .unwrap_or_else(|| pref.get_bool_or("UseAlternateMouse", global.use_alternate_mouse));
         let retaliation = pref.get_bool_or("Retaliation", global.client_retaliation_mode_enabled);
         let double_click_attack_move =
             pref.get_bool_or("UseDoubleClickAttackMove", global.double_click_attack_move);
         let language_filter = pref.get_bool_or("LanguageFilter", global.language_filter_pref);
         let send_delay = pref.get_bool_or("SendDelay", global.firewall_send_delay);
-        let save_camera = owned
-            .map(|(_, view)| view.save_camera)
+        let save_camera = observation
+            .map(|view| view.save_camera)
             .unwrap_or_else(|| pref.save_camera_in_replays());
-        let use_camera = owned
-            .map(|(_, view)| view.use_camera)
+        let use_camera = observation
+            .map(|view| view.use_camera)
             .unwrap_or_else(|| pref.use_camera_in_replays());
         let draw_anchor = game_engine::common::user_preferences::scroll_anchor_pref_enabled(
             pref.get_string("DrawScrollAnchor")
@@ -687,14 +705,10 @@ impl OptionsMenu {
             .get_int("VoiceVolume")
             .unwrap_or((global.voice_volume_factor * 100.0) as i32);
         let gamma = pref.get_int_or("Gamma", 50);
-        let scroll_speed = if owned.is_none() {
-            Some(pref.get_int_or(
-                "ScrollFactor",
-                (global.keyboard_default_scroll_factor * 100.0) as i32,
-            ))
-        } else {
-            None
-        };
+        let scroll_speed = observation.map_or_else(
+            || pref.get_int_or("ScrollFactor", (global.keyboard_default_scroll_factor * 100.0) as i32),
+            |view| (view.scroll_factor * 100.) as i32,
+        );
         let anti_aliasing = pref
             .get_int_or("AntiAliasing", global.anti_alias_box_value)
             .clamp(0, 2) as usize;
@@ -770,11 +784,100 @@ impl OptionsMenu {
             }
         };
         let resolution = self.projected_window.map_or(resolution, |window| window.current);
-        let resolution_index = self
-            .resolution_modes
-            .iter()
-            .position(|mode| *mode == resolution)
-            .unwrap_or(0);
+        NativeOptionsValues {
+            base: HostOptionsApply {
+                resolution, music_volume, sfx_volume, voice_volume, gamma_slider: gamma, scroll_speed,
+                alternate_mouse, retaliation, double_click_attack_move, language_filter,
+                save_camera, use_camera, draw_anchor, move_anchor, anti_aliasing: anti_aliasing as i32, detail_index,
+            },
+            use_shadow_volumes, use_shadow_decals, use_cloud_map, use_light_map, show_soft_water_edge,
+            extra_animations, no_dynamic_lod, unlock_fps, heat_effects,
+            building_occlusion, show_props, send_delay, texture_resolution, particle_cap,
+        }
+    }
+
+    pub fn open_native(
+        observation: &OptionsCameraInputObservation,
+        preferences: &UserPreferences,
+        effects: &mut WindowEventEffects<'_>,
+    ) -> (NativeOptionsValues, Vec<(i32, i32)>) {
+        let mut menu = Self::new();
+        menu.projected_window = observation.projected_window;
+        menu.load_resolution_modes();
+        let values = menu.read_options(Some(observation), preferences, effects);
+        menu.apply_native_anchors(&values.base, effects);
+        (values, menu.resolution_modes)
+    }
+
+    pub fn apply_native_anchors(&mut self, values: &HostOptionsApply, effects: &mut WindowEventEffects<'_>) {
+        self.init_ids();
+        self.apply_immediate_checkbox_effect(self.check_draw_anchor_id, values.draw_anchor, effects);
+        self.apply_immediate_checkbox_effect(self.check_move_anchor_id, values.move_anchor, effects);
+    }
+
+    pub fn accept_native(
+        values: NativeOptionsValues,
+        projected_window: Option<ProjectedWindowSize>,
+        modern: bool,
+        preferences: &mut UserPreferences,
+        terrain: &mut dyn FnMut(TerrainLodEffect),
+        effects: &mut WindowEventEffects<'_>,
+    ) {
+        let mut menu = Self::new();
+        menu.projected_window = projected_window;
+        let scroll = Some(values.base.scroll_speed);
+        preferences.set_bool("ModernCamera", modern);
+        Self::set_yes_no(preferences, "SendDelay", values.send_delay);
+        if values.base.detail_index == 3 {
+            preferences.set_int("TextureReduction", 2 - values.texture_resolution);
+            preferences.set_int("MaxParticleCount", values.particle_cap);
+            for (key, value) in [
+                ("UseShadowVolumes", values.use_shadow_volumes),
+                ("UseShadowDecals", values.use_shadow_decals),
+                ("UseCloudMap", values.use_cloud_map),
+                ("UseLightMap", values.use_light_map),
+                ("ShowSoftWaterEdge", values.show_soft_water_edge),
+                ("ExtraAnimations", values.extra_animations),
+                ("DynamicLOD", !values.no_dynamic_lod),
+                ("HeatEffects", values.heat_effects),
+                ("BuildingOcclusion", values.building_occlusion),
+                ("ShowTrees", values.show_props),
+            ] {
+                Self::set_yes_no(preferences, key, value);
+            }
+        }
+        menu.apply_options_with_preferences(
+            Some(values.base), preferences, Some(OwnedOptionsInput { scroll, modern }),
+            Some(terrain), effects,
+        );
+    }
+
+    pub fn recommended_detail() -> usize {
+        Self::detail_index_from_name(&game_engine::common::game_lod::find_static_lod_level())
+    }
+
+    pub(super) fn populate_controls_with_camera_input(
+        &mut self,
+        owned: Option<(&WindowLayout, &OptionsCameraInputObservation)>,
+        receiving_manager: &mut crate::gui::window_manager::WindowManager,
+        effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+    ) {
+        self.load_resolution_modes();
+
+        let pref = self.load_preferences();
+
+        let NativeOptionsValues {
+            base: HostOptionsApply {
+                resolution, music_volume, sfx_volume, voice_volume, gamma_slider: gamma, scroll_speed,
+                alternate_mouse, retaliation, double_click_attack_move, language_filter,
+                save_camera, use_camera, draw_anchor, move_anchor, anti_aliasing, detail_index,
+            },
+            use_shadow_volumes, use_shadow_decals, use_cloud_map, use_light_map, show_soft_water_edge,
+            extra_animations, no_dynamic_lod, unlock_fps, heat_effects,
+            building_occlusion, show_props, send_delay, texture_resolution, particle_cap,
+        } = self.read_options(owned.map(|(_, view)| view), &pref, effects);
+        let anti_aliasing = anti_aliasing as usize;
+        let resolution_index = self.resolution_modes.iter().position(|mode| *mode == resolution).unwrap_or(0);
 
         Self::set_combo_items(
             self.combo_anti_aliasing_id,
@@ -955,7 +1058,7 @@ impl OptionsMenu {
 
         if let Some((layout, observation)) = owned {
             set_owned_options_scroll(layout, observation.scroll_factor, true);
-        } else if let Some(scroll_speed) = scroll_speed {
+        } else {
             Self::set_slider_range_and_value(
                 self.slider_scroll_speed_id,
                 0,
@@ -1205,11 +1308,14 @@ impl OptionsMenu {
         let in_active_match = Self::in_active_match(effects);
         // Only Accept writes a window size. Keep it out of the classic
         // adapter's change-and-confirm path, including while a match is paused.
-        let resolution = if self.projected_window.is_some() && host.is_none() {
-            let selected = effects.with_manager(|manager, effects| {
-                Self::combo_selected_index(self.combo_resolution_id, manager, effects)
+        let resolution = if self.projected_window.is_some() {
+            let selected = host.as_ref().map(|values| values.resolution).or_else(|| {
+                let index = effects.with_manager(|manager, effects| {
+                    Self::combo_selected_index(self.combo_resolution_id, manager, effects)
+                })?;
+                self.resolution_modes.get(index).copied()
             });
-            if let Some(&(width, height)) = selected.and_then(|i| self.resolution_modes.get(i)) {
+            if let Some((width, height)) = selected {
                 pref.set_string(ProjectedWindowSize::KEY, format!("{width} {height}"));
             }
             old_resolution
@@ -1254,9 +1360,13 @@ impl OptionsMenu {
                 Self::checkbox_value(self.check_language_filter_id, receiving_manager, effects)
             })
         });
-        let send_delay = effects.with_manager(|receiving_manager, effects| {
-            Self::checkbox_value(self.check_send_delay_id, receiving_manager, effects)
-        });
+        let send_delay = if host.is_some() {
+            pref.get_bool_or("SendDelay", false)
+        } else {
+            effects.with_manager(|receiving_manager, effects| {
+                Self::checkbox_value(self.check_send_delay_id, receiving_manager, effects)
+            })
+        };
         let save_camera = host.as_ref().map(|h| h.save_camera).unwrap_or_else(|| {
             if owns_camera_preferences {
                 pref.save_camera_in_replays()
@@ -1385,34 +1495,34 @@ impl OptionsMenu {
                 .or(default_scroll)
                 .map(|value| value.clamp(0, 100)),
         };
-        let music_volume = effects
-            .with_manager(|receiving_manager, effects| {
-                Self::slider_value_opt(self.slider_music_volume_id, receiving_manager, effects)
+        let music_volume = host.as_ref().map(|h| h.music_volume).or_else(|| {
+            effects.with_manager(|manager, effects| {
+                Self::slider_value_opt(self.slider_music_volume_id, manager, effects)
             })
-            .or_else(|| host.as_ref().map(|h| h.music_volume))
+        })
             .unwrap_or_else(|| pref.get_int_or("MusicVolume", default_music))
             .clamp(0, 100);
-        let sfx_volume = effects
-            .with_manager(|receiving_manager, effects| {
-                Self::slider_value_opt(self.slider_sfx_volume_id, receiving_manager, effects)
+        let sfx_volume = host.as_ref().map(|h| h.sfx_volume).or_else(|| {
+            effects.with_manager(|manager, effects| {
+                Self::slider_value_opt(self.slider_sfx_volume_id, manager, effects)
             })
-            .or_else(|| host.as_ref().map(|h| h.sfx_volume))
+        })
             .unwrap_or_else(|| pref.get_int_or("SFXVolume", default_sfx))
             .clamp(0, 100);
-        let voice_volume = effects
-            .with_manager(|receiving_manager, effects| {
-                Self::slider_value_opt(self.slider_voice_volume_id, receiving_manager, effects)
+        let voice_volume = host.as_ref().map(|h| h.voice_volume).or_else(|| {
+            effects.with_manager(|manager, effects| {
+                Self::slider_value_opt(self.slider_voice_volume_id, manager, effects)
             })
-            .or_else(|| host.as_ref().map(|h| h.voice_volume))
+        })
             .unwrap_or_else(|| pref.get_int_or("VoiceVolume", default_voice))
             .clamp(0, 100);
         let (sfx_2d_volume, sfx_3d_volume, sfx_2d_factor, sfx_3d_factor) =
             Self::split_sfx_volume_for_relative(sfx_volume, Self::current_relative_2d_volume());
-        let gamma_slider = effects
-            .with_manager(|receiving_manager, effects| {
-                Self::slider_value_opt(self.slider_gamma_id, receiving_manager, effects)
+        let gamma_slider = host.as_ref().map(|h| h.gamma_slider).or_else(|| {
+            effects.with_manager(|manager, effects| {
+                Self::slider_value_opt(self.slider_gamma_id, manager, effects)
             })
-            .or_else(|| host.as_ref().map(|h| h.gamma_slider))
+        })
             .unwrap_or_else(|| pref.get_int_or("Gamma", 50))
             .clamp(0, 100);
         let texture_resolution = if host_apply {

@@ -142,8 +142,23 @@ impl Drop for WindowVideo {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum LoadMovieLayer {
+    Background,
+    Left,
+    Right,
+    Versus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum VideoTarget {
+    Window(usize),
+    Loading(LoadMovieLayer),
+}
+
 pub struct WindowVideoManager {
-    playing_videos: HashMap<usize, WindowVideo>,
+    playing_videos: HashMap<VideoTarget, WindowVideo>,
+    host_loading: bool,
     stop_all_movies: bool,
     pause_all_movies: bool,
     objective_movie_index: u8,
@@ -161,6 +176,7 @@ impl WindowVideoManager {
     pub fn new() -> Self {
         Self {
             playing_videos: HashMap::new(),
+            host_loading: false,
             stop_all_movies: false,
             pause_all_movies: false,
             objective_movie_index: 0,
@@ -188,6 +204,7 @@ impl WindowVideoManager {
     }
 
     pub fn reset(&mut self) {
+        self.host_loading = false;
         self.playing_videos.clear();
         self.objective_movie_index = 0;
         self.stop_all_movies = false;
@@ -207,19 +224,24 @@ impl WindowVideoManager {
             return;
         }
 
-        let keys: Vec<usize> = self.playing_videos.keys().cloned().collect();
+        let keys: Vec<_> = self.playing_videos.keys().cloned().collect();
         let mut remove_keys = Vec::new();
         for key in keys {
             let Some(win_video) = self.playing_videos.get_mut(&key) else {
                 continue;
             };
-            let Some(window) = win_video.window() else {
-                win_video.set_window_state(WindowVideoState::Stop);
-                remove_keys.push(key);
-                continue;
+            let window_hidden = match key {
+                VideoTarget::Loading(_) => false,
+                VideoTarget::Window(_) => {
+                    let Some(window) = win_video.window() else {
+                        win_video.set_window_state(WindowVideoState::Stop);
+                        remove_keys.push(key);
+                        continue;
+                    };
+                    let hidden = window.borrow().is_hidden();
+                    hidden
+                }
             };
-
-            let window_hidden = window.borrow().is_hidden();
             if observe_window_visibility
                 && win_video.state() == WindowVideoState::Hidden
                 && !window_hidden
@@ -305,29 +327,64 @@ impl WindowVideoManager {
     ) -> bool {
         self.stop_and_remove_movie(&window);
 
-        let mut stream = self.open_stream(movie_name.clone());
-        let Some(stream_ref) = stream.as_ref() else {
+        let Some(mut video) = self.open_movie(movie_name, play_type) else {
             return false;
         };
-        let (width, height) = (stream_ref.width().max(1), stream_ref.height().max(1));
+        video.window = Some(Rc::downgrade(&window));
+        window.borrow_mut().set_video_buffer(video.video_buffer());
+        self.playing_videos.insert(window_key(&window), video);
+        true
+    }
 
+    fn open_movie(
+        &mut self,
+        movie_name: String,
+        play_type: WindowVideoPlayType,
+    ) -> Option<WindowVideo> {
+        let stream = self.open_stream(movie_name.clone())?;
         let buffer = VideoBufferHandle::new(SoftwareVideoBuffer::new(VideoBufferType::X8R8G8B8));
-        if !buffer.lock().allocate(width as u32, height as u32) {
-            stream.take();
-            return false;
+        if !buffer.lock().allocate(stream.width().max(1) as u32, stream.height().max(1) as u32) {
+            return None;
         }
-
-        let mut win_video = WindowVideo::new();
-        if let Some(stream) = stream.take() {
-            win_video.init(window.clone(), movie_name, play_type, buffer, stream);
-            self.playing_videos.insert(window_key(&window), win_video);
-        } else {
-            return false;
-        }
-
         self.pause_all_movies = false;
         self.stop_all_movies = false;
+        Some(WindowVideo {
+            window: None,
+            movie_name,
+            play_type,
+            video_buffer: Some(buffer),
+            video_stream: Some(stream),
+            state: WindowVideoState::Play,
+        })
+    }
+
+    pub(crate) fn begin_host_loading(&mut self) {
+        self.host_loading = true;
+    }
+
+    pub(crate) fn host_loading(&self) -> bool {
+        self.host_loading
+    }
+
+    pub(crate) fn play_host_load_movie(
+        &mut self,
+        layer: LoadMovieLayer,
+        name: &str,
+        play_type: WindowVideoPlayType,
+    ) -> bool {
+        let target = VideoTarget::Loading(layer);
+        self.playing_videos.remove(&target);
+        let Some(video) = self.open_movie(name.to_owned(), play_type) else {
+            return false;
+        };
+        self.playing_videos.insert(target, video);
         true
+    }
+
+    pub fn load_frame(&self, layer: LoadMovieLayer) -> Option<(u32, u32, Vec<u8>)> {
+        let video = self.playing_videos.get(&VideoTarget::Loading(layer))?;
+        let frame = super::game_window::read_video_frame(&video.video_buffer()?)?;
+        Some((frame.width, frame.height, frame.data))
     }
 
     pub fn pause_movie(&mut self, window: &Rc<RefCell<GameWindow>>) {
@@ -434,8 +491,8 @@ impl WindowVideoManager {
     }
 }
 
-fn window_key(window: &Rc<RefCell<GameWindow>>) -> usize {
-    Rc::as_ptr(window) as usize
+fn window_key(window: &Rc<RefCell<GameWindow>>) -> VideoTarget {
+    VideoTarget::Window(Rc::as_ptr(window) as usize)
 }
 
 impl WindowVideoManager {
@@ -1037,8 +1094,31 @@ pub(crate) mod load_movie_tests {
             ready: ready.clone(),
             trace: trace.clone(),
         }));
-        manager.playing_videos.insert(key, video);
+        manager.playing_videos.insert(VideoTarget::Window(key), video);
         (ready, trace)
+    }
+
+    #[test]
+    fn windowless_layers_advance_portraits_once_while_the_background_is_held() {
+        crate::test_support::ensure_ambient_host();
+        let mut manager = WindowVideoManager::new();
+        manager.begin_host_loading();
+        let (_, background) = insert(&mut manager, 1, "Background");
+        let (_, portrait) = insert(&mut manager, 2, "Portrait");
+        for (id, layer) in [(1, LoadMovieLayer::Background), (2, LoadMovieLayer::Left)] {
+            let video = manager.playing_videos.remove(&VideoTarget::Window(id)).unwrap();
+            assert!(video.video_buffer().unwrap().lock().allocate(1, 1));
+            manager.playing_videos.insert(VideoTarget::Loading(layer), video);
+        }
+        manager.hold_load_movie("Background");
+        manager.update();
+        assert!(background.lock().unwrap().is_empty());
+        assert_eq!(*portrait.lock().unwrap(), [("decompress", 0), ("render", 0), ("next", 0)]);
+        assert_eq!(manager.load_frame(LoadMovieLayer::Left).unwrap().2.len(), 4);
+        assert!(manager.load_frame(LoadMovieLayer::Right).is_none());
+        manager.reset();
+        assert!(manager.playing_videos.is_empty());
+        assert!(!manager.host_loading());
     }
 
     #[test]
@@ -1048,7 +1128,7 @@ pub(crate) mod load_movie_tests {
         let mut manager = WindowVideoManager::new();
         let (ready, trace) = insert(&mut manager, 1, "Campaign");
         manager.hold_load_movie("Campaign");
-        assert_eq!(manager.playing_videos[&1].state, WindowVideoState::Pause);
+        assert_eq!(manager.playing_videos[&VideoTarget::Window(1)].state, WindowVideoState::Pause);
         ready.store(false, Ordering::SeqCst);
         assert_eq!(
             manager.advance_load_movie("Campaign", LoadMovieAction::Skip),
@@ -1084,7 +1164,7 @@ pub(crate) mod load_movie_tests {
         let windows = [GameWindow::new(), GameWindow::new()].map(|window| Rc::new(RefCell::new(window)));
         for (i, window) in windows.iter().enumerate() {
             window.borrow_mut().clear_status(crate::gui::WindowStatus::HIDDEN);
-            manager.playing_videos.get_mut(&(i + 1)).unwrap().window = Some(Rc::downgrade(window));
+            manager.playing_videos.get_mut(&VideoTarget::Window(i + 1)).unwrap().window = Some(Rc::downgrade(window));
         }
         manager.hold_load_movie("Challenge");
         manager.advance_load_movie("Challenge", LoadMovieAction::Present);
@@ -1138,7 +1218,7 @@ pub(crate) mod load_movie_tests {
         );
         manager.finish_load_movie("Challenge", false, true);
         assert!(manager.movie_progress("Challenge").is_some());
-        assert_eq!(manager.playing_videos[&1].state, WindowVideoState::Pause);
+        assert_eq!(manager.playing_videos[&VideoTarget::Window(1)].state, WindowVideoState::Pause);
     }
 }
 

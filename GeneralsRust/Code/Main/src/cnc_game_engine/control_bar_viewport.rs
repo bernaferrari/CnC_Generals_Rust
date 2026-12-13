@@ -83,7 +83,7 @@ impl CnCGameEngine {
             None
         };
         let menu_world = self.receiving_menu_world_facts();
-        self.game_client.with_window_and_control_bar_effects(Some(menu_world), |effects, videos| {
+        let result = self.game_client.with_window_and_control_bar_effects(Some(menu_world), |effects, videos| {
             effects.admit_control_bar_callback_observation(receiving_callback_observation);
             effects.with_manager(|manager, effects| {
                 frame.apply_to_control_bar_with_selection(
@@ -102,7 +102,12 @@ impl CnCGameEngine {
                     },
                 )
             })
-        })
+        });
+        #[cfg(gpui_menu_native)]
+        if let Some(host) = self.gpui_menu.as_mut() {
+            host.observer_roster = roster;
+        }
+        result
     }
     fn control_bar_parent_handle(
         &self,

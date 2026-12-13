@@ -6,6 +6,15 @@
 
 use crate::command_system::GameCommand;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LoadingStatus {
+    pub ready: usize,
+    pub loaded_slots: u16,
+    pub total: usize,
+    pub remaining: std::time::Duration,
+    pub timeout: std::time::Duration,
+}
+
 /// One chat message received over the live multiplayer session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveIncomingChat {
@@ -261,6 +270,7 @@ mod enabled {
         out_of_sync: bool,
         validated_crc_frames: u32,
         install_in_app_state: bool,
+        loading: Option<(std::time::Instant, std::time::Instant, std::time::Duration)>,
     }
 
     impl LiveMultiplayerSession {
@@ -280,6 +290,10 @@ mod enabled {
 
             let mut net_cfg = NetworkConfig::default();
             net_cfg.player_id = local_player_id;
+            // Local games use the chosen interface directly. No public address
+            // discovery or router mapping is needed for the LAN session.
+            net_cfg.nat.stun_servers.clear();
+            net_cfg.firewall.enabled = false;
             net_cfg.enable_compression = false;
             net_cfg.enable_encryption = false;
             net_cfg.protocol = TransportProtocol::Udp;
@@ -314,6 +328,7 @@ mod enabled {
                 out_of_sync: false,
                 validated_crc_frames: 0,
                 install_in_app_state,
+                loading: None,
             })
         }
 
@@ -439,56 +454,64 @@ mod enabled {
             setup: &game_client::gui::lan_setup::LanSetup,
             default_port: u16,
         ) -> Result<Option<Self>, String> {
+            Self::lan_config(setup, default_port)?
+                .map(Self::start)
+                .transpose()
+        }
+
+        /// Keep the admitted endpoints across client reset. Slot IPs are not
+        /// serialized in the common GameInfo snapshot.
+        #[cfg(feature = "game_client")]
+        pub(crate) fn lan_config(
+            setup: &game_client::gui::lan_setup::LanSetup,
+            port: u16,
+        ) -> Result<Option<LiveMultiplayerConfig>, String> {
             use game_client::gui::skirmish_setup::SlotState;
 
             let info = setup.game_info();
-            let local_slot = info.get_local_slot_num();
-            let local_player_id = u8::try_from(local_slot).unwrap_or(0);
-
+            let local_player_id = u8::try_from(info.get_local_slot_num())
+                .map_err(|_| "The LAN roster does not include this computer.")?;
             let mut peers = Vec::new();
-            let mut local_port = default_port;
-            for slot_idx in 0..8usize {
-                let Some(slot) = info.get_slot(slot_idx) else {
+            let mut addresses = std::collections::HashSet::new();
+            for index in 0..8 {
+                let Some(slot) = info.get_slot(index) else {
                     continue;
                 };
                 if slot.get_state() != SlotState::Player {
                     continue;
                 }
-                let ip_bits = slot.get_ip();
-                let ip = if ip_bits != 0 {
-                    Ipv4Addr::from(ip_bits)
-                } else {
-                    Ipv4Addr::LOCALHOST
-                };
-                let port = default_port;
-                if slot_idx as u8 == local_player_id {
-                    local_port = port;
+                let ip = Ipv4Addr::from(slot.get_ip());
+                if ip.is_unspecified()
+                    || ip.is_multicast()
+                    || ip.is_broadcast()
+                    || !addresses.insert(ip)
+                {
+                    return Err(format!(
+                        "Invalid or duplicate LAN address in slot {}.",
+                        index + 1
+                    ));
                 }
                 peers.push(PlayerEndpoint {
-                    player_id: slot_idx as u8,
+                    player_id: index as u8,
                     address: SocketAddr::new(IpAddr::V4(ip), port),
                     display_name: Some(slot.get_name().to_string()),
                     protocol: TransportProtocol::Udp,
                 });
             }
-
-            // Require at least one remote human peer (or explicit LAN multi-slot
-            // setup) before opening a live UDP lockstep session.
-            let has_remote_human = peers.iter().any(|p| p.player_id != local_player_id);
-            if !has_remote_human {
+            if peers.len() < 2 {
                 return Ok(None);
             }
-
-            let bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), local_port);
-            let session = Self::start(LiveMultiplayerConfig {
+            let bind_addr = peers
+                .iter()
+                .find(|p| p.player_id == local_player_id)
+                .ok_or("The local LAN slot is not a human player.")?
+                .address;
+            Ok(Some(LiveMultiplayerConfig {
                 local_player_id,
                 bind_addr,
                 peers,
-                crc_interval: DEFAULT_CRC_INTERVAL,
-                enable_compression: false,
-                enable_encryption: false,
-            })?;
-            Ok(Some(session))
+                ..Default::default()
+            }))
         }
 
         pub fn local_player_id(&self) -> u8 {
@@ -570,33 +593,92 @@ mod enabled {
             self.expected_players.iter().all(|id| loaded.contains(id))
         }
 
-        /// C++ `GameLogic::isProgressComplete` / `testTimeOut` / `timeOutGameStart`
-        /// (`GameLogic.cpp:4268-4322`): wait until all expected peers report
-        /// `LoadComplete` or `TimeoutStart` arrives; on timeout, broadcast
-        /// `send_timeout_game_start()` to force-start the match.
-        pub fn wait_for_all_players_loaded(&mut self, timeout: std::time::Duration) -> bool {
+        // Loading control messages are consumed by the connection layer
+        // outside the lockstep frame queue. Send the progress receipt as
+        // well as LoadComplete so a late peer can observe it before frame 0.
+        fn announce_ready(&self) -> Result<(), String> {
+            self.runtime
+                .block_on(self.network.send_command(NetCommand::progress(
+                    self.local_player_id,
+                    game_network::commands::ProgressType::Loading,
+                    100,
+                )))
+                .map_err(|e| format!("Failed to announce map readiness: {e}"))
+        }
+
+        pub(crate) fn begin_loading_wait(
+            &mut self,
+            timeout: std::time::Duration,
+        ) -> Result<(), String> {
             self.mark_load_complete();
-            if self.expected_players.len() <= 1 || self.is_all_players_loaded() {
-                return true;
-            }
-            let started = std::time::Instant::now();
-            while !self.is_all_players_loaded() {
-                let _ = self.poll();
-                if self.is_all_players_loaded() {
-                    return true;
+            self.announce_ready()?;
+            let now = std::time::Instant::now();
+            self.loading = Some((now + timeout, now, timeout));
+            Ok(())
+        }
+
+        pub(crate) fn is_waiting_for_players(&self) -> bool {
+            self.loading.is_some()
+        }
+
+        pub(crate) fn loading_status(&self) -> Option<super::LoadingStatus> {
+            let (deadline, _, timeout) = self.loading?;
+            let loaded = self.loaded_players.lock();
+            let count = self
+                .expected_players
+                .iter()
+                .filter(|id| loaded.contains(*id))
+                .count();
+            Some(super::LoadingStatus {
+                ready: count,
+                loaded_slots: loaded.iter().fold(0, |mask, &id| mask | 1u16.checked_shl(id.into()).unwrap_or(0)),
+                total: self.expected_players.len(),
+                remaining: deadline.saturating_duration_since(std::time::Instant::now()),
+                timeout,
+            })
+        }
+
+        /// Service the loading barrier once. The host continues drawing and
+        /// processing input, but cannot advance simulation before all peers load.
+        pub(crate) fn poll_loading(&mut self) -> Result<bool, String> {
+            let Some((deadline, last, timeout)) = self.loading else {
+                return Ok(true);
+            };
+            self.poll()?;
+            self.runtime.block_on(async {
+                for &id in &self.expected_players {
+                    if self.network.player_load_progress(id).await == Some(100) {
+                        self.loaded_players.lock().insert(id);
+                    }
                 }
-                if started.elapsed() >= timeout {
-                    let network = Arc::clone(&self.network);
-                    let _ = self
-                        .runtime
-                        .block_on(async { network.send_timeout_game_start().await });
-                    self.timeout_game_start
-                        .store(true, std::sync::atomic::Ordering::SeqCst);
-                    return false;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(10));
+            });
+            let now = std::time::Instant::now();
+            if self.is_all_players_loaded() {
+                self.announce_ready()?;
+                self.loading = None;
+                return Ok(true);
             }
-            true
+            if now >= deadline {
+                return Err("Timed out waiting for the other players to load.".into());
+            }
+            if now.duration_since(last) >= std::time::Duration::from_millis(500) {
+                self.announce_ready()?;
+                self.loading = Some((deadline, now, timeout));
+            }
+            Ok(false)
+        }
+
+        pub fn wait_for_all_players_loaded(&mut self, timeout: std::time::Duration) -> bool {
+            if self.begin_loading_wait(timeout).is_err() {
+                return false;
+            }
+            loop {
+                match self.poll_loading() {
+                    Ok(true) => return true,
+                    Err(_) => return false,
+                    Ok(false) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
+            }
         }
 
         /// Broadcast our local command count (`FrameInfo`) for every unsealed
@@ -654,9 +736,9 @@ mod enabled {
         /// chat events; and validate any executed peer `LogicCRC`s.
         pub fn poll(&mut self) -> Result<(), String> {
             let network = Arc::clone(&self.network);
-            self.runtime.block_on(async {
-                let _ = network.update().await;
-            });
+            self.runtime
+                .block_on(network.update())
+                .map_err(|error| format!("LAN session update failed: {error}"))?;
 
             loop {
                 match self.chat_rx.try_recv() {
@@ -720,6 +802,17 @@ mod enabled {
             self.incoming_chat.lock().drain(..).collect()
         }
 
+        fn detach_network(&mut self) {
+            // A retired session may be dropped after a replacement was
+            // installed, or after the host already released its services.
+            if std::mem::take(&mut self.install_in_app_state)
+                && game_engine::common::common_services::published_common_services().is_some()
+                && game_network::get_network().is_some_and(|net| Arc::ptr_eq(&net, &self.network))
+            {
+                let _ = game_network::clear_network();
+            }
+        }
+
         /// Gracefully send `PlayerLeave`, flush disconnect receipts into the
         /// optional replay recorder, unregister listeners, and shut down UDP.
         pub fn quit_and_shutdown(
@@ -741,9 +834,7 @@ mod enabled {
                     recorder.log_player_disconnect(&name, i32::from(slot));
                 }
             }
-            if self.install_in_app_state {
-                let _ = game_network::clear_network();
-            }
+            self.detach_network();
         }
     }
 
@@ -752,9 +843,7 @@ mod enabled {
             if let Some(id) = self.listener_id.take() {
                 self.network.unregister_frame_listener(id);
             }
-            if self.install_in_app_state {
-                let _ = game_network::clear_network();
-            }
+            self.detach_network();
         }
     }
 }
@@ -798,6 +887,9 @@ mod disabled {
             Vec::new()
         }
         pub fn mark_load_complete(&self) {}
+        pub(crate) fn loading_status(&self) -> Option<super::LoadingStatus> {
+            None
+        }
         pub fn is_all_players_loaded(&self) -> bool {
             true
         }
@@ -883,6 +975,81 @@ mod tests {
         assert_eq!(decoded.player_id, 1);
         assert_eq!(decoded.selected_units, original.selected_units);
         assert_eq!(decoded.command_type, original.command_type);
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn lan_config_uses_the_selected_interface_and_rejects_a_missing_local_slot() {
+        use game_client::gui::{lan_setup::LanSetup, skirmish_setup::SlotState};
+        use game_engine::common::common_services::{CommonServices, with_common_services};
+        let services = Arc::new(CommonServices::new());
+        with_common_services(&services, || {
+            let mut setup = LanSetup::default();
+            let info = setup.game_info_mut();
+            info.enter_game();
+            info.set_local_ip(0xC0A8_0102);
+            info.get_slot_mut(0)
+                .unwrap()
+                .set_state(SlotState::Player, "Host".into(), 0xC0A8_0101);
+            assert!(LiveMultiplayerSession::lan_config(&setup, 8088).is_err());
+            setup.game_info_mut().get_slot_mut(3).unwrap().set_state(
+                SlotState::Player,
+                "Guest".into(),
+                0xC0A8_0102,
+            );
+            let config = LiveMultiplayerSession::lan_config(&setup, 8088)
+                .unwrap()
+                .unwrap();
+            assert_eq!(config.local_player_id, 3);
+            assert_eq!(config.bind_addr, "192.168.1.2:8088".parse().unwrap());
+            assert_eq!(config.peers.len(), 2);
+            setup.game_info_mut().get_slot_mut(4).unwrap().set_state(
+                SlotState::Player,
+                "Duplicate".into(),
+                0xC0A8_0102,
+            );
+            assert!(LiveMultiplayerSession::lan_config(&setup, 8088).is_err());
+        });
+    }
+
+    #[test]
+    fn loading_control_messages_release_both_udp_peers_without_gameplay_ticks() {
+        use game_engine::common::common_services::{CommonServices, with_common_services};
+        let services = Arc::new(CommonServices::new());
+        with_common_services(&services, || {
+            let bind = "127.0.0.1:0".parse().unwrap();
+            let mut a = LiveMultiplayerSession::bind(0, bind, 4, false).unwrap();
+            let mut b = LiveMultiplayerSession::bind(1, bind, 4, false).unwrap();
+            let peers = [a.local_addr(), b.local_addr()]
+                .into_iter()
+                .enumerate()
+                .map(|(id, address)| PlayerEndpoint {
+                    player_id: id as u8,
+                    address,
+                    display_name: None,
+                    protocol: TransportProtocol::Udp,
+                })
+                .collect::<Vec<_>>();
+            a.start_with_peers(&peers).unwrap();
+            b.start_with_peers(&peers).unwrap();
+            a.begin_loading_wait(Duration::from_secs(8)).unwrap();
+            assert!(!a.poll_loading().unwrap());
+            let status = a.loading_status().unwrap();
+            assert_eq!((status.ready, status.total), (1, 2));
+            assert!(status.remaining <= status.timeout);
+            b.begin_loading_wait(Duration::from_secs(8)).unwrap();
+            loop {
+                let both_ready = a.poll_loading().unwrap() & b.poll_loading().unwrap();
+                if both_ready {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(a.loading_status().is_none());
+            assert!(b.loading_status().is_none());
+            a.quit_and_shutdown(None);
+            b.quit_and_shutdown(None);
+        });
     }
 
     #[test]

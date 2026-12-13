@@ -105,8 +105,10 @@ pub fn toggle_diplomacy(
     mut selected: Option<&mut GameWindow>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     super::super::quit_menu::hide_quit_menu(manager, selected.as_deref_mut(), effects);
-    let show = main_window(effects)
-        .is_none_or(|window| with_window(&window, selected.as_deref_mut(), |w| w.is_hidden()));
+    let show = match main_window(effects) {
+        Some(window) => with_window(&window, selected.as_deref_mut(), |w| w.is_hidden()),
+        None => !effects.with_diplomacy(|owner| owner.active),
+    };
     if show {
         show_diplomacy(immediate, manager, effects, selected)
     } else {
@@ -129,7 +131,21 @@ fn show_diplomacy(
         return Ok(());
     }
     let multiplayer = facts.multiplayer;
+    let host_presents = manager.native_layouts_only();
+    if host_presents && main_window(effects).is_some() {
+        // A hidden retained layout from the previous backend must not own
+        // visibility or input once the host takes over the communicator.
+        reset_diplomacy(manager, effects)?;
+    }
     admit(facts, effects);
+    if host_presents {
+        effects.with_diplomacy(|owner| {
+            if !owner.retiring {
+                owner.active = true;
+            }
+        });
+        return Ok(());
+    }
     let (layout, window, created) = if let Some(window) = main_window(effects) {
         let layout = effects
             .with_diplomacy(|o| o.ui.layout.clone())
@@ -262,7 +278,7 @@ pub fn is_diplomacy_active(owner: &DiplomacyCallbacks) -> bool {
         .ui
         .window
         .as_ref()
-        .is_some_and(|w| !w.borrow().is_hidden())
+        .map_or(owner.active, |w| !w.borrow().is_hidden())
 }
 pub fn get_briefing_text_list(owner: &DiplomacyCallbacks) -> Vec<String> {
     owner.briefing_list.clone()

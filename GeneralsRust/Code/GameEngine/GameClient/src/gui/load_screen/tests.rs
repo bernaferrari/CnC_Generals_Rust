@@ -198,7 +198,7 @@ mod tests {
         }
     }
 
-    fn load_screen_slot(
+    pub(super) fn load_screen_slot(
         player_name: &str,
         side_name: &str,
         team_number: i32,
@@ -502,6 +502,7 @@ mod tests {
 
 #[cfg(test)]
 mod runtime_owner_tests {
+    use super::tests::load_screen_slot;
     include!("tests/owner.rs");
 
     use super::fixture_owner::{AudioTrace, LoadScreenFixture, accepted_handle};

@@ -478,9 +478,8 @@ pub fn quit_native_shell(effects: &mut WindowEventEffects<'_>) {
 }
 
 /// MainMenu.cpp separates selecting a side from committing its difficulty.
-/// In the native shell these are one semantic request. Only the Challenge
-/// roster still needs a shell layout. An ordinary campaign has no animation
-/// to finish and must never enqueue a WND shutdown receipt.
+/// A native challenge prepares GameInfo for the general picker. Ordinary
+/// campaigns can enqueue their first mission immediately.
 pub fn launch_native_campaign(
     side: &str,
     difficulty: u8,
@@ -523,18 +522,13 @@ fn launch_campaign_from_profile(
             return Err(format!("Missing first mission for {side}"));
         }
         manager.set_campaign(side);
-    } else if effects.window_manager_owner.is_none() {
-        return Err("Challenge roster unavailable".into());
     }
     manager.set_game_difficulty(MainMenu::to_campaign_difficulty(diff));
     MainMenu::record_campaign_difficulty(diff, effects, profile);
     if challenge {
-        MainMenu::execute_action(
-            PendingMainMenuAction::PushShellScreen("Menus/ChallengeMenu.wnd"),
-            None,
-            effects,
-            None,
-        );
+        if let Some(manager) = effects.campaign_manager.as_deref_mut() {
+            manager.init_challenge_game_info();
+        }
     } else {
         let descriptor = MainMenu::campaign_descriptor(effects)
             .ok_or_else(|| MainMenuError::CampaignNotSelected.to_string())?;

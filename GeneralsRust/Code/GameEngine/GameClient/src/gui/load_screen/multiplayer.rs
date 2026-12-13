@@ -1,5 +1,63 @@
 // Split from `gui/load_screen.rs` dump. Included by `load_screen/mod.rs`.
 
+// LoadScreen.cpp:1300-1410. The same GameInfo drives the legacy widgets
+// and a windowless host. Report progress by the original (possibly sparse)
+// player number, even though the rows displayed by either host are compact.
+fn initialize_multiplayer_progress(
+    context: &LoadScreenInitContext,
+    runtime: &mut LoadScreenOperation<'_>,
+) -> Vec<LoadScreenSlotInitContext> {
+    let slots = multiplayer_slot_contexts(context);
+    with_multiplayer_load_screen_state(
+        |state| {
+            *state = MultiplayerLoadScreenState::default();
+            state.local_player_id = context.local_team_number;
+            for (compact_slot, slot_context) in slots.iter().enumerate() {
+                if slot_context.player_id >= 0
+                    && (slot_context.player_id as usize) < MAX_LOAD_SCREEN_SLOTS
+                {
+                    state.player_lookup[slot_context.player_id as usize] = compact_slot as i32;
+                }
+            }
+        },
+        runtime,
+    );
+    slots
+}
+
+pub fn begin_windowless_multiplayer_load(
+    context: &LoadScreenInitContext,
+    runtime: &mut LoadScreenOperation<'_>,
+) -> LoadScreenInitContext {
+    play_multiplayer_load_screen_music(&context.local_load_screen_music, runtime);
+    let mut view = context.clone();
+    view.slots = initialize_multiplayer_progress(context, runtime);
+    let prefix = "MultiplayerLoadScreen.wnd";
+    view.local_general_portrait = context.local_general_portrait.clone().or_else(|| {
+        multiplayer_local_general_faction_logo(&context.local_template_name, prefix)
+            .or_else(|| multiplayer_local_general_faction_logo(&context.local_side_name, prefix))
+            .map(str::to_owned)
+    });
+    view.local_general_name = multiplayer_local_general_text_fallback(
+        &context.local_general_name,
+        &context.local_side_name,
+    ).to_owned();
+    view.local_general_features = multiplayer_local_general_text_fallback(
+        &context.local_general_features,
+        &context.local_side_name,
+    ).to_owned();
+    runtime.complete_callbacks();
+    view
+}
+
+pub fn end_windowless_multiplayer_load(runtime: &mut LoadScreenOperation<'_>) {
+    // The WND destructor sends this once before teardown. There is no root
+    // window for reset_load_screen to discover in this presentation mode.
+    runtime.effects.stop_the_music_fade();
+    runtime.complete_callbacks();
+    reset_multiplayer_load_screen_state(runtime);
+}
+
 fn initialize_multiplayer_windows(
     wm: &mut WindowManager,
     prefix: &str,
@@ -47,21 +105,7 @@ fn initialize_multiplayer_windows(
         &context.start_positions,
     );
 
-    let slots = multiplayer_slot_contexts(context);
-    with_multiplayer_load_screen_state(
-        |state| {
-            *state = MultiplayerLoadScreenState::default();
-            state.local_player_id = context.local_team_number;
-            for (compact_slot, slot_context) in slots.iter().enumerate() {
-                if slot_context.player_id >= 0
-                    && (slot_context.player_id as usize) < MAX_LOAD_SCREEN_SLOTS
-                {
-                    state.player_lookup[slot_context.player_id as usize] = compact_slot as i32;
-                }
-            }
-        },
-        runtime,
-    );
+    let slots = initialize_multiplayer_progress(context, runtime);
     for slot in 0..MAX_LOAD_SCREEN_SLOTS {
         set_progress_window(
             wm,

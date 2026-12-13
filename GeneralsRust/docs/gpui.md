@@ -12,7 +12,7 @@ Use `--ui gpui` or `--ui wnd` to switch the entire interface at launch. Both use
 | --- | --- | --- |
 | Original | Original | `./target/debug/generals --ui wnd` |
 | GPUI | Original | `./target/debug/generals --ui gpui --hud-backend wnd` |
-| GPUI | GPUI overlay | `./target/debug/generals --ui gpui` |
+| GPUI | Native GPUI | `./target/debug/generals --ui gpui` |
 
 The macOS host presents Metal directly under GPUI. Windows and Linux use the
 portable compositor, which transfers completed offscreen frames to GPUI with
@@ -93,11 +93,11 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 
 ## Local multiplayer
 
-Open **Multiplayer → Direct 1v1** in the modern GPUI shell. Use two computers on the same LAN with the same game version and map files. Enter the other computer’s displayed IPv4 address on each computer. Choose the same map and compare the eight-digit codes before both pressing **Start game**. Each computer needs UDP port 8088 available. The game waits up to 60 seconds for players to load.
+Open **Multiplayer** on computers running the same build on the same LAN. Use **Host lobby** on one computer and share its displayed IPv4 address. On each other computer enter a name and that address, then press **Join lobby** or Enter. Your name appears in gold. The host can click a battlefield or press Tab to focus the map gallery and use the arrow keys. Each preview shows the player limit. Maps too small for the lobby are dimmed. Changing maps clears guest readiness. **Start game** becomes available with two or more players once everyone has the map and is ready.
 
-Direct setup assigns Player 1 to the lower IPv4 address and Player 2 to the higher one. Both use random factions and the same deterministic seed. The code compares setup choices, including the map CRC when available. It does not confirm that the peer has connected.
+Each computer needs its own LAN IPv4 address. The lobby uses UDP 8086, discovery uses UDP 8087, and the match uses UDP 8088. During loading, the game waits up to 60 seconds for all players. **Leave game** returns to the menu. Internet matchmaking is unavailable.
 
-**Host game** and **Join game** use the experimental LAN lobby. The current discovery and lobby listeners can compete for port 8086, and a guest may receive an incomplete roster. The UI requires a complete roster, installed map and readiness before starting a lobby match. Internet matchmaking is unavailable.
+**Direct 1v1** also supports manual setup without the lobby. Enter the other computer’s address on each machine, choose the same map, and compare the eight-digit codes before both pressing **Start game**. Player 1 has the lower IPv4 address. Both use random factions and a shared deterministic seed. The code compares setup choices, including the map CRC when available. It does not confirm that the peer has connected.
 
 For an offline build use `--no-default-features --features gpui-menu`. The Multiplayer page explains why LAN play is unavailable.
 
@@ -109,29 +109,26 @@ For an offline build use `--no-default-features --features gpui-menu`. The Multi
 | Match transitions | Startup, deployment with map start positions, mission briefings, pause, mission dialogs and score summaries | Engine progress, mission callbacks and movies |
 | Replays | Recording list, map information, playback and named copy, delete and overwrite prompts | Selected filename, recorder admission and confirmation callbacks |
 | Saved games | Continue, save browser, load, rename, overwrite and deletion prompts | Save manager, game data and file format |
-| Control bar | Frame, selected-unit grid, portraits, veterancy, upgrades, power and rank meters, faction grille, replay flag and general portrait, queued production, cash, construction, descriptions, disabled states, promotion alerts, flashes, shortcut tray slides and countdown clocks | WND screen coordinates, hit targets, pricing and actions |
+| Control bar | Native command grid, shortcuts, tooltips, selection, control groups, production queue, funds, power, rank and idle builders | Receiving command definitions, availability, pricing and the match command bridge |
 | Promotions and outcomes | Rank progress, available points, faction insignia, purchased powers and victory, defeat or observer banners | Rank thresholds, purchase eligibility, original artwork, callbacks and animation timing |
 | Mission overlays | Scripted popups, military captions and cursor, messages, named counters, countdowns and superweapon timers | Script triggers, placement, text and blink timing |
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
-| Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
 
-GPUI owns focus, scrolling, gestures and presentation. GameClient routes each projected press through `menu_button_route`. Ordinary buttons use the existing gadget directly. Options, restart and replay actions borrow the current game’s services for the callback. A rejected press ends there. Keep gameplay decisions in that shared callback so switching UI cannot change an order, spend money twice or confirm the wrong dialog.
+The modern GPUI shell builds its pages from the current game. Options, skirmish,
+the general picker, saved games, replays, pause and score reports use native
+actions. Some controls retain names ending in `.wnd` as action identifiers for
+localization and comparison. They do not require corresponding windows.
+The receiving game owns preferences, recording, saves, campaign state and orders.
 
-Modern GPUI owns startup, the main, Solo Play, difficulty, Multiplayer and saved-game pages, the
-exit confirmation and the credits roll. Their action IDs retain the decorated
-retail names so keyboard navigation, save previews and artwork work across
-both backends. These IDs do not require a corresponding window instance.
-The receiving game still owns campaign launch, saved games, music and exit.
+The default GPUI host disables script layout construction on its own window
+manager. An unexpected request logs the filename and fails before widget creation.
+The command grid, radar, promotions, mission notices, briefing and replay controls
+use GPUI hit testing. Switch to the original HUD with Ctrl+Shift+H or start
+with `--hud-backend wnd` to compare the same game using authored layouts.
+Use `--ui wnd` for the original shell and HUD. The legacy path retains its
+widget callbacks and ordered painting, including mod-provided layouts.
 
-Opening Options, skirmish, the general roster or the replay browser still admits
-an authored child layout. Match control state, promotions and interactive
-mission dialogs also use WND. Static outcome banners read the original
-geometry without creating a widget tree. Classic GPUI and WND retain the
-original shell for comparison.
-
-For projected layouts, GPUI handles menu hit testing and resolves button, checkbox and radio actions by control identity. It checks visibility, capture and modal scope before dispatching to the original gadget. Options, replay loading and restart use the named gadget with the current host’s preferences, recorder and game state. They no longer simulate clicks at WND coordinates. Skirmish start markers accept right clicks only when the original button enables them. WND retains the match hit targets, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child or missing required image leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
-
-WGPU supplies the 3D scene and annotations. The final unit text pass draws group numbers and formation letters once using the same projected health region as the icon pass. Both UI modes use this pass. GPUI handles menu composition and projects the original window paint commands for the match HUD. GPUI receives clipped atlas rectangles, rotation, tint and opacity directly from DrawImage, including the control bar frame and meters. The renderer builds triangles for a rejected image at its original position in the draw order. The control bar projects button captions, shortcut counts, three-piece button artwork and delivery progress directly. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
+WGPU supplies the 3D scene and annotations. Both modes draw unit labels once, aligned to the same projected health region. GPUI overlays the native controls and receives pointer input in logical pixels.
 
 In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. The original start callback still validates the lobby. In-game options continue the current match’s pause backdrop behind the hidden control bar.
 
@@ -139,17 +136,17 @@ The general picker follows its visible columns with the arrow keys. Home and End
 
 In the modern replay library, use Up and Down to move through recordings or Home and End to jump to either end. The selection scrolls into view. Enter or a double-click starts the selected replay when playback is enabled.
 
-The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, clicking a name or its faction icon selects the same player. The label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
+The battle report keeps Save Replay beside the match clock. In replay observer mode, select a player in the control bar to inspect their statistics and choose whose position to take over.
 
-The credits lead with the 2026 Rust rewrite by Bernardo Ferrari. Original Game Credits then uses the installed Credits.ini and localized game text in its original order. The replay browser sends Load through the original gadget and its forwarding panels. A full shell reset shuts down each stacked layout without restarting the main menu background map. Ordinary Back still initializes the newly exposed layout.
+The credits lead with the 2026 Rust rewrite by Bernardo Ferrari. Original Game Credits uses the installed Credits.ini and localized game text in the original order.
 
-Restart Mission goes through the original confirmation gadget in both modes. For a loaded skirmish, the new match takes its map, player slots, resolved armies, start positions and rules from the saved initial setup.
+Restart Mission requires confirmation. A loaded skirmish uses its saved map, player slots, armies, starting positions and rules.
 
 Continue, Load Game and Ctrl+L present the saved battlefield in GPUI before the synchronous restore. Older saves use the map preview when available. The original pump runs its callbacks and audio, then GPUI shows the admitted roster before handing off to the restored world.
 
-When the campaign or Challenge player provides a visible video buffer, GPUI projects the loading window repaint with its timed labels and portraits. A missing movie keeps the static briefing. The synchronous map load can hold the last frame until control returns to the window. Skirmish start markers use the visible WND button centers and the map rectangle excluding letterboxing. An empty assignment never reveals a player number.
-
-Unsupported textures or blend modes stay with WGPU. A missing portrait leaves the original command button in charge until the GPUI artwork is ready. The live 3D view and these fallbacks are separate from menu navigation.
+Campaign and Challenge loading use the active decoder’s frames, briefing
+text and timed portrait layers. A missing movie keeps the static briefing.
+Command buttons retain their native actions while the atlas loads.
 
 ## Campaign data and playback
 
@@ -163,7 +160,7 @@ python3 -B Code/Main/scripts/inventory_mission_ui.py "$GENERALS_RETAIL_DIR" --ch
 
 Add `--json` to inspect map names, script branches, action parameters and unresolved labels. The inventory includes dormant scripts. In the English retail archive, eight unresolved labels belong to disabled scripts with no references. Three more are in a disabled group shadowed by an earlier group of the same name. Inspect the script and group offsets again for modified maps. It checks the installed data independently of whether a player reaches a branch. Verify playback in the focused game window by watching a campaign introduction and both general portraits in Challenge, then check that the map starts.
 
-## Retail window inventory
+## Retail window inventory for the comparison backend
 
 To classify every layout in the installed Zero Hour archive and inspect the offline widget trees, run this from `GeneralsRust` on a desktop host.
 
@@ -211,7 +208,13 @@ use the dark launcher artwork, or `--light` to restore the default.
 
 Run the Main library tests with the same features and filter on `gpui_menu::`, `gpui_menu_host::`, `gpui_single_host::` and `graphics::ui_radar::`. In GameClient, `video_texture_reuse_tests::` checks that projection leaves scene annotations and unclaimed draws intact. The Challenge callback tests exercise the hidden roster after a game reset.
 
-For a live audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives, retained GPU draws and images accepted before tessellation. Compare the same scene with both HUD settings. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.
+To audit a native run, launch with
+`RUST_LOG=info,game_client_rust::gui::window_manager=debug` and `--ui gpui`.
+Check for `layouts=0, WND roots=[]` on shell activation. Any subsequent
+`Creating window` or `Unexpected WND layout request` before switching to the
+legacy backend indicates a regression.
+
+For a comparison-backend paint audit, set `RUST_LOG=warn,generals_main::cnc_game_engine::gpui_menu_host::surface=trace`. Each `GPUI winRepaint` record counts projected primitives, retained GPU draws and images accepted before tessellation. Compare the same scene with both HUD settings. A zero fallback count alone cannot detect an omitted callback. Verify the frame, command icons, tooltip, clocks and radar visually.
 
 For radar alerts, compare the same match with each HUD. A message alone should never trigger a chirp. The first visible draw plays RadarEvent once for each new marker except beacon pulses. Fake events never draw. Check that the marker rotates, shrinks, fades and disappears even when no unit moves. The GPUI test `marker_rotation_fade_and_expiry_are_independent_of_object_uploads` checks these stages, texture reuse and the next changed object layer. The in-game log should contain no failed RadarGeneric, RadarAlly, RadarAttack or DeathSmoke requests.
 
@@ -219,31 +222,31 @@ For a repeat-match check, start a skirmish and verify the map preview, roster an
 
 For a replay check, use a random opponent and leave start positions unassigned. Compare the final report with the replay summary, including the opponent name, elapsed time, map and zero scores. Check the log for replay desyncs even if the scores match. Repeat after relaunching the game to catch IDs that depend on startup order. Older port recordings may have lost random lobby choices, selected objects or the original template identities. Their missing data cannot be reconstructed reliably.
 
-At a 120 Hz frame limit, queue a unit and watch its radial shading and progress strip. Both use one sample from the control bar. The spy satellite button and shortcut must keep their cooldown shading through repeated repaints, including when switching HUDs. When a queue slot empties or a power becomes ready, the next update clears the shading. Use `generals_main::cnc_game_engine::gpui_menu_host::hud=trace` to inspect the sampled percentages.
+At a 120 Hz frame limit, queue a unit and watch its progress while moving the pointer. Check for a stable production strip, portrait and spy satellite shortcut.
 
-For the shortcut tray, unlock a power and clear the selection. Check that the tray slides into place and the recharge clock continues. Switch HUDs during recharge. When several sources provide the same power, the most ready source should determine the clock. Check that the tray slides out when the last source is lost.
+Unlock a power and clear the selection. The shortcut should stay above the HUD status row. Switch HUDs during recharge and verify that the timer continues.
 
 For replay file dialogs, use a temporary profile and an isolated Desktop. Verify the full filename before confirming a copy, deletion or overwrite. Move the selected file away while its delete dialog is open. Closing the resulting error should return to a refreshed list without affecting another recording.
 
-At 1344×756, compare the China cash frame, command cameos and radar against WND. GPUI images use the destination rectangle’s aspect ratio before fitting the atlas crop. This keeps the artwork aligned with the original hit targets on wide screens.
+At 1344×756, compare funds, available commands, health and radar with the original interface. Repeat in a small window and at high display density.
 
-Open promotions with the stars button while the HUD is refreshing. The nine-frame fade should finish, then a press held across multiple updates should purchase exactly one eligible promotion. Check the point balance, disabled alternatives and Done. Start a second match with a different faction to verify the window art changes with the control bar.
+Open Promotions from the HUD. Hold a purchase across multiple updates. One accepted click should deduct the correct number of points exactly once.
 
 In Challenge, select a general twice, hover a different portrait and then select it. Hover should leave the first checkmark in place. Selecting the second portrait should move the checkmark and leave Play available.
 
 At the end of a replay, compare the first statistic with its header across short and long player names. Replay Summary and Battle Report share a measured roster column with a cap for long names. Tactical Analysis sits directly below the last row. The classic score layout retains its own spacing.
 
-For each faction, compare the empty command grid with WND. The GPUI copy of the retail base texture extends the interior scanlines over the inset bevel. The metal trim, minimap, buttons and hit targets should stay fixed. Inspect occupied and empty transport slots after changing factions. The empty exit image comes from the active scheme.
+For each faction, check the empty command grid, a builder, a production structure and a mixed selection. Clicking a portrait narrows the selection. Shift removes a unit and Control selects matching units.
 
 Start the USA campaign with the briefing enabled. Adjacent identical opaque tiles can share a canvas within one clip. A late video decode consumes its frame interval without skipping packets. Check the transition into the mission, including translated military captions and the reopened briefing history. The receiving window manager resolves map strings before the base catalog. The native pass submits full-screen movie, copyright, letterbox bars and cinematic captions after the HUD and cursor. The video texture reuse tests check this order with a synthetic movie and a bold caption.
 
 In a USA skirmish, select the dozer and issue a move order. The destination ring should shrink and fade in place while the unit moves. Switch the HUD with Control + Shift + H and repeat. The GPUI pass starts before the order hints, retaining the original 16 segments and center dot, then draws the window tree above them. In the live Alpine Assault check the idle dozer HUD emitted 34 primitives, rising to 51 for the marker and returning to 34 after expiry.
 
-Select the China and GLA command centers in consecutive matches. Compare the frame, portrait, cash and available commands before and after the HUD switch. A disabled grayscale upgrade uses half the incoming image opacity. The frame and the cooldown artwork keep their own opacity. In GLA, check the small upgrade next to the building portrait.
+Select the China and GLA command centers in consecutive matches. Compare their portraits, cash and available commands before and after the HUD switch.
 
-In skirmish, press Tab or click the speech bubble to open the match roster. The compact GPUI panel has one row per occupied slot. Each row pairs the faction emblem with the player name and army, with team and status on the right. The top-right × uses the live Diplomacy.wnd Close button. Try Tab again, Escape and a mouse click on Close separately. The original HUD and classic style retain the original layout. Check that only occupied slots appear, that computer names are localized and that local and computer slots have no mute buttons. Campaign games use the same communicator to open the mission history. A modal window or focused text field retains its keyboard input.
+In skirmish, press Tab or click Roster to open the match roster. Verify one row per occupied slot and check that Escape and the close button dismiss it without issuing a battlefield order.
 
-The modern report shows the player count in the first column heading. The first statistic stays close to the longest visible player name as the window widens. In replay observer mode the CPU or team label follows the name inside the original click target. The player detail panel reads the player name, four translated headings and four live counts independently. The player color underlines the name. Headings and counts share four equal columns, with the faction flag above Back. The original controls retain their draw order.
+The modern report shows the player count in the first column heading. The first statistic stays close to the longest visible player name as the window widens.
 
 ### Full lobbies and campaign history
 
@@ -255,11 +258,11 @@ Start the first GLA mission and keep the game focused through the prelude. Durin
 
 Compare mission labels across saves, Continue, the briefing and the score screen. A map-specific title takes precedence over the retail script label. The first GLA map has two conflicting unused titles, so it keeps the numbered fallback unless the map supplies a title. In the briefing, check that completed numbered orders move into history and subsequent orders can reuse the number.
 
-In the first USA mission, wait for player control. Open the communicator, read the complete first objective, scroll back to earlier location captions, close with Escape, then reopen with Tab. The GPUI briefing uses the current map title and local faction emblem. It separates orders from other translated ListboxSolo entries, newest first in each section. WND supplies plain text, so the view recognizes multiline objective headings and numbered headings ending in a colon. If none match, it highlights the latest entry. Below 670 logical pixels the log follows the orders in one scrollable column. The briefing and roster keep the authored slide. The briefing keeps the bottom-right Close button. Check the equal right and bottom insets and click Close with window animations disabled to exercise synchronous dismissal. The WND backend keeps the original list.
+In the first USA mission, wait for player control. Open the briefing, read the complete first objective, scroll through earlier captions, close with Escape, then reopen with Tab. Check the equal right and bottom insets of Close.
 
-In the modern shell, open Exit Game. Tab should select No first. Move right to Yes, left to No and press Enter. Repeat in a paused campaign with Exit Mission, then press Escape on Yes to cancel. Confirm Restart Mission after Continue. The receiving WND should invoke the same restart handler as a physical click and return to the original map through Loading, with the mission clock reset. Repeat with a saved Challenge and check the selected general and starting cash.
+Open Exit Game and cancel. Repeat in a paused campaign with Exit Mission. Confirm Restart Mission after Continue. Check that the original map loads with its clock reset. Repeat with a saved Challenge and check the selected general and starting cash.
 
-Capture successive frames while entering and leaving pause. QuitFull and QuitNoSave update their authored transition state, while the GPUI menu owns the button artwork. Check for a frame of colored rectangles or a partially populated menu. During campaign footage, scripts disabling icon UI also suppress new floating income labels while the economy keeps running.
+Capture successive frames entering and leaving pause. Check for a frame of colored rectangles or a partially populated menu. During campaign footage, scripts disabling icon UI should suppress new floating income labels while the economy continues.
 
 Save after receiving an objective, return to the shell, then Continue. Compare the selected side, cash, radar, fog, view and briefing history. The campaign's map chooses the local human when there is no saved skirmish slot. The gallery and Continue card look up the retail mission title in the receiving game text catalog.
 

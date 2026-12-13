@@ -1620,8 +1620,8 @@ impl GameClient {
         if let Some(handle) = self.visual_world.as_ref() {
             ui.bind_logic_world(handle.world_services());
         }
-        // InGameUI.cpp creates the transport eagerly. The native shell can
-        // defer the hidden WND transport until a replay actually needs it.
+        // InGameUI.cpp creates the transport eagerly. Native presentation
+        // binds directly to this client's recorder, including during seeks.
         if !self.host_presents_startup() {
             self.ensure_replay_transport();
         }
@@ -2164,8 +2164,14 @@ impl GameClient {
     }
 
     pub fn admit_replay_control_visibility(&mut self, hidden: bool) {
-        if self.host_presents_startup() && !hidden {
-            self.ensure_replay_transport();
+        if self.host_presents_startup() {
+            if self.window_manager_owner.with_manager_ref(|manager| manager.native_layouts_only()) {
+                return;
+            }
+            // The GPUI shell can explicitly select the original HUD.
+            if !hidden {
+                self.ensure_replay_transport();
+            }
         }
         self.window_manager_owner.with_manager(|manager| {
             crate::gui::callbacks::replay_controls::apply_replay_control_visibility_owned(
@@ -2271,6 +2277,7 @@ mod load_screen_latch_owner_tests {
         client.set_host_presents_startup(true);
         let owner = client.window_manager_owner();
         owner.with_manager(|manager| {
+            manager.set_native_layouts_only(true);
             manager.bind_layout_source(|path| panic!("unexpected startup layout {path}"));
         });
         client.init_display_subsystems_with_startup_content(None, &Default::default(), None).unwrap();
@@ -2292,7 +2299,15 @@ mod load_screen_latch_owner_tests {
         client.reset().unwrap();
         assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 0);
         assert!(client.host_presents_startup());
+        // Play, rewind and leave playback without touching ReplayControl.wnd.
+        client.admit_replay_control_visibility(false);
+        client.admit_replay_control_visibility(false);
+        client.admit_replay_control_visibility(true);
+        assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 0);
+
+        // Explicitly choosing the legacy HUD must restore its replay control.
         owner.with_manager(|manager| {
+            manager.set_native_layouts_only(false);
             manager.bind_layout_source(|path| {
                 assert_eq!(path, "Window/ReplayControl.wnd");
                 Ok(Some(concat!(
@@ -2304,11 +2319,7 @@ mod load_screen_latch_owner_tests {
         });
         client.admit_replay_control_visibility(false);
         client.admit_replay_control_visibility(false);
-        owner.with_manager_ref(|manager| {
-            let replay = manager.find_window_by_name("ReplayControl.wnd:ParentReplayControl").unwrap();
-            assert!(!replay.borrow().is_hidden());
-            assert_eq!(manager.window_count(), 1);
-        });
+        assert_eq!(owner.with_manager_ref(|manager| manager.window_count()), 1);
     }
 
     #[test]

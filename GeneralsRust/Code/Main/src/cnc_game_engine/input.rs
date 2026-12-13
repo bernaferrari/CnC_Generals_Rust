@@ -230,6 +230,12 @@ impl CnCGameEngine {
             {
                 warn!("Tactical view resize rejected: {error}");
             }
+            #[cfg(gpui_menu_native)]
+            if self.control_bar.native_hud()
+                && matches!(self.current_state, GameState::InGame | GameState::Paused)
+            {
+                self.control_bar.sync_native_viewport(&mut self.game_logic.session_view.camera);
+            }
             self.render_pipeline
                 .set_tactical_3d_viewport(self.game_logic.session_view.camera.viewport);
             self.ui_manager.resize(logical_w, logical_h);
@@ -1893,6 +1899,7 @@ impl CnCGameEngine {
         #[cfg(gpui_menu_native)]
         {
             self.tick_native_credits()?;
+            self.tick_native_score()?;
             if self.current_state == GameState::Menu && self.gpui_menu.is_some() {
                 self.tick_lan()?;
             }
@@ -1985,6 +1992,16 @@ impl CnCGameEngine {
                 return Ok(());
             }
             GameState::Loading => {
+                #[cfg(all(feature = "network", feature = "game_client"))]
+                if let Some(session) = self.live_multiplayer.as_mut()
+                    && session.is_waiting_for_players()
+                {
+                    return match session.poll_loading() {
+                        Ok(false) => Ok(()),
+                        Ok(true) => self.transition_to_state(GameState::InGame),
+                        Err(error) => self.abort_lan_start(error),
+                    };
+                }
                 // Wave 604: loading client residual via host helper.
                 if let Err(err) = self.host_tick_loading_client_residuals() {
                     error!("Startup loading failed: {}", err);
@@ -2152,7 +2169,8 @@ impl CnCGameEngine {
             let planning = self.live_multiplayer.is_none()
                 && self.replay_seek_target.is_none()
                 && self.gpui_menu.as_ref().is_some_and(|h| {
-                    h.modern_camera && h.hud_enabled && (h.freeze || h.fork_prompt)
+                    h.hud_enabled && (h.freeze || h.fork_prompt)
+                        && (h.modern_camera || self.presentation_or_boot_in_replay_game())
                 });
             #[cfg(not(gpui_menu_native))]
             let planning = false;

@@ -1,4 +1,4 @@
-//! W3DLeftHUDDraw / W3DRadar::draw for the GPUI host. Input stays with LeftHUD.
+//! W3DLeftHUDDraw / W3DRadar::draw for the GPUI host. WND and native HUD share one projection.
 //! Use the final render camera and the receiving UI's event receipt sink.
 use crate::graphics::ui_radar::NativeRadarFrame;
 use game_client::gui::{WindowStatus, window_manager::WindowManager};
@@ -58,6 +58,7 @@ pub(crate) struct Radar {
     lines: Vec<RadarViewBoxLine>,
     retired: Vec<Image>,
     dirty: bool,
+    pub(in crate::cnc_game_engine) pan_button: Option<gpui_kit::MouseButton>,
 }
 
 impl Radar {
@@ -76,6 +77,7 @@ impl Radar {
     }
 
     pub(crate) fn clear(&mut self) {
+        self.pan_button = None;
         self.dirty |= self.owner.take().is_some();
         self.retired
             .extend(self.layers.iter_mut().filter_map(Option::take));
@@ -115,7 +117,7 @@ impl Radar {
     }
 
     fn capture(&mut self, frame: &NativeRadarFrame, windows: &WindowManager) -> Option<i32> {
-        let radar = frame.presentation().filter(|r| r.is_radar_shown())?;
+        frame.presentation().filter(|r| r.is_radar_shown())?;
         let left = windows.find_window_by_name("ControlBar.wnd:LeftHUD")?;
         let left = left.borrow();
         // The LeftHUD draw callback checks for a readable movie before
@@ -138,6 +140,12 @@ impl Radar {
         }
         let (x, y) = left.get_screen_position();
         let (w, h) = left.get_size();
+        self.capture_rect(frame, Rect(x, y, w, h))?;
+        Some(left.get_id())
+    }
+
+    fn capture_rect(&mut self, frame: &NativeRadarFrame, Rect(x, y, w, h): Rect) -> Option<()> {
+        let radar = frame.presentation()?;
         if w <= 2 || h <= 2 {
             return None;
         }
@@ -157,6 +165,9 @@ impl Radar {
                 .owner
                 .as_ref()
                 .is_some_and(|owner| Arc::ptr_eq(owner, radar.identity()));
+        if fresh {
+            self.pan_button = None;
+        }
         if fresh || self.terrain_generation != radar.terrain_generation() {
             self.replace(0, radar.get_terrain_texture())?;
             self.terrain_generation = radar.terrain_generation();
@@ -248,8 +259,55 @@ impl Radar {
         lines.retain(|line| line.start != line.end);
         self.dirty |= self.lines != lines;
         self.lines = lines;
-        // Event admission remains at the actual LeftHUD draw boundary.
-        Some(left.get_id())
+        Some(())
+    }
+
+    pub(in crate::cnc_game_engine) fn native_size(window: &Window) -> [i32; 2] {
+        let width = f32::from(window.viewport_size().width);
+        [(width * 0.23).round() as i32, game_client::gui::control_bar::ControlBar::native_grid_height(width) as i32]
+    }
+
+    pub(in crate::cnc_game_engine) fn update_native(
+        &mut self,
+        engine: &mut super::super::CnCGameEngine,
+        visible: bool,
+        window: &mut Window,
+    ) -> bool {
+        use crate::graphics::radar_view::RadarCamera;
+        if visible && engine.native_bar_visible() {
+            let camera = RadarCamera::capture(
+                &engine.game_logic.session_view,
+                engine.game_logic.radar().terrain_average_z(),
+            );
+            let frame = NativeRadarFrame::capture(
+                camera,
+                engine.game_logic.radar(),
+                engine.game_client.in_game_ui_subsystem(),
+            );
+            self.hero_reticle = engine.gpui_menu.as_ref()
+                .and_then(|host| host.surface.radar.hero_reticle.clone());
+            let [w, h] = Self::native_size(window);
+            let observer = engine.native_radar_observer();
+            if let Some(radar) = frame.presentation()
+                .filter(|r| r.is_radar_shown() || (observer && !r.is_radar_hidden()))
+                && self.capture_rect(&frame, Rect(0, 0, w, h)).is_some()
+            {
+                NativeRadarFrame::admit(radar, engine.game_client.in_game_ui_subsystem_mut());
+            } else {
+                self.clear();
+            }
+        } else {
+            self.clear();
+            // The shared HUD owns this atlas image and retires it at teardown.
+            self.hero_reticle = None;
+        }
+        self.release_retired(window);
+        self.take_dirty()
+    }
+
+    pub(in crate::cnc_game_engine) fn native_hit(&self, x: i32, y: i32) -> bool {
+        let Rect(mx, my, mw, mh) = self.map;
+        !self.is_empty() && x >= mx && x < mx + mw && y >= my && y < my + mh
     }
 
     pub(crate) fn paint(&self, mut layer: Div, sx: f32, sy: f32) -> Div {
@@ -333,6 +391,29 @@ mod tests {
     use game_engine::common::system::radar::{
         Coord3D, RadarObject, RadarPriorityType, RadarSystem,
     };
+
+    #[test]
+    fn native_radar_without_windows_rejects_letterbox_and_reuses_layers_on_resize() {
+        let mut owner = RadarSystem::new();
+        owner.new_map_owned(Coord3D::new(0., 0., 0.), Coord3D::new(256., 128., 0.), &[]);
+        owner.force_on(true);
+        let mut ui = InGameUISubsystem::default();
+        ui.set_radar_presentation(Arc::new(owner.presentation()));
+        let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
+        let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
+        let mut radar = Radar::default();
+        radar.capture_rect(&frame, Rect(0, 0, 130, 130)).unwrap();
+        assert!(radar.native_hit(65, 65));
+        assert!(!radar.native_hit(65, 8));
+        assert!(!radar.native_hit(130, 65));
+        let original = radar.layers.clone();
+        radar.capture_rect(&frame, Rect(0, 0, 512, 130)).unwrap();
+        assert!(original == radar.layers);
+        assert!(radar.native_hit(255, 65));
+        assert!(!radar.native_hit(65, 65));
+        radar.clear();
+        assert!(!radar.native_hit(255, 65));
+    }
 
     #[test]
     fn map_bottom_is_first_source_row_and_channels_keep_alpha() {

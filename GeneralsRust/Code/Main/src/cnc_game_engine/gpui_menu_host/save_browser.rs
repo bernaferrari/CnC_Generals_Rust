@@ -1,9 +1,9 @@
-//! A native shell gallery owns its inventory and confirmations. The in-match
-//! popup and original interface retain their existing WND callback paths.
+//! GPUI owns both the shell and pause galleries. The classic menu keeps
+//! the retail popup callback path.
 use super::{
     CnCGameEngine, GameState, MenuAction, MenuControl, MenuProjection, MenuScreen, active_menu,
 };
-use crate::gpui_menu::{SavePreview, save_map_label_with_text};
+use crate::gpui_menu::{MenuText, MenuTextEdit, SavePreview, save_map_label_with_text};
 use crate::save_load::{AvailableGameInfo, SaveFileType};
 use game_client::core::GameClient;
 use std::path::PathBuf;
@@ -147,8 +147,51 @@ struct NativeSave {
     detail: String,
 }
 
+const DESCRIPTION: &str = "PopupSaveLoad.wnd:EntryDesc";
+const SAVE_SLOT: &str = "SaveLoad.wnd:ButtonSave";
+
+#[derive(Default)]
+enum Mode {
+    #[default]
+    Shell,
+    Load,
+    Save {
+        suggestion: String,
+    },
+}
+
+enum Prompt {
+    Name,
+    Overwrite(String),
+    Load(String),
+}
+
+impl Prompt {
+    fn buttons(&self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Name => (
+                "PopupSaveLoad.wnd:ButtonSaveDescCancel",
+                "PopupSaveLoad.wnd:ButtonSaveDescConfirm",
+                "Save",
+            ),
+            Self::Overwrite(_) => (
+                "PopupSaveLoad.wnd:ButtonOverwriteCancel",
+                "PopupSaveLoad.wnd:ButtonOverwriteConfirm",
+                "Overwrite",
+            ),
+            Self::Load(_) => (
+                "PopupSaveLoad.wnd:ButtonLoadCancel",
+                "PopupSaveLoad.wnd:ButtonLoadConfirm",
+                "Load",
+            ),
+        }
+    }
+}
+
 #[derive(Default)]
 struct NativeGallery {
+    mode: Mode,
+    prompt: Option<Prompt>,
     rows: Vec<NativeSave>,
     selected: usize,
     deleting: Option<String>,
@@ -162,11 +205,39 @@ impl SaveBrowser {
 }
 
 impl NativeGallery {
+    fn layout(&self) -> &'static str {
+        if matches!(self.mode, Mode::Shell) {
+            FULL
+        } else {
+            POPUP
+        }
+    }
+
     fn screen(&self) -> MenuScreen {
+        let saving = matches!(self.mode, Mode::Save { .. });
+        let popup = self.layout() == POPUP;
         let selected = self.rows.get(self.selected);
         let mut controls = Vec::with_capacity(self.rows.len() + 3);
-        let mut current_save = None;
-        if self.deleting.is_some() {
+        let mut current_save = saving
+            .then(|| self.rows.first().map(|r| r.card.preview.clone()))
+            .flatten();
+        if let Some(prompt) = &self.prompt {
+            if let (Prompt::Name, Mode::Save { suggestion }) = (prompt, &self.mode) {
+                controls.push(MenuControl::Text(MenuText {
+                    name: DESCRIPTION.into(),
+                    label: "Save name".into(),
+                    value: suggestion.clone(),
+                    placeholder: "Save name".into(),
+                    enabled: true,
+                    max_bytes: 128,
+                    validation: game_client::gui::gadgets::text::ValidationMode::None,
+                }));
+            }
+            let (cancel, confirm, text) = prompt.buttons();
+            controls.push(command(cancel, "Cancel", true));
+            controls.push(command(confirm, text, true));
+            current_save = selected.map(|row| row.card.preview.clone());
+        } else if self.deleting.is_some() {
             controls.push(command(CANCEL, "Cancel", true));
             controls.push(command(CONFIRM, "Delete", true));
             current_save = selected.map(|row| row.card.preview.clone());
@@ -179,18 +250,43 @@ impl NativeGallery {
                     },
                     text: row.title.clone(),
                     detail: row.detail.clone(),
-                    new_save: false,
+                    new_save: saving && index == 0,
                     preview: row.card.preview.clone(),
                     enabled: true,
                     selected: Some(self.selected == index),
                 });
             }
-            controls.push(command(LOAD_SLOT, "Load game", selected.is_some()));
-            controls.push(command(DELETE, "Delete", selected.is_some()));
+            controls.push(if saving {
+                command(SAVE_SLOT, "Save game", selected.is_some())
+            } else {
+                command(LOAD_SLOT, "Load game", selected.is_some())
+            });
+            controls.push(command(
+                DELETE,
+                "Delete",
+                selected.is_some_and(|row| !row.card.slot.is_empty()),
+            ));
             controls.push(command(BACK, "Back", true));
         }
+        // Keep the same action identifiers used by keyboard navigation and
+        // accessibility for both galleries.
+        if popup && self.prompt.is_none() {
+            for control in &mut controls {
+                match control {
+                    MenuControl::Action {
+                        action: MenuAction::Press(name),
+                        ..
+                    }
+                    | MenuControl::SaveRow {
+                        action: MenuAction::Select { name, .. },
+                        ..
+                    } => name.insert_str(0, "Popup"),
+                    _ => {}
+                }
+            }
+        }
         MenuScreen {
-            layout: FULL.into(),
+            layout: self.layout().into(),
             controls,
             shell_backdrop: None,
             shell_logo: None,
@@ -199,7 +295,7 @@ impl NativeGallery {
             button_art: None,
             options: None,
             elapsed_seconds: None,
-            save_mode: Some(false),
+            save_mode: Some(saving),
             continue_save: None,
             current_save,
             save_error: self.error.clone(),
@@ -249,17 +345,158 @@ impl CnCGameEngine {
         Some(self.gpui_menu.as_ref()?.browser.native.as_ref()?.screen())
     }
 
-    fn handle_native_save(&mut self, action: &MenuAction) -> Result<(), String> {
+    fn gallery_preview(&self) -> SavePreview {
+        let capture = self.current_save_preview();
+        let map_source = self.presentation_or_boot_map_name();
+        SavePreview {
+            map: gallery_map_label(&self.game_client, &map_source),
+            map_source,
+            faction: faction_name(&capture.faction).to_owned(),
+            mode: capture.mode,
+            elapsed: Some(capture.elapsed_seconds),
+            image: capture.image,
+            ..SavePreview::default()
+        }
+    }
+
+    fn open_native_popup(&mut self, saving: bool) -> Result<(), String> {
+        self.open_native_saves()?;
+        let new_save = saving.then(|| {
+            let preview = self.gallery_preview();
+            let suggestion = self.default_ui_save_description(&preview.map_source);
+            (preview, suggestion)
+        });
+        let Some(gallery) = self
+            .gpui_menu
+            .as_mut()
+            .and_then(|h| h.browser.native.as_mut())
+        else {
+            return Ok(());
+        };
+        gallery.mode = if let Some((preview, suggestion)) = new_save {
+            gallery.rows.insert(
+                0,
+                NativeSave {
+                    card: SaveCard {
+                        slot: String::new(),
+                        preview,
+                    },
+                    title: "New save".into(),
+                    detail: String::new(),
+                },
+            );
+            Mode::Save { suggestion }
+        } else {
+            Mode::Load
+        };
+        Ok(())
+    }
+
+    pub(in crate::cnc_game_engine) fn finish_native_popup_gallery(&mut self, success: bool) {
+        let Some(browser) = self.gpui_menu.as_mut().map(|host| &mut host.browser) else {
+            return;
+        };
+        if let Some(gallery) = browser.native.as_mut().filter(|g| g.layout() == POPUP) {
+            if success {
+                browser.close_native_saves();
+            } else {
+                gallery.error = Some("Couldn’t load this save. Choose another saved game.".into());
+            }
+        }
+    }
+
+    fn handle_native_save(
+        &mut self,
+        action: &MenuAction,
+        edits: &[MenuTextEdit],
+    ) -> Result<(), String> {
         let Some(host) = self.gpui_menu.as_mut() else {
             return Ok(());
         };
         let Some(gallery) = host.browser.native.as_mut() else {
             return Ok(());
         };
+        if let Some(prompt) = &gallery.prompt {
+            let (cancel, confirm, _) = prompt.buttons();
+            let MenuAction::Press(name) = action else {
+                return Ok(());
+            };
+            if name == cancel {
+                gallery.prompt = None;
+                gallery.error = None;
+                return Ok(());
+            }
+            if name != confirm {
+                return Ok(());
+            }
+            let Some(row) = gallery.rows.get(gallery.selected) else {
+                return Ok(());
+            };
+            let (slot, title) = match (gallery.prompt.take(), &gallery.mode) {
+                (Some(Prompt::Load(slot)), Mode::Load) if slot == row.card.slot => {
+                    // Retire the pause only after restore succeeds. Native input
+                    // must never count as a physical WND confirmation.
+                    self.queue_gpui_restore(&slot, Some(false));
+                    return Ok(());
+                }
+                (Some(Prompt::Name), Mode::Save { suggestion }) if row.card.slot.is_empty() => {
+                    let value = edits
+                        .iter()
+                        .find(|e| e.name == DESCRIPTION)
+                        .map_or(suggestion.as_str(), |e| e.value.as_str());
+                    if value.trim().is_empty()
+                        || value.len() > 128
+                        || value.chars().any(char::is_control)
+                    {
+                        gallery.prompt = Some(Prompt::Name);
+                        gallery.error = Some("Enter a valid save name.".into());
+                        return Ok(());
+                    }
+                    (None, value.trim().to_owned())
+                }
+                (Some(Prompt::Overwrite(slot)), Mode::Save { .. })
+                    if slot == row.card.slot && !slot.is_empty() =>
+                {
+                    (Some(slot), row.title.clone())
+                }
+                _ => return Ok(()),
+            };
+            let new = slot.is_none();
+            let slot = slot.unwrap_or_else(|| self.next_popup_save_slot());
+            let result = if self.save_file_manager.save_exists(&slot) == new {
+                Err("Save inventory changed".to_owned())
+            } else {
+                self.save_game_from_ui(&slot, &title)
+            };
+            if let Some(host) = self.gpui_menu.as_mut() {
+                if let Err(error) = result {
+                    log::warn!("Cannot save {slot}: {error}");
+                    if let Some(gallery) = host.browser.native.as_mut() {
+                        gallery.error = Some(
+                            "Couldn’t save the game. Check available space and try again.".into(),
+                        );
+                        if new {
+                            gallery.mode = Mode::Save { suggestion: title };
+                        }
+                    }
+                } else {
+                    host.browser.close_native_saves();
+                }
+            }
+            return Ok(());
+        }
+        let popup = gallery.layout() == POPUP;
+        let matches_name = |name: &str, expected: &str| {
+            if popup {
+                name.strip_prefix("Popup") == Some(expected)
+            } else {
+                name == expected
+            }
+        };
         if gallery.deleting.is_some() {
             match action {
-                MenuAction::Press(name) if name == CANCEL => gallery.deleting = None,
-                MenuAction::Press(name) if name == CONFIRM => {
+                MenuAction::Press(name) if matches_name(name, CANCEL) => gallery.deleting = None,
+                MenuAction::Press(name) if matches_name(name, CONFIRM) => {
                     let Some(slot) = gallery.confirm_delete() else {
                         return Ok(());
                     };
@@ -280,13 +517,21 @@ impl CnCGameEngine {
             return Ok(());
         }
         match action {
-            MenuAction::Press(name) if name == BACK => host.browser.close_native_saves(),
-            MenuAction::Select { name, index } if name == LIST && *index < gallery.rows.len() => {
+            MenuAction::Press(name) if matches_name(name, BACK) => {
+                host.browser.close_native_saves()
+            }
+            MenuAction::Select { name, index }
+                if matches_name(name, LIST) && *index < gallery.rows.len() =>
+            {
                 gallery.selected = *index;
                 gallery.error = None;
             }
             MenuAction::RenameSave { index, value } if *index == gallery.selected => {
-                let Some(row) = gallery.rows.get_mut(*index) else {
+                let Some(row) = gallery
+                    .rows
+                    .get_mut(*index)
+                    .filter(|r| !r.card.slot.is_empty())
+                else {
                     return Ok(());
                 };
                 match self.save_file_manager.rename_save(&row.card.slot, value) {
@@ -301,19 +546,37 @@ impl CnCGameEngine {
                     }
                 }
             }
-            MenuAction::Press(name) if name == DELETE => {
+            MenuAction::Press(name) if matches_name(name, DELETE) => {
                 gallery.deleting = gallery
                     .rows
                     .get(gallery.selected)
+                    .filter(|r| !r.card.slot.is_empty())
                     .map(|row| row.card.slot.clone());
                 gallery.error = None;
             }
-            MenuAction::Press(name) if name == LOAD_SLOT => {
+            MenuAction::Press(name)
+                if matches_name(name, SAVE_SLOT) && matches!(gallery.mode, Mode::Save { .. }) =>
+            {
+                gallery.error = None;
+                gallery.prompt = gallery.rows.get(gallery.selected).map(|row| {
+                    if row.card.slot.is_empty() {
+                        Prompt::Name
+                    } else {
+                        Prompt::Overwrite(row.card.slot.clone())
+                    }
+                });
+            }
+            MenuAction::Press(name)
+                if matches_name(name, LOAD_SLOT) && !matches!(gallery.mode, Mode::Save { .. }) =>
+            {
                 let Some(row) = gallery.rows.get(gallery.selected) else {
                     return Ok(());
                 };
                 let slot = row.card.slot.clone();
-                if !self.queue_gpui_restore(&slot, None) {
+                if popup {
+                    gallery.error = None;
+                    gallery.prompt = Some(Prompt::Load(slot));
+                } else if !self.queue_gpui_restore(&slot, None) {
                     self.load_game_from_ui(&slot)?;
                 }
             }
@@ -356,12 +619,15 @@ impl CnCGameEngine {
         &mut self,
         layout: &str,
         action: &mut MenuAction,
+        edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
         let Some(host) = self.gpui_menu.as_ref().filter(|h| !h.classic_buttons) else {
             return Ok(false);
         };
-        if layout == FULL && host.browser.native.is_some() {
-            self.handle_native_save(action)?;
+        if let Some(gallery) = &host.browser.native {
+            if layout == gallery.layout() {
+                self.handle_native_save(action, edits)?;
+            }
             return Ok(true);
         }
         match action {
@@ -410,6 +676,10 @@ impl CnCGameEngine {
                 if layout == "quitmenu.wnd" && matches!(name.as_str(), SAVE | LOAD) =>
             {
                 let saving = name == SAVE;
+                if host.in_process_mode && self.game_client.quit_menu_visible() {
+                    self.open_native_popup(saving)?;
+                    return Ok(true);
+                }
                 self.refresh_save_cards(false)?;
                 if let Some(host) = self.gpui_menu.as_mut() {
                     host.browser.saving = saving;
@@ -431,7 +701,7 @@ impl CnCGameEngine {
         let Some(host) = self.gpui_menu.as_mut().filter(|h| !h.classic_buttons) else {
             return;
         };
-        if screen.layout == FULL && host.browser.native.is_some() {
+        if matches!(screen.layout.as_str(), FULL | POPUP) && host.browser.native.is_some() {
             return;
         }
         let main = (screen.layout == "mainmenu.wnd")
@@ -542,18 +812,7 @@ impl CnCGameEngine {
                 screen.controls = updated.controls;
             }
         }
-        let current = popup.then(|| {
-            let capture = self.current_save_preview();
-            SavePreview {
-                map: gallery_map_label(&self.game_client, &self.presentation_or_boot_map_name()),
-                map_source: self.presentation_or_boot_map_name(),
-                faction: faction_name(&capture.faction).to_owned(),
-                mode: capture.mode,
-                elapsed: Some(capture.elapsed_seconds),
-                image: capture.image,
-                ..SavePreview::default()
-            }
-        });
+        let current = popup.then(|| self.gallery_preview());
         let Some(host) = self.gpui_menu.as_mut() else {
             return;
         };
@@ -618,6 +877,82 @@ mod native_gallery_tests {
             title: title.into(),
             detail: String::new(),
         }
+    }
+
+    #[test]
+    fn popup_new_save_has_editable_name_and_no_delete_action() {
+        let mut gallery = NativeGallery {
+            mode: Mode::Save {
+                suggestion: "Supply lines".into(),
+            },
+            rows: vec![save("", "Current"), save("stored", "Previous")],
+            ..Default::default()
+        };
+        let screen = gallery.screen();
+        assert_eq!(screen.layout, POPUP);
+        assert_eq!(screen.save_mode, Some(true));
+        assert!(matches!(
+            &screen.controls[0],
+            MenuControl::SaveRow {
+                new_save: true,
+                selected: Some(true),
+                ..
+            }
+        ));
+        assert!(
+            screen
+                .controls
+                .iter()
+                .any(|c| press(c) == Some("PopupSaveLoad.wnd:ButtonDelete")
+                    && matches!(c, MenuControl::Action { enabled: false, .. }))
+        );
+        gallery.prompt = Some(Prompt::Name);
+        let screen = gallery.screen();
+        assert!(
+            matches!(&screen.controls[0], MenuControl::Text(field) if field.name == DESCRIPTION && field.value == "Supply lines")
+        );
+        assert_eq!(
+            screen.controls.iter().filter_map(press).collect::<Vec<_>>(),
+            [
+                "PopupSaveLoad.wnd:ButtonSaveDescCancel",
+                "PopupSaveLoad.wnd:ButtonSaveDescConfirm"
+            ]
+        );
+        gallery.selected = 1;
+        gallery.prompt = Some(Prompt::Overwrite("stored".into()));
+        let screen = gallery.screen();
+        assert_eq!(screen.current_save.unwrap().map, "Previous");
+        assert_eq!(
+            screen.controls.iter().filter_map(press).collect::<Vec<_>>(),
+            [
+                "PopupSaveLoad.wnd:ButtonOverwriteCancel",
+                "PopupSaveLoad.wnd:ButtonOverwriteConfirm"
+            ]
+        );
+    }
+
+    #[test]
+    fn popup_load_selects_first_real_slot_and_confirms_before_restore() {
+        let mut gallery = NativeGallery {
+            mode: Mode::Load,
+            rows: vec![save("one", "Existing")],
+            ..Default::default()
+        };
+        let screen = gallery.screen();
+        assert_eq!(screen.save_mode, Some(false));
+        assert!(
+            matches!(&screen.controls[0], MenuControl::SaveRow {new_save:false, selected:Some(true),action:MenuAction::Select{name,index:0},..} if name=="PopupSaveLoad.wnd:ListboxGames")
+        );
+        gallery.prompt = Some(Prompt::Load("one".into()));
+        let screen = gallery.screen();
+        assert_eq!(screen.current_save.unwrap().map, "Existing");
+        assert_eq!(
+            screen.controls.iter().filter_map(press).collect::<Vec<_>>(),
+            [
+                "PopupSaveLoad.wnd:ButtonLoadCancel",
+                "PopupSaveLoad.wnd:ButtonLoadConfirm"
+            ]
+        );
     }
 
     #[test]

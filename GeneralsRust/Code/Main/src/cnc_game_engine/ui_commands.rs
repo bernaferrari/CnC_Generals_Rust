@@ -1430,6 +1430,9 @@ impl CnCGameEngine {
             |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
                 #[cfg(gpui_menu_native)]
                 if let (Some(menu), Some(kind)) = (gpui_menu.as_mut(), active_load_screen) {
+                    if menu.native_loading.is_some() {
+                        return Ok(());
+                    }
                     menu.show_map_loading(game_window, services.windows, kind);
                 }
                 let renderer = services

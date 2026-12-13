@@ -475,6 +475,12 @@ impl ControlBarCallbacks {
         immediate: bool,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
+        if bar.native_hud() {
+            self.animate_manager.reset();
+            bar.set_native_bar_visible(true, viewport);
+            self.state.visible = true;
+            return;
+        }
         if let Some(parent) = parent {
             bar.switch_control_bar_stage_on_window_owned(
                 ControlBarStage::Default,
@@ -515,6 +521,13 @@ impl ControlBarCallbacks {
         immediate: bool,
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
     ) {
+        if bar.native_hud() {
+            self.animate_manager.reset();
+            bar.hide_purchase_science(receiving_manager);
+            bar.set_native_bar_visible(false, viewport);
+            self.state.visible = false;
+            return;
+        }
         bar.hide_special_power_shortcut(receiving_manager);
         if window_manager_present {
             if let Some(parent) = parent {
@@ -531,6 +544,21 @@ impl ControlBarCallbacks {
             }
             bar.hide_purchase_science(receiving_manager);
         }
+    }
+
+    fn toggle_native_bar(
+        &mut self,
+        bar: &mut ControlBar,
+        viewport: &mut dyn ControlBarViewport,
+        manager: &mut crate::gui::window_manager::WindowManager,
+    ) {
+        let visible = bar.get_control_bar_stage() == ControlBarStage::Hidden;
+        if !visible {
+            bar.hide_purchase_science(manager);
+        }
+        bar.set_native_bar_visible(visible, viewport);
+        self.state.visible = visible;
+        self.last_action = ResidualControlBarAction::Toggle;
     }
 
     pub fn toggle_control_bar_owned(
@@ -580,6 +608,9 @@ impl ControlBarCallbacks {
         receiving_manager: &mut crate::gui::window_manager::WindowManager,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) {
+        if bar.native_hud() {
+            return self.toggle_native_bar(bar, viewport, receiving_manager);
+        }
         let Some(parent) = parent else {
             return;
         };
@@ -1302,7 +1333,7 @@ pub fn show_control_bar_receiving(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let had_parent = parent.is_some();
+    let had_parent = bar.native_hud() || parent.is_some();
     bar.show_special_power_shortcut_receiving(
         upgrade_source,
         game_ending,
@@ -1335,6 +1366,9 @@ pub fn toggle_control_bar_receiving(
     receiving_manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
+    if bar.native_hud() {
+        return effects.control_bar_callbacks_mut().toggle_native_bar(bar, viewport, receiving_manager);
+    }
     let Some(parent) = parent else {
         return;
     };
@@ -1427,7 +1461,7 @@ pub fn hide_control_bar_owned(
     manager: &mut crate::gui::window_manager::WindowManager,
     effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
 ) {
-    let had_parent = parent.is_some() && manager_present;
+    let had_parent = bar.native_hud() || (parent.is_some() && manager_present);
     effects.control_bar_callbacks_mut().hide_control_bar_owned(
         bar,
         viewport,
@@ -1578,6 +1612,36 @@ mod tests {
     }
 
     #[test]
+    fn windowless_communicator_toggles_without_layout_or_root_for_campaign_and_lan() {
+        use crate::gui::callbacks::diplomacy::{DiplomacyWorldFacts, toggle_diplomacy};
+        crate::test_support::ensure_ambient_host();
+        with_receiving_observation(test_observation(false, false, false), |effects| {
+            for multiplayer in [false, true] {
+                let world = DiplomacyWorldFacts {
+                    input_enabled: true,
+                    loading_map: false,
+                    intro_movie: false,
+                    multiplayer,
+                    local_slot: None,
+                    players: Default::default(),
+                };
+                effects.with_diplomacy_facts(Some(&world), |effects| {
+                    effects.with_manager(|manager, effects| {
+                        manager.set_native_layouts_only(true);
+                        manager.bind_layout_source(|path| panic!("unexpected layout: {path}"));
+                        let before = manager.root_window_count();
+                        for active in [true, false] {
+                            toggle_diplomacy(false, manager, effects, None).unwrap();
+                            assert_eq!(manager.root_window_count(), before);
+                            effects.with_diplomacy(|owner| assert_eq!(owner.is_active(), active));
+                        }
+                    });
+                });
+            }
+        });
+    }
+
+    #[test]
     fn communicator_opens_receiving_briefing_without_a_create_notification() {
         use crate::gui::callbacks::diplomacy::{DiplomacyWorldFacts, is_diplomacy_active};
         crate::test_support::ensure_ambient_host();
@@ -1723,6 +1787,30 @@ mod tests {
         );
         drop(b);
         a.with_window_event_effects(None, |effects| assert!(!is_control_bar_visible(effects)));
+    }
+
+    #[test]
+    fn native_visibility_and_resize_match_the_logical_grid_without_a_parent() {
+        crate::test_support::ensure_ambient_host();
+        let owner = crate::gui::window_manager::WindowManagerOwner::new();
+        let mut viewport = OwnedViewport { display: (800, 601), height: 601 };
+        let mut bar = ControlBar::new();
+        bar.set_native_hud(true);
+        let mut callbacks = ControlBarCallbacks::new();
+        owner.with_manager(|manager| {
+            callbacks.finish_show_control_bar(&mut bar, &mut viewport, None, false, true, manager);
+            assert_eq!(viewport.height, 601 - 112 - 34);
+            viewport.display = (3840, 2160);
+            bar.sync_native_viewport(&mut viewport);
+            assert_eq!(viewport.height, 2160 - 174 - 34);
+            callbacks.hide_control_bar_owned(&mut bar, &mut viewport, None, true, true, manager);
+            assert_eq!(viewport.height, 2160);
+            assert_eq!(bar.get_control_bar_stage(), ControlBarStage::Hidden);
+            callbacks.toggle_native_bar(&mut bar, &mut viewport, manager);
+            assert_eq!(viewport.height, 2160 - 174 - 34);
+            assert!(callbacks.is_visible());
+            assert_eq!(manager.window_count(), 0);
+        });
     }
 
     #[test]

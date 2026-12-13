@@ -1330,6 +1330,11 @@ impl CnCGameEngine {
             client.set_host_presents_startup(
                 window.as_gpui().is_some() && !crate::gpui_menu::classic_style(),
             );
+            #[cfg(gpui_menu_native)]
+            if client.host_presents_startup() {
+                let native = command_line.get_option_value("hud_backend").is_none_or(|mode| mode == "gpui");
+                client.window_manager_owner_ref().with_manager(|wm| wm.set_native_layouts_only(native));
+            }
             client.bind_options_preferences_path(&camera_options_path)
                 .map_err(anyhow::Error::msg)?;
             client.bind_native_audio_instance(
@@ -1816,6 +1821,11 @@ impl CnCGameEngine {
         )
         .map_err(anyhow::Error::msg)?;
         presentation_definitions_timer.finish();
+        #[cfg(gpui_menu_native)]
+        engine.control_bar.set_native_hud(
+            engine.game_client.host_presents_startup()
+                && engine.command_line.get_option_value("hud_backend").is_none_or(|mode| mode == "gpui"),
+        );
         #[cfg(feature = "game_client")]
         engine
             .control_bar

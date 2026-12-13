@@ -13,6 +13,13 @@ fn play_single_player_movie(
     if let Some(hook) = single_player_movie_play_hook() {
         return hook(movie_name);
     }
+    if runtime.videos().host_loading() {
+        return runtime.videos().play_host_load_movie(
+            super::window_video_manager::LoadMovieLayer::Background,
+            movie_name,
+            WindowVideoPlayType::Once,
+        );
+    }
     let Some(window) = wm.find_window_by_name(window_name) else {
         return false;
     };
@@ -44,6 +51,13 @@ fn play_challenge_background_movie(
     if let Some(hook) = challenge_movie_play_hook() {
         return hook(movie_name);
     }
+    if runtime.videos().host_loading() {
+        return runtime.videos().play_host_load_movie(
+            super::window_video_manager::LoadMovieLayer::Background,
+            movie_name,
+            WindowVideoPlayType::Once,
+        );
+    }
     let Some(window) = wm.find_window_by_name(window_name) else {
         return false;
     };
@@ -60,6 +74,20 @@ fn play_challenge_movie(
 ) -> bool {
     if movie_name.is_empty() {
         return false;
+    }
+    if runtime.videos().host_loading() {
+        use super::window_video_manager::LoadMovieLayer;
+        let layer = match window_name {
+            "ChallengeLoadScreen.wnd:PortraitMovieLeft" => LoadMovieLayer::Left,
+            "ChallengeLoadScreen.wnd:PortraitMovieRight" => LoadMovieLayer::Right,
+            "ChallengeLoadScreen.wnd:OverlayVs" => LoadMovieLayer::Versus,
+            _ => return false,
+        };
+        return runtime.videos().play_host_load_movie(
+            layer,
+            movie_name,
+            WindowVideoPlayType::ShowLastFrame,
+        );
     }
     let Some(window) = wm.find_window_by_name(window_name) else {
         return false;

@@ -15,7 +15,30 @@ pub const MAX_HOST_NAME_LENGTH: usize = 1;
 pub const MAX_GAME_NAME_LENGTH: usize = 16;
 pub const MAX_CHAT_LENGTH: usize = 100;
 pub const MAX_SERIAL_LENGTH: usize = 23;
-pub const MAX_OPTIONS_LENGTH: usize = 400; // Calculated from C++ MAX_PACKET_SIZE
+// The Rust wire format uses JSON, not the shorter C++ options string.
+pub const MAX_OPTIONS_LENGTH: usize = 1024;
+pub(super) const MAX_DATAGRAM: usize = 4096;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RosterPlayer {
+    pub slot: u8,
+    pub endpoint: std::net::SocketAddr,
+    pub name: String,
+    pub accepted: bool,
+    pub has_map: bool,
+    pub color: Option<u32>,
+    pub faction: Option<String>,
+    pub team: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LobbyRoster {
+    pub game_id: Uuid,
+    pub options: GameOptions,
+    pub map_crc: Option<u32>,
+    pub players: Vec<RosterPlayer>,
+    pub starting: bool,
+}
 
 /// LAN message types matching the C++ MSG_* constants
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +182,8 @@ pub enum MessagePayload {
 
     /// Name change notification
     NameChange { old_name: String, new_name: String },
+    /// Full, host-owned slot assignments for a GameOptions message.
+    LobbyRoster(LobbyRoster),
 }
 
 /// Main LAN message structure
@@ -633,6 +658,9 @@ impl LanMessage {
 
         // Add payload size estimates
         match &self.payload {
+            MessagePayload::LobbyRoster(roster) => {
+                size += serde_json::to_vec(roster).map_or(0, |data| data.len())
+            }
             MessagePayload::None => {}
             MessagePayload::StartTimer { .. } => size += 4,
             MessagePayload::GameToLeave { game_name } => size += game_name.len(),

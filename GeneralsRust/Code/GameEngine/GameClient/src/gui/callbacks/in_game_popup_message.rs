@@ -21,6 +21,12 @@ pub struct PopupMessageState {
     dismissal_published: bool,
 }
 impl PopupMessageState {
+    pub(super) fn native_message(&self) -> Option<(usize, &str)> {
+        let data = self.data.as_ref()?;
+        if self.dismissal_published || data.layout.is_some() { return None; }
+        Some((data.host_popup_generation?, data.message.as_str()))
+    }
+
     fn begin_instance(&mut self) {
         self.next_generation = self.next_generation.wrapping_add(1);
         if self.next_generation == 0 {
@@ -150,6 +156,13 @@ fn show_translated_popup_message(
             state.data = Some(data);
             state.begin_instance();
         });
+        // Native clients acknowledge the exact script generation directly.
+        // Keep the translated receipt and briefing history without a widget tree.
+        if host_popup_generation.is_some()
+            && effects.menu_host.as_deref().is_some_and(|host| host.host_presents_startup)
+        {
+            return;
+        }
         let Ok((layout, _)) = manager.create_layout_with_windows("InGamePopupMessage.wnd", effects)
         else {
             return;

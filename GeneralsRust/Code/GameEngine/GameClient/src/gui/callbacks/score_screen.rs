@@ -1,5 +1,7 @@
 //! ScoreScreen.cpp callback port.
 
+pub mod native;
+
 use crate::cd_check::check_for_cd_at_game_start;
 use crate::core::script_action_handler::{
     is_script_display_movie_playing, play_script_display_movie,
@@ -314,6 +316,10 @@ fn start_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
         let _ = shell.hide_shell(effects);
     });
 
+    request_next_campaign_game(effects);
+}
+
+fn request_next_campaign_game(effects: &mut WindowEventEffects<'_>) {
     let Some(manager) = effects.campaign_manager.as_deref_mut() else {
         return;
     };
@@ -817,7 +823,10 @@ pub fn complete_mission_checkpoint(
     }
 }
 
-fn finish_single_player_init(effects: &mut WindowEventEffects<'_>) {
+fn finish_single_player_init(
+    effects: &mut WindowEventEffects<'_>,
+    mut native: Option<&mut native::CampaignUpdate>,
+) {
     let Some(victorious) = effects
         .campaign_manager
         .as_deref()
@@ -857,6 +866,9 @@ fn finish_single_player_init(effects: &mut WindowEventEffects<'_>) {
         ))
     });
     if let Some((image, header, remarks, sound)) = challenge_presentation {
+        if let Some(report) = native.as_deref_mut() {
+            report.challenge = Some((header.clone(), remarks.clone()));
+        }
         effects.with_manager(|manager, effects| {
             let state = effects.score_screen_mut();
             display_challenge_win_loss(state, &image, &header, &remarks, manager)
@@ -1003,6 +1015,14 @@ fn finish_single_player_init(effects: &mut WindowEventEffects<'_>) {
                     .as_deref()
                     .expect("native ScoreScreen requires its receiving campaign")
                     .capture_logic_chunk_state();
+                if let Some(report) = native {
+                    report.checkpoint = Some(CampaignCheckpoint {
+                        next_map,
+                        description: mission_description,
+                        state,
+                    });
+                    return;
+                }
                 let score = effects.score_screen_mut();
                 let score_parent =
                     Rc::downgrade(score.parent.as_ref().expect("native ScoreScreen parent"));
@@ -1108,14 +1128,9 @@ fn snapshot_player_rows(roster: &[ScoreScreenPlayerSnapshot]) -> Vec<&ScoreScree
         .collect()
 }
 
-fn grab_multi_player_info_from_snapshot(
-    state: &mut ScoreScreenState,
-    manager: &mut crate::gui::window_manager::WindowManager,
-    roster: &[ScoreScreenPlayerSnapshot],
-) {
-    if roster.iter().any(|player| player.is_local) {
-        set_window_image(&state.parent, "MutiPlayer_ScoreScreen");
-    }
+fn ranked_snapshot_players(roster: &[ScoreScreenPlayerSnapshot])
+    -> (usize, std::collections::BTreeMap<i32, &ScoreScreenPlayerSnapshot>)
+{
     let mut ranked = std::collections::BTreeMap::new();
     let mut player_count = 0;
     let mut adder = 1;
@@ -1130,6 +1145,18 @@ fn grab_multi_player_info_from_snapshot(
         // that adjusted key is already present, insertion replaces its row.
         ranked.insert(score, player);
     }
+    (player_count, ranked)
+}
+
+fn grab_multi_player_info_from_snapshot(
+    state: &mut ScoreScreenState,
+    manager: &mut crate::gui::window_manager::WindowManager,
+    roster: &[ScoreScreenPlayerSnapshot],
+) {
+    if roster.iter().any(|player| player.is_local) {
+        set_window_image(&state.parent, "MutiPlayer_ScoreScreen");
+    }
+    let (player_count, ranked) = ranked_snapshot_players(roster);
     hide_windows(state, player_count as i32, manager);
     for (index, (_, player)) in ranked.into_iter().rev().enumerate() {
         if player.is_observer {
@@ -1165,6 +1192,19 @@ fn grab_single_player_info_from_snapshot(
         count += 1;
         local
     };
+    for (label, gather, color) in campaign_side_rows(roster, score_local, is_single_player) {
+        populate_side_info(state, &GameText::fetch(&label), &gather, count, color, manager);
+        count += 1;
+    }
+    hide_windows(state, count, manager);
+}
+
+fn campaign_side_rows(
+    roster: &[ScoreScreenPlayerSnapshot],
+    score_local: &ScoreScreenPlayerSnapshot,
+    is_single_player: bool,
+) -> Vec<(String, ScoreGather, u32)> {
+    let mut rows = Vec::new();
     for (side, is_friend) in [
         ("USA", true),
         ("China", true),
@@ -1199,18 +1239,10 @@ fn grab_single_player_info_from_snapshot(
         }
         if included {
             let label = format!("GUI:{side}{}", if is_friend { "Allies" } else { "Enemies" });
-            populate_side_info(
-                state,
-                &GameText::fetch(&label),
-                &gather,
-                count,
-                color,
-                manager,
-            );
-            count += 1;
+            rows.push((label, gather, color));
         }
     }
-    hide_windows(state, count, manager);
+    rows
 }
 
 fn populate_snapshot_observer(
@@ -2703,7 +2735,7 @@ pub fn score_screen_update(
 
     let completed_init = effects.score_screen().need_finish_singleplayer_init;
     if completed_init {
-        finish_single_player_init(effects);
+        finish_single_player_init(effects, None);
         {
             let value = false;
             effects.score_screen_mut().need_finish_singleplayer_init = value

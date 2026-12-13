@@ -964,7 +964,7 @@ impl ReplayMenu {
     }
 
     /// Apply the file action to the exact directory entry shown at confirmation.
-    pub(crate) fn apply_file_action(&mut self, filename: &str, delete: bool) -> std::io::Result<()> {
+    pub fn apply_file_action(&mut self, filename: &str, delete: bool) -> std::io::Result<()> {
         if filename.is_empty() || !self.replay_list.iter().any(|entry| entry.filename == filename) {
             return Err(std::io::ErrorKind::NotFound.into());
         }

@@ -547,6 +547,14 @@ impl CnCGameEngine {
         if !(1..=GRID_KEYS.len()).contains(&slot) || !self.modern_production_enabled() {
             return false;
         }
+        if self.control_bar.native_hud() {
+            if let Some(command) = self.control_bar.native_command(
+                game_client::gui::control_bar::NativeCommandSlot::Grid(slot - 1),
+            ) {
+                self.activate_native_hud_command(&command);
+            }
+            return true;
+        }
         let name = format!("ControlBar.wnd:ButtonCommand{slot:02}");
         if self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
             hud_input_available(manager) && manager.find_window_by_name(&name)
@@ -557,6 +565,33 @@ impl CnCGameEngine {
             }
         }
         true
+    }
+
+    /// Keyboard and pointer activation share stale-slot checks and the same
+    /// modifier snapshot. No named window or synthetic click is involved.
+    #[cfg(gpui_menu_native)]
+    pub(in crate::cnc_game_engine) fn activate_native_hud_command(
+        &mut self,
+        command: &game_client::gui::control_bar::NativeCommand,
+    ) -> bool {
+        if !self.lookat_input_enabled()
+            || !matches!(self.current_state, crate::cnc_game_engine::GameState::InGame)
+            || self.game_client.quit_menu_visible()
+            || self.control_bar.get_science_state().is_visible
+            || !self.game_client.window_manager_owner_ref().with_manager_ref(
+                crate::cnc_game_engine::gpui_menu_host::hud_input_available,
+            )
+        {
+            return false;
+        }
+        let player = self.local_player_id_for_ui();
+        let Some(ui) = self.game_client.in_game_ui_subsystem_mut() else { return false };
+        let activated = self.control_bar.activate_native_command(command, player, ui);
+        if activated {
+            self.capture_control_bar_inputs();
+            self.play_receiving_ui_cue("GUICommandBarClick", None);
+        }
+        activated
     }
 
     /// Borrow the same preferences, recorder and completion hooks as WND.

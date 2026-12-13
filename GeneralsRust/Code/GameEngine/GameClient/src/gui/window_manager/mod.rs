@@ -183,6 +183,7 @@ pub struct WindowManager {
     /// Non-owning C++ `ScriptActions::m_messageWindow` equivalent. The actual
     /// target remains owned by this manager's window registry/layout.
     script_message_window: Option<Weak<RefCell<GameWindow>>>,
+    native_layouts_only: bool,
     host_draws_outcomes: bool,
     script_banner: Option<Box<script_message_window::ScriptBanner>>,
     /// C++ `TheGameText` of the GameClient that owns this manager.
@@ -355,6 +356,7 @@ impl WindowManager {
             hot_keys: Default::default(),
             replay_menu: None,
             script_message_window: None,
+            native_layouts_only: false,
             host_draws_outcomes: false,
             script_banner: None,
             game_text: None,

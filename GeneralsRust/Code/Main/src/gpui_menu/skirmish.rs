@@ -185,6 +185,15 @@ pub(super) fn map_label(text: &str) -> (&str, Option<u8>) {
 }
 
 pub(super) fn map_tile(text: &str, image: Option<&std::path::Path>, selected: bool) -> gpui_kit::Div {
+    map_tile_with_height(text, image, selected, 110.)
+}
+
+pub(super) fn map_tile_with_height(
+    text: &str,
+    image: Option<&std::path::Path>,
+    selected: bool,
+    height: f32,
+) -> gpui_kit::Div {
     use gpui_kit::{component::Icon, linear_color_stop, linear_gradient};
     let (name, players) = map_label(text);
     div()
@@ -200,7 +209,7 @@ pub(super) fn map_tile(text: &str, image: Option<&std::path::Path>, selected: bo
             div()
                 .relative()
                 .w_full()
-                .h(px(110.))
+                .h(px(height))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -225,7 +234,7 @@ pub(super) fn map_tile(text: &str, image: Option<&std::path::Path>, selected: bo
                         .child(Icon::default().path("icons/check.svg").size(px(16.)))
                 })),
         )
-        .child(div().px_3().py_2().truncate().text_sm().font_weight(FontWeight::SEMIBOLD)
+        .child(div().px_3().py_2().truncate().text_sm().line_height(px(20.)).font_weight(FontWeight::SEMIBOLD)
             .text_color(if selected { rgba(0xffdc99ff) } else { rgba(0xe5eff9ff) })
             .child(SharedString::from(name.to_owned())))
 }

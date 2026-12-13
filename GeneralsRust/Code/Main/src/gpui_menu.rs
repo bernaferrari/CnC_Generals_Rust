@@ -329,7 +329,7 @@ pub(crate) struct SavePreview {
     pub emblem: Option<PathBuf>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct MenuScreen {
     pub layout: String,
     pub controls: Vec<MenuControl>,
@@ -493,6 +493,15 @@ impl MenuScreen {
     }
 
     fn escape_action(&self) -> Option<MenuAction> {
+        if self.layout == "ingamepopupmessage.wnd"
+            && let Some(action) = self.controls.iter().find_map(|control| match control {
+                MenuControl::Action { action: MenuAction::Press(id), enabled: true, .. }
+                    if id.starts_with("mission-notice/") => Some(MenuAction::Press(id.clone())),
+                _ => None,
+            })
+        {
+            return Some(action);
+        }
         // The original screens handle Escape by selecting these authored buttons.
         let candidates: &[&str] = match self.layout.as_str() {
             lan::LAYOUT => return Some(MenuAction::Lan(lan::LanAction::Back)),
@@ -1416,6 +1425,13 @@ impl Render for MenuView {
                 _ => "",
             };
             let report_button = score.is_some() && !self.classic;
+            let command;
+            let text = if report_button && matches!(button_short_name, "ButtonContinue" | "ButtonOk") {
+                command = score::action_label(text).to_owned();
+                &command
+            } else {
+                text
+            };
             let confirm_destructive = destructive_dialog && matches!(button_short_name, "ButtonYes" | "ButtonOk" | "ButtonOK");
             let primary_cta = if confirm_destructive {
                 false

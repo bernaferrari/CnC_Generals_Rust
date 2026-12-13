@@ -1184,12 +1184,14 @@ fn admit_resolved_slots(
     Ok(())
 }
 
-/// Local human faction string from config (first human slot).
+/// Client GameInfo identifies the local human, who need not be the host.
+/// Standalone skirmishes without a local slot retain their first-human fallback.
 pub fn local_faction_from_config(config: &SkirmishMatchConfig) -> String {
+    let local = config.source_game_info.as_ref().and_then(|(_, id)| usize::try_from(*id).ok());
     config
         .slots
         .iter()
-        .find(|s| s.is_human && s.is_active)
+        .find(|s| s.is_human && s.is_active && local.is_none_or(|id| id == s.slot_index))
         .map(|s| s.faction.clone())
         .unwrap_or_else(|| "USA".into())
 }
@@ -1561,6 +1563,18 @@ mod tests {
             player_name: format!("slot-{slot_index}"),
             ai_difficulty: (!is_human).then_some("Hard".into()),
         }
+    }
+
+    #[test]
+    fn lan_local_faction_uses_the_admitted_slot_not_the_first_human() {
+        let mut config = golden_skirmish_config_with("Test", |_| SkirmishPlayerTemplateSelection::Random);
+        config.slots[1].is_human = true;
+        config.slots[1].slot_index = 5;
+        config.slots[1].ai_difficulty = None;
+        config.source_game_info = Some((Default::default(), 5));
+        assert_eq!(local_faction_from_config(&config), "GLA");
+        config.source_game_info = None;
+        assert_eq!(local_faction_from_config(&config), "USA");
     }
 
     #[test]

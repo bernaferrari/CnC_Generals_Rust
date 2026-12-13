@@ -163,6 +163,10 @@ impl ScriptExecutionDriver for ReceivingClientScriptDriver<'_, '_> {
     }
 }
 impl GameClient {
+    pub fn native_popup_message(&self) -> Option<(usize, &str)> {
+        self.menu_manager.native_popup_message()
+    }
+
     pub fn quit_menu_visible(&self) -> bool {
         self.menu_manager.quit_menu_visible()
     }

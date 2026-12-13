@@ -15,6 +15,17 @@ fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>) -> Proj
 
 @fragment
 fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
-    // W3D SC_MULTIPLICATIVE uses source RGB as the destination factor.
-    return textureSample(shadow, shadow_sampler, in.uv);
+    // queueDecal covers whole terrain cells. Clamping the slightly gray
+    // compressed border of ShadowI/ShadowD across the rest of a cell leaves
+    // a moving rectangular seam. Fade only the outer half texel to white,
+    // the neutral factor for W3D SC_MULTIPLICATIVE, independent of alpha.
+    let sample_color = textureSample(shadow, shadow_sampler, in.uv);
+    let dimensions = textureDimensions(shadow, 0);
+    if all(dimensions == vec2<u32>(1u)) {
+        return sample_color; // WW3D's solid missing-texture diagnostic
+    }
+    let edge = min(in.uv, vec2<f32>(1.0) - in.uv);
+    let texels = edge * vec2<f32>(dimensions);
+    let coverage = smoothstep(0.0, 0.5, min(texels.x, texels.y));
+    return vec4<f32>(mix(vec3<f32>(1.0), sample_color.rgb, coverage), sample_color.a);
 }

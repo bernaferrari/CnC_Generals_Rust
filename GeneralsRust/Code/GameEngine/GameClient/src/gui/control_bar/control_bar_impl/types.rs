@@ -325,6 +325,7 @@ pub struct ControlBar {
     last_flashed_at_point_value: i32,
     radar_attack_glow_on: bool,
     remaining_radar_attack_glow_frames: u32,
+    native_hud: bool,
     science_layout_loaded: bool,
     rally_point_drawable_id: u32,
     default_control_bar_x: i32,

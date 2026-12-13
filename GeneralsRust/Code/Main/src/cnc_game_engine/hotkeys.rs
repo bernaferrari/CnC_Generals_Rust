@@ -1828,7 +1828,7 @@ impl CnCGameEngine {
     #[cfg(feature = "game_client")]
     pub(super) fn communicator_accepts_key(&self) -> bool {
         if self.current_state != GameState::InGame
-            || self.game_logic.isInNetworkGame()
+            || (self.game_logic.isInNetworkGame() && !self.control_bar.native_hud())
             || self.chat_panel.is_open()
             || self.control_bar.get_science_state().is_visible
             || self.game_client.quit_menu_visible()
@@ -1859,7 +1859,7 @@ impl CnCGameEngine {
     /// CommandXlat MSG_META_DIPLOMACY and PopupCommunicator share one window.
     pub(super) fn toggle_diplomacy_panel_hotkey(&mut self) {
         #[cfg(feature = "game_client")]
-        if !self.game_logic.isInNetworkGame() {
+        if self.control_bar.native_hud() || !self.game_logic.isInNetworkGame() {
             let result = self.with_receiving_menu_effects(|effects| {
                 effects.with_manager(|manager, effects| {
                     game_client::gui::callbacks::toggle_diplomacy(false, manager, effects, None)

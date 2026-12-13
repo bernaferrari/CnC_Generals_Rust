@@ -2292,6 +2292,10 @@ impl CnCGameEngine {
                 } else {
                     format!("{template} {filepath}")
                 };
+                if self.game_client.host_presents_startup() {
+                    self.game_client.push_hud_message_at(body, self.game_logic.get_frame());
+                    return;
+                }
                 let title = self.receiving_game_text("GUI:Error").0;
                 let facts = self.receiving_menu_world_facts();
                 self.game_client

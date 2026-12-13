@@ -10,6 +10,7 @@ use game_client::gui::{callbacks::owned_credits_menu, shell::main_menu};
 #[derive(Default)]
 pub(super) struct Navigation {
     page: NativeShell,
+    pub(super) general: Option<super::native_general::GeneralPicker>,
     confirm_exit: bool,
     roll: Option<CreditsManager>,
 }
@@ -58,6 +59,12 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) fn reset_native_navigation(&mut self) {
         if let Some(host) = self.gpui_menu.as_mut() {
             host.navigation = Navigation::default();
+            host.pause_prompt = None;
+            host.replay_browser = None;
+            host.native_options = None;
+            host.skirmish = None;
+            #[cfg(feature = "network")]
+            { host.deployment = None; }
             host.browser.close_native_saves();
             host.lan = Default::default();
         }
@@ -85,10 +92,19 @@ impl CnCGameEngine {
         {
             return None;
         }
+        if let Some(screen) = self.native_skirmish_screen() {
+            return Some(MenuProjection::Active(screen));
+        }
+        if let Some(screen) = self.native_replay_screen() {
+            return Some(MenuProjection::Active(screen));
+        }
         if let Some(screen) = self.native_saves_screen() {
             return Some(MenuProjection::Active(screen));
         }
         if let Some(screen) = self.lan_screen() {
+            return Some(MenuProjection::Active(screen));
+        }
+        if let Some(screen) = self.native_general_screen() {
             return Some(MenuProjection::Active(screen));
         }
         let nav = &self.gpui_menu.as_ref()?.navigation;
@@ -103,6 +119,7 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn tick_native_credits(&mut self) -> Result<(), String> {
+        self.tick_native_general()?;
         let Some(roll) = self
             .gpui_menu
             .as_mut()
@@ -151,6 +168,9 @@ impl CnCGameEngine {
             {
                 self.handle_lan(action)?;
             }
+            return Ok(true);
+        }
+        if self.handle_native_general(layout, action)? {
             return Ok(true);
         }
         let Some(host) = self.gpui_menu.as_mut() else {
@@ -203,47 +223,11 @@ impl CnCGameEngine {
                     main_menu::launch_native_campaign(faction, difficulty, false, effects)
                 })??;
             }
-            ShellAction::Challenge { difficulty } => {
-                self.with_receiving_menu_effects(|effects| {
-                    main_menu::launch_native_campaign("", difficulty, true, effects)
-                })??;
-            }
-            ShellAction::Options => {
-                self.render_limit.cancel();
-                host.pending_modern_camera = host.modern_camera;
-                host.draft = host.play.clone();
-                let mut context = game_client::gui::window_manager::CameraOptionsInputContext::new(
-                    self.ui_manager.options_preferences_mut(),
-                    self.game_logic.camera_input_rules(),
-                );
-                context.modern_camera = Some(host.modern_camera);
-                context.projected_window = host.projected_window;
-                let observation = context.open_observation();
-                self.with_receiving_menu_shell(|shell, effects| {
-                    let layout = shell
-                        .get_options_layout(true)
-                        .ok_or("Missing options layout")?;
-                    layout
-                        .run_init_with_effects(Some(&observation), effects)
-                        .map_err(|e| e.to_string())?;
-                    layout.hide_with_effects(false, effects);
-                    layout.bring_forward_with_effects(effects);
-                    Ok::<(), String>(())
-                })?
-                .ok_or("Missing shell")??;
-            }
+            ShellAction::Challenge { difficulty } => self.open_native_general(difficulty)?,
+            ShellAction::Options => self.open_native_options()?,
             ShellAction::LoadGame => self.open_native_saves()?,
-            ShellAction::Skirmish | ShellAction::Replay => {
-                let child = if choice == ShellAction::Skirmish {
-                    "Menus/SkirmishGameOptionsMenu.wnd"
-                } else {
-                    "Menus/ReplayMenu.wnd"
-                };
-                self.with_receiving_menu_shell(|shell, effects| {
-                    shell.push(child, false, effects).map_err(|e| e.to_string())
-                })?
-                .ok_or("Missing shell")??;
-            }
+            ShellAction::Replay => self.open_native_replay()?,
+            ShellAction::Skirmish => self.open_native_skirmish()?,
         }
         Ok(true)
     }

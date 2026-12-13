@@ -70,7 +70,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
-use tokio::sync::{broadcast, watch, RwLock};
+use tokio::sync::{RwLock, broadcast, watch};
 use tracing::{debug, error, info, warn};
 
 pub mod bus;
@@ -89,7 +89,7 @@ pub mod lobby;
 pub mod messages;
 pub mod player;
 
-pub use bus::{lan_event_channel, LanBridgeEvent, LanEventReceiver, LanEventSender};
+pub use bus::{LanBridgeEvent, LanEventReceiver, LanEventSender, lan_event_channel};
 pub use chat::{ChatMessage, ChatType, LanChat};
 pub use discovery::{DiscoveryConfig, DiscoveryMethod, GameDiscovery};
 pub use game_info::{GameOptions, GameState as LanGameState, LanGameInfo};
@@ -328,7 +328,12 @@ impl LanApi {
             enable_broadcast: config.enable_broadcast,
             broadcast_addr: config.broadcast_addr,
             mdns_service: config.mdns_service.clone(),
-            base_port: config.base_port,
+            // Discovery uses a different packet format and receiver. Reserve
+            // the advertised base port for the actual lobby join handshake.
+            base_port: config
+                .base_port
+                .checked_add(1)
+                .ok_or_else(|| NetworkError::configuration("LAN requires two adjacent ports"))?,
             resend_interval: config.resend_interval,
             stale_after: config.resend_interval.mul_f32(3.0),
         };
@@ -564,6 +569,7 @@ impl LanApi {
                 debug!("Lobby update: {:?}", lobby_event);
                 match lobby_event.clone() {
                     LobbyEvent::GameCreated(game) => {
+                        *pending_action.lock() = PendingActionState::default();
                         is_host.store(true, Ordering::SeqCst);
                         let snapshot: Vec<LanGameInfo> = {
                             let mut tables = tables.lock();
@@ -582,8 +588,14 @@ impl LanApi {
                                 tables.games.insert(game.name.clone(), game);
                             }
                         }
-                        let _ =
-                            event_tx.send(LanEvent::PlayerJoin(player.name.clone(), player.team));
+                        let slot = tables
+                            .lock()
+                            .current_game
+                            .as_ref()
+                            .and_then(|g| g.get_slot_by_ip(player.ip));
+                        if let Some(slot) = slot {
+                            let _ = event_tx.send(LanEvent::PlayerJoin(player.name.clone(), slot));
+                        }
                     }
                     LobbyEvent::PlayerLeft(ip, name) => {
                         {
@@ -807,6 +819,12 @@ impl LanApi {
                     ..
                 } = &message.payload
                 {
+                    if player_name.trim().is_empty()
+                        || player_name.len() > messages::MAX_PLAYER_NAME_LENGTH
+                        || player_name.chars().any(char::is_control)
+                    {
+                        return Ok(());
+                    }
                     let mut new_player = remote_player(PlayerState::InGameSetup);
                     new_player.name = player_name.clone();
                     new_player.exe_crc = Some(*exe_crc);
@@ -829,6 +847,7 @@ impl LanApi {
                                 )
                                 .map_err(NetworkError::invalid_command)?;
                                 lobby_guard.send_to(&accept, sender).await?;
+                                lobby_guard.publish_roster().await?;
 
                                 let mut joined_player = new_player.clone();
                                 joined_player.team = slot;
@@ -842,9 +861,6 @@ impl LanApi {
                                     tables.current_game = Some(updated_game.clone());
                                     tables.games.insert(updated_game.name.clone(), updated_game);
                                 }
-
-                                let _ = event_tx
-                                    .send(LanEvent::PlayerJoin(joined_player.name.clone(), slot));
                             }
                             Err(err) => {
                                 let deny = LanMessage::join_deny(
@@ -861,42 +877,9 @@ impl LanApi {
                     }
                 }
             }
-            LanMessageType::JoinAccept => {
-                if let MessagePayload::GameJoined {
-                    game_name,
-                    game_ip,
-                    slot_position,
-                    game_id,
-                    ..
-                } = &message.payload
-                {
-                    {
-                        let mut pending = pending_action.lock();
-                        pending.action = PendingAction::None;
-                        pending.expires_at = None;
-                    }
-                    is_host.store(false, Ordering::SeqCst);
-
-                    let game = {
-                        let mut tables = tables.lock();
-                        let mut game = tables.games.get(game_name).cloned().unwrap_or_else(|| {
-                            LanGameInfo::new(game_name.clone(), *game_ip, sender_port)
-                        });
-                        game.game_id = *game_id;
-                        game.host_ip = *game_ip;
-                        game.port = sender_port;
-                        game.state = LanGameState::Lobby;
-                        if game.player_count <= *slot_position {
-                            game.player_count = slot_position + 1;
-                        }
-                        tables.games.insert(game_name.clone(), game.clone());
-                        game
-                    };
-
-                    tables.lock().current_game = Some(game.clone());
-                    let _ = event_tx.send(LanEvent::GameJoin(LanResult::Ok, Some(game)));
-                }
-            }
+            // JoinAccept acknowledges a slot, but does not describe the other
+            // players. Admission completes with the corresponding host snapshot.
+            LanMessageType::JoinAccept => {}
             LanMessageType::JoinDeny => {
                 if let MessagePayload::GameNotJoined { reason, .. } = &message.payload {
                     {
@@ -907,81 +890,81 @@ impl LanApi {
                     let _ = event_tx.send(LanEvent::GameJoin(*reason, None));
                 }
             }
-            LanMessageType::RequestGameLeave => {
-                let updated_game = {
-                    let mut lobby_guard = Arc::clone(lobby).write_owned().await;
-                    lobby_guard.remove_player_from_current_game(sender_ip).await
+            LanMessageType::RequestGameLeave | LanMessageType::RequestLobbyLeave => {
+                let mut guard = lobby.write().await;
+                let Some(game) = guard.current_game_snapshot().await else {
+                    return Ok(());
                 };
-                if let Some(updated_game) = updated_game {
-                    {
-                        let mut tables = tables.lock();
-                        tables.lobby_players.remove(&sender_ip);
-                        let snapshot: Vec<LanPlayer> =
-                            tables.lobby_players.values().cloned().collect();
-                        let _ = event_tx.send(LanEvent::PlayerList(snapshot));
-                        tables.current_game = Some(updated_game.clone());
-                        tables
-                            .games
-                            .insert(updated_game.name.clone(), updated_game.clone());
-                    }
-                    let _ = event_tx.send(LanEvent::PlayerLeave(message.sender.name.clone()));
-                }
-            }
-            LanMessageType::MapAvailability => {
-                if let MessagePayload::MapStatus {
-                    has_map, map_crc, ..
-                } = &message.payload
+                if !guard.member(sender, &game.name)
+                    || matches!(&message.payload,MessagePayload::GameToLeave {game_name} if game_name != &game.name)
                 {
-                    // C++ LANAPIhandlers.cpp:526-548: ignore stale map-status
-                    // messages whose map CRC does not match the current game.
-                    let expected_crc = {
-                        let tables = tables.lock();
-                        tables.current_game.as_ref().and_then(|g| g.map_crc)
-                    };
-                    let crc_matches = match expected_crc {
-                        Some(expected) if expected != 0 && *map_crc != 0 => expected == *map_crc,
-                        _ => true,
-                    };
-                    if crc_matches {
-                        {
-                            let mut lobby_guard = Arc::clone(lobby).write_owned().await;
-                            lobby_guard
-                                .update_player_map_status(sender_ip, *has_map)
-                                .await;
-                        }
-                        {
-                            let mut tables = tables.lock();
-                            if let Some(game) = tables.current_game.clone() {
-                                tables.games.insert(game.name.clone(), game);
-                            }
-                        }
-                        let _ = event_tx.send(LanEvent::MapStatus(sender_ip, *has_map));
-                    } else {
-                        debug!(
-                            "Ignoring stale MapAvailability from {} (crc={:#x}, expected={:?})",
-                            sender_ip, map_crc, expected_crc
-                        );
+                    return Ok(());
+                }
+                if guard.from_host(sender) {
+                    guard.host_left();
+                    let mut tables = tables.lock();
+                    tables.current_game = None;
+                    tables.games.remove(&game.name);
+                    tables.lobby_players.clear();
+                    let _ = event_tx.send(LanEvent::HostLeave);
+                } else if guard.is_hosting().await && sender_ip != game.host_ip {
+                    if let Some(updated) = guard.remove_player_from_current_game(sender_ip).await {
+                        guard.publish_roster().await?;
+                        let mut tables = tables.lock();
+                        tables.current_game = Some(updated.clone());
+                        tables.games.insert(updated.name.clone(), updated);
+                        tables.lobby_players.remove(&sender_ip);
                     }
                 }
             }
-            LanMessageType::SetAccept => {
-                if let MessagePayload::Accept { is_accepted, .. } = &message.payload {
+            LanMessageType::MapAvailability | LanMessageType::SetAccept => {
+                let mut guard = lobby.write().await;
+                let Some(game) = guard.current_game_snapshot().await else {
+                    return Ok(());
+                };
+                if !guard.is_hosting().await || sender_ip == game.host_ip || game.has_started() {
+                    return Ok(());
+                }
+                let event = match &message.payload {
+                    MessagePayload::MapStatus {
+                        game_name,
+                        has_map,
+                        map_crc,
+                    } if guard.member(sender, game_name) => {
+                        if game
+                            .map_crc
+                            .is_some_and(|expected| expected != 0 && *map_crc != expected)
+                        {
+                            return Ok(());
+                        }
+                        guard.update_player_map_status(sender_ip, *has_map).await;
+                        LanEvent::MapStatus(sender_ip, *has_map)
+                    }
+                    MessagePayload::Accept {
+                        game_name,
+                        is_accepted,
+                    } if guard.member(sender, game_name)
+                        && message.sequence == game.map_crc.unwrap_or_default() =>
                     {
-                        let mut lobby_guard = Arc::clone(lobby).write_owned().await;
-                        lobby_guard
+                        guard
                             .update_player_acceptance(sender_ip, *is_accepted)
                             .await;
+                        LanEvent::AcceptStatus(sender_ip, *is_accepted)
                     }
-                    {
-                        let mut tables = tables.lock();
-                        if let Some(game) = tables.current_game.clone() {
-                            tables.games.insert(game.name.clone(), game);
-                        }
-                    }
-                    let _ = event_tx.send(LanEvent::AcceptStatus(sender_ip, *is_accepted));
+                    _ => return Ok(()),
+                };
+                guard.publish_roster().await?;
+                if let Some(updated) = guard.current_game_snapshot().await {
+                    let mut tables = tables.lock();
+                    tables.current_game = Some(updated.clone());
+                    tables.games.insert(updated.name.clone(), updated);
                 }
+                let _ = event_tx.send(event);
             }
             LanMessageType::GameStartTimer => {
+                if !lobby.read().await.from_host(sender) {
+                    return Ok(());
+                }
                 if let MessagePayload::StartTimer { seconds } = &message.payload {
                     {
                         let mut lobby_guard = Arc::clone(lobby).write_owned().await;
@@ -1003,6 +986,19 @@ impl LanApi {
             LanMessageType::GameStart => {
                 {
                     let mut lobby_guard = Arc::clone(lobby).write_owned().await;
+                    if !lobby_guard.from_host(sender)
+                        || lobby_guard
+                            .current_game_snapshot()
+                            .await
+                            .is_some_and(|game| {
+                                game.has_started()
+                                    || !game.all_players_accepted()
+                                    || !game.all_players_have_map()
+                            })
+                    {
+                        return Ok(());
+                    }
+                    lobby_guard.mark_started();
                     lobby_guard.set_game_start_timer_internal(None).await;
                 }
                 {
@@ -1016,6 +1012,68 @@ impl LanApi {
                 }
             }
             LanMessageType::GameOptions => {
+                if let MessagePayload::LobbyRoster(snapshot) = &message.payload {
+                    let mut guard = lobby.write().await;
+                    let previous = guard.current_game_snapshot().await;
+                    let Some((game, joining)) =
+                        guard.apply_roster(sender, message.sequence, snapshot)
+                    else {
+                        return Ok(());
+                    };
+                    if joining {
+                        *pending_action.lock() = PendingActionState::default();
+                        is_host.store(false, Ordering::SeqCst);
+                    }
+                    {
+                        let mut tables = tables.lock();
+                        tables.current_game = Some(game.clone());
+                        tables.games.insert(game.name.clone(), game.clone());
+                        tables.lobby_players = game
+                            .get_players()
+                            .into_iter()
+                            .map(|p| (p.ip, p.clone()))
+                            .collect();
+                    }
+                    if joining {
+                        let _ =
+                            event_tx.send(LanEvent::GameJoin(LanResult::Ok, Some(game.clone())));
+                    }
+                    if previous.as_ref().is_none_or(|old| {
+                        serde_json::to_value(&old.options).ok()
+                            != serde_json::to_value(&game.options).ok()
+                    }) {
+                        let _ = event_tx.send(LanEvent::GameOptionsUpdated(game.options.clone()));
+                    }
+                    for (i, slot) in game.slots.iter().enumerate() {
+                        let old = previous.as_ref().map(|g| &g.slots[i]);
+                        let old_player = old.and_then(|s| s.player.as_ref());
+                        let changed =
+                            old_player.map(|p| p.ip) != slot.player.as_ref().map(|p| p.ip);
+                        if changed && let Some(p) = old_player {
+                            let _ = event_tx.send(LanEvent::PlayerLeave(p.name.clone()));
+                        }
+                        if let Some(p) = &slot.player {
+                            if changed {
+                                let _ =
+                                    event_tx.send(LanEvent::PlayerJoin(p.name.clone(), i as u8));
+                            }
+                            if changed || old.is_none_or(|s| s.has_map != slot.has_map) {
+                                let _ = event_tx.send(LanEvent::MapStatus(p.ip, slot.has_map));
+                            }
+                            if changed || old.is_none_or(|s| s.has_accepted != slot.has_accepted) {
+                                let _ =
+                                    event_tx.send(LanEvent::AcceptStatus(p.ip, slot.has_accepted));
+                            }
+                        }
+                    }
+                    if game.has_started() && previous.as_ref().is_none_or(|g| !g.has_started()) {
+                        let _ = event_tx.send(LanEvent::GameStart);
+                    }
+                    return Ok(());
+                }
+                if !lobby.read().await.from_host(sender) {
+                    return Ok(());
+                }
                 if let MessagePayload::GameOptions { options, is_public } = &message.payload {
                     match GameOptions::from_string(options) {
                         Ok(parsed) => {
@@ -1065,28 +1123,6 @@ impl LanApi {
                             )
                             .map_err(NetworkError::invalid_command)?;
                             lobby_guard.send_to(&announce, sender).await?;
-
-                            let options_msg = LanMessage::game_options(
-                                info.clone(),
-                                game.options.clone(),
-                                game.is_public,
-                            )
-                            .map_err(NetworkError::invalid_command)?;
-                            lobby_guard.send_to(&options_msg, sender).await?;
-
-                            let map_msg = LanMessage::map_availability(
-                                info.clone(),
-                                game.name.clone(),
-                                game.map_crc.unwrap_or(0),
-                                true,
-                            )
-                            .map_err(NetworkError::invalid_command)?;
-                            lobby_guard.send_to(&map_msg, sender).await?;
-
-                            let accept_msg =
-                                LanMessage::set_accept(info.clone(), game.name.clone(), true)
-                                    .map_err(NetworkError::invalid_command)?;
-                            lobby_guard.send_to(&accept_msg, sender).await?;
                         }
                     }
                 }
@@ -1117,31 +1153,27 @@ impl LanApi {
                     let _ = event_tx.send(LanEvent::NameChange(sender_ip, new_name.clone()));
                 }
             }
-            LanMessageType::RequestLobbyLeave => {
-                let updated_game = {
-                    let mut lobby_guard = Arc::clone(lobby).write_owned().await;
-                    lobby_guard.remove_player_from_current_game(sender_ip).await
-                };
-                if let Some(updated_game) = updated_game {
-                    let mut tables = tables.lock();
-                    tables.current_game = Some(updated_game.clone());
-                    tables.games.insert(updated_game.name.clone(), updated_game);
-                }
-                {
-                    let mut tables = tables.lock();
-                    tables.lobby_players.remove(&sender_ip);
-                }
-                let _ = event_tx.send(LanEvent::PlayerLeave(message.sender.name.clone()));
-            }
             LanMessageType::Chat => {
                 if let MessagePayload::Chat {
-                    game_name: _,
+                    game_name,
                     chat_type,
                     message: chat_line,
                 } = &message.payload
                 {
+                    let guard = lobby.read().await;
+                    if !guard.member(sender, game_name)
+                        || chat_line.len() > messages::MAX_CHAT_LENGTH
+                    {
+                        return Ok(());
+                    }
+                    let Some(game) = guard.current_game_snapshot().await else {
+                        return Ok(());
+                    };
+                    let Some(player) = game.get_player_by_ip(sender_ip) else {
+                        return Ok(());
+                    };
                     let _ = event_tx.send(LanEvent::Chat(
-                        message.sender.name.clone(),
+                        player.name.clone(),
                         sender_ip,
                         chat_line.clone(),
                         *chat_type,
@@ -1248,7 +1280,11 @@ impl LanApi {
     pub async fn request_game_leave(&self) -> NetworkResult<()> {
         info!("Requesting to leave game");
         let mut lobby = self.lobby.write().await;
-        lobby.request_leave().await
+        lobby.request_leave().await?;
+        *self.pending_action.lock() = PendingActionState::default();
+        self.is_host.store(false, Ordering::SeqCst);
+        self.tables.lock().current_game = None;
+        Ok(())
     }
 
     /// Update acceptance of current game options
@@ -1263,19 +1299,16 @@ impl LanApi {
     pub async fn request_has_map(&self) -> NetworkResult<()> {
         let local_ip = self.local_ip;
         let has_map = {
-            let tables = self.tables.lock();
-            tables
-                .current_game
+            self.get_my_game()
+                .await
                 .as_ref()
                 .and_then(|game| {
-                    game.slots
-                        .iter()
-                        .find_map(|slot| {
-                            slot.player
-                                .as_ref()
-                                .filter(|p| Some(p.ip) == local_ip)
-                                .map(|p| slot.has_map && p.has_map)
-                        })
+                    game.slots.iter().find_map(|slot| {
+                        slot.player
+                            .as_ref()
+                            .filter(|p| Some(p.ip) == local_ip)
+                            .map(|p| slot.has_map && p.has_map)
+                    })
                 })
                 .unwrap_or(false)
         };
@@ -1466,8 +1499,9 @@ impl LanApi {
 
     /// Get current game we're in
     pub async fn get_my_game(&self) -> Option<LanGameInfo> {
-        let tables = self.tables.lock();
-        tables.current_game.clone()
+        // The event bridge is asynchronous. Reads immediately after a local
+        // command must see the same state the lobby uses for start admission.
+        self.lobby.read().await.current_game_snapshot().await
     }
 
     /// Get all discovered games
@@ -1600,11 +1634,11 @@ mod tests {
     use super::*;
     use crate::error::NetworkResult;
     use crate::observability::{
-        initialize_telemetry, telemetry, HealthStatus, ObservabilityConfig,
+        HealthStatus, ObservabilityConfig, initialize_telemetry, telemetry,
     };
     use std::net::{IpAddr, Ipv4Addr, SocketAddr};
     use std::time::Duration;
-    use tokio::sync::{watch, OnceCell};
+    use tokio::sync::watch;
     use tokio::time::sleep;
 
     fn next_port() -> u16 {
@@ -1653,7 +1687,7 @@ mod tests {
                 }
             }
 
-            tokio::time::advance(step).await;
+            tokio::time::sleep(step).await;
             elapsed += step;
         }
 
@@ -1777,108 +1811,89 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test(flavor = "current_thread", start_paused = true)]
+    #[tokio::test]
     async fn discovery_join_leave_direct_connect_flow() -> NetworkResult<()> {
         ensure_telemetry().await?;
 
-        let host_port = next_port();
-        let client_port = next_port();
-
-        let mut host = LanApi::new(integration_config("Host", host_port)).await?;
+        // LAN player identity is the IPv4 address, not a per-process port.
+        // Bind both endpoints up front and send announcements only to this machine.
+        let host_ip = Ipv4Addr::LOCALHOST;
+        let guest_ip = crate::utils::NetworkUtils::get_all_local_ips()
+            .into_iter()
+            .find_map(|ip| match ip {
+                IpAddr::V4(addr) if !addr.is_loopback() => Some(addr),
+                _ => None,
+            })
+            .unwrap_or(Ipv4Addr::new(127, 0, 0, 2));
+        let port = next_port();
+        let mut config = integration_config("Host", port);
+        config.broadcast_addr = guest_ip;
+        let mut host = LanApi::new(config).await?;
+        let mut client = LanApi::new(integration_config("Client", port)).await?;
+        host.set_local_ip(host_ip.into()).await?;
+        client.set_local_ip(guest_ip.into()).await?;
         host.init().await?;
-        host.set_local_ip(IpAddr::V4(Ipv4Addr::LOCALHOST)).await?;
-
-        let mut client = LanApi::new(integration_config("Client", client_port)).await?;
         client.init().await?;
-        client.set_local_ip(IpAddr::V4(Ipv4Addr::LOCALHOST)).await?;
-
         host.request_game_create("TestGame".to_string(), false)
             .await?;
         client.request_locations().await?;
-
-        let mut discovered: Option<LanGameInfo> = None;
-        drive_until(
-            &mut host,
-            &mut client,
-            Duration::from_secs(5),
-            |is_host, event| {
-                if !is_host {
-                    if let LanEvent::GameList(list) = event {
-                        if let Some(game) = list.iter().find(|g| g.name == "TestGame") {
-                            discovered = Some(game.clone());
-                            return true;
-                        }
-                    }
+        let timeout = Duration::from_secs(4);
+        let mut discovered = None;
+        assert!(
+            drive_until(&mut host, &mut client, timeout, |on_host, event| {
+                if !on_host && let LanEvent::GameList(list) = event {
+                    discovered = list
+                        .iter()
+                        .find(|game| game.name == "TestGame" && game.host_ip == IpAddr::V4(host_ip))
+                        .cloned();
                 }
-                false
-            },
-        )
-        .await?;
-
-        if discovered.is_none() {
-            discovered = host
-                .get_game_list()
-                .await
-                .into_iter()
-                .find(|g| g.name == "TestGame");
+                discovered.is_some()
+            })
+            .await?,
+            "no host announcement reached the client"
+        );
+        let game = discovered.expect("host game");
+        assert_eq!(game.port, port);
+        for direct in [false, true] {
+            if direct {
+                client
+                    .request_game_join_direct_connect(host_ip.into())
+                    .await?;
+            } else {
+                client.request_game_join(&game, None).await?;
+            }
+            let (mut joined, mut accepted) = (false, false);
+            assert!(drive_until(&mut host,&mut client,timeout,|on_host,event|{
+                joined |= on_host && matches!(event,LanEvent::PlayerJoin(name,1) if name=="Client");
+                accepted |= !on_host && matches!(event,LanEvent::GameJoin(LanResult::Ok,Some(g)) if g.game_id==game.game_id && g.player_count==2);
+                joined && accepted
+            }).await?,"both endpoints must confirm the join");
+            assert_eq!(
+                client
+                    .get_my_game()
+                    .await
+                    .unwrap()
+                    .get_slot_by_ip(guest_ip.into()),
+                Some(1)
+            );
+            assert!(host.request_game_start().await.is_err());
+            client.request_map_status(true).await?;
+            client.request_accept(true).await?;
+            assert!(drive_until(&mut host,&mut client,timeout,|on_host,event|{
+                on_host && matches!(event,LanEvent::AcceptStatus(ip,true) if *ip==IpAddr::V4(guest_ip))
+            }).await?,"host never saw guest acceptance");
+            assert!(host.get_my_game().await.unwrap().all_players_accepted());
+            client.request_game_leave().await?;
+            assert!(client.get_my_game().await.is_none());
+            assert!(
+                drive_until(&mut host, &mut client, timeout, |on_host, event| {
+                    on_host && matches!(event,LanEvent::PlayerLeave(name) if name=="Client")
+                })
+                .await?,
+                "host did not remove departing guest"
+            );
+            assert_eq!(host.get_my_game().await.unwrap().player_count, 1);
         }
-
-        let game_info = discovered.expect("client discovered host game");
-        client.request_game_join(&game_info, None).await?;
-
-        drive_until(
-            &mut host,
-            &mut client,
-            Duration::from_secs(5),
-            |is_host, event| match (is_host, event) {
-                (true, LanEvent::PlayerJoin(name, _)) if name == "Client" => true,
-                (false, LanEvent::GameJoin(LanResult::Ok, Some(game)))
-                    if game.name == "TestGame" =>
-                {
-                    true
-                }
-                _ => false,
-            },
-        )
-        .await?;
-
-        client.request_accept(true).await?;
-        drive_until(&mut host, &mut client, Duration::from_secs(3), |is_host, event| {
-            matches!(event, LanEvent::AcceptStatus(ip, true) if is_host && *ip == IpAddr::V4(Ipv4Addr::LOCALHOST))
-        })
-        .await?;
-
-        client.request_game_leave().await?;
-        drive_until(&mut host, &mut client, Duration::from_secs(3), |is_host, event| {
-            matches!(event, LanEvent::PlayerLeave(name) if is_host && name == "Client")
-        })
-        .await?;
-
-        client
-            .request_game_join_direct_connect(IpAddr::V4(Ipv4Addr::LOCALHOST))
-            .await?;
-
-        drive_until(
-            &mut host,
-            &mut client,
-            Duration::from_secs(5),
-            |is_host, event| match (is_host, event) {
-                (true, LanEvent::PlayerJoin(name, _)) if name == "Client" => true,
-                (false, LanEvent::GameJoin(LanResult::Ok, Some(game)))
-                    if game.name == "TestGame" =>
-                {
-                    true
-                }
-                _ => false,
-            },
-        )
-        .await?;
-
-        client.request_game_leave().await?;
-        drive_until(&mut host, &mut client, Duration::from_secs(3), |is_host, event| {
-            matches!(event, LanEvent::PlayerLeave(name) if is_host && name == "Client")
-        })
-        .await?;
 
         let telemetry = telemetry().expect("telemetry initialized");
         let report = telemetry.generate_health_report().await;
@@ -1929,8 +1944,8 @@ mod tests {
         Ok(())
     }
 
-    #[tokio::test(flavor = "current_thread", start_paused = true)]
-    #[ignore] // Timer uses NetworkInstant which doesn't respond to tokio's virtual time
+    // The lobby countdown uses NetworkInstant, so let the real clock run.
+    #[tokio::test]
     async fn lan_api_game_start_timer_events() -> NetworkResult<()> {
         ensure_telemetry().await?;
         let host_port = next_port();
@@ -1951,13 +1966,10 @@ mod tests {
 
         host.request_game_start_timer(1).await?;
 
-        // Advance virtual time to trigger the countdown instantly.
-        tokio::time::advance(Duration::from_secs(1)).await;
-
         let mut saw_tick = false;
         wait_for_event(
             &mut host,
-            Duration::from_secs(1),
+            Duration::from_secs(4),
             "game start sequence",
             |event| match event {
                 LanEvent::GameStartTimer(_) => {

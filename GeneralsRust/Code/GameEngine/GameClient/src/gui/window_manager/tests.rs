@@ -2684,3 +2684,21 @@ fn each_game_client_window_manager_reads_its_own_text() {
     assert_eq!(read(&first), "First");
     assert_eq!(read(&second), "Second");
 }
+
+#[test]
+fn native_layout_policy_prevents_hidden_widgets_and_keeps_legacy_switchable() {
+    with_effects(|manager, effects| {
+        let mut definition = WindowLayoutDefinition::default();
+        definition.windows.push(WindowDefinition {
+            name: "Demo.wnd:Root".into(),
+            size: (80, 40),
+            ..WindowDefinition::default()
+        });
+        manager.set_native_layouts_only(true);
+        assert!(manager.instantiate_layout_definition("Demo.wnd", &definition, effects).is_err());
+        assert_eq!(manager.window_count(), 0);
+        manager.set_native_layouts_only(false);
+        assert!(manager.instantiate_layout_definition("Demo.wnd", &definition, effects).is_ok());
+        assert_eq!(manager.window_count(), 1);
+    });
+}

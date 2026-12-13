@@ -860,6 +860,10 @@ impl MenuManager {
     }
 
 
+    pub(crate) fn native_popup_message(&self) -> Option<(usize, &str)> {
+        self.popup.native_message()
+    }
+
     pub(crate) fn quit_menu_visible(&self) -> bool {
         self.quit.is_visible()
     }

@@ -844,3 +844,102 @@ pub fn process_load_screen_progress(
     });
     true
 }
+
+#[derive(Default)]
+pub struct MissionDeployment {
+    pub background: Option<String>,
+    pub lines: Vec<String>,
+    pub commanders: [MissionCommander; 2],
+}
+
+#[derive(Default)]
+pub struct MissionCommander {
+    pub portrait: Option<String>,
+    pub name: String,
+    pub rank: String,
+    pub strategy: String,
+}
+
+/// Reuse the campaign timeline and audio cues without loading a WND layout.
+/// The legacy control writes are optional. Movies target owned decoder layers.
+pub fn begin_windowless_mission_load(
+    kind: LoadScreenKind,
+    context: &LoadScreenInitContext,
+    runtime: &mut LoadScreenOperation<'_>,
+) -> MissionDeployment {
+    assert!(matches!(kind, LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge));
+    runtime.videos().begin_host_loading();
+    let windows = runtime.windows;
+    windows.with_manager(|wm| initialize_kind_windows(wm, kind, context, runtime));
+    runtime.complete_callbacks();
+    let mut deployment = MissionDeployment::default();
+    if kind == LoadScreenKind::SinglePlayer {
+        deployment.background = runtime.campaign().get_current_campaign()
+            .and_then(|campaign| single_player_campaign_images(&campaign.name))
+            .map(|(image, _)| image.to_owned());
+        let text = &runtime.state.single_player.mission_text;
+        deployment.lines = std::iter::once(&text.location)
+            .chain(&text.objective_lines)
+            .chain(&text.unit_descriptions)
+            .filter(|line| !line.trim().is_empty())
+            .cloned()
+            .collect();
+    } else {
+        let state = &runtime.state.challenge;
+        for (target, source) in deployment.commanders.iter_mut().zip([&state.player, &state.opponent]) {
+            if let Some(persona) = source {
+                target.portrait = persona.portrait_large.clone();
+                target.name = persona.name.clone();
+                target.rank = persona.rank.clone();
+                target.strategy = persona.strategy.clone();
+            }
+        }
+    }
+    deployment
+}
+
+pub fn end_windowless_mission_load(kind: LoadScreenKind, runtime: &mut LoadScreenOperation<'_>) {
+    match kind {
+        LoadScreenKind::Challenge => reset_challenge_load_screen_audio_state(runtime),
+        LoadScreenKind::SinglePlayer => reset_single_player_load_screen_audio_state(runtime),
+        _ => return,
+    }
+    runtime.videos().reset();
+}
+
+pub struct MissionMovieFrame {
+    pub layers: [Option<(u32, u32, Vec<u8>)>; 4],
+    pub labels: [[String; 4]; 2],
+}
+
+/// Snapshot only after a decoder step. A stalled decoder must leave the prior
+/// GPUI frame intact, and the static briefing replaces the finished movie.
+pub fn mission_movie_frame(
+    kind: LoadScreenKind,
+    runtime: &mut LoadScreenOperation<'_>,
+) -> Option<MissionMovieFrame> {
+    use super::window_video_manager::LoadMovieLayer::*;
+    let movie_active = match kind {
+        LoadScreenKind::Challenge => runtime.state.challenge.high_spec_prelude_active,
+        LoadScreenKind::SinglePlayer => runtime.state.single_player.movie_prelude_active,
+        _ => false,
+    };
+    if !movie_active {
+        return None;
+    }
+    let videos = runtime.videos();
+    let background = videos.load_frame(Background)?;
+    let layers = [Some(background), videos.load_frame(Left), videos.load_frame(Right), videos.load_frame(Versus)];
+    let mut labels = <[[String; 4]; 2]>::default();
+    if kind == LoadScreenKind::Challenge {
+        let state = &runtime.state.challenge;
+        let count = ((state.current_frame - FRAME_TELETYPE_START).max(0) / TELETYPE_UPDATE_FREQ) as usize;
+        for (lines, source) in labels.iter_mut().zip([&state.player, &state.opponent]) {
+            if let Some(persona) = source {
+                *lines = [&persona.big_name, &persona.name, &persona.rank, &persona.strategy]
+                    .map(|s| s.chars().take(count).collect());
+            }
+        }
+    }
+    Some(MissionMovieFrame { layers, labels })
+}

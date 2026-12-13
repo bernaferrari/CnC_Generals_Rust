@@ -275,6 +275,14 @@ impl ReplayMenuReceiver for CnCGameEngine {
                 // pending until the receiving client/message phase: the native WND
                 // continuation must hide its source parent before NewGame starts.
             }
+            // The native library remains open on failure. The authored WND
+            // continuation still hides its source parent in either case.
+            Ok((false, _)) if self.game_client.host_presents_startup() && self.current_state == GameState::Menu => {
+                return Err("This replay could not be opened. The recording may be incomplete.".into());
+            }
+            Err(error) if self.game_client.host_presents_startup() && self.current_state == GameState::Menu => {
+                return Err(format!("Could not open replay: {error}"));
+            }
             Ok((false, _)) => warn!("Replay header rejected after receiving clear"),
             Err(error) => warn!("Replay admission failed after receiving clear: {error}"),
         }

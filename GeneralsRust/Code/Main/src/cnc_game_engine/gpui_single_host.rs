@@ -2,6 +2,11 @@
 //! a dedicated Metal subview behind the UI. The portable compositor uses
 //! the engine's offscreen target and GPUI's own native swapchain.
 
+mod native_bar;
+mod native_briefing;
+mod native_commands;
+mod native_promotions;
+mod native_radar;
 mod portable;
 mod transport;
 use super::gpui_menu_host::{GpuiMenuHost, MenuProjection};
@@ -239,6 +244,7 @@ struct GeneralsGpuiHostView {
     last_frame_start: Option<Instant>,
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
+    radar: super::gpui_menu_host::radar::Radar,
     hand: HandTool,
     // Hold the translated identity until key-up, including across modifier changes.
     translated: std::collections::HashMap<String, Option<(PhysicalKey, Key)>>,
@@ -375,6 +381,7 @@ impl GeneralsGpuiHostView {
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
+            radar: Default::default(),
             hand: HandTool::default(),
             translated: Default::default(),
             last_cursor: gpui::CursorStyle::Arrow,
@@ -689,6 +696,17 @@ impl GeneralsGpuiHostView {
             return false;
         };
 
+        #[cfg(feature = "network")]
+        if self.lan_loading_status().is_some() {
+            if !self.game_focus.is_focused(window) {
+                self.game_focus.focus(window, cx);
+            }
+            self.menu_visible = false;
+            self.menu_view = None;
+            cx.notify();
+            return true;
+        }
+
         if let Some(projection) = projection {
             let was_visible = self.menu_visible;
             match projection {
@@ -770,6 +788,9 @@ impl GeneralsGpuiHostView {
                     }
                 } else {
                     presented = true;
+                    if self.radar.update_native(engine, !self.menu_visible, window) {
+                        cx.notify();
+                    }
                 }
             }
             if let Some(frames) = self.portable.as_mut() {
@@ -1076,7 +1097,7 @@ impl GeneralsGpuiHostView {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
-        // Switch presentation only. WND continues to own input and simulation state.
+        // Keep the same match state when switching HUD presentation.
         if pressed
             && mods.control
             && mods.shift
@@ -1089,6 +1110,8 @@ impl GeneralsGpuiHostView {
                 host.hud_enabled = !host.hud_enabled;
                 host.freeze = false;
                 host.fork_prompt = false;
+                let native = host.hud_enabled && engine.game_client.host_presents_startup();
+                engine.switch_native_hud(native);
             }
             return;
         }
@@ -1253,6 +1276,24 @@ impl Render for GeneralsGpuiHostView {
 }
 
 impl GeneralsGpuiHostView {
+    #[cfg(feature = "network")]
+    fn lan_loading_status(&self) -> Option<crate::live_multiplayer::LoadingStatus> {
+        let engine = self.engine.as_ref()?;
+        if engine.current_state != super::GameState::Loading { return None; }
+        engine.live_multiplayer.as_ref()?.loading_status()
+    }
+
+    #[cfg(feature = "network")]
+    fn leave_loading_match(&mut self, cx: &mut Context<Self>) {
+        if self.lan_loading_status().is_some()
+            && let Some(engine) = self.engine.as_mut()
+            && let Err(error) = engine.return_to_main_menu_after_match()
+        {
+            self.init_error = Some(error);
+        }
+        cx.notify();
+    }
+
     fn foreground(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         if let Some(err) = &self.init_error {
             return div()
@@ -1285,6 +1326,70 @@ impl GeneralsGpuiHostView {
                     && engine.current_state == super::GameState::Menu))
         {
             return engine.startup_screen(window, self.startup_art.clone()).into_any_element();
+        }
+
+        #[cfg(feature = "network")]
+        if let Some(status) = self.lan_loading_status() {
+            let left = status.remaining.as_secs_f32();
+            let fraction = (left / status.timeout.as_secs_f32().max(0.001)).clamp(0., 1.);
+            let seconds = left.ceil() as u32;
+            let accent = if seconds <= 10 { 0xff966bff } else { 0xf3c77bff };
+            let deployment = self.engine.as_ref().and_then(|e| e.gpui_menu.as_ref())
+                .and_then(|host| host.deployment.as_ref());
+            let compact = f32::from(window.viewport_size().width) < 600.;
+            let image = deployment.and_then(|(map, _)| map.image.as_deref());
+            // Paint an opaque deployment scene. The original loading screen
+            // has its own roster and should never bleed through this view.
+            return div().size_full().relative().overflow_hidden().bg(rgba(0x071422ff))
+                .flex().items_center().justify_center().p_4()
+                .track_focus(&self.game_focus)
+                .on_action(cx.listener(|view, _: &Cancel, _, cx| view.leave_loading_match(cx)))
+                .children(image.map(|path| gpui::img(path).absolute().inset_0().size_full()
+                    .object_fit(gpui::ObjectFit::Cover).opacity(0.21)))
+                .child(div().absolute().inset_0().bg(gpui::linear_gradient(155.,
+                    gpui::linear_color_stop(rgba(0x08192e55), 0.),
+                    gpui::linear_color_stop(rgba(0x030b16f5), 1.))))
+                .child(div().relative().w(px(684.)).max_w_full().max_h_full().flex()
+                    .rounded_lg().overflow_hidden().border_1().border_color(rgba(0x42627eff))
+                    .bg(rgba(0x0b1929ff))
+                    .children(image.filter(|_| !compact).map(|path|
+                        div().relative().w(px(246.)).flex_shrink_0().overflow_hidden()
+                            .child(gpui::img(path).absolute().inset_0().size_full()
+                                .object_fit(gpui::ObjectFit::Cover))))
+                    .child(div().min_w(px(0.)).flex_1().flex().flex_col().gap_4().p_6()
+                    .children(deployment.map(|(map, _)| div().flex().flex_col().gap_1()
+                        .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(0xe6bc76ff)).child("LOCAL NETWORK"))
+                        .child(div().text_2xl().font_weight(gpui::FontWeight::BOLD)
+                            .text_color(rgba(0xf4f8fcff)).child(map.name.clone()))))
+                    .children(deployment.map(|(_, names)| div().min_h(px(0.)).flex().flex_col()
+                        .id("lan-deployment-roster").overflow_y_scroll()
+                        .children(names.iter().map(|(index, name)| {
+                            let ready = status.loaded_slots & (1u16 << *index) != 0;
+                            div().flex().flex_shrink_0().gap_3().items_center().py_2().border_b_1()
+                                .border_color(rgba(0x243c52ff)).text_sm()
+                                .child(div().flex_1().truncate().text_color(rgba(0xe5eff7ff)).child(name.clone()))
+                                .child(div().text_color(if ready { rgba(0x78d7aeff) } else { rgba(0xb5c8daff) })
+                                    .child(if ready { "Ready" } else { "Loading…" }))
+                        }))))
+                    .child(div().flex().items_center().justify_between().gap_3()
+                        .child(div().flex().flex_col().gap_1()
+                            .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(rgba(0xe5eff7ff)).child("Waiting for players"))
+                            .child(div().text_sm().text_color(rgba(0xaac0d5ff))
+                                .child(format!("{} of {} ready", status.ready, status.total))))
+                        .child(div().text_xl().font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(rgba(accent)).child(format!("{}:{:02}", seconds / 60, seconds % 60))))
+                    .child(div().id("leave-loading-match").tab_index(0).cursor_pointer()
+                        .role(gpui::accesskit::Role::Button).aria_label("Leave game".to_string())
+                        .relative().overflow_hidden().rounded_sm().border_1().border_color(rgba(0x48617aff))
+                        .h(px(44.)).flex().justify_center().items_center().bg(rgba(0x16293fff))
+                        .hover(|d| d.bg(rgba(0x29455fff))).focus_visible(|d| d.border_color(rgba(accent)))
+                        .child(div().absolute().left_0().top_0().bottom_0().w(gpui::relative(fraction))
+                            .bg(rgba((accent & 0xffffff00) | 0x30)).border_r_2().border_color(rgba(accent)))
+                        .child(div().relative().text_color(rgba(0xf2f7fcff)).child("Leave game"))
+                        .on_click(cx.listener(|view,_,_,cx|view.leave_loading_match(cx))))))
+                .into_any_element();
         }
 
         if let Some(restore) = self.engine.as_mut()
@@ -1409,6 +1514,7 @@ impl GeneralsGpuiHostView {
                     } else {
                         engine.dismiss_communicator();
                     }
+                    cx.notify();
                 }
                 window.prevent_default();
                 cx.stop_propagation();
@@ -1426,7 +1532,15 @@ impl GeneralsGpuiHostView {
             .relative()
             .size_full()
             .child(viewport)
+            .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
+                view.children(self.native_bar(window, cx))
+                    .children(self.native_radar(window, cx))
+                    .children(self.native_command_grid(window, cx))
+                    .children(self.native_observer(window, cx))
+            })
             .children(self.transport(cx))
+            .children(self.native_briefing(window, cx))
+            .children(self.promotions(window, cx))
             .into_any_element()
     }
 }
@@ -1659,6 +1773,7 @@ pub fn run_cnc_game_in_gpui(
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
+                                    radar: Default::default(),
                                     hand: HandTool::default(),
                                     translated: Default::default(),
                                     last_cursor: gpui::CursorStyle::Arrow,

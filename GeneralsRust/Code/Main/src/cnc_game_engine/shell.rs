@@ -312,6 +312,15 @@ impl CnCGameEngine {
         kind: game_client::gui::load_screen::LoadScreenKind,
         context: &game_client::gui::load_screen::LoadScreenInitContext,
     ) -> Result<(), String> {
+        #[cfg(gpui_menu_native)]
+        {
+            self.end_native_deployment();
+            if self.begin_native_deployment(kind, context) {
+                self.active_load_screen = Some(kind);
+                self.loading_overlay_active = true;
+                return Ok(());
+            }
+        }
         self.active_load_screen = Some(kind);
         // GameWindowManagerScript scales against the live logical display size.
         let (logical_w, logical_h) =
@@ -382,13 +391,14 @@ impl CnCGameEngine {
         }
         let mut surface = self.render_pipeline.borrow_native_load_surface();
         #[cfg(gpui_menu_native)]
-        let gpui_restore = self.gpui_menu.as_ref().and_then(|host| host.restore.as_ref())
-            .is_some_and(|restore| restore.loading());
+        let gpui_presents = self.gpui_menu.as_ref().is_some_and(|host| {
+            host.native_loading.is_some() || host.restore.as_ref().is_some_and(|restore| restore.loading())
+        });
         let mut present = |services: game_client::gui::load_screen::LoadScreenDrawServices<'_>| {
             // The pump completed callbacks before this presentation boundary.
             // GPUI already owns the restore frame, including the saved artwork.
             #[cfg(gpui_menu_native)]
-            if gpui_restore {
+            if gpui_presents {
                 return Ok(());
             }
             let renderer = services
@@ -425,7 +435,7 @@ impl CnCGameEngine {
         pending: &mut PendingMatchStart,
     ) -> Result<bool, String> {
         use game_client::gui::load_screen::{
-            LoadScreenPreludeStepResult, advance_load_screen_prelude_with_pump,
+            LoadScreenKind, LoadScreenPreludeStepResult, advance_load_screen_prelude_with_pump,
             pump_load_screen_prelude_presentation_with_pump,
         };
         if !self.loading_overlay_active {
@@ -464,6 +474,20 @@ impl CnCGameEngine {
                 )
             })?;
         }
+        #[cfg(gpui_menu_native)]
+        if (presentation_needed || finished)
+            && matches!(kind, LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge)
+            && self.gpui_menu.as_ref().is_some_and(|host| host.native_loading.is_some())
+        {
+            let frame = if finished {
+                None
+            } else {
+                self.with_receiving_load_screen_audio(|runtime| {
+                    game_client::gui::load_screen::mission_movie_frame(kind, runtime)
+                })
+            };
+            self.gpui_menu.as_mut().unwrap().loading_video.capture_native(kind, frame);
+        }
         Ok(finished)
     }
 
@@ -474,6 +498,12 @@ impl CnCGameEngine {
 
         #[cfg(feature = "game_client")]
         {
+            #[cfg(gpui_menu_native)]
+            if self.end_native_deployment() {
+                self.active_load_screen = None;
+                self.loading_overlay_active = false;
+                return;
+            }
             // Do not early-return on a stale `loading_overlay_active` flag.
             // Timeout Loading→Menu and failed overlay init can leave
             // ShellGameLoadScreen.wnd (92%) stacked over MainMenu.
@@ -607,6 +637,15 @@ impl CnCGameEngine {
         {
             if let Some(kind) = self.active_load_screen {
                 let percent = self.startup_last_reported_progress * 100.0;
+                #[cfg(gpui_menu_native)]
+                if let Some(screen) = self.gpui_menu.as_mut().and_then(|host| host.native_loading.as_mut()) {
+                    for control in &mut screen.controls {
+                        if let crate::gpui_menu::MenuControl::Progress { percent: value, label } = control {
+                            *value = percent.round() as u8;
+                            label.clone_from(&self.startup_loading_phase);
+                        }
+                    }
+                }
                 self.with_native_load_screen_presentation(|load, pump| {
                     game_client::gui::load_screen::update_load_screen_with_pump(
                         kind,
@@ -726,6 +765,12 @@ impl CnCGameEngine {
     /// it resolves retail assets, validates them, and attempts a window load when
     /// the client GUI is available. Missing assets are logged honestly.
     pub(super) fn ensure_gameplay_layouts(&mut self) {
+        #[cfg(feature = "gpui-menu")]
+        if self.control_bar.native_hud() {
+            // Bind the receiving world and command bridge without loading a layout.
+            self.show_owned_control_bar(true);
+            return;
+        }
         #[cfg(feature = "game_client")]
         let window_manager_owner = self.game_client.window_manager_owner();
         // C++ ShowControlBar: resolve + validate + load into TheWindowManager

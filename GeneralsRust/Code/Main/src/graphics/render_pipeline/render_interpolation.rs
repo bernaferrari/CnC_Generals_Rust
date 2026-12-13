@@ -162,6 +162,14 @@ impl RenderInterpolation {
         self.corrections.get(&InterpKey::Object(object_id)).copied()
     }
 
+    /// A decal follows the draw module's render object, including any local
+    /// offset. Its installed pose is the unblended logic pose, whereas mesh
+    /// items have already been corrected in `apply_to_items`.
+    pub(super) fn projected_shadow_world(&self, object_id: ObjectId, world: Mat4) -> Mat4 {
+        self.object_correction(object_id)
+            .map_or(world, |correction| correction * world)
+    }
+
     /// Rewrites `items`' world matrices to the alpha-blended root pose.
     /// `C = blend(prev, curr, alpha) * curr.inverse()` maps the current root
     /// pose onto the blended pose while preserving each mesh's local offset.
@@ -279,6 +287,25 @@ mod tests {
         interp.alpha = alpha;
         interp.refresh_corrections();
         interp
+    }
+
+    #[test]
+    fn projected_shadow_tracks_the_displayed_module_between_ticks() {
+        let prev = Mat4::from_translation(Vec3::new(5., 0., 10.));
+        let curr = Mat4::from_translation(Vec3::new(15., 0., 20.))
+            * Mat4::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let module = curr * Mat4::from_translation(Vec3::new(2., 0., 3.));
+        for alpha in [None, Some(0.), Some(0.5), Some(1.)] {
+            let mut interp = interp_with_roots(&[(1, prev)], &[(1, curr)], alpha);
+            let mut items = [object_item(1, module)];
+            interp.apply_to_items(&mut items);
+            let shadow = interp.projected_shadow_world(ObjectId(1), module);
+            assert!(shadow.abs_diff_eq(items[0].world_matrix, 1e-4));
+            if alpha == Some(0.5) {
+                assert!(!shadow.abs_diff_eq(module, 1e-4));
+            }
+            assert_eq!(interp.projected_shadow_world(ObjectId(2), module), module);
+        }
     }
 
     #[test]

@@ -46,17 +46,31 @@ pub(in crate::cnc_game_engine) fn slot_visibility(
     slot: &SkirmishSlotConfig,
     settings: Option<&MultiplayerSettings>,
 ) -> SlotVisibility {
-    let local = admission.local_slot.and_then(|id| admission.config.slots.iter()
-        .find(|entry| entry.is_active && entry.slot_index == id as usize));
+    let local = admission.local_slot.and_then(|id| {
+        admission
+            .config
+            .slots
+            .iter()
+            .find(|entry| entry.is_active && entry.slot_index == id as usize)
+    });
     let ally = local.is_some_and(|local| {
         local.slot_index == slot.slot_index
             || (slot.team >= 0 && local.team == slot.team)
-            || matches!(local.player_template, SkirmishPlayerTemplateSelection::Observer)
+            || matches!(
+                local.player_template,
+                SkirmishPlayerTemplateSelection::Observer
+            )
     });
-    let original = admission.source.as_ref().and_then(|info| info.slots.get(slot.slot_index));
+    let original = admission
+        .source
+        .as_ref()
+        .and_then(|info| info.slots.get(slot.slot_index));
     let settings = settings.filter(|_| !ally);
     SlotVisibility {
-        observer: matches!(slot.player_template, SkirmishPlayerTemplateSelection::Observer),
+        observer: matches!(
+            slot.player_template,
+            SkirmishPlayerTemplateSelection::Observer
+        ),
         hide_template: settings.is_some_and(|s| s.show_random_player_template)
             && original.is_some_and(|row| row.orig_player_template == RANDOM_SELECTION),
         hide_color: settings.is_some_and(|s| s.show_random_color),
@@ -107,12 +121,11 @@ fn skirmish_load_screen_context(
                     .map(|template| multiplayer_template_display_name(template, &mut text))
                     .unwrap_or_else(|| slot.faction.clone())
             };
-            let start_pos =
-                if view.hide_position {
-                    original.map_or(slot.start_position, |row| row.orig_start_pos)
-                } else {
-                    slot.start_position
-                };
+            let start_pos = if view.hide_position {
+                original.map_or(slot.start_position, |row| row.orig_start_pos)
+            } else {
+                slot.start_position
+            };
             if !observer {
                 context.start_positions[index] = usize::try_from(start_pos).ok();
             }
@@ -171,6 +184,181 @@ fn skirmish_load_screen_context(
     context
 }
 
+#[cfg(gpui_menu_native)]
+impl CnCGameEngine {
+    pub(super) fn begin_native_deployment(
+        &mut self,
+        kind: LoadScreenKind,
+        context: &LoadScreenInitContext,
+    ) -> bool {
+        use crate::gpui_menu::{LoadSlot, LoadingBriefing, MenuControl, MenuScreen, StartPosition};
+
+        if !matches!(
+            kind,
+            LoadScreenKind::Multiplayer
+                | LoadScreenKind::ShellGame
+                | LoadScreenKind::SinglePlayer
+                | LoadScreenKind::Challenge
+        ) || !self
+            .gpui_menu
+            .as_ref()
+            .is_some_and(|host| host.in_process_mode && !host.classic_buttons)
+        {
+            return false;
+        }
+
+        // Startup's legal notice is presented by the host before a map can
+        // load. Replays and restores don't need a second ShellGame layout.
+        let mut briefing = LoadingBriefing::default();
+        let mut controls = Vec::new();
+        let layout = if matches!(
+            kind,
+            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge
+        ) {
+            let mission = self.with_receiving_load_screen_audio(|runtime| {
+                game_client::gui::load_screen::begin_windowless_mission_load(kind, context, runtime)
+            });
+            briefing.background.name = mission.background;
+            for (target, commander) in briefing.commanders.iter_mut().zip(mission.commanders) {
+                target.name = commander.name;
+                target.rank = commander.rank;
+                target.strategy = commander.strategy;
+                target.portrait.name = commander.portrait;
+            }
+            controls.extend(mission.lines.into_iter().map(MenuControl::Label));
+            if kind == LoadScreenKind::Challenge {
+                "challengeloadscreen.wnd"
+            } else {
+                "singleplayerloadscreen.wnd"
+            }
+        } else if kind == LoadScreenKind::Multiplayer {
+            let context = self.with_receiving_load_screen_audio(|runtime| {
+                game_client::gui::load_screen::begin_windowless_multiplayer_load(context, runtime)
+            });
+            let local = &mut briefing.commanders[0];
+            local.name = context.local_general_name;
+            local.strategy = context.local_general_features;
+            local.portrait.name = context.local_general_portrait;
+            let store = self.game_client.ensure_game_text_store();
+            {
+                let mut text = store.write().unwrap_or_else(|err| err.into_inner());
+                for (index, slot) in context.slots.into_iter().enumerate() {
+                    briefing.slots.insert(
+                        index as u8,
+                        LoadSlot {
+                            name: slot.player_name,
+                            side: slot.side_name,
+                            team: text
+                                .fetch_csf_owned(&format!("Team:{}", slot.team_number + 1))
+                                .0,
+                            percent: (!slot.is_ai).then_some(0),
+                        },
+                    );
+                }
+            }
+            if let Some(name) = context.map_name.as_deref() {
+                let cache = self.ensure_receiving_map_cache();
+                let metadata = {
+                    let mut cache = cache.lock().unwrap_or_else(|err| err.into_inner());
+                    cache.update_cache();
+                    cache.find_map(name)
+                };
+                if let Some(map) = metadata.filter(|map| map.is_multiplayer) {
+                    let extent = map.extent;
+                    let width = (extent.hi.x - extent.lo.x).max(1.);
+                    let height = (extent.hi.y - extent.lo.y).max(1.);
+                    briefing.map.width = width as u32;
+                    briefing.map.height = height as u32;
+                    // Use the public start positions (already masked for random
+                    // opponents), never the resolved simulation spawn points.
+                    for index in 0..map.num_players.clamp(0, 8) as usize {
+                        let name = format!("Player_{}_Start", index + 1);
+                        let Some(point) = map.get_waypoint(&name) else {
+                            continue;
+                        };
+                        let occupant = context
+                            .start_positions
+                            .iter()
+                            .rposition(|start| *start == Some(index));
+                        briefing.map.positions.push(StartPosition {
+                            name,
+                            text: occupant
+                                .map(|slot| (slot + 1).to_string())
+                                .unwrap_or_default(),
+                            x_thousandths: (((point.x - extent.lo.x) / width).clamp(0., 1.) * 1000.)
+                                .round() as u16,
+                            y_thousandths: (((extent.hi.y - point.y) / height).clamp(0., 1.)
+                                * 1000.)
+                                .round() as u16,
+                            enabled: false,
+                            occupied: occupant.is_some(),
+                        });
+                    }
+                }
+            }
+            "multiplayerloadscreen.wnd"
+        } else {
+            "shellgameloadscreen.wnd"
+        };
+        controls.insert(0, MenuControl::LoadingBriefing(Box::new(briefing)));
+        if matches!(
+            kind,
+            LoadScreenKind::SinglePlayer | LoadScreenKind::Challenge
+        ) {
+            controls.push(MenuControl::Progress {
+                label: String::new(),
+                percent: 0,
+            });
+        }
+        self.gpui_menu.as_mut().unwrap().native_loading = Some(MenuScreen {
+            layout: layout.to_owned(),
+            controls,
+            shell_backdrop: None,
+            shell_logo: None,
+            campaign_emblems: Default::default(),
+            frame_art: None,
+            button_art: None,
+            options: None,
+            elapsed_seconds: None,
+            save_mode: None,
+            continue_save: None,
+            current_save: None,
+            save_error: None,
+            capacity_warning: None,
+        });
+        true
+    }
+
+    pub(super) fn end_native_deployment(&mut self) -> bool {
+        let Some(screen) = self
+            .gpui_menu
+            .as_mut()
+            .and_then(|host| host.native_loading.take())
+        else {
+            return false;
+        };
+        if let Some(kind) = match screen.layout.as_str() {
+            "singleplayerloadscreen.wnd" => Some(LoadScreenKind::SinglePlayer),
+            "challengeloadscreen.wnd" => Some(LoadScreenKind::Challenge),
+            _ => None,
+        } {
+            self.with_receiving_load_screen_audio(|runtime| {
+                game_client::gui::load_screen::end_windowless_mission_load(kind, runtime)
+            });
+            self.gpui_menu
+                .as_mut()
+                .unwrap()
+                .loading_video
+                .capture_native(kind, None);
+        } else if screen.layout == "multiplayerloadscreen.wnd" {
+            self.with_receiving_load_screen_audio(|runtime| {
+                game_client::gui::load_screen::end_windowless_multiplayer_load(runtime)
+            });
+        }
+        true
+    }
+}
+
 impl CnCGameEngine {
     fn admitted_skirmish_load_screen_context(&mut self) -> Option<LoadScreenInitContext> {
         let admission = self.game_logic.initial_skirmish_admission.as_ref()?;
@@ -215,7 +403,10 @@ impl CnCGameEngine {
         let result = self.update_shell_loading_progress(1.0, Some("Restoring saved game"));
         #[cfg(gpui_menu_native)]
         if result.is_ok()
-            && let Some(restore) = self.gpui_menu.as_mut().and_then(|host| host.restore.as_mut())
+            && let Some(restore) = self
+                .gpui_menu
+                .as_mut()
+                .and_then(|host| host.restore.as_mut())
         {
             restore.accept(&context);
         }
@@ -322,10 +513,20 @@ mod tests {
         for slot in &mut allies.config.slots {
             slot.team = 1;
         }
-        let remote = allies.config.slots.iter().find(|slot| slot.slot_index == 2).unwrap();
+        let remote = allies
+            .config
+            .slots
+            .iter()
+            .find(|slot| slot.slot_index == 2)
+            .unwrap();
         let view = slot_visibility(&allies, remote, Some(&settings));
         assert!(!view.hide_template && !view.hide_color && !view.hide_position);
-        let remote = admission.config.slots.iter().find(|slot| slot.slot_index == 2).unwrap();
+        let remote = admission
+            .config
+            .slots
+            .iter()
+            .find(|slot| slot.slot_index == 2)
+            .unwrap();
         let view = slot_visibility(&admission, remote, Some(&settings));
         assert!(view.hide_template && view.hide_color && view.hide_position);
         assert!(!slot_visibility(&admission, remote, None).hide_template);

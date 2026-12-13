@@ -9,6 +9,7 @@ use std::{collections::HashMap, sync::Arc};
 mod button;
 pub(super) mod damage;
 mod economy;
+mod native_briefing;
 mod observer_stats;
 mod panels;
 mod placement;
@@ -89,6 +90,7 @@ impl HudArt {
 
 #[derive(Default, PartialEq)]
 pub(crate) struct Hud {
+    native_frame: Option<(u32, bool)>,
     pub(crate) delegated: Vec<i32>,
     size: (i32, i32),
     panels: Vec<panels::Panel>,
@@ -695,6 +697,14 @@ struct Tip {
 }
 
 impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn promotion_artwork(&mut self, name: &str, can_decode: &mut bool) -> Option<Artwork> {
+        self.gpui_menu.as_mut()?.hud_art.resolve(name, &self.game_client, can_decode, |filename| {
+            gamelogic::system::engine_stores::with_world_services(&self.game_logic.world_services, || {
+                game_client::display::image::load_image_from_engine_filesystem(filename).ok()
+            }).or_else(|| super::decode_menu_page(filename, &self.application_assets))
+        })
+    }
+
     pub(crate) fn restore_gpui_roster_layout(&mut self) {
         if let Some(layout) = self.gpui_menu.as_mut().and_then(|host| host.roster_layout.take()) {
             layout.apply(self, &layout.original);
@@ -742,6 +752,13 @@ impl CnCGameEngine {
         let mut roster_layout = host.roster_layout.take();
         let mut resize = None;
         if active {
+            if self.control_bar.native_hud() {
+                // The native grid and queue read the latest simulation snapshot
+                // at paint time, independently of the compatibility draw list.
+                hud.native_frame = self.last_presentation_frame.as_ref().map(|frame| {
+                    (frame.frame.0, self.game_client.diplomacy().is_active())
+                });
+            }
             let mut can_decode = true;
             let client = &self.game_client;
             client

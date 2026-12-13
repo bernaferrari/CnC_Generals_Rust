@@ -217,6 +217,7 @@ impl ControlBar {
             last_flashed_at_point_value: -1,
             radar_attack_glow_on: false,
             remaining_radar_attack_glow_frames: 0,
+            native_hud: false,
             science_layout_loaded: false,
             rally_point_drawable_id: 0,
             default_control_bar_x: 0,
@@ -304,6 +305,20 @@ impl ControlBar {
     ) {
         self.update_star_image(receiving_manager);
         if !self.flash_active {
+            return;
+        }
+
+        if self.native_hud {
+            if client_frame % 10 == 0 {
+                for command in self.context.available_commands.iter().take(MAX_COMMANDS_PER_SET) {
+                    if let Some(count) = self.command_button_flash_counts.get_mut(&command.command_name)
+                        && *count > 0
+                    {
+                        *count -= 1;
+                    }
+                }
+                self.flash_active = self.command_button_flash_counts.values().any(|count| *count > 0);
+            }
             return;
         }
 

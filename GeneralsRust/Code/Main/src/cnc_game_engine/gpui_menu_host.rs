@@ -1,11 +1,17 @@
 //! Projects the active menu into the native GPUI renderer.
 mod hud;
 mod loading_video;
-mod radar;
+pub(super) mod radar;
 pub(crate) mod surface;
 mod restore;
 mod save_browser;
 mod play_options;
+mod native_general;
+mod native_options;
+mod native_pause;
+mod native_replay;
+mod native_score;
+mod native_skirmish;
 pub(super) mod native_shell;
 mod navigation;
 mod lan;
@@ -271,7 +277,8 @@ fn export_image(
 #[derive(Default)]
 pub(super) struct GpuiMenuHost {
     window: Option<MenuWindow>,
-    classic_buttons: bool,
+    pub(super) classic_buttons: bool,
+    pub(super) native_loading: Option<crate::gpui_menu::MenuScreen>,
     game_window_hidden: bool,
     unavailable: bool,
     shell_backdrop: Option<ShellBackdrop>,
@@ -286,7 +293,7 @@ pub(super) struct GpuiMenuHost {
     hud_art: hud::HudArt,
     hud_scratch: hud::Hud,
     damage: Option<hud::damage::Alert>,
-    portrait_page: usize,
+    pub(super) portrait_page: usize,
     squad_pressed: bool,
     roster_layout: Option<hud::RosterLayout>,
     /// True when GPUI owns the single application window and composites menus
@@ -298,10 +305,20 @@ pub(super) struct GpuiMenuHost {
     pub(super) tips_seen: u8,
     pub(super) freeze: bool,
     pub(super) fork_prompt: bool,
+    pub(super) observer_roster: Option<game_client::gui::control_bar::control_bar_observer::NativeObserverRoster>,
     pub(super) transport_error: Option<String>,
     pub(super) session_epoch: Option<u64>,
     navigation: navigation::Navigation,
+    replay_browser: Option<native_replay::Browser>,
+    native_options: Option<native_options::Draft>,
+    pause_prompt: Option<native_pause::Prompt>,
+    skirmish: Option<native_skirmish::Setup>,
+    score: Option<native_score::Report>,
     lan: lan::LanLobby,
+    #[cfg(feature = "network")]
+    pending_lan_error: Option<String>,
+    #[cfg(feature = "network")]
+    pub(super) deployment: Option<(crate::gpui_menu::lan::LanMap, Vec<(u8, String)>)>,
     play: PlayOptions,
     draft: PlayOptions,
     pub(super) requested_window_size: Option<(i32, i32)>,
@@ -443,6 +460,17 @@ impl GpuiMenuHost {
         }
         self.ensure_art_cache();
         let Some(MenuArtCache { directory, images, buttons }) = &mut self.menu_artwork else { return };
+        // Native setup supplies its selected catalog path directly. Share the
+        // gallery cache instead of registering a temporary WND preview image.
+        for control in &mut screen.controls {
+            if let MenuControl::MapPreview(preview) = control
+                && let Some(path) = preview.image_name.as_ref().filter(|s| s.to_ascii_lowercase().ends_with(".map"))
+            {
+                let dest = directory.path().join(format!("{}.png", images.len()));
+                preview.image = images.entry((path.clone(), false))
+                    .or_insert_with(|| export_map_thumbnail(path, world, assets, dest)).clone();
+            }
+        }
         if screen.layout == "skirmishmapselectmenu.wnd" && !self.classic_buttons {
             // Populate the first rows immediately, then more with each projection.
             // Cache misses as well as successes so missing custom artwork costs one lookup.
@@ -545,7 +573,7 @@ impl GpuiMenuHost {
                         choice.icon = choice.icon_name.as_deref().and_then(|name| export(name, false));
                     }
                 }
-                MenuControl::MapPreview(preview) => {
+                MenuControl::MapPreview(preview) if preview.image.is_none() => {
                     preview.image = preview.image_name.as_deref().and_then(|name| export(name, false));
                 }
                 _ => {}
@@ -645,13 +673,15 @@ impl CnCGameEngine {
     pub(super) fn project_in_process_gpui_menu(&mut self) -> MenuProjection {
         // Before the synchronous map load the old lobby can still appear
         // first in the root list. Project the newly initialized layout directly.
-        let deployment = self.gpui_menu.as_ref().and_then(|host| host.prepared_map.as_ref())
+        let deployment = self.gpui_menu.as_ref().and_then(|host| host.native_loading.clone()).or_else(|| {
+            self.gpui_menu.as_ref().and_then(|host| host.prepared_map.as_ref())
             .and_then(|_| self.active_load_screen)
             .and_then(|kind| self.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
                 let root = game_client::gui::load_screen::descriptor_for_kind(kind).root;
                 let layout = manager.find_window_by_name(root)?.borrow().get_layout()?;
                 project_screen(&layout.borrow(), None, GameState::Loading, manager, false, None)
-            }));
+            }))
+        });
         let mut screen = match deployment.map(MenuProjection::Active).unwrap_or_else(|| active_menu(self)) {
             MenuProjection::Active(screen) => screen,
             MenuProjection::Transitioning => return MenuProjection::Transitioning,
@@ -729,7 +759,22 @@ impl CnCGameEngine {
         mut action: MenuAction,
         edits: Vec<MenuTextEdit>,
     ) -> Result<(), String> {
-        if self.handle_save_action(layout, &mut action)? {
+        if self.handle_native_options(layout, &action)? {
+            return Ok(());
+        }
+        if self.handle_native_score(layout, &action, &edits)? {
+            return Ok(());
+        }
+        if self.handle_native_skirmish(layout, &action, &edits)? {
+            return Ok(());
+        }
+        if self.handle_native_replay(layout, &action, &edits)? {
+            return Ok(());
+        }
+        if self.handle_save_action(layout, &mut action, &edits)? {
+            return Ok(());
+        }
+        if self.handle_native_pause(layout, &action)? {
             return Ok(());
         }
         if self.handle_native_action(layout, &action)? {
@@ -830,36 +875,7 @@ impl CnCGameEngine {
                     let used = self.activate_gpui_owner_button(&name)?;
                     if used {
                         match route {
-                            MenuButtonRoute::AcceptOptions => {
-                                if let Some(host) = self.gpui_menu.as_mut()
-                                    && let Some(display) = host.projected_window
-                                    && let Some(size) = game_client::gui::callbacks::ProjectedWindowSize::saved(
-                                        self.ui_manager.options_preferences_mut(),
-                                    )
-                                    && size != display.current
-                                {
-                                    host.requested_window_size = Some(size);
-                                }
-                                if let Some(host) = self.gpui_menu.as_mut() {
-                                    let restore_limit = host.modern_camera && !host.pending_modern_camera;
-                                    host.modern_camera = host.pending_modern_camera;
-                                    if !host.modern_camera || host.draft.value("ModernPlanning")==0 {
-                                        host.freeze=false;
-                                        host.fork_prompt=false;
-                                    }
-                                    let prefs = self.ui_manager.options_preferences_mut();
-                                    host.draft.save(prefs);
-                                    if !prefs.write() {
-                                        return Err("Cannot save gameplay settings".to_string());
-                                    }
-                                    host.play = host.draft.clone();
-                                    if restore_limit {
-                                        self.restore_legacy_camera_height_limit();
-                                    }
-                                }
-                                self.render_limit.accept()
-                                    .map_err(|err| format!("Cannot save frame rate limit: {err}"))?;
-                            }
+                            MenuButtonRoute::AcceptOptions => self.accept_gameplay_options()?,
                             MenuButtonRoute::ResetOptions => {
                                 self.render_limit.pending = super::render_limit::DEFAULT_RATE;
                                 if let Some(host) = self.gpui_menu.as_mut() {
@@ -975,6 +991,10 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         return MenuProjection::Close;
     }
     let gallery = engine.gpui_menu.as_ref().is_some_and(|host| !host.classic_buttons);
+    if engine.gpui_menu.as_ref().is_some_and(|host| host.score.is_some()) {
+        return engine.native_score_screen().map(MenuProjection::Active)
+            .unwrap_or(MenuProjection::Transitioning);
+    }
     let catalog = engine.game_client.challenge_generals();
     let result = engine
         .game_client
@@ -1054,6 +1074,12 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     } else {
         result
     };
+    if let Some(screen) = engine.native_pause_screen().or_else(|| engine.native_mission_notice()) {
+        result = MenuProjection::Active(screen);
+    }
+    if let Some(screen) = engine.native_options_screen() {
+        result = MenuProjection::Active(screen);
+    }
     if let MenuProjection::Active(screen) = &mut result
         && screen.layout == "challengeloadscreen.wnd"
         && let Some(pending) = &engine.pending_match_start
@@ -1481,24 +1507,10 @@ fn project_challenge_roster(
             return true;
         };
         let Some(general) = catalog.challenge_generals().get(index) else { return true };
-        let localize = |key: &str| challenge_text(manager, key);
-        let title = localize(general.bio_name());
-        let title = if title.trim().is_empty() { format!("General {}", index + 1) } else { title };
-        let portraits = [general.bio_portrait_small(), general.bio_portrait_large()]
-            .into_iter().flatten().filter(|s| !s.is_empty()).map(str::to_owned).collect();
-        cards.push((index, ChallengeCard {
-            name: name.clone(),
-            enabled: *enabled,
-            // BioPortrait follows the pointer. Only the checked gadget identifies
-            // the campaign that Play will launch.
-            selected: playing && *selected == Some(true),
-            title,
-            strategy: localize(general.bio_strategy()),
-            branch: localize(general.bio_branch()),
-            rank: localize(general.bio_rank()),
-            portraits,
-            image: None,
-        }));
+        // Hover changes the biography, never the selected campaign.
+        cards.push((index, native_general::card(
+            manager, general, index, *enabled, playing && *selected == Some(true),
+        )));
         false
     });
     if !cards.is_empty() {

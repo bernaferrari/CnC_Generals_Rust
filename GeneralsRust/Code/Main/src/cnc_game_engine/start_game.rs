@@ -19,6 +19,8 @@ type SpawnedChunkyMapPreload = (
 /// worker. No lobby data is read or randomized again on resume.
 pub(super) struct PreparedMap {
     mode: GameMode,
+    #[cfg(all(feature = "network", feature = "game_client"))]
+    lan: Option<crate::live_multiplayer::LiveMultiplayerConfig>,
     pub(super) map_name: String,
     map_preload: Option<SpawnedChunkyMapPreload>,
     initial_rank: i32,
@@ -624,11 +626,47 @@ impl CnCGameEngine {
         self.host_start_game_from_ui(request)
     }
 
-    /// Restart the simulation with UI-selected parameters and refresh view/minimap.
+    /// Freeze endpoint identities before the lobby can be reset by Loading.
+    #[cfg(all(feature = "network", feature = "game_client"))]
+    fn lan_launch_config(
+        &self,
+        skirmish: Option<&crate::skirmish_config::SkirmishMatchConfig>,
+    ) -> Result<crate::live_multiplayer::LiveMultiplayerConfig, String> {
+        use crate::live_multiplayer::{DEFAULT_LAN_GAME_PORT, LiveMultiplayerSession};
+        let shared = self.game_client.lan_setup();
+        let setup = shared.lock().unwrap_or_else(|e| e.into_inner());
+        let info = setup.game_info();
+        let (snapshot, local) = skirmish.and_then(|s| s.source_game_info.as_ref())
+            .ok_or("Missing LAN match roster.")?;
+        if *local != info.get_local_slot_num() || *snapshot != info.snapshot() {
+            return Err("The LAN roster changed before launch.".into());
+        }
+        LiveMultiplayerSession::lan_config(&setup, DEFAULT_LAN_GAME_PORT)?
+            .ok_or_else(|| "A LAN match needs at least two players.".into())
+    }
+
+    #[cfg(all(feature = "network", feature = "game_client"))]
+    pub(super) fn abort_lan_start(&mut self, reason: String) -> Result<(), String> {
+        warn!("Cannot start LAN game: {reason}");
+        self.return_to_main_menu_after_match()?;
+        #[cfg(gpui_menu_native)]
+        if self.gpui_menu.is_some() {
+            self.report_lan_error(reason);
+        }
+        Ok(())
+    }
+
     pub(super) fn host_start_game_from_ui(
         &mut self,
         request: HostStartRequest,
     ) -> Result<(), String> {
+        #[cfg(all(feature = "network", feature = "game_client"))]
+        if matches!(request.mode, GameMode::Lan | GameMode::Multiplayer) {
+            // Report a busy interface while the current lobby can still retry.
+            let lan = self.lan_launch_config(request.skirmish.as_ref())?;
+            drop(std::net::UdpSocket::bind(lan.bind_addr)
+                .map_err(|e| format!("Cannot open {} for this match. {e}", lan.bind_addr))?);
+        }
         let _ = self.park_host_start_request(request, false)?;
         Ok(())
     }
@@ -732,14 +770,14 @@ impl CnCGameEngine {
         }
         // Show loading screen before starting map load (matches C++ loading screen flow)
         #[cfg(feature = "game_client")]
-        if mode != GameMode::Skirmish {
+        if !matches!(mode, GameMode::Skirmish | GameMode::Lan | GameMode::Multiplayer) {
             self.prepare_cpp_load_screen_for_mode(mode, false);
         }
         if mode == GameMode::Shell {
             // Source shell preparation retains MainMenu and does not hideShell.
             // Only the application loading pump is selected for the parked map.
             self.current_state = GameState::Loading;
-        } else if mode == GameMode::Skirmish {
+        } else if matches!(mode, GameMode::Skirmish | GameMode::Lan | GameMode::Multiplayer) {
             // GameLogic.cpp fills the factions, colours and start positions
             // before initializing MultiPlayerLoadScreen.
             self.enter_loading_without_screen("Loading assets...")?;
@@ -810,6 +848,15 @@ impl CnCGameEngine {
             difficulty_code,
             recorder_dispatch,
         } = pending.request;
+        // Client reset may clear lobby state. Freeze the peer addresses now
+        // and admit them against exactly the GameInfo selected at Start.
+        #[cfg(all(feature = "network", feature = "game_client"))]
+        let lan = if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
+            match self.lan_launch_config(skirmish.as_ref()) {
+                Ok(config) => Some(config),
+                Err(error) => return self.abort_lan_start(error),
+            }
+        } else { None };
         let interactive_start_from_menu = pending.interactive_start_from_menu;
         let faction_team = Self::team_from_faction(&faction);
         // Capture playback's retained header before subsystem reset can reset
@@ -970,9 +1017,13 @@ impl CnCGameEngine {
                     world, config, mode, effects,
                 )
             }) {
-                warn!("Rejecting LAN GameInfo admission before map load: {error}");
-                self.return_to_main_menu_after_match()?;
-                return Ok(());
+                #[cfg(all(feature = "network", feature = "game_client"))]
+                return self.abort_lan_start(error);
+                #[cfg(not(all(feature = "network", feature = "game_client")))]
+                {
+                    warn!("Rejecting LAN GameInfo admission before map load: {error}");
+                    return self.return_to_main_menu_after_match();
+                }
             }
             if let Some(local) = self.game_logic.local_player_id() {
                 self.current_player_id = local;
@@ -1178,7 +1229,9 @@ impl CnCGameEngine {
                     .record_new_game_owned(mode, seed, difficulty, rank, max_fps);
             }
         }
-        if mode != GameMode::Skirmish {
+        let admitted_lobby = mode == GameMode::Skirmish
+            || (matches!(mode, GameMode::Lan | GameMode::Multiplayer) && skirmish.is_some());
+        if !admitted_lobby {
             let default_starting_cash = self.default_starting_cash;
             self.host_game_logic_mut().admit_new_game_starting_cash(
                 replay_inputs
@@ -1188,11 +1241,13 @@ impl CnCGameEngine {
             );
         }
         #[cfg(feature = "game_client")]
-        if mode == GameMode::Skirmish {
+        if admitted_lobby {
             self.show_new_skirmish_load_screen(&map_name)?;
         }
         info!("host_start_game_from_ui: new game started, loading requested map={map_name}");
         let prepared = PreparedMap {
+            #[cfg(all(feature = "network", feature = "game_client"))]
+            lan,
             mode,
             map_name,
             map_preload,
@@ -1204,7 +1259,7 @@ impl CnCGameEngine {
             roster_setup_elapsed: roster_setup_started.elapsed(),
         };
         #[cfg(gpui_menu_native)]
-        if mode == GameMode::Skirmish && self.loading_overlay_active
+        if admitted_lobby && self.loading_overlay_active
             && let Some(host) = self.gpui_menu.as_mut().filter(|host| host.in_process_mode)
         {
             host.prepared_map = Some(prepared);
@@ -1215,6 +1270,8 @@ impl CnCGameEngine {
 
     pub(super) fn load_prepared_map(&mut self, prepared: PreparedMap) -> Result<(), String> {
         let PreparedMap {
+            #[cfg(all(feature = "network", feature = "game_client"))]
+            lan,
             mode, map_name, map_preload, initial_rank, is_challenge_session,
             interactive_start_from_menu, completion_started, reset_elapsed, roster_setup_elapsed,
         } = prepared;
@@ -1247,6 +1304,10 @@ impl CnCGameEngine {
             }
         });
         let Some(loaded_map_name) = self.host_load_map_or_default(&map_name, preloaded_chunky) else {
+            #[cfg(all(feature = "network", feature = "game_client"))]
+            if lan.is_some() {
+                return self.abort_lan_start("Could not load the selected LAN map.".into());
+            }
             error!(
                 "Cannot start {:?}: neither requested map '{}' nor fallback '{}' loaded",
                 mode, map_name, DEFAULT_SKIRMISH_MAP
@@ -1254,10 +1315,16 @@ impl CnCGameEngine {
             self.return_to_main_menu_after_match()?;
             return Ok(());
         };
+        #[cfg(all(feature = "network", feature = "game_client"))]
+        if lan.is_some() && loaded_map_name != map_name {
+            return self.abort_lan_start("Could not load the selected LAN map.".into());
+        }
         let map_load_elapsed = map_load_started.elapsed();
         // PlayerList::newGame reserves zero for neutral and reassigns the
         // human after the authored sides. Retire the temporary bootstrap ID.
-        if mode == GameMode::SinglePlayer && let Some(local) = self.game_logic.local_player_id() {
+        if matches!(mode, GameMode::SinglePlayer | GameMode::Lan | GameMode::Multiplayer)
+            && let Some(local) = self.game_logic.local_player_id()
+        {
             self.current_player_id = local;
             #[cfg(feature = "game_client")]
             self.game_client.set_local_player_id(local as i32);
@@ -1306,6 +1373,10 @@ impl CnCGameEngine {
         info!("host_start_game_from_ui: seeding presentation");
         let presentation_seed_started = Instant::now();
         if let Err(error) = self.seed_presentation_after_match_start() {
+            #[cfg(all(feature = "network", feature = "game_client"))]
+            if lan.is_some() {
+                return self.abort_lan_start(format!("Cannot display the LAN match: {error}"));
+            }
             error!("Match start cannot complete native presentation: {error}");
             return Ok(());
         }
@@ -1314,42 +1385,30 @@ impl CnCGameEngine {
             "host_start_game_from_ui: transition to loaded mode {:?}",
             mode
         );
-        self.transition_to_state(if mode == GameMode::Shell {
-            GameState::Menu
-        } else {
-            GameState::InGame
-        })?;
-        // Attach a live UDP lockstep multiplayer session for LAN/multiplayer
-        // matches once map admission succeeds and signal LoadComplete to peers.
+        // Stay in Loading while peers finish. The normal update loop can
+        // process UI and shutdown requests without advancing GameLogic.
         #[cfg(all(feature = "network", feature = "game_client"))]
-        if matches!(mode, GameMode::Lan | GameMode::Multiplayer) {
-            if self.live_multiplayer.is_none() {
-                let setup_handle = self.game_client.lan_setup();
-                let setup = setup_handle.lock().unwrap_or_else(|e| e.into_inner());
-                match crate::live_multiplayer::LiveMultiplayerSession::start_from_lan_setup(
-                    &setup,
-                    crate::live_multiplayer::DEFAULT_LAN_GAME_PORT,
-                ) {
-                    Ok(Some(session)) => {
-                        info!(
-                            "Started live LAN UDP lockstep session on {} (local slot {})",
-                            session.local_addr(),
-                            session.local_player_id()
-                        );
-                        self.live_multiplayer = Some(session);
-                    }
-                    Ok(None) => {}
-                    Err(err) => {
-                        warn!("Failed to start live LAN UDP lockstep session: {err}");
-                    }
-                }
+        if let Some(config) = lan {
+            if self.current_player_id != u32::from(config.local_player_id) {
+                return self.abort_lan_start("The loaded player does not match the LAN roster.".into());
             }
-            if let Some(session) = self.live_multiplayer.as_mut() {
-                // C++ GameLogic.cpp:4268-4322: broadcast LoadComplete and gate
-                // multiplayer match entry on all peers loading (or force-start
-                // via TimeoutStart after the retail load-screen timeout).
-                let _ = session.wait_for_all_players_loaded(std::time::Duration::from_secs(60));
+            let mut session = match crate::live_multiplayer::LiveMultiplayerSession::start(config) {
+                Ok(session) => session,
+                Err(error) => return self.abort_lan_start(error),
+            };
+            if let Err(error) = session.begin_loading_wait(std::time::Duration::from_secs(60)) {
+                session.quit_and_shutdown(None);
+                return self.abort_lan_start(error);
             }
+            info!("Waiting for LAN players on {} (slot {})", session.local_addr(), session.local_player_id());
+            self.live_multiplayer = Some(session);
+        }
+        if !matches!(mode, GameMode::Lan | GameMode::Multiplayer) || self.live_multiplayer.is_none() {
+            self.transition_to_state(if mode == GameMode::Shell {
+                GameState::Menu
+            } else {
+                GameState::InGame
+            })?;
         }
         info!(
             "host_start_game_from_ui: pre-note menu_click={} was_menu={} offline={}",
@@ -2523,6 +2582,9 @@ impl CnCGameEngine {
         };
 
         let delete_network = self.host_is_in_multiplayer_game();
+        if let Some(mut session) = self.live_multiplayer.take() {
+            session.quit_and_shutdown(None);
+        }
         if reset_recorder {
             // Reverse source subsystem reset reaches Recorder before GameLogic.
             self.reset_receiving_recorder_at_engine_boundary();
@@ -2737,8 +2799,16 @@ impl CnCGameEngine {
     }
 
     pub(super) fn return_to_main_menu_after_match(&mut self) -> Result<(), String> {
+        let aborted_load = self.current_state == GameState::Loading;
         self.reset_match_state()
             .map_err(|error| error.to_string())?;
+        if aborted_load {
+            // GameLogicDispatch.cpp: clearGameData(FALSE) sets GAME_NONE after
+            // reset. Otherwise showShellMap can clear the abandoned LAN game
+            // a second time and open a score screen for an unplayed match.
+            self.game_logic.finish_clear_game_data_after_reset();
+            self.render_pipeline.set_presentation_frame(None);
+        }
         self.transition_to_state(GameState::Menu)
     }
 

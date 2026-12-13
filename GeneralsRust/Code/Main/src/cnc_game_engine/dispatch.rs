@@ -524,6 +524,12 @@ impl CnCGameEngine {
                 map_name: self.presentation_or_boot_map_name(),
                 recorded_replay,
             };
+            #[cfg(gpui_menu_native)]
+            if self.open_native_score(&snapshot)? {
+                self.shell_menu_active = true;
+                self.set_runtime_host_ui_screen_override(Some("ScoreScreen"));
+                return Ok(());
+            }
             self.game_client
                 .window_manager_owner_ref()
                 .try_with_manager(|manager| {

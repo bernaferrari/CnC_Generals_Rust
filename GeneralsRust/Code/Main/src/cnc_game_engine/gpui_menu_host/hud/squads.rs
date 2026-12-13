@@ -275,6 +275,18 @@ impl Squads {
 }
 
 impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn select_hud_portrait(&mut self, id: ObjectId, by_type: bool, remove: bool) {
+        let ids = self.ui_selected_ids(self.current_player_id);
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return;
+        };
+        if let Some(selection) = filter_selection(&ids, id, by_type, remove, |id| {
+            owned(frame, id).map(|unit| unit.template_name.as_str())
+        }) {
+            self.host_set_selection(self.current_player_id, selection);
+        }
+    }
+
     pub(in crate::cnc_game_engine) fn squad_hud_press(
         &mut self,
         x: i32,
@@ -339,15 +351,7 @@ impl CnCGameEngine {
             Action::Portrait(id) => {
                 let by_type = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
                 let remove = self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
-                let ids = self.ui_selected_ids(self.current_player_id);
-                let Some(frame) = self.last_presentation_frame.as_ref() else {
-                    return true;
-                };
-                if let Some(selection) = filter_selection(&ids, id, by_type, remove, |id| {
-                    owned(frame, id).map(|unit| unit.template_name.as_str())
-                }) {
-                    self.host_set_selection(self.current_player_id, selection);
-                }
+                self.select_hud_portrait(id, by_type, remove);
             }
         }
         true

@@ -14,6 +14,8 @@ pub(super) struct LanLobby {
     #[cfg(feature = "network")]
     pub(super) maps: Vec<backend::Map>,
     #[cfg(feature = "network")]
+    next_preview: usize,
+    #[cfg(feature = "network")]
     pub(super) direct_code: Option<u32>,
 }
 
@@ -84,7 +86,7 @@ impl CnCGameEngine {
             let mut name = game_client::gui::LanPreferences::new().get_user_name();
             name.retain(|c| !c.is_control());
             name = name.trim().chars().take(12).collect();
-            while name.len() > 16 {
+            while name.len() > 12 {
                 name.pop();
             }
             let mut screen = LanScreen {
@@ -190,8 +192,11 @@ impl CnCGameEngine {
             }
             _ => {
                 if let Some(session) = &lobby.session {
-                    session.send(action.clone())?;
-                    screen.can_start = false;
+                    if let Err(error) = session.send(action.clone()) {
+                        lobby.return_to_setup(error);
+                    } else if matches!(action, LanAction::Start) {
+                        screen.can_start = false;
+                    }
                 }
             }
         }
@@ -200,9 +205,39 @@ impl CnCGameEngine {
         Ok(())
     }
 
+    #[cfg(feature = "network")]
+    pub(in crate::cnc_game_engine) fn report_lan_error(&mut self, error: String) {
+        if let Some(menu) = self.gpui_menu.as_mut() {
+            // Returning from a match can reload the shell. Present the
+            // reason once the new shell has finished resetting navigation.
+            menu.pending_lan_error = Some(error);
+        }
+    }
+
     pub(in crate::cnc_game_engine) fn tick_lan(&mut self) -> Result<(), String> {
         #[cfg(feature = "network")]
         {
+            if self.shell_menu_active
+                && let Some(error) = self
+                    .gpui_menu
+                    .as_mut()
+                    .and_then(|menu| menu.pending_lan_error.take())
+            {
+                self.open_lan()?;
+                if let Some(screen) = self.gpui_menu.as_mut().and_then(|m| m.lan.screen.as_mut()) {
+                    screen.status = error;
+                }
+            }
+            if self.gpui_menu.as_ref().is_some_and(|menu| {
+                menu.lan.next_preview < menu.lan.maps.len()
+                    && menu
+                        .lan
+                        .screen
+                        .as_ref()
+                        .is_some_and(|s| matches!(s.phase, LanPhase::Hosting | LanPhase::Direct))
+            }) {
+                self.refresh_lan_preview();
+            }
             let Some(menu) = self.gpui_menu.as_mut() else {
                 return Ok(());
             };
@@ -220,7 +255,9 @@ impl CnCGameEngine {
                     self.refresh_lan_preview();
                     return Ok(());
                 }
-                Ok(backend::Update::Launch(setup)) => self.launch_lan(*setup),
+                Ok(backend::Update::Launch(snapshot)) => snapshot
+                    .into_setup()
+                    .and_then(|setup| self.launch_lan(setup)),
                 Err(error) => Err(error),
             };
             if let Some(menu) = self.gpui_menu.as_mut() {
@@ -246,25 +283,37 @@ impl CnCGameEngine {
         let (Some(i), Some(cache)) = (screen.map, menu.menu_artwork.as_mut()) else {
             return;
         };
-        let (Some(map), Some(card)) = (menu.lan.maps.get(i), screen.maps.get_mut(i)) else {
-            return;
+        // Load the active battlefield first, then populate the gallery in
+        // small batches. Cache absent custom previews just like skirmish.
+        let start = menu.lan.next_preview;
+        let end = if matches!(screen.phase, LanPhase::Hosting | LanPhase::Direct) {
+            (start + 4).min(menu.lan.maps.len())
+        } else {
+            start
         };
-        let dest = cache
-            .directory
-            .path()
-            .join(format!("{}.png", cache.images.len()));
-        card.image = cache
-            .images
-            .entry((map.path.clone(), false))
-            .or_insert_with(|| {
-                super::export_map_thumbnail(
-                    &map.path,
-                    &self.game_logic.world_services,
-                    &self.application_assets,
-                    dest,
-                )
-            })
-            .clone();
+        for index in std::iter::once(i).chain(start..end) {
+            let (Some(map), Some(card)) = (menu.lan.maps.get(index), screen.maps.get_mut(index))
+            else {
+                continue;
+            };
+            let dest = cache
+                .directory
+                .path()
+                .join(format!("{}.png", cache.images.len()));
+            card.image = cache
+                .images
+                .entry((map.path.clone(), false))
+                .or_insert_with(|| {
+                    super::export_map_thumbnail(
+                        &map.path,
+                        &self.game_logic.world_services,
+                        &self.application_assets,
+                        dest,
+                    )
+                })
+                .clone();
+        }
+        menu.lan.next_preview = end;
     }
 
     #[cfg(feature = "network")]
@@ -272,13 +321,6 @@ impl CnCGameEngine {
         &mut self,
         setup: game_client::gui::lan_setup::LanSetup,
     ) -> Result<(), String> {
-        // A failed match bind in the original host only emits a warning.
-        // Catch a busy local port while the menu can still explain it.
-        let port = crate::live_multiplayer::DEFAULT_LAN_GAME_PORT;
-        drop(
-            std::net::UdpSocket::bind((std::net::Ipv4Addr::UNSPECIFIED, port))
-                .map_err(|error| format!("Cannot open UDP port {port} for this match. {error}"))?,
-        );
         let map = setup.selected_map().to_owned();
         let config = crate::skirmish_config::config_from_client_lan_setup_with_definitions(
             &setup,
@@ -297,6 +339,19 @@ impl CnCGameEngine {
             map,
             Some(config),
         );
+        if let Some(menu) = self.gpui_menu.as_mut() {
+            menu.deployment = menu.lan.screen.as_ref().and_then(|screen| {
+                let map = screen.maps.get(screen.map?)?.clone();
+                let names = (0..8)
+                    .filter_map(|i| {
+                        let slot = setup.game_info().get_slot(i)?;
+                        (slot.get_state() == game_client::gui::skirmish_setup::SlotState::Player)
+                            .then(|| (i as u8, slot.get_name().to_string()))
+                    })
+                    .collect();
+                Some((map, names))
+            });
+        }
         let shared = self.game_client.lan_setup();
         let previous = std::mem::replace(
             &mut *shared.lock().unwrap_or_else(|e| e.into_inner()),
@@ -341,65 +396,6 @@ pub(super) mod backend {
         path.replace('\\', "/").to_ascii_lowercase()
     }
 
-    // The API emits remote ready/map changes separately from its game snapshots.
-    // Cache those events by player until the map or roster changes.
-    #[derive(Default)]
-    struct Confirmations {
-        accepted: std::collections::HashMap<IpAddr, bool>,
-        available: std::collections::HashMap<IpAddr, bool>,
-        map: Option<String>,
-    }
-
-    impl Confirmations {
-        fn observe(&mut self, event: &LanEvent) {
-            match event {
-                LanEvent::AcceptStatus(ip, ready) => {
-                    self.accepted.insert(*ip, *ready);
-                }
-                LanEvent::MapStatus(ip, available) => {
-                    self.available.insert(*ip, *available);
-                }
-                LanEvent::GameOptionsUpdated(options)
-                    if self.map.as_ref() != Some(&options.map_name) =>
-                {
-                    self.map = Some(options.map_name.clone());
-                    self.accepted.clear();
-                    self.available.clear();
-                }
-                _ => {}
-            }
-        }
-
-        fn select_map(&mut self, game: &LanGameInfo, path: &str) {
-            // The lobby revokes guest acceptance on a new map, but the API
-            // snapshot can retain the previous slot flags until the next event.
-            self.map = Some(path.to_owned());
-            for p in game.get_players() {
-                if p.ip != game.host_ip {
-                    self.accepted.insert(p.ip, false);
-                    self.available.insert(p.ip, false);
-                }
-            }
-        }
-
-        fn apply(&mut self, game: &mut LanGameInfo) {
-            self.accepted
-                .retain(|ip, _| game.get_slot_by_ip(*ip).is_some());
-            self.available
-                .retain(|ip, _| game.get_slot_by_ip(*ip).is_some());
-            for slot in &mut game.slots {
-                if let Some(player) = &slot.player {
-                    if let Some(&ready) = self.accepted.get(&player.ip) {
-                        slot.has_accepted = ready;
-                    }
-                    if let Some(&available) = self.available.get(&player.ip) {
-                        slot.has_map = available;
-                    }
-                }
-            }
-        }
-    }
-
     #[derive(Clone, PartialEq)]
     pub(super) struct View {
         host: bool,
@@ -407,14 +403,14 @@ pub(super) mod backend {
         map: Option<usize>,
         can_launch: bool,
         status: String,
+        problem: String,
     }
     impl View {
         fn project(game: &LanGameInfo, local: IpAddr, maps: &[Map]) -> Self {
             let host = game.host_ip == local;
             let path = key(&game.options.map_name);
             let map = maps.iter().position(|m| {
-                m.path.eq_ignore_ascii_case(&path)
-                    && game.map_crc.is_none_or(|crc| crc == 0 || crc == m.crc)
+                key(&m.path) == path && game.map_crc.is_none_or(|crc| crc == 0 || crc == m.crc)
             });
             let players: Vec<_> = game
                 .slots
@@ -456,16 +452,15 @@ pub(super) mod backend {
                 "Waiting for another player."
             } else if map.is_some_and(|i| maps[i].capacity < players.len()) {
                 "Choose a larger map."
-            } else if !game.all_players_have_map() {
-                "Waiting for everyone to confirm the map."
-            } else if !game.all_players_accepted() {
-                "Waiting for players to ready up."
             } else {
                 ""
             };
-            let can_launch = status.is_empty();
-            let status = if can_launch {
-                "All players ready."
+            // Capacity and map errors need a banner. Routine confirmations
+            // belong in the roster and must not change the header on each click.
+            let can_launch =
+                status.is_empty() && game.all_players_have_map() && game.all_players_accepted();
+            let problem = if status.is_empty() {
+                "Waiting for players to ready up."
             } else {
                 status
             };
@@ -474,7 +469,12 @@ pub(super) mod backend {
                 players,
                 map,
                 can_launch,
-                status: format!("{}   ·   {status}", game.host_ip),
+                status: if status.is_empty() {
+                    format!("Host   {}", game.host_ip)
+                } else {
+                    format!("{}   ·   {status}", game.host_ip)
+                },
+                problem: problem.into(),
             }
         }
         pub(super) fn apply(self, screen: &mut LanScreen) {
@@ -536,9 +536,23 @@ pub(super) mod backend {
         history.push((name.to_owned(), text.to_owned()));
     }
 
+    // Only owned lobby data crosses the worker boundary. Constructing LanSetup
+    // touches the active game's CommonServices and belongs on the engine thread.
+    pub(super) struct LaunchSnapshot {
+        game: LanGameInfo,
+        local: Ipv4Addr,
+        map: Map,
+    }
+
+    impl LaunchSnapshot {
+        pub(super) fn into_setup(self) -> Result<LanSetup, String> {
+            setup(&self.game, self.local, &self.map)
+        }
+    }
+
     pub(super) enum Update {
         Lobby(View, Vec<(String, String)>),
-        Launch(Box<LanSetup>),
+        Launch(Box<LaunchSnapshot>),
     }
     pub(super) struct Session {
         commands: UnboundedSender<LanAction>,
@@ -547,6 +561,34 @@ pub(super) mod backend {
     impl Session {
         pub(super) fn connect(
             name: String,
+            host: Option<Ipv4Addr>,
+            maps: Vec<Map>,
+        ) -> Result<Self, String> {
+            let Some(IpAddr::V4(local)) = NetworkUtils::get_local_ip() else {
+                return Err("No local IPv4 address found.".into());
+            };
+            if host.is_some_and(|addr| {
+                addr.is_loopback() || NetworkUtils::get_all_local_ips().contains(&IpAddr::V4(addr))
+            }) {
+                return Err("Enter the other computer’s IPv4 address.".into());
+            }
+            if local.is_loopback() {
+                return Err("Connect to a local network to host or join a game.".into());
+            }
+            Self::open(
+                LanConfig {
+                    player_name: name,
+                    ..Default::default()
+                },
+                local,
+                host,
+                maps,
+            )
+        }
+
+        fn open(
+            config: LanConfig,
+            local: Ipv4Addr,
             host: Option<Ipv4Addr>,
             maps: Vec<Map>,
         ) -> Result<Self, String> {
@@ -559,7 +601,7 @@ pub(super) mod backend {
                         .enable_all()
                         .build()
                         .map_err(|e| e.to_string())
-                        .and_then(|rt| rt.block_on(run(name, host, maps, rx, &tx)));
+                        .and_then(|rt| rt.block_on(run(config, local, host, maps, rx, &tx)));
                     if let Err(error) = result {
                         let _ = tx.send(Err(error));
                     }
@@ -583,27 +625,16 @@ pub(super) mod backend {
     }
 
     async fn run(
-        name: String,
+        config: LanConfig,
+        local: Ipv4Addr,
         host: Option<Ipv4Addr>,
         maps: Vec<Map>,
         mut commands: UnboundedReceiver<LanAction>,
         tx: &mpsc::Sender<Result<Update, String>>,
     ) -> Result<(), String> {
-        let Some(IpAddr::V4(local)) = NetworkUtils::get_local_ip() else {
-            return Err("No local IPv4 address found.".into());
-        };
-        if host.is_some_and(|addr| {
-            addr.is_loopback() || NetworkUtils::get_all_local_ips().contains(&IpAddr::V4(addr))
-        }) {
-            return Err("Enter the other computer’s IPv4 address.".into());
-        }
+        let name = config.player_name.clone();
         let ip = IpAddr::V4(local);
-        let mut api = LanApi::new(LanConfig {
-            player_name: name.clone(),
-            ..Default::default()
-        })
-        .await
-        .map_err(|e| e.to_string())?;
+        let mut api = LanApi::new(config).await.map_err(|e| e.to_string())?;
         api.set_local_ip(ip).await.map_err(|e| e.to_string())?;
         tokio::time::timeout(Duration::from_secs(10), api.init())
             .await
@@ -617,6 +648,7 @@ pub(super) mod backend {
                 .max(1);
             let options = |map: &Map| GameOptions {
                 map_name: map.path.clone(),
+                custom_rules: [("map_crc".to_owned(), map.crc.to_string())].into(),
                 seed,
                 ..Default::default()
             };
@@ -638,7 +670,6 @@ pub(super) mod backend {
             let started = Instant::now();
             let mut last = None;
             let mut announced = None;
-            let mut confirmations = Confirmations::default();
             let mut messages = Vec::new();
             loop {
                 let action = tokio::select! {
@@ -654,9 +685,6 @@ pub(super) mod backend {
                 for index in 0..64 {
                     if index > 0 {
                         event = api.poll_event().await;
-                    }
-                    if let Some(ref value) = event {
-                        confirmations.observe(value);
                     }
                     match event.take() {
                         None => break,
@@ -680,7 +708,7 @@ pub(super) mod backend {
                         _ => {}
                     }
                 }
-                let Some(mut game) = api.get_my_game().await else {
+                let Some(game) = api.get_my_game().await else {
                     if started.elapsed() > Duration::from_secs(12) {
                         return Err("No reply from the LAN lobby. Check the host address.".into());
                     }
@@ -689,7 +717,6 @@ pub(super) mod backend {
                 if game.host_ip != IpAddr::V4(host.unwrap_or(local)) {
                     return Err("Unexpected lobby host.".into());
                 }
-                confirmations.apply(&mut game);
                 if game.get_slot_by_ip(ip).is_none() && started.elapsed() > Duration::from_secs(12)
                 {
                     return Err(
@@ -702,7 +729,7 @@ pub(super) mod backend {
                         push_chat(&mut messages, &player.name, &text);
                     }
                 }
-                let mut view = View::project(&game, ip, &maps);
+                let view = View::project(&game, ip, &maps);
                 if announced.as_ref() != Some(&game.options.map_name)
                     && game.get_slot_by_ip(ip).is_some()
                 {
@@ -718,10 +745,14 @@ pub(super) mod backend {
                     matches!(action, Some(LanAction::Start)) && view.host && view.can_launch;
                 if start || (!view.host && (starting || game.state == LanGameState::InProgress)) {
                     if !view.can_launch {
-                        return Err(view.status);
+                        return Err(view.problem);
                     }
                     let map = &maps[view.map.ok_or("Missing LAN map")?];
-                    let setup = setup(&game, local, map)?;
+                    let setup = LaunchSnapshot {
+                        game,
+                        local,
+                        map: map.clone(),
+                    };
                     if start {
                         api.request_game_start().await.map_err(|e| e.to_string())?;
                     }
@@ -748,13 +779,10 @@ pub(super) mod backend {
                             && view.map != Some(i) =>
                     {
                         let selected = options(&maps[i]);
-                        api.request_game_options(selected.clone(), false, None)
+                        api.request_game_options(selected, false, None)
                             .await
                             .map_err(|e| e.to_string())?;
-                        confirmations.select_map(&game, &selected.map_name);
-                        game.options = selected;
-                        confirmations.apply(&mut game);
-                        view = View::project(&game, ip, &maps);
+                        continue;
                     }
                     Some(LanAction::ToggleReady)
                         if view.map.is_some() && game.get_slot_by_ip(ip).is_some() =>
@@ -763,9 +791,7 @@ pub(super) mod backend {
                         api.request_accept(!ready)
                             .await
                             .map_err(|e| e.to_string())?;
-                        confirmations.observe(&LanEvent::AcceptStatus(ip, !ready));
-                        confirmations.apply(&mut game);
-                        view = View::project(&game, ip, &maps);
+                        continue;
                     }
                     _ => {}
                 }
@@ -800,6 +826,147 @@ pub(super) mod backend {
         use game_network::lan_api::LanPlayer as Player;
         const HOST: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 10);
         const GUEST: Ipv4Addr = Ipv4Addr::new(192, 168, 1, 11);
+        fn next_update(session: &Session, deadline: Instant) -> Update {
+            session
+                .results
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("lobby did not respond before deadline")
+                .expect("LAN worker failed")
+        }
+
+        fn wait_view(session: &Session, predicate: impl Fn(&View, &[(String, String)]) -> bool) {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            loop {
+                let Update::Lobby(view, chat) = next_update(session, deadline) else {
+                    panic!("match started before both players confirmed")
+                };
+                if predicate(&view, &chat) {
+                    return;
+                }
+            }
+        }
+
+        fn launch(session: &Session) -> Box<LanSetup> {
+            let deadline = Instant::now() + Duration::from_secs(6);
+            loop {
+                if let Update::Launch(setup) = next_update(session, deadline) {
+                    return Box::new(setup.into_setup().unwrap());
+                }
+            }
+        }
+
+        // Uses two local interfaces because retail identifies each player by
+        // IPv4 address. Discovery is confined to this machine.
+        #[test]
+        #[ignore = "requires a second local IPv4 address and UDP sockets"]
+        fn two_gpui_lobbies_exchange_chat_change_maps_and_launch() {
+            let host_ip = Ipv4Addr::LOCALHOST;
+            let Some(IpAddr::V4(guest_ip)) = NetworkUtils::get_local_ip() else {
+                panic!("no IPv4")
+            };
+            assert_ne!(host_ip, guest_ip);
+            let port = std::net::UdpSocket::bind((host_ip, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let config = |name: &str| LanConfig {
+                player_name: name.into(),
+                base_port: port,
+                broadcast_addr: host_ip,
+                enable_mdns: false,
+                ..Default::default()
+            };
+            let maps = vec![
+                Map {
+                    path: "Maps/Alpine Assault/Alpine Assault.map".into(),
+                    name: "Alpine".into(),
+                    capacity: 2,
+                    crc: 101,
+                },
+                Map {
+                    path: "Maps/Barren Badlands/Barren Badlands.map".into(),
+                    name: "Barren".into(),
+                    capacity: 2,
+                    crc: 102,
+                },
+            ];
+            let host = Session::open(config("Host"), host_ip, None, maps.clone()).unwrap();
+            wait_view(&host, |v, _| {
+                v.host && v.map == Some(0) && v.players.len() == 1 && v.players[0].ready
+            });
+            let guest =
+                Session::open(config("Guest"), guest_ip, Some(host_ip), maps.clone()).unwrap();
+            wait_view(&guest, |v, _| {
+                !v.host && v.map == Some(0) && v.players.len() == 2 && v.players[1].local
+            });
+            guest.send(LanAction::Chat("Hello".into())).unwrap();
+            wait_view(&host, |_, c| {
+                c.iter().any(|(n, m)| n == "Guest" && m == "Hello")
+            });
+            guest.send(LanAction::ToggleReady).unwrap();
+            wait_view(&host, |v, _| v.can_launch);
+            host.send(LanAction::SelectMap(1)).unwrap();
+            wait_view(&host, |v, _| v.map == Some(1) && !v.can_launch);
+            wait_view(&guest, |v, _| v.map == Some(1) && !v.players[1].ready);
+            guest.send(LanAction::ToggleReady).unwrap();
+            wait_view(&host, |v, _| v.map == Some(1) && v.can_launch);
+            host.send(LanAction::Start).unwrap();
+            use game_engine::common::common_services::{CommonServices, with_common_services};
+            let services_a = std::sync::Arc::new(CommonServices::new());
+            let services_b = std::sync::Arc::new(CommonServices::new());
+            let a = with_common_services(&services_a, || launch(&host));
+            let b = with_common_services(&services_b, || launch(&guest));
+            assert_eq!(a.game_info().get_local_slot_num(), 0);
+            assert_eq!(b.game_info().get_local_slot_num(), 1);
+            assert_eq!(a.selected_map(), maps[1].path);
+            assert_eq!(a.selected_map(), b.selected_map());
+            assert_eq!(a.game_info().snapshot().seed, b.game_info().snapshot().seed);
+            for i in 0..2 {
+                let p = a.game_info().get_slot(i).unwrap();
+                let q = b.game_info().get_slot(i).unwrap();
+                assert_eq!(p.get_ip(), q.get_ip());
+                assert_eq!(p.get_name(), q.get_name());
+            }
+            // Continue with each UI's actual launch snapshot. Each client
+            // has separate game services, as it would in another process.
+            use crate::live_multiplayer::LiveMultiplayerSession;
+            let port = std::net::UdpSocket::bind((host_ip, 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let mut left = with_common_services(&services_a, || {
+                LiveMultiplayerSession::start_from_lan_setup(&a, port)
+            })
+            .unwrap()
+            .unwrap();
+            let mut right = with_common_services(&services_b, || {
+                LiveMultiplayerSession::start_from_lan_setup(&b, port)
+            })
+            .unwrap()
+            .unwrap();
+            assert_eq!((left.local_player_id(), right.local_player_id()), (0, 1));
+            let timeout = Duration::from_secs(6);
+            with_common_services(&services_a, || left.begin_loading_wait(timeout)).unwrap();
+            with_common_services(&services_b, || right.begin_loading_wait(timeout)).unwrap();
+            let deadline = Instant::now() + timeout;
+            loop {
+                let first = with_common_services(&services_a, || left.poll_loading()).unwrap();
+                let second = with_common_services(&services_b, || right.poll_loading()).unwrap();
+                if first && second {
+                    break;
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "load acknowledgements did not reach both peers"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            with_common_services(&services_a, || left.quit_and_shutdown(None));
+            with_common_services(&services_b, || right.quit_and_shutdown(None));
+        }
+
         #[test]
         fn returning_to_setup_preserves_form_and_clears_match_state() {
             let mut lobby = LanLobby {
@@ -887,36 +1054,17 @@ pub(super) mod backend {
         }
 
         #[test]
-        fn changing_map_requires_new_guest_notifications_despite_stale_snapshot() {
-            let (mut game, mut maps) = fixture();
-            maps[0].path = "Maps/Bay/Bay.map".into();
-            let mut confirmations = Confirmations::default();
-            confirmations.select_map(&game, &maps[0].path);
-            game.options.map_name = maps[0].path.clone();
-            confirmations.observe(&LanEvent::GameOptionsUpdated(game.options.clone()));
-            confirmations.apply(&mut game);
-            assert!(!View::project(&game, HOST.into(), &maps).can_launch);
-            confirmations.observe(&LanEvent::MapStatus(GUEST.into(), true));
-            confirmations.apply(&mut game);
-            assert!(!View::project(&game, HOST.into(), &maps).can_launch);
-            confirmations.observe(&LanEvent::AcceptStatus(GUEST.into(), true));
-            confirmations.apply(&mut game);
-            assert!(View::project(&game, HOST.into(), &maps).can_launch);
-        }
-
-        #[test]
         fn host_requires_complete_roster_ready_and_matching_local_map() {
             let (mut game, maps) = fixture();
             let mut screen = LanScreen::default();
             View::project(&game, HOST.into(), &maps).apply(&mut screen);
             assert!(screen.can_start);
-            let mut confirmations = Confirmations::default();
-            confirmations.observe(&LanEvent::AcceptStatus(GUEST.into(), false));
-            confirmations.apply(&mut game);
-            assert!(!View::project(&game, HOST.into(), &maps).can_launch);
-            confirmations.observe(&LanEvent::AcceptStatus(GUEST.into(), true));
-            confirmations.observe(&LanEvent::MapStatus(GUEST.into(), false));
-            confirmations.apply(&mut game);
+            game.set_player_accepted(GUEST.into(), false);
+            let pending = View::project(&game, HOST.into(), &maps);
+            assert_eq!(pending.status, screen.status);
+            assert!(!pending.can_launch);
+            game.set_player_accepted(GUEST.into(), true);
+            game.set_player_has_map(GUEST.into(), false);
             assert!(!View::project(&game, HOST.into(), &maps).can_launch);
             game.set_player_has_map(GUEST.into(), true);
             game.player_count = 3;

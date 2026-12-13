@@ -22,7 +22,7 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::UdpSocket;
-use tokio::sync::{broadcast, watch, Mutex as AsyncMutex, RwLock};
+use tokio::sync::{Mutex as AsyncMutex, RwLock, broadcast, watch};
 use tokio::task::JoinSet;
 use tokio::time::interval;
 use tracing::{debug, info, trace, warn};
@@ -282,12 +282,17 @@ impl GameDiscovery {
         }
 
         if self.config.enable_broadcast {
-            let socket = UdpSocket::bind(SocketAddr::from((
-                Ipv4Addr::UNSPECIFIED,
-                self.config.base_port,
-            )))
-            .await
-            .map_err(Self::io_error)?;
+            // Discovery is broadcast-only. Several game instances may listen
+            // here on the same machine, each with its own unicast lobby socket.
+            let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::DGRAM, None)
+                .map_err(Self::io_error)?;
+            socket.set_reuse_address(true).map_err(Self::io_error)?;
+            #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+            socket.set_reuse_port(true).map_err(Self::io_error)?;
+            socket.set_nonblocking(true).map_err(Self::io_error)?;
+            let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, self.config.base_port));
+            socket.bind(&addr.into()).map_err(Self::io_error)?;
+            let socket = UdpSocket::from_std(socket.into()).map_err(Self::io_error)?;
             socket.set_broadcast(true).map_err(Self::io_error)?;
             info!("LAN discovery listening on UDP {}", self.config.base_port);
             self.io.lock().socket_v4 = Some(Arc::new(socket));
@@ -521,14 +526,10 @@ impl GameDiscovery {
             SocketAddr::from((self.config.broadcast_addr, self.config.base_port));
         // Collect what is due under the lock; the actual sends happen without it.
         let due: Vec<Uuid> = {
-            let mut tables = self.announcements.lock();
+            let tables = self.announcements.lock();
             let mut due = Vec::new();
             for (game_id, announcement) in tables.local.iter() {
-                let should_send = announcement
-                    .last_sent
-                    .elapsed()
-                    .saturating_sub(self.config.resend_interval)
-                    .is_zero();
+                let should_send = announcement.last_sent.elapsed() >= self.config.resend_interval;
 
                 if should_send {
                     due.push(*game_id);

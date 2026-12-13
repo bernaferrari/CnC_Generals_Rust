@@ -413,9 +413,52 @@ fn start_challenge_game(
     let Some(selected_index) = effects.challenge().last_button_index else {
         return;
     };
+    launch_general(selected_index, effects, |effects| {
+        let previous_id = effects
+            .challenge()
+            .last_button_index
+            .and_then(|index| effects.challenge().general_button_ids.get(index).copied());
+        if let Some(button_id) = previous_id {
+            effects.challenge_mut().is_auto_selecting = true;
+            effects.with_manager(|manager, effects| {
+                set_general_button_checked(button_id, false, manager, selected.as_deref_mut(), effects)
+            });
+            effects.challenge_mut().is_auto_selecting = false;
+        }
+        {
+            let state = effects.challenge_mut();
+            state.last_button_index = None;
+            state.last_hilited_index = None;
+            state.last_selection_sound = None;
+            state.last_preview_sound = None;
+        }
+    });
+}
+
+/// ChallengeMenu.cpp ButtonPlay, with the persona supplied by a native
+/// roster. The catalog index is stable even if other personas are hidden.
+pub fn launch_native_general(
+    index: usize,
+    effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
+) -> bool {
+    if effects.menu_lifecycle_pending()
+        || !effects.challenge_generals().challenge_generals().get(index)
+            .is_some_and(|general| general.is_starting_enabled())
+        || effects.campaign_manager.as_deref().and_then(|m| m.challenge_game_info()).is_none()
+    {
+        return false;
+    }
+    launch_general(index, effects, |_| {})
+}
+
+fn launch_general<'a>(
+    selected_index: usize,
+    effects: &mut crate::gui::game_window::WindowEventEffects<'a>,
+    reset_selection: impl FnOnce(&mut crate::gui::game_window::WindowEventEffects<'a>),
+) -> bool {
     let general = effects.challenge_generals().challenge_generals()[selected_index].clone();
     let Some(campaign_manager) = effects.campaign_manager.as_deref_mut() else {
-        return;
+        return false;
     };
     let difficulty = match campaign_manager.get_game_difficulty() {
         CampaignDifficulty::Easy => GameDifficulty::Easy,
@@ -423,14 +466,14 @@ fn start_challenge_game(
         CampaignDifficulty::Normal => GameDifficulty::Normal,
     };
     let Some(selection) = set_general_campaign(selected_index, campaign_manager, &general) else {
-        return;
+        return false;
     };
 
     campaign_manager.set_game_difficulty(challenge_to_campaign_difficulty(difficulty));
     let rank_points = campaign_manager.get_rank_points();
 
     if selection.map_name.is_empty() {
-        return;
+        return false;
     }
 
     // The selected Challenge GameInfo belongs to this queued launch. Freeze
@@ -449,24 +492,7 @@ fn start_challenge_game(
         challenge_to_logic_difficulty(difficulty),
     ));
 
-    let previous_id = effects
-        .challenge()
-        .last_button_index
-        .and_then(|index| effects.challenge().general_button_ids.get(index).copied());
-    if let Some(button_id) = previous_id {
-        effects.challenge_mut().is_auto_selecting = true;
-        effects.with_manager(|manager, effects| {
-            set_general_button_checked(button_id, false, manager, selected.as_deref_mut(), effects)
-        });
-        effects.challenge_mut().is_auto_selecting = false;
-    }
-    {
-        let state = effects.challenge_mut();
-        state.last_button_index = None;
-        state.last_hilited_index = None;
-        state.last_selection_sound = None;
-        state.last_preview_sound = None;
-    }
+    reset_selection(effects);
 
     // Keep both GlobalData residences coherent as hq-gyp/hq-c3w do, then
     // publish the C++ TheChallengeGameInfo selection atomically with the
@@ -494,6 +520,7 @@ fn start_challenge_game(
         clear_previous,
         source: MenuLaunchSource::ChallengeMenu,
     });
+    true
 }
 
 pub fn challenge_menu_init(

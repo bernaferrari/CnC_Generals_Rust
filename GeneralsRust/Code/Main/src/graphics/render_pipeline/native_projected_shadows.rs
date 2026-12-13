@@ -194,6 +194,7 @@ impl RenderPipeline {
             }
         }
         let poses = &mut self.native_draw_world.drawable_visual_states;
+        let interpolation = &self.interpolation;
         terrain.resolve_projected_unit_shadow_casters(|shadow| {
             let Some(module_index) = shadow.module_index else {
                 return Some((*visible.get(&shadow.object_id)?, shadow.size));
@@ -209,7 +210,11 @@ impl RenderPipeline {
             let bounds = (shadow.size.x == 0.0 || shadow.size.y == 0.0)
                 .then(|| pose.constructor_projected_decal_size())
                 .flatten();
-            Some((pose.world, projected_size(shadow.size, bounds)?))
+            // W3DProjectedShadowManager::queueDecal reads Get_Transform()
+            // from the displayed object. Apply the same root correction as
+            // the visible meshes without advancing the stored animation pose.
+            let world = interpolation.projected_shadow_world(ObjectID(shadow.object_id), pose.world);
+            Some((world, projected_size(shadow.size, bounds)?))
         });
     }
 }

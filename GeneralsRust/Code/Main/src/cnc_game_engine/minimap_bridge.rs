@@ -113,18 +113,56 @@ impl CnCGameEngine {
         }
     }
 
+    #[cfg(gpui_menu_native)]
+    pub(super) fn native_radar_observer(&self) -> bool {
+        self.presentation_or_boot_in_replay_game()
+            || self.game_logic.local_player_id()
+                .and_then(|id| self.game_logic.get_player(id))
+                .is_some_and(|p| p.is_observer)
+    }
+
+    #[cfg(gpui_menu_native)]
+    pub(super) fn native_minimap_input(
+        &mut self,
+        interaction: HostMinimapInteraction,
+        dragging: bool,
+    ) -> bool {
+        if !self.native_bar_visible()
+            || !self.lookat_input_enabled()
+            || !host_minimap_interaction_is_inside_window(&interaction)
+        {
+            return false;
+        }
+        // Observers can select another player's units to inspect them. Such
+        // selections must never turn a camera gesture into an order.
+        let observer = self.native_radar_observer();
+        let pan = dragging
+            || observer
+            || matches!(
+                host_minimap_action_kind(
+                    interaction.button,
+                    interaction.alternate_mouse,
+                    self.ui_selected_ids(self.current_player_id).is_empty(),
+                ),
+                MinimapActionKind::LeftClick
+            );
+        let kind = if pan {
+            MinimapActionKind::LeftClick
+        } else {
+            MinimapActionKind::RightClick
+        };
+        self.deliver_minimap_interaction(interaction, kind);
+        if !dragging && let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
+            ui.clear_attack_move_to_mode();
+        }
+        pan
+    }
+
     fn host_apply_minimap_interaction(&mut self, interaction: HostMinimapInteraction) {
         if !host_minimap_interaction_is_inside_window(&interaction) {
             debug!("discarded LeftHUD minimap interaction outside its WND rectangle");
             return;
         }
-
-        let [left, top] = interaction.screen_top_left;
-        let [width, height] = interaction.screen_size;
-        self.render_pipeline.update_minimap_screen_rect(
-            Vec2::new(left as f32, top as f32),
-            Vec2::new(width as f32, height as f32),
-        );
 
         let selection_empty = self.ui_selected_ids(self.current_player_id).is_empty();
         let kind = host_minimap_action_kind(
@@ -132,6 +170,21 @@ impl CnCGameEngine {
             interaction.alternate_mouse,
             selection_empty,
         );
+        self.deliver_minimap_interaction(interaction, kind);
+    }
+
+    fn deliver_minimap_interaction(
+        &mut self,
+        interaction: HostMinimapInteraction,
+        kind: MinimapActionKind,
+    ) {
+        let [left, top] = interaction.screen_top_left;
+        let [width, height] = interaction.screen_size;
+        self.render_pipeline.update_minimap_screen_rect(
+            Vec2::new(left as f32, top as f32),
+            Vec2::new(width as f32, height as f32),
+        );
+
         let [mouse_x, mouse_y] = interaction.screen_position;
         let physical_os_input = interaction
             .input_provenance

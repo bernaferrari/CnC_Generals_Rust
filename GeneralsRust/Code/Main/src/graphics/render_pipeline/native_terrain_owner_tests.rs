@@ -780,11 +780,12 @@ End
     );
     render.set_presentation_frame(Some(Rc::new(frame)));
 
-    // The original rasterizer covers whole terrain cells and clamps the
-    // texture. A white border leaves pixels outside the decal unchanged.
+    // The rasterizer covers whole terrain cells. Simulate the off-white
+    // compressed edge of ShadowI: clamping it outside the decal would
+    // darken the bare terrain probes below, up to the next cell boundary.
     let bounds_color = image::RgbaImage::from_fn(64, 64, |x, y| {
         let value = if x == 0 || x == 63 || y == 0 || y == 63 {
-            255
+            239
         } else {
             128
         };

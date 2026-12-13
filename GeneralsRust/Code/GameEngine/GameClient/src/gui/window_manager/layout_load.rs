@@ -34,6 +34,24 @@ struct LayoutRegistrationBefore {
 }
 
 impl WindowManager {
+    /// Keep the comparison backend available, but never mount a legacy widget
+    /// behind a native screen. A missed caller must surface the offending path.
+    pub fn set_native_layouts_only(&mut self, enabled: bool) {
+        self.native_layouts_only = enabled;
+    }
+
+    pub fn native_layouts_only(&self) -> bool {
+        self.native_layouts_only
+    }
+
+    fn require_legacy_layouts(&self, filename: &str) -> WindowResult<()> {
+        if self.native_layouts_only {
+            log::error!("Unexpected WND layout request in native UI: {filename}");
+            return Err(WindowError::InvalidParameter);
+        }
+        Ok(())
+    }
+
     /// Load a window layout file and return the first window instance.
     pub fn load_window(
         &mut self,
@@ -88,6 +106,7 @@ impl WindowManager {
         filename: &str,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> WindowResult<(Rc<RefCell<WindowLayout>>, WindowLayoutInfo)> {
+        self.require_legacy_layouts(filename)?;
         let definition = self.read_layout_definition(filename)?;
         self.instantiate_layout_definition(filename, &definition, effects)
     }
@@ -215,6 +234,7 @@ impl WindowManager {
         layout_def: &WindowLayoutDefinition,
         effects: &mut crate::gui::game_window::WindowEventEffects<'_>,
     ) -> WindowResult<(Rc<RefCell<WindowLayout>>, WindowLayoutInfo)> {
+        self.require_legacy_layouts(filename)?;
         // C++ winCreateFromScript returns no first window for an empty file;
         // WindowLayout::load then fails without keeping an empty layout.
         if layout_def.windows.is_empty() {

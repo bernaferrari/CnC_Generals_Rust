@@ -127,9 +127,13 @@ impl CnCGameEngine {
         frame: &crate::presentation_frame::PresentationFrame,
         selection: &[crate::ui::UnitDisplayInfo],
     ) {
-        // A looping shell map has a local player but no playable HUD. Binding
-        // its faction would build the shortcut bar behind the host menu.
-        if frame.game_mode == GameMode::Shell && self.game_client.host_presents_startup() {
+        // Neither the shell map nor a pending deployment has an interactive
+        // HUD. Binding the faction during loading would leave its shortcut
+        // windows behind when a peer times out before the first playable frame.
+        if self.game_client.host_presents_startup()
+            && (frame.game_mode == GameMode::Shell
+                || self.current_state == crate::cnc_game_engine::GameState::Loading)
+        {
             return;
         }
         self.update_owned_control_bar_animations();

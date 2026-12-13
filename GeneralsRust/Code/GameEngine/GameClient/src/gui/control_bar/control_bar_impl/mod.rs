@@ -55,6 +55,7 @@ include!("impl_lifecycle.rs");
 include!("impl_context.rs");
 include!("impl_command_context.rs");
 include!("impl_execute.rs");
+include!("native_commands.rs");
 include!("impl_buttons.rs");
 include!("impl_contexts.rs");
 include!("impl_portrait.rs");
