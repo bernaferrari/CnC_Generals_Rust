@@ -1145,3 +1145,44 @@ fn actual_rebuild_construct_supplies_birth_flags_before_factory_and_uses_builder
         "internalTaskComplete does not reset the construct latch"
     );
 }
+
+#[test]
+fn begin_construct_routes_to_the_stored_rotated_work_dock_without_axis_swap() {
+    use crate::game_logic::{HostGeometryInfo, HostGeometryType};
+    let (mut logic, actor, site) = action_build_world();
+    let yaw = std::f32::consts::FRAC_PI_4;
+    let forward = glam::Mat4::from_rotation_y(yaw).transform_vector3(Vec3::X);
+    let center = forward * 100.0;
+    let shape = HostGeometryInfo {
+        geom_type: HostGeometryType::Box,
+        major_radius: 35.0,
+        minor_radius: 15.0,
+        height: 20.0,
+        authored: true,
+        is_small: false,
+    };
+    {
+        let (building, partition) = logic.host_object_and_partition_mut(site).unwrap();
+        building.set_position_with_partition_owner(center, 0, &mut Default::default(), partition);
+        building.set_orientation_with_partition_owner(yaw, partition);
+        building.set_geometry_info_with_partition_owner(shape.to_host_geometry(), partition);
+    }
+    {
+        let (builder, partition) = logic.host_object_and_partition_mut(actor).unwrap();
+        let vehicle = HostGeometryInfo {
+            major_radius: 12.0,
+            minor_radius: 5.0,
+            ..shape
+        };
+        builder.set_geometry_info_with_partition_owner(vehicle.to_host_geometry(), partition);
+        builder.target = Some(site);
+    }
+    assert!(logic.unit_command_begin_construct(actor, center).unwrap());
+    let builder = logic.host_object(actor).unwrap();
+    let dock = builder.dozer_dock_action().unwrap();
+    assert!(dock.distance(center - forward * (35.0 + 13.0 + 5.0)) < 0.01, "{dock:?}");
+    assert_eq!(builder.requested_destination, Some(dock));
+    assert_eq!(builder.dozer_tasks.docks[0][0].point(), Some(dock));
+    assert_eq!(builder.dozer_tasks.requests[0].target, Some(site));
+    assert_eq!(logic.host_object(site).unwrap().builder_id, Some(actor));
+}

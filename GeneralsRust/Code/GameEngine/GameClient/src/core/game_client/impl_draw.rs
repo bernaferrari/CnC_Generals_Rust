@@ -914,30 +914,9 @@ fn draw_cpp_construct_percent(
     renderer: &mut crate::gui::ui_renderer::UIRenderer,
     overlay: &crate::drawable::drawable::DrawableOverlayData,
 ) {
-    use crate::gui::ui_renderer::{TextAlignment, TextLayout, UIRect, VerticalAlignment};
-
-    let Some((center, text)) = overlay.construct_center.zip(overlay.construct_text.as_deref()) else {
-        return;
-    };
-    let font_size = crate::gui::font::font_pixel_size(10) as f32;
-    let width = renderer.screen_size().0 as f32;
-    let x = center.x as f32 - width * 0.5;
-    let y = center.y as f32;
-    let mut layout = TextLayout {
-        text: text.to_owned(),
-        font_size,
-        color: [0.0, 0.0, 0.0, 1.0],
-        bounds: UIRect::new(x + 1.0, y + 1.0, width, (font_size * 1.2).ceil()),
-        alignment: TextAlignment::Center,
-        vertical_alignment: VerticalAlignment::Top,
-        word_wrap: false,
-        single_line: true,
-    };
-    let _ = renderer.draw_text(&layout, 0.0);
-    layout.bounds.x = x;
-    layout.bounds.y = y;
-    layout.color = [1.0, 1.0, 1.0, 1.0];
-    let _ = renderer.draw_text(&layout, 0.0);
+    if let Some((center, text)) = overlay.construct_center.zip(overlay.construct_text.as_deref()) {
+        renderer.draw_construction_label(glam::Vec2::new(center.x as f32, center.y as f32), text);
+    }
 }
 
 /// C++ `Anim2D::draw` for remaining drawable HUD icons (`Drawable.cpp` bomb/enthusiastic/emoticon).

@@ -12,6 +12,70 @@ use generals_sim::object_death::{
     ObjectDeathReconstructionHost, ObjectDeathReconstructionOutcome,
 };
 
+/// Prefer a reachable working position on the nearest face of the scaffold.
+/// The original five-unit probe can clear the fence while the blade and
+/// tracks still overlap it. Reserve the vehicle's turning circle as well.
+fn scaffold_vehicle_dock(
+    source: Vec3,
+    target: Vec3,
+    yaw: f32,
+    shape: crate::game_logic::HostGeometryInfo,
+    radius: f32,
+    query: &crate::game_logic::host_repair::DozerFindPositionQuery<'_>,
+) -> Option<Vec3> {
+    use crate::game_logic::host_repair::{
+        DOZER_FIND_POSITION_OVERLAP_SPHERE, DozerFindPositionQuery, PATHFIND_CELL_SIZE_F,
+        find_position_around_dozer,
+    };
+    use glam::Vec2;
+    let (s, c) = yaw.sin_cos();
+    let forward = Vec2::new(c, -s);
+    let side = Vec2::new(s, c);
+    let local = |point: Vec3| {
+        let offset = Vec2::new(point.x - target.x, point.z - target.z);
+        Vec2::new(offset.dot(forward), offset.dot(side))
+    };
+    let half = Vec2::new(shape.major_radius, shape.minor_radius).max(Vec2::ZERO);
+    let rectangular = shape.geom_type == crate::game_logic::HostGeometryType::Box;
+    let start = local(source);
+    let clearance = radius + DOZER_FIND_POSITION_OVERLAP_SPHERE;
+    let preferred = if rectangular {
+        let edge = start.clamp(-half, half);
+        if let Some(outward) = (start - edge).try_normalize() {
+            edge + outward * clearance
+        } else {
+            // A queued build can begin with the builder inside the new pad.
+            let depth = half - start.abs();
+            if depth.x < depth.y {
+                Vec2::new((half.x + clearance) * start.x.signum(), start.y)
+            } else {
+                Vec2::new(start.x, (half.y + clearance) * start.y.signum())
+            }
+        }
+    } else {
+        start.try_normalize().unwrap_or(Vec2::X) * (half.x + clearance)
+    };
+    let offset = forward * preferred.x + side * preferred.y;
+    let seed = target + Vec3::new(offset.x, 0.0, offset.y);
+    let blocked = |candidate| {
+        let point = local(candidate);
+        let gap = if rectangular {
+            (point.abs() - half).max(Vec2::ZERO).length()
+        } else {
+            point.length() - half.x
+        };
+        // Keep alternate positions alongside the fence, even when the
+        // nearest work cell is blocked. Reuse all original terrain/path checks.
+        gap + 0.001 < clearance
+            || gap > clearance + PATHFIND_CELL_SIZE_F
+            || query.overlaps_object.is_some_and(|test| test(candidate))
+    };
+    find_position_around_dozer(seed, &DozerFindPositionQuery {
+        overlaps_object: Some(&blocked),
+        ..*query
+    })
+}
+
 struct OwnedObjectDeathReconstructionHost<'world, 'effects, 'presentation> {
     world: &'world mut GameLogic,
     effects: &'effects mut crate::game_logic::ScriptPresentationEffects<'presentation>,
@@ -118,6 +182,21 @@ impl GameLogic {
         ignore_object: Option<ObjectId>,
         source_id: Option<ObjectId>,
     ) -> Vec3 {
+        self.find_dozer_task_position(
+            source, target, target_selection_radius, airborne, ignore_object, source_id, None,
+        )
+    }
+
+    pub(crate) fn find_dozer_task_position(
+        &self,
+        source: Vec3,
+        target: Vec3,
+        target_selection_radius: f32,
+        airborne: bool,
+        ignore_object: Option<ObjectId>,
+        source_id: Option<ObjectId>,
+        build_site: Option<ObjectId>,
+    ) -> Vec3 {
         use crate::game_logic::host_repair::{
             DozerFindPositionQuery,
             find_good_build_or_repair_position as snap,
@@ -162,21 +241,36 @@ impl GameLogic {
                 .unwrap_or(generals_sim::pathfinding::SURFACE_GROUND);
             self.quick_path_exists_in_world(from, to, surfaces)
         };
-        snap(
+        let query = DozerFindPositionQuery {
+            airborne,
             source,
-            target,
-            target_selection_radius,
-            DozerFindPositionQuery {
-                airborne,
+            height_at: Some(&height_at),
+            is_cliff: Some(&is_cliff),
+            is_impassable: Some(&is_impassable),
+            is_underwater: Some(&is_underwater),
+            overlaps_object: Some(&overlaps_object),
+            path_exists: Some(&path_exists),
+        };
+        if !airborne
+            && let Some(actor) = source_id.and_then(|id| self.host_object(id))
+            && !actor.worker_ai_update
+            && let Some(site) = build_site.and_then(|id| self.host_object(id))
+            && site.status.under_construction
+            && site.geometry_info().authored
+            && let Some(dock) = scaffold_vehicle_dock(
                 source,
-                height_at: Some(&height_at),
-                is_cliff: Some(&is_cliff),
-                is_impassable: Some(&is_impassable),
-                is_underwater: Some(&is_underwater),
-                overlaps_object: Some(&overlaps_object),
-                path_exists: Some(&path_exists),
-            },
-        )
+                target,
+                site.get_orientation(),
+                *site.geometry_info(),
+                actor.geometry_info().bounding_circle_radius(),
+                &query,
+            )
+        {
+            return dock;
+        }
+        // A cramped site must remain buildable if only the original
+        // five-unit probe can fit. Workers and flyers keep the C++ search.
+        snap(source, target, target_selection_radius, query)
     }
 
     /// C++ PhysicsUpdate collision handoff into `VeterancyCrateCollide`
@@ -2363,4 +2457,68 @@ impl GameLogic {
         self.sell_list.restore(entries);
     }
 
+}
+
+#[cfg(test)]
+mod scaffold_dock_tests {
+    use super::*;
+    use crate::game_logic::host_repair::DozerFindPositionQuery;
+    use crate::game_logic::{HostGeometryInfo, HostGeometryType};
+
+    #[test]
+    fn rotated_scaffold_clears_the_entire_vehicle_on_the_nearest_side() {
+        let center = Vec3::new(150.0, 7.0, 270.0);
+        let shape = HostGeometryInfo {
+            geom_type: HostGeometryType::Box,
+            major_radius: 45.0,
+            minor_radius: 15.0,
+            height: 30.0,
+            authored: true,
+            is_small: false,
+        };
+        for yaw in [0.63_f32, -0.63, std::f32::consts::FRAC_PI_2] {
+            let rotation = glam::Mat4::from_rotation_y(yaw);
+            for (source, expected) in [
+                (Vec3::new(105.0, 0.0, 0.0), Vec3::new(62.0, 0.0, 0.0)),
+                (Vec3::new(20.0, 0.0, -80.0), Vec3::new(20.0, 0.0, -32.0)),
+                (Vec3::new(0.0, 0.0, 8.0), Vec3::new(0.0, 0.0, 32.0)),
+            ] {
+                let dock = scaffold_vehicle_dock(
+                    center + rotation.transform_vector3(source),
+                    center,
+                    yaw,
+                    shape,
+                    12.0,
+                    &DozerFindPositionQuery::default(),
+                )
+                .unwrap();
+                assert!(dock.distance(center + rotation.transform_vector3(expected)) < 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn blocked_vehicle_dock_search_stays_within_reach_and_obeys_path_checks() {
+        let shape = HostGeometryInfo {
+            geom_type: HostGeometryType::Cylinder,
+            major_radius: 30.0,
+            authored: true,
+            ..Default::default()
+        };
+        let source = Vec3::X * 100.0;
+        let reachable = |from, to: Vec3| from == source && to.z > 5.0;
+        let query = DozerFindPositionQuery {
+            source,
+            path_exists: Some(&reachable),
+            ..Default::default()
+        };
+        let dock = scaffold_vehicle_dock(source, Vec3::ZERO, 0.0, shape, 12.0, &query).unwrap();
+        assert!(reachable(source, dock));
+        assert!((46.999..=57.001).contains(&dock.length()));
+        let blocked = DozerFindPositionQuery {
+            path_exists: Some(&|_, _| false),
+            ..query
+        };
+        assert!(scaffold_vehicle_dock(source, Vec3::ZERO, 0.0, shape, 12.0, &blocked).is_none());
+    }
 }

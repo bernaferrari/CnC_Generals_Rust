@@ -2,6 +2,17 @@
 //! Client frame loan. This carries no persistent state or ambient owner.
 use super::*;
 use crate::game_logic::{GameLogic, ScriptPresentationEffects};
+/// Keep the original ground or bridge point on the same camera ray.
+/// A zoom translates the eye along the orbit, without changing its heading.
+fn zoom_anchor_delta(before: Vec3, after: Vec3, point: Vec3) -> Option<Vec3> {
+    let ray = point - before;
+    if ray.y >= -0.001 || after.y <= point.y {
+        return None;
+    }
+    let offset = before + ray * ((after.y - before.y) / ray.y) - after;
+    offset.is_finite().then_some(Vec3::new(offset.x, 0., offset.z))
+}
+
 pub(in crate::cnc_game_engine) struct CameraInputLoan<'a> {
     modes: &'a mut LookAtHostModes,
     rotating: &'a mut bool,
@@ -105,30 +116,57 @@ impl<'a> CameraInputLoan<'a> {
         }
         Ok(false)
     }
+    /// Modern gestures have a continuous logarithmic scale. Apply the
+    /// displayed zoom and the native height goal together so delayed height
+    /// easing cannot recenter the viewport after the gesture ends.
     pub(super) fn modern_zoom(
         &mut self,
         steps: f32,
+        anchor: Option<Vec3>,
+        terrain: f32,
         world: &mut GameLogic,
         effects: &mut ScriptPresentationEffects<'_>,
     ) -> Result<(), String> {
-        let camera = &world.session_view.camera;
+        let view = &world.session_view;
+        let camera = &view.camera;
         let (min, max) = camera.settings.bounds();
         let limit = max * 1.5;
         let current = camera.native_camera.desired();
-        let next = current + steps * 10.;
-        // Ignore sub-pixel inertia at a limit. Rebuilding the native view
-        // for a no-op would consume camera shake and cancel scripted motion.
-        if steps == 0. || !next.is_finite() || next == current
+        if steps == 0. || !steps.is_finite() || !terrain.is_finite()
             || camera.camera_slave_mode.is_some() || world.cinematic_letterbox()
-            || (camera.native_camera.zoom_limited()
-                && ((steps > 0. && current >= limit) || (steps < 0. && current <= min)))
         {
             return Ok(());
         }
-        self.modes
-            .note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::Set);
-        world.admit_player_camera_height_step_with_limit(steps, limit, effects)
+        let next = current * 1.1_f32.powf(steps.clamp(-100., 100.));
+        let goal = if camera.native_camera.zoom_limited() {
+            next.clamp(min, limit)
+        } else {
+            next
+        };
+        if !goal.is_finite() || goal <= 0. || goal == current {
+            return Ok(());
+        }
+        let zoom = camera.native_camera.default_zoom(terrain, goal);
+        if !zoom.is_finite() || zoom <= 0. {
+            return Ok(());
+        }
+        let offset = anchor.and_then(|point| {
+            let (eye, _) = camera.native_camera.basis().pose(
+                view.target, zoom, camera.camera_pitch_radians, camera.camera_yaw_radians,
+            );
+            zoom_anchor_delta(camera.camera_position, eye + view.impulse.offset, point)
+        }).unwrap_or(Vec3::ZERO);
+        self.modes.note_scripted_camera_player_cancel(ScriptedCameraPlayerCancel::Set);
+        world.cancel_scripted_camera_from_player_set();
+        let view = &mut world.session_view;
+        view.target += offset;
+        view.camera.camera_zoom = zoom;
+        view.camera.native_camera.set_height(goal, min, limit);
+        view.camera.invalidate_constraints();
+        view.camera.scripted_camera_constraint_widen = None;
+        world.commit_native_camera_with_effects(effects)
     }
+
     pub(in crate::cnc_game_engine) fn delivered_wheel(
         &mut self,
         delta: &winit::event::MouseScrollDelta,

@@ -84,7 +84,7 @@ fn render_pixels(render: &mut UIRenderer, device: &wgpu::Device, queue: &wgpu::Q
             })],
             ..Default::default()
         });
-        render.render(&mut pass).unwrap();
+        render.render_with_target_size(&mut pass, (WIDTH, HEIGHT)).unwrap();
     }
     encoder.copy_texture_to_buffer(
         color.as_image_copy(),
@@ -248,6 +248,32 @@ fn installed_construction_label_renders_without_missing_disabled_icon() {
             .filter(|pixel| pixel[0] > 0)
             .count();
         assert!(lit > 100, "construction glyphs must occupy real pixels");
+
+        // Keep the GPU attachment fixed and halve the logical viewport to
+        // reproduce Retina scaling. A stretched 1x bitmap loses the solid
+        // white interiors on narrow strokes. The contour must also survive
+        // against the bright trusses of a scaffold.
+        client.ui_renderer_mut().unwrap().set_screen_size(WIDTH / 2, HEIGHT / 2);
+        let set_center = |client: &mut GameClient, x, y| {
+            let drawable = client.find_drawable_by_id_mut(structure).unwrap();
+            drawable.downcast_mut::<BasicDrawable>().unwrap().overlay_data.construct_center =
+                Some(ICoord2D::new(x, y));
+        };
+        set_center(&mut client, 48, 15);
+        let retina = draw(&mut client);
+        assert_eq!(retina.0, 2);
+        assert_eq!(retina, draw(&mut client));
+        let white = retina.1.chunks_exact(4).filter(|p| p[0] >= 245).count();
+        assert!(white > 250, "only {white} full intensity pixels at 2x");
+        let renderer = client.ui_renderer_mut().unwrap();
+        renderer.begin_overlay_frame();
+        renderer.draw_rect(UIRect::new(0., 0., 96., 48.), [1.; 4], 0.);
+        client.draw_live_ingame_hud(0);
+        let bright = render_pixels(client.ui_renderer_mut().unwrap(), &device, &queue);
+        let outline = bright.chunks_exact(4).filter(|p| p[0] < 128).count();
+        assert!(outline > 300, "only {outline} contour pixels on white");
+        client.ui_renderer_mut().unwrap().set_screen_size(WIDTH, HEIGHT);
+        set_center(&mut client, 118, 85);
 
         let drawable = client.find_drawable_by_id_mut(structure).unwrap();
         let overlay = &mut drawable

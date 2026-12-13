@@ -1108,7 +1108,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             index: screen.controls.len(),
             caption: Some("Camera controls".into()),
             hint: Some(if host.pending_modern_camera {
-                "Right-drag to move the terrain. Zoom out up to 50% farther."
+                "Pinch or wheel to zoom at the pointer. Pan with two fingers or Space-drag."
             } else {
                 "Hold and drag the right mouse button to pan continuously."
             }.into()),

@@ -140,7 +140,8 @@ impl GameLogic {
             let other = CollideInfo::new(
                 Coord3D::new(pose.x, pose.z, pose.y),
                 geometry,
-                object.get_orientation(),
+                // Collision dispatch rotates in C++ XY, opposite host XZ yaw.
+                -object.get_orientation(),
             );
             if collide_test_dispatch(probe.get_geom_type(), geometry.get_geom_type(), &probe_info, &other, None) {
                 return true;

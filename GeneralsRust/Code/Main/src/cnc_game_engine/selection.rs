@@ -465,7 +465,7 @@ impl CnCGameEngine {
             .unwrap_or(id)
     }
 
-    fn host_pixel_blocked_by_opaque_window(&self, screen: (f32, f32)) -> bool {
+    pub(super) fn host_pixel_blocked_by_opaque_window(&self, screen: (f32, f32)) -> bool {
         #[cfg(feature = "game_client")]
         {
             let x = screen.0 as i32;

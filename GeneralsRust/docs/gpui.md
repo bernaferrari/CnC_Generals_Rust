@@ -18,7 +18,19 @@ Use `-win` or `-fullscreen` to select the initial window mode. The macOS green w
 
 In GPUI, Display settings remain available while paused. Detail offers the original presets and Custom opens the advanced settings. Window resolution sets the content size in logical points. The list includes the current size and presets that fit the display. Fullscreen keeps native display density and applies the selected window size on return to windowed mode. An explicit startup width or height takes precedence over the saved size. The WND menu retains the original in-match restrictions.
 
-In Controls, Modern lets you grab the terrain with a right drag. The camera stops when your pointer stops. The mouse wheel and trackpad can zoom out to 1.5 times the map’s original camera height limit. Legacy restores continuous panning and the original zoom range. Accept saves the choice for this profile.
+Choose **Modern** in Controls and press Accept to save the choice for this profile. Zoom follows the terrain or bridge under the pointer, up to 1.5 times the map’s original camera height limit. Map boundaries still apply. **Legacy** restores continuous panning and the original zoom range.
+
+| Modern camera action | Input |
+| --- | --- |
+| Pan | Two-finger scroll, right-drag, or hold Space and drag with the left button |
+| Pan horizontally | Shift + wheel |
+| Zoom at the pointer | Pinch, mouse wheel, or Command/Control + scroll |
+| Zoom in or out | Command + plus or minus, or Control if the shortcut is unassigned |
+| Reset zoom to the map’s standard maximum height | Command + 0 |
+| Frame your forces, within map zoom limits | Command + 1 |
+| Frame the current selection | Command + 2 |
+
+Tapping Space keeps its original game action. Control + 0 still assigns a control group. Moving the pointer to the edge of the screen no longer scrolls the map in Modern mode.
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 

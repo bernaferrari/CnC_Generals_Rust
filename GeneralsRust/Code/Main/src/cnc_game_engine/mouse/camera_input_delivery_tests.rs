@@ -337,18 +337,47 @@ fn modern_zoom_is_bounded_and_preserves_legacy_map_defaults() {
     let mut input = loan(&mut client, &mut modes, &mut rotating, &mut anchor);
     let mut effects = ScriptPresentationEffects::default();
     let (min, max) = world.session_view.camera.settings.bounds();
-    input.modern_zoom(1000., &mut world, &mut effects).unwrap();
+    input.modern_zoom(1000., None, 0., &mut world, &mut effects).unwrap();
     assert_eq!(world.session_view.camera.native_camera.desired(), max * 1.5);
     assert_eq!(world.session_view.camera.settings.bounds(), (min, max));
     let at_limit = world.capture_camera_continuation().unwrap();
-    input.modern_zoom(0.05, &mut world, &mut effects).unwrap();
+    input.modern_zoom(0.05, None, 0., &mut world, &mut effects).unwrap();
     assert_eq!(world.capture_camera_continuation().unwrap(), at_limit);
     world.set_cinematic_letterbox(true);
-    input.modern_zoom(-1., &mut world, &mut effects).unwrap();
+    input.modern_zoom(-1., None, 0., &mut world, &mut effects).unwrap();
     assert_eq!(world.session_view.camera.native_camera.desired(), max * 1.5);
     world.set_cinematic_letterbox(false);
-    input.modern_zoom(-1000., &mut world, &mut effects).unwrap();
+    input.modern_zoom(-1000., None, 0., &mut world, &mut effects).unwrap();
     assert_eq!(world.session_view.camera.native_camera.desired(), min);
     world.admit_player_camera_height_step(1000., &mut effects).unwrap();
     assert_eq!(world.session_view.camera.native_camera.desired(), max);
+}
+
+#[test]
+fn modern_zoom_keeps_off_center_terrain_and_bridge_pixels_fixed() {
+    let mut world = owner();
+    let mut client = GameClient::new().unwrap();
+    let (mut modes, mut rotating, mut anchor) = (LookAtHostModes::default(), false, None);
+    let mut input = loan(&mut client, &mut modes, &mut rotating, &mut anchor);
+    let mut effects = ScriptPresentationEffects::default();
+    let project = |world: &GameLogic, point: Vec3| {
+        let c = &world.session_view.camera;
+        (c.projection_matrix * c.view_matrix).project_point3(point).truncate()
+    };
+    for yaw in [0., 0.9, -1.5] {
+        world.session_view.camera.camera_yaw_radians = yaw;
+        world.session_view.camera.camera_zoom = 200. / 300.;
+        world.commit_native_camera_with_effects(&mut effects).unwrap();
+        let center = world.session_view.target;
+        for height in [0., 24.] {
+            let point = center + Vec3::new(35., height, -26.);
+            let original = project(&world, point);
+            for steps in [-1., -0.25, 0.5, 0.75] {
+                input.modern_zoom(steps, Some(point), 0., &mut world, &mut effects).unwrap();
+                let pixel = project(&world, point);
+                assert!(pixel.abs_diff_eq(original, 0.00015), "{pixel:?} vs {original:?}");
+            }
+            assert!(center.abs_diff_eq(world.session_view.target, 0.002));
+        }
+    }
 }

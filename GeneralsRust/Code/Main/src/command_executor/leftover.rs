@@ -2018,13 +2018,14 @@ impl GameLogic {
         else {
             return Ok(false);
         };
-        let dock = self.find_good_build_or_repair_position(
+        let dock = self.find_dozer_task_position(
             position,
             target_position,
             radius,
             airborne,
             airborne.then_some(target),
             Some(id),
+            (!repair).then_some(target),
         );
         // CPP1973-1998: START and ACTION share the selected point; END is
         // five pathfind cells along its horizontal direction away from target.

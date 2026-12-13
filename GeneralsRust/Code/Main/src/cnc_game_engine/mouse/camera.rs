@@ -36,11 +36,11 @@ pub(super) fn mouse_wheel_detents(delta: &winit::event::MouseScrollDelta) -> f32
 }
 
 /// Preserve fractional trackpad distances across event coalescing. One
-/// physical wheel notch or forty logical points moves twenty world units.
+/// physical wheel notch or forty logical points changes scale by a factor of 1.1.
 fn modern_zoom_steps(delta: &winit::event::MouseScrollDelta) -> f32 {
     match delta {
-        winit::event::MouseScrollDelta::LineDelta(_, lines) => -2. * lines,
-        winit::event::MouseScrollDelta::PixelDelta(point) => -point.y as f32 / 20.,
+        winit::event::MouseScrollDelta::LineDelta(_, lines) => -lines,
+        winit::event::MouseScrollDelta::PixelDelta(point) => -point.y as f32 / 40.,
     }
 }
 
@@ -59,16 +59,29 @@ fn terrain_drag(
     if w <= 0. || h <= 0. || previous == current {
         return None;
     }
-    let hit = |(x, y): (f32, f32)| {
-        let pixel = (x.clamp(0., w), y.clamp(0., h));
-        let (near, far) = unproject_mouse_ray(view, projection, pixel, w, h)?;
-        let ray = far - near;
+    // Intersect both rays relative to the eye. Inverting a combined
+    // projection and large world translation loses subpixel drag distances.
+    let camera_to_world = view.inverse();
+    let plane = plane - camera_to_world.w_axis.y;
+    let hit = |pixel| {
+        // Trackpad motion can start outside the viewport even when the
+        // pointer is stationary at an edge. Preserve the entire displacement.
+        let (near, far) = unproject_mouse_ray(Mat4::IDENTITY, projection, pixel, w, h)?;
+        let ray = camera_to_world.transform_vector3(far - near);
+        let near = camera_to_world.transform_vector3(near);
         let t = (plane - near.y) / ray.y;
         (ray.y < -PICK_RAY_EPSILON && (0.0..=1.0).contains(&t))
             .then_some(near + ray * t)
     };
     let delta = hit(previous)? - hit(current)?;
     Some(Vec3::new(delta.x, 0., delta.z))
+}
+
+/// Distance needed to fit a sphere inside the narrower dimension of the
+/// perspective frustum. Leave room for overhead labels and selection rings.
+fn framing_distance(projection: Mat4, radius: f32) -> f32 {
+    let focal = projection.x_axis.x.abs().max(projection.y_axis.y.abs());
+    radius * (focal / 0.82).hypot(1.)
 }
 
 /// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor sub-case
@@ -149,6 +162,154 @@ impl CnCGameEngine {
         }
     }
 
+    fn modern_navigation_available(&self) -> bool {
+        self.modern_camera_enabled()
+            && matches!(self.current_state, GameState::InGame | GameState::Paused)
+            && self.lookat_input_enabled()
+            && !self.game_logic.cinematic_letterbox()
+            && self.game_logic.session_view.camera.camera_slave_mode.is_none()
+    }
+
+    /// GPUI reports logical points, the same units used for world picking.
+    pub(in crate::cnc_game_engine) fn modern_pan_pixels(&mut self, dx: f32, dy: f32) {
+        if !self.modern_navigation_available() || !dx.is_finite() || !dy.is_finite()
+            || (dx == 0. && dy == 0.)
+        {
+            return;
+        }
+        let (w, h) = self.tactical_viewport_size();
+        let camera = &self.game_logic.session_view.camera;
+        let (x, y) = self.mouse_position;
+        let Some(delta) = terrain_drag(
+            camera.view_matrix, camera.projection_matrix, (w, h),
+            self.mouse_world_position.y, (x - dx, y - dy), (x, y),
+        ) else { return };
+        self.break_camera_follow_lock();
+        self.cancel_scripted_camera_from_player_scroll();
+        self.game_logic.session_view.target += delta;
+        if let Err(error) = self.set_native_camera_transform() {
+            log::error!("camera pan: {error}");
+        }
+        self.refresh_modern_pointer();
+    }
+
+    fn refresh_modern_pointer(&mut self) {
+        self.update_mouse_world_position();
+        self.update_anchored_placement_from_cursor();
+        self.sync_pending_structure_placement_cursor();
+        self.sync_context_mouse_cursor();
+    }
+
+    /// Use the frozen presentation so a camera shortcut cannot reveal
+    /// hidden units, passengers, or the position of a lost contact.
+    pub(in crate::cnc_game_engine) fn modern_frame_units(&mut self, selection_only: bool) {
+        if !self.modern_navigation_available() {
+            return;
+        }
+        let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+        let selected: std::collections::HashSet<_> = self.ui_selected_ids(self.current_player_id)
+            .into_iter().collect();
+        let mut low = Vec3::splat(f32::INFINITY);
+        let mut high = -low;
+        for unit in &frame.objects {
+            let include = if selection_only {
+                selected.contains(&unit.id)
+            } else {
+                frame.is_owned_by_local(unit)
+            };
+            if !include || unit.destroyed || unit.drawable_hidden || unit.contained_by.is_some()
+                || frame.box_pick_hides_non_local(unit) || !unit.position.is_finite()
+            {
+                continue;
+            }
+            let extent = Vec3::splat(unit.selection_radius.max(1.));
+            low = low.min(unit.position - extent);
+            high = high.max(unit.position + extent);
+        }
+        if !low.is_finite() || !high.is_finite() {
+            return;
+        }
+        let center = (low + high) * 0.5;
+        let camera = &self.game_logic.session_view.camera;
+        let native = &camera.native_camera;
+        let (min, max) = camera.settings.bounds();
+        let limit = max * 1.5;
+        let (eye, look) = native.basis().pose(
+            center, native.default_zoom(center.y, limit),
+            camera.camera_pitch_radians, camera.camera_yaw_radians,
+        );
+        let Some(axis) = (eye - look).try_normalize() else { return };
+        if axis.y <= 0.001 {
+            return;
+        }
+        // Center the actual units, even on a plateau above the camera's
+        // reference plane. The native transform still enforces map edges.
+        let target = center + axis * ((look.y - center.y) / axis.y);
+        let Some(terrain) = self.native_camera_terrain_height_around(target) else { return };
+        let distance = framing_distance(camera.projection_matrix, center.distance(high));
+        let desired_eye = center + axis * distance;
+        let eye_at = |height| native.basis().pose(
+            target, native.default_zoom(terrain, height),
+            camera.camera_pitch_radians, camera.camera_yaw_radians,
+        ).0.y;
+        let fraction = (desired_eye.y - eye_at(min)) / (eye_at(limit) - eye_at(min));
+        if !fraction.is_finite() {
+            return;
+        }
+        let goal = min + (limit - min) * fraction.clamp(0., 1.);
+        self.break_camera_follow_lock();
+        self.cancel_scripted_camera_from_player_set();
+        let view = &mut self.game_logic.session_view;
+        view.target = target;
+        let camera = &mut view.camera;
+        camera.camera_zoom = camera.native_camera.set_zoom_to_default(terrain, goal);
+        camera.invalidate_constraints();
+        camera.scripted_camera_constraint_widen = None;
+        if let Err(error) = self.set_native_camera_transform() {
+            log::error!("frame units: {error}");
+        }
+        self.refresh_modern_pointer();
+    }
+
+    pub(in crate::cnc_game_engine) fn modern_reset_zoom(&mut self) {
+        let camera = &self.game_logic.session_view.camera;
+        let steps = (camera.settings.maximum() / camera.native_camera.desired()).log(1.1);
+        self.modern_zoom_at_cursor(steps);
+    }
+
+    pub(in crate::cnc_game_engine) fn modern_zoom_at_cursor(&mut self, steps: f32) {
+        if !self.modern_navigation_available() || !steps.is_finite() || steps == 0. {
+            return;
+        }
+        let anchor = self.mouse_cursor_seen
+            .then(|| self.mouse_world_position_at_screen(self.mouse_position))
+            .flatten();
+        let before = self.game_logic.session_view.camera.camera_zoom;
+        let terrain = self.native_camera_terrain_height_around(self.game_logic.session_view.target)
+            .unwrap_or(0.);
+        if let Err(error) = self.with_native_camera_input_effects(|world, effects, mut input| {
+            input.modern_zoom(steps, anchor, terrain, world, effects)
+        }) {
+            log::error!("camera zoom: {error}");
+            return;
+        }
+        if before == self.game_logic.session_view.camera.camera_zoom {
+            return;
+        }
+        // The anchor correction can move the view center uphill. Rebase
+        // the height goal at the final constrained target to avoid drift.
+        if let Some(ground) = self.native_camera_terrain_height_around(self.game_logic.session_view.target) {
+            let camera = &mut self.game_logic.session_view.camera;
+            if ground != terrain {
+                let (min, max) = camera.settings.bounds();
+                let adjusted = camera.native_camera.desired() + terrain - ground;
+                camera.native_camera.set_height(adjusted, min, max * 1.5);
+            }
+        }
+        self.look_at_modes.lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
+        self.refresh_modern_pointer();
+    }
+
     pub(in crate::cnc_game_engine) fn handle_mouse_wheel(
         &mut self,
         delta: &winit::event::MouseScrollDelta,
@@ -172,14 +333,14 @@ impl CnCGameEngine {
         // C++ LookAtXlat wheel -> View::zoomIn/Out: HAG +/- 10wu per detent,
         // W3DView clamps to GameData Min/MaxCameraHeight when zoomLimited.
         let modern = self.modern_camera_enabled();
-        let (admitted, result) =
+        let (admitted, result) = if modern {
+            self.modern_zoom_at_cursor(modern_zoom_steps(delta));
+            (false, Ok(()))
+        } else {
             self.with_native_camera_input_effects(|world, effects, mut input| {
-                if modern {
-                    (true, input.modern_zoom(modern_zoom_steps(delta), world, effects))
-                } else {
-                    input.delivered_wheel(delta, world, effects)
-                }
-            });
+                input.delivered_wheel(delta, world, effects)
+            })
+        };
         if let Err(error) = result {
             log::error!("receiving wheel camera setters: {error}");
         }
@@ -262,6 +423,7 @@ impl CnCGameEngine {
         // input enabled, !windowed, 3px TheDisplay band. Shell only skips RAW_KEY.
         // Chat/diplomacy/GameState never gate SCREENEDGE (score/diplomacy still pan).
         let edge_allowed = input_enabled
+            && !self.modern_camera_enabled()
             && !self.is_windowed
             && !self.runtime_host_headless
             && self.mouse_cursor_seen;
@@ -452,12 +614,12 @@ impl CnCGameEngine {
                 world,
                 effects,
             )?;
-            if modern_zoom {
-                input.modern_zoom(if zoom_in { -zoom_steps } else { zoom_steps }, world, effects)?;
-            }
             Ok::<(), String>(())
         }) {
             log::error!("receiving held camera setters: {error}");
+        }
+        if modern_zoom {
+            self.modern_zoom_at_cursor(if zoom_in { -zoom_steps } else { zoom_steps });
         }
 
         self.update_camera_tracking_drawable();
@@ -922,7 +1084,14 @@ impl CnCGameEngine {
         }
     }
 
-    /// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor class
+    /// Distance needed to fit a sphere inside the narrower dimension of the
+/// perspective frustum. Leave room for overhead labels and selection rings.
+fn framing_distance(projection: Mat4, radius: f32) -> f32 {
+    let focal = projection.x_axis.x.abs().max(projection.y_axis.y.abs());
+    radius * (focal / 0.82).hypot(1.)
+}
+
+/// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor class
     /// (`InGameUI.cpp:2595-2607`). `drawSelectable` is the
     /// `CanSelectDrawable(draw, FALSE)` legality of the drawable under the
     /// cursor (any team); `srcObj` exists only when exactly one drawable is
@@ -1280,6 +1449,21 @@ mod modern_camera_tests {
     use super::*;
 
     #[test]
+    fn modern_camera_framing_preserves_margin_in_portrait_and_widescreen() {
+        for aspect in [0.6, 1., 1.78, 3.] {
+            let projection = Mat4::perspective_rh(0.9, aspect, 1., 4000.);
+            let distance = framing_distance(projection, 50.);
+            let mut outer = 0_f32;
+            for angle in 0..360 {
+                let (x, z) = (angle as f32).to_radians().sin_cos();
+                let ndc = projection.project_point3(Vec3::new(x * 50., x * 50., z * 50. - distance));
+                outer = outer.max(ndc.x.abs()).max(ndc.y.abs());
+            }
+            assert!((outer - 0.82).abs() < 0.001);
+        }
+    }
+
+    #[test]
     fn modern_camera_drag_keeps_ground_under_pointer_at_any_heading() {
         let viewport = (1280., 720.);
         let projection = Mat4::perspective_rh(0.9, 1280. / 720., 1., 4000.);
@@ -1290,6 +1474,11 @@ mod modern_camera_tests {
             let end = (770., 460.);
             let movement = terrain_drag(view, projection, viewport, origin.y, start, end).unwrap();
             assert_eq!(movement.y, 0.);
+            let across_edge = terrain_drag(view, projection, viewport, origin.y,
+                (-128., 360.), (2., 360.)).unwrap();
+            let inside = terrain_drag(view, projection, viewport, origin.y,
+                (512., 360.), (642., 360.)).unwrap();
+            assert!(across_edge.abs_diff_eq(inside, 0.001), "{across_edge:?} vs {inside:?}");
             let moved_view = Mat4::look_at_rh(origin + eye + movement, origin + movement, Vec3::Y);
             let pixel = (projection * moved_view).project_point3(origin);
             assert!(((pixel.x + 1.) * 640. - end.0).abs() < 0.25);
@@ -1305,7 +1494,7 @@ mod modern_camera_tests {
         let pixels = |dy| modern_zoom_steps(&PixelDelta(winit::dpi::PhysicalPosition::new(0., dy)));
         assert_eq!(pixels(40.), modern_zoom_steps(&LineDelta(0., 1.)));
         assert_eq!(pixels(40.), 40. * pixels(1.));
-        assert_eq!(pixels(-40.), 2.);
+        assert_eq!(pixels(-40.), 1.);
         assert_eq!(pixels(0.), 0.);
     }
 }

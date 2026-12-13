@@ -128,6 +128,81 @@ impl WindowLayoutScale {
     }
 }
 
+/// A plain Space press belongs to the game until the user starts a hand
+/// gesture. Keep the drag captured through mouse-up even if Space is released
+/// first, so neither edge of that click can issue a gameplay command.
+#[derive(Default)]
+struct HandTool {
+    held: bool,
+    used: bool,
+    anchor: Option<gpui::Point<gpui::Pixels>>,
+}
+
+impl HandTool {
+    fn press(&mut self) {
+        self.held = true;
+        self.used = self.anchor.is_some();
+    }
+
+    fn release_is_tap(&mut self) -> bool {
+        std::mem::take(&mut self.held) && !self.used
+    }
+
+    fn begin_drag(&mut self, position: gpui::Point<gpui::Pixels>) {
+        self.used = true;
+        self.anchor = Some(position);
+    }
+
+    fn drag_to(&mut self, position: gpui::Point<gpui::Pixels>) -> Option<(f32, f32)> {
+        let previous = std::mem::replace(self.anchor.as_mut()?, position);
+        Some((f32::from(position.x - previous.x), f32::from(position.y - previous.y)))
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Navigation {
+    Pan(f32, f32),
+    Zoom(f32),
+    Reset,
+    FrameForces,
+    FrameSelection,
+}
+
+fn modern_scroll(delta: ScrollDelta, mods: gpui::Modifiers) -> Option<Navigation> {
+    // AppKit precise deltas and engine.mouse_position are both in points.
+    // Multiplying only the deltas by the Retina scale doubles pan speed.
+    let (x, y) = match delta {
+        ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
+        ScrollDelta::Lines(p) if mods.shift && !mods.platform && !mods.control => {
+            (p.x * 32., p.y * 32.)
+        }
+        ScrollDelta::Lines(_) => return None, // retain native wheel zoom
+    };
+    Some(if mods.platform || mods.control {
+        Navigation::Zoom(-y / 40.)
+    } else if mods.shift {
+        // AppKit already swaps the axes for some Shift-wheel devices.
+        Navigation::Pan(if x.abs() >= y.abs() { x } else { y }, 0.)
+    } else {
+        Navigation::Pan(x, y)
+    })
+}
+
+fn modern_shortcut(key: &str, mods: gpui::Modifiers) -> Option<Navigation> {
+    if mods.alt || !(mods.platform || mods.control) {
+        return None;
+    }
+    match key {
+        "+" | "=" => Some(Navigation::Zoom(-1.)),
+        "-" | "_" => Some(Navigation::Zoom(1.)),
+        // Control + digits still assign groups. Shift + digits add to selection.
+        "1" if mods.platform && !mods.control && !mods.shift => Some(Navigation::FrameForces),
+        "2" if mods.platform && !mods.control && !mods.shift => Some(Navigation::FrameSelection),
+        "0" if mods.platform && !mods.control && !mods.shift => Some(Navigation::Reset),
+        _ => None,
+    }
+}
+
 struct GeneralsGpuiHostView {
     layout_scale: WindowLayoutScale,
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
@@ -143,6 +218,7 @@ struct GeneralsGpuiHostView {
     last_frame_start: Option<Instant>,
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
+    hand: HandTool,
     last_cursor: gpui::CursorStyle,
     init_error: Option<String>,
     _activation_sub: Option<gpui::Subscription>,
@@ -260,6 +336,7 @@ impl GeneralsGpuiHostView {
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
+            hand: HandTool::default(),
             last_cursor: gpui::CursorStyle::Arrow,
             init_error: None,
             _activation_sub: Some(activation_sub),
@@ -643,7 +720,13 @@ impl GeneralsGpuiHostView {
         if !self.menu_visible
             && let Some(host) = &self.gpui_host
         {
-            let current = map_winit_cursor(host.current_cursor());
+            let current = if self.hand.anchor.is_some() {
+                gpui::CursorStyle::ClosedHand
+            } else if self.hand.held && self.can_navigate(true) {
+                gpui::CursorStyle::OpenHand
+            } else {
+                map_winit_cursor(host.current_cursor())
+            };
             if self.last_cursor != current {
                 self.last_cursor = current;
                 cx.notify();
@@ -673,9 +756,53 @@ impl GeneralsGpuiHostView {
         }
     }
 
+    fn can_navigate(&self, check_pointer: bool) -> bool {
+        let Some(engine) = self.engine.as_ref() else { return false };
+        !self.menu_visible
+            && self.held_buttons.is_empty()
+            && engine.modern_camera_enabled()
+            && engine.lookat_input_enabled()
+            && engine.communicator_accepts_key()
+            && !engine.game_client.diplomacy().is_active()
+            && !engine.is_rmb_scrolling
+            && !engine.is_mmb_rotating
+            && !engine.is_dragging
+            && engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                manager.get_capture().is_none() && manager.get_grab_window().is_none()
+            })
+            && (!check_pointer || !engine.host_pixel_blocked_by_opaque_window(engine.mouse_position))
+    }
+
+    fn navigate(&mut self, navigation: Navigation) {
+        let Some(engine) = self.engine.as_mut() else { return };
+        match navigation {
+            Navigation::Pan(x, y) if x.is_finite() && y.is_finite() && (x != 0. || y != 0.) => {
+                engine.modern_pan_pixels(x, y);
+            }
+            Navigation::Zoom(steps) if steps.is_finite() && steps != 0. => {
+                engine.modern_zoom_at_cursor(steps);
+            }
+            Navigation::Reset => engine.modern_reset_zoom(),
+            Navigation::FrameForces => engine.modern_frame_units(false),
+            Navigation::FrameSelection => engine.modern_frame_units(true),
+            _ => return,
+        }
+        self.hand.used = true;
+    }
+
+    fn forward_motion(&mut self, position: gpui::Point<gpui::Pixels>) {
+        self.forward_cursor(position);
+        if let Some((x, y)) = self.hand.drag_to(position)
+            && self.can_navigate(false)
+        {
+            self.navigate(Navigation::Pan(x, y));
+        }
+    }
+
     // Losing capture must stop scrolling and selection without issuing
     // an order at the last in-bounds cursor position (LookAt/SelectionXlat).
     fn cancel_mouse_capture(&mut self) {
+        self.hand = HandTool::default();
         if let Some(engine) = self.engine.as_mut() {
             for button in self.held_buttons.drain(..) {
                 engine.inject_game_client_mouse_button(button, false);
@@ -716,6 +843,24 @@ impl GeneralsGpuiHostView {
         if self.menu_visible {
             return;
         }
+        if self.hand.anchor.is_some() {
+            if !pressed && button == winit::event::MouseButton::Left {
+                self.forward_motion(position);
+                self.hand.anchor = None;
+            }
+            return;
+        }
+        if pressed && self.hand.held {
+            self.hand.used = true;
+            if button == winit::event::MouseButton::Left && self.can_navigate(false) {
+                let logical = (f32::from(position.x), f32::from(position.y));
+                if self.engine.as_ref().is_some_and(|engine| !engine.host_pixel_blocked_by_opaque_window(logical)) {
+                    self.forward_cursor(position);
+                    self.hand.begin_drag(position);
+                    return;
+                }
+            }
+        }
         if pressed {
             if !self.held_buttons.contains(&button) {
                 self.held_buttons.push(button);
@@ -743,6 +888,19 @@ impl GeneralsGpuiHostView {
                 f64::from(f32::from(pt.y)),
             )),
         };
+        if self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled())
+            && let Some(gesture) = modern_scroll(event.delta, event.modifiers)
+        {
+            let Some(engine) = self.engine.as_mut() else { return };
+            let (x, y) = engine.mouse_position;
+            if matches!(engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32), Ok(false))
+                && self.hand.anchor.is_none()
+                && self.can_navigate(true)
+            {
+                self.navigate(gesture);
+            }
+            return;
+        }
         if let Some(engine) = self.engine.as_mut() {
             let _ = engine.handle_mouse_wheel_input(&delta);
         }
@@ -750,6 +908,39 @@ impl GeneralsGpuiHostView {
 
     fn forward_key(&mut self, keystroke: &gpui::Keystroke, pressed: bool, repeat: bool) {
         if self.menu_visible {
+            return;
+        }
+        let mods = keystroke.modifiers;
+        if keystroke.key == "space" {
+            if self.hand.held {
+                if !pressed && self.hand.release_is_tap() && self.can_navigate(false)
+                    && let Some(engine) = self.engine.as_mut()
+                {
+                    let physical = PhysicalKey::Code(KeyCode::Space);
+                    let logical = Key::Named(NamedKey::Space);
+                    let _ = engine.handle_keyboard_input(&logical, &physical, true, false);
+                    let _ = engine.handle_keyboard_input(&logical, &physical, false, false);
+                }
+                return;
+            }
+            if pressed && !repeat && !mods.platform && !mods.control && !mods.shift && !mods.alt
+                && self.can_navigate(false)
+            {
+                self.hand.press();
+                return;
+            }
+        }
+        if pressed && let Some(gesture) = modern_shortcut(&keystroke.key, mods)
+            && self.hand.anchor.is_none() && self.can_navigate(false)
+            && let Some((physical, logical)) = map_gpui_keystroke(keystroke)
+            && let Some(engine) = self.engine.as_ref()
+            && (mods.platform || engine.lookup_command_map_remap(
+                &logical, Some(&physical), false, true,
+            ).is_none())
+        {
+            if !repeat || matches!(gesture, Navigation::Zoom(_)) {
+                self.navigate(gesture);
+            }
             return;
         }
         // Leave Command shortcuts to AppKit. A key already held by the
@@ -761,7 +952,6 @@ impl GeneralsGpuiHostView {
             return;
         };
         // Switch presentation only. WND continues to own input and simulation state.
-        let mods = keystroke.modifiers;
         if pressed
             && mods.control
             && mods.shift
@@ -935,7 +1125,7 @@ impl Render for GeneralsGpuiHostView {
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
             .on_mouse_move(cx.listener(|view, ev: &gpui::MouseMoveEvent, _, _| {
-                view.forward_cursor(ev.position);
+                view.forward_motion(ev.position);
             }));
         for (button, native) in [
             (MouseButton::Left, winit::event::MouseButton::Left),
@@ -960,13 +1150,23 @@ impl Render for GeneralsGpuiHostView {
                 .on_mouse_up_out(
                     button,
                     cx.listener(move |view, _: &gpui::MouseUpEvent, _, _| {
-                        if view.held_buttons.contains(&native) {
+                        if view.held_buttons.contains(&native)
+                            || (native == winit::event::MouseButton::Left && view.hand.anchor.is_some())
+                        {
                             view.cancel_mouse_capture();
                         }
                     }),
                 );
         }
         viewport
+            .on_pinch(cx.listener(|view, ev: &gpui::PinchEvent, _, _| {
+                if view.hand.anchor.is_none() && view.can_navigate(false) {
+                    view.forward_cursor(ev.position);
+                    if view.can_navigate(true) {
+                        view.navigate(Navigation::Zoom(-ev.delta * 10.));
+                    }
+                }
+            }))
             .on_scroll_wheel(cx.listener(|view, ev: &gpui::ScrollEvent, _, _| {
                 view.forward_scroll(ev);
             }))
@@ -1199,6 +1399,7 @@ pub fn run_cnc_game_in_gpui(
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
+                                    hand: HandTool::default(),
                                     last_cursor: gpui::CursorStyle::Arrow,
                                     init_error: Some(err),
                                     _activation_sub: None,
@@ -1277,6 +1478,66 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn modern_scroll_preserves_logical_distance_and_wheel_zoom() {
+        let mods = gpui::Modifiers::default();
+        let trackpad = ScrollDelta::Pixels(gpui::point(px(1.5), px(-3.25)));
+        let wheel = ScrollDelta::Lines(gpui::point(0., -1.));
+        assert_eq!(modern_scroll(trackpad, mods), Some(Navigation::Pan(1.5, -3.25)));
+        assert_eq!(modern_scroll(wheel, mods), None);
+        let shift = gpui::Modifiers { shift: true, ..mods };
+        assert_eq!(modern_scroll(wheel, shift), Some(Navigation::Pan(-32., 0.)));
+        let horizontal = ScrollDelta::Pixels(gpui::point(px(5.), px(0.)));
+        assert_eq!(modern_scroll(horizontal, shift), Some(Navigation::Pan(5., 0.)));
+        for modifier in [
+            gpui::Modifiers { platform: true, ..mods },
+            gpui::Modifiers { control: true, ..mods },
+        ] {
+            let delta = ScrollDelta::Pixels(gpui::point(px(0.), px(20.)));
+            assert_eq!(modern_scroll(delta, modifier), Some(Navigation::Zoom(-0.5)));
+        }
+    }
+
+    #[test]
+    fn modern_shortcuts_keep_control_group_zero_and_unmodified_keys() {
+        let mods = gpui::Modifiers::default();
+        let command = gpui::Modifiers { platform: true, ..mods };
+        let control = gpui::Modifiers { control: true, ..mods };
+        for key in ["-", "=", "0"] {
+            assert_eq!(modern_shortcut(key, mods), None);
+        }
+        for digit in ["0", "1", "2"] {
+            assert_eq!(modern_shortcut(digit, control), None);
+        }
+        assert_eq!(modern_shortcut("1", command), Some(Navigation::FrameForces));
+        assert_eq!(modern_shortcut("2", command), Some(Navigation::FrameSelection));
+        assert_eq!(modern_shortcut("0", command), Some(Navigation::Reset));
+        assert_eq!(modern_shortcut("+", command), Some(Navigation::Zoom(-1.)));
+        assert_eq!(modern_shortcut("-", control), Some(Navigation::Zoom(1.)));
+    }
+
+    #[test]
+    fn modern_hand_tool_pairs_clicks_and_never_fires_space_after_drag() {
+        let mut hand = HandTool::default();
+        let point = |x, y| gpui::point(px(x), px(y));
+        assert_eq!(hand.drag_to(point(0., 0.)), None);
+        hand.press();
+        assert!(hand.release_is_tap());
+        assert!(!hand.release_is_tap());
+        hand.press();
+        hand.begin_drag(point(40., 80.));
+        assert_eq!(hand.drag_to(point(41.5, 79.)), Some((1.5, -1.)));
+        assert!(!hand.release_is_tap());
+        assert_eq!(hand.drag_to(point(42., 79.)), Some((0.5, 0.)));
+        hand.anchor = None;
+        hand.press();
+        hand.begin_drag(point(0., 0.));
+        hand.anchor = None;
+        assert!(!hand.release_is_tap());
+        hand.press();
+        assert!(hand.release_is_tap());
+    }
 
     #[test]
     fn repeated_resizes_preserve_authored_edges_and_accept_script_moves() {

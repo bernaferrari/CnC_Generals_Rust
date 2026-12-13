@@ -128,55 +128,20 @@ impl GameLogic {
         ) {
             return Ok(true);
         }
-        let (dozer_pos, airborne, site) = {
-            let Some(dozer) = self.objects.get(&id) else {
-                return Ok(false);
-            };
-            let site = dozer.target.and_then(|tid| {
-                self.objects.get(&tid).and_then(|st| {
-                    if st.status.under_construction {
-                        Some((st.get_position(), st.selection_radius, tid))
-                    } else {
-                        None
-                    }
-                })
-            });
-            (
-                dozer.get_position(),
-                dozer.is_kind_of(KindOf::Aircraft) || dozer.status.airborne_target,
-                site,
-            )
-        };
-        let (dock, ignore) = match site {
-            Some((st_pos, st_radius, tid)) => {
-                let dock = self.find_good_build_or_repair_position(
-                    dozer_pos,
-                    st_pos,
-                    st_radius,
-                    airborne,
-                    airborne.then_some(tid),
-                    Some(id),
-                );
-                (dock, Some(tid))
-            }
-            None => (location, None),
-        };
-        if ignore.is_some() {
-            // C++ AIMoveToState::onEnter (AIStates.cpp:2013-2017): the goal
-            // object is the ignored obstacle, so the destination must not snap.
+        let ignore = self.objects.get(&id).and_then(|dozer| dozer.target).filter(|tid| {
+            self.objects.get(tid).is_some_and(|site| site.status.under_construction)
+        });
+        let dock = if let Some(tid) = ignore {
+            // The same accepted task owns the movement and work coordinates.
+            // Docks are stored in host XZ space already.
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.set_adjust_destinations(false);
             }
-        }
-        if let Some(tid) = ignore {
-            let _ = self.dozer_new_task_build(id, tid);
-        }
-        let dock = self
-            .objects
-            .get(&id)
-            .and_then(|unit| unit.dozer_tasks.docks[0][1].point())
-            .map(|dock| Vec3::new(dock.x, dock.z, dock.y))
-            .unwrap_or(dock);
+            self.dozer_new_task_build(id, tid)?;
+            self.objects.get(&id).and_then(|unit| unit.dozer_dock_action()).unwrap_or(location)
+        } else {
+            location
+        };
         let assigned = self.assign_unit_path_ignoring(id, dock, &[], ignore);
         if !assigned {
             if let Some(unit) = self.objects.get_mut(&id) {
