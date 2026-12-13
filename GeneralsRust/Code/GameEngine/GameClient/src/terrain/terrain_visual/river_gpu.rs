@@ -756,8 +756,10 @@ impl TerrainVisualImpl {
                 Self::create_solid_rgba_texture(
                     device,
                     queue.as_ref(),
-                    [210, 230, 245, 200],
-                    "wave256 fallback",
+                    // A solid pale fallback exposes the entire wake rectangle
+                    // on dry land when a map's foam texture is missing.
+                    [255, 255, 255, 0],
+                    "transparent missing wake",
                 )
             });
         self.bind_water_track_texture(device, &layout, name, texture);

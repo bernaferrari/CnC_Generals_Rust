@@ -1445,6 +1445,15 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
             log::error!("receiving cursor angle setter: {error}");
         }
     }
+    /// Discard both drag and tap state without resetting the camera pose
+    /// or interrupting a simultaneous right-button pan.
+    #[cfg(feature = "gpui-menu")]
+    pub(in crate::cnc_game_engine) fn cancel_mmb_lookat_rotate(&mut self) {
+        self.is_mmb_rotating = false;
+        self.mmb_anchor = None;
+        self.look_at_modes.mmb_original_anchor = None;
+    }
+
     /// Source short-MMB two-setter defaults, on the actual receiving Client frame.
     pub(in crate::cnc_game_engine) fn end_mmb_lookat_rotate(&mut self) {
         let position = self.mouse_position;

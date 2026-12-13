@@ -867,6 +867,7 @@ fn adjacent_water_tracks_preserve_ordered_color_and_shroud_pixels() {
     for (name, rgba) in [
         ("wave256.tga", [255, 255, 255, 255]),
         ("blue-wave.tga", [0, 0, 255, 255]),
+        ("empty-wave.tga", [255, 255, 255, 0]),
     ] {
         let texture = TerrainVisualImpl::create_solid_rgba_texture(&device, &queue, rgba, name);
         let view = texture.create_view(&Default::default());
@@ -942,6 +943,33 @@ fn adjacent_water_tracks_preserve_ordered_color_and_shroud_pixels() {
             .indices
             .extend(strip.iter().map(|&index| index + first_vertex as u16));
     }
+
+    // A shroud overlay drawn over whole strips will silently pass a black
+    // clear-color comparison. Use a lit beach to expose every missing alpha
+    // test, including overlapping quads and a fully faded animation.
+    let sand = wgpu::Color { r: 0.63, g: 0.49, b: 0.32, a: 1.0 };
+    let beach = |visual: &TerrainVisualImpl| {
+        read_water_pixels_with_background(visual, &device, &queue, true, sand)
+    };
+    let bare = beach(&visual);
+    visual.water_additive_blend = true;
+    let mut invisible = flush.clone();
+    for vertex in &mut invisible.vertices {
+        vertex.diffuse &= 0x00ff_ffff;
+    }
+    visual.upload_water_track_meshes(&invisible);
+    assert_eq!(beach(&visual), bare, "fully faded wakes shaded the sand");
+    let mut transparent = flush.clone();
+    for range in &mut transparent.ranges {
+        range.texture_name = "empty-wave.tga".into();
+    }
+    visual.upload_water_track_meshes(&transparent);
+    assert_eq!(beach(&visual), bare, "transparent wake texels shaded the sand");
+    visual.upload_water_track_meshes(&flush);
+    let additive_map = beach(&visual);
+    assert_ne!(additive_map, bare, "visible foam must still draw");
+    visual.water_additive_blend = false;
+    assert_eq!(beach(&visual), additive_map, "tracks must use their own alpha blend");
 
     let mut separate_meshes = Vec::new();
     for range in &flush.ranges {

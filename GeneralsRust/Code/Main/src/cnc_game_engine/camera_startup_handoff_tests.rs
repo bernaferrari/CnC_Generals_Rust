@@ -138,3 +138,37 @@ fn startup_handoff_keeps_worker_rules_and_persistent_pose_hag_with_peer_isolatio
     assert_eq!(defaults.max_camera_height, 300.);
     assert_eq!(peer_before, peer.capture_camera_continuation().unwrap());
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn startup_and_restore_keep_loaded_maps_effects_and_base_catalog() {
+    fn sound(name: &str) -> String {
+        format!("FXList BeachImpact\n Sound\n Name = {name}\n End\nEnd\n")
+    }
+
+    for staged in [None, Some(false), Some(true)] {
+        let mut previous = GameLogic::new();
+        if staged.is_some() {
+            previous.admit_fx_source(&sound("Outgoing")).unwrap();
+        }
+        let mut loaded = GameLogic::new();
+        loaded.admit_fx_source(&sound("Base")).unwrap();
+        loaded.admit_fx_companion_sources(&[sound("MapOverride")]).unwrap();
+
+        match staged {
+            None => CnCGameEngine::admit_startup_candidate_view(
+                &mut previous.session_view,
+                &mut loaded.session_view,
+            ),
+            Some(camera) => admit_staged_session_view(
+                &mut previous.session_view,
+                &mut loaded.session_view,
+                camera,
+            ),
+        }
+
+        assert_eq!(loaded.fx_list_sound_names("BeachImpact"), ["MapOverride"]);
+        loaded.reset_fx_definitions();
+        assert_eq!(loaded.fx_list_sound_names("BeachImpact"), ["Base"]);
+    }
+}

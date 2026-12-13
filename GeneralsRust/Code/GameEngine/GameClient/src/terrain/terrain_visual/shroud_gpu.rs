@@ -1,5 +1,5 @@
 // C++ ST_SHROUD_TEXTURE / setShroudTex projected dest texture.
-// Extra multiplicative pass after water / wakes / trees / bridges.
+// Wakes sample the shroud inline. Water planes, trees and bridges use separate passes.
 
 impl TerrainVisualImpl {
     fn create_shroud_overlay_pipelines(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
@@ -124,10 +124,34 @@ impl TerrainVisualImpl {
         ));
         // Water does not write Z — C++ forces LESSEQUAL on the extra shroud pass.
         self.shroud_gpu.water_pipeline = Some(make(
-            "ST_SHROUD water/wakes",
+            "ST_SHROUD water",
             std::mem::size_of::<WaterGpuVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
         ));
+        // W3DWaterTracks.cpp:869-896 uses _PresetAlphaShader with the
+        // projected shroud as a second source texture, even on additive maps.
+        if let Some(water) = self.water_texture_bind_group_layout.as_ref() {
+            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Water track shroud layout"),
+                bind_group_layouts: &[
+                    Some(camera_layout.as_ref()),
+                    Some(water.as_ref()),
+                    Some(bind_layout.as_ref()),
+                ],
+                immediate_size: 0,
+            });
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("Shrouded water tracks"),
+                source: wgpu::ShaderSource::Wgsl(concat!(
+                    include_str!("../shaders/projected_shroud_sample.wgsl"),
+                    include_str!("../shaders/water.wgsl"),
+                    include_str!("../shaders/water_tracks.wgsl"),
+                ).into()),
+            });
+            self.shroud_gpu.wake_pipeline = Some(Self::build_water_pipeline(
+                device, &layout, &shader, "fs_track", "Water track alpha", wgpu::BlendState::ALPHA_BLENDING,
+            ));
+        }
         self.shroud_gpu.road_pipeline = Some(make(
             "ST_SHROUD bridges",
             std::mem::size_of::<OverlayGpuVertex>() as u64,
@@ -355,15 +379,9 @@ impl TerrainVisualImpl {
         uploaded
     }
 
-    /// C++ applies the shroud in a second pass over the same water geometry
-    /// right after drawing it (W3DWater.cpp:2906-2918 / 3314-3334). The
-    /// shoreline tiles ride the terrain pass, so they are only included when
-    /// `include_shoreline` is set.
-    fn record_shroud_water_pass(
-        &self,
-        pass: &mut RenderPass<'_>,
-        include_shoreline: bool,
-    ) {
+    /// W3DWater.cpp:2906-2918 applies the secondary pass after the
+    /// corresponding color draw. Terrain and wakes have their own shroud.
+    fn record_shroud_water_pass(&self, pass: &mut RenderPass<'_>) {
         if self.overlay.shroud_cells.is_empty() {
             return;
         }
@@ -377,8 +395,6 @@ impl TerrainVisualImpl {
         let meshes = self
             .water_plane
             .iter()
-            .chain(self.water_track_meshes.iter())
-            .chain(self.shoreline_meshes.iter().filter(|_| include_shoreline))
             .chain(self.polygon_water_meshes.iter().filter(|mesh| mesh.river));
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, camera, &[]);

@@ -177,6 +177,30 @@ impl HandTool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BattlefieldMotion {
+    Hover,
+    Drag,
+    Recover,
+    Ignore,
+}
+
+// GPUI routes events by the hitbox under the cursor. A drag, however, belongs
+// to the surface that received the press. Never adopt a drag from the radar.
+fn battlefield_motion(hovered: bool, captured: bool, pressed: bool) -> BattlefieldMotion {
+    match (hovered, captured, pressed) {
+        (_, true, true) => BattlefieldMotion::Drag,
+        (_, true, false) => BattlefieldMotion::Recover,
+        (true, false, false) => BattlefieldMotion::Hover,
+        _ => BattlefieldMotion::Ignore,
+    }
+}
+
+fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui::Pixels>) -> bool {
+    position.x >= px(0.) && position.y >= px(0.)
+        && position.x < size.width && position.y < size.height
+}
+
 #[derive(Debug, PartialEq)]
 enum Navigation {
     Pan(f32, f32),
@@ -868,10 +892,13 @@ impl GeneralsGpuiHostView {
         let Some(engine) = self.engine.as_ref() else { return false };
         !self.menu_visible
             && self.held_buttons.is_empty()
+            && self.radar.pan_button.is_none()
             && engine.modern_camera_enabled()
             && engine.lookat_input_enabled()
             && engine.communicator_accepts_key()
             && !engine.game_client.diplomacy().is_active()
+            && !engine.game_client.quit_menu_visible()
+            && !engine.control_bar.get_science_state().is_visible
             && !engine.is_rmb_scrolling
             && !engine.is_mmb_rotating
             && !engine.is_dragging
@@ -913,37 +940,116 @@ impl GeneralsGpuiHostView {
         }
     }
 
+    fn battlefield_motion(&mut self, event: &gpui::MouseMoveEvent, hovered: bool) {
+        // The pointer may return from outside the window directly over the
+        // battlefield, bypassing the radar's own release and move handlers.
+        if event.pressed_button.is_none() {
+            self.radar.pan_button = None;
+        }
+        let captured = self.hand.anchor.is_some() || !self.held_buttons.is_empty();
+        match battlefield_motion(hovered, captured, event.pressed_button.is_some()) {
+            BattlefieldMotion::Hover | BattlefieldMotion::Drag => self.forward_motion(event.position),
+            BattlefieldMotion::Recover => {
+                // A release outside the application can be missing on reentry.
+                self.cancel_mouse_capture();
+                if hovered {
+                    self.forward_cursor(event.position);
+                }
+            }
+            BattlefieldMotion::Ignore => {}
+        }
+        if !hovered && let Some(engine) = self.engine.as_mut() {
+            // Don't edge-scroll from a stale battlefield sample while the
+            // cursor rests on a HUD button or a scrollable panel.
+            engine.mouse_cursor_seen = false;
+        }
+    }
+
+    fn release_over_hud(&mut self, position: gpui::Point<gpui::Pixels>, button: NativeButton) {
+        if self.engine.as_ref().is_some_and(|engine| {
+            engine.game_client.diplomacy().is_active() || engine.game_client.quit_menu_visible()
+                || engine.control_bar.get_science_state().is_visible || !engine.lookat_input_enabled()
+        }) {
+            self.cancel_mouse_capture();
+            return;
+        }
+        // WindowXlat.cpp keeps an anchored building's release even over UI.
+        // A marquee or secondary order, in contrast, must never fire there.
+        let anchored = button == NativeButton::Left && self.engine.as_ref().is_some_and(|engine| {
+            engine.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
+        });
+        if self.hand.owns(button) || anchored {
+            self.forward_mouse_button(position, button, false);
+        } else {
+            self.forward_motion(position);
+            self.cancel_captured_button(button);
+        }
+        if let Some(engine) = self.engine.as_mut() {
+            engine.mouse_cursor_seen = false;
+        }
+    }
+
+    fn cancel_captured_button(&mut self, button: NativeButton) {
+        let Some(index) = self.held_buttons.iter().position(|held| *held == button) else {
+            return;
+        };
+        self.held_buttons.remove(index);
+        let Some(engine) = self.engine.as_mut() else { return };
+        engine.inject_game_client_mouse_button(button, false);
+        match button {
+            NativeButton::Left => {
+                // A grabbed legacy widget still needs an outside release.
+                if engine.game_client.window_manager_owner_ref().with_manager_ref(|manager| {
+                    manager.get_grab_window().is_some() && manager.get_capture().is_none()
+                }) {
+                    let _ = engine.dispatch_os_mouse_to_window_manager(
+                        button, false, -1, -1, MouseInputOrigin::Injected,
+                    );
+                }
+                engine.lmb_context_started_physically = false;
+                if engine.is_dragging || engine.selection_start_screen.is_some()
+                    || engine.pending_structure_placement.as_ref().is_some_and(|p| p.anchor.is_some())
+                {
+                    engine.cancel_area_select_from_control_bar();
+                }
+            }
+            NativeButton::Right => {
+                engine.rmb_scroll_started_physically = false;
+                engine.rmb_deselect_down_screen = None;
+                engine.rmb_deselect_down_at = None;
+                engine.rmb_deselect_down_camera = None;
+                if engine.is_rmb_scrolling {
+                    engine.stop_rmb_lookat_scroll();
+                }
+            }
+            NativeButton::Middle => {
+                // end_mmb_lookat_rotate also interprets a tap as a camera
+                // reset. A cancelled gesture must never trigger that action.
+                engine.cancel_mmb_lookat_rotate();
+            }
+            _ => {}
+        }
+    }
+
     // Losing capture must stop scrolling and selection without issuing
     // an order at the last in-bounds cursor position (LookAt/SelectionXlat).
     fn cancel_mouse_capture(&mut self) {
         self.hand = HandTool::default();
+        self.radar.pan_button = None;
+        // Reset the translator before draining individual latches. Otherwise
+        // cancelling Middle/Right first can leave the camera keyboard lock set.
+        if let Some(engine) = self.engine.as_mut()
+            && (engine.is_rmb_scrolling || engine.is_mmb_rotating)
+        {
+            engine.apply_look_at_reset_modes();
+        }
+        while let Some(&button) = self.held_buttons.last() {
+            self.cancel_captured_button(button);
+        }
         if let Some(engine) = self.engine.as_mut() {
-            for button in self.held_buttons.drain(..) {
-                engine.inject_game_client_mouse_button(button, false);
-                // winProcessMouseEvent clears the grabbed widget's active
-                // state on LeftUp outside it, without activating the button.
-                if button == winit::event::MouseButton::Left
-                    && engine
-                        .game_client
-                        .window_manager_owner_ref()
-                        .with_manager_ref(|manager| {
-                            manager.get_grab_window().is_some() && manager.get_capture().is_none()
-                        })
-                {
-                    let _ = engine.dispatch_os_mouse_to_window_manager(
-                        button,
-                        false,
-                        -1,
-                        -1,
-                        MouseInputOrigin::Injected,
-                    );
-                }
-            }
+            engine.mouse_cursor_seen = false;
             if engine.is_dragging || engine.selection_start_screen.is_some() {
                 engine.cancel_area_select_from_control_bar();
-            }
-            if engine.is_rmb_scrolling || engine.is_mmb_rotating {
-                engine.apply_look_at_reset_modes();
             }
         }
     }
@@ -1008,9 +1114,9 @@ impl GeneralsGpuiHostView {
     }
 
     fn forward_scroll(&mut self, event: &gpui::ScrollEvent) {
-        if self.menu_visible || self.hand.anchor.is_some()
+        if self.menu_visible || self.hand.anchor.is_some() || self.radar.pan_button.is_some()
             || self.engine.as_ref().is_some_and(|engine| {
-                engine.modern_camera_enabled() && engine.is_mmb_rotating
+                engine.modern_camera_enabled() && (engine.is_mmb_rotating || !self.held_buttons.is_empty())
             })
         {
             return;
@@ -1023,9 +1129,17 @@ impl GeneralsGpuiHostView {
                 f64::from(f32::from(pt.y)),
             )),
         };
-        if self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled())
-            && let Some(gesture) = modern_scroll(event.delta, event.modifiers)
-        {
+        let modern = self.engine.as_ref().is_some_and(|engine| engine.modern_camera_enabled());
+        if modern && !self.can_navigate(true) {
+            // Give a captured list its wheel event without zooming the terrain
+            // underneath it. This applies equally to detents and trackpads.
+            if let Some(engine) = self.engine.as_mut() {
+                let (x, y) = engine.mouse_position;
+                let _ = engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32);
+            }
+            return;
+        }
+        if modern && let Some(gesture) = modern_scroll(event.delta, event.modifiers) {
             let Some(engine) = self.engine.as_mut() else { return };
             let (x, y) = engine.mouse_position;
             if matches!(engine.dispatch_os_mouse_wheel(&delta, x as i32, y as i32), Ok(false))
@@ -1414,6 +1528,21 @@ impl GeneralsGpuiHostView {
 
         // Active 3D gameplay: transparent overlay forwarding all mouse/key
         // input straight to the live WGPU game view right beneath GPUI.
+        // The HUD is a sibling of the battlefield. Listen in the capture
+        // phase so occlusion never breaks an existing drag, even over the
+        // radar. A normal hitbox leaves HUD clicks and wheel events untouched.
+        let owner = cx.entity().downgrade();
+        let pointer = gpui::canvas(
+            |bounds, window, _| window.insert_hitbox(bounds, gpui::HitboxBehavior::Normal),
+            move |_, hitbox, window, _| {
+                window.on_mouse_event(move |event: &gpui::MouseMoveEvent, phase, window, cx| {
+                    if phase.bubble() { return; }
+                    let Some(view) = owner.upgrade() else { return };
+                    let hovered = hitbox.is_hovered(window);
+                    view.update(cx, |view, _| view.battlefield_motion(event, hovered));
+                });
+            },
+        ).absolute().inset_0().size_full();
         let mut viewport = div()
             .id("generals-live-3d-viewport")
             .key_context("GeneralsBattlefield")
@@ -1423,20 +1552,11 @@ impl GeneralsGpuiHostView {
                 .and_then(|host| host.surface.render_with_hud(window, Some(&host.hud))))
             .cursor(self.last_cursor)
             .track_focus(&self.game_focus)
-            .on_mouse_move(cx.listener(|view, ev: &gpui::MouseMoveEvent, _, _| {
-                // A plain mouse move after leaving the window signals that
-                // the physical release was delivered to a different view.
-                if ev.pressed_button.is_none() {
-                    view.hand.anchor = None;
-                    if view.held_buttons.contains(&NativeButton::Middle)
-                        && view.engine.as_ref().is_some_and(|engine| {
-                            engine.modern_camera_enabled() && engine.is_mmb_rotating
-                        })
-                    {
-                        view.cancel_mouse_capture();
-                    }
+            .child(pointer)
+            .on_mouse_exit(cx.listener(|view, _: &gpui::MouseExitEvent, _, _| {
+                if let Some(engine) = view.engine.as_mut() {
+                    engine.mouse_cursor_seen = false;
                 }
-                view.forward_motion(ev.position);
             }));
         for (button, native) in [
             (MouseButton::Left, winit::event::MouseButton::Left),
@@ -1460,9 +1580,14 @@ impl GeneralsGpuiHostView {
                 )
                 .on_mouse_up_out(
                     button,
-                    cx.listener(move |view, _: &gpui::MouseUpEvent, _, _| {
+                    cx.listener(move |view, ev: &gpui::MouseUpEvent, window, cx| {
                         if view.held_buttons.contains(&native) || view.hand.owns(native) {
-                            view.cancel_mouse_capture();
+                            if inside_game_window(ev.position, window.viewport_size()) {
+                                view.release_over_hud(ev.position, native);
+                            } else {
+                                view.cancel_mouse_capture();
+                            }
+                            cx.stop_propagation();
                         }
                     }),
                 );
@@ -1854,6 +1979,30 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pointer_capture_belongs_to_the_press_surface_until_release() {
+        use BattlefieldMotion::*;
+        assert_eq!(battlefield_motion(true, false, false), Hover);
+        assert_eq!(battlefield_motion(false, false, false), Ignore);
+        for hovered in [false, true] {
+            assert_eq!(battlefield_motion(hovered, true, true), Drag);
+            assert_eq!(battlefield_motion(hovered, false, true), Ignore);
+            assert_eq!(battlefield_motion(hovered, true, false), Recover);
+        }
+    }
+
+    #[test]
+    fn release_on_the_hud_is_distinct_from_leaving_the_game_window() {
+        let size = gpui::size(px(960.), px(600.));
+        let inside = |x, y| inside_game_window(gpui::point(px(x), px(y)), size);
+        assert!(inside(0., 0.));
+        assert!(inside(959.5, 599.5));
+        assert!(!inside(960., 599.5));
+        assert!(!inside(10., 600.));
+        assert!(!inside(-0.1, 200.));
+        assert!(!inside(800., -1.));
+    }
 
     #[test]
     fn modern_scroll_preserves_logical_distance_and_wheel_zoom() {

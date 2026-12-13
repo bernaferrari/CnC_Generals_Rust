@@ -97,6 +97,22 @@ impl HostLoadFailure {
     }
 }
 
+/// Keep the window's persistent view, but retain the loaded map's filter
+/// and both its base and effective FX lists. At boot the outgoing window
+/// has no FX catalog. During restore it can still contain another map's FX.
+fn inherit_window_view(
+    previous: &mut crate::presentation_frame::SessionView,
+    candidate: &mut crate::presentation_frame::SessionView,
+) {
+    let mut view = std::mem::take(previous);
+    #[cfg(feature = "game_client")]
+    {
+        view.filter = std::mem::take(&mut candidate.filter);
+        view.fx = std::mem::take(&mut candidate.fx);
+    }
+    *candidate = view;
+}
+
 /// Transfer only after staged restore preflight. The receiving window's
 /// viewport is captured before moving its old SessionView out of the world.
 /// Saved cameras and legacy pose-only saves both retain that same viewport.
@@ -114,10 +130,7 @@ fn admit_staged_session_view(
         let candidate_camera_movement = candidate.camera.movement_policy;
         let candidate_camera_input = candidate.camera.input_policy;
         let candidate_scripted = std::mem::take(&mut candidate.scripted);
-        // Map actions already applied to the candidate's receiving filter.
-        #[cfg(feature = "game_client")]
-        let candidate_filter = std::mem::take(&mut candidate.filter);
-        *candidate = std::mem::take(receiver);
+        inherit_window_view(receiver, candidate);
         candidate.pending_focus_previous_target = candidate_focus_previous;
         candidate.camera.settings = candidate_camera_settings;
         candidate.camera.clip_policy = candidate_camera_clip;
@@ -125,10 +138,6 @@ fn admit_staged_session_view(
         candidate.camera.movement_policy = candidate_camera_movement;
         candidate.camera.input_policy = candidate_camera_input;
         candidate.scripted = candidate_scripted;
-        #[cfg(feature = "game_client")]
-        {
-            candidate.filter = candidate_filter;
-        }
     } else {
         // Native saves can replace camera continuation. INI content still
         // belongs to the receiving application.
@@ -473,6 +482,12 @@ impl CnCGameEngine {
         if self.game_logic.game_mode() == GameMode::Shell
             && self.game_logic.get_frame() != previous_frame
         {
+            // Menu rendering skips GameClient::update_native_effects. Age
+            // pulses on completed shell ticks, never on extra GPU presents.
+            #[cfg(feature = "game_client")]
+            for _ in previous_frame..self.game_logic.get_frame() {
+                self.game_client.fx_mut().tick_scene_dynamic_lights();
+            }
             // The menu camera updates independently. Publish the completed
             // shell tick so Draw also sees current poses and new Objects.
             let frame = self.host_build_presentation(false)?;
@@ -1481,10 +1496,7 @@ impl CnCGameEngine {
         let candidate_camera_input = candidate.camera.input_policy;
         let candidate_scripted = std::mem::take(&mut candidate.scripted);
         let candidate_client_random = candidate.client_random.clone();
-        // Map actions already applied to the candidate's receiving filter.
-        #[cfg(feature = "game_client")]
-        let candidate_filter = std::mem::take(&mut candidate.filter);
-        *candidate = std::mem::take(previous);
+        inherit_window_view(previous, candidate);
         candidate.pending_letterbox_visibility = candidate_visibility;
         candidate.letterbox_visibility_delivered_since_present = candidate_visibility_delivered;
         candidate.pending_focus_previous_target = candidate_focus_previous;
@@ -1495,10 +1507,6 @@ impl CnCGameEngine {
         candidate.camera.input_policy = candidate_camera_input;
         candidate.scripted = candidate_scripted;
         candidate.client_random = candidate_client_random;
-        #[cfg(feature = "game_client")]
-        {
-            candidate.filter = candidate_filter;
-        }
     }
 
     /// Wave 935: intentional full GameLogic replace boundary (map-load install).

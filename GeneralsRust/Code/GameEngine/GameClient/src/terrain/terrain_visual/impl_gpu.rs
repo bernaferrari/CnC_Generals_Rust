@@ -1237,7 +1237,6 @@ impl TerrainVisualImpl {
         if inline_trees {
             self.record_tree_draws(pass);
         }
-        self.record_shroud_water_pass(pass, true);
     }
 
     /// C++ static sort level 2: the whole water scene renders after opaque
@@ -1246,9 +1245,10 @@ impl TerrainVisualImpl {
     /// (renderWater) + water grid mesh (renderWaterMesh), and the separate
     /// shroud passes for water that uses them.
     pub fn record_water_scene_draws(&self, pass: &mut RenderPass<'_>) {
-        self.record_water_draws(pass);
+        self.record_water_plane(pass);
         self.record_extra_water_draws(pass);
-        self.record_shroud_water_pass(pass, false);
+        self.record_shroud_water_pass(pass);
+        self.record_water_tracks(pass, true);
     }
 
     pub fn record_chunk_depth_draws(&self, pass: &mut RenderPass<'_>) {
@@ -1306,6 +1306,11 @@ impl TerrainVisualImpl {
     }
 
     pub fn record_water_draws(&self, pass: &mut RenderPass<'_>) {
+        self.record_water_plane(pass);
+        self.record_water_tracks(pass, false);
+    }
+
+    fn record_water_plane(&self, pass: &mut RenderPass<'_>) {
         let Some(camera_bg) = self.terrain_camera_bind_group.as_ref() else {
             return;
         };
@@ -1355,36 +1360,33 @@ impl TerrainVisualImpl {
                 pass.draw_indexed(0..water_plane.index_count, 0, 0..1);
             }
         }
+    }
 
+    fn record_water_tracks(&self, pass: &mut RenderPass<'_>, with_shroud: bool) {
         if self.water_track_meshes.is_empty() {
             return;
         }
-        let pipeline = if self.water_additive_blend {
-            self.water_additive_pipeline
-                .as_ref()
-                .or(self.water_pipeline.as_ref())
+        let Some(camera) = self.terrain_camera_bind_group.as_ref() else { return };
+        let shroud = &self.shroud_gpu;
+        if with_shroud && !self.overlay.shroud_cells.is_empty()
+            && let (Some(pipeline), Some(mask)) = (&shroud.wake_pipeline, &shroud.bind_group)
+        {
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(2, mask, &[]);
+        } else if let Some(pipeline) = &self.water_pipeline {
+            // The plane's additive mode must never override wake opacity.
+            pass.set_pipeline(pipeline);
         } else {
-            self.water_pipeline.as_ref()
-        };
-        let (Some(water_pipeline), Some(water_bg)) =
-            (pipeline, self.water_texture_bind_group.as_ref())
-        else {
             return;
-        };
-
-        pass.set_pipeline(water_pipeline);
-        pass.set_bind_group(0, camera_bg, &[]);
-        pass.set_bind_group(1, water_bg, &[]);
-
-        // C++ WaterTracksRenderSystem::flush switches stage-0 texture per type.
-        let mut last_tex = String::new();
+        }
+        pass.set_bind_group(0, camera, &[]);
+        // Meshes are consecutive runs of the same stage-zero texture. Never
+        // reuse the preceding run's texture if the next one is unavailable.
         for mesh in &self.water_track_meshes {
-            if mesh.texture_name != last_tex {
-                if let Some(named) = self.water_named_bind_groups.get(&mesh.texture_name) {
-                    pass.set_bind_group(1, &named.bind_group, &[]);
-                }
-                last_tex = mesh.texture_name.clone();
-            }
+            let Some(material) = self.water_named_bind_groups.get(&mesh.texture_name) else {
+                continue;
+            };
+            pass.set_bind_group(1, &material.bind_group, &[]);
             pass.set_vertex_buffer(0, mesh.vertex_slice());
             pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
             pass.draw_indexed(0..mesh.index_count, 0, 0..1);

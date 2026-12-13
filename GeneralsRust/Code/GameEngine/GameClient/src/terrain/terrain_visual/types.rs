@@ -482,6 +482,7 @@ struct ShroudGpuState {
     neutral_bind_group: Option<BindGroup>,
     terrain_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
+    wake_pipeline: Option<wgpu::RenderPipeline>,
     road_pipeline: Option<wgpu::RenderPipeline>,
     dirty: bool,
     changed_cells: Option<ShroudRect>,

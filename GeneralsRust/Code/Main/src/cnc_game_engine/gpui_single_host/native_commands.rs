@@ -8,14 +8,25 @@ use game_client::gui::control_bar::{
 use gpui::{FontWeight, ObjectFit, img, relative};
 
 #[derive(Clone)]
-struct CommandTip {
+pub(super) struct HudTip {
     title: String,
     detail: String,
     cost: Option<u32>,
     status: &'static str,
 }
 
-impl Render for CommandTip {
+impl HudTip {
+    pub(super) fn new(title: String, detail: String, status: &'static str) -> Self {
+        Self {
+            title,
+            detail,
+            status,
+            cost: None,
+        }
+    }
+}
+
+impl Render for HudTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
             .max_w(px(302.))
@@ -60,16 +71,19 @@ impl Render for CommandTip {
     }
 }
 
-fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> CommandTip {
+fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
     let button = &command.button;
     let mut title = engine.native_hud_text(&button.text_label);
     if title.is_empty() {
-        title = button
-            .command_name
-            .trim_start_matches("Command_")
-            .replace('_', " ");
+        title = if !button.object.is_empty() {
+            engine.hud_template_label(&button.object)
+        } else if !button.upgrade.is_empty() {
+            engine.hud_template_label(&button.upgrade)
+        } else {
+            super::native_bar::readable_template(button.command_name.trim_start_matches("Command_"))
+        };
     }
-    CommandTip {
+    HudTip {
         title,
         detail: engine.native_hud_text(&button.descriptive_text),
         cost: button
@@ -92,10 +106,12 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> CommandTip {
 }
 
 fn grid_rect(width: f32, height: f32, slot: usize) -> [f32; 4] {
-    let w = (width - 8.) / 7.;
     let h = (height - 8.) * 0.5;
+    // Keep art readable on ultrawide screens without changing slot order.
+    let w = ((width - 8.) / 7.).min((h - 4.) * 1.45 + 4.);
+    let origin = (width - 7. * w) * 0.5;
     [
-        6. + w * (slot / 2) as f32,
+        origin + 2. + w * (slot / 2) as f32,
         6. + h * (slot % 2) as f32,
         (w - 4.).max(1.),
         (h - 4.).max(1.),
@@ -196,7 +212,10 @@ impl GeneralsGpuiHostView {
             } else {
                 item.child(
                     div()
-                        .text_xs()
+                        .max_w_full()
+                        .px_1()
+                        .truncate()
+                        .text_size(px((width / 80.).clamp(10., 14.)))
                         .text_color(rgba(0xd2e2f2ff))
                         .child(tip.title.clone()),
                 )
@@ -250,7 +269,9 @@ impl GeneralsGpuiHostView {
                         .left_0()
                         .px_1()
                         .rounded_br_sm()
-                        .text_xs()
+                        .text_size(px((width / 88.).clamp(9., 13.)))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_height(px((width / 70.).clamp(13., 18.)))
                         .bg(rgba(0x051120df))
                         .text_color(rgba(0xf5f9ffff))
                         .child(key.to_string()),
@@ -270,6 +291,10 @@ impl GeneralsGpuiHostView {
                 );
             }
             if tips {
+                let mut tip = tip;
+                if let Some(key) = key {
+                    tip.title.push_str(&format!("  [{key}]"));
+                }
                 item = item.tooltip(move |_, cx| cx.new(|_| tip.clone()).into());
             }
             if command.enabled {
@@ -308,6 +333,7 @@ fn all_command_slots_stay_in_bounds_in_authored_column_order() {
         for slot in 0..14 {
             let [x, y, cw, ch] = grid_rect(w, h, slot);
             assert!(x >= 5. && y >= 5. && x + cw <= w - 5. && y + ch <= h - 5.);
+            assert!(cw <= ch * 1.46);
             if slot % 2 == 1 {
                 assert_eq!(x, grid_rect(w, h, slot - 1)[0]);
             }
