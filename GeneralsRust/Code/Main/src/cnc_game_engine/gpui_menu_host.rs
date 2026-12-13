@@ -11,7 +11,7 @@ pub(crate) mod surface;
 mod restore;
 mod save_browser;
 use super::{CnCGameEngine, GameState};
-use crate::gpui_menu::save_map_label;
+use self::save_browser::gallery_map_label;
 use crate::gpui_menu::options_style::{OptionsArea, OptionsLayout, OptionsRow, OptionsSection};
 use crate::gpui_menu::{menu_button::ButtonArtwork, score::ScoreSummary, skirmish::BattleHonor};
 use crate::gpui_menu::{
@@ -658,7 +658,7 @@ impl CnCGameEngine {
                 // The retail backdrop has baked-in empty frames at the WND
                 // coordinates. Use the shell logo above the GPUI map card.
                 screen.shell_backdrop = None;
-                info.battlefield = save_map_label(map_name);
+                info.battlefield = gallery_map_label(&self.game_client, map_name);
                 if info.map.image.is_none()
                     && let Some(path) = save_map_path(map_name)
                     && let Some(cache) = menu.menu_artwork.as_mut()
@@ -836,7 +836,7 @@ impl CnCGameEngine {
                 _ => None,
             })
         {
-            let description = save_map_label(&self.presentation_or_boot_map_name());
+            let description = gallery_map_label(&self.game_client, &self.presentation_or_boot_map_name());
             let value = if description.is_empty() || description.len() > field.max_bytes {
                 "Saved Game"
             } else {
@@ -1005,7 +1005,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
     {
         for control in &mut screen.controls {
             if let MenuControl::SaveRow { new_save: true, detail, .. } = control {
-                *detail = save_map_label(&engine.presentation_or_boot_map_name());
+                *detail = gallery_map_label(&engine.game_client, &engine.presentation_or_boot_map_name());
             }
         }
         if gallery {

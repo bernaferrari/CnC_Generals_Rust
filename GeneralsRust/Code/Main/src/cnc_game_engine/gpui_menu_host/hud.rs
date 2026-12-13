@@ -154,6 +154,37 @@ impl MissionBriefing {
             || (heading.ends_with([':', '：']) && heading.chars().any(char::is_numeric))
     }
 
+    // Retail scripts append completion notices to the same translated list.
+    // Match only explicit, numbered notices to the preceding order. A later
+    // reuse of that number and every unnumbered order remain independent.
+    fn sections(entries: &[String]) -> (Vec<&str>, Vec<&str>) {
+        let mut orders = Vec::new();
+        let mut reports = Vec::new();
+        let mut completed = Vec::new();
+        for entry in entries.iter().rev().map(String::as_str) {
+            let (heading, body) = entry.split_once('\n').unwrap_or((entry, ""));
+            let number = heading.split_once('#').and_then(|(_, tail)| {
+                let digits = tail.trim_start().split(|c: char| !c.is_ascii_digit()).next()?;
+                digits.parse::<u32>().ok()
+            });
+            let notice = heading.to_ascii_uppercase().contains("OBJECTIVE")
+                && (body.trim().eq_ignore_ascii_case("accomplished")
+                    || heading.split_whitespace().last().is_some_and(|word| {
+                        word.trim_end_matches(':').eq_ignore_ascii_case("accomplished")
+                    }));
+            if notice {
+                completed.extend(number);
+            } else if Self::is_order(entry)
+                && !number.is_some_and(|n| completed.contains(&n))
+            {
+                orders.push(entry);
+                continue;
+            }
+            reports.push(entry);
+        }
+        (orders, reports)
+    }
+
     fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
         use gpui_kit::{component::scroll::ScrollableElement, linear_color_stop, linear_gradient};
         let height = self.bounds.3 as f32 * sy;
@@ -162,8 +193,8 @@ impl MissionBriefing {
         let pad = px(30. * unit);
         let label = |text: String| div().text_size(px(13. * unit)).line_height(px(19. * unit))
             .font_weight(FontWeight::BOLD).text_color(rgb(0xf6c67e)).child(text);
-        let (mut orders, mut reports): (Vec<_>, Vec<_>) =
-            self.entries.iter().rev().partition(|entry| Self::is_order(entry));
+        let (mut orders, mut reports) = Self::sections(&self.entries);
+        let has_orders = !orders.is_empty();
         if orders.is_empty() && !reports.is_empty() {
             orders.push(reports.remove(0));
         }
@@ -185,10 +216,11 @@ impl MissionBriefing {
                 let (heading, body) = entry.split_once('\n').unwrap_or(("", entry));
                 div().flex().flex_col().flex_shrink_0().gap(px(10. * unit))
                     .when(!heading.is_empty(), |d| d.child(div().flex().items_center().gap_2()
-                        .child(div().size(px(9. * unit)).flex_shrink_0().border_2().border_color(rgb(0xf6c67e)))
-                        .child(label(heading.trim_end_matches([':', '：']).to_owned()))))
+                        .when(has_orders, |d| d.child(div().size(px(9. * unit)).flex_shrink_0()
+                            .border_2().border_color(rgb(0xf6c67e))))
+                        .child(label(heading.trim_end().trim_end_matches([':', '：']).to_owned()))))
                     .child(div().text_size(px(23. * unit)).line_height(px(32. * unit))
-                        .font_weight(FontWeight::MEDIUM).child(body.trim().to_owned()))
+                        .font_weight(FontWeight::MEDIUM).child(body.lines().map(str::trim).collect::<Vec<_>>().join("\n")))
             }));
         let count = reports.len();
         let history = div().flex().flex_col().p(pad).gap(px(16. * unit))
@@ -393,8 +425,6 @@ struct Icon {
     offset: (i32, i32),
     grayscale: bool,
     dim: bool,
-    text: String,
-    shortcut: bool,
     overlay: Option<Artwork>,
     clock: Option<IconClock>,
     flash: Option<Artwork>,
@@ -726,6 +756,12 @@ impl Hud {
             return;
         };
         let data = win.instance_data();
+        // W3DPushButton.cpp:53–111,372–405 draws the localized label and
+        // its state-dependent shadow between the cameo and the clock. Let
+        // Surface project that complete callback, including shortcut counts.
+        if !data.text.is_empty() || !data.text_label.is_empty() {
+            return;
+        }
         let state = data.state;
         let status = win.get_status();
         let overlays = status.contains(WindowStatus::USE_OVERLAY_STATES);
@@ -833,8 +869,6 @@ impl Hud {
             offset: (data.image_offset.x, data.image_offset.y),
             grayscale: disabled && !keep_color,
             dim: disabled && keep_color,
-            text: win.get_text().to_owned(),
-            shortcut: status.contains(WindowStatus::SHORTCUT_BUTTON),
             overlay,
             clock,
             flash,
@@ -915,22 +949,6 @@ impl Hud {
                     .when(icon.dim, |el| {
                         // ALWAYS_COLOR retains 144/255 of the original RGB.
                         el.child(div().absolute().inset_0().bg(rgba(0x0000006f)))
-                    })
-                    .when(!icon.text.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .flex()
-                                .when(icon.shortcut, |label| label.pl(px(2.)))
-                                .when(!icon.shortcut, |label| {
-                                    label.items_center().justify_center()
-                                })
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0xffffff))
-                                .child(icon.text.clone()),
-                        )
                     })
                     .children(icon.overlay.iter().map(full_overlay))
                     .children(icon.clock.map(IconClock::layer))
@@ -1104,6 +1122,43 @@ mod tests {
         Some(gpui_image(image::DynamicImage::ImageRgba8(
             image::RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 4])),
         )))
+    }
+
+    #[test]
+    fn shortcut_count_keeps_the_complete_paint_callback_until_the_count_clears() {
+        let mut win = queue_slot();
+        win.set_name("ShortcutButton");
+        win.set_status(WindowStatus::SHORTCUT_BUTTON | WindowStatus::FLASHING);
+        win.instance_data_mut().text = "2".into();
+        win.instance_data_mut().state = WindowState::HILITED;
+        let Some(WindowWidget::PushButton(button)) = win.widget_mut() else {
+            panic!()
+        };
+        button.set_inverse_clock(37, game_client::gui::gadgets::Color::rgba(0, 0, 0, 128));
+        let mut hud = Hud::default();
+        hud.visit(&win, &mut sample_art);
+        assert!(hud.delegated.is_empty() && hud.icons.is_empty());
+        let Some(WindowWidget::PushButton(button)) = win.widget() else {
+            panic!()
+        };
+        assert_eq!(button.consume_clock_request().unwrap().1, 37);
+        assert!(button.clock_request().is_none());
+
+        win.instance_data_mut().text.clear();
+        hud.visit(&win, &mut sample_art);
+        assert_eq!(hud.delegated, [91]);
+        assert!(hud.icons[0].clock.is_none());
+        assert!(hud.icons[0].flash.is_some() && hud.icons[0].interaction.is_some());
+    }
+
+    #[test]
+    fn disabled_label_only_button_keeps_the_authored_text_callback() {
+        let mut win = queue_slot();
+        win.clear_status(WindowStatus::ENABLED);
+        win.instance_data_mut().text_label = "GUI:Cancel".into();
+        let mut hud = Hud::default();
+        hud.visit(&win, &mut sample_art);
+        assert!(hud.delegated.is_empty() && hud.icons.is_empty());
     }
 
     #[test]
@@ -1312,6 +1367,24 @@ mod tests {
             assert_eq!(hud.delegated, [23]);
             assert_eq!(hud.status[0].1, "Construção 42%");
         }
+    }
+
+    #[test]
+    fn briefing_moves_finished_orders_to_the_log_without_merging_distinct_tasks() {
+        let entries = [
+            "MISSION OBJECTIVE #1: \n First",
+            "MISSION OBJECTIVE #2: \n Second",
+            "MISSION OBJECTIVE #1 Accomplished",
+            "MISSION OBJECTIVE #2: \n Accomplished",
+            "MISSION OBJECTIVE #1: \n New order",
+            "MISSION OBJECTIVE: \n Third",
+            "MISSION OBJECTIVE: \n Fourth",
+            "INCOMING TRANSMISSION: \n Report",
+        ].map(String::from);
+        let (orders, reports) = MissionBriefing::sections(&entries);
+        assert_eq!(orders, [6, 5, 4].map(|i| entries[i].as_str()));
+        assert_eq!(reports, [7, 3, 2, 1, 0].map(|i| entries[i].as_str()));
+        assert_eq!(MissionBriefing::sections(&entries[..4]).0.len(), 0);
     }
 
     #[test]

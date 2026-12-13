@@ -73,7 +73,7 @@ pub(super) fn emblem(faction: &str) -> Option<&'static str> {
     }
 }
 
-fn gallery_map_label(client: &GameClient, map: &str) -> String {
+pub(super) fn gallery_map_label(client: &GameClient, map: &str) -> String {
     save_map_label_with_text(map, |key| {
         client.window_manager_owner_ref().with_manager_ref(|manager| manager.fetch_game_text(key))
     })

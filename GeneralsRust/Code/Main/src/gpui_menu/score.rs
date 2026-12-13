@@ -132,7 +132,7 @@ impl ScoreSummary {
             let parent = parent.borrow();
             let snapshot = parent.get_user_data::<ScoreScreenAcademySnapshot>()?;
             Some(MatchReport {
-                map: super::save_map_label(&snapshot.map_name),
+                map: super::save_map_label_with_text(&snapshot.map_name, |key| manager.fetch_game_text(key)),
                 elapsed: snapshot.end_frame / generals_sim::time::LOGIC_HZ,
                 replay: snapshot.replay_multiplayer.is_some(),
             })

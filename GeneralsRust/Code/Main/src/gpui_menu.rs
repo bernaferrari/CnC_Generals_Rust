@@ -2341,7 +2341,8 @@ fn render_challenge_roster(
         .into_any_element()
 }
 
-pub(crate) fn save_map_label(map: &str) -> String {
+#[cfg(test)]
+fn save_map_label(map: &str) -> String {
     save_map_label_with_text(map, |_| String::new())
 }
 
@@ -2361,11 +2362,33 @@ pub(crate) fn save_map_label_with_text(map: &str, fetch: impl Fn(&str) -> String
     {
         // Some retail titles have the location on the first line and
         // the quoted operation name on the second. Cards have one line.
-        let title = fetch(&format!("MAP:{id}Title"));
-        if !title.trim_start().starts_with("MISSING:")
-            && let Some(name) = title.lines().rev().map(str::trim).find(|line| !line.is_empty())
-        {
-            return name.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(name).to_owned();
+        // The shipped CSF uses several generations of mission identifiers.
+        // Preserve a map-local title override before trying the retail alias.
+        // GLA01 has two conflicting unused Intro_Title strings, so retain its
+        // numbered fallback unless the map provides a title.
+        let alias = match id.as_str() {
+            "MD_USA02" => Some("MAP:USAX02MissionStart"),
+            "MD_USA03" => Some("MAP:USA03xOpenAlt"),
+            "MD_USA04" => Some("MAP:MD-USA04_LOCALE"),
+            "MD_USA05" => Some("MAP:MD_USA06Open"),
+            "MD_GLA02" => Some("MDGLA02:TITLE"),
+            "MD_GLA03" => Some("MDGLA03:Title-01"),
+            "MD_GLA05" => Some("MD_GLA05-MilitaryBriefing:String_30"),
+            "MD_CHI01" => Some("MAP:CHI01xOpen"),
+            "MD_CHI02" => Some("MAP:CHI02xOpen"),
+            "MD_CHI03" => Some("MAP:MD_CHI03-Title-01"),
+            "MD_CHI04" => Some("MAP:MD_CHI04Open"),
+            "MD_CHI05" => Some("MAP:MD-CHI05_LOCALE"),
+            _ => None,
+        };
+        let primary = format!("MAP:{id}Title");
+        for key in std::iter::once(primary.as_str()).chain(alias) {
+            let title = fetch(key);
+            if !title.trim_start().starts_with("MISSING:") && !title.trim().eq_ignore_ascii_case(key)
+                && let Some(name) = title.lines().rev().map(str::trim).find(|line| !line.is_empty())
+            {
+                return name.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')).unwrap_or(name).to_owned();
+            }
         }
         let campaign = fetch(&format!("CAMPAIGN:{side}"));
         let label = campaign.trim();
@@ -3575,6 +3598,24 @@ mod tests {
         assert_eq!(save_map_label("MD_USA01_custom.map"), "MD_USA01_custom");
         assert_eq!(save_map_label("MD_USA09.map"), "MD_USA09");
         assert_eq!(save_map_label("Maps/alpine assault.map"), "Alpine Assault");
+    }
+
+    #[test]
+    fn campaign_aliases_use_receiving_strings_and_keep_embedded_apostrophes() {
+        for (map, key, title) in [
+            ("MD_CHI05", "MAP:MD-CHI05_LOCALE", "The Dragon's Destiny"),
+            ("MD_USA05", "MAP:MD_USA06Open", "Operation: Eagle's Strike"),
+            ("MD_GLA03", "MDGLA03:Title-01", "On the Waterfront"),
+        ] {
+            assert_eq!(save_map_label_with_text(map, |lookup| {
+                if lookup == key { format!("Location \n  '{title}' ") } else { lookup.to_owned() }
+            }), title);
+            assert_eq!(save_map_label_with_text(map, |lookup| {
+                assert_eq!(lookup, format!("MAP:{map}Title"));
+                "Local mission title".into()
+            }), "Local mission title");
+        }
+        assert_eq!(save_map_label("MD_GLA01"), "GLA · Mission 1");
     }
 
     #[test]
