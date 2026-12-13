@@ -386,6 +386,12 @@ impl MapCache {
         self.with_cache(|cache| cache.get(&map_name).cloned())
     }
 
+    /// The lobby needs only the limit, not a clone of every waypoint and label.
+    pub(crate) fn player_limit(&self, map_name: &str) -> Option<i32> {
+        let key = normalize_path(map_name);
+        self.with_cache(|cache| cache.get(&key).map(|meta| meta.num_players))
+    }
+
     pub(crate) fn default_map(&self, is_multiplayer: bool) -> String {
         self.with_cache(|cache| {
             cache.iter()

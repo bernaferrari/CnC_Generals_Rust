@@ -9,7 +9,8 @@ const DIALOG: &str = "OptionsMenu QuitMenu QuitMessageBox QuitNoSave MessageBox 
 const PANELS: &str = "GeneralsExpPoints Defeat LocalDefeat ObserverQuit Victorious";
 const HUD: &str = "ControlBar ControlBarPopupDescription Diplomacy GenPowersShortcutBarChina GenPowersShortcutBarGLA GenPowersShortcutBarUS";
 // ReplayControl is intentionally transparent. BlankWindow covers synchronous resets.
-const PAINT: &str = "ReplayControl BlankWindow";
+const RESET: &str = "BlankWindow";
+const INPUT: &str = "ReplayControl";
 const NETWORK: &str = "CRCMismatch DisconnectScreen DownloadMenu EstablishConnectionsScreen GameInfoWindow GameSpyGameOptionsMenu GameSpyLoadScreen GameSpyLoginProfile GameSpyLoginQuick LanGameOptionsMenu LanLobbyMenu LanMapSelectMenu MapTransferScreen NetworkDirectConnect PopupBuddyListNotification PopupCommunicator PopupGameSpyCreateGame PopupHostGame PopupJoinGame PopupLadderDetails PopupLadderSelect PopupLocaleSelect PopupPlayerInfo RCBuddiesMenu RCBuddyRequestMenu RCGameDetailsMenu RCLocalPlayerMenu RCNonBuddiesMenu RCNoProfileMenu WOLBuddyOverlay WOLCustomLobby WOLLadderScreen WOLLoginMenu WOLMapSelectMenu WOLMessageWindow WOLQuickMatchMenu WOLStatusMenu WOLWelcomeMenu InGameChat MOTD";
 // Windows IME overlays and an unused marketing screen in the retail archive.
 const OTHER: &str = "IMECandidateWindow IMEStatusWindow MarketingScreen";
@@ -100,7 +101,8 @@ fn retail_window_inventory() {
         ("modal or panel", "InGamePopupMessage"),
         ("panel", PANELS),
         ("hud", HUD),
-        ("paint", PAINT),
+        ("reset", RESET),
+        ("input", INPUT),
         ("network", NETWORK),
         ("other", OTHER),
     ] {
@@ -138,6 +140,10 @@ fn retail_window_inventory() {
         #[cfg(target_os = "macos")]
         if matches!(group, "panel" | "modal or panel") {
             super::hud::check_retail_panel(&scratch, &file);
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(group, "reset" | "input") {
+            super::surface::check_retail_surface(&scratch, group == "input");
         }
         if file == "replaycontrol.wnd" {
             for root in &layout.windows {

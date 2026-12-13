@@ -70,7 +70,8 @@ pub use combo::*;
 pub use font::*;
 pub use listbox::*;
 pub use menu_selection::{
-    select_named_menu_item, set_named_menu_slider, set_named_menu_text, submit_named_menu_text,
+    activate_named_menu_button, select_named_menu_item, set_named_menu_slider, set_named_menu_text,
+    submit_named_menu_text,
 };
 pub use messages::*;
 pub use payload::*;

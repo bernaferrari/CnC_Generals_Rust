@@ -251,7 +251,7 @@ impl ControlBarInputContext<'_> {
 }
 
 impl WindowManager {
-    pub(super) fn send_input_selected_with_message_sink(
+    pub(in crate::gui) fn send_input_selected_with_message_sink(
         &mut self,
         window: &Rc<RefCell<GameWindow>>,
         msg: WindowMessage,

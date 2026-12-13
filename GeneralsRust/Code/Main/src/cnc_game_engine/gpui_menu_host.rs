@@ -775,7 +775,7 @@ impl CnCGameEngine {
                             native_click = Some(name);
                             return true;
                         }
-                        game_client::gui::dispatch_os_click_named_window(&name, effects)
+                        game_client::gui::game_window::activate_named_menu_button(&name, effects)
                     }
                     MenuAction::ChallengeHover { name, entering } => {
                         layout == "challengemenu.wnd" && effects.with_manager(|manager, effects| {
@@ -949,7 +949,15 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
                         .is_some_and(|dir| dir.eq_ignore_ascii_case("menus"))
                 {
                     return match project_screen(&layout, None, state, manager, gallery, Some(catalog)) {
-                        Some(screen) => MenuProjection::Active(screen),
+                        Some(mut screen) => {
+                            if gallery && screen.layout == "skirmishgameoptionsmenu.wnd" {
+                                use game_client::gui::callbacks::skirmish_game_options_menu::skirmish_capacity_warning;
+                                screen.capacity_warning = skirmish_capacity_warning(
+                                    engine.game_client.window_manager_owner_ref(), manager,
+                                );
+                            }
+                            MenuProjection::Active(screen)
+                        },
                         // ChallengeMenu.cpp hides GadgetParent for the first two
                         // ticks. Keep the outgoing frame until its cards are ready.
                         None if state == GameState::Menu && matches!(
@@ -1018,8 +1026,10 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
         screen.elapsed_seconds = Some(engine.presentation_or_boot_logic_frame() / generals_sim::time::LOGIC_HZ);
     }
     if let MenuProjection::Active(screen) = &mut result
-        && gallery && (state == GameState::Paused || engine.game_client.quit_menu_visible())
-        && matches!(screen.layout.as_str(), "messagebox.wnd" | "quitmessagebox.wnd")
+        && gallery
+        && ((screen.layout == "optionsmenu.wnd" && matches!(state, GameState::InGame | GameState::Paused))
+            || (matches!(screen.layout.as_str(), "messagebox.wnd" | "quitmessagebox.wnd")
+                && (state == GameState::Paused || engine.game_client.quit_menu_visible())))
     {
         screen.shell_backdrop = engine.save_preview_backdrop();
     }
@@ -1113,6 +1123,7 @@ fn project_screen(
             continue_save: None,
             current_save: None,
             save_error: None,
+            capacity_warning: None,
             options: None,
         });
     }
@@ -1242,6 +1253,7 @@ fn project_screen(
         continue_save: None,
         current_save: None,
         save_error: None,
+        capacity_warning: None,
         options,
     })
 }

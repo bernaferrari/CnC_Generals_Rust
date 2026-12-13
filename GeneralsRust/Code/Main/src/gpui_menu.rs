@@ -348,6 +348,8 @@ pub(crate) struct MenuScreen {
     pub current_save: Option<SavePreview>,
     #[serde(default)]
     pub save_error: Option<String>,
+    #[serde(default)]
+    pub capacity_warning: Option<String>,
 }
 
 enum MenuRow<'a> {
@@ -1693,7 +1695,10 @@ impl Render for MenuView {
                     .into_any_element()
             }
         };
-        let backdrop = if (loading_screen || ((pause_menu || alert_dialog) && !self.classic)) && self.shell_backdrop_ready
+        // In-game settings hide the control bar. The tactical viewport stops
+        // at its top edge, so continue the full pause backdrop behind settings.
+        let backdrop = if (loading_screen || ((pause_menu || alert_dialog || options.is_some()) && !self.classic))
+            && self.shell_backdrop_ready
             && let Some(path) = self.frame.screen.shell_backdrop.as_deref() {
             shell_style::StageBackdrop::Image(path)
         } else if loading_screen {
@@ -3656,6 +3661,7 @@ mod tests {
             continue_save: None,
             current_save: None,
             save_error: None,
+            capacity_warning: None,
             options: None,
         }
     }

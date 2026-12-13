@@ -1526,6 +1526,32 @@ fn skirmish_cd_retry() -> crate::cd_check::GameStartCallback {
     })
 }
 
+fn player_limit_message(manager: &crate::gui::window_manager::WindowManager, limit: i32) -> String {
+    let text = manager.fetch_game_text("GUI:TooManyPlayers");
+    if text.is_empty() || text.starts_with("MISSING:") {
+        format!("This map supports up to {limit} players.")
+    } else if text.contains("%d") {
+        text.replace("%d", &limit.to_string())
+    } else {
+        format!("{text} {limit}")
+    }
+}
+
+/// Preview the same limit as SkirmishGameOptionsMenu.cpp:500. Preserve
+/// every opponent so returning to a larger map restores the original setup.
+pub fn skirmish_capacity_warning(
+    owner: &crate::gui::window_manager::WindowManagerOwner,
+    manager: &crate::gui::window_manager::WindowManager,
+) -> Option<String> {
+    with_state_on_owner(Some(owner), |state| {
+        let map = state.selected_map.as_deref()?;
+        let limit = state.map_cache.as_ref()?.lock().unwrap_or_else(|e| e.into_inner())
+            .player_limit(map)?;
+        let occupied = state.setup.lock().unwrap_or_else(|e| e.into_inner()).lobby().get_num_players();
+        (limit > 0 && occupied > limit as usize).then(|| player_limit_message(manager, limit))
+    })
+}
+
 fn complete_skirmish_start(
     owner: &crate::gui::window_manager::WindowManagerOwner,
     effects: &mut WindowEventEffects<'_>,
@@ -1545,12 +1571,7 @@ fn complete_skirmish_start(
                 };
                 let title = localized("GUI:ErrorStartingGame", "Couldn’t start the game");
                 let body = if let SkirmishStartResult::TooManyPlayers(limit) = result {
-                    let text = localized("GUI:TooManyPlayers", "This map supports up to %d players.");
-                    if text.contains("%d") {
-                        text.replace("%d", &limit.to_string())
-                    } else {
-                        format!("{text} {limit}")
-                    }
+                    player_limit_message(manager, limit)
                 } else {
                     localized("GUI:CantFindMap", "Map unavailable. Select another map and try again.")
                 };
@@ -2872,6 +2893,36 @@ mod ownership_isolation_tests {
         assert!(weak_dialog.upgrade().is_some());
         drop(owner);
         assert!(weak_dialog.upgrade().is_none(), "dialog callback must not retain its owner");
+    }
+
+    #[test]
+    fn skirmish_capacity_warning_follows_map_changes_without_dropping_opponents() {
+        crate::test_support::ensure_ambient_host();
+        let owner = WindowManagerOwner::new();
+        let mut cache = crate::map_util::MapCache::new_owned();
+        for (name, limit) in [("small", 2), ("large", 4)] {
+            let mut meta = MapMetaData::default();
+            meta.num_players = limit;
+            cache.insert_map_metadata_for_tests(format!("maps/{name}.map"), meta);
+        }
+        owner.bind_skirmish_map_cache(&std::sync::Arc::new(std::sync::Mutex::new(cache)));
+        let setup = owner.skirmish_setup();
+        {
+            let mut lobby = setup.lock().unwrap();
+            for i in 0..3 {
+                lobby.lobby_mut().get_slot_mut(i).unwrap().set_state(
+                    SlotState::MedAI, format!("CPU {i}"), 0,
+                );
+            }
+        }
+        for (name, over) in [("Small", true), ("Large", false), ("Small", true)] {
+            with_state_on_owner(Some(&owner), |state| {
+                state.selected_map = Some(format!("Maps/{name}.map"));
+            });
+            let warning = owner.with_manager_ref(|manager| skirmish_capacity_warning(&owner, manager));
+            assert_eq!(warning.is_some(), over);
+            assert_eq!(setup.lock().unwrap().lobby().get_num_players(), 3);
+        }
     }
 
     #[test]

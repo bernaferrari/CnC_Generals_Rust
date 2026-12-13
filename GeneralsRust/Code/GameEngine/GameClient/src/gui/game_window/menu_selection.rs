@@ -1,6 +1,93 @@
 //! Toolkit-independent input requests for existing menu controls.
 use super::prelude::*;
 
+/// Activate a projected button by identity. Its authored center can be
+/// outside the source window while the toolkit presents a visible control.
+/// GadgetPushButton.cpp:132–191 selects on down for check-like buttons and
+/// on up for ordinary buttons. Keep both phases on the same receiving
+/// widget, including its click sound and synchronous owner callback.
+pub fn activate_named_menu_button(name: &str, effects: &mut WindowEventEffects<'_>) -> bool {
+    if effects.menu_lifecycle_pending() {
+        return false;
+    }
+    let Some(window) = effects.with_manager_ref(|manager| {
+        let window = manager.find_window_by_name(name)?;
+        let button = window.borrow();
+        if !button.is_enabled() || button.get_status().contains(WindowStatus::NO_INPUT) {
+            return None;
+        }
+        drop(button);
+
+        // A projected action cannot escape a modal or steal another drag.
+        if manager.get_capture().is_some() || manager.get_grab_window().is_some() {
+            return None;
+        }
+        let mut root = window.clone();
+        loop {
+            let current = root.borrow();
+            if current
+                .get_status()
+                .intersects(WindowStatus::HIDDEN | WindowStatus::DESTROYED)
+                || current
+                    .get_layout()
+                    .is_some_and(|layout| layout.borrow().is_hidden())
+            {
+                return None;
+            }
+            let Some(parent) = current.get_parent() else {
+                break;
+            };
+            drop(current);
+            root = parent;
+        }
+        if manager
+            .modal_window()
+            .is_some_and(|modal| !Rc::ptr_eq(&root, modal))
+        {
+            return None;
+        }
+        Some(window)
+    }) else {
+        log::debug!("Projected button unavailable or outside the active input scope: {name}");
+        return false;
+    };
+
+    // Select through the same GBM_SET_SELECTION handler used by the
+    // original gadgets. A toolkit click has no WND MouseEntering event.
+    let selection = match window.borrow().widget() {
+        Some(WindowWidget::CheckBox(check)) => Some(!check.is_checked()),
+        Some(WindowWidget::RadioButton(_)) => Some(true),
+        Some(WindowWidget::PushButton(_)) => None,
+        _ => return false,
+    };
+    let owner = effects
+        .window_manager_owner
+        .expect("menu activation requires a receiving owner");
+    owner.record_widget_tree_navigation();
+    // The outer event scope drains callbacks after releasing its manager
+    // loan. Re-entering that owner here would borrow the same manager twice.
+    if let Some(selected) = selection {
+        effects
+            .send_system_message_to_rc(
+                &window,
+                WindowMessage::User(GBM_SET_SELECTION),
+                selected as WindowMsgData,
+                0,
+            )
+            .is_handled()
+    } else {
+        effects.with_manager(|manager, effects| {
+            let mut handled = false;
+            for phase in [WindowMessage::LeftDown, WindowMessage::LeftUp] {
+                handled |= manager
+                    .send_input_selected_with_message_sink(&window, phase, 0, 0, false, effects)
+                    .is_handled();
+            }
+            handled
+        })
+    }
+}
+
 /// Resolve an enabled choice on the receiving instance and send its gadget message.
 pub fn select_named_menu_item(
     name: &str,
@@ -135,4 +222,133 @@ pub fn submit_named_menu_text(name: &str, effects: &mut WindowEventEffects<'_>) 
             .send_system_message_to_rc(&owner, WindowMessage::GadgetEditDone, id, 0)
             .is_handled()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BUTTON: &str = "Projected.wnd:ButtonBack";
+
+    fn projected_button(
+        effects: &mut WindowEventEffects<'_>,
+        trigger_on_down: bool,
+        events: Rc<RefCell<Vec<WindowMessage>>>,
+    ) -> Rc<RefCell<GameWindow>> {
+        effects.with_manager(|manager, effects| {
+            let parent = manager
+                .create_window_with_id(None, 0, 0, 20, 20, 1, effects)
+                .unwrap();
+            // The new toolkit positions this button independently of the
+            // original parent. A click at the old coordinates misses it.
+            let child = manager
+                .create_window_with_id(Some(&parent), 60, 60, 10, 10, 7, effects)
+                .unwrap();
+            let mut button = PushButton::new(7, 60, 60, 10, 10);
+            button.set_triggers_on_mouse_down(trigger_on_down);
+            child.borrow_mut().set_name(BUTTON);
+            child
+                .borrow_mut()
+                .set_widget(WindowWidget::PushButton(button));
+            let input = events.clone();
+            child.borrow_mut().set_input_callback(move |_, msg, _, _| {
+                input.borrow_mut().push(msg);
+                WindowMsgHandled::Ignored
+            });
+            parent
+                .borrow_mut()
+                .set_system_callback(move |_, msg, id, _| {
+                    if msg == WindowMessage::GadgetSelected {
+                        assert_eq!(id, 7);
+                        events.borrow_mut().push(msg);
+                    }
+                    WindowMsgHandled::Handled
+                });
+            child
+        })
+    }
+
+    #[test]
+    fn projected_buttons_select_exactly_once_at_the_authored_phase() {
+        crate::test_support::ensure_ambient_host();
+        use WindowMessage::{GadgetSelected, LeftDown, LeftUp};
+        for (on_down, expected) in [
+            (false, [LeftDown, LeftUp, GadgetSelected]),
+            (true, [LeftDown, GadgetSelected, LeftUp]),
+        ] {
+            WindowEventEffects::with_standalone(|effects| {
+                let events = Rc::new(RefCell::new(Vec::new()));
+                let child = projected_button(effects, on_down, events.clone());
+                assert!(effects.with_manager_ref(|manager| {
+                    manager.get_window_under_cursor(65, 65, false).is_none()
+                }));
+                assert!(activate_named_menu_button(BUTTON, effects));
+                assert_eq!(&*events.borrow(), &expected);
+                assert!(
+                    matches!(child.borrow().widget(), Some(WindowWidget::PushButton(button)) if !button.is_pressed())
+                );
+            });
+        }
+    }
+
+    #[test]
+    fn projected_choices_notify_only_when_the_original_gadget_would() {
+        use crate::gui::gadgets::RadioButtonGroup;
+        crate::test_support::ensure_ambient_host();
+        WindowEventEffects::with_standalone(|effects| {
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let child = projected_button(effects, false, events.clone());
+            child
+                .borrow_mut()
+                .set_widget(WindowWidget::CheckBox(CheckBox::new(7, 0, 0, 10)));
+            for expected in [true, false] {
+                assert!(activate_named_menu_button(BUTTON, effects));
+                assert!(
+                    matches!(child.borrow().widget(), Some(WindowWidget::CheckBox(check)) if check.is_checked() == expected)
+                );
+            }
+            child
+                .borrow_mut()
+                .set_widget(WindowWidget::RadioButton(RadioButton::new(
+                    7,
+                    0,
+                    0,
+                    10,
+                    RadioButtonGroup::new(4),
+                )));
+            assert!(activate_named_menu_button(BUTTON, effects));
+            assert!(activate_named_menu_button(BUTTON, effects));
+            assert!(
+                matches!(child.borrow().widget(), Some(WindowWidget::RadioButton(radio)) if radio.is_selected())
+            );
+            assert_eq!(&*events.borrow(), &[WindowMessage::GadgetSelected; 3]);
+        });
+    }
+
+    #[test]
+    fn projected_buttons_reject_hidden_disabled_captured_and_obscured_controls() {
+        crate::test_support::ensure_ambient_host();
+        WindowEventEffects::with_standalone(|effects| {
+            let events = Rc::new(RefCell::new(Vec::new()));
+            let child = projected_button(effects, false, events.clone());
+            let parent = child.borrow().get_parent().unwrap();
+            child.borrow_mut().enable(false).unwrap();
+            assert!(!activate_named_menu_button(BUTTON, effects));
+            child.borrow_mut().enable(true).unwrap();
+            parent.borrow_mut().set_hidden_status(true);
+            assert!(!activate_named_menu_button(BUTTON, effects));
+            parent.borrow_mut().set_hidden_status(false);
+            effects.with_manager(|manager, _| manager.capture_mouse(&parent).unwrap());
+            assert!(!activate_named_menu_button(BUTTON, effects));
+            effects.with_manager(|manager, effects| {
+                manager.release_capture(&parent).unwrap();
+                let modal = manager
+                    .create_window_with_id(None, 0, 0, 40, 40, 2, effects)
+                    .unwrap();
+                manager.set_modal(modal).unwrap();
+            });
+            assert!(!activate_named_menu_button(BUTTON, effects));
+            assert!(events.borrow().is_empty());
+        });
+    }
 }

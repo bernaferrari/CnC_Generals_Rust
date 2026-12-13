@@ -13,6 +13,7 @@ use game_client::{
             TextAlignment, TextLayout, UIBlendMode, UIRect, UIRenderer, VerticalAlignment,
             WindowOutput, WindowPaint,
         },
+        GameWindow, WindowStatus, game_window::WindowState,
         window_manager::WindowManager,
     },
 };
@@ -59,6 +60,7 @@ pub(crate) struct Surface {
     pub(crate) radar: Radar,
     ids: Vec<i32>,
     radar_id: Option<i32>,
+    reset_cover: Option<(i32, UIRect, u32)>,
     size: (u32, u32),
     // Never keep the previous world's image collection alive between draws.
     images: Option<Weak<Images>>,
@@ -163,6 +165,41 @@ fn crop(page: &image::DynamicImage, file: &str, uv: UIRect, rotated: bool, tint:
     Some(gpui_image(image))
 }
 
+// GameEngine::reset and GameLogic::prepareNewGame clear IMAGE *after*
+// creating BlankWindow. Read the active bank at repaint, not at load time.
+// A single quad is equivalent only when the inset and border are identical.
+fn reset_cover(win: &GameWindow) -> Option<(i32, UIRect, u32)> {
+    let data = win.instance_data();
+    if win.is_hidden()
+        || !win.children().is_empty()
+        || data.video_buffer.is_some()
+        || win.get_status().intersects(WindowStatus::IMAGE | WindowStatus::SEE_THRU | WindowStatus::BORDER)
+    {
+        return None;
+    }
+    let entry = if !win.is_enabled() || data.state.contains(WindowState::DISABLED) {
+        &data.disabled_draw_data[0]
+    } else if data.state.contains(WindowState::HILITED) {
+        &data.hilite_draw_data[0]
+    } else {
+        &data.enabled_draw_data[0]
+    };
+    let (x, y) = win.get_screen_position();
+    let (w, h) = win.get_size();
+    if w <= 2 || h <= 2 || entry.color != entry.border_color || entry.color >> 24 != 255 {
+        return None;
+    }
+    let rect = UIRect::new(x as f32, y as f32, w as f32, h as f32);
+    Some((win.get_id(), rect, entry.color.rotate_left(8)))
+}
+
+// ReplayControls.cpp supplies an input-only tree. A mod can make even a
+// deeply nested child visible, so check the entire tree before skipping paint.
+fn transparent_tree(win: &GameWindow) -> bool {
+    win.get_status().contains(WindowStatus::SEE_THRU)
+        && win.children().iter().all(|child| transparent_tree(&child.borrow()))
+}
+
 impl Surface {
     pub(crate) fn prepare(&mut self, ids: &[i32]) {
         // Use the same mapped atlas as win_find_image for this WND repaint.
@@ -182,6 +219,7 @@ impl Surface {
         self.images = next;
         self.ids.clear();
         self.radar_id = None;
+        self.reset_cover = None;
         self.ids.extend_from_slice(ids);
         self.prepared = true;
     }
@@ -199,6 +237,7 @@ impl Surface {
         self.next.clear();
         self.ids.clear();
         self.radar_id = None;
+        self.reset_cover = None;
         self.images = None;
         self.retired.append(&mut self.video);
         self.retire_sprites();
@@ -218,8 +257,20 @@ impl Surface {
         // on the battlefield while they are changing visibility.
         for root in windows.get_window_list() {
             let root = root.borrow();
-            if matches!(root.get_name(), "QuitMenu.wnd:QuitMenuParent" | "QuitNoSave.wnd:QuitMenuParent") {
-                self.ids.push(root.get_id());
+            match root.get_name() {
+                "QuitMenu.wnd:QuitMenuParent" | "QuitNoSave.wnd:QuitMenuParent" => {
+                    self.ids.push(root.get_id());
+                }
+                "BlankWindow.wnd:BlankWindow" if self.reset_cover.is_none() => {
+                    if let Some(cover) = reset_cover(&root) {
+                        self.ids.push(cover.0);
+                        self.reset_cover = Some(cover);
+                    }
+                }
+                "ReplayControl.wnd:ParentReplayControl" if transparent_tree(&root) => {
+                    self.ids.push(root.get_id());
+                }
+                _ => {}
             }
         }
         if let (Some(frame), Some(_)) = (frame, ui) {
@@ -348,7 +399,9 @@ impl Surface {
     }
 
     fn push_control(&mut self, id: i32) {
-        let paint = if Some(id) == self.radar_id {
+        let paint = if let Some((_, rect, rgba)) = self.reset_cover.filter(|cover| cover.0 == id) {
+            Paint::Rect(rect, rgba)
+        } else if Some(id) == self.radar_id {
             Paint::Radar
         } else {
             Paint::Control(id)
@@ -601,6 +654,40 @@ impl Surface {
             });
         }
         Some(layer)
+    }
+}
+
+#[cfg(test)]
+pub(super) fn check_retail_surface(script: &std::path::Path, replay: bool) {
+    use game_client::gui::game_window::WindowEventEffects;
+    let mut manager = WindowManager::new();
+    let (layout, _) = WindowEventEffects::with_standalone(|effects| {
+        manager.create_layout_with_windows(script.to_str().unwrap(), effects).unwrap()
+    });
+    layout.borrow().hide(&mut manager, false);
+    let root = layout.borrow().get_first_window().unwrap();
+    let id = root.borrow().get_id();
+    let mut surface = Surface::default();
+    surface.start_frame(&[], None);
+    if replay {
+        assert!(surface.begin(None, &manager, None).contains(&id));
+        assert_eq!(root.borrow().children().len(), 5);
+        root.borrow().children()[0].borrow_mut().clear_status(WindowStatus::SEE_THRU);
+        surface.start_frame(&[], None);
+        assert!(!surface.begin(None, &manager, None).contains(&id));
+    } else {
+        assert!(!surface.begin(None, &manager, None).contains(&id));
+        root.borrow_mut().clear_status(WindowStatus::IMAGE);
+        surface.start_frame(&[], None);
+        assert!(surface.begin(None, &manager, None).contains(&id));
+        surface.push_control(72);
+        surface.push_control(id);
+        surface.push_control(73);
+        assert!(matches!(surface.next.as_slice(), [
+            (_, Paint::Control(72)), (_, Paint::Rect(_, 0x020202ff)), (_, Paint::Control(73))
+        ]));
+        surface.start_frame(&[], None);
+        assert!(surface.reset_cover.is_none());
     }
 }
 

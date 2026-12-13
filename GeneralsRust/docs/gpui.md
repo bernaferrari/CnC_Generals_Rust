@@ -38,9 +38,11 @@ WND is the default menu backend. With GPUI menus, the HUD follows the menu style
 | Radar | Terrain, shroud, markers, hero and camera indicators | Game radar frame, visibility, input and audio |
 | Other visible windows | Ordered fills, clipped atlas artwork, video frames and text from the original draw callbacks | Original layout, animation timing and event dispatch |
 
-Both modes instantiate the original WND layouts. WND owns input, focus, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child, missing required image or active per-button clock leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
+Both modes instantiate the original WND layouts. GPUI handles menu hit testing and resolves button, checkbox and radio actions by control identity. It checks visibility, capture and modal scope before dispatching to the original gadget. Options, replay loading and restart requests still use the host input route to access preferences, recorder and game state. WND retains the match hit targets, callbacks and control state. GPUI reads each supported panel as a complete snapshot and paints it at the corresponding position in the window stack. Promotions and the command bar share one icon reader. An unsupported child, missing required image or active per-button clock leaves the panel on the ordered paint path so a partial projection cannot hide a control. Additive effects stay in WGPU because their color depends on the underlying scene.
 
-WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
+WGPU supplies the 3D scene and annotations. GPUI handles menu composition and projects the original window paint commands for the match HUD. The control bar projects button captions, shortcut counts, three-piece button artwork and delivery progress directly. The control bar and radar follow their original draw order, so later windows can cover them. Mission text persists between simulation updates and clears when the world changes. Gameplay still runs through the receiving game instance. Switching the renderer does not rebuild the match.
+
+In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. The original start callback still validates the lobby. In-game options continue the current match’s pause backdrop behind the hidden control bar.
 
 The modern battle report keeps Save Replay beside the match clock. The replay summary shows only the applicable exit action. In the observer list, faction icons keep their original buttons and the label uses the player color as an accent. An unassigned team leaves the name alone. The classic GPUI style and original WND retain the authored labels.
 
@@ -82,9 +84,12 @@ The English retail archive contains 80 layouts. The test parses 921 authored win
 | Gameplay panels | 5 | GeneralsExpPoints, Defeat, LocalDefeat, ObserverQuit and Victorious use dedicated snapshots. |
 | HUD | 6 | ControlBar, ControlBarPopupDescription, Diplomacy and the three faction shortcut bars combine GPUI controls and ordered window painting. |
 | InGamePopupMessage | 1 | Modal messages use the dialog view. Nonmodal notices use a gameplay panel. |
-| ReplayControl and BlankWindow | 2 | The original transparent replay input window and reset backdrop retain ordered painting. |
+| BlankWindow | 1 | GPUI paints the solid reset cover in stack order after the engine clears the image flag. Custom borders and images use ordered painting. |
+| ReplayControl | 1 | The transparent input tree has no visible controls. A visible descendant restores normal painting. |
 
-The inventory instantiates the message boxes, notices, promotions and outcome panels against retail layouts. It checks routing, visible actions, text and artwork selection. Live checks still matter for clipping, input and animation.
+The inventory instantiates the reset window, replay controls, message boxes, notices, promotions and outcome panels against retail layouts. It checks routing, visible actions, text and artwork selection. Live checks still matter for clipping, input and animation.
+
+Save and load controls are resolved within the live layout by decorated name. Their notification IDs come from the same widgets, since a restored world can have a different name-key table. To check this path, load a skirmish from the browser, exit through the battle report, load a campaign from the returning browser, exit again and use Back.
 
 ## Checking a build
 

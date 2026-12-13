@@ -6,6 +6,7 @@ use gpui_kit::{Div, FontWeight, ObjectFit, Window, div, img, prelude::*, px, rgb
 use gpui_kit::{RenderImage, relative};
 use std::{collections::HashMap, sync::Arc};
 
+mod button;
 mod panels;
 #[cfg(test)]
 pub(super) use panels::check_retail_panel;
@@ -80,6 +81,7 @@ pub(crate) struct Hud {
     panels: Vec<panels::Panel>,
     icons: Vec<Icon>,
     production: Option<(Rect, u8, i32)>,
+    delivery: Option<DeliveryProgress>,
     cash: Option<(Rect, String, i32)>,
     status: Vec<(Rect, String, i32)>,
     tip: Option<Tip>,
@@ -472,11 +474,82 @@ impl Rect {
     }
 }
 
+/// ControlBarOCLTimer.cpp supplies a percentage, W3DProgressBar.cpp:43–148
+/// paints two bordered rectangles in the current state bank (slots 0 and 4).
+#[derive(PartialEq)]
+struct DeliveryProgress {
+    id: i32,
+    bounds: Rect,
+    filled: i32,
+    track: (u32, u32),
+    bar: (u32, u32),
+}
+
+impl DeliveryProgress {
+    fn read(win: &GameWindow) -> Option<Self> {
+        let Some(WindowWidget::ProgressBar(bar)) = win.widget() else {
+            return None;
+        };
+        let data = win.instance_data();
+        if win.get_status().intersects(WindowStatus::IMAGE | WindowStatus::SEE_THRU)
+            || data.video_buffer.is_some()
+            || !win.children().is_empty()
+        {
+            return None;
+        }
+        let bank = if !win.is_enabled() || data.state.contains(WindowState::DISABLED) {
+            &data.disabled_draw_data
+        } else if data.state.contains(WindowState::HILITED) {
+            &data.hilite_draw_data
+        } else {
+            &data.enabled_draw_data
+        };
+        let colors = |index: usize| {
+            let entry = &bank[index];
+            (entry.color.rotate_left(8), entry.border_color.rotate_left(8))
+        };
+        let percent = win.get_user_data::<i32>().copied()
+            .unwrap_or_else(|| bar.percentage().round() as i32)
+            .clamp(0, 100);
+        let bounds = Rect::from_window(win);
+        Some(Self {
+            id: win.get_id(),
+            filled: (i64::from(bounds.2) * i64::from(percent) / 100) as i32,
+            bounds,
+            track: colors(0),
+            bar: colors(4),
+        })
+    }
+
+    fn paint(&self, layer: Div, sx: f32, sy: f32) -> Div {
+        let rect = |width: i32, (fill, border): (u32, u32), raised: bool| {
+            let Rect(x, y, _, h) = self.bounds;
+            Rect(x, y, width, h).layer(sx, sy)
+                .when(border & 255 != 0, |el| {
+                    el.child(div().absolute().top_0().w_full().h(px(sy)).bg(rgba(border)))
+                        .child(div().absolute().bottom_0().w_full().h(px(sy)).bg(rgba(border)))
+                        .child(div().absolute().left_0().h_full().w(px(sx)).bg(rgba(border)))
+                        .child(div().absolute().right_0().h_full().w(px(sx)).bg(rgba(border)))
+                })
+                .when(width > 2 && h > 2 && fill & 255 != 0, |el| {
+                    el.child(Rect(1, 1, width - 2, h - 2).layer(sx, sy).bg(rgba(fill))
+                        .when(raised && width > 3, |face| {
+                            face.child(div().absolute().top_0().w_full().h(px(sy)).bg(rgb(0xffffff)))
+                                .child(div().absolute().left_0().h_full().w(px(sx)).bg(rgb(0xc8c8c8)))
+                        }))
+                })
+        };
+        layer.child(rect(self.bounds.2, self.track, false))
+            .when(self.filled > 1, |d| d.child(rect(self.filled, self.bar, true)))
+    }
+}
+
 #[derive(PartialEq)]
 struct Icon {
     id: i32,
     bounds: Rect,
-    image: Artwork,
+    face: button::Face,
+    caption: Option<button::Caption>,
     offset: (i32, i32),
     grayscale: bool,
     dim: bool,
@@ -751,7 +824,7 @@ impl CnCGameEngine {
                             hud.panels.push(panel);
                             continue;
                         }
-                        hud.visit(&root, &mut resolve);
+                        hud.visit(&root, &|key| manager.fetch_game_text(key), &mut resolve);
                     }
                 });
         }
@@ -815,7 +888,12 @@ impl Hud {
         }
     }
 
-    fn visit(&mut self, win: &GameWindow, resolve: &mut impl FnMut(&str) -> Option<Artwork>) {
+    fn visit(
+        &mut self,
+        win: &GameWindow,
+        localize: &impl Fn(&str) -> String,
+        resolve: &mut impl FnMut(&str) -> Option<Artwork>,
+    ) {
         if win.is_hidden() {
             return;
         }
@@ -832,6 +910,12 @@ impl Hud {
                     self.tip = Some(tip);
                     self.delegated.push(win.get_id());
                     return;
+                }
+            }
+            "ControlBar.wnd:OCLTimerProgressBar" => {
+                if let Some(progress) = DeliveryProgress::read(win) {
+                    self.delegated.push(progress.id);
+                    self.delivery = Some(progress);
                 }
             }
             "ControlBar.wnd:MoneyDisplay" if !win.get_text().is_empty() => {
@@ -855,21 +939,22 @@ impl Hud {
             name if name.starts_with("ControlBar.wnd:")
                 || win.get_status().contains(WindowStatus::SHORTCUT_BUTTON) =>
             {
-                self.project_button(win, resolve);
+                self.project_button(win, localize, resolve);
             }
             _ => {}
         }
         for child in win.children().iter().rev() {
-            self.visit(&child.borrow(), resolve);
+            self.visit(&child.borrow(), localize, resolve);
         }
     }
 
     fn project_button(
         &mut self,
         win: &GameWindow,
+        localize: &impl Fn(&str) -> String,
         resolve: &mut impl FnMut(&str) -> Option<Artwork>,
     ) {
-        let Some(icon) = Icon::read(win, resolve) else {
+        let Some(icon) = Icon::read(win, localize, resolve) else {
             return;
         };
         if win.get_name() == "ControlBar.wnd:ButtonQueue01"
@@ -915,6 +1000,9 @@ impl Hud {
         }
         if let Some(icon) = self.icons.iter().find(|icon| icon.id == id) {
             layer = icon.paint(layer, sx, sy);
+        }
+        if let Some(progress) = self.delivery.as_ref().filter(|progress| progress.id == id) {
+            return progress.paint(layer, sx, sy);
         }
         if let Some((bounds, percent, _)) = self.production.as_ref().filter(|p| p.2 == id) {
             layer = layer.child(
@@ -1019,18 +1107,13 @@ impl Hud {
 impl Icon {
     fn read(
         win: &GameWindow,
+        localize: &impl Fn(&str) -> String,
         resolve: &mut impl FnMut(&str) -> Option<Artwork>,
     ) -> Option<Self> {
         let Some(WindowWidget::PushButton(button)) = win.widget() else {
             return None;
         };
         let data = win.instance_data();
-        // W3DPushButton.cpp:53–111,372–405 draws the localized label and
-        // its state-dependent shadow between the cameo and the clock. Let
-        // Surface project that complete callback, including shortcut counts.
-        if !data.text.is_empty() || !data.text_label.is_empty() {
-            return None;
-        }
         let state = data.state;
         let status = win.get_status();
         let overlays = status.contains(WindowStatus::USE_OVERLAY_STATES);
@@ -1051,37 +1134,12 @@ impl Icon {
         let enabled = win.is_enabled() && !state.contains(WindowState::DISABLED);
         let selected = state.contains(WindowState::SELECTED);
         let hilited = state.contains(WindowState::HILITED);
-        let bank = if overlays {
-            &data.enabled_draw_data
-        } else if !enabled {
-            &data.disabled_draw_data
-        } else if hilited || selected {
-            &data.hilite_draw_data
+        let caption = if data.text.is_empty() && data.text_label.is_empty() {
+            None
         } else {
-            &data.enabled_draw_data
+            Some(button::Caption::read(win, localize)?)
         };
-        let index = usize::from(!overlays && selected);
-        if !overlays && bank[if selected { 3 } else { 5 }].image.is_some() {
-            return None;
-        }
-        let image_name = bank[index]
-            .image
-            .as_ref()
-            .map(|art| art.name.as_str())
-            .or_else(|| {
-                if overlays {
-                    win.get_user_data::<CommandButton>()
-                        .map(|cmd| cmd.button_image.as_str())
-                } else {
-                    None
-                }
-            });
-        let Some(image) = image_name
-            .filter(|name| !name.is_empty())
-            .and_then(&mut *resolve)
-        else {
-            return None;
-        };
+        let face = button::Face::read(win, caption.is_some(), resolve)?;
         let style = button.style();
         let overlay = if let Some(name) = style.overlay_image.as_deref() {
             let Some(image) = resolve(name) else { return None };
@@ -1125,7 +1183,8 @@ impl Icon {
         Some(Self {
             id: win.get_id(),
             bounds: Rect::from_window(win),
-            image,
+            face,
+            caption,
             offset: (data.image_offset.x, data.image_offset.y),
             grayscale: disabled && !keep_color,
             dim: disabled && keep_color,
@@ -1171,20 +1230,12 @@ impl Icon {
                         color
                     }))
                 })
-                .child(
-                    img(self.image.clone())
-                        .absolute()
-                        .left(px(self.offset.0 as f32 * sx))
-                        .top(px(self.offset.1 as f32 * sy))
-                        .size_full().aspect_ratio(aspect)
-                        .opacity(image_opacity(1., self.grayscale))
-                        .grayscale(self.grayscale)
-                        .object_fit(ObjectFit::Fill),
-                )
+                .child(self.face.paint(self, sx, sy))
                 .when(self.dim, |el| {
                     // ALWAYS_COLOR retains 144/255 of the original RGB.
                     el.child(div().absolute().inset_0().bg(rgba(0x0000006f)))
                 })
+                .children(self.caption.iter().map(|caption| caption.paint(sx, sy)))
                 .children(self.overlay.iter().map(full_overlay))
                 .children(self.clock.map(IconClock::layer))
                 .children(self.flash.iter().map(full_overlay))
@@ -1263,7 +1314,7 @@ mod tests {
     }
 
     #[test]
-    fn shortcut_count_keeps_the_complete_paint_callback_until_the_count_clears() {
+    fn shortcut_count_projects_with_clock_and_clears_without_consuming_the_request() {
         let mut win = queue_slot();
         win.set_name("ShortcutButton");
         win.set_status(WindowStatus::SHORTCUT_BUTTON | WindowStatus::FLASHING);
@@ -1274,8 +1325,11 @@ mod tests {
         };
         button.set_inverse_clock(37, game_client::gui::gadgets::Color::rgba(0, 0, 0, 128));
         let mut hud = Hud::default();
-        hud.visit(&win, &mut sample_art);
-        assert!(hud.delegated.is_empty() && hud.icons.is_empty());
+        hud.visit(&win, &str::to_owned, &mut sample_art);
+        assert_eq!(hud.delegated, [91]);
+        assert!(hud.icons[0].caption.is_some());
+        assert_eq!(hud.icons[0].clock.unwrap().percent, 37);
+        assert!(hud.icons[0].flash.is_some() && hud.icons[0].interaction.is_some());
         let Some(WindowWidget::PushButton(button)) = win.widget() else {
             panic!()
         };
@@ -1283,20 +1337,28 @@ mod tests {
         assert!(button.clock_request().is_none());
 
         win.instance_data_mut().text.clear();
-        hud.visit(&win, &mut sample_art);
+        let mut hud = Hud::default();
+        hud.visit(&win, &str::to_owned, &mut sample_art);
         assert_eq!(hud.delegated, [91]);
         assert!(hud.icons[0].clock.is_none());
+        assert!(hud.icons[0].caption.is_none());
         assert!(hud.icons[0].flash.is_some() && hud.icons[0].interaction.is_some());
     }
 
     #[test]
-    fn disabled_label_only_button_keeps_the_authored_text_callback() {
+    fn disabled_label_button_uses_the_receiving_translation_or_keeps_the_callback() {
         let mut win = queue_slot();
         win.clear_status(WindowStatus::ENABLED);
         win.instance_data_mut().text_label = "GUI:Cancel".into();
         let mut hud = Hud::default();
-        hud.visit(&win, &mut sample_art);
+        hud.visit(&win, &|_| "MISSING: GUI:Cancel".to_owned(), &mut sample_art);
         assert!(hud.delegated.is_empty() && hud.icons.is_empty());
+        hud.visit(&win, &|key| {
+            assert_eq!(key, "GUI:Cancel");
+            "Annuler".to_owned()
+        }, &mut sample_art);
+        assert_eq!(hud.delegated, [91]);
+        assert!(hud.icons[0].caption.is_some());
     }
 
     #[test]
@@ -1306,19 +1368,19 @@ mod tests {
             button.set_inverse_clock(37, game_client::gui::gadgets::Color::rgba(0, 0, 0, 128));
         }
         let mut hud = Hud::default();
-        hud.visit(&win, &mut |_| None);
+        hud.visit(&win, &str::to_owned, &mut |_| None);
         assert!(hud.delegated.is_empty());
         let Some(WindowWidget::PushButton(button)) = win.widget() else {
             panic!()
         };
         assert_eq!(button.clock_request().unwrap().1, 37);
-        hud.visit(&win, &mut sample_art);
+        hud.visit(&win, &str::to_owned, &mut sample_art);
         assert_eq!(hud.delegated, [91]);
         assert_eq!(hud.production.unwrap().1, 37);
         assert_eq!(hud.icons[0].clock.unwrap().color, 128);
         assert_eq!(button.clock_request().unwrap().1, 37);
         let mut next = Hud::default();
-        next.visit(&win, &mut sample_art);
+        next.visit(&win, &str::to_owned, &mut sample_art);
         assert_eq!(next.icons[0].clock.unwrap().percent, 37);
         assert_eq!(next.icons[0].id, 91);
     }
@@ -1354,7 +1416,7 @@ mod tests {
         ] {
             win.set_status(flag);
             let mut hud = Hud::default();
-            hud.visit(&win, &mut sample_art);
+            hud.visit(&win, &str::to_owned, &mut sample_art);
             assert_eq!(hud.icons[0].grayscale, grayscale);
             assert_eq!(hud.icons[0].dim, dim);
             let alpha = image_opacity(1., hud.icons[0].grayscale);
@@ -1368,12 +1430,12 @@ mod tests {
         let mut win = queue_slot();
         let mut hud = Hud::default();
         win.set_status(WindowStatus::SEE_THRU);
-        hud.visit(&win, &mut |_| panic!("see-through draws no image"));
+        hud.visit(&win, &str::to_owned, &mut |_| panic!("see-through draws no image"));
         win.clear_status(WindowStatus::SEE_THRU);
         win.set_status(WindowStatus::FLASHING);
         win.instance_data_mut().state = WindowState::HILITED | WindowState::SELECTED;
         let push = sample_art("").unwrap();
-        hud.visit(&win, &mut |name| {
+        hud.visit(&win, &str::to_owned, &mut |name| {
             if name == "Cameo_push" {
                 Some(push.clone())
             } else {
@@ -1399,7 +1461,7 @@ mod tests {
                 height: 1,
             });
         let mut hud = Hud::default();
-        hud.visit(&win, &mut |name| {
+        hud.visit(&win, &str::to_owned, &mut |name| {
             assert_eq!(name, "SelectedDisabled");
             sample_art(name)
         });
@@ -1416,14 +1478,15 @@ mod tests {
                 width: 1,
                 height: 1,
             });
-        hud.visit(&win, &mut |name| {
+        hud.visit(&win, &str::to_owned, &mut |name| {
             assert_eq!(name, "Updated");
             Some(gpui_image(image::DynamicImage::ImageRgba8(
                 image::RgbaImage::from_pixel(1, 1, image::Rgba([1, 2, 3, 4])),
             )))
         });
         assert_eq!(hud.delegated, [91]);
-        assert_eq!(hud.icons[0].image.as_bytes(0).unwrap(), &[3, 2, 1, 4]);
+        let button::Face::Cameo(image) = &hud.icons[0].face else { panic!() };
+        assert_eq!(image.as_bytes(0).unwrap(), &[3, 2, 1, 4]);
     }
 
     #[test]
@@ -1457,7 +1520,7 @@ mod tests {
         popup.set_name("ControlBarPopupDescription.wnd:Parent");
         popup.set_id(32);
         let mut hud = Hud::default();
-        hud.visit(&popup, &mut |_| None);
+        hud.visit(&popup, &str::to_owned, &mut |_| None);
         assert!(hud.delegated.is_empty());
         for (name, text, hidden) in [
             ("StaticTextName", "Construction &Dozer", false),
@@ -1476,7 +1539,7 @@ mod tests {
             }
             popup.children_mut().push(Rc::new(RefCell::new(child)));
         }
-        hud.visit(&popup, &mut |_| None);
+        hud.visit(&popup, &str::to_owned, &mut |_| None);
         assert_eq!(hud.delegated, [32]);
         let tip = hud.tip.unwrap();
         assert_eq!(tip.name, "Construction Dozer");
@@ -1489,6 +1552,31 @@ mod tests {
     }
 
     #[test]
+    fn delivery_progress_tracks_widget_value_and_window_override() {
+        let mut win = GameWindow::new();
+        win.set_name("ControlBar.wnd:OCLTimerProgressBar");
+        win.set_status(WindowStatus::ENABLED);
+        win.set_id(93);
+        game_client::gui::game_window::WindowEventEffects::with_standalone(|effects| {
+            win.set_size(153, 12, effects).unwrap();
+        });
+        let mut bar = game_client::gui::gadgets::progressbar::ProgressBar::new(93, 0, 0, 153, 12);
+        bar.set_progress(37.);
+        win.set_widget(WindowWidget::ProgressBar(bar));
+        win.instance_data_mut().enabled_draw_data[4].color = 0xff8a8c8c;
+        let mut hud = Hud::default();
+        hud.visit(&win, &str::to_owned, &mut |_| None);
+        assert_eq!(hud.delegated, [93]);
+        let progress = hud.delivery.unwrap();
+        assert_eq!(progress.filled, 56);
+        assert_eq!(progress.bar.0, 0x8a8c8cff);
+        win.set_user_data(100i32);
+        assert_eq!(DeliveryProgress::read(&win).unwrap().filled, 153);
+        win.set_status(WindowStatus::IMAGE);
+        assert!(DeliveryProgress::read(&win).is_none());
+    }
+
+    #[test]
     fn construction_and_timer_follow_localized_wnd_text() {
         for name in [
             "ControlBar.wnd:UnderConstructionDesc",
@@ -1498,10 +1586,10 @@ mod tests {
             label.set_name(name);
             label.set_id(23);
             let mut hud = Hud::default();
-            hud.visit(&label, &mut |_| None);
+            hud.visit(&label, &str::to_owned, &mut |_| None);
             assert!(hud.delegated.is_empty());
             label.instance_data_mut().text = "Construção 42%".into();
-            hud.visit(&label, &mut |_| None);
+            hud.visit(&label, &str::to_owned, &mut |_| None);
             assert_eq!(hud.delegated, [23]);
             assert_eq!(hud.status[0].1, "Construção 42%");
         }
@@ -1622,10 +1710,10 @@ mod tests {
         root.set_name("ControlBar.wnd:ButtonCommand01");
         root.set_status(WindowStatus::HIDDEN);
         let mut hud = Hud::default();
-        hud.visit(&root, &mut |_| panic!("unexpected lookup"));
+        hud.visit(&root, &str::to_owned, &mut |_| panic!("unexpected lookup"));
         assert!(hud.delegated.is_empty());
         root.clear_status(WindowStatus::HIDDEN);
-        hud.visit(&root, &mut |_| panic!("unexpected lookup"));
+        hud.visit(&root, &str::to_owned, &mut |_| panic!("unexpected lookup"));
         assert_eq!(hud.delegated, [17]);
         assert_eq!(hud.cash.unwrap().1, "$ 9000");
     }

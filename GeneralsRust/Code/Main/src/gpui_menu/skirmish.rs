@@ -476,6 +476,15 @@ pub(super) fn render(
                                         .font_weight(FontWeight::BOLD)
                                         .child(title),
                                 )
+                                .children(screen.capacity_warning.as_ref().map(|warning| {
+                                    div()
+                                        .min_w_0()
+                                        .ml_3()
+                                        .truncate()
+                                        .text_sm()
+                                        .text_color(rgba(0xffce7aff))
+                                        .child(SharedString::from(warning.clone()))
+                                }))
                                 .children(capacity.map(|(_, bar)| bar))
                         }))
                         .child(

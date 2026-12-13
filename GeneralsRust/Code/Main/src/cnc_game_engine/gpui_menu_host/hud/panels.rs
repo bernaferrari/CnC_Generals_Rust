@@ -150,7 +150,7 @@ impl Promotions {
                     }
                 }
                 name if name.starts_with("ButtonRank") => {
-                    let icon = Icon::read(&win, resolve)?;
+                    let icon = Icon::read(&win, &|key| manager.fetch_game_text(key), resolve)?;
                     // An active clock must be consumed at the button's own draw.
                     if icon.clock.is_some() {
                         return None;
