@@ -101,6 +101,7 @@ mod render_limit;
 mod golden_capture;
 mod host_authority;
 mod autosave;
+mod app_icon;
 pub(crate) mod save_preview;
 pub(crate) mod runtime_world_stage;
 mod hotkeys;

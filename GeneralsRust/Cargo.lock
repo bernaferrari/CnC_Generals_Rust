@@ -3534,6 +3534,7 @@ dependencies = [
  "bytemuck",
  "cosmic-text",
  "crc32fast",
+ "embed-resource",
  "env_logger",
  "flate2",
  "futures",

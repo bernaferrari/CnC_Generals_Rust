@@ -414,7 +414,10 @@ pub async fn run_cnc_game_with_archive_images(
             let window_create_timer =
                 super::boot::BootStageTimer::start("runloop.window_create");
             let created_window = match elwt.create_window(attributes) {
-                Ok(window) => HostWindow::from_winit(Arc::new(window)),
+                Ok(window) => {
+                    super::app_icon::apply(&window, window.theme());
+                    HostWindow::from_winit(Arc::new(window))
+                },
                 Err(err) => {
                     return Err(format!("Failed to create window: {err}"));
                 }
@@ -745,6 +748,11 @@ pub async fn run_cnc_game_with_archive_images(
                 ref event,
                 window_id,
             } if window_id == current_window.id() => {
+                if let WindowEvent::ThemeChanged(theme) = event
+                    && let Some(window) = current_window.as_winit()
+                {
+                    super::app_icon::apply(window, Some(*theme));
+                }
                 if !engine.input(event)? {
                     match event {
                         WindowEvent::CloseRequested => {

@@ -38,6 +38,11 @@ fn main() {
 }
 
 fn configure_windows() {
+    println!("cargo:rerun-if-changed=assets/icons/generals.ico");
+    println!("cargo:rerun-if-changed=assets/icons/generals.rc");
+    #[cfg(windows)]
+    embed_resource::compile_for("assets/icons/generals.rc", &["generals"], embed_resource::NONE)
+        .manifest_required().expect("embed Generals application icon");
     println!("cargo:rustc-link-lib=user32");
     println!("cargo:rustc-link-lib=gdi32");
     println!("cargo:rustc-link-lib=shell32");

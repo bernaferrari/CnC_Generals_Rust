@@ -158,6 +158,22 @@ The inventory instantiates the reset window, replay controls, message boxes, not
 
 Save and load controls are resolved within the live layout by decorated name. Their notification IDs come from the same widgets, since a restored world can have a different name-key table. To check this path, load a skirmish from the browser, exit through the battle report, load a campaign from the returning browser, exit again and use Back.
 
+## Desktop icons
+
+The source is `Code/Main/assets/icons/generals.svg`. Builds use the checked-in
+exports. To rebuild them on macOS, install `@resvg/resvg-js@2.6.2` on the Node
+module path and run `node Code/Main/assets/icons/render.cjs` with `iconutil`
+available.
+
+The macOS debug launcher bundles the Finder icon. The running Dock icon
+follows the window appearance. Native Windows builds embed a multiresolution
+ICO and update the running window and taskbar icons with theme changes.
+On Linux, put `generals` on PATH and run `scripts/install_linux_launcher.sh`
+to install the user desktop entry and hicolor icons. Desktops that report theme
+changes and honor window icons can use the dark variant. Wayland shells may
+use the static launcher artwork throughout. Pass `--dark` to the installer to
+use the dark launcher artwork, or `--light` to restore the default.
+
 ## Checking a build
 
 Run the Main library tests with the same features and filter on `gpui_menu::`, `gpui_menu_host::`, `gpui_single_host::` and `graphics::ui_radar::`. In GameClient, `video_texture_reuse_tests::` checks that projection leaves scene annotations and unclaimed draws intact. The Challenge callback tests exercise the hidden roster after a game reset.

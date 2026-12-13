@@ -13,7 +13,8 @@ if [[ ! -x "$debug/generals" ]]; then
     exit 1
 fi
 contents="$debug/GeneralsPlaytest.app/Contents"
-mkdir -p "$contents/MacOS"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+cp Code/Main/assets/icons/generals.icns "$contents/Resources/Generals.icns"
 # Replace the copy atomically so a running instance can finish on its old build.
 tmp=$(mktemp -d "$contents/.stage.XXXXXXXX")
 trap 'rm -f "$tmp/generals" "$tmp/Info.plist"; rmdir "$tmp"' EXIT
@@ -23,6 +24,7 @@ cat >"$tmp/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
     <key>CFBundleExecutable</key><string>generals</string>
     <key>CFBundleIdentifier</key><string>local.generals.playtest</string>
+    <key>CFBundleIconFile</key><string>Generals.icns</string>
     <key>CFBundleName</key><string>GeneralsPlaytest</string>
     <key>CFBundleDisplayName</key><string>GeneralsPlaytest</string>
     <key>CFBundlePackageType</key><string>APPL</string>

@@ -223,6 +223,7 @@ fn modern_shortcut(key: &str, mods: gpui::Modifiers) -> Option<Navigation> {
 }
 
 struct GeneralsGpuiHostView {
+    icon_dark: Option<bool>,
     layout_scale: WindowLayoutScale,
     gpui_host: Option<Arc<GpuiNativeHostWindow>>,
     engine: Option<Box<CnCGameEngine>>,
@@ -357,6 +358,7 @@ impl GeneralsGpuiHostView {
             deployment_paint: None,
             menu_events,
             game_focus,
+            icon_dark: None,
             layout_scale: WindowLayoutScale::default(),
             last_physical_size: (phys_w, phys_h),
             last_frame_start: None,
@@ -435,6 +437,14 @@ impl GeneralsGpuiHostView {
     }
 
     fn step_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let dark = matches!(
+            window.appearance(),
+            gpui::WindowAppearance::Dark | gpui::WindowAppearance::VibrantDark
+        );
+        if self.icon_dark != Some(dark) {
+            super::app_icon::dock(dark);
+            self.icon_dark = Some(dark);
+        }
         if self.init_error.is_some() {
             return false;
         }
@@ -1608,6 +1618,7 @@ pub fn run_cnc_game_in_gpui(
                                     deployment_paint: None,
                                     menu_events: std::sync::mpsc::sync_channel(1).1,
                                     game_focus: cx.focus_handle(),
+                                    icon_dark: None,
                                     layout_scale: WindowLayoutScale::default(),
                                     last_physical_size: (width, height),
                                     last_frame_start: None,

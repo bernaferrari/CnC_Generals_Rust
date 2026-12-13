@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Generals Zero Hour
+Exec=generals
+Icon=generals
+StartupWMClass=generals
+Categories=Game;StrategyGame;
+Terminal=false

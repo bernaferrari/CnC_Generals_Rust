@@ -145,6 +145,13 @@ pub fn startup_window_attributes(
             WindowLevel::Normal
         });
 
+    // Match the desktop entry for Wayland launchers and X11 window groups.
+    #[cfg(target_os = "linux")]
+    {
+        use winit::platform::wayland::WindowAttributesExtWayland;
+        attributes = attributes.with_name("generals", "generals");
+    }
+
     if let Some(position) = startup_position {
         attributes = attributes.with_position(position);
     }
