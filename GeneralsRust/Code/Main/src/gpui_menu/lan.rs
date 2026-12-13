@@ -410,7 +410,7 @@ fn lobby(
                             div()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .truncate()
-                                .child(map.name.clone()),
+                                .child(skirmish::map_label(&map.name).0.to_owned()),
                         )
                         .child(caption(format!("{} players", map.players))),
                 ),
@@ -462,7 +462,11 @@ fn lobby(
                 div()
                     .id(action.element_id())
                     .role(gpui::accesskit::Role::Button)
-                    .aria_label(format!("{} · {} players", map.name, map.players))
+                    .aria_label(format!(
+                        "{} · {} players",
+                        skirmish::map_label(&map.name).0,
+                        map.players
+                    ))
                     .flex()
                     .items_center()
                     .min_h(px(32.))
@@ -486,7 +490,7 @@ fn lobby(
                             .flex_1()
                             .min_w(px(0.))
                             .truncate()
-                            .child(map.name.clone()),
+                            .child(skirmish::map_label(&map.name).0.to_owned()),
                     )
                     .child(caption(format!("{}P", map.players))),
             );

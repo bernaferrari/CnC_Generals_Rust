@@ -174,7 +174,7 @@ pub(super) fn render_stats(stats: &[(String, String)], colors: &ColorTokens) -> 
 }
 
 // Keep localized names intact when the player suffix is absent or nonnumeric.
-fn map_label(text: &str) -> (&str, Option<u8>) {
+pub(super) fn map_label(text: &str) -> (&str, Option<u8>) {
     if let Some((name, suffix)) = text.rsplit_once(" (")
         && let Some(players) = suffix.strip_suffix(')').and_then(|s| s.parse().ok())
         && (1..=8).contains(&players)

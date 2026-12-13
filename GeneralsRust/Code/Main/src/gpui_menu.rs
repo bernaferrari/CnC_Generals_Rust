@@ -892,9 +892,9 @@ impl MenuView {
         };
         self.current_layout() != screen.layout || areas(&self.frame.screen) != areas(screen)
             || lan::phase(&self.frame.screen) != lan::phase(screen)
-            // Save description and confirmation overlays replace the focused
-            // button inside the same layout. Restore keyboard focus immediately.
-            || (matches!(screen.layout.as_str(), "saveload.wnd" | "popupsaveload.wnd")
+            // Shell subpages and save dialogs can remove the focused button
+            // without changing the layout name. Re-anchor keyboard navigation.
+            || (matches!(screen.layout.as_str(), "mainmenu.wnd" | "saveload.wnd" | "popupsaveload.wnd")
                 && self.frame.screen.escape_action() != screen.escape_action())
     }
 

@@ -239,6 +239,7 @@ impl CnCGameEngine {
         let Some(menu) = self.gpui_menu.as_mut() else {
             return;
         };
+        menu.ensure_art_cache();
         let Some(screen) = menu.lan.screen.as_mut() else {
             return;
         };
