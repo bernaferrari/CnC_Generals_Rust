@@ -9,7 +9,7 @@ Try the [USA air base](air-base.txt) with a USA builder and command center. The 
 - The active builders and command sets determine which templates and jobs can be used. Unavailable entries are skipped. Mods should use their exact INI identifiers.
 - The game checks nearby builders and construction rules. A locked building can wait for a prerequisite. A building order does not invent extra structures, spend promotion points or bypass build restrictions.
 - Production starts after the planned factory exists and finishes construction. Each factory waits for its normal queue to clear. A unit with a NEED_UPGRADE command button waits for the indicated research. Player upgrades can use another eligible building. Object upgrades run on the relevant producer.
-- The schedule names each site and groups repeated orders, such as Raptor ×2. Open **Details** to check which sites need prerequisites or a builder. **Cancel remaining orders** drops future requests. Paid orders stay in their normal queues. Unissued requests expire after ten minutes of simulation time and are local to the current match. They do not survive a reload.
+- The plan shows each building and its follow-up orders as icons. Repeated units share a quantity badge. Hover an icon to see what it needs. The × at the end cancels all unpaid requests. A blocked site returns to the editable plan. Paid orders stay in their normal queues. Unissued requests expire after ten minutes of simulation time and are local to the current match. They do not survive a reload.
 
 ## GEN1 for website authors
 

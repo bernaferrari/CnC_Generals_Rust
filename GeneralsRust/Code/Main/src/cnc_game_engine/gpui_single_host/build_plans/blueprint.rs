@@ -579,8 +579,10 @@ impl BuildPlans {
                 {
                     self.schedule.add(&site, now);
                 } else {
-                    engine
-                        .host_push_info_message("Blueprint site blocked · Reposition it manually");
+                    let label = engine.hud_template_label(&site.building.template);
+                    engine.host_push_info_message(&format!("{label} blocked · Returned to plan"));
+                    self.remember();
+                    self.staged.push(site);
                 }
                 engine.host_set_selection_no_sound(player, selected);
                 return;
@@ -663,68 +665,78 @@ impl BuildPlans {
     }
 }
 
-fn group_orders(jobs: &[Job], label: impl Fn(&str) -> String) -> String {
-    let mut groups = Vec::new();
-    let mut rest = jobs;
-    while let Some(job) = rest.first() {
-        let count = rest.iter().take_while(|next| *next == job).count();
-        let name = match job {
-            Job::Unit(n) => label(n),
-            Job::Upgrade(n) => format!("Research {}", label(n)),
-        };
-        groups.push(if count > 1 {
-            format!("{name} ×{count}")
-        } else {
-            name
-        });
-        rest = &rest[count..];
-    }
-    groups.join(" · ")
+pub(super) struct PlannedIcon {
+    pub name: String,
+    pub detail: String,
+    pub quantity: usize,
+    pub art: Option<String>,
+}
+
+fn groups(mut jobs: &[Job]) -> impl Iterator<Item = (&Job, usize)> {
+    std::iter::from_fn(move || {
+        let job = jobs.first()?;
+        let count = jobs.iter().take_while(|next| *next == job).count();
+        jobs = &jobs[count..];
+        Some((job, count))
+    })
 }
 
 impl Schedule {
-    pub(super) fn rows(&self, engine: &CnCGameEngine) -> Vec<(String, String)> {
-        let mut rows = Vec::new();
-        let label = |n: &str| engine.hud_template_label(n);
-        for (site, _) in &self.waiting {
-            let name = &site.building.template;
-            let title = if site.jobs.is_empty() {
-                label(name)
-            } else {
-                format!("{} → {}", label(name), group_orders(&site.jobs, label))
-            };
-            let status = if engine
-                .game_logic
-                .player_satisfies_build_prerequisites(engine.current_player_id, name)
-            {
-                "Awaiting builder or funds"
-            } else {
-                "Needs prerequisites"
-            };
-            rows.push((title, status.to_owned()));
-        }
-        for plan in &self.factories {
-            let factory = label(&plan.site.building.template);
-            let status = match plan.producer.and_then(|id| engine.presentation_ro(id)) {
-                None => format!("Waiting for {factory}"),
-                Some(o) if o.under_construction => format!("Building {factory}"),
-                Some(o) => {
-                    let source = engine.game_logic.host_object(o.id);
-                    if source.is_some_and(|s| s.is_disabled()) {
-                        format!("{factory} disabled")
-                    } else if source
-                        .and_then(|s| s.building_data.as_ref())
-                        .is_some_and(|b| b.production_paused || !b.production_queue.is_empty())
-                    {
-                        format!("{factory} busy")
+    pub(super) fn icons(&self, engine: &CnCGameEngine) -> Vec<PlannedIcon> {
+        let mut icons = Vec::new();
+        let world = &engine.game_logic;
+        let mut sites = self
+            .waiting
+            .iter()
+            .map(|(site, _)| (site, true))
+            .chain(self.factories.iter().map(|p| (&p.site, false)))
+            .collect::<Vec<_>>();
+        // Display buildable sites before the ones still waiting on tech.
+        sites.sort_by_key(|(site, waiting)| {
+            *waiting
+                && !world.player_satisfies_build_prerequisites(
+                    engine.current_player_id,
+                    &site.building.template,
+                )
+        });
+        for (site, waiting) in sites {
+            let factory = engine.hud_template_label(&site.building.template);
+            if waiting {
+                let name = &site.building.template;
+                let unlocked =
+                    world.player_satisfies_build_prerequisites(engine.current_player_id, name);
+                icons.push(PlannedIcon {
+                    name: factory.clone(),
+                    detail: if unlocked {
+                        "Waiting for a nearby builder and funds"
                     } else {
-                        format!("Next at {factory}")
+                        "Waiting for required buildings"
                     }
-                }
-            };
-            rows.push((group_orders(&plan.site.jobs, label), status));
+                    .into(),
+                    quantity: 1,
+                    art: world.planned_cameo(name),
+                });
+            }
+            for (job, quantity) in groups(&site.jobs) {
+                let (name, action, art) = match job {
+                    Job::Unit(n) => (n, "Train", world.planned_cameo(n)),
+                    Job::Upgrade(n) => (
+                        n,
+                        "Research",
+                        world
+                            .upgrade_template(n)
+                            .map(|u| u.get_button_image_name().to_string()),
+                    ),
+                };
+                icons.push(PlannedIcon {
+                    name: engine.hud_template_label(name),
+                    detail: format!("{action} at {factory} when ready"),
+                    quantity,
+                    art,
+                });
+            }
         }
-        rows
+        icons
     }
 }
 
@@ -738,7 +750,7 @@ fn blueprint_groups_repeats_without_reordering_research() {
         unit,
     ];
     assert_eq!(
-        group_orders(&jobs, str::to_owned),
-        "Raptor ×2 · Research Armor · Raptor"
+        groups(&jobs).collect::<Vec<_>>(),
+        vec![(&jobs[0], 2), (&jobs[2], 1), (&jobs[3], 1)]
     );
 }

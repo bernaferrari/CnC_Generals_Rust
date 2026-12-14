@@ -675,22 +675,6 @@ impl GeneralsGpuiHostView {
                         ),
                 );
             }
-            if let Some(key) = key {
-                item = item.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .px_1()
-                        .rounded_br_sm()
-                        .text_size(px((width / 88.).clamp(9., 13.)))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .line_height(px((width / 70.).clamp(13., 18.)))
-                        .bg(rgba(0x051120df))
-                        .text_color(rgba(0xf5f9ffff))
-                        .child(key.to_string()),
-                );
-            }
             if let Some((quantity, progress)) = queued {
                 if let Some(fraction) = progress {
                     item = item
@@ -701,11 +685,13 @@ impl GeneralsGpuiHostView {
                     div()
                         .absolute()
                         .top_0()
-                        .right_0()
-                        .rounded_bl_sm()
-                        .px(px(4.))
+                        .left_0()
+                        .rounded_br_sm()
+                        .min_w(px(16.))
+                        .text_center()
+                        .px(px(2.))
                         .text_size(px(11.))
-                        .line_height(px(15.))
+                        .line_height(px(16.))
                         .font_weight(FontWeight::BOLD)
                         .bg(rgba(if progress.is_some() {
                             0xffd487ff
@@ -730,6 +716,22 @@ impl GeneralsGpuiHostView {
                         .bg(rgba(0x041426ed))
                         .text_color(rgba(0xffda88ff))
                         .child(command.count.to_string()),
+                );
+            }
+            if let Some(key) = key {
+                item = item.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .px_1()
+                        .rounded_bl_sm()
+                        .text_size(px((width / 88.).clamp(9., 13.)))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .line_height(px((width / 70.).clamp(13., 18.)))
+                        .bg(rgba(0x051120df))
+                        .text_color(rgba(0xf5f9ffff))
+                        .child(key.to_string()),
                 );
             }
             if focused {

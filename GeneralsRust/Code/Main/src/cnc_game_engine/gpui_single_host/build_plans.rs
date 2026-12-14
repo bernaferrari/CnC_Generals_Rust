@@ -27,7 +27,6 @@ pub(super) struct BuildPlans {
     last_tick: u32,
     library: Library,
     schedule: blueprint::Schedule,
-    show_schedule: bool,
     loaded: bool,
     naming: Option<String>,
     saved_index: usize,
@@ -60,7 +59,6 @@ fn available(engine: &CnCGameEngine) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
-    ShowSchedule,
     CancelJobs,
     Share,
     Save,
@@ -314,9 +312,7 @@ impl BuildPlans {
             )
         };
         match action {
-            Action::ShowSchedule => self.show_schedule = !self.show_schedule,
             Action::CancelJobs => {
-                self.show_schedule = false;
                 self.schedule = Default::default();
                 engine.host_push_info_message("Future blueprint purchases cancelled");
             }
@@ -586,7 +582,7 @@ impl GeneralsGpuiHostView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        let engine = self.engine.as_ref()?;
+        let engine = self.engine.as_mut()?;
         if !available(engine) || self.economy.open {
             return None;
         }
@@ -595,10 +591,25 @@ impl GeneralsGpuiHostView {
         self.build_plans
             .observe(epoch, frame.local_player_id, frame.frame.0);
         self.build_plans.ensure_library(engine);
-        if self.build_plans.schedule.count() == 0 {
-            self.build_plans.show_schedule = false;
-        }
         let plans = &self.build_plans;
+        let mut decode = true;
+        let icons = if plans.staged.is_empty() && engine.pending_structure_placement.is_none() {
+            plans
+                .schedule
+                .icons(engine)
+                .into_iter()
+                .map(|icon| {
+                    let art = icon
+                        .art
+                        .as_ref()
+                        .and_then(|key| engine.promotion_artwork(key, &mut decode));
+                    (icon, art)
+                })
+                .collect::<Vec<_>>()
+        } else {
+            Vec::new()
+        };
+        let frame = engine.last_presentation_frame.as_ref()?;
         let placing = engine.pending_structure_placement.is_some();
         let next = plans.staged.first().filter(|_| !placing);
         let queued: Vec<Vec3> = match frame.selected.as_slice() {
@@ -640,7 +651,16 @@ impl GeneralsGpuiHostView {
         } else if next.is_some() {
             510.
         } else if schedule_visible {
-            410.
+            (42. * icons.len() as f32 + 38.).clamp(
+                if !queued.is_empty() {
+                    224.
+                } else if pinned > 0 || show_library {
+                    140.
+                } else {
+                    80.
+                },
+                416.,
+            )
         } else {
             (124. * (pinned + usize::from(show_library) + usize::from(pending_jobs > 0)) as f32)
                 .min(420.)
@@ -1083,58 +1103,73 @@ impl GeneralsGpuiHostView {
             return Some(layer.child(toggle).into_any_element());
         } else {
             if schedule_visible {
-                let rows = plans.schedule.rows(engine);
-                let title = rows
-                    .iter()
-                    .map(|(name, _)| name.as_str())
-                    .collect::<Vec<_>>()
-                    .join("  ·  ");
-                let open = plans.show_schedule;
+                let mut orders = div()
+                    .id("planned-orders")
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .gap(px(4.))
+                    .overflow_x_scroll();
+                for (i, (icon, art)) in icons.into_iter().enumerate() {
+                    let hint = HudTip::new(icon.name.clone(), icon.detail, "Planned · Unpaid");
+                    let mut tile = div()
+                        .id(("planned-order", i))
+                        .relative()
+                        .flex_none()
+                        .w(px(38.))
+                        .h(px(33.))
+                        .rounded_sm()
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(rgba(0x638198ff))
+                        .bg(rgba(0x182f40ff))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .hover(|d| d.border_color(rgba(0xffd48aff)));
+                    if let Some(image) = art {
+                        tile = tile.child(
+                            gpui::img(image)
+                                .size_full()
+                                .object_fit(gpui::ObjectFit::Cover),
+                        );
+                    } else {
+                        tile = tile.child(div().truncate().text_size(px(10.)).child(icon.name));
+                    }
+                    if icon.quantity > 1 {
+                        tile = tile.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .min_w(px(16.))
+                                .text_center()
+                                .rounded_br_sm()
+                                .bg(rgba(0x071727ef))
+                                .text_color(rgba(0xffdc96ff))
+                                .font_weight(FontWeight::BOLD)
+                                .line_height(px(16.))
+                                .child(icon.quantity.to_string()),
+                        );
+                    }
+                    orders = orders.child(tile.when(!engine.receiving_tooltips_disabled(), |t| {
+                        t.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+                    }));
+                }
                 strip = strip.child(
                     div()
                         .w_full()
                         .flex()
                         .items_center()
-                        .gap(px(6.))
-                        .child(
-                            div()
-                                .w(px((width - 92.).max(0.)))
-                                .pl_1()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgba(0xffd48aff))
-                                .child(title),
-                        )
-                        .child(button(
-                            20,
-                            if open { "Hide" } else { "Details" }.into(),
-                            Action::ShowSchedule,
-                            "Review planned construction, production and research.".into(),
-                        )),
+                        .gap(px(4.))
+                        .child(orders)
+                        .child(div().w(px(24.)).flex_none().flex().child(button(
+                            19,
+                            "×".into(),
+                            Action::CancelJobs,
+                            "Cancel all unpaid blueprint orders. Paid orders continue.".into(),
+                        ))),
                 );
-                if open {
-                    let mut details = div()
-                        .id("blueprint-orders")
-                        .w_full()
-                        .max_h(px((h * sy * 0.4).min(220.)))
-                        .overflow_y_scroll();
-                    for (title, status) in rows {
-                        details = details.child(
-                            div()
-                                .w_full()
-                                .border_t_1()
-                                .border_color(rgba(0x294356ff))
-                                .px_1()
-                                .py_1()
-                                .child(div().child(title))
-                                .child(div().text_color(rgba(0xa3bed3ff)).child(status)),
-                        );
-                    }
-                    strip = strip.child(details).child(div().w_full().flex().child(button(
-                        19, "Cancel remaining orders".into(), Action::CancelJobs,
-                        "Remove unissued requests. Builders and factories finish accepted orders.".into()
-                    )));
-                }
             }
             let mut shortcuts = div().w_full().flex().gap(px(4.));
             for (i, b) in plans.library.favorites.iter().enumerate() {

@@ -858,21 +858,6 @@ impl GeneralsGpuiHostView {
                 cash.id("production-overview")
                     .cursor_pointer()
                     .hover(|d| d.bg(rgba(0x25465fff)))
-                    .when(queued > 0, |d| {
-                        d.child(
-                            div()
-                                .border_l_1()
-                                .border_color(rgba(0x416077ff))
-                                .pl_1()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgba(0xabe1f3ff))
-                                .child(if side.is_some_and(|s| s.width < 190.) {
-                                    format!("×{queued}")
-                                } else {
-                                    format!("{queued} queued")
-                                }),
-                        )
-                    })
                     .when(tips, |b| {
                         b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
                     })
@@ -1376,14 +1361,17 @@ impl GeneralsGpuiHostView {
                         )
                     })
                     .collect::<Vec<_>>();
-                let (cols, mut cell_w, mut cell_h) = queue_cell(
+                let (mut cols, mut cell_w, mut cell_h) = queue_cell(
                     detail_width - 2. * padding - 2.,
                     queue_space(height, padding, font, compact_queue),
                     cards.len(),
                 );
                 if side.is_some() {
-                    cell_w = cell_w.min(((detail_width - 2. * padding - 10.) / 5.).floor());
-                    cell_h = cell_h.min(cell_w * 0.9);
+                    cols = 5;
+                    let rows = cards.len().div_ceil(cols);
+                    let room = queue_space(height, padding, font, compact_queue) + 4.;
+                    cell_w = ((detail_width - 2. * padding - 18.) / 5.).floor();
+                    cell_h = ((room - 4. * (rows - 1) as f32) / rows as f32).floor().clamp(1., cell_w * 0.9);
                 }
                 let heading = div()
                     .flex()
@@ -1409,8 +1397,9 @@ impl GeneralsGpuiHostView {
                     detail = detail.child(heading);
                 }
                 detail = detail.child(meter(progress, 0xffca73ff));
-                let mut queue = div().flex().flex_col().gap(px(2.)).w_full().flex_none();
-                let mut row = div().flex().gap(px(2.));
+                let gap = if side.is_some() { 4. } else { 2. };
+                let mut queue = div().flex().flex_col().gap(px(gap)).w_full().flex_none();
+                let mut row = div().flex().gap(px(gap));
                 let mut decode = true;
                 let count = cards.len();
                 for (index, (slot, upgrade, title, art)) in cards.into_iter().enumerate() {
@@ -1483,7 +1472,7 @@ impl GeneralsGpuiHostView {
                     })));
                     if (index + 1) % cols == 0 || index + 1 == count {
                         queue = queue.child(row);
-                        row = div().flex().gap(px(2.));
+                        row = div().flex().gap(px(gap));
                     }
                 }
                 detail = detail.child(queue);
