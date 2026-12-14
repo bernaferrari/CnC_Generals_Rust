@@ -52,7 +52,6 @@ fn available(engine: &CnCGameEngine) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
-    Grid,
     Pin(usize),
     Recall(usize),
     Unpin(usize),
@@ -276,7 +275,6 @@ impl BuildPlans {
             )
         };
         match action {
-            Action::Grid => return engine.cycle_placement_grid(),
             Action::Pin(index) => {
                 let candidate = engine
                     .pending_structure_placement
@@ -498,8 +496,6 @@ impl GeneralsGpuiHostView {
             212.
         } else if next.is_some() {
             510.
-        } else if placing {
-            104.
         } else {
             (124. * pinned as f32).min(420.)
         });
@@ -536,15 +532,11 @@ impl GeneralsGpuiHostView {
                 .px(px(4.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .bg(rgba(
-                    if matches!(action, Action::Build | Action::Queue)
-                        || (action == Action::Grid && engine.build_grid_mode() == 2)
-                    {
-                        0x23655bff
-                    } else {
-                        0x173649ff
-                    },
-                ))
+                .bg(rgba(if matches!(action, Action::Build | Action::Queue) {
+                    0x23655bff
+                } else {
+                    0x173649ff
+                }))
                 .hover(|d| d.bg(rgba(0x345b72ff)))
                 .child(div().truncate().child(label))
                 .when(!engine.receiving_tooltips_disabled(), |b| {
@@ -613,7 +605,11 @@ impl GeneralsGpuiHostView {
             }
             let queue = div()
                 .absolute()
-                .top(px(if queue_only { top } else { top + 39. }))
+                .top(px(if queue_only || placing {
+                    top
+                } else {
+                    top + 39.
+                }))
                 .left(px((x + w * 0.5) * sx - 106.))
                 .w(px(212.))
                 .h(px(32.))
@@ -803,24 +799,74 @@ impl GeneralsGpuiHostView {
                 );
             }
         } else if placing {
-            let mode = match engine.build_grid_mode() {
-                2 if engine
-                    .pending_structure_placement
-                    .as_ref()
-                    .is_some_and(|p| p.grid_sites[0].is_some()) =>
-                {
-                    "Row snap"
-                }
-                2 => "Snap on",
-                1 => "Guides only",
-                _ => "Grid off",
+            // Dock inside the tactical viewport, clear of either side HUD.
+            let scale = (w * sx / 1280.).min(h * sy / 800.).sqrt().clamp(1., 1.5);
+            let mode = engine.build_grid_mode();
+            let (title, help, ink) = match mode {
+                2 => ("Snap to grid", "Show guides without snapping", 0x83eddaff),
+                1 => ("Grid guides", "Hide the grid", 0xc1d6e7ff),
+                _ => ("Free placement", "Snap to the grid", 0x97a9baff),
             };
-            strip = strip.child(button(
-                9,
-                mode.into(),
-                Action::Grid,
-                "G · Snap, guides or free placement. Shift-click to line up a row.".into(),
-            ));
+            let icon = div()
+                .flex()
+                .flex_col()
+                .gap(px(1.5 * scale))
+                .children((0..3).map(|row| {
+                    div()
+                        .flex()
+                        .gap(px(1.5 * scale))
+                        .children((0..3).map(|col| {
+                            let center = row == 1 && col == 1;
+                            div()
+                                .size(px(5. * scale))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(
+                                    div()
+                                        .size(px(if mode == 0 { 2. * scale } else { 5. * scale }))
+                                        .rounded(px(scale))
+                                        .when(mode == 1, |d| d.border_1().border_color(rgba(ink)))
+                                        .when(mode != 1, |d| {
+                                            d.bg(rgba(if center && mode == 2 {
+                                                0xffffffff
+                                            } else {
+                                                ink
+                                            }))
+                                        }),
+                                )
+                        }))
+                }));
+            let tip = HudTip::new(title.into(), format!("{help}  ·  G"), "");
+            let toggle = div()
+                .id("placement-grid")
+                .absolute()
+                .left(px((x + w) * sx - 46. * scale))
+                .top(px((y + h) * sy - 46. * scale))
+                .size(px(34. * scale))
+                .rounded_md()
+                .border_1()
+                .border_color(rgba(if mode == 2 { 0x55a99fff } else { 0x416579ff }))
+                .bg(rgba(0x061622ed))
+                .flex()
+                .items_center()
+                .justify_center()
+                .occlude()
+                .cursor_pointer()
+                .hover(|d| d.bg(rgba(0x22465cff)))
+                .child(icon)
+                .when(!engine.receiving_tooltips_disabled(), |b| {
+                    b.tooltip(move |_, cx| cx.new(|_| tip.clone()).into())
+                })
+                .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(engine) = view.engine.as_mut()
+                        && engine.host_direct_visual_world_epoch == epoch
+                        && engine.cycle_placement_grid()
+                    {
+                        cx.notify();
+                    }
+                }));
+            return Some(layer.child(toggle).into_any_element());
         } else {
             for (i, b) in plans.favorites.iter().enumerate() {
                 let n = i + 1;
