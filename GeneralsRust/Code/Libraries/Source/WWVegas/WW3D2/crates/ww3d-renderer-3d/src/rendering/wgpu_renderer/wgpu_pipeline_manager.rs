@@ -214,7 +214,7 @@ impl WgpuPipelineManager {
 
         let shader_source: std::borrow::Cow<'static, str> = match vertex_format {
             VertexFormat::Line => include_str!("../shader_system/line.wgsl").into(),
-            VertexFormat::Skinned => include_str!("../shader_system/skinned.wgsl").into(),
+            VertexFormat::Skinned => crate::rendering::shader_system::SKINNED_MESH_SOURCE.into(),
             VertexFormat::ProjectedShroudSkinned => {
                 concat!(
                     include_str!("../shader_system/projected_shroud_skinned.wgsl"),
@@ -226,7 +226,7 @@ impl WgpuPipelineManager {
                 if shader.get_src_blend_func() == SrcBlendFuncType::SrcAlpha
                     && shader.get_dst_blend_func() == DstBlendFuncType::InvSrcAlpha
                 {
-                    include_str!("../shader_system/alpha.wgsl").into()
+                    crate::rendering::shader_system::ALPHA_MESH_SOURCE.into()
                 } else if shader.get_src_blend_func() == SrcBlendFuncType::One
                     && shader.get_dst_blend_func() == DstBlendFuncType::One
                 {
@@ -236,7 +236,7 @@ impl WgpuPipelineManager {
                 {
                     include_str!("../shader_system/decal.wgsl").into()
                 } else {
-                    include_str!("../shader_system/opaque.wgsl").into()
+                    crate::rendering::shader_system::OPAQUE_MESH_SOURCE.into()
                 }
             }
             VertexFormat::ProjectedShroudBasic => {

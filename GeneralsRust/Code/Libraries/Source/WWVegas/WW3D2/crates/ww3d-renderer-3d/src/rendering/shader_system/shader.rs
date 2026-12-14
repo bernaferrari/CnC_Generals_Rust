@@ -912,12 +912,12 @@ impl ShaderClass {
     ) -> wgpu::RenderPipeline {
         // Load appropriate WGSL shader based on shader type
         let shader_source = match self.determine_shader_type() {
-            ShaderType::Opaque => include_str!("opaque.wgsl"),
-            ShaderType::Alpha => include_str!("alpha.wgsl"),
+            ShaderType::Opaque => crate::rendering::shader_system::OPAQUE_MESH_SOURCE,
+            ShaderType::Alpha => crate::rendering::shader_system::ALPHA_MESH_SOURCE,
             ShaderType::Additive => include_str!("additive.wgsl"),
             ShaderType::Decal => include_str!("decal.wgsl"),
             ShaderType::Line => include_str!("line.wgsl"),
-            ShaderType::Skinned => include_str!("skinned.wgsl"),
+            ShaderType::Skinned => crate::rendering::shader_system::SKINNED_MESH_SOURCE,
         };
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

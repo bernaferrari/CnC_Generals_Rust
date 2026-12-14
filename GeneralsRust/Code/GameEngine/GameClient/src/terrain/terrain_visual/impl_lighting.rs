@@ -7,6 +7,10 @@ impl TerrainVisualImpl {
         self.surface_detail_flags = if !enabled { 0 } else if reduce_motion { 4 } else { 12 };
     }
 
+    pub fn surface_detail_enabled(&self) -> bool {
+        self.surface_detail_flags != 0
+    }
+
     /// Admit the driving client's current lights at the presentation boundary.
     pub fn admit_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
         if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {

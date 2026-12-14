@@ -59,6 +59,8 @@ fn frustum_rh(left: f32, right: f32, bottom: f32, top: f32, z_near: f32, z_far: 
 pub struct CameraClass {
     /// Camera name
     name: StringClass,
+    /// Local display choice. Does not affect the view or culling matrices.
+    pub(crate) surface_detail: bool,
     /// Transform matrix
     transform: Mat4,
     /// Whether transform is identity
@@ -110,10 +112,15 @@ pub struct CameraClass {
 }
 
 impl CameraClass {
+    pub fn set_surface_detail(&mut self, enabled: bool) {
+        self.surface_detail = enabled;
+    }
+
     /// Create new camera with default settings
     pub fn new() -> Self {
         let mut camera = Self {
             name: StringClass::empty(),
+            surface_detail: false,
             transform: Mat4::IDENTITY,
             transform_identity: true,
             projection_type: ProjectionType::Perspective,
@@ -770,6 +777,7 @@ impl Clone for CameraClass {
     fn clone(&self) -> Self {
         let cloned = Self {
             name: self.name.clone(),
+            surface_detail: self.surface_detail,
             transform: self.transform,
             transform_identity: self.transform_identity,
             projection_type: self.projection_type,

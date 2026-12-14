@@ -468,7 +468,7 @@ impl PlayOptions {
             if matches!(s.key, "ParticleEffects" | "SurfaceDetail" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
-                        ("SurfaceDetail", _) => "Add fine terrain texture, moving foliage, water highlights and softer contact shadows.",
+                        ("SurfaceDetail", _) => "Enhance vehicle and building lighting, terrain, foliage, water and contact shadows.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
                         (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
                         (_, 1) => "Keep the soft edges with less movement inside each effect.",

@@ -214,8 +214,8 @@ impl WgpuPolygonRenderer {
     ) -> RendererResult<RenderPipeline> {
         // Get shader source based on render mode
         let shader_source = match render_mode {
-            PolygonRenderMode::Solid => include_str!("shader_system/opaque.wgsl"),
-            PolygonRenderMode::Alpha => include_str!("shader_system/alpha.wgsl"),
+            PolygonRenderMode::Solid => crate::rendering::shader_system::OPAQUE_MESH_SOURCE,
+            PolygonRenderMode::Alpha => crate::rendering::shader_system::ALPHA_MESH_SOURCE,
             PolygonRenderMode::Additive => include_str!("shader_system/additive.wgsl"),
             PolygonRenderMode::Wireframe => include_str!("shader_system/line.wgsl"),
             PolygonRenderMode::Points => include_str!("shader_system/line.wgsl"), // Use line shader for points

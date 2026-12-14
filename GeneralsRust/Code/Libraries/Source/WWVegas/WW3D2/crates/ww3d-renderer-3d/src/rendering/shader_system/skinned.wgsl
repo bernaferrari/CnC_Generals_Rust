@@ -621,10 +621,11 @@ fn apply_fow_effects(color: vec4<f32>, visibility_alpha: f32, is_explored: f32) 
 
 @fragment
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
-    let normal = safe_normalize(input.world_normal);
+    let base_normal = safe_normalize(input.world_normal);
     let view_dir = safe_normalize(camera.eye_position.xyz - input.world_position);
 
-    let layers = compute_material_layers(input, normal, view_dir);
+    let layers = compute_material_layers(input, base_normal, view_dir);
+    let normal = surface_normal(input.world_position, base_normal, layers.diffuse);
 
     let overrides = model.material_overrides;
     let alpha_override = overrides.x;
@@ -632,112 +633,9 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let emissive_scale = overrides.z;
     let blend_mode = overrides.w;
 
-    let specular_tint = model.material_specular.xyz;
-    let shininess = max(model.material_specular.w, 1.0);
-
-    var shiny_factor = 1.0;
-    if layers.specular_texture_count > 0u {
-        shiny_factor = clamp(
-            layers.specular_texture_sum / f32(layers.specular_texture_count),
-            0.0,
-            1.0,
-        );
-    }
-
-    let cos_theta = clamp(dot(normal, view_dir), 0.0, 1.0);
-    let fresnel = pow(1.0 - cos_theta, 5.0);
-    let fresnel_term = mix(0.08, 1.0, fresnel);
-    let specular_strength = layers.specular_weight * shiny_factor;
-    let specular_scale = specular_strength * fresnel_term;
-
-    let light_count = u32(clamp(lighting.light_meta.x, 0.0, f32(MAX_LIGHTS)));
-    var diffuse_sum = vec3<f32>(0.0, 0.0, 0.0);
-    var specular_sum = vec3<f32>(0.0, 0.0, 0.0);
-
-    for (var i: u32 = 0u; i < light_count; i = i + 1u) {
-        let light = lighting.lights[i];
-        var attenuation = 1.0;
-        var light_dir = vec3<f32>(0.0, 0.0, 0.0);
-
-        if light.direction.w == LIGHT_TYPE_DIRECTIONAL {
-            light_dir = safe_normalize(-light.direction.xyz);
-        } else {
-            let to_light = light.position_range.xyz - input.world_position;
-            let distance = length(to_light);
-            if distance <= 0.0001 {
-                continue;
-            }
-            if distance >= light.position_range.w {
-                continue;
-            }
-            light_dir = to_light / distance;
-            let denom = light.color.w
-                + light.spot_params.z * distance
-                + light.spot_params.w * distance * distance;
-            if denom <= 0.0 {
-                continue;
-            }
-            attenuation = clamp(1.0 / denom, 0.0, 1.0);
-
-            if light.direction.w == LIGHT_TYPE_SPOT {
-                let spot_cos = dot(light_dir, -light.direction.xyz);
-                let inner = light.spot_params.x;
-                let outer = light.spot_params.y;
-                if spot_cos <= outer {
-                    continue;
-                }
-                var spot = 0.0;
-                if (spot_cos >= inner) {
-                    spot = 1.0;
-                } else {
-                    spot = clamp((spot_cos - outer) / max(inner - outer, 0.001), 0.0, 1.0);
-                }
-                attenuation = attenuation * spot;
-                if attenuation <= 0.0 {
-                    continue;
-                }
-            }
-        }
-
-        let n_dot_l = max(dot(normal, light_dir), 0.0);
-        if n_dot_l <= 0.0 {
-            continue;
-        }
-
-        let light_color = light.color.xyz;
-        diffuse_sum = diffuse_sum + light_color * n_dot_l * attenuation;
-
-        let half_vec_input = light_dir + view_dir;
-        let half_len_sq = dot(half_vec_input, half_vec_input);
-        if half_len_sq > 0.0 {
-            let half_vec = half_vec_input * inverseSqrt(half_len_sq);
-            let spec_factor = pow(max(dot(normal, half_vec), 0.0), shininess);
-            if spec_factor > 0.0 {
-                specular_sum = specular_sum + light_color * spec_factor * attenuation;
-            }
-        }
-    }
-
-    let specular = specular_sum * specular_tint * specular_scale;
-
-    let environment_rgb = layers.environment;
-    let env_specular = specular_strength * fresnel_term;
-    let env_contrib = environment_rgb * (specular_tint * env_specular);
-
     let alpha_scale = clamp(alpha_override * pass_alpha_override, 0.0, 1.0);
-    let emissive = layers.emissive * emissive_scale;
-    let ambient = lighting.ambient_color.xyz;
-    // cube_mask bit 10: VertexMaterialClass::UseLighting (D3DRS_LIGHTING,
-    // vertmaterial.cpp:919). Prelit meshes carry baked vertex colors
-    // (lighting OFF, COLOR1 on — meshmdlio.cpp:1801-1808) and render the
-    // fixed-function D3DRS_LIGHTING=FALSE output: no ambient, dynamic light,
-    // or specular terms.
-    let lighting_enabled = (model.texture_stage_mask.w & (1u << 10u)) != 0u;
-    var color_rgb = select(
-        layers.diffuse + env_contrib + emissive,
-        layers.diffuse * (ambient + diffuse_sum) + specular + env_contrib + emissive,
-        lighting_enabled
-    );
+    var color_rgb = shade_surface(input.world_position, normal, view_dir, layers,
+                                  1.0, emissive_scale);
     if blend_mode == 2.0 {
         color_rgb = color_rgb * alpha_override;
     }

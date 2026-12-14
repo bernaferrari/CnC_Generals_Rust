@@ -1,0 +1,157 @@
+// Shared by rigid, translucent and skinned W3D meshes. Material pass order,
+// team colors, coverage, emissive layers, fog and projected shroud stay intact.
+fn enhanced_surface() -> bool {
+    return camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 10u)) != 0u;
+}
+
+// Project a small albedo gradient onto the receiving tangent plane. No extra
+// texture reads. Limit steep gradients at painted markings and grazing angles.
+fn surface_normal(position: vec3f, normal: vec3f, albedo: vec3f) -> vec3f {
+    if !enhanced_surface() || model.texture_stage_mask.x == 0u { return normal; }
+    let dx = dpdx(position);
+    let dy = dpdy(position);
+    let height = dot(albedo, vec3f(0.25,0.55,0.20));
+    let gradient = vec2f(dpdx(height), dpdy(height));
+    let tx = cross(dy, normal);
+    let ty = cross(normal, dx);
+    let det = dot(dx, tx);
+    let span = max(length(dx),length(dy));
+    let resolve = 1.0 - smoothstep(0.28, 1.25, span);
+    let relief = (tx*gradient.x + ty*gradient.y) * sign(det);
+    let amount = 0.095 * resolve / max(max(abs(det),length(relief)*0.62), 0.00001);
+    return safe_normalize(normal - amount*relief);
+}
+
+fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
+                 layers: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
+    let enhanced = enhanced_surface();
+    let specular_tint = model.material_specular.xyz;
+    let shininess = max(model.material_specular.w, 1.0);
+
+    var shiny_factor = 1.0;
+    if layers.specular_texture_count > 0u {
+        shiny_factor = clamp(
+            layers.specular_texture_sum / f32(layers.specular_texture_count),
+            0.0,
+            1.0,
+        );
+    }
+
+    let cos_theta = clamp(dot(normal, view_dir), 0.0, 1.0);
+    let fresnel = pow(1.0 - cos_theta, 5.0);
+    let fresnel_term = mix(0.08, 1.0, fresnel);
+    let specular_strength = layers.specular_weight * shiny_factor;
+    let specular_scale = specular_strength * fresnel_term;
+
+    let light_count = u32(clamp(lighting.light_meta.x, 0.0, f32(MAX_LIGHTS)));
+    var diffuse_sum = vec3<f32>(0.0, 0.0, 0.0);
+    var specular_sum = vec3<f32>(0.0, 0.0, 0.0);
+
+    var clearcoat = vec3f(0.0);
+    for (var i: u32 = 0u; i < light_count; i = i + 1u) {
+        let light = lighting.lights[i];
+        var attenuation = 1.0;
+        var light_dir = vec3<f32>(0.0, 0.0, 0.0);
+
+        if light.direction.w == LIGHT_TYPE_DIRECTIONAL {
+            light_dir = safe_normalize(-light.direction.xyz);
+        } else {
+            let to_light = light.position_range.xyz - position;
+            let distance = length(to_light);
+            if distance <= 0.0001 {
+                continue;
+            }
+            if distance >= light.position_range.w {
+                continue;
+            }
+            light_dir = to_light / distance;
+            let denom = light.color.w
+                + light.spot_params.z * distance
+                + light.spot_params.w * distance * distance;
+            if denom <= 0.0 {
+                continue;
+            }
+            attenuation = clamp(1.0 / denom, 0.0, 1.0);
+
+            if enhanced {
+                // Ease the last part of a point light's radius to avoid a
+                // hard circle moving across walls and large vehicle panels.
+                attenuation *= 1.0 - smoothstep(0.70, 1.0, distance / light.position_range.w);
+            }
+            if light.direction.w == LIGHT_TYPE_SPOT {
+                let spot_cos = dot(light_dir, -light.direction.xyz);
+                let inner = light.spot_params.x;
+                let outer = light.spot_params.y;
+                if spot_cos <= outer {
+                    continue;
+                }
+                var spot = 0.0;
+                if (spot_cos >= inner) {
+                    spot = 1.0;
+                } else {
+                    spot = clamp((spot_cos - outer) / max(inner - outer, 0.001), 0.0, 1.0);
+                }
+                attenuation = attenuation * spot;
+                if attenuation <= 0.0 {
+                    continue;
+                }
+            }
+        }
+
+        let n_dot_l = max(dot(normal, light_dir), 0.0);
+        if n_dot_l <= 0.0 {
+            continue;
+        }
+
+        let light_color = light.color.xyz;
+        diffuse_sum = diffuse_sum + light_color * n_dot_l * attenuation;
+
+        let half_vec_input = light_dir + view_dir;
+        let half_len_sq = dot(half_vec_input, half_vec_input);
+        if half_len_sq > 0.0 {
+            let half_vec = half_vec_input * inverseSqrt(half_len_sq);
+            let nh = max(dot(normal, half_vec), 0.0);
+            let spec_factor = pow(nh, shininess);
+            if enhanced && specular_strength > 0.0 {
+                // A wider shoulder around painted metal, restricted to
+                // the asset's specular mask. Avoid boosting matte surfaces.
+                let shoulder = pow(nh, clamp(shininess * 0.32, 4.0, 48.0));
+                clearcoat += light_color * (shoulder * attenuation * n_dot_l);
+            }
+            if spec_factor > 0.0 {
+                specular_sum = specular_sum + light_color * spec_factor * attenuation;
+            }
+        }
+    }
+
+    let specular = specular_sum * specular_tint * specular_scale;
+
+    let environment_rgb = layers.environment;
+    let env_specular = specular_strength * fresnel_term;
+    let env_contrib = environment_rgb * (specular_tint * env_specular);
+
+    let emissive = layers.emissive * emissive_scale;
+    // VertexMaterialClass::UseLighting off means prelit vertex colors.
+    if (model.texture_stage_mask.w & (1u << 10u)) == 0u {
+        return layers.diffuse + env_contrib + emissive;
+    }
+    var ambient = lighting.ambient_color.xyz;
+    var reflected = env_contrib;
+    if enhanced {
+        // Cool skylight on roofs and warm ground bounce under overhangs.
+        // Both draw from the map's ambient light, including at night.
+        let sky = saturate(0.5 + 0.5*normal.y);
+        let hemi = mix(vec3f(0.94,0.87,0.80), vec3f(1.05,1.11,1.18), sky);
+        ambient *= hemi;
+        let sheen = specular_tint * specular_strength;
+        reflected += sheen * clearcoat * (0.16 * shadow);
+        let ray = reflect(-view_dir,normal);
+        let horizon = smoothstep(-0.22,0.32,ray.y);
+        let sky_color = mix(vec3f(0.58,0.46,0.37), vec3f(0.66,0.83,1.0), horizon);
+        reflected += sheen * ambient * sky_color * (0.12+0.55*fresnel);
+        // A subtle grazing response on painted edges. Tint with the original
+        // diffuse color so faction paint stays identifiable.
+        reflected += layers.diffuse * ambient * (0.23*fresnel);
+    }
+    return layers.diffuse * (ambient + diffuse_sum * shadow) + specular * shadow + reflected + emissive;
+}

@@ -258,8 +258,8 @@ fn projected_texture_groups_are_reused_by_live_rigid_and_skinned_draws() {
     assert_eq!(
         [before.1, repeat.1, peer_before.1, update.1, sampler_change.1, view_change.1,
          restore.1, clear.1, after_clear.1, peer_repeat.1],
-        [1, 1, 1, 1, 1, 1, 1, 0, 1, 1],
-        "each native pass uses one neutral rigid projected UV binding",
+        [1, 1, 1, 1, 0, 0, 0, 0, 0, 1],
+        "neutral projected UV groups are cached per renderer and rotating uniform buffer, independent of shroud resources",
     );
 }
 
@@ -839,4 +839,80 @@ fn frame_work_records_in_schedule_order_not_submission_order() {
     assert_eq!(recorded, expected);
     drop(renderer);
     drop(engine);
+}
+
+#[test]
+#[ignore = "requires a native GPU; run explicitly with --include-ignored"]
+fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
+    use crate::rendering::lighting_system::LightEnvironmentClass;
+    use crate::rendering::shader_system::ShaderClass;
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
+        ..Default::default()
+    }).expect("native GPU");
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let mut base = CameraClass::new();
+    base.set_clip_planes(0.1, 100.0);
+    base.set_view_matrix(glam::Mat4::IDENTITY);
+    base.set_projection_matrix(glam::Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0));
+    let mut detail = base.clone();
+    detail.set_surface_detail(true);
+    let mut env = LightEnvironmentClass::new();
+    env.set_ambient(glam::Vec3::splat(0.65));
+    renderer.renderer.lock().unwrap().set_light_environment(Some(env));
+    for (alpha, skinned) in [(false, false), (true, false), (false, true)] {
+        for lit in [true, false] {
+            let mut mesh = frame_sort_mesh("painted-panel", false);
+            let model = Arc::get_mut(Arc::get_mut(&mut mesh).unwrap().model.as_mut().unwrap()).unwrap();
+            model.normals = vec![ww3d_core::w3d_format::W3dVectorStruct {
+                x: 0.0, y: 0.8, z: 0.6,
+            }; 3];
+            let pass = &mut model.material_passes[0];
+            if !alpha {
+                pass.shader = ShaderClass::get_opaque_shader();
+            }
+            let material = Arc::get_mut(pass.vertex_material.as_mut().unwrap()).unwrap();
+            material.use_lighting = lit;
+            material.diffuse = glam::Vec3::new(0.65, 0.46, 0.32);
+            material.opacity = if alpha { 0.65 } else { 1.0 };
+            if skinned {
+                use ww3d_core::w3d_format::W3dTexCoordStruct;
+                let mut paint = crate::texture_system::TextureClass::new("panel-paint", 2, 2);
+                paint.replace_pixels(vec![
+                    190, 190, 190, 255, 240, 240, 240, 255,
+                    190, 190, 190, 255, 240, 240, 240, 255,
+                ]).unwrap();
+                pass.shader.set_texturing_enable(true);
+                pass.set_texture(0, Arc::new(paint));
+                model.stage_texture_coords.push(vec![
+                    W3dTexCoordStruct { u: 0.0, v: 0.0 },
+                    W3dTexCoordStruct { u: 1.0, v: 0.0 },
+                    W3dTexCoordStruct { u: 0.5, v: 1.0 },
+                ]);
+                model.set_vertex_bone_links(vec![0; model.vertices.len()]);
+                Arc::get_mut(&mut mesh).unwrap().set_bone_palette_slice(&[glam::Mat4::IDENTITY]);
+            }
+            let mut draw = |camera: &CameraClass| {
+                renderer.renderer.lock().unwrap().set_camera(camera.clone());
+                renderer.begin_frame().unwrap();
+                renderer.renderer.lock().unwrap().queue_mesh(Arc::clone(&mesh)).unwrap();
+                let readback = static_sort_pixel_readback(&mut renderer);
+                renderer.end_frame().unwrap();
+                assert_eq!(renderer.stats().draw_calls, 1);
+                mapped_static_sort_pixel(&renderer, &readback)
+            };
+            let original = draw(&base);
+            let enhanced = draw(&detail);
+            assert_eq!(original, draw(&base));
+            assert_eq!(original[3], enhanced[3]);
+            assert!(original[0] > original[2], "paint must remain visible: {original:?}");
+            if lit {
+                assert!(enhanced[2] > original[2], "sky fill: {original:?} -> {enhanced:?}");
+            } else {
+                assert_eq!(original, enhanced);
+            }
+        }
+    }
 }
