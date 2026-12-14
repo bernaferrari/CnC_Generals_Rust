@@ -351,6 +351,16 @@ impl GuidePage {
                 let mut rows = vec![
                     ("Left drag".into(), "Select units in a rectangle"),
                     (
+                        "Shift + left-click".into(),
+                        "Add or remove one of your units",
+                    ),
+                    ("Shift + left drag".into(), "Add units to your selection"),
+                    ("Double-click".into(), "Select units of the same type"),
+                    (
+                        "Alt + double-click".into(),
+                        "Select matching units across the map",
+                    ),
+                    (
                         if right { "Right-click" } else { "Left-click" }.into(),
                         if keys.attack_move {
                             "Attack-move on open ground with combat units"
@@ -360,6 +370,10 @@ impl GuidePage {
                     ),
                 ];
                 if right {
+                    rows.push((
+                        "Ctrl + left drag".into(),
+                        "Remove boxed units from your selection",
+                    ));
                     rows.push((
                         "Shift + right-click".into(),
                         "Queue moves and preview the next leg",
@@ -501,6 +515,140 @@ impl GuidePage {
     }
 }
 
+fn right_click_orders(controls: &[super::MenuControl]) -> bool {
+    controls.iter().any(|item| matches!(item,
+        super::MenuControl::Action { action: super::MenuAction::Press(name), selected: Some(true), .. }
+            if name == "OptionsMenu.wnd:CheckAlternateMouse"
+    ))
+}
+
+fn shortcut_rows(rows: Vec<(String, &'static str)>) -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .children(rows.into_iter().map(|(key, action)| {
+            div()
+                .flex()
+                .items_center()
+                .min_h(px(29.))
+                .gap_3()
+                .child(
+                    div()
+                        .w(px(158.))
+                        .flex_shrink_0()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xe5f1ffff))
+                        .min_h(px(23.))
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(rgba(0x507293cc))
+                        .bg(rgba(0x102338ff))
+                        .child(SharedString::from(key)),
+                )
+                .child(div().flex_1().min_w(px(0.)).child(action))
+        }))
+}
+
+fn matching_shortcuts(
+    query: &str,
+    keys: &BuildShortcuts,
+    right: bool,
+    grid_key: &str,
+) -> Vec<(String, &'static str)> {
+    // Keep the existing single-letter search dedicated to key assignment.
+    // A chord such as Ctrl+Z must match an actual Z key, not "zoom".
+    let query = query.trim().to_lowercase();
+    if query.len() == 1 && query.as_bytes()[0].is_ascii_alphabetic() {
+        return Vec::new();
+    }
+    let words: Vec<_> = query
+        .split(|c: char| c.is_whitespace() || matches!(c, '+' | '-'))
+        .filter(|s| !s.is_empty())
+        .map(|s| match s {
+            "control" => "ctrl",
+            "command" | "cmd" if cfg!(target_os = "macos") => "⌘",
+            _ => s,
+        })
+        .collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    let mut matches = Vec::new();
+    for (page, label) in GuidePage::ALL {
+        for (key, action) in page.rows(right, keys, grid_key).0 {
+            let chord = key.to_lowercase();
+            let text = format!("shortcuts {label} {action} {key}").to_lowercase();
+            if words.iter().all(|&word| {
+                if word.len() == 1 && word.as_bytes()[0].is_ascii_alphanumeric() {
+                    chord
+                        .split(|c: char| !c.is_alphanumeric())
+                        .any(|k| k == word)
+                } else {
+                    text.contains(word)
+                }
+            }) {
+                matches.push((key, action));
+            }
+        }
+    }
+    matches
+}
+
+impl OptionsLayout {
+    pub(super) fn search_results(
+        &self,
+        query: &str,
+        controls: &[super::MenuControl],
+    ) -> Option<(Self, Option<AnyElement>)> {
+        let mut settings = self.filtered(query, controls)?;
+        let shortcuts = self.shortcut_results(query, controls);
+        if shortcuts.is_some()
+            && let Some(section) = settings.sections.first_mut()
+            && section.rows.is_empty()
+        {
+            section.heading.clear();
+        }
+        Some((settings, shortcuts))
+    }
+
+    fn shortcut_results(&self, query: &str, controls: &[super::MenuControl]) -> Option<AnyElement> {
+        let rows = matching_shortcuts(
+            query,
+            self.build_shortcuts.as_ref()?,
+            right_click_orders(controls),
+            grid_chord(controls),
+        );
+        if rows.is_empty() {
+            return None;
+        }
+        let heading = match rows.len() {
+            1 => "1 matching shortcut".to_string(),
+            n => format!("{n} matching shortcuts"),
+        };
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .gap_2()
+                .text_sm()
+                .text_color(rgba(0xc7d7e7ff))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(rgba(0xeac37cff))
+                        .child(SharedString::from(heading)),
+                )
+                .child(shortcut_rows(rows))
+                .into_any_element(),
+        )
+    }
+}
+
 impl OptionsLayout {
     pub(super) fn shortcut_guide(
         &self,
@@ -513,10 +661,7 @@ impl OptionsLayout {
             return None;
         }
         let keys = self.build_shortcuts.as_ref()?;
-        let right = controls.iter().any(|item| matches!(item,
-            super::MenuControl::Action { action: super::MenuAction::Press(name), selected: Some(true), .. }
-                if name == "OptionsMenu.wnd:CheckAlternateMouse"
-        ));
+        let right = right_click_orders(controls);
         let state = window.use_keyed_state("shortcut-guide", cx, |_, _| GuidePage::default());
         let active = *state.read(cx);
         let (rows, tip) = active.rows(right, keys, grid_chord(controls));
@@ -598,36 +743,7 @@ impl OptionsLayout {
                         .flex_wrap()
                         .children(tabs),
                 )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .children(rows.into_iter().map(|(key, action)| {
-                            div()
-                                .flex()
-                                .items_center()
-                                .min_h(px(29.))
-                                .gap_3()
-                                .child(
-                                    div()
-                                        .w(px(158.))
-                                        .flex_shrink_0()
-                                        .flex()
-                                        .items_center()
-                                        .justify_center()
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgba(0xe5f1ffff))
-                                        .min_h(px(23.))
-                                        .rounded_sm()
-                                        .border_1()
-                                        .border_color(rgba(0x507293cc))
-                                        .bg(rgba(0x102338ff))
-                                        .child(SharedString::from(key)),
-                                )
-                                .child(div().flex_1().min_w(px(0.)).child(action))
-                        })),
-                )
+                .child(shortcut_rows(rows))
                 .child(
                     div()
                         .px_3()
@@ -917,6 +1033,34 @@ mod tests {
         assert_eq!(groups["Ctrl + Shift + 1"], "Add selection to group");
         assert_eq!(groups["Alt + 1"], "View without selecting");
         assert_eq!(groups["1, 1"], "Double-tap to focus");
+    }
+
+    #[test]
+    fn shortcut_search_uses_pending_keys_and_mouse_layout() {
+        let keys = BuildShortcuts {
+            copy: 'P',
+            rotate: 'X',
+            grid: false,
+            wasd: false,
+            pause: 'Q',
+            planning: true,
+            attack_move: false,
+        };
+        let hits = |q, right| matching_shortcuts(q, &keys, right, "J");
+        assert!(
+            hits("  CONTROL+drag ", true)
+                .iter()
+                .any(|(k, _)| k == "Ctrl + left drag")
+        );
+        assert!(hits("ctrl drag", false).is_empty());
+        assert!(hits("formation draw", false).is_empty());
+        assert_eq!(hits("formation draw", true)[0].0, "Alt + right drag");
+        assert_eq!(hits("pause orders", true)[0].0, "Q");
+        assert_eq!(hits("cycle snap", true)[0].0, "J");
+        assert_eq!(hits("ctrl+z undo", true)[0].0, "Ctrl + Z");
+        assert!(hits("ctrl+z zoom", true).is_empty());
+        assert!(hits("Q", true).is_empty());
+        assert!(hits(" + ", true).is_empty());
     }
 
     #[test]

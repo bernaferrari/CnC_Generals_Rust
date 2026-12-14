@@ -746,6 +746,18 @@ impl CnCGameEngine {
                     slot.set_start_pos(1);
                 }
             }
+            // The queued path freezes GameInfo before the launch label is
+            // applied. Resolve the explicit local side after seeding empty
+            // slots, just as the direct start path does for a populated lobby.
+            if mode_code == 2
+                && let Some(faction) = args.get("faction")
+                && !faction.trim().eq_ignore_ascii_case("random")
+                && !faction.trim().is_empty()
+            {
+                let definitions = self.game_logic.player_template_definitions.as_ref()
+                    .ok_or("receiving world has no player template definitions")?;
+                set_host_skirmish_faction(&mut setup, definitions, faction)?;
+            }
         }
         let configured_rate = self.fps_limiter.configured_rate();
         let msg = self.host_message_stream_mut().append_message(GameMessageType::NewGame);

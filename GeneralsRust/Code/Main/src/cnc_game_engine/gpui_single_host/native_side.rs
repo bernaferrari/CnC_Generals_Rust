@@ -1,9 +1,51 @@
 //! One logical-pixel layout for both docks. Only the anchor changes sides,
 //! so the command keys, artwork and reading order stay the same.
 use super::*;
-use crate::game_logic::KindOf;
+use crate::game_logic::{KindOf, Team};
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
 use gpui::FontWeight;
+
+// Keep health, power, income and warning colors independent of the console.
+#[derive(Clone, Copy)]
+pub(super) struct Console {
+    pub(super) panel: u32,
+    pub(super) recess: u32,
+    pub(super) key: u32,
+    pub(super) rim: u32,
+    pub(super) light: u32,
+    pub(super) reflection: u32,
+}
+
+impl Console {
+    pub(super) fn for_team(team: Team) -> Self {
+        match team {
+            Team::China => Self {
+                panel: 0x371b1aff,
+                recess: 0x1d100fff,
+                key: 0x642923ff,
+                rim: 0xad7350ff,
+                light: 0xffdfa1ff,
+                reflection: 0x98463aff,
+            },
+            Team::GLA => Self {
+                panel: 0x202b1cff,
+                recess: 0x10180fff,
+                key: 0x354f2fff,
+                rim: 0x849360ff,
+                light: 0xd0f6a4ff,
+                reflection: 0x547344ff,
+            },
+            Team::USA | Team::Neutral => Self {
+                panel: 0x102438ff,
+                recess: 0x091727ff,
+                key: 0x1a394fff,
+                rim: 0x638da2ff,
+                light: 0xb5ecffff,
+                reflection: 0x286381ff,
+            },
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Deck {
@@ -24,6 +66,7 @@ pub(super) struct SideHud {
     pub(super) actions_h: f32,
     pub(super) detail_h: f32,
     pub(super) grid_h: f32,
+    team: Team,
     deck: Deck,
     pub(super) portrait_w: f32,
 }
@@ -51,6 +94,7 @@ impl SideHud {
             actions_h,
             detail_h,
             grid_h,
+            team: Team::Neutral,
             deck: Deck::Commands,
             portrait_w: width,
         }
@@ -152,6 +196,7 @@ impl SideHud {
             counts[category] += 1;
         }
         let font = (self.width / 18.).clamp(11., 20.);
+        let console = Console::for_team(self.team);
         let labels = ["Builders", "Infantry", "Vehicles", "Aircraft"];
         let icons = [
             "icons/hard-hat.svg",
@@ -167,9 +212,9 @@ impl SideHud {
                 .h_full()
                 .rounded(px(3.))
                 .border_1()
-                .border_color(rgba(if enabled { 0x518397ff } else { 0x273945ff }))
-                .bg(rgba(if enabled { 0x123346ff } else { 0x08141eff }))
-                .text_color(rgba(if enabled { 0xb4ecffff } else { 0x546d7cff }))
+                .border_color(rgba(if enabled { console.rim } else { 0x273945ff }))
+                .bg(rgba(if enabled { console.key } else { 0x08141eff }))
+                .text_color(rgba(if enabled { console.light } else { 0x546d7cff }))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -200,7 +245,10 @@ impl SideHud {
                 })
                 .when(enabled, |d| {
                     d.cursor_pointer()
-                        .hover(|d| d.bg(rgba(0x21425eff)).border_color(rgba(0x96c0dcff)))
+                        .hover(move |d| {
+                            d.bg(rgba(console.reflection))
+                                .border_color(rgba(console.light))
+                        })
                         .on_click(cx.listener(move |view, _, _, cx| {
                             let Some(e) = view.engine.as_mut() else {
                                 return;
@@ -289,6 +337,7 @@ impl CnCGameEngine {
             side.power_w = 0.;
         }
         if let Some(frame) = self.last_presentation_frame.as_ref() {
+            side.team = frame.local_team();
             if frame.selected.is_empty() {
                 if self.control_bar.get_context().available_commands.is_empty() {
                     side.deck = if self.modern_production_enabled() && frame.local_is_alive {
@@ -329,6 +378,23 @@ impl CnCGameEngine {
 mod tests {
     use super::*;
     use game_client::gui::control_bar::ControlBar;
+
+    #[test]
+    fn faction_rails_have_distinct_finishes_without_moving_the_radar() {
+        for scale in [1., 2.] {
+            let base = SideHud::layout(1280., 800., 204., false);
+            let finishes = [Team::USA, Team::China, Team::GLA].map(|team| {
+                let side = SideHud { team, ..base };
+                let image = housing_pixels(side, scale);
+                assert_eq!(side.radar(), base.radar());
+                assert_eq!(image.width(), (base.width * scale) as u32);
+                image.get_pixel(scale as u32, (32. * scale) as u32).0
+            });
+            let [usa, china, gla] = finishes;
+            assert!(usa[2] > usa[0] && china[0] > china[1] && gla[1] > gla[2]);
+            assert_ne!(gla, china);
+        }
+    }
 
     #[test]
     fn side_hud_leaves_an_open_strip_across_both_rails() {
@@ -426,10 +492,10 @@ mod tests {
 }
 
 /// BGRA brushed steel backing shared by the three native instrument bays.
-/// The image is regenerated on a size or DPI change, never on a logic tick.
+/// The image is regenerated on a size, DPI or faction change, never on a logic tick.
 #[derive(Default)]
 pub(super) struct Housing {
-    image: Option<([u32; 5], Arc<gpui::RenderImage>)>,
+    image: Option<(([u32; 5], Team), Arc<gpui::RenderImage>)>,
 }
 
 impl Housing {
@@ -440,7 +506,7 @@ impl Housing {
     ) -> impl IntoElement + use<> {
         let scale = window.scale_factor();
         let dimensions = [side.width, side.cash_y, side.grid_y(), side.grid_h, scale];
-        let key = dimensions.map(f32::to_bits);
+        let key = (dimensions.map(f32::to_bits), side.team);
         if self.image.as_ref().is_none_or(|(old, _)| *old != key) {
             if let Some((_, old)) = self.image.take() {
                 let _ = window.drop_image(old);
@@ -458,7 +524,7 @@ impl Housing {
             .h(px(side.deck_end()))
             .overflow_hidden()
             .border_b_1()
-            .border_color(rgba(0x57778bff))
+            .border_color(rgba(Console::for_team(side.team).rim))
             .child(
                 gpui::img(self.image.as_ref().unwrap().1.clone())
                     .absolute()
@@ -477,19 +543,26 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
     let bottom = s.cash_y;
     let deck = s.grid_y();
     let seam = deck + s.grid_h;
+    // Blue anodized aluminum, red oxide and brass, or worn olive paint.
+    let (tint, trim, roughness) = match s.team {
+        Team::USA => ([0.74, 0.98, 1.18], [102, 210, 246, 255], 0.032),
+        Team::China => ([1.19, 0.69, 0.52], [239, 179, 69, 255], 0.055),
+        Team::GLA => ([0.93, 1.02, 0.65], [181, 203, 109, 255], 0.105),
+        Team::Neutral => ([1.02, 0.96, 0.86], [185, 150, 61, 255], 0.055),
+    };
     image::RgbaImage::from_fn(w, h, |i, j| {
         let x = (i as f32 + 0.5) / scale;
         let y = (j as f32 + 0.5) / scale;
         let edge = x.min(s.width - x);
         let mut noise = (i / 6).wrapping_mul(0x27d4eb2d) ^ j.wrapping_mul(0x9e3779b9);
         noise ^= noise >> 16;
-        let grain = ((noise & 255) as f32 - 128.) * 0.055;
+        let grain = ((noise & 255) as f32 - 128.) * roughness;
         let steel = |v: f32| {
             let v = (v + grain).clamp(0., 244.);
             image::Rgba([
-                (v * 1.02 + 12.) as u8,
-                (v * 0.96 + 5.) as u8,
-                (v * 0.86) as u8,
+                (v * tint[0] + 12.) as u8,
+                (v * tint[1] + 5.) as u8,
+                (v * tint[2]) as u8,
                 255,
             ])
         };
@@ -518,7 +591,13 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
                 return steel([64., 40., 12.][(d - 3.) as usize]);
             }
             if d < 7.5 {
-                return image::Rgba([185, 150, 61, 255]);
+                let tick = match s.team {
+                    Team::USA => ((x + y) % 16.) < 1.5,
+                    Team::China => ((x - y).rem_euclid(10.)) < 3.,
+                    Team::GLA => noise % 13 == 0,
+                    Team::Neutral => false,
+                };
+                return if tick { steel(28.) } else { image::Rgba(trim) };
             }
             return steel(9.);
         }

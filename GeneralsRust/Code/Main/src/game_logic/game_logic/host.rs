@@ -1085,6 +1085,8 @@ pub struct GameLogic {
     /// Script execution tracking
     pub scripts_loaded: bool,
     pub mission_script_counter: u32,
+    /// Diagnostic only. Excluded from simulation decisions and saved state.
+    pub(crate) mission_script_failures: u64,
 
     /// Audio events queued this frame (mirrors C++ TheAudio pattern)
     /// In production, these would be sent to the audio engine

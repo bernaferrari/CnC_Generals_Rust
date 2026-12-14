@@ -324,7 +324,7 @@ impl RankInfoStore {
                 }
                 "sciencesgranted" => {
                     // parseScienceVector - parse space-separated science names
-                    info.sciences_granted = self.parse_science_vector(&value)?;
+                    info.sciences_granted = self.parse_science_vector(ini, &value)?;
                 }
                 "sciencepurchasepointsgranted" => {
                     // parseUnsignedInt
@@ -340,14 +340,18 @@ impl RankInfoStore {
 
     /// Parse a vector of sciences from a space-separated string
     /// Matches C++ INI::parseScienceVector from INI.cpp lines 674-685
-    fn parse_science_vector(&self, value: &str) -> INIResult<Vec<ScienceType>> {
+    fn parse_science_vector(&self, ini: &INI, value: &str) -> INIResult<Vec<ScienceType>> {
         let mut sciences = Vec::new();
         for token in value.split_whitespace() {
             if token.eq_ignore_ascii_case("None") {
                 return Ok(Vec::new());
             }
-            let store = get_science_store().ok_or(INIError::InvalidData)?;
-            let science = store.get_science_from_internal_name(token);
+            let science = if let Some(facts) = ini.receiving_science_names() {
+                facts.definitions().get_science_from_internal_name(token)
+            } else {
+                let store = get_science_store().ok_or(INIError::InvalidData)?;
+                store.get_science_from_internal_name(token)
+            };
             if science == SCIENCE_INVALID {
                 return Err(INIError::InvalidData);
             }

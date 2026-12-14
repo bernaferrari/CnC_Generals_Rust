@@ -510,8 +510,8 @@ impl PlayOptions {
             if matches!(s.key, "UnitChatter" | "BattleMix") {
                 if let Some(audio) = sections.iter_mut().find(|section| section.area == OptionsArea::Audio) {
                     let hint = match (s.key, self.value(s.key)) {
-                        ("BattleMix", 1) => "Soften overlapping battlefield sounds while keeping alerts clear.",
-                        ("BattleMix", 2) => "Tame loud effects and soften bursts for quieter play.",
+                        ("BattleMix", 1) => "Soften nearby repeats and leave room for alerts.",
+                        ("BattleMix", 2) => "Soften nearby repeats and reduce loud peaks for quieter play.",
                         ("BattleMix", _) => "Use the original balance for battlefield sounds.",
                         (_, 0) => "Units respond at the original frequency.",
                         (_, 8) => "At least 8 seconds between replies. Alerts are unchanged.",

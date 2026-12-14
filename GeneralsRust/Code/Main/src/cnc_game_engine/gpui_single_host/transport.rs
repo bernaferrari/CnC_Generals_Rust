@@ -43,6 +43,16 @@ fn clock(frame: u32) -> String {
     }
 }
 
+/// Percent of work for this request, not position in the recording.
+/// A backward seek replays from the beginning. Never show 100% early.
+fn seek_percent(origin: u32, frame: u32, target: u32) -> u32 {
+    if frame >= target {
+        return 100;
+    }
+    let total = target.saturating_sub(origin).max(1);
+    ((u64::from(frame.saturating_sub(origin)) * 100) / u64::from(total)) as u32
+}
+
 // Replay files contain orders. Do not claim an upgrade completed, an attack
 // succeeded, or a player was defeated merely because an order was recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -106,6 +116,8 @@ pub(in crate::cnc_game_engine) struct ReplayTimeline {
     hover: Option<u32>,
     bookmarks: Vec<u32>,
     rewinding: bool,
+    seek_origin: u32,
+    index_pending: bool,
     dragging: bool,
     // Resetting the world for a rewind clears the selected observer target.
     // Keep its sparse player ID, never the old roster or a pointer into it.
@@ -148,6 +160,23 @@ impl ReplayTimeline {
         } else {
             self.markers.push(marker);
         }
+    }
+
+    // Indexing reopens the file on a second reader. Let the simulation
+    // have the full seek budget and resume the order scan after landing.
+    fn update_index(
+        &mut self,
+        duration: u32,
+        seeking: bool,
+        open: impl FnOnce() -> Option<Box<game_engine::common::recorder::Recorder>>,
+    ) {
+        if seeking {
+            return;
+        }
+        if std::mem::take(&mut self.index_pending) {
+            self.reader = open();
+        }
+        self.scan(duration);
     }
 
     fn scan(&mut self, duration: u32) {
@@ -239,15 +268,13 @@ impl CnCGameEngine {
                 bookmarks,
                 epoch: Some(self.host_direct_visual_world_epoch),
                 rewind_player: timeline.rewind_player,
-                reader: if duration > 1 {
-                    replay.replay_index_reader().ok().map(Box::new)
-                } else {
-                    None
-                },
+                index_pending: duration > 1,
                 ..Default::default()
             };
         }
-        timeline.scan(duration);
+        timeline.update_index(duration, self.replay_seek_target.is_some(), || {
+            replay.replay_index_reader().ok().map(Box::new)
+        });
         if self.replay_seek_target.is_none()
             && let Some(roster) = host.observer_roster.as_ref()
             && let Some(target) = timeline.rewind_player.take()
@@ -285,6 +312,7 @@ impl GeneralsGpuiHostView {
         {
             return;
         }
+        let origin = e.presentation_or_boot_logic_frame();
         let Some(host) = e.gpui_menu.as_mut() else {
             return;
         };
@@ -356,6 +384,8 @@ impl GeneralsGpuiHostView {
                         h.replay_timeline.hover = None;
                         h.replay_timeline.bookmarks = bookmarks;
                         h.replay_timeline.rewinding = e.pending_match_start.is_some();
+                        h.replay_timeline.seek_origin =
+                            if h.replay_timeline.rewinding { 0 } else { origin };
                         h.replay_timeline.rewind_player = observer;
                     }
                 })
@@ -435,11 +465,19 @@ impl GeneralsGpuiHostView {
                 .px_1()
                 .child(div().flex_shrink_0().child(time));
             if let Some(target) = e.replay_seek_target {
+                let percent = seek_percent(timeline.seek_origin, frame, target);
+                let label = if track < 215. {
+                    format!("{percent}%")
+                } else if track < 365. {
+                    format!("→ {}   {percent}%", clock(target))
+                } else {
+                    format!("Seeking to {}   ·   {percent}%", clock(target))
+                };
                 status = status.child(
                     div()
                         .flex_1()
                         .text_color(rgba(0xffd188ff))
-                        .child(format!("Seeking to {}…", clock(target))),
+                        .child(label),
                 );
             } else if !host.fork_prompt && count > 1 {
                 let highlight = timeline
@@ -792,6 +830,24 @@ impl GeneralsGpuiHostView {
         )
     }
 }
+#[test]
+fn replay_seek_reports_relative_progress_and_yields_index_work() {
+    assert_eq!(seek_percent(900, 900, 1200), 0);
+    assert_eq!(seek_percent(900, 1050, 1200), 50);
+    assert_eq!(seek_percent(0, 30, 120), 25);
+    assert_eq!(seek_percent(0, 0, 0), 100);
+    assert_eq!(seek_percent(0, u32::MAX - 1, u32::MAX), 99);
+    let mut timeline = ReplayTimeline {
+        index_pending: true,
+        ..Default::default()
+    };
+    timeline.update_index(1200, true, || panic!("index opened mid-seek"));
+    assert!(timeline.index_pending);
+    timeline.update_index(1200, false, || None);
+    assert!(!timeline.index_pending);
+    timeline.update_index(1200, false, || panic!("retried failed index every frame"));
+}
+
 #[test]
 fn replay_clock_uses_simulation_time() {
     assert_eq!(seek_frame(0., 960., 901), 0);

@@ -55,6 +55,7 @@ pub struct RetailWorldDefinitions {
     energy: ProductionEnergyRules,
     /// The remaining simulation baselines the application boot admits.
     rules: RetailLogicRules,
+    ranks: game_engine::common::ini::ini_rank::RankInfoStore,
     player_templates: PlayerTemplateStore,
     locomotors: LocomotorStore,
     multiplayer: Arc<MultiplayerSettings>,
@@ -382,6 +383,18 @@ impl RetailWorldDefinitions {
 
         let rules = RetailLogicRules::read(&startup)?;
 
+        // GameEngine.cpp:427 loads Rank.ini after Science.ini. Resolve the
+        // awards against this installation, then copy the isolated parse
+        // into each world just as the shell hands off its worker catalog.
+        for (path, text) in startup.definition_texts("Rank.ini") {
+            let mut ini = game_engine::common::ini::INI::new();
+            ini.set_receiving_science_names(startup.sciences());
+            ini.with_inline_source(text, |ini| ini.parse_current_file())
+                .map_err(|error| invalid(path, &error))?;
+        }
+        let ranks = game_engine::common::common_services::common_services()
+            .ini.rank.read().clone();
+
         let mut player_templates = PlayerTemplateStore::new_owned();
         for (path, text) in startup.definition_texts("PlayerTemplate.ini") {
             player_templates
@@ -444,6 +457,7 @@ impl RetailWorldDefinitions {
             game_data,
             energy,
             rules,
+            ranks,
             player_templates,
             locomotors,
             multiplayer,
@@ -484,6 +498,7 @@ impl RetailWorldDefinitions {
         // Roads and OCL before any object content is admitted.
         self.rules.admit(logic)?;
         logic.admit_locomotor_definitions(self.locomotors.clone())?;
+        *logic.world_services.common().ini.rank.write() = self.ranks.clone();
         logic.admit_startup_content(startup()?)?;
         logic.admit_player_template_definitions(self.player_templates.clone())?;
         logic.multiplayer_definitions = Some(Arc::clone(&self.multiplayer));
@@ -855,6 +870,24 @@ mod powered_save_tests;
 #[cfg(test)]
 mod retail_root_tests {
     use super::*;
+
+    #[test]
+    fn retail_world_ranks_resolve_with_their_own_sciences() {
+        let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+        let world = definitions.boot_skirmish_world().unwrap();
+        let catalog = &world.world_services.common().ini.rank;
+        {
+            let ranks = catalog.read();
+            assert_eq!(ranks.get_rank_level_count(), 5);
+            let award = &ranks.get_rank_info(2).unwrap().sciences_granted;
+            assert!(!award.is_empty());
+            let sciences = definitions.startup.sciences();
+            assert!(award.iter().all(|&id| sciences.name(id).is_some()));
+        }
+        catalog.write().init();
+        assert!(catalog.read().is_empty());
+        assert_eq!(definitions.ranks.get_rank_level_count(), 5);
+    }
 
     #[test]
     fn explicit_retail_root_preserves_the_selected_install() {

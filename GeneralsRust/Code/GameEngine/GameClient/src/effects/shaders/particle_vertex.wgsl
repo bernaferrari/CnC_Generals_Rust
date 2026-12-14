@@ -1,6 +1,11 @@
 // Particle Vertex Shader
 // GPU-accelerated billboard particle rendering for Command & Conquer Generals Zero Hour
 
+struct ScatterLight {
+    center_inv_range: vec4f,
+    rgb: vec4f,
+};
+
 struct ParticleUniforms {
     view_matrix: mat4x4<f32>,
     projection_matrix: mat4x4<f32>,
@@ -9,6 +14,7 @@ struct ParticleUniforms {
     screen_size: vec2<f32>,
     particle_count: u32,
     source_z_up: u32,
+    lights: array<ScatterLight, 4>,
 };
 
 struct ParticleInstance {
@@ -109,9 +115,8 @@ fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
 }
 
 // Straight-alpha sprites scale coverage instead of tint.
-@vertex
-fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    var output = expand_particle(vertex, particle);
+fn expand_soft(base: VertexOutput, vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var output = base;
     output.tex_coord = vertex.tex_coord;
     output.world_position = particle.uv_rect.xyz;
     output.alpha = particle.alpha * particle.uv_rect.w;
@@ -127,5 +132,31 @@ fn vs_flame(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     output.world_position = vec3f(cos(particle.rotation), sin(particle.rotation),
         particle.uv_rect.x * 6.283185 + particle.uv_rect.z * 5.0);
     output.color = vec4f(particle.color.rgb * particle.uv_rect.w, particle.color.a);
+    return output;
+}
+
+@vertex
+fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return expand_soft(expand_particle(vertex, particle), vertex, particle);
+}
+
+// Four corner evaluations per billboard keep the cost independent of
+// overdraw at 4K. Sample inside the cloud to avoid darkening large sprites
+// whose centers contain a flash but whose outer corners miss it.
+@vertex
+fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    let base = expand_particle(vertex, particle);
+    var output = expand_soft(base, vertex, particle);
+    let sample_pos = mix(particle.position, base.world_position, 0.45);
+    var light = vec3f(0.0);
+    for (var i = 0u; i < 4u; i++) {
+        let source = uniforms.lights[i];
+        if (source.center_inv_range.w == 0.0) { break; }
+        let delta = (sample_pos - source.center_inv_range.xyz) * source.center_inv_range.w;
+        let fade = max(0.0, 1.0 - dot(delta, delta));
+        light += source.rgb.xyz * fade * fade;
+    }
+    let headroom = max(vec3f(0.0), vec3f(1.0) - particle.color.rgb);
+    output.color = vec4f(particle.color.rgb + headroom * min(light * 0.7, vec3f(0.8)), particle.color.a);
     return output;
 }

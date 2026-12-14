@@ -43,6 +43,7 @@ impl GameLogic {
 
         // C++ GameLogic.cpp:3600 — one TheScriptEngine->UPDATE() per logic frame.
         // The interpreter remains owned and callback-visible throughout the walk.
+        let mut failed = false;
         self.with_script_execution(|engine, world| {
             let mut driver = script_execution_driver::HostScriptExecutionDriver::with_effects(
                 world,
@@ -50,12 +51,17 @@ impl GameLogic {
                 ui.reborrow(),
             );
             if let Err(err) = driver.advance_frame() {
+                failed = true;
                 log::error!("ScriptEngine::update failed: {err}");
             }
         });
         // Flush requests queued outside the action walk as well.
         if let Err(error) = self.apply_script_action_requests_with_effects(None, ui) {
+            failed = true;
             log::error!("script presentation effects: {error}");
+        }
+        if failed {
+            self.mission_script_failures = self.mission_script_failures.saturating_add(1);
         }
 
         let now = self.get_total_play_time();

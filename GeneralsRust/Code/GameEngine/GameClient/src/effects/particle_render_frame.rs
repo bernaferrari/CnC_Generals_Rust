@@ -208,6 +208,7 @@ pub struct ParticleRenderFrame {
     /// C++ W3DParticleSys.cpp:328 — capped source point-group count (not layer instances).
     pub(super) source_particle_count: usize,
     pub(super) preparation_time: std::time::Duration,
+    pub(super) scatter: [ScatterLight; 4],
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
 }
 
@@ -320,6 +321,18 @@ impl ParticleRenderFrame {
                 decay_range: false, decay_color: false, far_attenuation: true, enabled: true,
             });
         }
+        // Use the same short-lived lights as the terrain. Rebuild on every
+        // submission so paused frames and camera changes never accumulate tint.
+        self.scatter = Default::default();
+        let visible = authored.iter().chain(&lights).filter(|light| {
+            light.enabled && light.far_atten_end.is_finite() && light.far_atten_end > 0.01
+                && Vec3::from(light.pos).is_finite() && Vec3::from(light.color).is_finite()
+                && Vec3::from(light.color).max_element() > 0.
+        });
+        for (slot, light) in self.scatter.iter_mut().zip(visible) {
+            slot.center_inv_range = Vec3::from(light.pos).extend(light.far_atten_end.recip()).to_array();
+            slot.rgb = Vec3::from(light.color).clamp(Vec3::ZERO, Vec3::ONE).extend(0.).to_array();
+        }
         lights
     }
 
@@ -339,6 +352,7 @@ impl ParticleRenderFrame {
             particles_rendered: 0,
             source_particle_count: 0,
             preparation_time: std::time::Duration::ZERO,
+            scatter: Default::default(),
             heat_smudges: Vec::new(),
         };
         for system in systems {
@@ -400,6 +414,7 @@ impl ParticleRenderFrame {
             particles_rendered: 0,
             source_particle_count: 0,
             preparation_time: std::time::Duration::ZERO,
+            scatter: Default::default(),
             heat_smudges: Vec::new(),
         };
         for system in systems {
@@ -655,8 +670,16 @@ mod owned_info_tests {
         assert!(frame.heat_smudges.is_empty());
         let lights = frame.scene_accents(&[], 1, false, |_| true);
         assert_eq!(lights.len(), 1);
+        let flash = frame.scatter;
+        assert_eq!(flash[0].rgb[..3], lights[0].color);
+        assert_eq!(flash[1], ScatterLight::default());
+        let mut invalid = lights[0].clone();
+        invalid.far_atten_end = f32::NAN;
+        frame.scene_accents(&[invalid], 1, false, |_| false);
+        assert_eq!(frame.scatter, [ScatterLight::default(); 4]);
         assert!(frame.heat_smudges.is_empty());
         assert!(frame.scene_accents(&lights, 1, true, |_| true).is_empty());
+        assert_eq!(frame.scatter, flash);
         assert_eq!(frame.heat_smudges.len(), 2);
         assert!(frame.heat_smudges[1].world_pos[2] > frame.heat_smudges[0].world_pos[2]);
         frame.batches[0].vertices[0].uv_rect[2] = 0.9;
@@ -872,6 +895,7 @@ mod owned_info_tests {
             particles_rendered: 0,
             source_particle_count: 0,
             preparation_time: std::time::Duration::ZERO,
+            scatter: Default::default(),
             heat_smudges: Vec::new(),
         };
         // Exercise the actual CPU collector without unrelated global SMUD
@@ -1081,6 +1105,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     let chain_bytes = (0..8).map(|i| 4usize << (2 * i)).sum::<usize>();
     assert_eq!(renderer.stats.gpu_memory_used - before, chain_bytes);
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
+    let light = std::cell::Cell::new(ScatterLight::default());
     let mut draw = |remaining, style, name: &str| {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.field_shader = style;
@@ -1133,7 +1158,8 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         particle.alpha = if name == "FireLarge01" && style == FieldShader::Auto { 0. } else { 1. };
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
-        let frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        let mut frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        frame.scatter[0] = light.get();
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -1211,6 +1237,18 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert!(core_light(&impact) > core_light(&original));
         assert!(core_light(&impact) > core_light(&cooling));
         assert_eq!(impact, draw(80, FieldShader::Auto, "Explosion"));
+    }
+    for style in [FieldShader::Plume { motion: 1., density: 1. }, FieldShader::Grit { motion: 1., density: 1. }] {
+        let unlit = draw(80, style, "AnthraxFieldLarge");
+        let mut flash = ScatterLight { center_inv_range: [0., 0., 0., 0.25], rgb: [1., 0., 0., 0.] };
+        light.set(flash);
+        let lit = draw(80, style, "AnthraxFieldLarge");
+        assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).any(|(a,b)| a[0] > b[0]));
+        assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).all(|(a,b)| a[1..] == b[1..]));
+        flash.center_inv_range[0] = 20.;
+        light.set(flash);
+        assert_eq!(unlit, draw(80, style, "AnthraxFieldLarge"));
+        light.set(ScatterLight::default());
     }
     let mut render = |remaining, style| draw(remaining, style, "AnthraxFieldLarge");
     // Same filename, different pixels. Auto must preserve the authored UVs.

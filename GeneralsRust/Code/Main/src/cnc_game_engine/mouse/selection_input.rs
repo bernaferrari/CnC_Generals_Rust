@@ -1,6 +1,27 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
+/// Ctrl-drag edits the current group without selecting any new units.
+/// Preserve the order of survivors, including the original lead unit.
+fn subtract_boxed_units(mut current: Vec<ObjectId>, boxed: &[ObjectId]) -> Option<Vec<ObjectId>> {
+    let before = current.len();
+    let removed: std::collections::HashSet<_> = boxed.iter().copied().collect();
+    current.retain(|id| !removed.contains(id));
+    (before != current.len()).then_some(current)
+}
+
+#[test]
+fn modern_ctrl_drag_preserves_order_allows_empty_and_ignores_misses() {
+    let [a, b, c, d] = [4, 2, 8, 1].map(ObjectId);
+    let group = vec![a, b, c];
+    assert_eq!(subtract_boxed_units(group.clone(), &[d]), None);
+    assert_eq!(
+        subtract_boxed_units(group.clone(), &[b, d]),
+        Some(vec![a, c])
+    );
+    assert_eq!(subtract_boxed_units(group, &[a, c, b]), Some(vec![]));
+}
+
 /// Only refine the plain ground move selected by CommandXlat. Object
 /// interactions, waypoint mode, forced orders and special powers own their
 /// own command types and bypass this step.
@@ -508,7 +529,7 @@ impl CnCGameEngine {
             // the pick is mass-selectable and locally controlled. Otherwise
             // KEEP_MESSAGE so CommandXlat.cpp:3698-3713 can issue DoGuardPosition
             // (enemy, building, or terrain) when UseDoubleClickAttackMove is on.
-            let picked = self.find_object_at_cursor(false);
+            let picked = self.host_pick_selection_at_screen(self.mouse_position);
             if let Some(object_id) = picked {
                 if self.presentation_double_click_consumes(object_id) {
                     self.select_similar_units_for_double_click(object_id, alt_down);
@@ -1042,7 +1063,11 @@ impl CnCGameEngine {
             // from MetaEvent's region, independent of the live cursor.
             let point = (region_lo.x, region_lo.y);
             let context_click = release_behavior == LeftMouseReleaseBehavior::ContextCommand;
-            let target = self.host_pick_object_at_screen(point, context_click);
+            let target = if context_click {
+                self.host_pick_object_at_screen(point, true)
+            } else {
+                self.host_pick_selection_at_screen(point)
+            };
             if context_click {
                 let had_selection = !self.ui_selected_ids(self.current_player_id).is_empty();
                 let target_is_locally_selectable = target
@@ -1157,6 +1182,21 @@ impl CnCGameEngine {
                 selected_units: current,
                 modifier_keys: crate::command_system::ModifierKeys::default(),
             });
+            return;
+        }
+
+        // Alternate mouse leaves Ctrl+LMB free. Shift-add and classic
+        // force-attack gestures keep their existing behavior.
+        if ctrl_down
+            && !shift_down
+            && !alt_down
+            && self.use_alternate_mouse
+            && self.modern_camera_enabled()
+        {
+            if let Some(remaining) = subtract_boxed_units(current, &boxed) {
+                self.host_set_selection_no_sound(self.current_player_id, remaining);
+                self.last_control_group_select = None;
+            }
             return;
         }
 

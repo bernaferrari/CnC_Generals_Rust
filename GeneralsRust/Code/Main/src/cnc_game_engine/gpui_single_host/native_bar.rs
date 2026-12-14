@@ -159,6 +159,60 @@ fn selection_trays_fit_small_and_wide_displays() {
     }
 }
 
+struct GroupStatus {
+    count: usize,
+    selected: bool,
+    mean: f32,
+    critical: usize,
+    weakest: Option<(f32, glam::Vec3)>,
+}
+
+fn group_status(
+    frame: &crate::presentation_frame::PresentationFrame,
+    ids: &[crate::game_logic::ObjectId],
+) -> Option<GroupStatus> {
+    let mut status = GroupStatus {
+        count: 0,
+        selected: true,
+        mean: 0.,
+        critical: 0,
+        weakest: None,
+    };
+    for id in ids {
+        let Ok(i) = frame.objects.binary_search_by_key(&id.0, |o| o.id.0) else {
+            continue;
+        };
+        let unit = &frame.objects[i];
+        if unit.destroyed
+            || unit.sold
+            || unit.health_current <= 0.
+            || !frame.is_owned_by_local(unit)
+        {
+            continue;
+        }
+        let fraction = (unit.health_current / unit.health_max.max(1.)).clamp(0., 1.);
+        status.count += 1;
+        status.mean += fraction;
+        status.selected &= unit.selected;
+        status.critical += usize::from(fraction < 0.25);
+        // Garrisoned members still count, but their hidden positions are not
+        // meaningful camera destinations. Keep the first member on ties.
+        if unit.contained_by.is_none()
+            && !unit.drawable_hidden
+            && unit.position.is_finite()
+            && status.weakest.is_none_or(|(low, _)| fraction < low)
+        {
+            status.weakest = Some((fraction, unit.position));
+        }
+    }
+    if status.count == 0 {
+        return None;
+    }
+    status.mean /= status.count as f32;
+    status.selected &= status.count == frame.selected.len();
+    Some(status)
+}
+
 fn suggested_slot(occupied: u16, exact_match: bool) -> Option<u8> {
     (1..=9)
         .chain([0])
@@ -632,6 +686,7 @@ impl GeneralsGpuiHostView {
         let width = f32::from(window.viewport_size().width);
         let side = engine.side_layout(window);
         let frame = engine.last_presentation_frame.as_ref()?;
+        let console = super::native_side::Console::for_team(frame.local_team());
         let height = side.map_or_else(
             || engine.control_bar.native_panel_height(width),
             |s| s.detail_h - 12.,
@@ -674,7 +729,7 @@ impl GeneralsGpuiHostView {
             .w(px(side.map_or(width, |s| s.width)))
             .h(px(side.map_or(height + 34., |s| s.screen_h)))
             .when(side.is_none(), |d| {
-                d.occlude().bg(rgba(0x091727fb)).border_t_1()
+                d.occlude().bg(rgba(console.recess)).border_t_1()
             })
             .when_some(side, |d, s| {
                 // Only the two opaque islands own pointer events. Terrain in
@@ -688,7 +743,7 @@ impl GeneralsGpuiHostView {
                         .occlude(),
                 )
             })
-            .border_color(rgba(0x6588a6ff))
+            .border_color(rgba(console.rim))
             .text_size(px(font))
             .text_color(rgba(0xe4f0fbff));
         let steel = |top, bottom| {
@@ -712,13 +767,13 @@ impl GeneralsGpuiHostView {
                 "hud-idle" if side.is_some() => Some("icons/hard-hat.svg"),
                 _ => None,
             };
-            let pressed = steel(0x061420ff, 0x16394eff);
+            let pressed = steel(console.recess, console.key);
             let idle = if accent {
                 steel(0x936327ff, 0x382214ff)
             } else {
-                steel(0x246381ff, 0x041624ff)
+                steel(console.reflection, console.recess)
             };
-            let highlighted = steel(0x416f85ff, 0x133548ff);
+            let highlighted = steel(console.reflection, console.key);
             div()
                 .id(id)
                 .h(px(side.map_or(25., |s| s.action_h())))
@@ -739,27 +794,27 @@ impl GeneralsGpuiHostView {
                 } else {
                     9.
                 }))
-                .bg(rgba(if accent { 0x2d4052ff } else { 0x1a3249ff }))
+                .bg(rgba(if accent { 0x68451cff } else { console.key }))
                 .cursor_pointer()
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(side.is_none(), |d| {
-                    d.hover(|d| d.bg(rgba(0x32536eff)).text_color(rgba(0xffffffff)))
+                    d.hover(move |d| d.bg(rgba(console.reflection)).text_color(rgba(0xffffffff)))
                 })
                 .when(side.is_some(), |d| {
                     d.relative()
                         .border_1()
-                        .border_color(rgba(if accent { 0xc8a467ff } else { 0x617e8cff }))
+                        .border_color(rgba(if accent { 0xc8a467ff } else { console.rim }))
                         .bg(idle)
-                        .text_color(rgba(if accent { 0xffdd94ff } else { 0xb6e7faff }))
+                        .text_color(rgba(if accent { 0xffdd94ff } else { console.light }))
                         .hover(move |d| {
                             d.bg(highlighted)
-                                .border_color(rgba(0x9bdfffff))
+                                .border_color(rgba(console.light))
                                 .text_color(rgba(0xffffffff))
                         })
                         .active(move |d| {
                             d.bg(pressed)
-                                .border_color(rgba(0x304a5aff))
-                                .text_color(rgba(0x83bfd6ff))
+                                .border_color(rgba(console.panel))
+                                .text_color(rgba(console.light))
                         })
                 })
                 .when_some(icon, |d, path| {
@@ -844,11 +899,13 @@ impl GeneralsGpuiHostView {
             .flex()
             .items_center()
             .justify_between()
-            .bg(rgba(0x102438ff))
+            .bg(rgba(console.panel))
             .border_b_1()
-            .border_color(rgba(0x304b65ff))
+            .border_color(rgba(console.rim))
             .px(px(padding));
         let mut queued = 0;
+        let mut producers = 0;
+        let mut furthest = 0_f32;
         if !replay {
             let mut idle = 0;
             for object in &frame.objects {
@@ -857,6 +914,9 @@ impl GeneralsGpuiHostView {
                 }
                 if modern && active_producer(frame, object) {
                     queued += object.production_queue.len();
+                    producers += 1;
+                    furthest =
+                        furthest.max(object.production_queue[0].progress_ratio.clamp(0., 1.));
                 }
             }
             let idle_button = button(
@@ -964,6 +1024,8 @@ impl GeneralsGpuiHostView {
         let mut side_cash = None;
         if !replay {
             let money = formatted_supplies(frame.local_supplies as u64);
+            // Reserve the full balance and income first on narrow docks.
+            let mut balance_width = money.len() as f32 * (font + 2.) * 0.69;
             let mut balance = div()
                 .flex()
                 .flex_col()
@@ -975,15 +1037,22 @@ impl GeneralsGpuiHostView {
                 .text_color(rgba(0xffd188ff))
                 .child(money);
             if let Some(rate) = rate.filter(|&value| value > 0) {
+                let income = format!("+{}/min", formatted_supplies(u64::from(rate)));
+                balance_width = balance_width.max(income.len() as f32 * font * 0.66);
                 balance = balance.child(
                     div()
                         .text_size(px(side.map_or(10.5, |_| (font - 1.).max(10.))))
                         .line_height(px(side.map_or(11., |_| font)))
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(rgba(0x82d8baff))
-                        .child(format!("+{}/min", formatted_supplies(u64::from(rate)))),
+                        .child(income),
                 );
             }
+            let badge_width = (font * 3.5).clamp(42., 64.);
+            let show_badge = modern
+                && side.map_or(width >= 1240., |s| {
+                    s.width - s.cash_h - 28. >= balance_width + badge_width
+                });
             let cash = div()
                 .h_full()
                 .flex_none()
@@ -996,11 +1065,42 @@ impl GeneralsGpuiHostView {
                 .when(side.is_none(), |d| d.border_x_1())
                 .border_color(rgba(0x365169ff))
                 .bg(rgba(if self.economy.open {
-                    0x284864ff
+                    console.key
                 } else {
-                    0x091a2bff
+                    console.recess
                 }))
                 .child(balance)
+                .when(show_badge, |d| {
+                    let count = if queued > 99 {
+                        "99+".into()
+                    } else {
+                        queued.to_string()
+                    };
+                    d.child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_col()
+                            .w(px(badge_width))
+                            .text_color(rgba(console.light))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .gap(px(3.))
+                                    .text_size(px(font.min(15.)))
+                                    .line_height(px(font.min(15.) + 3.))
+                                    .child(
+                                        gpui_kit::component::Icon::default()
+                                            .path("icons/clock.svg")
+                                            .size(px(font.min(15.))),
+                                    )
+                                    .child(count),
+                            )
+                            .child(meter(furthest, console.light)),
+                    )
+                })
                 .when_some(side, |d, s| {
                     d.absolute()
                         .top(px(s.cash_y))
@@ -1011,19 +1111,29 @@ impl GeneralsGpuiHostView {
                         .h(px(s.cash_h))
                         .rounded(px(3.))
                         .border_1()
-                        .when(!self.economy.open, |d| d.bg(steel(0x04101aff, 0x102633ff)))
+                        .when(!self.economy.open, |d| {
+                            d.bg(steel(console.recess, console.panel))
+                        })
                 });
             let cash = if modern {
-                let hint = HudTip::new(
-                    "Production overview".into(),
+                let activity = if queued == 0 {
+                    "No active orders".into()
+                } else {
                     format!(
-                        "{queued} queued across all producers. Income is estimated from money earned over the last minute of game time."
+                        "Active producers {producers} · Furthest order {:.0}%",
+                        furthest * 100.
+                    )
+                };
+                let hint = HudTip::new(
+                    format!("Production overview · {queued} queued"),
+                    format!(
+                        "{activity}\nIncome is estimated from money earned over the last minute of game time."
                     ),
                     "Locate producers, repeat units or manage waiting orders",
                 );
                 cash.id("production-overview")
                     .cursor_pointer()
-                    .hover(|d| d.bg(rgba(0x25465fff)))
+                    .hover(move |d| d.bg(rgba(console.reflection)))
                     .when(tips, |b| {
                         b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
                     })
@@ -1053,9 +1163,9 @@ impl GeneralsGpuiHostView {
                 .justify_center()
                 .rounded(px(3.))
                 .border_1()
-                .border_color(rgba(0x638da2ff))
-                .bg(steel(0x285871ff, 0x081926ff))
-                .text_color(rgba(0xb5ecffff))
+                .border_color(rgba(console.rim))
+                .bg(steel(console.reflection, console.recess))
+                .text_color(rgba(console.light))
                 .cursor_pointer()
                 .hover(|d| {
                     d.border_color(rgba(0xffdf8aff))
@@ -1139,40 +1249,27 @@ impl GeneralsGpuiHostView {
                 let Some(ids) = player.hotkey_squad(slot) else {
                     continue;
                 };
-                let mut total = 0.;
-                let mut count = 0;
-                let mut selected = true;
-                for unit in ids
-                    .iter()
-                    .filter_map(|id| {
-                        frame
-                            .objects
-                            .binary_search_by_key(&id.0, |o| o.id.0)
-                            .ok()
-                            .map(|i| &frame.objects[i])
-                    })
-                    .filter(|unit| {
-                        !unit.destroyed
-                            && !unit.sold
-                            && unit.health_current > 0.
-                            && frame.is_owned_by_local(unit)
-                    })
-                {
-                    count += 1;
-                    total += (unit.health_current / unit.health_max.max(1.)).clamp(0., 1.);
-                    selected &= unit.selected;
-                }
-                if count == 0 {
+                let Some(status) = group_status(frame, ids) else {
                     continue;
-                }
+                };
                 occupied |= 1 << slot;
-                selected &= count == frame.selected.len();
+                let selected = status.selected;
+                let count = status.count;
                 exact_match |= selected;
-                let health = total / count as f32;
+                let health = status.mean;
+                let critical = modern && status.critical > 0;
+                let warning = if critical {
+                    format!(" · {} below 25%", status.critical)
+                } else {
+                    String::new()
+                };
+                let can_focus =
+                    modern && engine.modern_camera_enabled() && status.weakest.is_some();
+                let epoch = engine.host_direct_visual_world_epoch;
                 let hint = HudTip::new(
                     format!("Group {slot}"),
                     format!(
-                        "Strength ×{count} · {:.0}% average health\nCtrl+{slot} replaces · Shift+{slot} adds to selection{}",
+                        "Strength ×{count} · {:.0}% average health{warning}\nCtrl+{slot} replaces · Shift+{slot} adds to selection{}",
                         health * 100.,
                         if modern {
                             format!("\nCtrl+Shift+{slot} adds units to the group")
@@ -1180,7 +1277,11 @@ impl GeneralsGpuiHostView {
                             String::new()
                         }
                     ),
-                    "Double-tap the number to center",
+                    if can_focus {
+                        "Right-click to view the weakest visible member"
+                    } else {
+                        "Double-tap the number to center"
+                    },
                 );
                 let cell_width = (width * 0.052 - 4.).clamp(30., 58.);
                 let mut cell = div()
@@ -1193,9 +1294,9 @@ impl GeneralsGpuiHostView {
                     .overflow_hidden()
                     .rounded_sm()
                     .border_1()
-                    .border_color(rgba(if selected { 0x8bdbeeff } else { 0x365169ff }))
-                    .bg(rgba(if selected { 0x234c61f5 } else { 0x0d2339f5 }))
-                    .hover(|d| d.bg(rgba(0x294766ff)))
+                    .border_color(rgba(if selected { console.light } else { console.rim }))
+                    .bg(rgba(if selected { console.key } else { console.panel }))
+                    .hover(move |d| d.bg(rgba(console.reflection)))
                     .child(
                         div()
                             .flex()
@@ -1207,8 +1308,16 @@ impl GeneralsGpuiHostView {
                             .child(
                                 div()
                                     .font_weight(FontWeight::BOLD)
-                                    .text_color(rgba(0xffce80ff))
-                                    .child(slot.to_string()),
+                                    .text_color(rgba(if critical {
+                                        health_tone(0.)
+                                    } else {
+                                        0xffce80ff
+                                    }))
+                                    .child(if critical {
+                                        format!("{slot}!")
+                                    } else {
+                                        slot.to_string()
+                                    }),
                             )
                             .child(
                                 div()
@@ -1218,6 +1327,29 @@ impl GeneralsGpuiHostView {
                     );
                 if modern {
                     cell = cell.child(meter(health, health_tone(health)));
+                    if can_focus {
+                        cell = cell.on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |view, _, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(e) = view.engine.as_mut()
+                                    && e.host_direct_visual_world_epoch == epoch
+                                    && e.native_bar_visible()
+                                    && e.host_effective_input_enabled()
+                                    && e.modern_production_enabled()
+                                    && let Some(player) =
+                                        e.game_logic.get_player(e.current_player_id)
+                                    && let Some(ids) = player.hotkey_squad(slot)
+                                    && let Some(frame) = e.last_presentation_frame.as_ref()
+                                    && let Some((_, pos)) =
+                                        group_status(frame, ids).and_then(|s| s.weakest)
+                                {
+                                    e.modern_focus_group(pos);
+                                    cx.notify();
+                                }
+                            }),
+                        );
+                    }
                 }
                 groups = groups.child(
                     cell.when(tips, |d| {
@@ -1331,9 +1463,9 @@ impl GeneralsGpuiHostView {
                     .w(px(detail_width + 12.))
                     .occlude()
                     .border_1()
-                    .bg(steel(0x07121cff, 0x142a38ff))
+                    .bg(steel(console.recess, console.panel))
             })
-            .border_color(rgba(0x304761ff))
+            .border_color(rgba(console.rim))
             .p(px(padding))
             .flex()
             .flex_col()
@@ -2048,8 +2180,8 @@ impl GeneralsGpuiHostView {
                         .overflow_hidden()
                         .rounded_sm()
                         .border_1()
-                        .border_color(rgba(if index == 0 { 0xffcc75ff } else { 0x56738fff }))
-                        .bg(rgba(0x213e58ff))
+                        .border_color(rgba(if index == 0 { 0xffcc75ff } else { console.rim }))
+                        .bg(rgba(console.key))
                         .cursor_pointer()
                         .flex()
                         .items_center()
@@ -2244,6 +2376,51 @@ mod tests {
             |_, id| ids.push(id),
         );
         assert_eq!(ids, [ObjectId(19)]);
+    }
+
+    #[test]
+    fn group_health_distinguishes_critical_members_and_tracks_live_focus() {
+        use crate::game_logic::{GameLogic, ObjectId, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("Scout");
+        template.set_health(100.);
+        logic.templates.insert("Scout".into(), template);
+        let id = logic
+            .create_object("Scout", Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let anchor = frame.objects.iter().find(|o| o.id == id).unwrap().clone();
+        let ids = [10, 11, 12, 13, 14, 15, 16].map(ObjectId);
+        frame.objects = ids[..6]
+            .iter()
+            .map(|&id| {
+                let mut o = anchor.clone();
+                o.id = id;
+                o.owner_player_id = Some(if id.0 == 13 { 1 } else { 0 });
+                o.position.x = id.0 as f32;
+                o.health_max = 100.;
+                o.health_current = match id.0 {
+                    10 => 100.,
+                    11 => 20.,
+                    _ => 5.,
+                };
+                o.destroyed = id.0 == 14;
+                o.sold = id.0 == 15;
+                o.drawable_hidden = id.0 == 12;
+                o
+            })
+            .collect();
+        let status = group_status(&frame, &ids).unwrap();
+        assert_eq!((status.count, status.critical), (3, 2));
+        assert!((status.mean - 1.25 / 3.).abs() < 0.001);
+        assert_eq!(status.weakest.unwrap().1.x, 11.);
+        frame.objects[1].health_current = 0.;
+        assert_eq!(
+            group_status(&frame, &ids).unwrap().weakest.unwrap().1.x,
+            10.
+        );
+        assert!(group_status(&frame, &ids[3..]).is_none());
     }
 
     #[test]

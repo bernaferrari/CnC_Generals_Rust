@@ -1044,12 +1044,17 @@ impl Render for MenuView {
             let state = window.use_keyed_state("report-comparison", cx, |_, _| score::ReportTab::default());
             (*state.read(cx), state)
         });
-        let search = self.frame.screen.options.as_ref().map(|_| {
+        let search = self.frame.screen.options.as_ref().map(|layout| {
             self.options_search.get_or_insert_with(|| {
+                let prompt = if layout.build_shortcuts.is_some() {
+                    "Search settings and shortcuts"
+                } else {
+                    "Search settings"
+                };
                 let field = MenuText {
                     name: options_style::SEARCH_FIELD.into(),
-                    label: "Search settings".into(),
-                    placeholder: "Search settings".into(),
+                    label: prompt.into(),
+                    placeholder: prompt.into(),
                     value: String::new(),
                     enabled: true,
                     max_bytes: 96,
@@ -1063,13 +1068,19 @@ impl Render for MenuView {
                 input
             }).clone()
         });
-        let filtered = self.frame.screen.options.as_ref().and_then(|layout| {
-            layout.filtered(search.as_ref()?.read(cx).value(), &self.frame.screen.controls)
+        let results = self.frame.screen.options.as_ref().and_then(|layout| {
+            layout.search_results(search.as_ref()?.read(cx).value(), &self.frame.screen.controls)
         });
+        let (filtered, guide) = match results {
+            Some((layout, shortcuts)) => (Some(layout), shortcuts),
+            None => {
+                let guide = self.frame.screen.options.as_ref().and_then(|layout| {
+                    layout.shortcut_guide(self.options_area, &self.frame.screen.controls, window, cx)
+                });
+                (None, guide)
+            }
+        };
         let options = filtered.as_ref().or(self.frame.screen.options.as_ref());
-        let guide = options.and_then(|layout| {
-            layout.shortcut_guide(self.options_area, &self.frame.screen.controls, window, cx)
-        });
         let skirmish_screen = self.frame.screen.uses_skirmish_layout();
         let structured_screen = self.current_layout() == lan::LAYOUT
             || shell_screen

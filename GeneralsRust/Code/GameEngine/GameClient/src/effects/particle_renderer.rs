@@ -129,6 +129,21 @@ pub struct ParticleUniforms {
     pub source_z_up: u32,
 }
 
+// Only particle draws use the light tail. Decals and heat retain the camera ABI.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Default)]
+struct ScatterLight {
+    center_inv_range: [f32; 4],
+    rgb: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct ParticleViewUpload {
+    camera: ParticleUniforms,
+    lights: [ScatterLight; 4],
+}
+
 impl Default for ParticleUniforms {
     fn default() -> Self {
         Self {
@@ -628,7 +643,7 @@ impl ParticleViewBuffers {
         // Create uniform buffer
         let uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("Particle Uniforms"),
-            size: std::mem::size_of::<ParticleUniforms>() as u64,
+            size: std::mem::size_of::<ParticleViewUpload>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1153,8 +1168,8 @@ impl ParticleRenderer {
         });
 
         let alpha_pipeline = alpha("Particle Alpha Pipeline", "vs_main", "fs_main");
-        let plume_pipeline = alpha("Plume", "vs_soft", "fs_plume");
-        let grit_pipeline = alpha("Grit", "vs_soft", "fs_grit");
+        let plume_pipeline = alpha("Plume", "vs_scatter", "fs_plume");
+        let grit_pipeline = alpha("Grit", "vs_scatter", "fs_grit");
         let glow_pipeline = additive("Glow", "vs_field", "fs_glow");
         let spark_pipeline = additive("Spark", "vs_field", "fs_spark");
         let wave_pipeline = additive("Wave", "vs_field", "fs_wave");
@@ -1632,7 +1647,10 @@ impl ParticleRenderer {
         self.queue.write_buffer(
             &view.uniform_buffer,
             0,
-            bytemuck::cast_slice(&[prepared.uniforms]),
+            bytemuck::bytes_of(&ParticleViewUpload {
+                camera: prepared.uniforms,
+                lights: prepared.scatter,
+            }),
         );
         view.upload_batch_instances(
             &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,

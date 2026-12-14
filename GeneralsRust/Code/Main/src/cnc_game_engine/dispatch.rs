@@ -1375,6 +1375,10 @@ impl CnCGameEngine {
             }
         }
 
+        let (render_size, render_frame_stats) = {
+            let renderer = self.ww3d.lock();
+            (renderer.surface_size(), renderer.last_frame_stats().to_string())
+        };
         let (window_outer_x, window_outer_y, window_outer_w, window_outer_h) =
             self.runtime_host_window_outer_rect();
         let gadget_hits = self.runtime_host_hittable_gadget_hits();
@@ -1523,7 +1527,8 @@ impl CnCGameEngine {
             present_collect_ms: self.render_pipeline.debug_last_collect_ms(),
             present_terrain_ms: self.render_pipeline.debug_last_terrain_ms(),
             present_forward_ms: self.render_pipeline.debug_last_forward_ms(),
-            render_frame_stats: self.ww3d.lock().last_frame_stats().to_string(),
+            render_size,
+            render_frame_stats,
             camera_pos: format!(
                 "{:.1},{:.1},{:.1}",
                 self.game_logic.session_view.camera.camera_position.x,

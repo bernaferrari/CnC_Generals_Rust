@@ -154,6 +154,24 @@ fn resolve_path_candidate(candidate: &str) -> Option<PathBuf> {
     find_map_file(candidate)
 }
 
+// A mounted MapsZH archive exposes Maps/<stem>/<stem>.map. Keep explicit
+// paths and loose overrides ahead of that convention, including mod maps.
+fn resolve_requested_mission(name: &str) -> Option<(String, PathBuf)> {
+    if let Some(path) = resolve_path_candidate(name) {
+        return Some((name.to_owned(), path));
+    }
+    let name = name.trim();
+    if name.contains(['/', '\\']) {
+        return None;
+    }
+    let stem = name.strip_suffix(".map").unwrap_or(name);
+    if stem.is_empty() || !stem.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        return None;
+    }
+    let canonical = format!("Maps/{stem}/{stem}.map");
+    resolve_path_candidate(&canonical).map(|path| (canonical, path))
+}
+
 fn resolve_first_existing(candidates: &[&str]) -> Option<(String, PathBuf)> {
     for candidate in candidates {
         if let Some(path) = resolve_path_candidate(candidate) {
@@ -305,7 +323,7 @@ pub fn run_golden_campaign_ex(
     let (campaign_resolved, (campaign_scripts_resolved, campaign_script_count)) = logic
         .with_own_services(|| {
             let resolved = match map_name {
-                Some(name) => resolve_path_candidate(name).map(|p| (name.to_string(), p)),
+                Some(name) => resolve_requested_mission(name),
                 None => resolve_first_existing(CAMPAIGN_MAP_CANDIDATES),
             };
             let scripts = resolved
@@ -427,6 +445,7 @@ pub fn run_golden_campaign_ex(
     let mut local_victory_observed = false;
     let mut first_caption_frame = None;
     let mut first_caption_label = None;
+    let failures_before = logic.mission_script_failures;
     let script_counter_before = logic.mission_script_counter;
     let frame_before = logic.get_frame();
     for _ in 0..frames {
@@ -439,6 +458,12 @@ pub fn run_golden_campaign_ex(
             })?;
         } else {
             logic.update_with_script_effects(Default::default())?;
+        }
+        if logic.mission_script_failures != failures_before {
+            return Err(generals_sim::GameLogicError::Configuration(format!(
+                "Campaign {host_map_identity} script execution failed at frame {}",
+                logic.get_frame()
+            )));
         }
         // QuickVictory has a one-frame timer. Observe the action before
         // advancing again, even when the requested run continues past it.
@@ -783,6 +808,14 @@ mod tests {
                 "retail residual should install and decode campaign scripts: {report}"
             );
         }
+    }
+
+    #[test]
+    fn short_mission_name_loads_the_requested_archive_entry() {
+        let result = run_golden_campaign_ex(Some("MD_CHI01"), 3, true).unwrap();
+        assert!(result.retail_campaign_map_loaded, "{}", format_campaign_report(&result));
+        assert!(result.host_map_identity.contains("MD_CHI01"));
+        assert!(result.mission_scripts_installed_count > 0);
     }
 
     #[test]

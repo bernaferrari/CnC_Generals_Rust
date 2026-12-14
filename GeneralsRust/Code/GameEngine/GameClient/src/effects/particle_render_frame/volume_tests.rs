@@ -11,6 +11,7 @@ fn frame() -> ParticleRenderFrame {
         particles_rendered: 0,
         source_particle_count: 0,
         preparation_time: std::time::Duration::ZERO,
+        scatter: Default::default(),
         heat_smudges: Vec::new(),
     }
 }

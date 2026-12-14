@@ -300,6 +300,41 @@ pub(super) fn modern_local_focus_target(
         && crate::unit_control::UnitControlSystem::presentation_is_selectable(object)
 }
 
+/// Only a selection gesture can look past a structure. Context orders,
+/// placement, hover and command targeting retain their original ray hits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ScreenPick {
+    Standard,
+    ModernSelection,
+    Context,
+    Hover,
+}
+
+fn prefer_mobile_over_structure(
+    frame: &crate::presentation_frame::PresentationFrame,
+    picked: ObjectId,
+    hit: impl Fn(&crate::presentation_frame::RenderableObject) -> Option<f32>,
+    blocked: impl Fn(ObjectId) -> bool,
+) -> ObjectId {
+    if !frame
+        .objects
+        .iter()
+        .any(|o| o.id == picked && o.is_structure)
+    {
+        return picked;
+    }
+    frame
+        .objects
+        .iter()
+        .filter(|o| o.is_mobile && !o.is_structure && modern_local_focus_target(frame, o))
+        .filter_map(|o| {
+            let t = hit(o)?;
+            (t.is_finite() && t >= 0.0 && !blocked(o.id)).then_some((t, o.id))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0)))
+        .map_or(picked, |(_, id)| id)
+}
+
 /// Modern shortcuts operate on controllable objects, even in a mirror match.
 /// Only the selected category participates, so inspecting a building cannot
 /// prevent a switch to builders or units.
@@ -460,7 +495,21 @@ impl CnCGameEngine {
         screen: (f32, f32),
         command_context: bool,
     ) -> Option<ObjectId> {
-        self.host_pick_object_at_screen_ex(screen, command_context, false)
+        let mode = if command_context {
+            ScreenPick::Context
+        } else {
+            ScreenPick::Standard
+        };
+        self.host_pick_object_at_screen_ex(screen, mode)
+    }
+
+    pub(super) fn host_pick_selection_at_screen(&self, screen: (f32, f32)) -> Option<ObjectId> {
+        let mode = if self.modern_camera_enabled() && self.use_alternate_mouse {
+            ScreenPick::ModernSelection
+        } else {
+            ScreenPick::Standard
+        };
+        self.host_pick_object_at_screen_ex(screen, mode)
     }
 
     /// C++ `SelectionXlat.cpp:429` mouseover hardcodes `getPickTypesForContext(true)`.
@@ -469,15 +518,15 @@ impl CnCGameEngine {
         if self.native_bar_visible() && !self.mouse_cursor_seen {
             return None;
         }
-        self.host_pick_object_at_screen_ex(self.mouse_position, true, true)
+        self.host_pick_object_at_screen_ex(self.mouse_position, ScreenPick::Hover)
     }
 
     fn host_pick_object_at_screen_ex(
         &self,
         screen: (f32, f32),
-        command_context: bool,
-        hover_force_attackable: bool,
+        mode: ScreenPick,
     ) -> Option<ObjectId> {
+        let command_context = matches!(mode, ScreenPick::Context | ScreenPick::Hover);
         if self.host_pixel_blocked_by_opaque_window(screen) {
             return None;
         }
@@ -513,7 +562,7 @@ impl CnCGameEngine {
             self.host_armed_gui_command_options(),
             self.host_selection_has_flame_weapon(),
         );
-        if hover_force_attackable {
+        if mode == ScreenPick::Hover {
             profile.include_force_attackable = true;
         }
         let ray_dir = ray_end - ray_start;
@@ -530,9 +579,17 @@ impl CnCGameEngine {
             frame, ray_start, ray_dir, player_team, prioritize_enemy_targets, hit,
         );
         let extra = pick_widened_context_target_along_ray(frame, profile, hit);
-        closer_presentation_pick_along_ray(frame, hit, standard, extra)
-        .filter(|&id| !self.host_object_id_blocked_by_opaque_hud(id))
-        .map(|id| self.remap_ignored_in_gui_pick(frame, id))
+        let picked = closer_presentation_pick_along_ray(frame, hit, standard, extra)?;
+        let picked = if mode == ScreenPick::ModernSelection && !profile_has_widened_bits(profile) {
+            prefer_mobile_over_structure(frame, picked, hit, |id| {
+                self.host_object_id_blocked_by_opaque_hud(id)
+            })
+        } else {
+            picked
+        };
+        Some(picked)
+            .filter(|&id| !self.host_object_id_blocked_by_opaque_hud(id))
+            .map(|id| self.remap_ignored_in_gui_pick(frame, id))
     }
 
     fn remap_ignored_in_gui_pick(
@@ -2002,6 +2059,48 @@ mod idle_worker_selection_tests {
             selection_id: ObjectId(selected),
             focus_position: glam::Vec3::new(x, 0.0, x + 10.0),
         }
+    }
+
+    #[test]
+    fn modern_selection_prefers_nearest_visible_local_unit_only_on_a_structure_hit() {
+        use crate::game_logic::{GameLogic, KindOf, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("Dozer");
+        template.add_kind_of(KindOf::Selectable);
+        template.add_kind_of(KindOf::Vehicle);
+        template.set_health(80.);
+        logic.templates.insert("Dozer".into(), template);
+        let id = logic
+            .create_object("Dozer", Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let mut unit = frame.objects.iter().find(|o| o.id == id).unwrap().clone();
+        unit.is_mobile = true;
+        unit.selectable = true;
+        unit.owner_player_id = Some(0);
+        frame.objects = (1..=6)
+            .map(|n| {
+                let mut o = unit.clone();
+                o.id = ObjectId(n);
+                o
+            })
+            .collect();
+        frame.objects[0].is_structure = true;
+        frame.objects[1].owner_player_id = Some(1);
+        frame.objects[2].drawable_hidden = true;
+        frame.objects.reverse();
+        let ray = |o: &crate::presentation_frame::RenderableObject| Some(o.id.0 as f32);
+        let pick = |base, blocked| {
+            prefer_mobile_over_structure(&frame, ObjectId(base), ray, |id| id == ObjectId(blocked))
+        };
+        assert_eq!(pick(1, 0), ObjectId(4));
+        assert_eq!(pick(1, 4), ObjectId(5));
+        assert_eq!(pick(6, 0), ObjectId(6));
+        assert_eq!(
+            prefer_mobile_over_structure(&frame, ObjectId(1), |_| None, |_| false),
+            ObjectId(1)
+        );
     }
 
     #[test]

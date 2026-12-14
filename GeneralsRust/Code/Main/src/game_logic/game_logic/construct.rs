@@ -544,6 +544,7 @@ impl GameLogic {
             ai_manager: AIManager::with_team_factory(team_factory),
             scripts_loaded: false,
             mission_script_counter: 0,
+            mission_script_failures: 0,
             queued_audio_events: Default::default(),
             ambient_sound_retries: AmbientSoundRetries::default(),
             command_queue: VecDeque::new(),

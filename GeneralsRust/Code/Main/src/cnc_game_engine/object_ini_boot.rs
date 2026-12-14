@@ -192,6 +192,7 @@ const STANDALONE_DEFINITION_PATHS: &[&str] = &[
     "Data/INI/GameData.ini",
     "Data/INI/Default/Multiplayer.ini",
     "Data/INI/Multiplayer.ini",
+    "Data/INI/Rank.ini",
     "Data/INI/Default/PlayerTemplate.ini",
     "Data/INI/PlayerTemplate.ini",
     "Data/INI/Default/Locomotor.ini",

@@ -2,6 +2,8 @@
 //!
 //! Writes the baseline under `LONE_EAGLE_BENCH_OUTPUT_DIR` or `GeneralsRust/docs`.
 //! Set `LONE_EAGLE_BENCH_MODE` to `windowed` or `headless` to run one mode.
+//! LONE_EAGLE_BENCH_WINDOW=1920x1080 requests a logical window size.
+//! LONE_EAGLE_BENCH_SURFACE=3840x2160 requires those rendered pixels throughout sampling.
 //! Set `LONE_EAGLE_BENCH_SAMPLE=1` to include a macOS call stack capture.
 
 use generals_main::executable_smoke::SmokeOptions;
@@ -15,6 +17,7 @@ use std::time::{Duration, Instant};
 
 #[derive(Default, Clone)]
 struct Snap {
+    render_size: Option<(u32, u32)>,
     state: String,
     frame: u32,
     windowed_presented_frames: Option<u64>,
@@ -52,6 +55,20 @@ impl Snap {
     }
 }
 
+fn dimensions(value: &str) -> Option<(u32, u32)> {
+    let (w, h) = value.trim().split_once('x')?;
+    let size = (w.parse().ok()?, h.parse().ok()?);
+    (size.0 > 0 && size.1 > 0).then_some(size)
+}
+
+fn requested_size(key: &str) -> Option<(u32, u32)> {
+    let value = std::env::var_os(key)?;
+    Some(value.to_str().and_then(dimensions).unwrap_or_else(|| {
+        eprintln!("{key} must be WIDTHxHEIGHT in positive pixels");
+        std::process::exit(2);
+    }))
+}
+
 fn parse_status(path: &Path) -> Option<Snap> {
     let text = fs::read_to_string(path).ok()?;
     if text.trim().is_empty() {
@@ -70,6 +87,7 @@ fn parse_status(path: &Path) -> Option<Snap> {
             continue;
         }
         match k.trim() {
+            "render_size" => s.render_size = dimensions(v),
             "state" => s.state = v.trim().to_string(),
             "frame" => s.frame = v.trim().parse().unwrap_or(0),
             "windowed_presented_frames" => s.windowed_presented_frames = v.trim().parse().ok(),
@@ -123,6 +141,7 @@ fn find_generals_exe() -> Option<PathBuf> {
 
 #[cfg_attr(test, derive(Default))]
 struct BenchNumbers {
+    render_size: Option<(u32, u32)>,
     mode: &'static str,
     ticks: u32,
     frames: u64,
@@ -209,6 +228,9 @@ fn run_mode(
         "-runtime_host=windowed"
     };
 
+    let expected = windowed.then(|| requested_size("LONE_EAGLE_BENCH_SURFACE")).flatten();
+    let mut first_size = None;
+    let mut resized = false;
     let mut command = Command::new(&exe);
     if windowed {
         if let Ok(value) = std::env::var("LONE_EAGLE_BENCH_FPS") {
@@ -348,6 +370,7 @@ fn run_mode(
                                 && let Some(frame) = snap.rendered_frames(windowed)
                                 && let Some(completion_frame) = snap.completion_frames(windowed)
                             {
+                                first_size = snap.render_size;
                                 measure_start = Some(Instant::now());
                                 start_logic = snap.logic_frame;
                                 start_frame = frame;
@@ -377,6 +400,7 @@ fn run_mode(
                         } else if let Some(frame) = snap.rendered_frames(windowed)
                             && let Some(completion_frame) = snap.completion_frames(windowed)
                         {
+                            resized |= first_size != snap.render_size;
                             // Status polls can skip frames. When the two deltas
                             // agree, the latest GPU timing is from a real present.
                             let rendered = frame.saturating_sub(last_rendered_frame);
@@ -511,7 +535,17 @@ fn run_mode(
         ));
     }
 
+    if windowed && resized {
+        return Err("Render surface changed during sampling. Repeat at a fixed size.".into());
+    }
+    if let Some((w, h)) = first_size {
+        eprintln!("lone_eagle_bench: {launch} render surface {w}x{h}");
+    }
+    if let Some((w, h)) = expected && first_size != expected {
+        return Err(format!("Expected a {w}x{h} surface, measured {first_size:?}. Check window size and display scale."));
+    }
     Ok(BenchNumbers {
+        render_size: first_size,
         mode: if launch == "headless" {
             "headless"
         } else {
@@ -537,6 +571,17 @@ fn run_mode(
 #[cfg(test)]
 mod tests {
     use super::{BenchNumbers, Snap};
+
+    #[test]
+    fn dimensions_come_from_the_renderer_instead_of_the_outer_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("status.txt");
+        std::fs::write(&path, "window_outer_w=1920\nwindow_outer_h=1103\nrender_size=3840x2160\n").unwrap();
+        assert_eq!(super::parse_status(&path).unwrap().render_size, Some((3840, 2160)));
+        for s in ["0x0", "3840", "x1080", "1920x-1", "1920x1080x2"] {
+            assert_eq!(super::dimensions(s), None);
+        }
+    }
 
     #[test]
     fn presentation_target_never_changes_logic_settings() {
@@ -638,6 +683,9 @@ fn write_docs(path: &Path, rows: &[BenchNumbers], notes: &str) -> std::io::Resul
         "Present breakdown comes from `RenderPipeline::execute` residuals (`present_collect_ms` / `present_terrain_ms` / `present_forward_ms`). These are wall-clock durations of CPU stages, including any waits inside them."
     )?;
     for r in rows {
+        if let Some((w, h)) = r.render_size {
+            writeln!(f, "- **{}** rendered at {w} × {h} pixels.", r.mode)?;
+        }
         if let Some(p95) = r.p95_present_ms {
             writeln!(f, "- **{}** sampled CPU present time at the 95th percentile was {p95:.3} ms.", r.mode)?;
         }
@@ -680,7 +728,8 @@ fn main() {
             .and_then(|s| s.parse().ok())
             .unwrap_or(600),
     );
-    let windowed = ("windowed", 1280, 720, n_frames);
+    let (width, height) = requested_size("LONE_EAGLE_BENCH_WINDOW").unwrap_or((1280, 720));
+    let windowed = ("windowed", width, height, n_frames);
     let headless = ("headless", 640, 480, 1);
     let both = [windowed, headless];
     let modes = match std::env::var("LONE_EAGLE_BENCH_MODE").as_deref() {

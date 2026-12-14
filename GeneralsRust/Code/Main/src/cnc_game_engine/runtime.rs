@@ -127,6 +127,7 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) present_terrain_ms: f32,
     pub(super) present_forward_ms: f32,
     /// Last submitted WW3D frame counters (passes, GPU objects created).
+    pub(super) render_size: (u32, u32),
     pub(super) render_frame_stats: String,
     pub(super) camera_pos: String,
     pub(super) camera_target: String,
@@ -457,6 +458,7 @@ impl RuntimeHostBridge {
             present_collect_ms: 0.0,
             present_terrain_ms: 0.0,
             present_forward_ms: 0.0,
+            render_size: (0, 0),
             render_frame_stats: String::new(),
             camera_pos: String::new(),
             camera_target: String::new(),
@@ -706,6 +708,8 @@ impl RuntimeHostBridge {
             "present_forward_ms={:.3}\n",
             snapshot.present_forward_ms
         ));
+        let (width, height) = snapshot.render_size;
+        payload.push_str(&format!("render_size={width}x{height}\n"));
         payload.push_str(&format!("render_frame_stats={}\n", snapshot.render_frame_stats));
         payload.push_str(&format!("camera_pos={}\n", snapshot.camera_pos));
         payload.push_str(&format!("camera_target={}\n", snapshot.camera_target));

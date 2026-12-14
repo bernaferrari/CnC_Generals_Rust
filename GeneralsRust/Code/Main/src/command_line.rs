@@ -183,15 +183,30 @@ impl CommandLineArgs {
                         if let Some(v) = value {
                             match Self::resolve_mod_path(&v) {
                                 Some(resolved) => {
+                                    // Preserve C++ argument handling and mount order. An
+                                    // explicit override is still passed to the loader.
+                                    if let Some(path) = resolved.mod_big.as_deref()
+                                        && std::path::Path::new(path).is_file()
+                                        && let Err(reason) =
+                                            crate::config::mod_selection::check_archive(
+                                                std::path::Path::new(path),
+                                            )
+                                    {
+                                        warn!("Mod archive '{path}' failed validation. {reason}");
+                                    }
                                     parsed.mod_name = Some(resolved.active_mod);
                                     parsed.mod_dir = resolved.mod_dir;
                                     parsed.mod_big = resolved.mod_big;
                                 }
                                 None => warn!(
-                                    "Mod path does not exist or could not be inspected: {}",
+                                    "Cannot open mod '{}'. Use an absolute path or a path relative to the user data directory.",
                                     v
                                 ),
                             }
+                        } else {
+                            warn!(
+                                "-mod requires a BIG archive or mod folder. Try -mod Mods/Example.big"
+                            );
                         }
                     }
                     "player" | "playername" => {
@@ -700,7 +715,9 @@ impl CommandLineArgs {
         println!("    -width <WIDTH>         Set window/screen width");
         println!("    -height <HEIGHT>       Set window/screen height");
         println!("    -map <MAP>             Load specific map");
-        println!("    -mod <MOD>             Load specific mod");
+        println!(
+            "    -mod <MOD>             Load a BIGF file or folder (relative to user data or absolute)"
+        );
         println!("    -player <NAME>         Set player name");
         println!("    -lang <LANGUAGE>       Set language");
         println!("    -replay <FILE>         Play replay file");
