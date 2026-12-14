@@ -331,7 +331,7 @@ fn render_live_terrain_visual_with_transform(
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
-        projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
+        projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, f32::from(visual.surface_detail_flags)],
         time: 0.0,
         grid_center_step: visual.build_grid[..3].try_into().unwrap(),
         grid_footprint: visual.build_grid[4..8].try_into().unwrap(),
@@ -1517,6 +1517,11 @@ fn receiving_terrain_owners_render_their_own_live_lights_and_restore_static_colo
     };
     let baseline = sample(render_live_terrain_visual(&device, &queue, &mut a));
     assert_eq!(baseline, sample(render_live_terrain_visual(&device, &queue, &mut b)));
+    let original = render_live_terrain_visual(&device, &queue, &mut a);
+    a.set_surface_detail(true, false);
+    assert_ne!(original, render_live_terrain_visual(&device, &queue, &mut a));
+    a.set_surface_detail(false, false);
+    assert_eq!(original, render_live_terrain_visual(&device, &queue, &mut a));
     let pulse = |color| DisplayLightPulse {
         pos: [32.0, 1.5, 10.0], color, inner_radius: 50.0, outer_radius: 30.0,
         increase_frames: 2, decay_frames: 2,
@@ -1860,6 +1865,12 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
             .try_into()
             .unwrap()
     };
+    visual.set_surface_detail(true, true);
+    let detailed = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+    let center_offset = 4 * 256 + 16 * 4;
+    assert!(detailed[center_offset] < pixels[center_offset], "contact should darken");
+    visual.set_surface_detail(false, false);
+    assert_eq!(pixels, render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform));
     let (edge, center) = (pixel(4), pixel(16));
     assert_eq!(pixel(0), [200, 200, 200, 255]);
     if source.is_some() {

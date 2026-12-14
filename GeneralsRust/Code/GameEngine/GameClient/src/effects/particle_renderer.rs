@@ -691,11 +691,18 @@ impl ParticleViewBuffers {
                 let start = byte_len(bytes.len());
                 let fallback = batch.verify_artwork && !retail_fields.contains(&batch.texture_name);
                 let field = if fallback { FieldShader::Classic } else { batch.field };
-                if fallback {
-                    // Preparation precedes texture resolution. Restore full
-                    // sprite UVs when a mod supplied replacement artwork.
+                let additive_rgb = batch.verify_artwork && matches!(field,
+                    FieldShader::Flame { .. } | FieldShader::Burst { .. });
+                if fallback || additive_rgb {
                     for mut vertex in batch.vertices.iter().copied() {
-                        vertex.uv_rect = [0., 0., 1., 1.];
+                        if fallback {
+                            // Restore full UVs for replacement artwork.
+                            vertex.uv_rect = [0., 0., 1., 1.];
+                        } else {
+                            // Retail additive effects fade via RGB. FireLarge01
+                            // leaves all alpha keys zero. Preserve texture alpha.
+                            vertex.alpha = 1.;
+                        }
                         bytes.extend_from_slice(bytemuck::bytes_of(&vertex));
                     }
                 } else {
@@ -2074,6 +2081,7 @@ impl ParticleRenderer {
             "exsmokepuff.tga" => Some((256, 256, 0x1475_d5f1)),
             "exdrtexp01.tga" => Some((64, 64, 0x59be_2c9e)),
             "exexplo03.tga" => Some((256, 256, 0xc9de_e47b)),
+            "exlnzflar2.tga" => Some((256, 256, 0x6392_7298)),
             "exfire01.tga" => Some((256, 256, 0xccc4_8a55)),
             "exshockwav.tga" => Some((256, 256, 0x6216_1e5d)),
             "exwave01.tga" => Some((256, 128, 0x2e63_206a)),

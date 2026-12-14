@@ -77,6 +77,35 @@ fn fs_texture_diffuse_color(in: VertexOutput) -> vec4f {
     return tex * vec4<f32>(in.color, in.road_width);
 }
 
+// Fixed world coordinates keep the aggregate continuous across road bends.
+fn road_detail(color: vec4f, p: vec2f) -> vec4f {
+    let scale = length(fwidth(p));
+    if ((u32(camera.position.w) & 4u) == 0u) { return color; }
+    let grit = surface_noise(p * 2.1) * (1.0 - smoothstep(0.18, 0.52, scale));
+    let wear = surface_noise(p * 0.28) * (1.0 - smoothstep(0.6, 2.0, scale));
+    return vec4f(color.rgb * (1.0 + 0.17 * grit + 0.085 * wear), color.a);
+}
+
+@fragment
+fn fs_scorch(in: VertexOutput) -> @location(0) vec4f {
+    let soot = fs_texture_diffuse_color(in);
+    let scale = length(fwidth(in.world_xz));
+    if ((u32(camera.position.w) & 4u) == 0u) { return soot; }
+    // BaseHeightMap uses a 3x3 atlas with half-tile gutters. Keep each
+    // mark inside its authored coverage even on a sloping receiver.
+    let uv = in.tex_coords * 4.0 - 0.5;
+    let p = uv - 1.5 * round(uv / 1.5);
+    let ash = surface_noise(in.world_xz * 1.3) * (1.0 - smoothstep(0.24, 0.8, scale));
+    let fracture = surface_noise(in.world_xz * 0.47);
+    let r = length(p) + 0.032 * fracture + 0.014 * ash;
+    let bowl = 1.0 - smoothstep(0.06, 0.32, r);
+    let rim = 1.0 - smoothstep(0.012, 0.084, abs(r - 0.32));
+    let light = dot(p, vec2f(-1.7, 2.2));
+    let relief = 1.0 - 0.24 * bowl + 0.21 * rim * light + 0.30 * ash;
+    let edge = smoothstep(0.22, 0.46, r);
+    return vec4f(soot.rgb * relief, soot.a * (1.0 - edge * (0.24 + 0.42 * fracture)));
+}
+
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     return fs_main_color(in);
@@ -84,7 +113,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_main_placement(in: VertexOutput) -> @location(0) vec4<f32> {
-    return apply_placement(fs_main_color(in), in.world_xz);
+    return apply_placement(road_detail(fs_main_color(in), in.world_xz), in.world_xz);
 }
 
 @fragment
@@ -94,5 +123,5 @@ fn fs_texture_diffuse(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_texture_diffuse_placement(in: VertexOutput) -> @location(0) vec4<f32> {
-    return apply_placement(fs_texture_diffuse_color(in), in.world_xz);
+    return apply_placement(road_detail(fs_texture_diffuse_color(in), in.world_xz), in.world_xz);
 }

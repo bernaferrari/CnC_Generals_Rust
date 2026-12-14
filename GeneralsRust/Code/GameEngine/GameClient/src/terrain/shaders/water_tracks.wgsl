@@ -11,5 +11,12 @@ fn fs_track(in: VertexOutput) -> @location(0) vec4<f32> {
     let shade = sample_projected_shroud(
         wake_shroud_texture, wake_shroud_sampler, wake_shroud, in.world_position.xz,
     );
-    return vec4<f32>(in.color * tex.rgb * shade, clamp(tex.a * in.alpha, 0.0, 1.0));
+    var coverage = tex.a;
+    if ((i32(camera.position.w) & 4) != 0) {
+        let p = in.world_position.xz * 1.45;
+        let lace = sin(p.x + 2.2 * sin(p.y)) * cos(1.72 * p.y - p.x);
+        let resolve = 1.0 - smoothstep(0.5, 2.5, length(fwidth(p)));
+        coverage += 0.76 * lace * resolve * coverage * (1.0 - coverage);
+    }
+    return vec4<f32>(in.color * tex.rgb * shade, clamp(coverage * in.alpha, 0.0, 1.0));
 }

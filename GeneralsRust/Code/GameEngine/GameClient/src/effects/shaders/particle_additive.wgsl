@@ -86,12 +86,22 @@ fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
     let lift = 1.0 - smoothstep(-0.42, 0.25, y);
     let sway = sin(y * 8.0 + phase.z);
     let tongue = sin(x * 32.0 + sway * 1.7 + phase.z);
-    let warped = uv + right * (lift * (0.047 * sway + 0.33 * x))
+    let eddy = sin(43.0 * y + phase.z * 2.4 + tongue) * sin(x * 25.0 + sway);
+    let warped = uv + right * (lift * (0.047 * sway + 0.33 * x + 0.024 * eddy))
                     + down * (lift * (0.053 * tongue + 0.07));
     let fire = textureSample(particle_texture, particle_sampler, clamp(warped, vec2f(0.005), vec2f(0.995)));
     let edge = 1.0 - smoothstep(0.37, 0.5, length(p));
     let opacity = input.color.a * input.alpha * fire.a;
-    return vec4f(input.color.rgb * fire.rgb * (edge * opacity), opacity);
+    let root = 1.0 - smoothstep(0.01, 0.105, x*x + (y - 0.12)*(y - 0.12));
+    let hot = fire.rgb * (1.0 + root * vec3f(0.12, 0.32, 0.48));
+    // One rising cinder per sprite, fading on either side of the phase wrap.
+    let flight = fract(phase.z * 0.24);
+    let delta = vec2f(x - 0.17 * sin(phase.z * 1.8), y + 0.42 * flight);
+    let aa = max(0.004, length(fwidth(delta)) * 0.5);
+    let ember = (1.0 - smoothstep(0.0, 0.011 + aa, length(delta))) *
+        (0.011 / (0.011 + aa)) * flight * (1.0 - flight) * 4.0;
+    let spark = vec3f(1.0, 0.57, 0.18) * ember * input.color.a * input.alpha;
+    return vec4f(input.color.rgb * edge * (hot * opacity + spark), opacity);
 }
 
 // Let the authored ring expand with its emitter. Give the crest an uneven
@@ -104,7 +114,8 @@ fn fs_ripple(input: VertexOutput) -> @location(0) vec4<f32> {
     let crest = p * (1.047 + 0.023 * wave) + (phase.xy - 0.5) * 0.022;
     let outer = textureSample(particle_texture, particle_sampler, clamp(crest + 0.5, vec2f(0.005), vec2f(0.995)));
     let inner = textureSample(particle_texture, particle_sampler, clamp(crest * 1.16 + 0.5, vec2f(0.005), vec2f(0.995)));
-    let light = outer.rgb * outer.a * (0.92 + 0.14 * wave) + inner.rgb * inner.a * 0.25;
+    let flash = smoothstep(0.89, 1.0, wave) * (1.0 - smoothstep(0.25, 1.0, fwidth(wave)));
+    let light = outer.rgb * outer.a * (0.92 + 0.14 * wave + 0.25 * flash) + inner.rgb * inner.a * 0.25;
     let opacity = input.alpha * input.color.a;
     let edge = 1.0 - smoothstep(0.205, 0.25, dot(p, p));
     return vec4f(light * input.color.rgb * (opacity * edge), opacity);

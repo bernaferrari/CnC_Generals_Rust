@@ -597,6 +597,9 @@ impl TerrainVisualImpl {
             "fs_main",
             true,
         ));
+        self.scorch_pipeline = Some(ground_overlay_pipeline(
+            "Scorch relief", "vs_main", RoadVertex::desc(), "fs_scorch", false,
+        ));
         self.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
             "Terrain Alpha Pipeline",
             "vs_main",

@@ -1,6 +1,12 @@
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
 
 impl TerrainVisualImpl {
+    /// Bits 0 and 1 of the camera mode belong to the map's cloud and light maps.
+    /// Additional surface animation follows the terrain clock and motion preference.
+    pub fn set_surface_detail(&mut self, enabled: bool, reduce_motion: bool) {
+        self.surface_detail_flags = if !enabled { 0 } else if reduce_motion { 4 } else { 12 };
+    }
+
     /// Admit the driving client's current lights at the presentation boundary.
     pub fn admit_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
         if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {

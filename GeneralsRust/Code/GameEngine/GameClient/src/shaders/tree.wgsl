@@ -3,7 +3,8 @@ struct Camera {
     view_proj: mat4x4<f32>,
     view: mat4x4<f32>,
     proj: mat4x4<f32>,
-    position: vec3<f32>,
+    position: vec4<f32>,
+    time: f32,
 }
 
 struct TreeVertex {
@@ -53,9 +54,24 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
         wave = vec3<f32>(native_wave.x, native_wave.z, native_wave.y);
     }
     let height_above_base = vertex.position.y - vertex.base_z;
-    let position = vertex.position + height_above_base * wave;
+    var position = vertex.position + height_above_base * wave;
+    var leaf_light = 1.0;
+    let mode = u32(camera.position.w);
+    if ((mode & 4u) != 0u) {
+        let crown = smoothstep(1.2, 10.0, height_above_base);
+        // Follow the script breeze. A stationary tree never invents wind.
+        if ((mode & 8u) != 0u) {
+            let phase = dot(vertex.position.xz, vec2f(0.062, 0.043));
+            let gust = sin(phase + camera.time * 1.75);
+            let flutter = sin(5.7 * camera.time + phase * 3.0 + height_above_base * 0.72);
+            let limb = vec3f(-wave.z, 0.0, wave.x);
+            position += crown * height_above_base * (wave * (0.19 * gust) + limb * (0.08 * flutter));
+            leaf_light += 0.05 * crown * flutter * saturate(length(wave) * 12.0);
+        }
+        leaf_light *= mix(0.92, 1.04, crown);
+    }
     out.clip_position = camera.view_proj * vec4<f32>(position, 1.0);
-    out.color = vertex.color * vertex.darkening;
+    out.color = vertex.color * (vertex.darkening * leaf_light);
     out.tex_coords = vertex.tex_coords;
     // Original Trees.vso uses the unswayed v0 for its stage-1 projection.
     out.world_xz = vertex.position.xz;

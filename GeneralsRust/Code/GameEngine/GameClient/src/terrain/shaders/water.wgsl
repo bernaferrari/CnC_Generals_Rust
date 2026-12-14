@@ -7,7 +7,8 @@ struct Camera {
     view_proj: mat4x4<f32>,
     view: mat4x4<f32>,
     proj: mat4x4<f32>,
-    position: vec3<f32>,
+    position: vec4<f32>,
+    time: f32,
 }
 
 struct WaterVertex {
@@ -56,7 +57,16 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // the sampled water texture in rgb AND alpha. No shader-side fallback
     // colour — a missing texture is a host binding decision, never a palette.
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
-    let rgb = in.color * tex.rgb;
+    var rgb = in.color * tex.rgb;
+    let flags = i32(camera.position.w);
+    if ((flags & 4) != 0) {
+        let t = select(0.0, camera.time, (flags & 8) != 0);
+        let p = in.world_position.xz * 0.31;
+        let bend = sin(p.y + t) + sin(0.73 * p.x - t);
+        let caustic = abs(sin(p.x + bend) + cos(p.y - bend * 0.65));
+        let resolve = 1.0 - smoothstep(0.3, 1.25, length(fwidth(p)));
+        rgb += in.color * (0.105 * resolve * (1.0 - smoothstep(0.0, 0.24, caustic)));
+    }
     let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);
     return vec4<f32>(rgb, alpha);
 }

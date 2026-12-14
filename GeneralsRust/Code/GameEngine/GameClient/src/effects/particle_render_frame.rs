@@ -130,6 +130,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
 
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
+    heat: Option<HeatSource>,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
     pub(super) verify_artwork: bool,
@@ -149,7 +150,118 @@ pub struct ParticleRenderFrame {
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum HeatSource {
+    Jet,
+    Wreck,
+}
+
+impl HeatSource {
+    fn from_system(system: &ParticleSystem) -> Option<Self> {
+        let info = system.info();
+        let template = system.template();
+        if info.particle_type != ParticleType::Particle || info.is_ground_aligned
+            || template.field_shader != FieldShader::Auto
+            || info.shader_type != ParticleShaderType::Additive
+        {
+            return None;
+        }
+        let named = |a: &str, b: &str| template.name().eq_ignore_ascii_case(a)
+            || template.name().eq_ignore_ascii_case(b);
+        if info.particle_type_name.eq_ignore_ascii_case("EXLnzFlar2.tga")
+            && named("JetExhaust", "CINE_U06_JetExhaust")
+        {
+            Some(Self::Jet)
+        } else if info.particle_type_name.eq_ignore_ascii_case("EXexplo03.tga")
+            && named("SmolderingFire", "SmolderingFireTower")
+        {
+            Some(Self::Wreck)
+        } else {
+            None
+        }
+    }
+}
+
+impl ParticleRenderer {
+    /// Main camera only. Resolve texture overrides before lighting the world,
+    /// using the same upload cache as the later sprite draw.
+    pub fn scene_accents(
+        &mut self,
+        frame: &mut ParticleRenderFrame,
+        authored: &[crate::fx_list::DisplayDynamicLight],
+        tick: u32,
+        heat: bool,
+    ) -> Vec<crate::fx_list::DisplayDynamicLight> {
+        frame.scene_accents(authored, tick, heat, |name| {
+            self.ensure_authored_texture_loaded(name);
+            self.retail_field_textures.contains(name)
+        })
+    }
+}
+
 impl ParticleRenderFrame {
+    fn scene_accents(
+        &mut self,
+        authored: &[crate::fx_list::DisplayDynamicLight],
+        tick: u32,
+        heat: bool,
+        mut retail: impl FnMut(&str) -> bool,
+    ) -> Vec<crate::fx_list::DisplayDynamicLight> {
+        use crate::fx_list::DisplayDynamicLight;
+        use crate::effects::heat_haze::HeatHazeSmudge;
+        let mut lights: Vec<DisplayDynamicLight> = Vec::new();
+        let heat_limit = self.heat_smudges.len() + 12;
+        for batch in &self.batches {
+            let burst = matches!(batch.field, FieldShader::Burst { .. });
+            let luminous = batch.verify_artwork && (burst || matches!(batch.field, FieldShader::Flame { .. }));
+            let shimmer = heat && batch.heat.is_some() && self.heat_smudges.len() < heat_limit;
+            if !(shimmer || (luminous && lights.len() < 4)) || !retail(&batch.texture_name) {
+                continue;
+            }
+            // One representative per emitter. Old, transparent debris cannot
+            // keep a flash alive. No scene tick, snapshot or RNG is consumed.
+            let Some((v, strength)) = batch.vertices.iter().filter_map(|v| {
+                let age = v.uv_rect[2].clamp(0., 1.);
+                let envelope = if burst { (1. - age * 1.8).max(0.).powi(2) } else { 1. };
+                // W3D additive emitters animate RGB and can leave all alpha keys zero.
+                let power = v.color[3] * v.color[0] * envelope;
+                (v.size[0].is_finite() && v.size[0] > 0. && Vec3::from(v.position).is_finite()
+                    && power.is_finite() && power > 0.015).then_some((v, power.min(1.)))
+            }).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
+            let mut pos = Vec3::from(v.position);
+            let phase = tick as f32 * 0.32 + pos.x * 0.077 + pos.y * 0.09;
+            if shimmer {
+                let jet = batch.heat == Some(HeatSource::Jet);
+                let size = (v.size[0] * 1.8).clamp(4., 34.);
+                if !jet { pos.z += size * 0.37; }
+                self.heat_smudges.push(HeatHazeSmudge {
+                    world_pos: pos.to_array(), size,
+                    offset: [0.057 * phase.sin(), 0.035 * phase.cos()],
+                    opacity: strength * if jet { 0.32 } else { 0.22 },
+                });
+                continue;
+            }
+            let range = if burst { (v.size[0] * 2.4).clamp(28., 96.) }
+                        else { (v.size[0] * 1.7).clamp(22., 52.) };
+            pos.z += range * 0.12;
+            if authored.iter().chain(&lights).any(|l| l.enabled &&
+                Vec3::from(l.pos).distance(pos) < 0.42 * range.min(l.far_atten_end)) {
+                continue;
+            }
+            let tint = if burst { Vec3::new(0.64, 0.32, 0.11) }
+                else { Vec3::new(0.21, 0.085, 0.023) * (0.91 + 0.09 * phase.sin()) };
+            let color = (tint * strength).to_array();
+            lights.push(DisplayDynamicLight {
+                pos: pos.to_array(), color, far_atten_start: range * 0.18,
+                far_atten_end: range, increase_frames: 0, decay_frames: 0,
+                cur_increase_frames: 0, cur_decay_frames: 0,
+                target_color: color, target_far_atten_end: range,
+                decay_range: false, decay_color: false, far_attenuation: true, enabled: true,
+            });
+        }
+        lights
+    }
+
     /// Native frame preparation owns its SMUD output. No process manager,
     /// TLS, active-client lookup, or ambient random stream is consulted.
     pub fn prepare_owned(
@@ -386,6 +498,7 @@ impl ParticleRenderFrame {
         // C++ skips texture lookup and draw submission for an empty system.
         if !batch.vertices.is_empty() {
             self.batches.push(PreparedParticleBatch {
+                heat: HeatSource::from_system(system),
                 shader_type: batch.shader_type,
                 field,
                 verify_artwork: field != FieldShader::Classic
@@ -446,6 +559,45 @@ mod owned_info_tests {
         particle.position = Vec3::new(3., 5., 7.);
         system.push_particle(particle);
         system
+    }
+
+    #[test]
+    fn field_shader_scene_accents_obey_artwork_budget_and_existing_lights() {
+        use ParticleShaderType::Additive;
+        let burst = impact_sprite("Explosion", "EXexplo03.tga", Additive, false);
+        let fire = impact_sprite("FireLarge01", "EXFire01.tga", Additive, false);
+        let jet = impact_sprite("JetExhaust", "EXLnzFlar2.tga", Additive, false);
+        let wreck = impact_sprite("SmolderingFire", "EXexplo03.tga", Additive, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&burst, &fire, &jet, &wreck], &ParticleUniforms::default(), false,
+            &mut |_, _| panic!("unexpected RNG"),
+        );
+        for b in &mut frame.batches {
+            b.vertices[0].alpha = 0.;
+            b.vertices[0].color = [1.; 4];
+        }
+        assert!(frame.scene_accents(&[], 1, true, |_| false).is_empty());
+        assert!(frame.heat_smudges.is_empty());
+        let lights = frame.scene_accents(&[], 1, false, |_| true);
+        assert_eq!(lights.len(), 1);
+        assert!(frame.heat_smudges.is_empty());
+        assert!(frame.scene_accents(&lights, 1, true, |_| true).is_empty());
+        assert_eq!(frame.heat_smudges.len(), 2);
+        assert!(frame.heat_smudges[1].world_pos[2] > frame.heat_smudges[0].world_pos[2]);
+        frame.batches[0].vertices[0].uv_rect[2] = 0.9;
+        let fire_only = frame.scene_accents(&[], 1, false, |_| true);
+        assert_eq!(fire_only.len(), 1);
+        assert_ne!(fire_only, frame.scene_accents(&[], 2, false, |_| true));
+        let sources = frame.batches.clone();
+        for i in 1..16 {
+            for mut b in sources.clone() {
+                b.vertices[0].position[0] += i as f32 * 100.;
+                frame.batches.push(b);
+            }
+        }
+        frame.heat_smudges.clear();
+        assert_eq!(frame.scene_accents(&[], 1, true, |_| true).len(), 4);
+        assert_eq!(frame.heat_smudges.len(), 12);
     }
 
     #[test]
@@ -777,7 +929,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             big.init();
         }
         for name in [
-            "EXexplo03.tga", "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
+            "EXLnzFlar2.tga", "EXexplo03.tga", "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
             "EXSmokePuff.tga", "EXDrtExp01.tga", "EXSmokePuf07.tga", "EXFire01.tga", "EXShockWav.tga", "EXWave01.tga", "EXWater04.tga",
         ] {
             renderer.ensure_authored_texture_loaded(name);
@@ -803,12 +955,14 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = match style {
-            _ if name == "SmokeSmall" => ParticleShaderType::Alpha,
+            _ if matches!(name, "SmokeSmall" | "AirCarrierBowWake") => ParticleShaderType::Alpha,
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
         info.is_ground_aligned = true;
         info.particle_type_name = match name {
+            "FireLarge01" => "EXFire01.tga",
+            "AirCarrierBowWake" => "EXWave01.tga",
             "Explosion" => "EXexplo03.tga",
             "SmokeSmall" => "EXCloud01.tga",
             _ => "EXPuddle.tga",
@@ -820,11 +974,13 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         particle.position = Vec3::new(0., 0., 0.5);
         particle.size = 2.;
         particle.color = match name {
+            "FireLarge01" => [1., 0.83, 0.57],
+            "AirCarrierBowWake" => [0.86, 0.95, 1.],
             "Explosion" => [1., 0.68, 0.36],
             "SmokeSmall" => [0.9, 0.86, 0.8],
             _ => [0.32, 0.52, 1.],
         };
-        particle.alpha = 1.;
+        particle.alpha = if name == "FireLarge01" && style == FieldShader::Auto { 0. } else { 1. };
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
         let frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
@@ -859,6 +1015,14 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         pixels
     };
     if std::env::var_os("GENERALS_BASE_DIR").is_some() {
+        for name in ["FireLarge01", "AirCarrierBowWake"] {
+            let original = draw(60, FieldShader::Classic, name);
+            let enhanced = draw(60, FieldShader::Auto, name);
+            assert!(enhanced.chunks_exact(4).any(|px| px[0] > 0), "empty {name}");
+            assert!(original != enhanced, "no visible change for {name}");
+            assert_eq!(enhanced, draw(60, FieldShader::Auto, name));
+            assert_ne!(enhanced, draw(25, FieldShader::Auto, name));
+        }
         let cloud = draw(60, FieldShader::Auto, "SmokeSmall");
         let stock = draw(60, FieldShader::Classic, "SmokeSmall");
         assert_ne!(cloud, stock);

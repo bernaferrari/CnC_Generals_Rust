@@ -408,7 +408,7 @@ impl ForwardPass {
             .map(|rules| rules.use_heat_effects)
             .unwrap_or(true);
         let scene = manager.prepare_render_frame(&camera.uniforms, use_heat)?;
-        Some(super::NativeParticleFrame { scene, mirror })
+        Some(super::NativeParticleFrame { scene, mirror, use_heat, enhance_scene: false })
     }
 
     /// Queue GameClient particle and decal draws on Main's sole WGPU

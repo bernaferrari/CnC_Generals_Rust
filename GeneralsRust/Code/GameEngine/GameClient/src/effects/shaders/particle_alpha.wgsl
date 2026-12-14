@@ -115,6 +115,8 @@ fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
     let crest = smoothstep(0.12 - width, 0.12 + width, slope);
     let froth = foam.a * (0.86 + 0.13 * surge + 0.12 * crest) + 0.21 * trail.a * (1.0 - foam.a);
     let coverage = froth * input.color.a * input.alpha * edge * smoothstep(0.0, 1.0, input.clearance);
-    let spray = mix(foam.rgb, vec3f(1.0), 0.32 * crest);
-    return vec4f(input.color.rgb * spray, clamp(coverage, 0.0, 1.0));
+    let beads = wisp_noise(uv * 47.0 + phase.xy * 9.0 + flow * 12.0);
+    let specks = smoothstep(0.18, 0.39, beads);
+    let spray = mix(foam.rgb, vec3f(1.0), 0.32 * crest + 0.43 * specks);
+    return vec4f(input.color.rgb * spray, clamp(coverage * (1.0 + 0.42 * specks), 0.0, 1.0));
 }

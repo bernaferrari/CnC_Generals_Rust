@@ -140,6 +140,29 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     // per-fragment white noise so clouds drift softly and mountains never
     // strobe or shimmer while the camera moves.
     let mode = i32(camera.position.w + 0.5);
+    let footprint = max(length(dpdx(in.world_position)), length(dpdy(in.world_position)));
+    if ((mode & 4) != 0) {
+        // Class weights follow the unlit material palette across blended tiles.
+        // Modulate contrast, leaving palette, geometry and baked lighting intact.
+        let a = final_color.rgb;
+        let green = smoothstep(0.01, 0.14, a.g - max(a.r, a.b));
+        let sand = smoothstep(0.055, 0.23, a.r - a.b) * (1.0 - green);
+        let snow = smoothstep(0.57, 0.9, min(a.r, min(a.g, a.b)));
+        let ground = in.world_position.xz;
+        let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
+        let near = 1.0 - smoothstep(0.55, 2.2, footprint);
+        let grain = surface_noise(ground * 1.6);
+        let mottle = surface_noise(ground * 0.33);
+        let blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle);
+        let ripples = sin(dot(ground, vec2f(0.93, 1.24)) + mottle * 2.8);
+        let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
+        let strata = sin(in.world_position.y * 1.5 + mottle * 1.7);
+        let rock = (1.0 - green) * (1.0 - sand) * (1.0 - snow);
+        let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
+            + near * (0.08 * mottle + 0.038 * sand * ripples + 0.054 * slope * strata);
+        let crystals = snow * fine * (0.077 * smoothstep(0.31, 0.46, grain) - 0.003);
+        final_color = vec4f(a * (1.0 + relief + crystals), final_color.a);
+    }
     if ((mode & 1) != 0) {
         let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);
         let cloud = 0.80 + 0.20 * smooth_fbm(cloud_uv);

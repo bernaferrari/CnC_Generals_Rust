@@ -155,6 +155,8 @@ pub struct TerrainVisualImpl {
     road_pipeline: Option<wgpu::RenderPipeline>,
     placement_road_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     terrain_alpha_pipeline: Option<wgpu::RenderPipeline>,
+    scorch_pipeline: Option<wgpu::RenderPipeline>,
+    surface_detail_flags: u8,
     /// C++ W3DSnow _PresetAlphaShader DEPTH_WRITE_DISABLE.
     snow_pipeline: Option<wgpu::RenderPipeline>,
     /// Bind group 1: road albedo + repeat sampler (C++ RoadType::applyTexture).

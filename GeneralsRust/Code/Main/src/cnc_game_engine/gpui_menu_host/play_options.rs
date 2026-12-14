@@ -141,6 +141,12 @@ const SETTINGS: &[Choice] = &[
         labels: &["Enhanced", "Gentle", "Original"],
     },
     Choice {
+        key: "SurfaceDetail",
+        title: "Surface detail",
+        values: &[1, 0],
+        labels: &["Enhanced", "Original"],
+    },
+    Choice {
         key: "HudPosition",
         title: "HUD position",
         values: &[0, 1, 2],
@@ -459,9 +465,10 @@ impl PlayOptions {
             if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
-            if matches!(s.key, "ParticleEffects" | "HudPosition") {
+            if matches!(s.key, "ParticleEffects" | "SurfaceDetail" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
+                        ("SurfaceDetail", _) => "Add fine terrain texture, moving foliage, water highlights and softer contact shadows.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
                         (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
                         (_, 1) => "Keep the soft edges with less movement inside each effect.",
@@ -605,6 +612,11 @@ mod tests {
             assert!(host.select_option("GPUI:Play:ParticleEffects", 2, &mut 60));
             assert_eq!(host.draft.value("ParticleEffects"), 0);
             assert_eq!(host.play.value("ParticleEffects"), 2);
+            assert_eq!(host.play.value("SurfaceDetail"), 1);
+            assert!(host.select_option("GPUI:Play:SurfaceDetail", 1, &mut 60));
+            let mut profile = UserPreferences::new();
+            host.draft.save(&mut profile);
+            assert_eq!(PlayOptions::read(&profile).value("SurfaceDetail"), 0);
             let mut controls = Vec::new();
             let mut sections = vec![OptionsSection {
                 area: OptionsArea::Display, heading: "DISPLAY".into(), rows: vec![],

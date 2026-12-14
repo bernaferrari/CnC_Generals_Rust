@@ -1,4 +1,6 @@
-struct Camera { view_proj: mat4x4<f32> };
+struct Camera {
+    view_proj: mat4x4f, view: mat4x4f, projection: mat4x4f, position: vec4f,
+};
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(1) @binding(0) var shadow: texture_2d<f32>;
 @group(1) @binding(1) var shadow_sampler: sampler;
@@ -57,6 +59,8 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let size = vec2<f32>(dimensions);
     let dx = dpdx(in.uv) * size;
     let dy = dpdy(in.uv) * size;
+    let enhanced = (u32(camera.position.w) & 4u) != 0u;
+    let pixel = length(fwidth(in.receiver.xz));
     if in.left.w > 0. {
         let p = in.receiver;
         let spine = in.head.xyz - in.hip.xyz;
@@ -67,6 +71,11 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
         let head = contact(p, shoulders, in.head.xyz + spine * 0.16, in.head.w);
         let silhouette = max(max(legs, body), head);
         let opacity = (0.48 + 0.14 * in.right.w) * silhouette + 0.06 * min(legs, body);
+        if enhanced {
+            let feet = max(contact(p, in.left.xyz, in.left.xyz, in.left.w),
+                           contact(p, in.right.xyz, in.right.xyz, in.left.w));
+            return vec4f(vec3f(1.0 - opacity - 0.115 * feet * (1.0 - opacity)), 1.0);
+        }
         return vec4f(vec3f(1. - opacity), 1.);
     }
     let lift = max(in.lift - 0.12, 0.0);
@@ -75,9 +84,22 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     // Half a mip of detail bias keeps small authored markings readable.
     let footprint = 0.5 * max(dot(dx, dx), dot(dy, dy));
     let level = min(3.0, 0.5 * log2(max(footprint, radius * radius)));
-    let sample_color = textureSampleLevel(shadow, shadow_sampler, in.uv, level);
+    var sample_color = textureSampleLevel(shadow, shadow_sampler, in.uv, level);
     if all(dimensions == vec2<u32>(1u)) {
         return sample_color; // WW3D's solid missing-texture diagnostic
+    }
+    if enhanced {
+        // The long footprint axis blurs first on a grazing receiver. Sample
+        // along that axis while retaining detail across the narrow one.
+        let axis = select(dy, dx, dot(dx, dx) > dot(dy, dy));
+        let offset = axis / size * 0.31;
+        let lod = max(0.0, level - 0.45);
+        let pair = textureSampleLevel(shadow, shadow_sampler, in.uv + offset, lod)
+                 + textureSampleLevel(shadow, shadow_sampler, in.uv - offset, lod);
+        sample_color = sample_color * 0.4 + pair * 0.3;
+        let grounded = (1.0 - spread) * (1.0 - smoothstep(0.4, 1.8, pixel));
+        let strength = sample_color.rgb * (1.0 - sample_color.rgb);
+        sample_color = vec4f(sample_color.rgb - strength * (0.24 * grounded), sample_color.a);
     }
     let edge = min(in.uv, vec2<f32>(1.0) - in.uv);
     let texels = edge * size;

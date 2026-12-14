@@ -1406,7 +1406,7 @@ impl TerrainVisualImpl {
         {
             pass.set_bind_group(0, camera_bg, &[]);
             let (fallback, authored) = match &self.placement_road_pipelines {
-                Some([fallback, authored]) if self.build_grid[2] > 0.0 => (fallback, authored),
+                Some([fallback, authored]) if self.build_grid[2] > 0.0 || self.surface_detail_flags != 0 => (fallback, authored),
                 _ => (road_pipeline, self.terrain_alpha_pipeline.as_ref().unwrap_or(road_pipeline)),
             };
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
@@ -1444,7 +1444,7 @@ impl TerrainVisualImpl {
         // depth there would cut the later projected shadow at a cell boundary.
         if !self.scorch_meshes.is_empty()
             && let Some(scorch_bg) = self.scorch_texture_bind_group.as_ref()
-            && let Some(pipeline) = self.terrain_alpha_pipeline.as_ref()
+            && let Some(pipeline) = self.scorch_pipeline.as_ref()
         {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, camera_bg, &[]);

@@ -332,7 +332,8 @@ impl TerrainVisualImpl {
                         && global.time_of_day != game_engine::common::global_data::TimeOfDay::Night;
                     let do_noise = global.use_light_map;
                     let mode =
-                        (if do_cloud { 1.0 } else { 0.0 }) + (if do_noise { 2.0 } else { 0.0 });
+                        (if do_cloud { 1.0 } else { 0.0 }) + (if do_noise { 2.0 } else { 0.0 })
+                        + f32::from(self.surface_detail_flags);
                     [
                         camera_position.x,
                         camera_position.y,

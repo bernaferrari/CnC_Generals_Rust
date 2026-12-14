@@ -146,6 +146,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         + refl.rgb * spec
         + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
 
+    if ((i32(camera.position.w) & 4) != 0) {
+        let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
+        rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), 0.41 * breaking);
+    }
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {
         rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor);

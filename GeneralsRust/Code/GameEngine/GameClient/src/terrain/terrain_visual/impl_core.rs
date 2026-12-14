@@ -222,6 +222,8 @@ impl TerrainVisualImpl {
             road_pipeline: None,
             placement_road_pipelines: None,
             terrain_alpha_pipeline: None,
+            scorch_pipeline: None,
+            surface_detail_flags: 0,
             snow_pipeline: None,
             road_texture_bind_group_layout: None,
             road_texture: None,

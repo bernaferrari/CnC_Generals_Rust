@@ -8,7 +8,8 @@ struct Camera {
     view_proj: mat4x4<f32>,
     view: mat4x4<f32>,
     proj: mat4x4<f32>,
-    position: vec3<f32>,
+    position: vec4<f32>,
+    time: f32,
 }
 
 struct RiverParams {
@@ -94,6 +95,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     // Attenuate sparkle highlight to a clean sun-glint without harsh white streaks.
     let sparkle = t1.rgb * t2.rgb * 0.35;
 
+    var fringe = 0.0;
     if (river.is_trapezoid > 0.5) {
         // trapezoid: mad r0.rgb, t1, t2, r0
         rgb = rgb + sparkle;
@@ -105,9 +107,15 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         let t3 = textureSample(alpha_edge_texture, river_sampler, edge_uv);
         rgb = rgb + t3.rgb;
         alpha = alpha * t3.a;
+        fringe = 4.0 * t3.a * (1.0 - t3.a);
         rgb = rgb + sparkle;
     }
 
+    if ((i32(camera.position.w) & 4) != 0) {
+        let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
+        let glint = smoothstep(0.37, 0.72, facets);
+        rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
+    }
     return vec4<f32>(rgb, alpha);
 }
 

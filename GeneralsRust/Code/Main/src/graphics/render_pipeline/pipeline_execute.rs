@@ -145,6 +145,21 @@ impl RenderPipeline {
                 terrain.admit_static_lighting(lighting);
             }
         }
+        // Both receivers see the same temporary lights. The presentation
+        // frame stays immutable and the mirror never emits a second pulse.
+        #[cfg(feature = "game_client")]
+        let mut prepared_particles = prepared_particles;
+        #[cfg(feature = "game_client")]
+        let accents = match (
+            self.presentation_frame.as_ref(),
+            prepared_particles.as_mut().filter(|p| p.enhance_scene),
+            self.forward_pass.particle_renderer.as_mut(),
+        ) {
+            (Some(frame), Some(particles), Some(renderer)) => renderer.scene_accents(
+                &mut particles.scene, &frame.dynamic_lights, frame.frame.0, particles.use_heat,
+            ),
+            _ => Vec::new(),
+        };
         #[cfg(feature = "game_client")]
         if let Some(terrain) = self.native_terrain.as_mut() {
             if let Some(frame) = self.presentation_frame.as_ref() {
@@ -155,7 +170,11 @@ impl RenderPipeline {
                 .presentation_frame
                 .as_ref()
                 .map_or(&[][..], |frame| frame.dynamic_lights.as_slice());
-            terrain.admit_dynamic_lights(lights);
+            if accents.is_empty() {
+                terrain.admit_dynamic_lights(lights);
+            } else {
+                terrain.admit_dynamic_lights(&[lights, accents.as_slice()].concat());
+            }
         }
         trace!("RenderPipeline::execute frame {}", self.frame_number + 1);
         if (self.frame_number + 1).is_multiple_of(300) {
@@ -228,6 +247,10 @@ impl RenderPipeline {
         let mut direct_scene_candidates = Vec::new();
         if render_world_scene {
             self.sync_lighting_from_map_metadata();
+            #[cfg(feature = "game_client")]
+            if let Some(lighting) = self.cached_lighting.as_mut() {
+                lighting.dynamic_lights.extend(accents);
+            }
             if allow_sync_model_loads {
                 if self.frame_number <= 5 {
                     info!(

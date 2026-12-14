@@ -1469,7 +1469,7 @@ fn set_water_test_camera(
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),
-        camera_position: [0.0; 4],
+        camera_position: [0.0, 0.0, 0.0, f32::from(visual.surface_detail_flags)],
         time: 0.0,
         grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
         fog_color: [0.0; 4],
@@ -1646,9 +1646,8 @@ fn type_two_sea_samples_live_mirror_without_rebinding_or_leaking_to_rivers() {
     visual.admit_water_rules(rules);
     with_common_services(&services, || visual.init_gpu_resources(device.clone(), queue.clone()))
         .unwrap();
-    set_water_test_camera(&mut visual, &device, Vec2::ZERO, Vec2::splat(120.));
-    let details = visual.river_gpu.sea_details.as_ref().unwrap();
-    let read = |color| {
+    let read = |visual: &TerrainVisualImpl, color| {
+        let details = visual.river_gpu.sea_details.as_ref().unwrap();
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let _clear = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1666,13 +1665,17 @@ fn type_two_sea_samples_live_mirror_without_rebinding_or_leaking_to_rivers() {
             });
         }
         queue.submit([encoder.finish()]);
-        let pixels = read_water_pixels(&visual, &device, &queue, false);
+        let pixels = read_water_pixels(visual, &device, &queue, false);
         let center = (8 * 32 + 16) * 4;
         <[u8; 3]>::try_from(&pixels[center..center + 3]).unwrap()
     };
-    let red = read(wgpu::Color::RED);
-    let blue = read(wgpu::Color::BLUE);
-    assert!(red[2] > blue[2] && blue[0] > red[0], "BGRA {red:?} vs {blue:?}");
+    for enhanced in [false, true] {
+        visual.set_surface_detail(enhanced, false);
+        set_water_test_camera(&mut visual, &device, Vec2::ZERO, Vec2::splat(120.));
+        let red = read(&visual, wgpu::Color::RED);
+        let blue = read(&visual, wgpu::Color::BLUE);
+        assert!(red[2] > blue[2] && blue[0] > red[0], "BGRA {red:?} vs {blue:?}");
+    }
 
     rules.water_type = 0;
     visual.admit_water_rules(rules);

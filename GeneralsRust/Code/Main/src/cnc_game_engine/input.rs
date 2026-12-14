@@ -2692,6 +2692,18 @@ impl CnCGameEngine {
             self.game_client.collect_native_radius_render_items(native_specs)
         };
         #[cfg(feature = "game_client")]
+        let reduced_surface_motion = self.modern_setting("ModernMotion", 0) != 0;
+        #[cfg(feature = "game_client")]
+        if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
+            #[cfg(gpui_menu_native)]
+            let enhanced = self.gpui_menu.as_ref().is_some_and(|host| {
+                host.in_process_mode && host.play_value("SurfaceDetail") != 0
+            });
+            #[cfg(not(gpui_menu_native))]
+            let enhanced = false;
+            terrain.set_surface_detail(enhanced, reduced_surface_motion);
+        }
+        #[cfg(feature = "game_client")]
         let mut prepared_particles = self.render_pipeline.capture_native_particles(
             self.game_client.particle_systems_mut(),
             view_matrix,

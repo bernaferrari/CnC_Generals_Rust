@@ -5,6 +5,8 @@ use game_client::effects::particle_renderer::ParticleUniforms;
 use glam::{Mat4, Vec3};
 
 pub struct NativeParticleFrame {
+    pub(super) use_heat: bool,
+    pub(super) enhance_scene: bool,
     pub(super) scene: game_client::effects::particle_renderer::ParticleRenderFrame,
     pub(super) mirror: Option<game_client::effects::particle_renderer::ParticleRenderFrame>,
 }
@@ -18,6 +20,7 @@ impl NativeParticleFrame {
     }
 
     pub(crate) fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
+        self.enhance_scene = !original && !gentle;
         self.scene.apply_sprite_preferences(original, gentle);
         if let Some(mirror) = &mut self.mirror {
             mirror.apply_sprite_preferences(original, gentle);
