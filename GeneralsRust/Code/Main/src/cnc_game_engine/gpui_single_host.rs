@@ -210,8 +210,8 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
 fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<(gpui::Point<gpui::Pixels>, bool)> {
     let mut fields = args.split('|');
     let click = match fields.next()? {
-        "move" => false,
-        "click" => true,
+        "move" | "shift_down" | "shift_drag" | "shift_up" => false,
+        "click" | "shift_click" => true,
         _ => return None,
     };
     let point = gpui::point(px(fields.next()?.parse().ok()?), px(fields.next()?.parse().ok()?));
@@ -727,19 +727,28 @@ impl GeneralsGpuiHostView {
                     #[cfg(debug_assertions)]
                     if let Some(args) = command.strip_prefix("gpui_pointer|") {
                         if let Some((position, click)) = probe_pointer(args, window.viewport_size()) {
+                            let modifiers = gpui::Modifiers {
+                                shift: args.starts_with("shift_"),
+                                ..Default::default()
+                            };
+                            let down = click || args.starts_with("shift_down|");
+                            let up = click || args.starts_with("shift_up|");
+                            let drag = args.starts_with("shift_drag|") || (up && !click);
                             window.defer(cx, move |window, cx| {
                                 use gpui::{MouseButton, PlatformInput};
                                 window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
-                                    position, pressed_button: None, modifiers: Default::default(),
+                                    position, pressed_button: drag.then_some(MouseButton::Left), modifiers,
                                 }), cx);
-                                if click {
+                                if down {
                                     window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent {
                                         position, button: MouseButton::Left, click_count: 1,
-                                        first_mouse: false, modifiers: Default::default(),
+                                        first_mouse: false, modifiers,
                                     }), cx);
+                                }
+                                if up {
                                     window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent {
                                         position, button: MouseButton::Left, click_count: 1,
-                                        modifiers: Default::default(),
+                                        modifiers,
                                     }), cx);
                                 }
                             });
@@ -1397,12 +1406,9 @@ impl GeneralsGpuiHostView {
                 return;
             }
             if translated.key == "g" && plain && self.held_buttons.is_empty()
-                && engine.pending_structure_placement.is_some()
                 && engine.native_bar_visible()
-                && let Some(host) = engine.gpui_menu.as_mut()
+                && engine.cycle_placement_grid()
             {
-                host.cycle_build_grid();
-                engine.sync_pending_structure_placement_cursor();
                 self.translated.insert(keystroke.key.clone(), None);
                 return;
             }
@@ -2150,6 +2156,7 @@ mod tests {
         let size = gpui::size(px(960.), px(600.));
         assert_eq!(probe_pointer("move|0|0", size), Some((gpui::point(px(0.), px(0.)), false)));
         assert!(probe_pointer("click|870|442", size).unwrap().1);
+        assert!(probe_pointer("shift_click|220|310", size).unwrap().1);
         for bad in ["click|960|2", "click|0|600", "click|-1|0", "move|NaN|1",
                     "move|1|inf", "move|2|3|4", "other|1|1"] {
             assert_eq!(probe_pointer(bad, size), None);

@@ -288,14 +288,16 @@ enum GuidePage {
     #[default]
     Orders,
     Building,
+    Plans,
     Camera,
     Groups,
 }
 
 impl GuidePage {
-    const ALL: [(Self, &'static str); 4] = [
+    const ALL: [(Self, &'static str); 5] = [
         (Self::Orders, "Orders"),
         (Self::Building, "Building"),
+        (Self::Plans, "Plans"),
         (Self::Camera, "Camera"),
         (Self::Groups, "Groups"),
     ];
@@ -420,18 +422,35 @@ impl GuidePage {
                     },
                 )
             }
+            Self::Plans => (
+                vec![
+                    ("G".into(), "Cycle snap, guides and free placement"),
+                    ("Shift + drag".into(), "Queue a row and skip blocked sites"),
+                    ("Ctrl + Alt + 1–4".into(), "Pin a building and its facing"),
+                    ("Alt + Shift + 1–4".into(), "Place a favorite"),
+                    ("Ctrl + Alt + C / V".into(), "Copy a layout or plan it at the pointer"),
+                    ("Ctrl + Alt + [ / ]".into(), "Browse copied layouts"),
+                    ("R / F".into(), "Rotate or mirror a plan"),
+                    ("Ctrl + Z".into(), "Undo an edit or the last waiting order"),
+                    ("Ctrl + Shift + Z".into(), "Redo a plan edit"),
+                ],
+                "Offline, click a site number to build it first. Queue layout keeps blocked sites for another try. Undo leaves active construction alone.",
+            ),
             Self::Groups => {
                 let mut rows: Vec<_> = GROUP_KEYS
                     .into_iter()
                     .map(|(key, action)| (key.to_owned(), action))
                     .collect();
                 rows.extend([
+                    ("Ctrl + ↑ / ↓".into(), "Cycle builders"),
+                    ("Ctrl + ← / →".into(), "Cycle units"),
+                    ("Ctrl + Alt + arrows".into(), "Damaged units ↑ ↓ or buildings ← →"),
                     ("Ctrl + F1–F8".into(), "Save this camera view"),
                     ("F1–F8".into(), "Recall a saved camera view"),
                 ]);
                 (
                     rows,
-                    "Use any digit from 0 to 9. Save a squad with Ctrl + 1 and your base with Ctrl + F1. Press F1 to check home without changing your selection.",
+                    "Use any digit from 0 to 9. Offline, click Nearby to include ungrouped units, then + Group to save the selection in a free slot.",
                 )
             }
         }
@@ -855,7 +874,10 @@ mod tests {
         keys.wasd = true;
         let (camera, _) = GuidePage::Camera.rows(true, &keys);
         assert!(camera.iter().any(|(k, _)| k == "W A S D"));
+        let (plans, _) = GuidePage::Plans.rows(true, &keys);
+        assert!(plans.iter().any(|(k, _)| k == "Shift + drag"));
         let (groups, _) = GuidePage::Groups.rows(true, &keys);
+        assert!(groups.iter().any(|(k, _)| k == "Ctrl + ↑ / ↓"));
         assert!(groups.iter().any(|(k, _)| k == "Ctrl + F1–F8"));
     }
 

@@ -177,6 +177,33 @@ impl PlannedOrders {
             .map(|entry| entry.point)
     }
 
+    #[cfg(gpui_menu_native)]
+    pub(super) fn site_waiting_at(&self, point: Vec3) -> bool {
+        self.0.iter().any(|entry| {
+            matches!(entry.command.command_type, CommandType::DozerConstruct { .. })
+                && (entry.point.x - point.x).abs() < 0.1
+                && (entry.point.z - point.z).abs() < 0.1
+        })
+    }
+
+    #[cfg(gpui_menu_native)]
+    pub(super) fn waiting_sites(&self, builder: ObjectId) -> impl Iterator<Item = Vec3> + '_ {
+        self.0.iter().filter(move |entry| {
+            entry.command.selected_units.as_slice() == [builder]
+                && matches!(entry.command.command_type, CommandType::DozerConstruct { .. })
+        }).map(|entry| entry.point)
+    }
+
+    #[cfg(gpui_menu_native)]
+    pub(super) fn undo_waiting_site(&mut self, builder: ObjectId) -> bool {
+        let Some(index) = self.0.iter().rposition(|entry| {
+            entry.command.selected_units.as_slice() == [builder]
+                && matches!(entry.command.command_type, CommandType::DozerConstruct { .. })
+        }) else { return false };
+        self.0.remove(index);
+        true
+    }
+
     fn wait_for_previous(&self, world: &GameLogic, command: &GameCommand) -> bool {
         let append = matches!(command.command_type, CommandType::AddWaypoint { .. });
         // Native ADD_WAYPOINT appends to a moving unit's real FollowPath.
@@ -336,11 +363,11 @@ impl CnCGameEngine {
             )
     }
 
-    pub(super) fn plan_user_order(&mut self, command: GameCommand) -> Option<GameCommand> {
+    pub(super) fn plan_user_order(&mut self, command: GameCommand, append: bool) -> Option<GameCommand> {
         if !replaces_plan(&command.command_type) {
             return Some(command);
         }
-        if self.modern_shift_order()
+        if append
             && command.player_id == self.local_player_id_for_ui()
             && let Some(point) = order_point(&command.command_type, self.mouse_world_position)
             && self
@@ -771,6 +798,31 @@ mod tests {
         world.selected_objects.push(actor);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [first]);
         assert_eq!(plan.ready(&world)[0].selected_units, [ObjectId(8)]);
+    }
+
+    #[cfg(gpui_menu_native)]
+    #[test]
+    fn modern_undo_waiting_site_is_scoped_to_one_builder_and_never_removes_moves() {
+        let mut plan = PlannedOrders::default();
+        for (id, x) in [(7, 1.), (7, 2.), (8, 3.)] {
+            let location = Vec3::X * x;
+            plan.0.push(PlannedOrder {
+                command: click(id, CommandType::DozerConstruct {
+                    template_name: "Factory".into(), location, orientation: 0.,
+                }),
+                point: location,
+            });
+        }
+        plan.0.push(PlannedOrder {
+            command: click(7, CommandType::MoveTo { destination: Vec3::Z, waypoints: vec![] }),
+            point: Vec3::Z,
+        });
+        assert!(plan.undo_waiting_site(ObjectId(7)));
+        assert_eq!(plan.waiting_sites(ObjectId(7)).collect::<Vec<_>>(), [Vec3::X]);
+        assert!(plan.undo_waiting_site(ObjectId(7)));
+        assert!(!plan.undo_waiting_site(ObjectId(7)));
+        assert_eq!(plan.points(ObjectId(7)).collect::<Vec<_>>(), [Vec3::Z]);
+        assert_eq!(plan.waiting_sites(ObjectId(8)).collect::<Vec<_>>(), [Vec3::X * 3.]);
     }
 
     #[test]

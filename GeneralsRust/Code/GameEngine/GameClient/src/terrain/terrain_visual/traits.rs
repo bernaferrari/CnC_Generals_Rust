@@ -321,6 +321,7 @@ impl TerrainVisualImpl {
         if let (Some(queue), Some(uniform_buffer)) = (self.queue.as_ref(), &self.uniform_buffer) {
             let (fog_color, mut fog_range) = self.terrain_fog_uniforms();
             fog_range[2] = self.build_grid[3];
+            fog_range[3] = self.build_grid[8];
             let uniforms = TerrainUniforms {
                 view_proj: matrix4_to_array(&view_proj),
                 view_matrix: matrix4_to_array(view_matrix),
@@ -343,6 +344,8 @@ impl TerrainVisualImpl {
                 grid_center_step: [self.build_grid[0], self.build_grid[1], self.build_grid[2]],
                 fog_color,
                 fog_range,
+                grid_tiles: self.grid_tiles,
+                grid_row: self.grid_row,
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
 
@@ -428,12 +431,16 @@ struct TerrainUniforms {
     fog_color: [f32; 4],
     fog_range: [f32; 4],
     grid_footprint: [f32; 4],
+    grid_tiles: [u32; 16],
+    grid_row: [f32; 4],
 }
 
 impl TerrainVisualImpl {
     /// XZ center, spacing and visual state (guide, legal snap, blocked snap).
-    /// The remaining lanes carry half-extents and the facing basis.
-    pub fn set_build_grid(&mut self, grid: Option<[f32; 8]>) {
+    /// The remaining lanes carry half-extents, facing basis and signed row length.
+    pub fn set_build_grid(&mut self, grid: Option<[f32; 9]>, tiles: [u32; 16], row: [f32; 4]) {
+        self.grid_tiles = tiles;
+        self.grid_row = row;
         self.build_grid = grid.unwrap_or_default();
     }
 

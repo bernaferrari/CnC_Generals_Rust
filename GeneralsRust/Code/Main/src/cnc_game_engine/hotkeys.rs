@@ -187,7 +187,7 @@ impl CnCGameEngine {
     }
 
     /// C++ `MSG_META_CREATE_TEAM` + `Player::processCreateTeamGameMessage`.
-    fn create_control_group(&mut self, group_num: u8, reinforce: bool) {
+    pub(super) fn create_control_group(&mut self, group_num: u8, reinforce: bool) {
         let mut ids = self.locally_controlled_selected_ids();
         if reinforce {
             let Some(members) = self.game_logic.reinforced_hotkey_squad(

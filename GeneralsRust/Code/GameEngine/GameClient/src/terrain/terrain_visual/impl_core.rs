@@ -301,7 +301,9 @@ impl TerrainVisualImpl {
             has_admitted_static_lighting: false,
             dynamic_lights: Arc::default(),
             dynamic_light_revision: 0,
-            build_grid: [0.; 8],
+            build_grid: [0.; 9],
+            grid_tiles: [0; 16],
+            grid_row: [0.; 4],
             fog_color: [0.5, 0.6, 0.7],
             // C++ SceneClass: FogEnabled(false), FogStart(0), FogEnd(1000).
             // A degenerate span (end <= start) keeps the shader from

@@ -1471,7 +1471,7 @@ fn set_water_test_camera(
         projection_matrix: projection.to_cols_array_2d(),
         camera_position: [0.0; 4],
         time: 0.0,
-        grid_center_step: [0.0; 3], grid_footprint: [0.0; 4],
+        grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
         fog_color: [0.0; 4],
         fog_range: [0.0; 4],
     };

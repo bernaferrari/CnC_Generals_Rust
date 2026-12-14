@@ -44,6 +44,22 @@ fn modern_zoom_steps(delta: &winit::event::MouseScrollDelta) -> f32 {
     }
 }
 
+/// Ctrl+arrows cycle the selection. A focus jump must not start a
+/// simultaneous camera pan or break an existing follow lock.
+fn modern_arrow_pan(up: bool, down: bool, left: bool, right: bool, ctrl: bool) -> bool {
+    !ctrl && (up != down || left != right)
+}
+
+/// Apply the same speed correction to corners and diagonal key chords.
+/// Keep each axis' configured speed and the direction of travel.
+fn modern_pan_step(step: Vec2) -> Vec2 {
+    if step.x != 0. && step.y != 0. {
+        step * std::f32::consts::FRAC_1_SQRT_2
+    } else {
+        step
+    }
+}
+
 /// Translating the camera by the difference between two ray intersections
 /// keeps the grabbed terrain point under the cursor at any heading or zoom.
 /// Both rays use one horizontal plane so bumps cannot change the drag speed.
@@ -316,20 +332,26 @@ impl CnCGameEngine {
             return;
         }
         let Some(frame) = self.last_presentation_frame.as_ref() else { return };
-        let selected: std::collections::HashSet<_> = self.ui_selected_ids(self.current_player_id)
-            .into_iter().collect();
+        let selected = selection_only.then(|| {
+            self.ui_selected_ids(self.current_player_id)
+                .into_iter()
+                .collect::<std::collections::HashSet<_>>()
+        });
         let mut members = Vec::new();
         let mut low = Vec3::splat(f32::INFINITY);
         let mut high = -low;
         for unit in &frame.objects {
-            let include = if selection_only {
+            let include = if let Some(selected) = &selected {
                 selected.contains(&unit.id)
+                    && !unit.destroyed
+                    && !unit.drawable_hidden
+                    && unit.contained_by.is_none()
+                    && !frame.box_pick_hides_non_local(unit)
+                    && unit.position.is_finite()
             } else {
-                frame.is_owned_by_local(unit)
+                super::super::selection::modern_local_focus_target(frame, unit)
             };
-            if !include || unit.destroyed || unit.drawable_hidden || unit.contained_by.is_some()
-                || frame.box_pick_hides_non_local(unit) || !unit.position.is_finite()
-            {
+            if !include {
                 continue;
             }
             let extent = Vec3::splat(unit.selection_radius.max(1.));
@@ -464,10 +486,10 @@ impl CnCGameEngine {
             self.sync_context_mouse_cursor();
         }
 
-        // A trackpad can deliver inertia during a secondary click. Keep
-        // the current gesture captured until its own button-up, with no
-        // absolute anchor to pull the view back after zooming.
-        if modern && self.is_rmb_scrolling {
+        // Trackpad momentum can span many frames. Let the normal pan
+        // resolver handle button-up, key-up and edge exit. Stopping on
+        // each wheel event interrupts held keys and drops drag capture.
+        if modern {
             return;
         }
 
@@ -532,7 +554,13 @@ impl CnCGameEngine {
             .keys_pressed
             .contains(&Key::Named(NamedKey::ArrowRight));
         // C++ LookAtXlat RAW_KEY: no Ctrl/Shift/Alt gate (hq-ysbqc).
-        let key_dirs = input_enabled && !ui_modal && (key_up || key_down || key_left || key_right);
+        let modern = self.modern_camera_enabled();
+        let key_dirs = input_enabled && !ui_modal && if modern {
+            let ctrl = self.keys_pressed.contains(&Key::Named(NamedKey::Control));
+            modern_arrow_pan(key_up, key_down, key_left, key_right, ctrl)
+        } else {
+            key_up || key_down || key_left || key_right
+        };
         let (mut edge_dx, mut edge_dy) = (0.0f32, 0.0f32);
         // Edge scrolling (C++ LookAt.cpp / LookAtXlat.cpp:267-291):
         // input enabled, !windowed, 3px TheDisplay band. Shell only skips RAW_KEY.
@@ -540,7 +568,7 @@ impl CnCGameEngine {
         let edge_speed = self.modern_setting("ModernEdges", 100) as f32 / 100.;
         let edge_allowed = input_enabled
             && edge_speed > 0.
-            && (!self.modern_camera_enabled() || (!ui_modal && !self.is_mmb_rotating && !self.is_rmb_scrolling))
+            && (!modern || (!ui_modal && !self.is_mmb_rotating && !self.is_rmb_scrolling))
             && !self.is_windowed
             && !self.runtime_host_headless
             && self.mouse_cursor_seen;
@@ -605,9 +633,6 @@ impl CnCGameEngine {
                     if key_right {
                         screen_scroll.x += horizontal_scroll_speed_factor * scroll_step;
                     }
-                    if self.modern_camera_enabled() && key_up != key_down && key_left != key_right {
-                        screen_scroll *= std::f32::consts::FRAC_1_SQRT_2;
-                    }
                 }
                 LookAtScrollType::ScreenEdge => {
                     let edge_step =
@@ -617,7 +642,7 @@ impl CnCGameEngine {
                 }
                 // A terrain drag runs on delivered cursor events. Repainting
                 // with a stationary pointer must never move the camera.
-                LookAtScrollType::Rmb if self.modern_camera_enabled() => {}
+                LookAtScrollType::Rmb if modern => {}
                 LookAtScrollType::Rmb => {
                     if let Some(mut anchor) = self.rmb_scroll_anchor {
                         if self.move_rmb_scroll_anchor {
@@ -651,6 +676,9 @@ impl CnCGameEngine {
                 }
                 LookAtScrollType::None => {}
             }
+        }
+        if modern {
+            screen_scroll = modern_pan_step(screen_scroll);
         }
         if self.host_camera_movement_finished() {
             if let Some(pose) = self.game_logic.replay_pending.take_camera() {
@@ -776,8 +804,14 @@ impl CnCGameEngine {
                 log::error!("receiving native input camera transform: {error}");
             }
             if matches!(self.current_state, GameState::InGame | GameState::Paused) {
-                self.update_mouse_world_position();
-                self.sync_context_mouse_cursor();
+                if modern {
+                    // Key and edge panning move the world beneath a still
+                    // cursor just like wheel zoom and direct terrain drag.
+                    self.refresh_modern_pointer();
+                } else {
+                    self.update_mouse_world_position();
+                    self.sync_context_mouse_cursor();
+                }
             }
         }
         if should_emit_host_replay_camera(
@@ -1210,14 +1244,7 @@ impl CnCGameEngine {
         }
     }
 
-    /// Distance needed to fit a sphere inside the narrower dimension of the
-/// perspective frustum. Leave room for overhead labels and selection rings.
-fn framing_distance(projection: Mat4, radius: f32) -> f32 {
-    let focal = projection.x_axis.x.abs().max(projection.y_axis.y.abs());
-    radius * (focal / 0.82).hypot(1.)
-}
-
-/// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor class
+    /// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor class
     /// (`InGameUI.cpp:2595-2607`). `drawSelectable` is the
     /// `CanSelectDrawable(draw, FALSE)` legality of the drawable under the
     /// cursor (any team); `srcObj` exists only when exactly one drawable is
@@ -1607,6 +1634,31 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
 #[cfg(test)]
 mod modern_camera_tests {
     use super::*;
+
+    #[test]
+    fn modern_camera_arrow_shortcuts_and_opposing_keys_do_not_pan() {
+        for index in 0..4 {
+            let [up, down, left, right] = [0, 1, 2, 3].map(|i| i == index);
+            assert!(modern_arrow_pan(up, down, left, right, false));
+            assert!(!modern_arrow_pan(up, down, left, right, true));
+        }
+        assert!(!modern_arrow_pan(true, true, false, false, false));
+        assert!(!modern_arrow_pan(false, false, true, true, false));
+        assert!(modern_arrow_pan(true, true, false, true, false));
+    }
+
+    #[test]
+    fn modern_camera_corners_and_edges_have_equal_pan_speed() {
+        for x in [-1., 0., 1.] {
+            for y in [-1., 0., 1.] {
+                let step = Vec2::new(x, y);
+                let actual = modern_pan_step(step);
+                assert!(actual.abs_diff_eq(step.normalize_or_zero(), 1e-6));
+            }
+        }
+        let asymmetric = modern_pan_step(Vec2::new(-3., 6.));
+        assert_eq!(asymmetric.y, -2. * asymmetric.x);
+    }
 
     #[test]
     fn modern_bookmark_recovers_extended_zoom_over_raised_terrain() {

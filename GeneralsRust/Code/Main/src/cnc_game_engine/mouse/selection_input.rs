@@ -280,7 +280,8 @@ impl CnCGameEngine {
         if self.build_grid_mode() != 2 {
             return point;
         }
-        let mut snapped = Self::nearest_grid_point(point);
+        let sites = self.pending_structure_placement.as_ref().map_or([None; 2], |p| p.grid_sites);
+        let mut snapped = Self::aligned_grid_point(point, sites);
         snapped.y = self.sample_presentation_height_under(snapped);
         snapped
     }
@@ -294,6 +295,60 @@ impl CnCGameEngine {
         let v = ((point.x - point.z) / Self::BUILD_GRID_STEP).round();
         let half = Self::BUILD_GRID_STEP * 0.5;
         Vec3::new((u + v) * half, point.y, (u - v) * half)
+    }
+
+    // Express both mouse drift and spacing in diamond cells, independent
+    // of camera orientation, terrain elevation, zoom and display scale.
+    fn grid_delta(a: Vec3, b: Vec3) -> glam::Vec2 {
+        let d = a - b;
+        glam::Vec2::new(d.x + d.z, d.x - d.z) / Self::BUILD_GRID_STEP
+    }
+
+    fn aligned_grid_point(point: Vec3, sites: [Option<Vec3>; 2]) -> Vec3 {
+        let Some(last) = sites[0] else {
+            return Self::nearest_grid_point(point);
+        };
+        let mut cells = Self::grid_delta(point, last);
+        if let Some(previous) = sites[1] {
+            let interval = Self::grid_delta(last, previous);
+            if interval.length_squared() >= 9.0 && cells.distance_squared(interval) <= 1.25 * 1.25 {
+                cells = interval;
+            }
+        }
+        // Catch a small perpendicular miss without pulling the cursor back
+        // when the player starts a fresh row.
+        if cells.x.abs() >= 3.0 && cells.y.abs() < 0.90 {
+            cells.y = 0.0;
+        } else if cells.y.abs() >= 3.0 && cells.x.abs() < 0.90 {
+            cells.x = 0.0;
+        }
+        let half = Self::BUILD_GRID_STEP * 0.5;
+        let c = cells.round();
+        Vec3::new(last.x + (c.x + c.y) * half, point.y, last.z + (c.x - c.y) * half)
+    }
+
+    /// Signed length in cells. Positive selects the first diamond axis,
+    /// negative the second. A zero value means there is no shared row.
+    pub(in crate::cnc_game_engine) fn grid_row_length(center: Vec3, last: Option<Vec3>) -> f32 {
+        let Some(last) = last else { return 0.0 };
+        let d = Self::grid_delta(center, last).abs();
+        if d.x >= 3.0 && d.y == 0.0 {
+            d.x
+        } else if d.y >= 3.0 && d.x == 0.0 {
+            -d.y
+        } else {
+            0.0
+        }
+    }
+
+    fn build_drag_yaw(&self, dx: f32, dz: f32) -> f32 {
+        let yaw = placement_drag_yaw(dx, dz);
+        if self.build_grid_mode() == 2 {
+            let step = std::f32::consts::FRAC_PI_4;
+            (yaw / step).round() * step
+        } else {
+            yaw
+        }
     }
 
     /// InGameUI.cpp:1395 uses the press point for both the ghost and its
@@ -316,7 +371,7 @@ impl CnCGameEngine {
         else {
             return;
         };
-        if !self.is_dragging {
+        if !self.is_dragging || self.pending_structure_placement.as_ref().is_some_and(|p| p.row_drag) {
             return;
         }
         let dx = self.mouse_position.0 - anchor.screen.0;
@@ -334,7 +389,7 @@ impl CnCGameEngine {
         if wdx.abs() <= f32::EPSILON && wdz.abs() <= f32::EPSILON {
             return;
         }
-        self.apply_structure_placement_angle(placement_drag_yaw(wdx, wdz));
+        self.apply_structure_placement_angle(self.build_drag_yaw(wdx, wdz));
     }
 
     fn mirror_structure_placement_end(&mut self) {
@@ -364,9 +419,11 @@ impl CnCGameEngine {
         // 50, CommandTranslator 70.  Both Place and GUI own LMB in every
         // mouse layout and must outrank a stale double-click selection.
         if self.pending_structure_placement.is_some() {
+            let row_drag = self.modern_shift_order() && self.row_gesture_available();
             if self.pending_place_builder_is_gone() {
                 self.cancel_structure_placement_from_ui();
             } else if let Some(pending) = self.pending_structure_placement.as_mut() {
+                pending.row_drag = row_drag;
                 pending.anchor = Some(StructurePlacementAnchor {
                     screen: self.mouse_position,
                     world: mouse_pos,
@@ -931,6 +988,10 @@ impl CnCGameEngine {
                 return;
             }
             let start_world = self.placement_origin(Some(anchor));
+            if pending.row_drag {
+                self.release_build_row(&template, start_world);
+                return;
+            }
             let pivot = if self.build_grid_mode() == 2 { anchor.world } else { start_world };
             let dx = end.x - pivot.x;
             let dz = end.z - pivot.z;
@@ -938,7 +999,7 @@ impl CnCGameEngine {
                 && (dx.abs() > f32::EPSILON || dz.abs() > f32::EPSILON)
             {
                 self.mirror_structure_placement_end();
-                self.apply_structure_placement_angle(placement_drag_yaw(dx, dz));
+                self.apply_structure_placement_angle(self.build_drag_yaw(dx, dz));
             }
             let line_end = (line_build
                 && (drag_dx * drag_dx + drag_dy * drag_dy).sqrt() > DRAG_TOLERANCE_PX)
@@ -1479,4 +1540,23 @@ fn modern_build_grid_is_stable_across_ground_quadrants_and_drag() {
     let press = StructurePlacementAnchor { screen: (50., 90.), world: p };
     let origin = placement_ground_point(Some(press), Vec3::ZERO, true, |_| None);
     assert_eq!(CnCGameEngine::nearest_grid_point(origin), snapped);
+}
+
+
+#[test]
+fn modern_build_grid_chain_tracks_rows_and_repeats_intervals_without_height_drift() {
+    type Game = CnCGameEngine;
+    let previous = Vec3::new(-60., 50., 20.);
+    let last = Vec3::new(0., 5., 80.);
+    let sites = [Some(last), Some(previous)];
+    let next = Game::aligned_grid_point(Vec3::new(69., 18., 149.), sites);
+    assert_eq!(next, Vec3::new(60., 18., 140.));
+    assert_eq!(Game::grid_row_length(next, Some(last)), 6.);
+    let turn = Game::aligned_grid_point(Vec3::new(68., 11., 28.), sites);
+    assert_eq!(turn, Vec3::new(60., 11., 20.));
+    assert_eq!(Game::grid_row_length(turn, Some(last)), -6.);
+    let free = Vec3::new(80., 11., 120.);
+    assert_eq!(Game::aligned_grid_point(free, sites), free);
+    assert_eq!(Game::grid_row_length(free, Some(last)), 0.);
+    assert_eq!(Game::aligned_grid_point(next, [None; 2]), next);
 }

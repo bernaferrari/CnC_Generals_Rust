@@ -678,6 +678,8 @@ impl CnCGameEngine {
     pub(super) fn clear_structure_placement_anchor(&mut self) {
         if let Some(pending) = self.pending_structure_placement.as_mut() {
             pending.anchor = None;
+            pending.row_drag = false;
+            pending.row = Default::default();
         }
         #[cfg(feature = "game_client")]
         if let Some(ui) = self.game_client.in_game_ui_subsystem_mut() {
@@ -882,7 +884,9 @@ impl CnCGameEngine {
         let team = self.local_team_for_ui();
         let code = self.host_legal_build_code_at_for_preview(team, loc, &template, source, facing);
         let legal = code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+        let row = self.preview_build_row(loc, legal);
         if let Some(placement) = self.pending_structure_placement.as_mut() {
+            placement.row = row;
             placement.preview_code = code;
         }
         if self.game_hud().construction_panel.pending_structure_placement() != Some(template.as_str()) {
@@ -942,6 +946,10 @@ impl CnCGameEngine {
             source,
             facing,
             anchor: None,
+            grid_sites: [None; 2],
+            row_drag: false,
+            row: Default::default(),
+            neighborhood: Default::default(),
             preview_code: crate::game_logic::host_production_buildable_command_residual::LBC_OK,
         });
         #[cfg(feature = "game_client")]
@@ -1102,7 +1110,7 @@ impl CnCGameEngine {
         self.host_queue_cancel_production_at_index(self.current_player_id, id, 0)
     }
 
-    fn live_max_select_count(&self) -> i32 {
+    pub(super) fn live_max_select_count(&self) -> i32 {
         #[cfg(feature = "game_client")]
         {
             let v = self
@@ -2005,8 +2013,12 @@ impl CnCGameEngine {
     /// execution waits for the logic-frame command phase.
     #[inline]
     pub(super) fn host_admit_user_command(&mut self, command: crate::command_system::GameCommand) {
+        self.admit_order(command, self.modern_shift_order());
+    }
+
+    fn admit_order(&mut self, command: crate::command_system::GameCommand, append: bool) {
         self.host_play_input_command_voice(&command);
-        if let Some(command) = self.plan_user_order(command) {
+        if let Some(command) = self.plan_user_order(command, append) {
             self.host_queue_command(command);
         }
     }
@@ -2493,7 +2505,14 @@ impl CnCGameEngine {
         template_name: &str,
         location: glam::Vec3,
         line_end: Option<glam::Vec3>,
-    ) {
+    ) -> bool {
+        self.confirm_build_order(template_name, location, line_end, false)
+    }
+
+    pub(super) fn confirm_build_order(
+        &mut self, template_name: &str, location: glam::Vec3,
+        line_end: Option<glam::Vec3>, from_layout: bool,
+    ) -> bool {
         use crate::game_logic::host_production_buildable_command_residual::LBC_OK;
 
         let template = resolve_ui_structure_template_name(template_name);
@@ -2502,7 +2521,7 @@ impl CnCGameEngine {
             || !location.z.is_finite()
             || line_end.is_some_and(|end| !end.is_finite())
         {
-            return;
+            return false;
         }
 
         // Prefer presentation local player/team freeze; selected from engine selection residual.
@@ -2551,7 +2570,7 @@ impl CnCGameEngine {
             log::info!("PlaceStructureAt {template_name} canceled — no construct builder");
             self.runtime_host_last_gameplay_cmd = "construct_fail_no_dozer".into();
             self.cancel_structure_placement_from_ui();
-            return;
+            return false;
         }
 
         let builder_id = selected.first().copied();
@@ -2563,10 +2582,10 @@ impl CnCGameEngine {
             cmt.filter(|cmt| *cmt != game_engine::common::system::build_assistant::CanMakeType::Ok)
         {
             if self.report_placement_can_make_failure(cmt) {
-                return;
+                return false;
             }
             self.cancel_structure_placement_from_ui();
-            return;
+            return false;
         }
 
         // C++ confirms canMakeUnit before isLocationLegalToBuild.
@@ -2597,7 +2616,7 @@ impl CnCGameEngine {
                 play_host_illegal_place_feedback(self, id);
             }
 
-            return;
+            return false;
         }
 
         if let Some(source_id) = builder_id {
@@ -2612,7 +2631,7 @@ impl CnCGameEngine {
                         "admitted special-power construction lost its power mapping",
                     );
                     self.cancel_structure_placement_from_ui();
-                    return;
+                    return false;
                 };
                 self.host_admit_user_command(crate::command_system::GameCommand {
                     command_type: crate::command_system::CommandType::DoSpecialPowerWithMetadata {
@@ -2633,10 +2652,11 @@ impl CnCGameEngine {
                     modifier_keys: crate::command_system::ModifierKeys::default(),
                 });
                 self.cancel_structure_placement_from_ui();
-                return;
+                return true;
             }
         }
 
+        let previous_site = self.pending_structure_placement.as_ref().and_then(|p| p.grid_sites[0]);
         self.cancel_structure_placement_from_ui();
         if let Some(builder_id) = builder_id.filter(|id| Some(*id) != armed_source) {
             self.game_logic.clear_special_power_construction(builder_id);
@@ -2646,9 +2666,14 @@ impl CnCGameEngine {
         self.play_sound_effect(SoundType::Command);
 
         // Keep the same builder and facing for consecutive Shift placements.
-        if self.modern_shift_order() && line_end.is_none() {
+        if !from_layout && self.modern_shift_order() && line_end.is_none() {
             self.arm_structure_placement(template_name, builder_id);
             self.apply_structure_placement_angle(orientation);
+            if !self.is_wall_structure_template(template_name)
+                && let Some(next) = self.pending_structure_placement.as_mut()
+            {
+                next.grid_sites = [Some(location), previous_site];
+            }
         }
         let command_type = match line_end {
             Some(end) => crate::command_system::CommandType::DozerConstructLineFacing {
@@ -2663,14 +2688,15 @@ impl CnCGameEngine {
                 orientation,
             },
         };
-        self.host_admit_user_command(crate::command_system::GameCommand {
+        self.admit_order(crate::command_system::GameCommand {
             command_type,
             player_id,
             command_id: 0,
             timestamp: crate::platform::wall_time_now(),
             selected_units: selected,
             modifier_keys: crate::command_system::ModifierKeys::default(),
-        });
+        }, from_layout || self.modern_shift_order());
+        true
     }
 
     /// C++ retains placement for failures that show a retry message.

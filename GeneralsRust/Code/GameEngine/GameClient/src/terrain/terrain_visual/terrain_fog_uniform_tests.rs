@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn terrain_fog_uniform_layout_and_receiving_inputs_match_wgsl() {
     crate::test_support::ensure_ambient_host();
-    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 272);
+    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 352);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, time), 208);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_color), 224);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_range), 240);
@@ -135,7 +135,7 @@ fn actual_terrain_shader_pixels_use_only_receiving_enabled_fog_range() {
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             camera_position: [0.0, 0.0, 10.0, 0.0],
             time: 0.0,
-            grid_center_step: [0.0; 3], grid_footprint: [0.0; 4],
+            grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
             fog_color,
             fog_range,
         };

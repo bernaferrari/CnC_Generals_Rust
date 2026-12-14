@@ -24,6 +24,9 @@ fn local_building(frame: &PresentationFrame, o: &RenderableObject) -> bool {
         && !o.sold
         && o.health_current > 0.
         && !o.drawable_hidden
+        && !o.masked
+        && o.contained_by.is_none()
+        && !o.fow_visibility.fully_obscures_drawable()
         && frame.is_owned_by_local(o)
 }
 
@@ -41,18 +44,61 @@ fn repeat_compatible(o: &RenderableObject, template: &str) -> bool {
         .any(|item| !item.is_upgrade && item.template_name == template)
 }
 
-fn badge(o: &RenderableObject) -> Option<(&'static str, u32)> {
+// Resolve short status labels before looking up localized unit names. This also
+// sets the collision priority when several buildings project to the same spot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Inspection {
+    Blocked(&'static str, u32),
+    Producing,
+    Idle,
+}
+
+fn inspection(o: &RenderableObject) -> Option<Inspection> {
+    use Inspection::*;
     if o.disabled_underpowered || o.disabled_script_underpowered {
-        Some(("Low power", 0xffbe72ff))
+        Some(Blocked("Low power", 0xffbe72ff))
+    } else if o.disabled_emp {
+        Some(Blocked("EMP", 0xff987cff))
+    } else if o.disabled_hacked {
+        Some(Blocked("Hacked", 0xff987cff))
     } else if o.disabled {
-        Some(("Disabled", 0xff987cff))
+        Some(Blocked("Disabled", 0xff987cff))
     } else if o.production_paused && !o.production_queue.is_empty() {
-        Some(("Paused", 0xffd381ff))
-    } else if o.production_queue.is_empty() && o.can_produce && auto_rally(o) {
-        Some(("Idle", 0x9be3f1ff))
+        Some(Blocked("Paused", 0xffd381ff))
+    } else if !o.production_queue.is_empty() {
+        Some(Producing)
+    } else if o.can_produce && auto_rally(o) {
+        Some(Idle)
     } else {
         None
     }
+}
+
+fn progress(o: &RenderableObject) -> Option<f32> {
+    o.production_queue
+        .first()
+        .map(|item| item.progress_ratio)
+        .filter(|value| value.is_finite())
+        .map(|value| value.clamp(0., 1.))
+}
+
+fn repeat_feedback(unit: &str, applied: usize, missing: usize, unsupported: usize) -> String {
+    let mut parts = Vec::new();
+    if applied > 0 {
+        let total = applied + missing + unsupported;
+        parts.push(format!("Repeating {unit} at {applied} of {total}"));
+    }
+    if missing > 0 {
+        parts.push(if applied == 0 {
+            format!("Queue {unit} first to enable repeat")
+        } else {
+            format!("{missing} missing a matching order")
+        });
+    }
+    if unsupported > 0 {
+        parts.push(format!("Single-slot factories skipped · {unsupported}"));
+    }
+    parts.join(" · ")
 }
 
 impl FactoryTools {
@@ -60,6 +106,7 @@ impl FactoryTools {
         let copy = key.eq_ignore_ascii_case("c");
         if (!copy && !key.eq_ignore_ascii_case("v"))
             || !engine.modern_production_enabled()
+            || engine.presentation_or_boot_in_replay_game()
             || !engine.native_bar_visible()
             || !engine.host_effective_input_enabled()
             || engine.pending_structure_placement.is_some()
@@ -70,6 +117,9 @@ impl FactoryTools {
         let Some(frame) = engine.last_presentation_frame.as_ref() else {
             return false;
         };
+        if !frame.local_is_alive {
+            return false;
+        }
         let player = frame.local_player_id;
         let session = (engine.host_direct_visual_world_epoch, player);
         let selected = engine.ui_selected_ids(player);
@@ -103,11 +153,17 @@ impl FactoryTools {
                             .enabled(session, source.id, &item.template_name)
                 })
                 .map(|item| item.template_name.clone());
-            let message = match (rally.is_some(), repeat.is_some()) {
-                (true, true) => "Copied rally point and repeat training.",
-                (true, false) => "Copied rally point.",
-                (false, true) => "Copied repeat training.",
-                (false, false) => {
+            let message = match (rally.is_some(), repeat.as_deref()) {
+                (true, Some(unit)) => format!(
+                    "Copied rally point and repeat training for {}.",
+                    engine.hud_template_label(unit)
+                ),
+                (true, None) => "Copied rally point.".into(),
+                (false, Some(unit)) => format!(
+                    "Copied repeat training for {}.",
+                    engine.hud_template_label(unit)
+                ),
+                (false, None) => {
                     self.clipboard = None;
                     engine.host_push_info_message(
                         "Set a rally point or enable repeat training first.",
@@ -120,7 +176,7 @@ impl FactoryTools {
                 rally,
                 repeat,
             });
-            engine.host_push_info_message(message);
+            engine.host_push_info_message(&message);
             return true;
         }
         let Some(settings) = self.clipboard.as_ref().filter(|s| s.session == session) else {
@@ -128,16 +184,20 @@ impl FactoryTools {
             return true;
         };
         let mut applied = 0;
+        let mut unsupported = 0;
         if let Some(template) = settings.repeat.as_deref() {
             for &id in &selected {
                 // Match the production browser's eligibility rule. Repeat
                 // needs a paid entry and space for a second batch.
+                if !engine.game_logic.host_object(id).is_some_and(|o| {
+                    engine.game_logic.production_max_queue_entries_for_object(o) > 1
+                }) {
+                    unsupported += 1;
+                    continue;
+                }
                 if engine
                     .presentation_ro(id)
                     .is_some_and(|o| repeat_compatible(o, template))
-                    && engine.game_logic.host_object(id).is_some_and(|o| {
-                        engine.game_logic.production_max_queue_entries_for_object(o) > 1
-                    })
                 {
                     if !engine.production_loops.enabled(session, id, template) {
                         engine.production_loops.toggle(session, id, template);
@@ -159,14 +219,14 @@ impl FactoryTools {
         }
         // The game publishes success or "No path" after command admission.
         // Only report the preference we applied synchronously here.
-        if settings.repeat.is_some() {
-            if applied == 0 {
-                engine.host_push_info_message(
-                    "To repeat training, queue the same unit at the destination first.",
-                );
-            } else {
-                engine.host_push_info_message(&format!("Repeat enabled at {applied} of {total}."));
-            }
+        if let Some(unit) = settings.repeat.as_deref() {
+            let name = engine.hud_template_label(unit);
+            engine.host_push_info_message(&repeat_feedback(
+                &name,
+                applied,
+                total - applied - unsupported,
+                unsupported,
+            ));
         }
         true
     }
@@ -180,29 +240,39 @@ impl FactoryTools {
         let engine = engine?;
         if !alt
             || !engine.modern_production_enabled()
+            || engine.presentation_or_boot_in_replay_game()
             || !engine.native_bar_visible()
             || !engine.lookat_input_enabled()
             || engine.chat_panel.is_open()
             || engine.game_client.diplomacy().is_active()
             || engine.control_bar.get_science_state().is_visible
             || engine.pending_structure_placement.is_some()
+            || engine.pending_map_command.is_some()
         {
             return None;
         }
-        let frame = engine.last_presentation_frame.as_ref()?;
+        let frame = engine
+            .last_presentation_frame
+            .as_ref()
+            .filter(|f| f.local_is_alive)?;
+        let session = (engine.host_direct_visual_world_epoch, frame.local_player_id);
         let camera = &engine.game_logic.session_view.camera;
         let transform = camera.projection_matrix * camera.view_matrix;
         let (dw, dh) = camera.viewport.display_size();
         let (x, y, w, h) = camera.viewport.pixel_rect();
+        if dw == 0 || dh == 0 {
+            return None;
+        }
         let sx = f32::from(window.viewport_size().width) / dw as f32;
         let sy = f32::from(window.viewport_size().height) / dh as f32;
         let mut overlay = div().absolute().inset_0();
         let mut occupied: Vec<(f32, f32, f32)> = Vec::new();
+        let mut visible = Vec::new();
         for o in &frame.objects {
-            if !local_building(frame, o) || o.fow_visibility.visibility_alpha < 1. {
+            if !local_building(frame, o) {
                 continue;
             }
-            let Some((label, color)) = badge(o) else {
+            let Some(status) = inspection(o) else {
                 continue;
             };
             let q = transform * (o.position + Vec3::Y * o.max_height_above_position).extend(1.);
@@ -211,7 +281,53 @@ impl FactoryTools {
             }
             let cx = (x + w * 0.5 * (1. + q.x / q.w)) * sx;
             let cy = (y + h * 0.5 * (1. - q.y / q.w)) * sy;
-            let half = 8. + label.len() as f32 * 3.5;
+            if q.x.abs() <= q.w && q.y.abs() <= q.w {
+                visible.push((status, o, cx, cy));
+            }
+        }
+        visible.sort_by_key(|(status, o, _, _)| (*status, !o.selected, o.id.0));
+        for (status, o, cx, cy) in visible {
+            let (label, color) = match status {
+                Inspection::Blocked(reason, color) => (reason.to_owned(), color),
+                Inspection::Idle => ("Idle".to_owned(), 0x9be3f1ff),
+                Inspection::Producing => {
+                    let item = &o.production_queue[0];
+                    let color = if item.is_upgrade {
+                        0xd5c1ffff
+                    } else {
+                        0x8fe2c4ff
+                    };
+                    (engine.hud_template_label(&item.template_name), color)
+                }
+            };
+            // Count future entries only. A paused or disabled factory has no
+            // active entry, so its badge shows the total waiting instead.
+            let waiting = o
+                .production_queue
+                .len()
+                .saturating_sub(usize::from(status == Inspection::Producing));
+            let suffix = if waiting == 0 {
+                String::new()
+            } else if status == Inspection::Producing {
+                format!("+{waiting}")
+            } else {
+                waiting.to_string()
+            };
+            let repeat = o.production_queue.iter().any(|item| {
+                !item.is_upgrade
+                    && engine
+                        .production_loops
+                        .enabled(session, o.id, &item.template_name)
+            });
+            let half = 8.
+                + label.chars().count().min(16) as f32 * 3.6
+                + if suffix.is_empty() {
+                    0.
+                } else {
+                    3. + suffix.len() as f32 * 3.6
+                }
+                + if repeat { 8. } else { 0. };
+
             if cx - half < x * sx
                 || cx + half > (x + w) * sx
                 || cy - 10. < y * sy
@@ -231,6 +347,9 @@ impl FactoryTools {
                     .w(px(half * 2.))
                     .h(px(20.))
                     .rounded(px(3.))
+                    .overflow_hidden()
+                    .px(px(5.))
+                    .gap(px(4.))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -239,7 +358,23 @@ impl FactoryTools {
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_size(px(11.))
                     .whitespace_nowrap()
-                    .child(label),
+                    .when(repeat, |d| d.child(div().flex_none().child("↻")))
+                    .child(div().min_w_0().truncate().child(label))
+                    .when(!suffix.is_empty(), |d| {
+                        d.child(div().flex_none().text_color(rgba(0xe2edfcff)).child(suffix))
+                    })
+                    .when_some(progress(o), |d, amount| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .h(px(2.))
+                                .bg(rgba(0x324858ff))
+                                .child(div().h_full().w(gpui::relative(amount)).bg(rgba(color))),
+                        )
+                    }),
             );
         }
         (!occupied.is_empty()).then(|| overlay.into_any_element())
@@ -267,9 +402,12 @@ mod tests {
         let mut frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
         let i = frame.objects.iter().position(|o| o.id == id).unwrap();
         frame.objects[i].can_produce = true;
+        frame.objects[i].fow_visibility = crate::fow_rendering::ObjectVisibility::FOGGED;
+        assert!(!factory(&frame, &frame.objects[i]));
+        frame.objects[i].fow_visibility = crate::fow_rendering::ObjectVisibility::VISIBLE;
         frame.objects[i].under_construction = false;
         assert!(factory(&frame, &frame.objects[i]));
-        assert_eq!(badge(&frame.objects[i]).unwrap().0, "Idle");
+        assert_eq!(inspection(&frame.objects[i]), Some(Inspection::Idle));
         frame.objects[i].owner_player_id = Some(1);
         assert!(!factory(&frame, &frame.objects[i]));
         frame.objects[i].owner_player_id = Some(0);
@@ -286,14 +424,38 @@ mod tests {
             is_upgrade: false,
             progress_ratio: 0.,
         });
-        assert!(badge(o).is_none());
+        assert_eq!(inspection(o), Some(Inspection::Producing));
+        o.production_queue[0].progress_ratio = 0.65;
+        assert_eq!(progress(o), Some(0.65));
+        o.production_queue[0].progress_ratio = f32::NAN;
+        assert_eq!(progress(o), None);
+        o.masked = true;
+        assert!(!factory(&frame, &frame.objects[i]));
+        let o = &mut frame.objects[i];
+        o.masked = false;
         assert!(repeat_compatible(o, "TestUnit"));
         assert!(!repeat_compatible(o, "OtherUnit"));
         o.production_queue[0].is_upgrade = true;
         assert!(!repeat_compatible(o, "TestUnit"));
         o.production_paused = true;
-        assert_eq!(badge(o).unwrap().0, "Paused");
+        assert!(matches!(
+            inspection(o),
+            Some(Inspection::Blocked("Paused", _))
+        ));
         o.disabled_underpowered = true;
-        assert_eq!(badge(o).unwrap().0, "Low power");
+        assert!(matches!(
+            inspection(o),
+            Some(Inspection::Blocked("Low power", _))
+        ));
+    }
+
+    #[test]
+    fn paste_feedback_identifies_missing_units_and_one_slot_factories() {
+        assert_eq!(
+            repeat_feedback("Worker", 1, 1, 0),
+            "Repeating Worker at 1 of 2 · 1 missing a matching order"
+        );
+        assert!(repeat_feedback("Worker", 0, 1, 0).contains("Queue Worker first"));
+        assert!(!repeat_feedback("Worker", 0, 0, 1).contains("Queue Worker"));
     }
 }

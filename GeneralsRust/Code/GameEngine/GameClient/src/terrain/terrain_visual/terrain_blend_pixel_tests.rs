@@ -102,7 +102,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
         let uniforms = TerrainUniforms {
             view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
-            time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
+            time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
         };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("terrain blend camera"), contents: bytemuck::bytes_of(&uniforms),
@@ -332,7 +332,7 @@ fn render_live_terrain_visual_with_transform(
     let uniforms = TerrainUniforms {
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
-        time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
+        time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
     };
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("live terrain test camera"), contents: bytemuck::bytes_of(&uniforms),

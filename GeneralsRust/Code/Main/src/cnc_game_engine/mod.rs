@@ -115,6 +115,7 @@ mod menu_audio;
 #[cfg(feature = "game_client")]
 mod minimap_bridge;
 mod modern_builders;
+mod construction_grid;
 mod modern_orders;
 mod modern_production;
 mod mouse;

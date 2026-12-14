@@ -1,12 +1,11 @@
 #![allow(unused_imports, unused_variables, dead_code, non_snake_case)]
 use super::*;
 
-/// One C++ `InGameUI::m_idleWorkers` entry projected onto the host-owned
-/// presentation frame.  The worker id drives C++'s first/next/wrap choice;
-/// selection and camera may target its container instead.
+/// The cycle ID can differ from the selection in retail mode, where a
+/// contained idle worker selects and focuses its transport.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct IdleWorkerSelectionTarget {
-    worker_id: ObjectId,
+struct SelectionCycleTarget {
+    cycle_id: ObjectId,
     selection_id: ObjectId,
     focus_position: glam::Vec3,
 }
@@ -246,9 +245,9 @@ pub(super) fn closer_presentation_pick(
 /// selected idle worker advances; any empty, multi, or unrelated selection
 /// starts from the first worker.
 fn select_next_idle_worker_target(
-    targets: &[IdleWorkerSelectionTarget],
+    targets: &[SelectionCycleTarget],
     selected: &[ObjectId],
-) -> Option<IdleWorkerSelectionTarget> {
+) -> Option<SelectionCycleTarget> {
     let first = *targets.first()?;
     if selected.len() != 1 {
         return Some(first);
@@ -257,35 +256,69 @@ fn select_next_idle_worker_target(
     let selected_worker = selected[0];
     let Some(index) = targets
         .iter()
-        .position(|target| target.worker_id == selected_worker)
+        .position(|target| target.cycle_id == selected_worker)
     else {
         return Some(first);
     };
     Some(targets[(index + 1) % targets.len()])
 }
 
-/// Start at the builder nearest the current view. After the first jump the
-/// camera has moved, so continue in stable ID order to reach every builder
+/// Start at the candidate nearest the current view. After the first jump the
+/// camera has moved, so continue in stable ID order to reach every candidate
 /// exactly once, even when several of them occupy the same screen position.
-fn modern_idle_target(
-    targets: &[IdleWorkerSelectionTarget],
+fn modern_cycle_target(
+    targets: &[SelectionCycleTarget],
     selected: &[ObjectId],
     center: glam::Vec3,
     backwards: bool,
-) -> Option<IdleWorkerSelectionTarget> {
+) -> Option<SelectionCycleTarget> {
     if let [id] = selected
-        && let Some(i) = targets.iter().position(|t| t.worker_id == *id)
+        && let Some(i) = targets.iter().position(|t| t.cycle_id == *id)
     {
         let step = if backwards { targets.len() - 1 } else { 1 };
         return Some(targets[(i + step) % targets.len()]);
     }
-    let distance = |t: &IdleWorkerSelectionTarget| {
+    let distance = |t: &SelectionCycleTarget| {
         let delta = t.focus_position - center;
         delta.x * delta.x + delta.z * delta.z
     };
     targets.iter().copied().min_by(|a, b| {
-        distance(a).total_cmp(&distance(b)).then(a.worker_id.0.cmp(&b.worker_id.0))
+        distance(a).total_cmp(&distance(b)).then(a.cycle_id.0.cmp(&b.cycle_id.0))
     })
+}
+
+/// A local effect, projectile or hidden passenger must never pull the
+/// overview camera away from the force the player can actually select.
+pub(super) fn modern_local_focus_target(
+    frame: &crate::presentation_frame::PresentationFrame,
+    object: &crate::presentation_frame::RenderableObject,
+) -> bool {
+    frame.is_owned_by_local(object)
+        && !object.destroyed
+        && !object.drawable_hidden
+        && object.position.is_finite()
+        && crate::unit_control::UnitControlSystem::presentation_is_selectable(object)
+}
+
+/// Modern shortcuts operate on controllable objects, even in a mirror match.
+/// Only the selected category participates, so inspecting a building cannot
+/// prevent a switch to builders or units.
+fn modern_cycle_candidates(
+    frame: &crate::presentation_frame::PresentationFrame,
+    matches: impl Fn(&crate::presentation_frame::RenderableObject) -> bool,
+) -> Vec<SelectionCycleTarget> {
+    let mut targets: Vec<_> = frame
+        .objects
+        .iter()
+        .filter(|o| modern_local_focus_target(frame, o) && matches(o))
+        .map(|o| SelectionCycleTarget {
+            cycle_id: o.id,
+            selection_id: o.id,
+            focus_position: o.position,
+        })
+        .collect();
+    targets.sort_unstable_by_key(|target| target.cycle_id.0);
+    targets
 }
 
 /// Both the Modern badge and the cycle command use this predicate. Retail
@@ -320,7 +353,7 @@ fn idle_worker_selection_targets_from_presentation(
     frame: &crate::presentation_frame::PresentationFrame,
     team: crate::game_logic::Team,
     builders_only: bool,
-) -> Vec<IdleWorkerSelectionTarget> {
+) -> Vec<SelectionCycleTarget> {
     use crate::presentation_frame::PresentationFrame;
     use crate::unit_control::UnitControlSystem;
 
@@ -329,8 +362,8 @@ fn idle_worker_selection_targets_from_presentation(
         .iter()
         .filter_map(|worker| {
             if builders_only {
-                return modern_idle_builder(frame, worker).then_some(IdleWorkerSelectionTarget {
-                    worker_id: worker.id,
+                return modern_idle_builder(frame, worker).then_some(SelectionCycleTarget {
+                    cycle_id: worker.id,
                     selection_id: worker.id,
                     focus_position: worker.position,
                 });
@@ -355,8 +388,8 @@ fn idle_worker_selection_targets_from_presentation(
             (target.team == team && UnitControlSystem::presentation_is_selectable(target))
                 .then_some(())?;
 
-            Some(IdleWorkerSelectionTarget {
-                worker_id: worker.id,
+            Some(SelectionCycleTarget {
+                cycle_id: worker.id,
                 selection_id: target.id,
                 focus_position: target.position,
             })
@@ -364,7 +397,7 @@ fn idle_worker_selection_targets_from_presentation(
         .collect();
     // The host presentation has no live `ObjectList` ownership.  Preserve a
     // stable deterministic order for C++ first/next/wrap semantics.
-    targets.sort_by_key(|target| target.worker_id.0);
+    targets.sort_by_key(|target| target.cycle_id.0);
     targets
 }
 
@@ -597,7 +630,7 @@ impl CnCGameEngine {
             )
         };
         let target = if modern {
-            modern_idle_target(
+            modern_cycle_target(
                 &targets,
                 &self.selected_objects,
                 self.game_logic.session_view.target,
@@ -622,8 +655,37 @@ impl CnCGameEngine {
         }
     }
 
+    fn modern_cycle_selection(
+        &mut self,
+        delta: i32,
+        matches: impl Fn(&crate::presentation_frame::RenderableObject) -> bool,
+        empty: &str,
+    ) {
+        let Some(frame) = self.last_presentation_frame.as_ref() else { return };
+        let targets = modern_cycle_candidates(frame, matches);
+        let Some(target) = modern_cycle_target(
+            &targets,
+            &self.selected_objects,
+            self.game_logic.session_view.target,
+            delta < 0,
+        ) else {
+            self.host_push_info_message(empty);
+            return;
+        };
+        self.host_set_selection(frame.local_player_id, vec![target.selection_id]);
+        self.modern_focus_group(target.focus_position);
+        self.play_sound_effect(SoundType::Select);
+    }
+
     /// Retail SELECT_NEXT/PREV_UNIT residual.
     pub(super) fn cycle_friendly_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_mobile,
+                "No mobile units.",
+            );
+        }
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
         };
@@ -672,6 +734,13 @@ impl CnCGameEngine {
 
     /// Retail SELECT_NEXT/PREV_WORKER — KINDOF_DOZER only, lookAt the chosen dozer.
     pub(super) fn cycle_friendly_worker_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_mobile && super::ui_commands::object_is_construct_builder(o),
+                "No builders.",
+            );
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -719,6 +788,13 @@ impl CnCGameEngine {
 
     /// Retail-ish SELECT_NEXT/PREV_STRUCTURE residual.
     pub(super) fn cycle_friendly_structure_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_structure,
+                "No structures.",
+            );
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -901,6 +977,14 @@ impl CnCGameEngine {
     }
 
     pub(super) fn cycle_damaged_structure_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_structure && !o.under_construction
+                    && o.health_max > 0. && o.health_current + 1e-3 < o.health_max,
+                "No damaged structures.",
+            );
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1141,6 +1225,14 @@ impl CnCGameEngine {
 
     /// Cycle damaged friendly mobile units residual (Ctrl+Alt+Up/Down).
     pub(super) fn cycle_damaged_unit_selection(&mut self, delta: i32) {
+        if self.modern_production_enabled() {
+            return self.modern_cycle_selection(
+                delta,
+                |o| o.is_mobile && !o.is_structure
+                    && o.health_max > 0. && o.health_current + 1e-3 < o.health_max,
+                "No damaged units.",
+            );
+        }
         // Presentation-only: InGame always has last_presentation_frame.
         let Some(frame) = self.last_presentation_frame.as_ref() else {
             return;
@@ -1904,9 +1996,9 @@ fn select_hero_from_frame(
 mod idle_worker_selection_tests {
     use super::*;
 
-    fn target(worker: u32, selected: u32, x: f32) -> IdleWorkerSelectionTarget {
-        IdleWorkerSelectionTarget {
-            worker_id: ObjectId(worker),
+    fn target(worker: u32, selected: u32, x: f32) -> SelectionCycleTarget {
+        SelectionCycleTarget {
+            cycle_id: ObjectId(worker),
             selection_id: ObjectId(selected),
             focus_position: glam::Vec3::new(x, 0.0, x + 10.0),
         }
@@ -1946,24 +2038,38 @@ mod idle_worker_selection_tests {
         let mut hidden = keeper.clone();
         hidden.drawable_hidden = true;
         hidden.id = ObjectId(27);
-        frame.objects = vec![keeper, other, busy, supply, passenger, hidden];
+        let mut effect = keeper.clone();
+        effect.selectable = false;
+        effect.id = ObjectId(28);
+        frame.objects = vec![keeper, other, busy, supply, passenger, hidden, effect];
+        // A busy builder still belongs in the explicit builder cycle. A
+        // hidden one, a passenger and a same-faction rival never do.
+        frame.objects.reverse();
+        let builders = modern_cycle_candidates(&frame, |o| {
+            o.is_mobile && super::super::ui_commands::object_is_construct_builder(o)
+        });
+        assert_eq!(
+            builders.iter().map(|o| o.cycle_id).collect::<Vec<_>>(),
+            [id, ObjectId(23)]
+        );
         let cycle = idle_worker_selection_targets_from_presentation(&frame, Team::USA, true);
         assert_eq!(cycle.len(), 1);
-        assert_eq!(cycle[0].worker_id, id);
+        assert_eq!(cycle[0].cycle_id, id);
     }
 
     #[test]
-    fn modern_idle_builder_starts_near_camera_and_cycles_both_ways_without_skipping() {
+    fn modern_cycle_starts_near_camera_and_cycles_both_ways_without_skipping() {
         let targets = [target(3, 3, 0.), target(4, 4, 50.), target(7, 7, 50.)];
         let center = glam::Vec3::new(51., 900., 60.);
-        let choose = |selected, back| modern_idle_target(&targets, selected, center, back);
+        let choose = |selected, back| modern_cycle_target(&targets, selected, center, back);
         assert_eq!(choose(&[], false), Some(targets[1]));
+        assert_eq!(choose(&[ObjectId(3), ObjectId(7)], false), Some(targets[1]));
         assert_eq!(choose(&[ObjectId(99)], true), Some(targets[1]));
         assert_eq!(choose(&[ObjectId(4)], false), Some(targets[2]));
         assert_eq!(choose(&[ObjectId(7)], false), Some(targets[0]));
         assert_eq!(choose(&[ObjectId(3)], true), Some(targets[2]));
         assert_eq!(choose(&[ObjectId(7)], true), Some(targets[1]));
-        assert_eq!(modern_idle_target(&[], &[], center, true), None);
+        assert_eq!(modern_cycle_target(&[], &[], center, true), None);
     }
 
     #[test]
@@ -1989,7 +2095,7 @@ mod idle_worker_selection_tests {
         );
         // A contained worker's cycle identity remains the worker, while the
         // host selection/camera payload targets its containing object like C++.
-        assert_eq!(targets[1].worker_id, ObjectId(20));
+        assert_eq!(targets[1].cycle_id, ObjectId(20));
         assert_eq!(targets[1].selection_id, ObjectId(90));
         assert_eq!(targets[1].focus_position, glam::Vec3::new(20.0, 0.0, 30.0));
         assert!(select_next_idle_worker_target(&[], &[]).is_none());

@@ -6,13 +6,13 @@ use super::*;
 use glam::Vec3;
 use gpui::FontWeight;
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 struct Building {
     template: String,
     facing: f32,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 struct Site {
     building: Building,
     position: Vec3,
@@ -23,8 +23,12 @@ pub(super) struct BuildPlans {
     session: Option<(u64, u32)>,
     last_tick: u32,
     favorites: [Option<Building>; 4],
-    layout: Vec<Site>,
+    layouts: Vec<Vec<Site>>,
+    current: usize,
     staged: Vec<Site>,
+    // Only unissued sites belong here. The order queue has its own undo.
+    undo: Vec<Vec<Site>>,
+    redo: Vec<Vec<Site>>,
 }
 
 fn available(engine: &CnCGameEngine) -> bool {
@@ -51,9 +55,17 @@ enum Action {
     Grid,
     Pin(usize),
     Recall(usize),
+    Unpin(usize),
+    Rotate(bool),
+    Flip(bool),
+    Prioritize(usize),
+    Browse(bool),
+    Redo,
+    Queue,
     Copy,
     Stage,
     Undo,
+    UndoQueued,
     Build,
     Clear,
     Skip,
@@ -65,6 +77,11 @@ fn shortcut(key: &str, mods: gpui::Modifiers) -> Option<Action> {
     }
     match (mods.control, mods.alt, mods.shift, key) {
         (true, false, false, "z") => Some(Action::Undo),
+        (true, false, true, "z") => Some(Action::Redo),
+        (false, false, reverse, "r") => Some(Action::Rotate(reverse)),
+        (false, false, vertical, "f") => Some(Action::Flip(vertical)),
+        (true, true, false, "[") => Some(Action::Browse(true)),
+        (true, true, false, "]") => Some(Action::Browse(false)),
         (true, true, false, "c") => Some(Action::Copy),
         (true, true, false, "v") => Some(Action::Stage),
         (ctrl, true, shift, "1" | "2" | "3" | "4") if ctrl != shift => {
@@ -96,22 +113,127 @@ impl BuildPlans {
         if let Some(origin) = sites.first().map(|s| s.position) {
             for site in &mut sites {
                 site.position -= origin;
+                site.position.y = 0.; // Elevations are sampled again on paste.
             }
-            self.layout = sites;
+            self.staged.clear();
+            self.undo.clear();
+            self.redo.clear();
+            self.layouts.retain(|layout| *layout != sites);
+            self.layouts.insert(0, sites);
+            self.layouts.truncate(8);
+            self.current = 0;
         }
     }
 
     fn stage(&mut self, origin: Vec3, height: impl Fn(Vec3) -> f32) {
-        self.staged = self
-            .layout
-            .iter()
-            .cloned()
-            .map(|mut site| {
-                site.position += origin;
-                site.position.y = height(site.position);
-                site
-            })
-            .collect();
+        self.undo.clear();
+        self.redo.clear();
+        self.staged.clone_from(&self.layouts[self.current]);
+        self.transform(origin, |x, z, yaw| (x, z, yaw), height);
+    }
+
+    fn transform(
+        &mut self,
+        anchor: Vec3,
+        project: impl Fn(f32, f32, f32) -> (f32, f32, f32),
+        height: impl Fn(Vec3) -> f32,
+    ) {
+        let Some(original) = self.staged.first().map(|s| s.position) else {
+            return;
+        };
+        for site in &mut self.staged {
+            let delta = site.position - original;
+            let (x, z, yaw) = project(delta.x, delta.z, site.building.facing);
+            site.position = Vec3::new(anchor.x + x, 0., anchor.z + z);
+            site.position.y = height(site.position);
+            site.building.facing = yaw.rem_euclid(std::f32::consts::TAU);
+        }
+    }
+
+    fn remember(&mut self) {
+        // A bounded match-local history. Committing even one site is a barrier.
+        if self.undo.len() == 16 {
+            self.undo.remove(0);
+        }
+        self.undo.push(self.staged.clone());
+        self.redo.clear();
+    }
+
+    fn edit(&mut self, action: Action, height: impl Fn(Vec3) -> f32) -> bool {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        if action == Action::Redo {
+            let Some(next) = self.redo.pop() else {
+                return false;
+            };
+            self.undo.push(std::mem::replace(&mut self.staged, next));
+            return true;
+        }
+        if action == Action::Undo {
+            if self.staged.is_empty() && self.undo.is_empty() {
+                return false;
+            }
+            if self.redo.len() == 16 {
+                self.redo.remove(0);
+            }
+            let previous = self.undo.pop().unwrap_or_else(|| {
+                // Immediately after pasting, Undo trims the last unissued site.
+                self.staged[..self.staged.len() - 1].to_vec()
+            });
+            self.redo
+                .push(std::mem::replace(&mut self.staged, previous));
+            return true;
+        }
+        let Some(anchor) = self.staged.first().map(|s| s.position) else {
+            return false;
+        };
+        if action == Action::Clear {
+            self.staged.clear();
+            self.undo.clear();
+            self.redo.clear();
+            return true;
+        }
+        if let Action::Browse(backwards) = action {
+            let count = self.layouts.len();
+            if count < 2 {
+                return false;
+            }
+            self.current = (self.current + if backwards { count - 1 } else { 1 }) % count;
+            self.stage(anchor, height);
+            return true;
+        }
+        if let Action::Prioritize(i) = action
+            && (i == 0 || i >= self.staged.len())
+        {
+            return false;
+        }
+        self.remember();
+        match action {
+            // Same Y-up yaw as the single-building preview. Use exact quarter
+            // turns to preserve grid coordinates through repeated edits.
+            Action::Rotate(false) => {
+                self.transform(anchor, |x, z, yaw| (-z, x, yaw - FRAC_PI_2), height)
+            }
+            Action::Rotate(true) => {
+                self.transform(anchor, |x, z, yaw| (z, -x, yaw + FRAC_PI_2), height)
+            }
+            Action::Flip(false) => self.transform(anchor, |x, z, yaw| (-x, z, PI - yaw), height),
+            Action::Flip(true) => self.transform(anchor, |x, z, yaw| (x, -z, -yaw), height),
+            Action::Prioritize(i) => self.staged[..=i].rotate_right(1),
+            Action::Skip => {
+                self.staged.remove(0);
+            }
+            _ => unreachable!("only plan edits use the local history"),
+        }
+        true
+    }
+
+    fn remove_issued(&mut self, issued: &[bool]) {
+        if issued.iter().any(|sent| *sent) {
+            self.undo.clear();
+            self.redo.clear();
+            let mut flags = issued.iter().copied();
+            self.staged.retain(|_| !flags.next().unwrap_or(false));
+        }
     }
 
     pub(super) fn key(&mut self, engine: &mut CnCGameEngine, key: &gpui::Keystroke) -> bool {
@@ -154,14 +276,7 @@ impl BuildPlans {
             )
         };
         match action {
-            Action::Grid => {
-                if engine.pending_structure_placement.is_some()
-                    && let Some(host) = engine.gpui_menu.as_mut()
-                {
-                    host.cycle_build_grid();
-                    engine.sync_pending_structure_placement_cursor();
-                }
-            }
+            Action::Grid => return engine.cycle_placement_grid(),
             Action::Pin(index) => {
                 let candidate = engine
                     .pending_structure_placement
@@ -188,6 +303,9 @@ impl BuildPlans {
                     "{name} pinned · Alt + Shift + {}",
                     index + 1
                 ));
+            }
+            Action::Unpin(index) => {
+                self.favorites[index] = None;
             }
             Action::Recall(index) => {
                 let Some(b) = &self.favorites[index] else {
@@ -216,37 +334,82 @@ impl BuildPlans {
                 } else {
                     self.copy(sites);
                     engine.host_push_info_message(&format!(
-                        "Layout copied · {} · Ctrl + Alt + V to plan",
-                        self.layout.len()
+                        "Copied {} · Ctrl+Alt+V",
+                        self.layouts[0].len()
                     ));
                 }
             }
             Action::Stage => {
-                if self.layout.is_empty() {
-                    engine.host_push_info_message(
-                        "Select buildings and press Ctrl + Alt + C to copy a layout.",
-                    );
-                } else if !self.staged.is_empty() {
-                    engine.host_push_info_message("Finish or clear the current plan first.");
+                if self.layouts.is_empty() {
+                    // The original shortcut cycles ready powers until a layout exists.
+                    return false;
                 } else if engine.pending_structure_placement.is_none()
                     && !engine.host_pixel_blocked_by_opaque_window(engine.mouse_position)
                 {
-                    self.stage(engine.placement_origin(None), |point| {
-                        engine.sample_presentation_height_under(point)
-                    });
+                    let point = engine.placement_origin(None);
+                    let height = |p| engine.sample_presentation_height_under(p);
+                    if self.staged.is_empty() {
+                        self.current = 0;
+                        self.stage(point, height);
+                    } else {
+                        self.remember();
+                        self.transform(point, |x, z, yaw| (x, z, yaw), height);
+                    }
                 }
             }
-            Action::Undo => {
-                if engine.pending_structure_placement.is_some() || self.staged.pop().is_none() {
+            Action::Queue => {
+                if engine.pending_structure_placement.is_some() || self.staged.is_empty() {
                     return false;
                 }
+                let sites = self
+                    .staged
+                    .iter()
+                    .map(|s| (s.building.template.clone(), s.building.facing, s.position))
+                    .collect::<Vec<_>>();
+                self.remove_issued(&engine.queue_layout_sites(&sites));
             }
-            Action::Clear => self.staged.clear(),
-            Action::Skip => {
-                if !self.staged.is_empty() {
-                    self.staged.remove(0);
+            Action::Rotate(_)
+            | Action::Flip(_)
+            | Action::Prioritize(_)
+            | Action::Browse(_)
+            | Action::Skip
+            | Action::Clear
+            | Action::Redo
+            | Action::Undo
+                if engine.pending_structure_placement.is_none()
+                    && (!self.staged.is_empty()
+                        || action == Action::Redo
+                        || (action == Action::Undo && !self.undo.is_empty())) =>
+            {
+                let changed = self.edit(action, |p| engine.sample_presentation_height_under(p));
+                if changed && self.staged.is_empty() {
+                    match action {
+                        Action::Undo => engine
+                            .host_push_info_message("Plan empty · Ctrl + Shift + Z to restore"),
+                        Action::Skip => {
+                            engine.host_push_info_message("Site skipped · Ctrl + Z to restore")
+                        }
+                        _ => (),
+                    }
                 }
+                return changed;
             }
+            Action::Undo | Action::UndoQueued => {
+                let [builder] = frame.selected.as_slice() else {
+                    return false;
+                };
+                if !engine.planned_orders.undo_waiting_site(*builder) {
+                    return false;
+                }
+                engine.host_push_info_message("Removed the last queued building.");
+            }
+            Action::Rotate(_)
+            | Action::Flip(_)
+            | Action::Prioritize(_)
+            | Action::Browse(_)
+            | Action::Skip
+            | Action::Clear
+            | Action::Redo => return false,
             Action::Build => {
                 if engine.pending_structure_placement.is_some() || engine.modern_shift_order() {
                     return false;
@@ -258,15 +421,29 @@ impl BuildPlans {
                 if !engine.arm_planned_build(b.template.clone(), b.facing, site.position) {
                     return true;
                 }
-                engine.confirm_structure_placement(&b.template, site.position, None);
-                if engine.pending_structure_placement.is_some() {
-                    // Blocked sites stay in the plan until skipped or retried.
-                    engine.cancel_structure_placement_from_ui();
+                if engine.confirm_structure_placement(&b.template, site.position, None) {
+                    self.remove_issued(&[true]);
                 } else {
-                    self.staged.remove(0);
+                    // Keep the site even if the builder disappeared and the
+                    // placement translator has already closed the preview.
+                    engine.cancel_structure_placement_from_ui();
                 }
             }
         }
+        true
+    }
+}
+
+impl CnCGameEngine {
+    pub(super) fn cycle_placement_grid(&mut self) -> bool {
+        let (Some(pending), Some(host)) =
+            (&mut self.pending_structure_placement, &mut self.gpui_menu)
+        else {
+            return false;
+        };
+        host.cycle_build_grid();
+        pending.grid_sites = [None; 2];
+        self.sync_pending_structure_placement_cursor();
         true
     }
 }
@@ -288,7 +465,12 @@ impl GeneralsGpuiHostView {
         let plans = &self.build_plans;
         let placing = engine.pending_structure_placement.is_some();
         let next = plans.staged.first().filter(|_| !placing);
+        let queued: Vec<Vec3> = match frame.selected.as_slice() {
+            [builder] if next.is_none() => engine.planned_orders.waiting_sites(*builder).collect(),
+            _ => Vec::new(),
+        };
         if next.is_none()
+            && queued.is_empty()
             && !placing
             && !(plans.favorites.iter().any(Option::is_some)
                 && frame.selected.iter().any(|id| {
@@ -311,7 +493,10 @@ impl GeneralsGpuiHostView {
             10.
         };
         let pinned = plans.favorites.iter().flatten().count();
-        let width = (w * sx - 20.).min(if next.is_some() {
+        let queue_only = !placing && !queued.is_empty() && pinned == 0;
+        let width = (w * sx - 20.).min(if queue_only {
+            212.
+        } else if next.is_some() {
             510.
         } else if placing {
             322. + 72. * pinned as f32
@@ -323,7 +508,8 @@ impl GeneralsGpuiHostView {
             .top(px(top))
             .left(px((x + w * 0.5) * sx - width * 0.5))
             .w(px(width))
-            .h(px(34.))
+            .h(px(if next.is_some() { 62. } else { 34. }))
+            .when(next.is_some(), |d| d.flex_col().justify_center())
             .px(px(4.))
             .flex()
             .items_center()
@@ -355,7 +541,7 @@ impl GeneralsGpuiHostView {
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
                 .bg(rgba(
-                    if action == Action::Build
+                    if matches!(action, Action::Build | Action::Queue)
                         || (action == Action::Grid && engine.build_grid_mode() == 2)
                     {
                         0x23655bff
@@ -368,6 +554,21 @@ impl GeneralsGpuiHostView {
                 .when(!engine.receiving_tooltips_disabled(), |b| {
                     b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
                 })
+                .when(matches!(action, Action::Recall(_)), |b| {
+                    b.on_mouse_down(
+                        gpui::MouseButton::Right,
+                        cx.listener(move |view, _, _, cx| {
+                            if let Action::Recall(index) = action
+                                && let Some(engine) = view.engine.as_mut()
+                                && engine.host_direct_visual_world_epoch == epoch
+                            {
+                                view.build_plans.apply(engine, Action::Unpin(index));
+                                cx.stop_propagation();
+                                cx.notify();
+                            }
+                        }),
+                    )
+                })
                 .on_click(cx.listener(move |view, _, _, cx| {
                     if let Some(engine) = view.engine.as_mut()
                         && engine.host_direct_visual_world_epoch == epoch
@@ -377,12 +578,82 @@ impl GeneralsGpuiHostView {
                     }
                 }))
         };
-        if let Some(site) = next {
-            let name = engine.hud_template_label(&site.building.template);
-            strip = strip
+        if !queued.is_empty() {
+            let camera = &engine.game_logic.session_view.camera;
+            let transform = camera.projection_matrix * camera.view_matrix;
+            for (i, point) in queued.iter().enumerate() {
+                let q = transform * point.extend(1.);
+                if q.w <= 0. || q.z < 0. || q.z > q.w {
+                    continue;
+                }
+                let cx = (x + w * 0.5 * (1. + q.x / q.w)) * sx;
+                let cy = (y + h * 0.5 * (1. - q.y / q.w)) * sy;
+                if cx < x * sx + 14.
+                    || cx > (x + w) * sx - 14.
+                    || cy < top + 52.
+                    || cy > (y + h) * sy - 14.
+                {
+                    continue;
+                }
+                let next = i == 0;
+                layer = layer.child(
+                    div()
+                        .absolute()
+                        .left(px(cx - 12.))
+                        .top(px(cy - 12.))
+                        .size(px(24.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(rgba(if next { 0xffdf97ff } else { 0x94d8ffff }))
+                        .bg(rgba(if next { 0xffca70ff } else { 0x081b2df5 }))
+                        .text_color(rgba(if next { 0x142232ff } else { 0xe8f7ffff }))
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child((i + 1).to_string()),
+                );
+            }
+            let queue = div()
+                .absolute()
+                .top(px(if queue_only { top } else { top + 39. }))
+                .left(px((x + w * 0.5) * sx - 106.))
+                .w(px(212.))
+                .h(px(32.))
+                .occlude()
+                .rounded_md()
+                .bg(rgba(0x081827f5))
+                .flex()
+                .items_center()
+                .px(px(4.))
+                .text_size(px(12.))
+                .text_color(rgba(0xe0efffff))
                 .child(
                     div()
-                        .w(px(width * 0.36))
+                        .pl_2()
+                        .w(px(108.))
+                        .child(format!("{} queued", queued.len())),
+                )
+                .child(button(
+                    10,
+                    "Undo last".into(),
+                    Action::UndoQueued,
+                    "Ctrl + Z · Remove the last waiting building. Work in progress continues."
+                        .into(),
+                ));
+            layer = layer.child(queue);
+            if queue_only {
+                return Some(layer.into_any_element());
+            }
+        }
+        if let Some(site) = next {
+            let name = engine.hud_template_label(&site.building.template);
+            let row = || div().w_full().flex().items_center().gap(px(4.)).h(px(24.));
+            let primary = row()
+                .child(
+                    div()
+                        .w(px(width * 0.34))
                         .pl_1()
                         .truncate()
                         .child(format!("{} · {name}", plans.staged.len())),
@@ -394,43 +665,140 @@ impl GeneralsGpuiHostView {
                     "Send an idle builder to the highlighted site.".into(),
                 ))
                 .child(button(
+                    11,
+                    "Queue layout".into(),
+                    Action::Queue,
+                    "Schedule sites in numbered order. Unavailable sites stay in the plan.".into(),
+                ))
+                .child(button(
                     7,
                     "Skip".into(),
                     Action::Skip,
                     "Remove the highlighted site from this plan.".into(),
+                ));
+            let mut edits = row()
+                .child(button(
+                    12,
+                    "Rotate".into(),
+                    Action::Rotate(false),
+                    "R · Rotate around site 1. Shift + R turns the other way.".into(),
+                ))
+                .child(button(
+                    13,
+                    "Flip".into(),
+                    Action::Flip(false),
+                    "F · Mirror horizontally. Shift + F mirrors vertically.".into(),
                 ))
                 .child(button(
                     5,
                     "Undo".into(),
                     Action::Undo,
-                    "Remove the last planned building · Ctrl + Z".into(),
-                ))
-                .child(button(
-                    6,
-                    "Clear".into(),
-                    Action::Clear,
-                    "Discard all unissued sites. Keep the copied layout.".into(),
+                    "Ctrl + Z · Undo an edit or trim the last planned building.".into(),
                 ));
+            if !plans.redo.is_empty() {
+                edits = edits.child(button(
+                    14,
+                    "Redo".into(),
+                    Action::Redo,
+                    "Ctrl + Shift + Z · Restore the last edit.".into(),
+                ));
+            }
+            if plans.layouts.len() > 1 {
+                edits = edits.child(button(15, format!("{}/{} ›", plans.current + 1, plans.layouts.len()), Action::Browse(false),
+                    "Ctrl + Alt + [ or ] · Switch copied layouts at this position. Replaces current edits.".into()));
+            }
+            edits = edits.child(button(
+                6,
+                "Clear".into(),
+                Action::Clear,
+                "Discard unissued sites. Ctrl + Alt + V to paste a fresh copy.".into(),
+            ));
+            strip = strip.child(primary).child(edits);
             let camera = &engine.game_logic.session_view.camera;
             let transform = camera.projection_matrix * camera.view_matrix;
             for (i, site) in plans.staged.iter().enumerate() {
                 let q = transform * site.position.extend(1.);
-                if q.w <= 0. || q.x.abs() > q.w || q.y.abs() > q.w {
+                if q.w <= 0. || q.z < 0. || q.z > q.w {
                     continue;
                 }
                 let left = (x + w * 0.5 * (1. + q.x / q.w)) * sx - 12.;
-                let top = (y + h * 0.5 * (1. - q.y / q.w)) * sy - 12.;
+                let marker_top = (y + h * 0.5 * (1. - q.y / q.w)) * sy - 12.;
+                if left < x * sx
+                    || left + 24. > (x + w) * sx
+                    || marker_top < y * sy
+                    || marker_top + 24. > (y + h) * sy
+                {
+                    continue;
+                }
+                // Show the front even for a single building. Project the
+                // tangent so it follows the camera through turns and zooms.
+                let (sin, cos) = site.building.facing.sin_cos();
+                let front = transform * Vec3::new(cos, 0., -sin).extend(0.);
+                let heading = glam::Vec2::new(
+                    (front.x * q.w - q.x * front.w) * w * sx,
+                    (q.y * front.w - front.y * q.w) * h * sy,
+                )
+                .normalize_or_zero();
+                let accent = if i == 0 { 0xffc85cff } else { 0x7ed1feff };
+                let arrow = gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let center = bounds.center();
+                        let offset =
+                            |v: glam::Vec2| gpui::point(center.x + px(v.x), center.y + px(v.y));
+                        let base = heading * 12.;
+                        let wing = heading.perp() * 4.;
+                        let mut path = gpui::PathBuilder::fill();
+                        path.move_to(offset(base - wing));
+                        path.line_to(offset(heading * 19.));
+                        path.line_to(offset(base + wing));
+                        path.close();
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, rgba(accent));
+                        }
+                    },
+                )
+                .absolute()
+                .inset_0();
+                let hint = HudTip::new(
+                    engine.hud_template_label(&site.building.template),
+                    if i == 0 {
+                        "Next to build · Ctrl + Alt + V moves this layout to the cursor."
+                    } else {
+                        "Click to build this site first and use it as the pivot."
+                    }
+                    .into(),
+                    "",
+                );
                 layer = layer.child(
                     div()
                         .absolute()
+                        .id(("plan-site", i))
                         .left(px(left))
-                        .top(px(top))
+                        .top(px(marker_top))
+                        .occlude()
+                        .when(i != 0, |d| {
+                            d.cursor_pointer()
+                                .hover(|b| b.bg(rgba(0x345b72ff)))
+                                .on_click(cx.listener(move |view, _, _, cx| {
+                                    if let Some(engine) = view.engine.as_mut()
+                                        && engine.host_direct_visual_world_epoch == epoch
+                                    {
+                                        view.build_plans.apply(engine, Action::Prioritize(i));
+                                        cx.notify();
+                                    }
+                                }))
+                        })
+                        .when(!engine.receiving_tooltips_disabled(), |b| {
+                            b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+                        })
                         .size(px(24.))
                         .rounded_full()
-                        .bg(rgba(0x0a1926e0))
+                        .bg(rgba(if i == 0 { 0xffca70ff } else { 0x0a1926e0 }))
                         .border_1()
-                        .border_color(rgba(if i == 0 { 0xffc85cff } else { 0x7ed1feff }))
-                        .text_color(rgba(0xffffffff))
+                        .border_color(rgba(accent))
+                        .child(arrow)
+                        .text_color(rgba(if i == 0 { 0x142232ff } else { 0xffffffff }))
                         .text_size(px(12.))
                         .flex()
                         .items_center()
@@ -441,6 +809,13 @@ impl GeneralsGpuiHostView {
         } else {
             if placing {
                 let mode = match engine.build_grid_mode() {
+                    2 if engine
+                        .pending_structure_placement
+                        .as_ref()
+                        .is_some_and(|p| p.grid_sites[0].is_some()) =>
+                    {
+                        "Row snap"
+                    }
                     2 => "Snap on",
                     1 => "Guides only",
                     _ => "Grid off",
@@ -449,7 +824,7 @@ impl GeneralsGpuiHostView {
                     9,
                     mode.into(),
                     Action::Grid,
-                    "G · Cycle snapping, guides and free placement".into(),
+                    "G · Snap, guides or free placement. Shift-click to line up a row.".into(),
                 ));
             }
             if placing && pinned == 0 {
@@ -468,7 +843,7 @@ impl GeneralsGpuiHostView {
                         i,
                         format!("{n}  {name}"),
                         Action::Recall(i),
-                        format!("Alt + Shift + {n} to place · Ctrl + Alt + {n} to replace"),
+                        format!("Alt + Shift + {n} to place · Ctrl + Alt + {n} to replace · Right-click to unpin"),
                     ));
                 } else if placing {
                     strip = strip.child(button(
@@ -510,9 +885,98 @@ mod tests {
         assert_eq!(plans.staged[1].position, Vec3::new(220., -15., -30.));
         assert_eq!(plans.staged[1].building.facing, 1.4);
         plans.staged.pop();
-        assert_eq!(plans.layout.len(), 2);
+        assert_eq!(plans.layouts[0].len(), 2);
         plans.observe(3, 1, 10);
-        assert!(plans.staged.is_empty() && plans.layout.is_empty());
+        assert!(plans.staged.is_empty() && plans.layouts.is_empty());
+    }
+
+    fn layout(span: f32) -> Vec<Site> {
+        [Vec3::ZERO, Vec3::new(span, 0., 5.), Vec3::new(0., 0., 40.)]
+            .into_iter()
+            .map(|position| Site {
+                building: Building {
+                    template: "Power".into(),
+                    facing: 0.,
+                },
+                position,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn modern_build_plans_transform_about_next_site_and_resample_height() {
+        let mut plans = BuildPlans::default();
+        plans.copy(layout(20.));
+        let anchor = Vec3::new(80., 7., 100.);
+        let height = |p: Vec3| p.z - p.x;
+        plans.stage(anchor, height);
+        let original = plans.staged.clone();
+        assert!(plans.edit(Action::Rotate(false), height));
+        assert_eq!(plans.staged[0].position, Vec3::new(80., 20., 100.));
+        assert_eq!(plans.staged[1].position, Vec3::new(75., 45., 120.));
+        assert!((plans.staged[1].building.facing.sin() + 1.).abs() < 0.0001);
+        plans.edit(Action::Rotate(true), height);
+        assert_eq!(plans.staged[1].position, original[1].position);
+        plans.edit(Action::Flip(false), height);
+        assert_eq!(plans.staged[1].position, Vec3::new(60., 45., 105.));
+        assert!((plans.staged[1].building.facing.cos() + 1.).abs() < 0.0001);
+        plans.edit(Action::Flip(true), height);
+        assert_eq!(plans.staged[1].position, Vec3::new(60., 35., 95.));
+        assert_eq!(plans.layouts[0], layout(20.));
+    }
+
+    #[test]
+    fn modern_build_plans_keep_rejected_sites_and_never_restore_issued_sites() {
+        let mut plans = BuildPlans::default();
+        plans.copy(layout(10.));
+        plans.stage(Vec3::ZERO, |_| 0.);
+        let initial = plans.staged.clone();
+        assert!(!plans.edit(Action::Prioritize(3), |_| 0.));
+        plans.edit(Action::Prioritize(2), |_| 0.);
+        assert_eq!(
+            plans.staged,
+            [initial[2].clone(), initial[0].clone(), initial[1].clone()]
+        );
+        plans.remove_issued(&[false, false, false]);
+        assert!(plans.edit(Action::Undo, |_| 0.));
+        assert_eq!(plans.staged, initial);
+        assert!(plans.edit(Action::Redo, |_| 0.));
+        plans.remove_issued(&[true, false, true]);
+        assert_eq!(plans.staged, [initial[0].clone()]);
+        assert!(plans.undo.is_empty() && plans.redo.is_empty());
+        plans.edit(Action::Undo, |_| 0.);
+        assert!(plans.staged.is_empty());
+        plans.edit(Action::Redo, |_| 0.);
+        assert_eq!(plans.staged, [initial[0].clone()]);
+        plans.edit(Action::Undo, |_| 0.);
+        plans.edit(Action::Redo, |_| 0.);
+        plans.edit(Action::Skip, |_| 0.);
+        assert!(plans.edit(Action::Undo, |_| 0.));
+        plans.edit(Action::Flip(false), |_| 0.);
+        assert!(!plans.edit(Action::Redo, |_| 0.));
+    }
+
+    #[test]
+    fn modern_build_plans_clipboard_cycles_distinct_layouts_at_same_anchor() {
+        let mut plans = BuildPlans::default();
+        for n in 1..=10 {
+            plans.copy(layout(n as f32));
+        }
+        plans.copy(layout(10.));
+        assert_eq!(plans.layouts.len(), 8);
+        let origin = Vec3::new(80., 0., -20.);
+        plans.stage(origin, |_| 0.);
+        plans.edit(Action::Browse(true), |_| 0.);
+        assert_eq!(plans.staged[0].position, origin);
+        assert_eq!(plans.staged[1].position.x, 83.);
+        plans.edit(Action::Browse(false), |_| 0.);
+        assert_eq!(plans.staged[1].position.x, 90.);
+        for _ in 0..20 {
+            plans.edit(Action::Rotate(false), |_| 0.);
+        }
+        assert_eq!(plans.undo.len(), 16);
+        plans.observe(4, 2, 10);
+        assert!(plans.staged.is_empty() && plans.layouts.is_empty() && plans.undo.is_empty());
     }
 
     #[test]

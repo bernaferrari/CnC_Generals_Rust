@@ -36,7 +36,8 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Give a context order or set a factory rally point | Right-click without dragging |
 | Queue moves or contextual orders | Hold Shift while issuing orders |
 | Copy a building | Q over your own building, or Alt + Q in Grid mode |
-| Rotate the preview | R or Shift + R |
+| Rotate the preview 90° clockwise or counterclockwise | R or Shift + R |
+| Queue a row of buildings | Hold Shift and drag from the first site. Release the mouse before Shift |
 | Cycle building grid modes during placement | G |
 | Queue five units | Shift-click the training button |
 | Inspect all production | Hover over the cash display |
@@ -52,6 +53,8 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Frame the current selection | Command + 2 |
 | Swap between the current view and the one before framing or following | Command + 3 |
 | Toggle follow on the first selected friendly unit | Command + 4 |
+| Cycle builders or units | Control + Up/Down for builders, Control + Left/Right for units |
+| Cycle damaged units or buildings | Control + Alt + Up/Down for units, Control + Alt + Left/Right for buildings |
 | Assign a group | Control + number |
 | Add selected units to a group | Control + Shift + number |
 | Add a group to the current selection | Shift + number |
@@ -82,7 +85,11 @@ The main menu’s **Options → Mods** page shows the current profile’s Mods f
 
 With modern controls, **Offscreen damage alerts** defaults to **Radar preview**. When a local unit or building takes damage outside the view, the screen edge shows a magnified section of the live radar for up to four simulation seconds after the latest hit. Click it to focus the location and keep your selection. The preview respects fog of war and falls back to a direction arrow when radar is offline or space is limited. Choose **Arrow only** or **Off** for fewer interruptions.
 
-**Options → Gameplay → Building grid** is available with Modern controls and the native GPUI HUD. **Off** is the default. **Guides** shows a local grid while preserving free placement. **Snap** aligns building centers to the nearest diamond tile center. Press **G** before dragging or click the grid button to cycle from Off to Snap, Guides, then Off. Dragging still rotates freely. The usual placement rules and costs apply.
+**Options → Gameplay → Building grid** is available with Modern controls and the native GPUI HUD. **Off** is the default. A freehand row still previews individual footprints without grid lines. **Guides** shows a local grid while preserving free placement. **Snap** aligns building centers to the nearest diamond tile center. Press **G** before dragging or click the grid button to cycle from Off to Snap, Guides, then Off. In Snap mode, dragging turns a building in 45° steps. **Shift-click** to keep placing the same building with its current facing. Near either diamond axis, the next preview lines up with the last site and a thin ground guide marks the row. After two placements, move close to the next evenly spaced site to repeat the interval. Move farther away to start a different spacing or direction. Guides and Off retain free rotation.
+
+In Snap mode the faint outer tiles show **candidate centers** for the selected building. Neutral tiles show open sites, red means blocked, and faint tiles are unchecked or hidden. Checks refresh in batches. The stronger central footprint shows the current placement.
+
+**Shift-drag** from the first site to preview up to 12 buildings. Release the mouse while holding Shift to queue the green sites in order. Red sites are skipped without moving the rest. Spacing follows the rotated footprint and any required factory exit clearance. Press R or Shift + R before starting to choose the facing. This works with or without snapping in Modern GPUI single-player and skirmish games. Walls keep their own line tool. Normal placement checks and costs still apply when each order runs. Queued sites do not reserve resources.
 
 ### Planning and recovery
 
@@ -93,20 +100,30 @@ In offline matches with Modern controls and the native GPUI HUD, these tools use
 | Pin a building and its facing | During placement click a numbered slot, or use Ctrl + Alt + 1–4 while placing or hovering your building |
 | Recall a favorite | Choose its slot with a builder selected, or press Alt + Shift + 1–4 |
 | Copy a layout | Select buildings and press Ctrl + Alt + C. With no buildings selected, point at one of your buildings |
-| Plan the layout at the pointer | Ctrl + Alt + V |
-| Remove the last unissued site | Ctrl + Z or Undo |
+| Place or reposition a plan at the pointer | Ctrl + Alt + V |
+| Switch between up to eight copied layouts | Ctrl + Alt + [ or ] while planning |
+| Rotate a staged layout | R or Shift + R |
+| Mirror a staged layout along either ground axis | F or Shift + F |
+| Choose the next site and rotation center | Click its number |
+| Undo or redo a plan edit | Ctrl + Z or Ctrl + Shift + Z |
+| Remove the last waiting order | Undo last, or Ctrl + Z with no staged layout |
+| Unpin a favorite | Right-click its slot |
 | Copy a factory's rally point and active repeat preference | Select one completed factory and press Ctrl + Shift + C |
 | Apply factory settings | Select the destination factories and press Ctrl + Shift + V. Repeat requires a compatible unit already queued |
 | Inspect idle, paused, disabled and underpowered buildings | Hold Alt |
 | Review recent damage | Ctrl + H. Select an entry to focus its location or choose Rebuild for a lost structure |
 
-**Build next** uses an eligible idle builder and the normal placement checks. **Skip** removes the first planned site. **Clear** discards the remaining plan. None of these controls undo orders already sent to the simulation. **Rebuild** opens a placement preview with the original facing. Confirm it like any other building.
+Before you copy your first layout, Ctrl + Alt + V retains its original action of cycling ready special-power buildings.
+
+**Queue layout** sends the sites in numbered order. Rejected sites stay on the map for correction. Bright numbers mark waiting orders, and the first waiting site is gold. Undo leaves construction already in progress alone. **Build next** uses an eligible idle builder and the normal placement checks. **Skip** removes the first planned site. **Clear** discards the remaining plan. None of these controls undo orders already sent to the simulation. **Rebuild** opens a placement preview with the original facing. Confirm it like any other building.
 
 The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
 
 Use Period and Comma to cycle through idle builders. With right-click orders enabled in single player or skirmish, Alt-drag with the right button to preview a formation for two or more ground units. In the skirmish map gallery, use the star or press F on the selected map to update Favorites.
 
-Click a group above the cash display to recall it. In a mixed selection, click a portrait to isolate a unit, Shift-click to remove it, Ctrl-click to isolate that type, or Ctrl+Shift-click to remove the type. Multiple selected factories share a training batch across available queues.
+In Modern offline play, select units and click **+ Group** to assign the first free number. **+ Nearby** expands the selection with nearby ungrouped combat units on the ground or in the air, matching the first unit. The selection limit still applies. Assign when the selection looks right.
+
+Click a group or press its number to recall it. Double-tap to center the camera. The gold digit is the shortcut, the adjacent number counts surviving members and the bar shows average health. Ctrl + number replaces a group, Ctrl + Shift + number reinforces it, and Shift + number adds the group to the current selection. In a mixed selection, click a portrait to isolate a unit, Shift-click to remove it, Ctrl-click to isolate that type, or Ctrl+Shift-click to remove the type. Multiple selected factories share a training batch across available queues.
 
 Click the cash display to review production across your base. In supported offline matches, use the up arrow to swap waiting units, or **Repeat** to keep one extra batch queued at that factory. Active work keeps its place. Canceling an order stops repeat. The income figure estimates recent earnings in simulation time.
 

@@ -717,6 +717,7 @@ impl CnCGameEngine {
             && matches!(self.current_state, GameState::InGame | GameState::Victory | GameState::Defeat)
             && self.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled);
         let modern_production = active && self.modern_production_enabled();
+        let rows = active && self.pending_structure_placement.is_some() && self.row_gesture_available();
         let grid_keys = modern_production && self.modern_setting("ModernKeys", 0) == 1;
         let text_scale = self.battlefield_text_scale();
         let reduced_motion = self.modern_setting("ModernMotion", 0) != 0;
@@ -957,9 +958,13 @@ impl CnCGameEngine {
                         && hud.roster.is_none() && hud.briefing.is_none() && hud.panels.is_empty() && hud.outcome.is_none()
                         && let Some(preview) = self.pending_structure_placement.as_ref()
                     {
-                        hud.placement = Some(placement::PlacementHint::read(
+                        let mut hint = placement::PlacementHint::read(
                             preview.preview_code, preview.anchor.is_some(), |key| manager.fetch_game_text(key),
-                        ));
+                        );
+                        if rows {
+                            hint.show_row_controls(preview);
+                        }
+                        hud.placement = Some(hint);
                     }
                     if modern_production && !host.classic_buttons
                         && hud.roster.is_none() && hud.briefing.is_none()

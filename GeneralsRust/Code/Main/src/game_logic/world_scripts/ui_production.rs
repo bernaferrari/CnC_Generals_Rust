@@ -906,7 +906,7 @@ impl GameLogic {
         major
     }
 
-    fn factory_exit_widths(&self, template_name: &str) -> (f32, f32) {
+    pub(crate) fn factory_exit_widths(&self, template_name: &str) -> (f32, f32) {
         if let Some(template) = self.templates.get(template_name) {
             if let Some(widths) = template.factory_exit_widths() {
                 return widths;

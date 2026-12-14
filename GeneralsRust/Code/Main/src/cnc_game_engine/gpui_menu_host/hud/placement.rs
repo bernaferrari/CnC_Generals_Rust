@@ -11,6 +11,28 @@ pub(super) struct PlacementHint {
 }
 
 impl PlacementHint {
+    pub(super) fn show_row_controls(&mut self, preview: &crate::cnc_game_engine::PendingStructurePlacement) {
+        let row = preview.row;
+        if row.count > 1 {
+            let allowed = row.mask.count_ones() as usize;
+            self.blocked = allowed == 0;
+            let skipped = row.count - allowed;
+            self.text = if allowed == 0 {
+                "No clear sites".into()
+            } else if skipped > 0 {
+                format!("Release to queue {allowed}   ·   {skipped} skipped")
+            } else {
+                format!("Release to queue {allowed} buildings")
+            };
+        } else if self.blocked {
+            return;
+        } else if preview.anchor.is_none() {
+            self.text = "R to rotate   ·   Shift-click to queue   ·   Shift-drag for a row".into();
+        } else if preview.row_drag {
+            self.text = "Drag farther to extend the row".into();
+        }
+    }
+
     pub(super) fn read(code: u32, dragging: bool, localize: impl Fn(&str) -> String) -> Self {
         if code == LBC_OK {
             let text = if dragging {

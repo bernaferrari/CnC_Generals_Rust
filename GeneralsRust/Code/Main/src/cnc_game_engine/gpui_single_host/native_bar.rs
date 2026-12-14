@@ -7,7 +7,92 @@ use crate::presentation_frame::PresentationProductionItem;
 use game_client::gui::control_bar::{ControlBarStage, MAX_BUILD_QUEUE_BUTTONS};
 use gpui::{FontWeight, ObjectFit, img, relative};
 
+fn suggested_slot(occupied: u16, exact_match: bool) -> Option<u8> {
+    (1..=9)
+        .chain([0])
+        .find(|slot| !exact_match && occupied & (1 << slot) == 0)
+}
+
+fn visit_nearby(
+    frame: &crate::presentation_frame::PresentationFrame,
+    anchor: &crate::presentation_frame::RenderableObject,
+    grouped: impl Fn(crate::game_logic::ObjectId) -> bool,
+    mut visit: impl FnMut(f32, crate::game_logic::ObjectId),
+) {
+    use crate::game_logic::KindOf;
+    use crate::presentation_frame::{PresentationObjectType, RenderableObject};
+    let eligible = |o: &RenderableObject| {
+        o.is_mobile
+            && o.has_weapon
+            && !o.is_structure
+            && o.health_current > 0.
+            && !o.sold
+            && !o.destroyed
+            && o.contained_by.is_none()
+            && !o
+                .kind_of
+                .iter()
+                .any(|k| matches!(k, KindOf::Dozer | KindOf::Worker | KindOf::Harvester))
+            && frame.is_owned_by_local(o)
+            && crate::unit_control::UnitControlSystem::presentation_is_selectable(o)
+    };
+    let air = |o: &RenderableObject| {
+        o.object_type == PresentationObjectType::Aircraft || o.kind_of.contains(&KindOf::Aircraft)
+    };
+    if !eligible(anchor) {
+        return;
+    }
+    let airborne = air(anchor);
+    for o in &frame.objects {
+        if o.selected || o.id == anchor.id {
+            continue;
+        }
+        let delta = o.position - anchor.position;
+        let distance = delta.x * delta.x + delta.z * delta.z;
+        if distance <= 120. * 120. && eligible(o) && air(o) == airborne && !grouped(o.id) {
+            visit(distance, o.id);
+        }
+    }
+}
+
 impl CnCGameEngine {
+    // Expand around one fixed point. Repeated clicks must never flood-fill
+    // through a chain of units into the next army.
+    fn nearby_squad_additions(
+        &self,
+        mut visit: impl FnMut(f32, crate::game_logic::ObjectId),
+    ) -> usize {
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return 0;
+        };
+        let Some(anchor) = frame
+            .selected
+            .first()
+            .and_then(|id| self.presentation_ro(*id))
+        else {
+            return 0;
+        };
+        let Some(player) = self.game_logic.get_player(self.current_player_id) else {
+            return 0;
+        };
+        let mut count = 0;
+        visit_nearby(
+            frame,
+            anchor,
+            |id| (0..10).any(|i| player.hotkey_squad(i).is_some_and(|ids| ids.contains(&id))),
+            |distance, id| {
+                count += 1;
+                visit(distance, id);
+            },
+        );
+        let limit = self.live_max_select_count();
+        if limit > 0 {
+            count.min((limit as usize).saturating_sub(frame.selected.len()))
+        } else {
+            count
+        }
+    }
+
     pub(super) fn hud_template_label(&self, name: &str) -> String {
         let upgrade = self.game_logic.upgrade_template(name);
         let value = self
@@ -897,6 +982,8 @@ impl GeneralsGpuiHostView {
                 .bottom(px(if side.is_some() { 8. } else { height + 40. }))
                 .flex()
                 .gap_1();
+            let mut occupied = 0u16;
+            let mut exact_match = false;
             for slot in (1..=9).chain([0]) {
                 let Some(ids) = player.hotkey_squad(slot) else {
                     continue;
@@ -927,10 +1014,21 @@ impl GeneralsGpuiHostView {
                 if count == 0 {
                     continue;
                 }
+                occupied |= 1 << slot;
+                selected &= count == frame.selected.len();
+                exact_match |= selected;
                 let health = total / count as f32;
                 let hint = HudTip::new(
                     format!("Group {slot}"),
-                    format!("{count} units · {:.0}% average health", health * 100.),
+                    format!(
+                        "Strength ×{count} · {:.0}% average health\nCtrl+{slot} replaces · Shift+{slot} adds to selection{}",
+                        health * 100.,
+                        if modern {
+                            format!("\nCtrl+Shift+{slot} adds units to the group")
+                        } else {
+                            String::new()
+                        }
+                    ),
                     "Double-tap the number to center",
                 );
                 let cell_width = (width * 0.052 - 4.).clamp(30., 58.);
@@ -961,7 +1059,11 @@ impl GeneralsGpuiHostView {
                                     .text_color(rgba(0xffce80ff))
                                     .child(slot.to_string()),
                             )
-                            .child(count.to_string()),
+                            .child(
+                                div()
+                                    .text_size(px((cell_width * 0.27).clamp(9., 13.)))
+                                    .child(format!("×{count}")),
+                            ),
                     );
                 if modern {
                     cell = cell.child(meter(health, health_tone(health)));
@@ -977,6 +1079,94 @@ impl GeneralsGpuiHostView {
                         }
                     })),
                 );
+            }
+            if modern
+                && engine.pending_structure_placement.is_none()
+                && !frame.selected.is_empty()
+                && frame.selected.iter().all(|id| {
+                    engine.presentation_ro(*id).is_some_and(|o| {
+                        frame.is_owned_by_local(o)
+                            && !o.destroyed
+                            && !o.sold
+                            && o.health_current > 0.
+                    })
+                })
+            {
+                let action = |id: &'static str, label: String, hint: HudTip| {
+                    div()
+                        .id(id)
+                        .cursor_pointer()
+                        .occlude()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .h(px(26.))
+                        .px(px(8.))
+                        .rounded_sm()
+                        .border_1()
+                        .border_color(rgba(0x52778fff))
+                        .bg(rgba(0x0d2339ed))
+                        .hover(|d| d.bg(rgba(0x27526aff)))
+                        .text_size(px(12.))
+                        .text_color(rgba(0xdaf5ffff))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(label)
+                        .when(tips, |d| {
+                            d.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+                        })
+                };
+                if let Some(slot) = suggested_slot(occupied, exact_match) {
+                    let hint = HudTip::new(
+                        format!("Create group {slot}"),
+                        format!("Save this selection with Ctrl+{slot}. Press {slot} to recall it."),
+                        "Ctrl + any number assigns that slot",
+                    );
+                    groups = groups.child(
+                        action("save-group", format!("+ Group {slot}"), hint).on_click(
+                            cx.listener(move |view, _, _, cx| {
+                                if let Some(e) = view.engine.as_mut()
+                                    && e.game_logic
+                                        .live_player_hotkey_squad_ids(e.current_player_id, slot)
+                                        .is_none_or(|ids| ids.is_empty())
+                                    && !e.ui_selected_ids(e.current_player_id).is_empty()
+                                {
+                                    e.create_control_group(slot, false);
+                                    cx.notify();
+                                }
+                            }),
+                        ),
+                    );
+                }
+                let nearby = engine.nearby_squad_additions(|_, _| {});
+                if nearby > 0 {
+                    let hint = HudTip::new(
+                        "Expand selection".into(),
+                        format!(
+                            "Add {nearby} nearby ungrouped combat units of the same movement type."
+                        ),
+                        "Existing groups stay unchanged",
+                    );
+                    groups = groups.child(
+                        action("expand-group", format!("+ {nearby} nearby"), hint).on_click(
+                            cx.listener(|view, _, _, cx| {
+                                if let Some(e) = view.engine.as_mut() {
+                                    let mut ids = e.ui_selected_ids(e.current_player_id);
+                                    let mut more = Vec::new();
+                                    let count =
+                                        e.nearby_squad_additions(|d, id| more.push((d, id)));
+                                    if count > 0 {
+                                        more.sort_by(|a, b| {
+                                            a.0.total_cmp(&b.0).then(a.1.0.cmp(&b.1.0))
+                                        });
+                                        ids.extend(more.into_iter().take(count).map(|(_, id)| id));
+                                        e.host_set_selection(e.current_player_id, ids);
+                                        cx.notify();
+                                    }
+                                }
+                            }),
+                        ),
+                    );
+                }
             }
             strip = strip.child(groups);
         }
@@ -1426,6 +1616,63 @@ impl GeneralsGpuiHostView {
 mod tests {
     use super::*;
     use game_client::gui::control_bar::ControlBar;
+
+    #[test]
+    fn nearby_only_adds_free_local_squadmates_inside_the_original_radius() {
+        use crate::game_logic::{GameLogic, KindOf, ObjectId, Team, ThingTemplate};
+        use crate::presentation_frame::PresentationFrame;
+        let mut logic = GameLogic::new();
+        let mut template = ThingTemplate::new("Scout");
+        template.add_kind_of(KindOf::Vehicle);
+        template.add_kind_of(KindOf::Selectable);
+        template.set_health(80.);
+        logic.templates.insert("Scout".into(), template);
+        let id = logic
+            .create_object("Scout", Team::USA, glam::Vec3::ZERO)
+            .unwrap();
+        let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        let mut anchor = frame.objects.iter().find(|o| o.id == id).unwrap().clone();
+        anchor.is_mobile = true;
+        anchor.has_weapon = true;
+        anchor.selectable = true;
+        anchor.owner_player_id = Some(0);
+        frame.objects = (10..=19)
+            .map(|n| {
+                let mut o = anchor.clone();
+                o.id = ObjectId(n);
+                o.position.x += 120.;
+                match n {
+                    10 => o.selected = true,
+                    11 => o.position.x += 1.,
+                    12 => o.owner_player_id = Some(1),
+                    13 => o.contained_by = Some(id),
+                    14 => o.kind_of.push(KindOf::Aircraft),
+                    15 => o.kind_of.push(KindOf::Worker),
+                    16 => o.drawable_hidden = true,
+                    17 => o.health_current = 0.,
+                    _ => {}
+                }
+                o
+            })
+            .collect();
+        let mut ids = Vec::new();
+        visit_nearby(
+            &frame,
+            &anchor,
+            |id| id == ObjectId(18),
+            |_, id| ids.push(id),
+        );
+        assert_eq!(ids, [ObjectId(19)]);
+    }
+
+    #[test]
+    fn group_suggestion_never_replaces_a_group_or_duplicates_the_selection() {
+        assert_eq!(suggested_slot(0, false), Some(1));
+        assert_eq!(suggested_slot(0b1010, false), Some(2));
+        assert_eq!(suggested_slot(1022, false), Some(0));
+        assert_eq!(suggested_slot(1023, false), None);
+        assert_eq!(suggested_slot(2, true), None);
+    }
 
     #[test]
     fn side_power_keeps_supply_and_demand_comparable() {

@@ -2328,19 +2328,32 @@ impl CnCGameEngine {
         {
             let grid = self.pending_structure_placement.as_ref().and_then(|pending| {
                 let mode = self.build_grid_mode();
-                if mode == 0 || !self.native_bar_visible() || !self.lookat_input_enabled() {
+                let dragging = pending.row.count > 1;
+                if (mode == 0 && !dragging) || !self.native_bar_visible() || !self.lookat_input_enabled() {
                     return None;
                 }
-                let center = Self::nearest_grid_point(self.placement_origin(pending.anchor));
-                let legal = pending.preview_code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
-                let style = if mode == 1 { 1. } else if legal { 2. } else { -2. };
                 let preview = self.game_hud().construction_panel.placement_preview();
+                let origin = Vec3::new(preview.world_pos.0, 0., preview.world_pos.1);
+                let center = if dragging { origin } else { Self::nearest_grid_point(origin) };
+                let row = if mode == 2 { Self::grid_row_length(center, pending.grid_sites[0]) } else { 0. };
+                let legal = pending.preview_code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+                // A freehand row shows the true footprints without enabling grid lines.
+                let style = match mode {
+                    0 => 0.,
+                    1 if !dragging => 1.,
+                    _ if legal => 2.,
+                    _ => -2.,
+                };
                 let (rx, rz) = preview.footprint_half_extents;
                 let (sin, cos) = pending.facing.sin_cos();
-                Some([center.x, center.z, Self::BUILD_GRID_STEP, style, rx, rz, cos, sin])
+                Some([center.x, center.z, Self::BUILD_GRID_STEP, style, rx, rz, cos, sin, row])
             });
+            let tiles = if let Some(g) = grid && self.build_grid_mode() == 2 {
+                self.survey_build_grid(Vec3::new(g[0], 0., g[1]))
+            } else { [0; 16] };
+            let row = self.pending_structure_placement.as_ref().map(|p| p.row).unwrap_or_default();
             if let Some(visual) = self.render_pipeline.native_terrain_mut() {
-                visual.set_build_grid(grid);
+                visual.set_build_grid(grid, tiles, [row.step.x, row.step.z, row.count as f32, row.mask as f32]);
             }
         }
         let placement = self.game_hud().construction_panel.placement_preview();

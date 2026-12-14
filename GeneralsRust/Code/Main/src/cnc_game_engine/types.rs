@@ -639,6 +639,11 @@ pub(crate) struct PendingStructurePlacement {
     pub(super) source: Option<crate::game_logic::ObjectId>,
     pub(super) facing: f32,
     pub(super) anchor: Option<StructurePlacementAnchor>,
+    /// Last two confirmed centers, newest first. Lives only for a Shift chain.
+    pub(super) grid_sites: [Option<glam::Vec3>; 2],
+    pub(super) row_drag: bool,
+    pub(super) row: super::construction_grid::BuildRow,
+    pub(super) neighborhood: super::construction_grid::Neighborhood,
     pub(super) preview_code: u32,
 }
 
