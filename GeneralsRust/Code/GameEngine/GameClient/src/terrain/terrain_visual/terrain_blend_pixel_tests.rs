@@ -1015,6 +1015,7 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
 enum RoadReceiverPass {
     Placement(f32),
     OuterGrid,
+    PlacementEdge(f32),
     Lit,
     ProjectedShadow,
     Shroud,
@@ -1087,6 +1088,18 @@ fn render_named_road_pixel(
             .contains_key(&texture_path.to_str().unwrap().to_ascii_lowercase()),
         "the receiving road definition must bind its own authored palette"
     );
+
+    if let RoadReceiverPass::PlacementEdge(minor) = receiver_pass {
+        // The sample at (32, 2) is one diamond (+10, +10) from the
+        // green site. Moving the whole building to that tile would fail.
+        let mut tiles = [0; 16];
+        tiles[7] = 2 << (2 * 8);
+        visual.set_build_grid(
+            Some([22., -8., 20., 2., 5., minor, 1., 0., 0.]),
+            tiles,
+            [0.; 4],
+        );
+    }
 
     if matches!(receiver_pass, RoadReceiverPass::OuterGrid) {
         // Four diamond steps from the anchor, outside the old two-tile band.
@@ -1185,6 +1198,22 @@ fn authored_road_uses_diffuse_below_the_old_lighting_floor() {
     assert_road_pixel(road, [20, 28, 36]);
     // The adjacent terrain is still shaded by the separate terrain pass.
     assert_eq!(terrain, [89, 89, 89, 255]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn placement_grid_prioritizes_overlapping_footprint_over_blocked_neighbor() {
+    // With half extents (5, 12) the diamond overlaps the active footprint.
+    // At (5, 4) it misses the corner and must retain its red survey result.
+    for (minor, overlaps) in [(12., true), (4., false)] {
+        let (road, ground) =
+            render_named_road_pixel([255; 4], 1., RoadReceiverPass::PlacementEdge(minor));
+        for pixel in [road, ground] {
+            let (green, red) = (pixel[1], pixel[2]);
+            assert!(if overlaps { green > red } else { red > green }, "{minor}: {pixel:?}");
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

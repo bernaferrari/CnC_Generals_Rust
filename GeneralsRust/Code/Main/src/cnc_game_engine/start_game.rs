@@ -2334,9 +2334,11 @@ impl CnCGameEngine {
                 }
                 let preview = self.game_hud().construction_panel.placement_preview();
                 let origin = Vec3::new(preview.world_pos.0, 0., preview.world_pos.1);
-                let center = if dragging { origin } else { Self::nearest_grid_point(origin) };
+                // Snap mode has already resolved the final site, including row
+                // alignment. Only the unsnapped guide needs a lattice origin.
+                let center = if mode == 1 && !dragging { Self::nearest_grid_point(origin) } else { origin };
                 let row = if mode == 2 { Self::grid_row_length(center, pending.grid_sites[0]) } else { 0. };
-                let legal = pending.preview_code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+                let legal = preview.is_legal;
                 // A freehand row shows the true footprints without enabling grid lines.
                 let style = match mode {
                     0 => 0.,
@@ -2345,7 +2347,7 @@ impl CnCGameEngine {
                     _ => -2.,
                 };
                 let (rx, rz) = preview.footprint_half_extents;
-                let (sin, cos) = pending.facing.sin_cos();
+                let (sin, cos) = preview.facing_radians.sin_cos();
                 Some([center.x, center.z, Self::BUILD_GRID_STEP, style, rx, rz, cos, sin, row])
             });
             let tiles = if let Some(g) = grid && self.build_grid_mode() == 2 {

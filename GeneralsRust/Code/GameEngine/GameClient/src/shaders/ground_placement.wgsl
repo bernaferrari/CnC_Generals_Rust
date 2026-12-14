@@ -50,7 +50,17 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
         let dragging = camera.grid_row.z > 1.;
         let valid = select(camera.fog_range.z > 0.,
             (u32(camera.grid_row.w) & (1u << u32(site))) != 0u, dragging);
-        let footprint_tile = outside < 3.0 && camera.fog_range.z != 1.;
+        // Survey bits describe alternative building centers. A tile partially
+        // covered by the active footprint belongs to the preview instead.
+        // Test overlap along both building axes and both diamond axes.
+        let half_step = camera.grid_step * 0.5;
+        let tile_support = half_step * max(abs(basis.x), abs(basis.y));
+        let diag = abs(vec2f(relative.x + relative.y, relative.x - relative.y));
+        let axes = abs(vec2f(basis.x - basis.y, basis.x + basis.y));
+        let support = vec2f(dot(camera.grid_footprint.xy, axes),
+                            dot(camera.grid_footprint.xy, axes.yx));
+        let footprint_tile = camera.fog_range.z != 1. && outside < tile_support - 0.001
+            && all(diag < support + vec2f(half_step - 0.001));
         // Keep whole tiles at uniform opacity. The radius is in tile steps,
         // capped inside the 15 by 15 survey. A dragged row forms a capsule.
         let pitch = camera.grid_step * 0.707107;
