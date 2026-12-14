@@ -84,6 +84,19 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
     radius * (focal / 0.82).hypot(1.)
 }
 
+/// The original ViewLocation stores zoom but not the height controller's
+/// goal. Recover it against the bookmarked terrain so the next idle frame
+/// does not ease back to the height of the view we just left.
+fn modern_bookmark_height(
+    camera: &mut crate::cnc_game_engine::camera_height::CameraHeight,
+    zoom: f32,
+    terrain: f32,
+    (min, max): (f32, f32),
+) {
+    camera.admit_restored_pose_height(zoom, terrain);
+    camera.set_height(camera.desired(), min, max * MODERN_ZOOM_LIMIT);
+}
+
 /// C++ `InGameUI::createCommandHint` `MSG_DO_MOVETO_HINT` cursor sub-case
 /// (`InGameUI.cpp:2595-2607`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -163,6 +176,9 @@ impl CnCGameEngine {
             }
             self.rmb_deselect_down_screen = None;
         }
+        if self.look_at_modes.formation_drag.is_some() {
+            return;
+        }
         self.rmb_scroll_anchor = Some(self.mouse_position);
         let camera = &self.game_logic.session_view.camera;
         let Some(delta) = terrain_drag(
@@ -170,8 +186,8 @@ impl CnCGameEngine {
             camera.projection_matrix,
             self.tactical_viewport_size(),
             self.look_at_modes.grab_plane,
-            previous,
-            self.mouse_position,
+            self.tactical_pointer(previous),
+            self.tactical_pointer(self.mouse_position),
         ) else { return };
         if delta.length_squared() > f32::EPSILON {
             self.cancel_scripted_camera_from_player_scroll();
@@ -199,7 +215,7 @@ impl CnCGameEngine {
         }
         let (w, h) = self.tactical_viewport_size();
         let camera = &self.game_logic.session_view.camera;
-        let (x, y) = self.mouse_position;
+        let (x, y) = self.tactical_pointer(self.mouse_position);
         let Some(delta) = terrain_drag(
             camera.view_matrix, camera.projection_matrix, (w, h),
             plane.unwrap_or(self.mouse_world_position.y), (x - dx, y - dy), (x, y),
@@ -246,9 +262,14 @@ impl CnCGameEngine {
             return;
         }
         let Some((saved, height)) = self.look_at_modes.previous_view else { return };
+        self.modern_restore_view(saved, Some(height));
+    }
+
+    fn modern_restore_view(&mut self, saved: CameraViewLocation, height: Option<f32>) {
         self.look_at_modes.previous_view = Some(self.modern_view());
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_set();
+        let terrain = self.native_camera_terrain_height_around(saved.pos).unwrap_or(0.);
         let view = &mut self.game_logic.session_view;
         view.target = saved.pos;
         let camera = &mut view.camera;
@@ -256,11 +277,15 @@ impl CnCGameEngine {
         camera.camera_yaw_radians = saved.yaw;
         camera.camera_pitch_radians = saved.pitch;
         camera.camera_zoom = saved.zoom;
-        camera.native_camera.set_height(height, min, max * MODERN_ZOOM_LIMIT);
+        if let Some(height) = height {
+            camera.native_camera.set_height(height, min, max * MODERN_ZOOM_LIMIT);
+        } else {
+            modern_bookmark_height(&mut camera.native_camera, saved.zoom, terrain, (min, max));
+        }
         camera.invalidate_constraints();
         camera.scripted_camera_constraint_widen = None;
         if let Err(error) = self.set_native_camera_transform() {
-            log::error!("return to previous view: {error}");
+            log::error!("restore camera view: {error}");
         }
         self.refresh_modern_pointer();
     }
@@ -1366,6 +1391,7 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
         }
         self.look_at_modes.wheel_stopped_scroll = false;
         self.look_at_modes.scroll_type = LookAtScrollType::Rmb;
+        self.look_at_modes.formation_drag = self.begin_formation_drag();
         self.is_rmb_scrolling = true;
         self.break_camera_follow_lock();
         self.set_lookat_scroll_mouse_lock(true);
@@ -1373,6 +1399,7 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
 
     /// C++ `LookAtXlat.cpp:65-76` `stopScrolling`.
     pub(in crate::cnc_game_engine) fn stop_rmb_lookat_scroll(&mut self) {
+        self.look_at_modes.formation_drag = None;
         self.look_at_modes
             .lookat_stamp_mouse_activity(self.game_logic.get_current_frame() as u32);
         {
@@ -1415,6 +1442,9 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
 
     /// C++ `LookAtXlat.cpp:224-233` middle-button down.
     pub(in crate::cnc_game_engine) fn begin_mmb_lookat_rotate(&mut self) {
+        if self.look_at_modes.formation_drag.is_some() {
+            self.stop_rmb_lookat_scroll();
+        }
         let position = self.mouse_position;
         self.with_native_camera_input_effects(|world, _effects, mut input| {
             input.begin_mmb(position, world)
@@ -1521,22 +1551,26 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
         slot: usize,
         save: bool,
     ) {
-        if slot >= 8 {
+        let modern = self.modern_camera_enabled();
+        if slot >= 8 || (modern && !self.modern_navigation_available()) {
             return;
         }
         if save {
-            let loc = CameraViewLocation {
-                pos: self.game_logic.session_view.target,
-                yaw: self.game_logic.session_view.camera.camera_yaw_radians,
-                pitch: self.game_logic.session_view.camera.camera_pitch_radians,
-                zoom: self.game_logic.session_view.camera.camera_zoom,
-            };
+            let loc = self.modern_view().0;
             self.look_at_modes.views[slot] = Some(loc);
             self.camera_view_bookmarks[slot] = Some(loc.pos);
             let template = self.receiving_game_text("GUI:BookmarkXSet").0;
-            let msg = lookat_bookmark_message(&template, slot + 1);
+            let msg = if modern && (template.is_empty() || template.starts_with("MISSING:")) {
+                format!("Camera {} saved", slot + 1)
+            } else {
+                lookat_bookmark_message(&template, slot + 1)
+            };
             self.host_push_info_message(&msg);
         } else if let Some(loc) = self.look_at_modes.views[slot] {
+            if modern {
+                self.modern_restore_view(loc, None);
+                return;
+            }
             if let Err(error) =
                 self.apply_native_camera_location(loc.pos, loc.yaw, loc.pitch, loc.zoom)
             {
@@ -1548,13 +1582,24 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
             }
         } else if let Some(pos) = self.camera_view_bookmarks[slot] {
             // Older position-only bookmark: restore look-at, keep current pose extras.
-            let _ = self.host_center_camera_and_request_focus(pos);
+            if modern {
+                self.modern_focus_group(pos);
+            } else {
+                let _ = self.host_center_camera_and_request_focus(pos);
+            }
+        } else if modern {
+            self.host_push_info_message(&format!("Camera {} is empty. Ctrl + F{} saves this view.", slot + 1, slot + 1));
         }
         // C++ View::setLocation no-ops when !m_valid. Unsaved F1-F8 is silent.
     }
 
     pub(in crate::cnc_game_engine) fn clear_look_at_host_modes(&mut self) {
         self.look_at_modes.previous_view = None;
+        if self.modern_camera_enabled() {
+            // Full match reset only. Temporary camera mode resets keep slots.
+            self.look_at_modes.views = [None; 8];
+            self.camera_view_bookmarks = [None; 8];
+        }
         self.apply_look_at_reset_modes();
     }
 }
@@ -1562,6 +1607,28 @@ fn framing_distance(projection: Mat4, radius: f32) -> f32 {
 #[cfg(test)]
 mod modern_camera_tests {
     use super::*;
+
+    #[test]
+    fn modern_bookmark_recovers_extended_zoom_over_raised_terrain() {
+        use crate::cnc_game_engine::camera_height::{CameraHeight, HeightRules, HeightStep};
+        let mut height = CameraHeight::new(500., 45., 0.);
+        height.initialize_map(0., 500., 45., 0.);
+        height.set_zoom_limited(true);
+        height.set_adjustment_enabled(true);
+        let mut zoom = height.default_zoom(80., 900.);
+        assert!(zoom > W3D_MAX_ZOOM);
+        height.set_height(250., 150., 500.);
+        modern_bookmark_height(&mut height, zoom, 80., (150., 500.));
+        assert!((height.desired() - 900.).abs() < 0.001);
+        let step = HeightStep {
+            terrain: 80., paused: false, scrolling: false, scroll_amount: 0.,
+            scripted: false, replay_camera: false,
+            rules: HeightRules {
+                min: 150., max: 1250., enforce_max: true, adjust_speed: 0.3, scroll_cutoff: 10.,
+            },
+        };
+        assert!(!height.advance(&mut zoom, step));
+    }
 
     #[test]
     fn modern_camera_framing_preserves_margin_in_portrait_and_widescreen() {

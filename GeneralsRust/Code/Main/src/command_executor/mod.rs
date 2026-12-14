@@ -359,6 +359,9 @@ impl<'a> CommandExecutor<'a> {
             CommandType::CancelProductionAtIndex { queue_index } => {
                 self.execute_cancel_production_at_index(&command.selected_units, *queue_index)
             }
+            CommandType::PromoteQueuedUnit { index, depth, earlier, later } => {
+                self.execute_promote_queued_unit(&command.selected_units, *index, *depth, earlier, later)
+            }
             CommandType::SetProductionPaused { paused } => {
                 self.execute_set_production_paused(&command.selected_units, *paused)
             }

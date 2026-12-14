@@ -111,7 +111,7 @@ impl CnCGameEngine {
                                     |key| self.receiving_game_text(key),
                                 )
                             } else {
-                                crate::save_load::default_save_edit_description(
+                                crate::save_load::localized_save_edit_description(
                                     &self.presentation_or_boot_map_name(),
                                     Some(
                                         &self
@@ -119,6 +119,7 @@ impl CnCGameEngine {
                                             .campaign_manager()
                                             .capture_logic_chunk_state(),
                                     ),
+                                    |key| self.receiving_game_text(key),
                                 )
                             }
                         });
@@ -136,7 +137,7 @@ impl CnCGameEngine {
                         } else if !display_name.trim().is_empty() {
                             display_name.clone()
                         } else {
-                            crate::save_load::default_save_edit_description(
+                            crate::save_load::localized_save_edit_description(
                                 &self.presentation_or_boot_map_name(),
                                 Some(
                                     &self
@@ -144,6 +145,7 @@ impl CnCGameEngine {
                                         .campaign_manager()
                                         .capture_logic_chunk_state(),
                                 ),
+                                |key| self.receiving_game_text(key),
                             )
                         }
                     } else {

@@ -1076,6 +1076,8 @@ impl CnCGameEngine {
         let Ok(queue_index) = u32::try_from(queue_index) else {
             return false;
         };
+        // Explicit cancellation always wins over automatic replenishment.
+        self.production_loops.stop(id);
         self.host_admit_user_command(crate::command_system::GameCommand {
             command_type: crate::command_system::CommandType::CancelProductionAtIndex {
                 queue_index,
@@ -2926,7 +2928,7 @@ impl CnCGameEngine {
         self.admit_training(player_id, units, template_name, quantity);
     }
 
-    fn admit_training(
+    pub(super) fn admit_training(
         &mut self,
         player_id: u32,
         units: Vec<crate::game_logic::ObjectId>,

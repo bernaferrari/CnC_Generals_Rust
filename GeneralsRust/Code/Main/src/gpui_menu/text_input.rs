@@ -141,6 +141,7 @@ impl TextInput {
         // and preventing an echo from moving the caret during mid-name edits.
         if self.field.name != super::save_gallery::RENAME_FIELD
             && self.field.name != super::save_gallery::SEARCH_FIELD
+            && self.field.name != super::options_style::SEARCH_FIELD
             && !matches!(self.field.name.as_str(), "PopupSaveLoad.wnd:EntryDesc" | "SaveLoad.wnd:EntryDesc")
             && let Some(edit) = self.edit()
         {

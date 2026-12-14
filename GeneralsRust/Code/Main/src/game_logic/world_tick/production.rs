@@ -1151,29 +1151,6 @@ impl GameLogic {
         Ok(())
     }
 
-    /// C++ `Pathfinder::getRadiusAndCenter` (AIPathfind.cpp:5026-5054).
-    fn factory_exit_radius_and_center(unit_radius: f32) -> (i32, bool) {
-        let cell = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
-        let mut diameter = 2.0 * unit_radius;
-        if diameter > cell && diameter < 2.0 * cell {
-            diameter = 2.0 * cell;
-        }
-        let mut radius = (diameter / cell + 0.3).floor() as i32;
-        let mut center_in_cell = false;
-        if radius == 0 {
-            radius = 1;
-        }
-        if (radius & 1) != 0 {
-            center_in_cell = true;
-        }
-        radius /= 2;
-        if radius > 2 {
-            radius = 2;
-            center_in_cell = true;
-        }
-        (radius, center_in_cell)
-    }
-
     /// C++ `Pathfinder::adjustCoordToCell` on the host XZ ground plane.
     fn factory_exit_coord_to_cell(
         &self,
@@ -1197,9 +1174,14 @@ impl GameLogic {
     }
 
     /// C++ `Pathfinder::snapPosition` (AIPathfind.cpp:5082-5095).
-    pub(in crate::game_logic) fn snap_factory_exit_position(&self, pos: Vec3, unit_radius: f32) -> Vec3 {
+    pub(in crate::game_logic) fn snap_factory_exit_position(
+        &self,
+        pos: Vec3,
+        unit_radius: f32,
+    ) -> Vec3 {
         let cell_size = self.pathfinding_system.grid.grid_size();
-        let (_, center_in_cell) = Self::factory_exit_radius_and_center(unit_radius);
+        let (_, center_in_cell) =
+            crate::game_logic::PathfindingGrid::radius_and_center(unit_radius, cell_size);
         let mut adjust = pos;
         if !center_in_cell {
             adjust.x += cell_size * 0.5;
@@ -1209,62 +1191,32 @@ impl GameLogic {
         self.factory_exit_coord_to_cell(cell, center_in_cell, pos.y)
     }
 
-    /// C++ `Pathfinder::adjustDestination` spiral, then `adjustCoordToCell`.
+    /// Check the newborn unit's footprint, team relationships and reachable
+    /// layer before committing a custom rally (AIPathfind.cpp:5177-5226).
     pub(in crate::game_logic) fn adjust_factory_exit_destination(
         &self,
+        unit: ObjectId,
         dest: Vec3,
-        surfaces: u32,
-        is_crusher: bool,
-        seeker_player: Option<u32>,
-        crusher_level: u8,
-        unit_radius: f32,
     ) -> Option<Vec3> {
-        let cell_size = self.pathfinding_system.grid.grid_size();
-        let (_, center_in_cell) = Self::factory_exit_radius_and_center(unit_radius);
-        let mut shifted = dest;
-        if !center_in_cell {
-            shifted.x += cell_size * 0.5;
-            shifted.z += cell_size * 0.5;
-        }
-        let cell = self.pathfinding_system.grid.world_to_grid(shifted);
-        let layer = ({
-            let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
+        let mover = self.objects.get(&unit)?;
+        let owner = self.world_services.terrain();
+        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let grid = &self.pathfinding_system.grid;
+        let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            terrain.geometry(),
+            self.map_loaded,
+            self.terrain.as_ref(),
+            grid,
+        );
+        grid.adjust_destination_for_object(
+            mover,
+            self.objects
                 .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                ground_loan.geometry(),
-                self.map_loaded,
-                self.terrain.as_ref(),
-                &self.pathfinding_system.grid,
-            );
-            self.pathfinding_system
-                .grid
-                .layer_for_destination(dest, &ground_source)
-        });
-        let adj = ({
-            let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                ground_loan.geometry(),
-                self.map_loaded,
-                self.terrain.as_ref(),
-                &self.pathfinding_system.grid,
-            );
-            self.pathfinding_system.grid.adjust_destination_on_layer(
-                cell,
-                surfaces,
-                is_crusher,
-                400,
-                seeker_player,
-                crusher_level,
-                layer,
-                &ground_source,
-            )
-        })?;
-        Some(self.factory_exit_coord_to_cell(adj, center_in_cell, dest.y))
+                .with_players(&self.players)
+                .with_team_factory(&self.team_factory),
+            dest,
+            &ground,
+        )
     }
 
     /// AIPlayer::onUnitProduced follows its current exit goal to team home
@@ -1281,38 +1233,37 @@ impl GameLogic {
         path: &[Vec3],
         ignore_producer: Option<ObjectId>,
     ) {
-        if path.is_empty() {
+        let Some(unit) = self.objects.get_mut(&unit_id) else {
+            return;
+        };
+        // AIUpdateInterface::privateFollowPath checks mobility before changing state.
+        if path.is_empty() || !unit.is_mobile_for_ai_command() {
             return;
         }
         // C++ AI_FOLLOW_EXITPRODUCTION_PATH clears adjust before the nested
         // move, so the first exit search does not spiral.
-        if let Some(unit) = self.objects.get_mut(&unit_id) {
-            unit.set_adjust_destinations(false);
-            unit.set_can_path_through_units(true);
-        }
-        // AIUpdate.cpp:1598-1633,1674-1683. The first leg out of a
-        // barracks is a two-node quick path, even if the start cell is
-        // inside the building. An ordinary search can pick a side door
-        // or reject the route. Only later rally legs use pathfinding.
-        let infantry_exit = self.objects.get(&unit_id).and_then(|unit| {
-            (ignore_producer.is_some()
-                && unit.is_kind_of(crate::game_logic::KindOf::Infantry)
-                && unit.can_move()
-                && unit.locomotor_surfaces != crate::game_logic::object::LOCO_SURFACE_AIR)
-                .then(|| (unit.get_position(), unit.pathfind_layer))
-        });
-        if let Some((start, layer)) = infantry_exit {
+        unit.set_adjust_destinations(false);
+        unit.set_can_path_through_units(true);
+        // AIStates.cpp:3250 and AIUpdate.cpp:1674-1683 apply to every ground
+        // production exit. A regular search from inside a factory can defer
+        // the move or route vehicles sideways through the building.
+        let ground_exit = ignore_producer.is_some()
+            && unit.can_move()
+            && !unit.is_kind_of(crate::game_logic::KindOf::Aircraft)
+            && unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR == 0;
+        if ground_exit {
+            let start = unit.get_position();
             let nodes = crate::game_logic::PathfindingSystem::leftover_compute_quick_path_nodes(
                 start, path[0],
             );
             let mut route = crate::game_logic::pathfinding::PathRoute::from_coords(nodes);
-            route.set_node_layer(0, Some(layer));
+            route.set_node_layer(0, Some(unit.pathfind_layer));
             route.set_node_layer(1, Some(1)); // LAYER_GROUND
-            if let Some(unit) = self.objects.get_mut(&unit_id) {
-                unit.requested_destination = Some(path[0]);
-                unit.is_final_goal = path.len() == 1;
-                unit.ignored_obstacle_id = ignore_producer;
-            }
+            unit.requested_destination = Some(path[0]);
+            unit.is_final_goal = path.len() == 1;
+            unit.ignored_obstacle_id = ignore_producer;
+            // Consume the exit-only permission before searching the rally leg.
+            unit.set_can_path_through_units(false);
             self.apply_computed_unit_path(unit_id, start, path[0], route, false);
             self.start_move_sound(unit_id);
         } else {
@@ -1381,8 +1332,9 @@ impl GameLogic {
                 unit.movement.target_position = Some(node);
                 {}
             }
-            // computeQuickPath consumes the temporary pass-through flag.
-            unit.set_can_path_through_units(infantry_exit.is_none());
+            if !ground_exit {
+                unit.set_can_path_through_units(true);
+            }
             unit.ignored_obstacle_id = ignore_producer;
             unit.is_attack_path = false;
             unit.last_command_source =
@@ -1600,24 +1552,10 @@ impl GameLogic {
                     .get(&new_id)
                     .map(|unit| unit.selection_radius)
                     .unwrap_or(8.0);
-                let (surfaces, is_crusher, seeker_player, crusher_level, ground_move) = self
-                    .objects
-                    .get(&new_id)
-                    .map(|unit| {
-                        let surfaces = if unit.locomotor_surfaces != 0 {
-                            unit.locomotor_surfaces
-                        } else {
-                            crate::game_logic::LOCO_SURFACE_GROUND
-                        };
-                        (
-                            surfaces,
-                            unit.crusher_level > 0,
-                            unit.owner_player_id,
-                            unit.crusher_level,
-                            (surfaces & crate::game_logic::LOCO_SURFACE_GROUND) != 0,
-                        )
-                    })
-                    .unwrap_or((crate::game_logic::LOCO_SURFACE_GROUND, false, None, 0, true));
+                let ground_move = self.objects.get(&new_id).is_some_and(|unit| {
+                    unit.locomotor_surfaces == 0
+                        || unit.locomotor_surfaces & crate::game_logic::LOCO_SURFACE_GROUND != 0
+                });
                 let mut natural = if let Some(prod) = self.objects.get(&producer_id) {
                     if let Some(exit) = producer_exit_metadata {
                         let point = if exit.is_supply_center() {
@@ -1644,17 +1582,10 @@ impl GameLogic {
                 if let Some(rally_point) = rally {
                     if producer_exit_metadata.is_some_and(|exit| exit.is_supply_center()) {
                         exit_path.push(rally_point);
-                    } else if ground_move {
-                        if let Some(adj) = self.adjust_factory_exit_destination(
-                            rally_point,
-                            surfaces,
-                            is_crusher,
-                            seeker_player,
-                            crusher_level,
-                            unit_radius,
-                        ) {
-                            exit_path.push(adj);
-                        }
+                    } else if ground_move
+                        && let Some(adj) = self.adjust_factory_exit_destination(new_id, rally_point)
+                    {
+                        exit_path.push(adj);
                     }
                 } else if is_queue {
                     exit_path.push(natural);

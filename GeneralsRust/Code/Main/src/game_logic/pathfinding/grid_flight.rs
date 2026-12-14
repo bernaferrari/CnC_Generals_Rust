@@ -5,6 +5,36 @@ use game_engine::common::ascii_string::AsciiString;
 use generals_sim::terrain::TerrainGeometry;
 
 impl PathfindingGrid {
+    /// Main owns wall cells and height. TerrainLogic's unqualified Wall
+    /// queries refer to Core AI, which is absent from a Main match.
+    pub(crate) fn receiving_surface_height(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        point: Vec3,
+        layer: PathfindLayerEnum,
+    ) -> f32 {
+        if layer == PathfindLayerEnum::Wall {
+            return if self.is_point_on_wall(point) {
+                self.wall_height()
+            } else {
+                terrain.get_ground_height(point.x, point.z, None)
+            };
+        }
+        terrain.get_layer_height(point.x, point.z, layer, None, true)
+    }
+
+    /// C++ TerrainLogic::getLayerForDestination chooses the nearest surface
+    /// (including decks above the point), not the highest surface below it.
+    pub(crate) fn destination_surface(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        point: Vec3,
+    ) -> (PathfindLayerEnum, f32) {
+        let ground = PathfindingGround::receiving(terrain.geometry());
+        let layer = self.layer_for_destination(point, &ground);
+        (layer, self.receiving_surface_height(terrain, point, layer))
+    }
+
     pub(super) fn for_each_flight_bridge(
         &self,
         terrain: Option<&TerrainGeometry<AsciiString>>,
@@ -242,6 +272,24 @@ use generals_sim::terrain::TerrainGeometry;
             grid.highest_layer_at_or_below(Vec3::new(-f32::EPSILON, 30.0, 0.0), 0.0, false),
             1
         );
+    }
+
+    #[test]
+    fn main_fx_surface_resolves_only_receiving_walls_and_ground_without_core_ai() {
+        let owner = crate::game_logic::GameLogic::new();
+        let mut wall = PathfindingGrid::new(100., 100., 10.);
+        wall.set_wall_height(21.);
+        wall.add_wall_piece(1, Vec3::new(50., 0., 50.), 0., 40., 40.);
+        wall.allocate_and_classify_wall_layer();
+        let bare = PathfindingGrid::new(100., 100., 10.);
+        owner.with_own_services(|| {
+            let terrain = owner.world_services.terrain().read().unwrap();
+            let point = Vec3::new(50., 20., 50.);
+            assert_eq!(wall.destination_surface(&terrain, point), (PathfindLayerEnum::Wall, 21.));
+            assert_eq!(bare.destination_surface(&terrain, point), (PathfindLayerEnum::Ground, 0.));
+            assert_eq!(bare.receiving_surface_height(&terrain, point, PathfindLayerEnum::Wall), 0.);
+            assert_eq!(wall.destination_surface(&terrain, Vec3::new(50., 10., 50.)).0, PathfindLayerEnum::Ground);
+        });
     }
 
     #[test]

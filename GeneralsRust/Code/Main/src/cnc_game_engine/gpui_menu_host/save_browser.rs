@@ -21,6 +21,7 @@ pub(super) struct SaveBrowser {
     saving: bool,
     showing_main: bool,
     latest: Option<SaveCard>,
+    recovering: bool,
     files: Vec<SaveCard>,
     error: Option<String>,
     selected: Option<usize>,
@@ -714,6 +715,7 @@ impl CnCGameEngine {
             .flatten();
         if let Some(index) = main {
             if !host.browser.showing_main {
+                host.browser.recovering = false;
                 host.browser.latest = self
                     .save_file_manager
                     .list_saves()
@@ -721,6 +723,8 @@ impl CnCGameEngine {
                     .and_then(|saves| saves.into_iter().next())
                     .map(|save| {
                         let path = self.save_file_manager.get_save_path(&save.filename);
+                        host.browser.recovering = save.save_info.save_type == SaveFileType::AutoSave
+                            && super::super::autosave::interrupted_checkpoint(&path);
                         SaveCard::new(save, path, &self.game_client)
                     });
                 host.browser.showing_main = true;
@@ -729,7 +733,7 @@ impl CnCGameEngine {
                 screen.continue_save = Some(card.preview.clone());
                 screen
                     .controls
-                    .insert(index, command(CONTINUE, "CONTINUE", true));
+                    .insert(index, command(CONTINUE, if host.browser.recovering { "RECOVER GAME" } else { "CONTINUE" }, true));
             }
             return;
         }

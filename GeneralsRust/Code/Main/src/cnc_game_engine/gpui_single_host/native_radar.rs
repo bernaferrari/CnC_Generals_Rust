@@ -1,7 +1,6 @@
 //! Hit testing uses the same logical rectangle as the painted radar. The
 //! receiving minimap bridge owns camera movement and command dispatch.
 use super::*;
-use crate::cnc_game_engine::gpui_menu_host::radar::Radar;
 use game_client::gui::control_bar::{
     HostControlBarInputProvenance, HostMinimapInteraction, HostMinimapMouseButton,
 };
@@ -22,9 +21,8 @@ impl GeneralsGpuiHostView {
             MouseButton::Right => HostMinimapMouseButton::Right,
             _ => return,
         };
-        let [w, h] = Radar::native_size(window);
-        let top = f32::from(window.viewport_size().height) - h as f32;
-        let x = f32::from(position.x).floor() as i32;
+        let [left, top, w, h] = engine.native_radar_rect(window);
+        let x = (f32::from(position.x) - left).floor() as i32;
         let y = (f32::from(position.y) - top).floor() as i32;
         if !self.radar.native_hit(x, y) {
             return;
@@ -32,9 +30,9 @@ impl GeneralsGpuiHostView {
         // Use the inner map panel, excluding the one-point border. The
         // receiving renderer accounts for map aspect ratio exactly once.
         let interaction = HostMinimapInteraction {
-            screen_position: [x, y + top as i32],
-            screen_top_left: [1, top as i32 + 1],
-            screen_size: [w - 2, h - 2],
+            screen_position: [x + left as i32, y + top as i32],
+            screen_top_left: [left as i32 + 1, top as i32 + 1],
+            screen_size: [w as i32 - 2, h as i32 - 2],
             button: mapped,
             alternate_mouse: engine.use_alternate_mouse,
             input_provenance: HostControlBarInputProvenance::InjectedOrUnknown,
@@ -49,16 +47,17 @@ impl GeneralsGpuiHostView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
-        if !self.engine.as_ref()?.native_bar_visible() {
+        let engine = self.engine.as_ref()?;
+        if !engine.native_bar_visible() {
             return None;
         }
-        let [w, h] = Radar::native_size(window);
+        let [left, top, w, h] = engine.native_radar_rect(window);
         let panel = div()
             .absolute()
-            .left_0()
-            .bottom_0()
-            .w(px(w as f32))
-            .h(px(h as f32))
+            .left(px(left))
+            .top(px(top))
+            .w(px(w))
+            .h(px(h))
             .overflow_hidden()
             .bg(gpui::rgb(0x071321));
         let panel = if self.radar.is_empty() {
@@ -72,6 +71,64 @@ impl GeneralsGpuiHostView {
         } else {
             self.radar.paint(panel, 1., 1.)
         };
+        // An etched reference grid on the side radar. The fog and live
+        // camera outline below still come entirely from the game radar.
+        let panel = panel.when(engine.side_hud(), |panel| {
+            let mut lens = div()
+                .absolute()
+                .inset_0()
+                .bg(rgba(0x194e641f))
+                .border_1()
+                .border_color(rgba(0x74bdce60));
+            for i in 1..8 {
+                let center = i == 4;
+                let tint = rgba(if center { 0x7ec6d627 } else { 0x669aae17 });
+                let x = (w * i as f32 / 8.).round();
+                let y = (h * i as f32 / 8.).round();
+                let tick = if center { 7. } else { 3. };
+                lens = lens
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(x))
+                            .top_0()
+                            .w(px(1.))
+                            .h_full()
+                            .bg(tint),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .top(px(y))
+                            .h(px(1.))
+                            .w_full()
+                            .bg(tint),
+                    );
+                for far in [false, true] {
+                    lens = lens
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(x))
+                                .top(px(if far { h - tick - 2. } else { 0. }))
+                                .w(px(1.))
+                                .h(px(tick))
+                                .bg(rgba(0x9cdded95)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(y))
+                                .left(px(if far { w - tick - 2. } else { 0. }))
+                                .h(px(1.))
+                                .w(px(tick))
+                                .bg(rgba(0x9cdded95)),
+                        );
+                }
+            }
+            panel.child(lens)
+        });
         let mut panel = panel
             .id("native-radar")
             .occlude()

@@ -236,6 +236,7 @@ fn sound_without_native_sink_is_queued_on_the_receiving_session() {
             &mut Default::default(),
             &environment,
             owner.world_services.terrain(),
+            &owner.pathfinding_system.grid,
             &owner.logic_random,
             |effects| assert!(effects.object("FX_OwnerVisibility", object, None)),
         );

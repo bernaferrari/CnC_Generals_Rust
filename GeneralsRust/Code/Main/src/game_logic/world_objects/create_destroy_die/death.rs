@@ -1711,6 +1711,7 @@ impl GameLogic {
             presentation_effects,
             &fx_operation_environment,
             self.world_services.terrain(),
+            &self.pathfinding_system.grid,
             &self.logic_random,
             |view| {
                 if collapse_only == Some(false) {

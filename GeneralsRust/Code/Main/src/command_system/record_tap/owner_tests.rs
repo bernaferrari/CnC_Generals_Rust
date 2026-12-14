@@ -485,3 +485,33 @@ fn replay_seek_reopens_without_disturbing_the_visible_reader() {
     assert_eq!(live.recorder_owned().current_replay_frame_count(), 0);
     assert_eq!(live.recorder_owned().get_current_replay_filename(), "");
 }
+
+#[cfg(gpui_menu_native)]
+#[test]
+fn replay_indexing_scans_a_second_file_handle_without_moving_visible_camera() {
+    let directory = tempfile::tempdir().unwrap();
+    let owner = inputs(directory.path(), "Maps/Index.map", 37);
+    let mut writer = ReplayPendingState::default();
+    writer.reset_recorder_owned(owner.clone());
+    let filename = write_file(&mut writer, 7, 100.);
+    let mut live = ReplayPendingState::default();
+    live.reset_recorder_owned(owner);
+    assert!(live.playback_file_owned(filename, false).unwrap());
+    live.take_lifecycle_messages_owned();
+    let mut index = live.replay_index_reader().unwrap();
+    let mut cameras = Vec::new();
+    for frame in 0..=4 {
+        index.update_owned(frame, &[]);
+        for message in index.drain_pending_commands() {
+            if matches!(message.get_type(), GameMessageType::SetReplayCamera(..)) {
+                cameras.push((frame, message.get_player_index()));
+            }
+        }
+    }
+    assert_eq!(cameras, [(2, 7), (4, 7)]);
+    assert!(live.take_camera().is_none());
+    assert!(live.take_lifecycle_messages_owned().is_empty());
+    live.flush_owned(0, &mut VecDeque::new(), 0, 7, None);
+    live.flush_owned(2, &mut VecDeque::new(), 0, 7, None);
+    assert_eq!(live.take_camera(), Some(pose(7, 100.)));
+}

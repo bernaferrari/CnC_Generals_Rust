@@ -23,6 +23,39 @@ impl ControlBar {
         (width * 0.14).clamp(90., 174.).round()
     }
 
+    /// Logical height shared by command buttons, radar, overlays and camera.
+    pub fn native_panel_height(&self, width: f32) -> f32 {
+        if self.native_hud && self.control_bar_stage == ControlBarStage::Low {
+            (width * 0.09).clamp(84., 112.).round()
+        } else {
+            Self::native_grid_height(width)
+        }
+    }
+
+    /// Full-height GPUI sidebar width in logical pixels. A cap relative to
+    /// window width preserves battlefield space in narrow or tall windows.
+    pub fn native_side_width(&self, width: f32, height: f32) -> f32 {
+        let density = if self.control_bar_stage == ControlBarStage::Low { 0.84 } else { 1. };
+        (width * 0.32).min((height * 0.33).clamp(204., 540.) * density).round()
+    }
+
+    /// Compact GPUI layout keeps every command, including the two queue rows.
+    pub fn toggle_native_density(
+        &mut self,
+        viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
+    ) {
+        if !self.native_hud || self.control_bar_stage == ControlBarStage::Hidden {
+            return;
+        }
+        self.control_bar_stage = if self.control_bar_stage == ControlBarStage::Low {
+            ControlBarStage::Default
+        } else {
+            ControlBarStage::Low
+        };
+        self.sync_native_viewport(viewport);
+        self.mark_ui_dirty();
+    }
+
     pub fn sync_native_viewport(
         &self,
         viewport: &mut dyn crate::gui::callbacks::control_bar_callbacks::ControlBarViewport,
@@ -31,12 +64,23 @@ impl ControlBar {
             return;
         }
         let (width, height) = viewport.display_size();
-        let reserved = if self.control_bar_stage == ControlBarStage::Hidden {
-            0
+        let visible = self.control_bar_stage != ControlBarStage::Hidden;
+        let side = if visible && self.native_side() {
+            (self.native_side_width(width as f32, height as f32).round() as i32)
+                .min(width.saturating_sub(1) as i32)
         } else {
-            Self::native_grid_height(width as f32) as i32 + 34
+            0
         };
-        viewport.set_height_px((height as i32 - reserved).max(1));
+        let bottom = if visible && !self.native_side() {
+            self.native_panel_height(width as f32) as i32 + 34
+        } else {
+            0
+        };
+        viewport.set_native_rect(
+            if self.native_left() { side } else { 0 },
+            (width as i32 - side).max(1),
+            (height as i32 - bottom).max(1),
+        );
     }
 
     pub(crate) fn set_native_bar_visible(
@@ -302,6 +346,40 @@ mod native_grid_tests {
                 assert_eq!(manager.window_count(), 1);
             });
         });
+    }
+
+    #[test]
+    fn native_grid_compact_density_keeps_the_camera_and_bar_in_sync_on_resize() {
+        struct View(u32, u32, i32);
+        impl crate::gui::callbacks::control_bar_callbacks::ControlBarViewport for View {
+            fn display_size(&self) -> (u32, u32) {
+                (self.0, self.1)
+            }
+            fn set_height_px(&mut self, height: i32) {
+                self.2 = height;
+            }
+        }
+        crate::test_support::ensure_ambient_host();
+        let mut bar = ControlBar::new();
+        let mut viewport = View(1280, 720, 720);
+        bar.toggle_native_density(&mut viewport);
+        assert_eq!(viewport.2, 720);
+        bar.set_native_hud(true);
+        bar.set_native_bar_visible(true, &mut viewport);
+        assert_eq!(viewport.2, 720 - 174 - 34);
+        bar.toggle_native_density(&mut viewport);
+        for (width, height) in [(640, 480), (1280, 720), (3840, 2160)] {
+            viewport = View(width, height, height as i32);
+            bar.sync_native_viewport(&mut viewport);
+            let actual = bar.native_panel_height(width as f32);
+            assert!(actual < ControlBar::native_grid_height(width as f32));
+            assert_eq!(viewport.2, height as i32 - actual as i32 - 34);
+        }
+        bar.toggle_native_density(&mut viewport);
+        assert_eq!(viewport.2, 2160 - 174 - 34);
+        bar.set_native_bar_visible(false, &mut viewport);
+        bar.toggle_native_density(&mut viewport);
+        assert_eq!(viewport.2, 2160);
     }
 
     #[test]

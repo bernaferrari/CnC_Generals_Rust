@@ -1113,6 +1113,7 @@ impl MessageSerializer {
             ObjectPosition(..) => 183,
             ObjectOrientation(..) => 184,
             ObjectJoinedTeam(..) => 185,
+            ReplayProductionV1 => return Err(SerializationError::InvalidMessageType(u16::MAX)),
         };
 
         Ok(id)

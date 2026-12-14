@@ -58,6 +58,12 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Radiance { motion: 1., density: 1. }
     } else if texture("EXPuddle.tga") && matches(MIST_FIELDS) {
         FieldShader::Mist { motion: 1., density: 1. }
+    // ShellMapMD's beach impact pairs lingering dust with a much shorter
+    // spray of dirt. Keep each emitter's color, trajectory and timing.
+    } else if texture("EXSmokePuff.tga") && matches(&["MortarDust"]) {
+        FieldShader::Plume { motion: 0.7, density: 0.94 }
+    } else if texture("EXDrtExp01.tga") && matches(&["MortarDebris"]) {
+        FieldShader::Grit { motion: 0.8, density: 0.9 }
     } else if texture("EXShockWav.tga") && matches(&[
         "airCarrierDeathRipple", "DrainPipeWaterRipples", "AirCarrierWaterRipples",
         "HelixRotorWashRing", "RiverRippleHiLite", "BattleShipWaterRipples",
@@ -103,7 +109,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     };
     // Never change blend state or geometry to force a preset onto a sprite.
     let compatible = match style {
-        FieldShader::Plume { .. } | FieldShader::Foam { .. } =>
+        FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } =>
             info.shader_type == ParticleShaderType::Alpha,
         FieldShader::Flame { .. } => info.shader_type == ParticleShaderType::Additive,
         _ => info.shader_type == ParticleShaderType::Additive && info.is_ground_aligned,
@@ -286,6 +292,7 @@ impl ParticleRenderFrame {
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
             | FieldShader::Plume { motion, density }
+            | FieldShader::Grit { motion, density }
             | FieldShader::Ripple { motion, density }
             | FieldShader::Foam { motion, density }
             | FieldShader::Flame { motion, density }
@@ -407,6 +414,86 @@ mod owned_info_tests {
         assert_eq!(resolve(&template), FieldShader::Classic);
     }
 
+    fn impact_sprite(
+        name: &str,
+        texture: &str,
+        blend: ParticleShaderType,
+        ground: bool,
+    ) -> ParticleSystem {
+        let mut template = ParticleSystemTemplate::new(name.into());
+        let info = template.info_mut();
+        info.particle_type_name = texture.into();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = blend;
+        info.is_ground_aligned = ground;
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
+        particle.lifetime = 100;
+        particle.lifetime_left = 75;
+        particle.size = 10.;
+        particle.position = Vec3::new(3., 5., 7.);
+        system.push_particle(particle);
+        system
+    }
+
+    #[test]
+    fn beach_impacts_require_matching_retail_names_images_and_blends() {
+        use ParticleShaderType::{Additive, Alpha};
+        for (name, texture, expected) in [
+            ("MortarDust", "EXSmokePuff.tga", FieldShader::Plume { motion: 0.7, density: 0.94 }),
+            ("MortarDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
+        ] {
+            let system = impact_sprite(name, texture, Alpha, false);
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            assert_eq!(frame.batches[0].field, expected);
+            assert!(frame.batches[0].verify_artwork);
+            frame.apply_sprite_preferences(true, false);
+            assert_eq!(frame.batches[0].field, FieldShader::Classic);
+            assert_eq!(frame.batches[0].vertices[0].uv_rect, [0., 0., 1., 1.]);
+            for other in [
+                impact_sprite("Custom", texture, Alpha, false),
+                impact_sprite(name, "Custom.tga", Alpha, false),
+                impact_sprite(name, texture, Additive, false),
+            ] {
+                assert_eq!(sprite_shader(&other), FieldShader::Classic);
+            }
+        }
+    }
+
+    #[test]
+    fn ground_clearance_follows_the_slope_for_standing_alpha_billboards_only() {
+        use ParticleShaderType::{Additive, Alpha};
+        let dust = impact_sprite("MortarDust", "EXSmokePuff.tga", Alpha, false);
+        let ground = impact_sprite("Ground", "Mark.tga", Alpha, true);
+        let glow = impact_sprite("Glow", "Light.tga", Additive, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&dust, &ground, &glow],
+            &ParticleUniforms { source_z_up: 1, ..Default::default() },
+            false, &mut |_, _| panic!("unexpected RNG"),
+        );
+        let original = frame.batches.clone();
+        let mut samples = 0;
+        frame.soften_ground_contacts(|x, y| {
+            samples += 1;
+            assert_eq!((x, y), (3., 5.));
+            (5.5, [-0.6, 0., 0.8])
+        });
+        assert_eq!(samples, 1);
+        assert_eq!(frame.batches.len(), 3);
+        assert_eq!(frame.batches[1..], original[1..]);
+        // Size 10 gives a 2.4-unit fade. From 1.5 units above this slope
+        // the center has half clearance and an offset of +2 in X touches it.
+        let [x, y, z, center] = frame.batches[0].vertices[0].contact_plane;
+        assert!((center - 0.5).abs() < 1e-5);
+        assert!((center + x * 2.).abs() < 1e-5);
+        assert_eq!(y, 0.);
+        assert!((z - 1. / 3.).abs() < 1e-5);
+        frame.uniforms.source_z_up = 0;
+        frame.soften_ground_contacts(|_, _| panic!("unconverted scene space"));
+    }
+
     #[test]
     fn field_shader_preserves_positions_and_uses_particle_age_without_new_random_draws() {
         for (name, field) in [
@@ -449,6 +536,14 @@ mod owned_info_tests {
             if field {
                 assert_eq!(first.uv_rect[2], 0.25);
                 assert_ne!(first.uv_rect, batch.vertices[1].uv_rect);
+                let mut adjusted = capture();
+                adjusted.apply_sprite_preferences(false, true);
+                assert_eq!(adjusted.batches[0].vertices[0].uv_rect[2], 0.0625);
+                adjusted.apply_sprite_preferences(true, false);
+                assert_eq!(adjusted.batches[0].field, FieldShader::Classic);
+                assert!(!adjusted.batches[0].verify_artwork);
+                assert_eq!(adjusted.batches[0].vertices[0].uv_rect, [0., 0., 1., 1.]);
+                assert_eq!(frame.batches, capture().batches);
             } else {
                 assert_eq!(first.uv_rect, [0., 0., 1., 1.]);
             }
@@ -547,6 +642,56 @@ mod owned_info_tests {
 mod volume_tests;
 
 impl ParticleRenderFrame {
+    /// Apply accessibility and display preferences to this view only. The
+    /// simulation, replay state and the mod's authored template are unchanged.
+    pub fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
+        if !original && !gentle {
+            return;
+        }
+        for batch in &mut self.batches {
+            if batch.field == FieldShader::Classic {
+                continue;
+            }
+            if original {
+                batch.field = FieldShader::Classic;
+                batch.verify_artwork = false;
+                for vertex in &mut batch.vertices {
+                    vertex.uv_rect = [0., 0., 1., 1.];
+                }
+            } else {
+                for vertex in &mut batch.vertices {
+                    vertex.uv_rect[2] *= 0.25;
+                }
+            }
+        }
+    }
+
+    /// Fade standing alpha billboards before the depth test cuts through
+    /// them. One heightmap lookup per sprite avoids copying the depth buffer.
+    pub fn soften_ground_contacts(&mut self, mut sample: impl FnMut(f32, f32) -> (f32, [f32; 3])) {
+        if self.uniforms.source_z_up == 0 {
+            return;
+        }
+        for batch in &mut self.batches {
+            if batch.shader_type != ParticleShaderType::Alpha {
+                continue;
+            }
+            for vertex in &mut batch.vertices {
+                if vertex.billboard < 0.5 {
+                    continue;
+                }
+                let [x, y, z] = vertex.position;
+                let (height, [nx, ny, nz]) = sample(x, y);
+                if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
+                    // Local plane with upward normal. Interpolate distance,
+                    // then evaluate smoothstep per pixel, even on rotated puffs.
+                    let inv = (vertex.size[1] * 0.24).clamp(0.4, 7.).recip();
+                    vertex.contact_plane = [nx * inv, ny * inv, nz * inv, (z - height) * nz * inv];
+                }
+            }
+        }
+    }
+
     pub fn preloaded_texture_assets(&self) -> &[String] {
         &self.preloaded_texture_assets
     }
@@ -593,7 +738,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         }
         for name in [
             "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
-            "EXSmokePuf07.tga", "EXFire01.tga", "EXShockWav.tga", "EXWave01.tga", "EXWater04.tga",
+            "EXSmokePuff.tga", "EXDrtExp01.tga", "EXSmokePuf07.tga", "EXFire01.tga", "EXShockWav.tga", "EXWave01.tga", "EXWater04.tga",
         ] {
             renderer.ensure_authored_texture_loaded(name);
             assert!(renderer.retail_field_textures.contains(name), "{name}");
@@ -611,7 +756,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = match style {
-            FieldShader::Plume { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
+            FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
         info.is_ground_aligned = true;
@@ -676,6 +821,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     assert_ne!(glow, render(15, radiance));
     for style in [
         FieldShader::Plume { motion: 1., density: 1. },
+        FieldShader::Grit { motion: 1., density: 1. },
         FieldShader::Flame { motion: 1., density: 1. },
         FieldShader::Ripple { motion: 1., density: 1. },
         FieldShader::Foam { motion: 1., density: 1. },

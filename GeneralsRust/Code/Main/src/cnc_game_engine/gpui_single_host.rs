@@ -5,10 +5,12 @@
 mod native_bar;
 mod native_briefing;
 mod native_commands;
+mod native_economy;
 mod native_promotions;
 mod native_radar;
+mod native_side;
 mod portable;
-mod transport;
+pub(super) mod transport;
 use super::gpui_menu_host::{GpuiMenuHost, MenuProjection};
 use super::host_window::{GpuiNativeHostWindow, HostWindow};
 use super::input::MouseInputOrigin;
@@ -201,6 +203,13 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
         && position.x < size.width && position.y < size.height
 }
 
+fn side_scroll_edge((x, y): (f32, f32), (width, height): (u32, u32), left: bool) -> bool {
+    let edge = super::mouse::EDGE_SCROLL_SIZE;
+    (0.0..height as f32).contains(&y)
+        && (0.0..width as f32).contains(&x)
+        && if left { x < edge } else { x >= width as f32 - edge }
+}
+
 #[derive(Debug, PartialEq)]
 enum Navigation {
     Pan(f32, f32),
@@ -265,10 +274,13 @@ struct GeneralsGpuiHostView {
     menu_events: Receiver<MenuEvent>,
     game_focus: FocusHandle,
     last_physical_size: (u32, u32),
+    runtime_bridge: Option<super::RuntimeHostBridge>,
     last_frame_start: Option<Instant>,
     last_modifiers: gpui::Modifiers,
     held_buttons: Vec<winit::event::MouseButton>,
     radar: super::gpui_menu_host::radar::Radar,
+    housing: native_side::Housing,
+    economy: native_economy::Economy,
     hand: HandTool,
     // Hold the translated identity until key-up, including across modifier changes.
     translated: std::collections::HashMap<String, Option<(PhysicalKey, Key)>>,
@@ -402,10 +414,13 @@ impl GeneralsGpuiHostView {
             icon_dark: None,
             layout_scale: WindowLayoutScale::default(),
             last_physical_size: (phys_w, phys_h),
+            runtime_bridge: super::RuntimeHostBridge::from_command_line(&cmd_args),
             last_frame_start: None,
             last_modifiers: gpui::Modifiers::default(),
             held_buttons: Vec::new(),
             radar: Default::default(),
+            housing: Default::default(),
+            economy: Default::default(),
             hand: HandTool::default(),
             translated: Default::default(),
             last_cursor: gpui::CursorStyle::Arrow,
@@ -558,6 +573,9 @@ impl GeneralsGpuiHostView {
             engine.message_processor.set_fullscreen(fullscreen);
         }
         gpui_host.update_metrics(phys_w, phys_h, scale, fullscreen);
+        if let Some(engine) = self.engine.as_mut() {
+            engine.sync_hud_position();
+        }
 
         // Progress is already visible on the startup art. Keep the native
         // title stable while the loader reports individual asset names.
@@ -677,7 +695,21 @@ impl GeneralsGpuiHostView {
         }
 
         let started = Instant::now();
+        let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
+            // The same opt-in, per-process test channel as the Winit host.
+            // A normal GPUI session neither polls files nor builds snapshots.
+            if let Some(bridge) = self.runtime_bridge.as_mut() {
+                for command in bridge.drain_commands() {
+                    if let Err(error) = engine.apply_runtime_host_command(&command) {
+                        warn!("GPUI runtime command failed: {error}");
+                    }
+                    bridge.publish_status(&engine.runtime_host_status_snapshot());
+                }
+                if engine.take_runtime_host_pending_capture() {
+                    bridge.force_capture_request(&engine.ww3d);
+                }
+            }
             if let Some(host) = engine.gpui_menu.as_mut()
                 && host.session_epoch != Some(engine.host_direct_visual_world_epoch)
             {
@@ -686,6 +718,7 @@ impl GeneralsGpuiHostView {
                 host.fork_prompt = false;
                 host.transport_error = None;
             }
+            engine.update_replay_timeline();
             let hud_world = (engine.current_state == super::GameState::InGame
                 && engine.gpui_menu.as_ref().is_some_and(|host| host.hud_enabled))
                 .then_some(engine.host_direct_visual_world_epoch);
@@ -707,6 +740,11 @@ impl GeneralsGpuiHostView {
             {
                 cx.notify();
                 return true;
+            }
+            if let Some(bridge) = self.runtime_bridge.as_mut() {
+                let elapsed = started.elapsed();
+                update_ms = elapsed.as_secs_f32() * 1000.;
+                bridge.note_update_cpu(elapsed);
             }
             engine.offer_context_tip();
             let projection = engine.project_in_process_gpui_menu();
@@ -795,6 +833,7 @@ impl GeneralsGpuiHostView {
             if present && engine.update_gpui_hud(!self.menu_visible, window) {
                 cx.notify();
             }
+            let render_start = self.runtime_bridge.as_ref().map(|_| Instant::now());
             let mut presented = false;
             if present {
                 if let Err(err) = engine.render() {
@@ -816,6 +855,19 @@ impl GeneralsGpuiHostView {
                         cx.notify();
                     }
                 }
+            }
+            if let (Some(bridge), Some(render_start)) = (self.runtime_bridge.as_mut(), render_start) {
+                let render_ms = render_start.elapsed().as_secs_f32() * 1000.;
+                if presented && let Some(output) = engine.render_pipeline.last_window_frame_output() {
+                    bridge.note_windowed_gpu_frame(output);
+                }
+                let status_start = Instant::now();
+                let mut snapshot = engine.runtime_host_status_snapshot();
+                snapshot.status_build_ms = status_start.elapsed().as_secs_f32() * 1000.;
+                snapshot.host_update_ms = update_ms;
+                snapshot.host_render_ms = render_ms;
+                snapshot.present_period_ms = engine.render_limit.period().map(|p| p.as_secs_f32() * 1000.);
+                bridge.publish_runtime(&engine.ww3d, &snapshot);
             }
             if let Some(frames) = self.portable.as_mut() {
                 match frames.update(window, engine.host_direct_visual_world_epoch, &engine.ww3d, presented) {
@@ -843,7 +895,7 @@ impl GeneralsGpuiHostView {
             {
                 cx.notify();
             }
-            if engine.is_quit_requested() {
+            if engine.is_quit_requested() || engine.current_state == super::GameState::Exiting {
                 self.shutdown();
                 cx.quit();
                 return false;
@@ -958,10 +1010,25 @@ impl GeneralsGpuiHostView {
             }
             BattlefieldMotion::Ignore => {}
         }
-        if !hovered && let Some(engine) = self.engine.as_mut() {
-            // Don't edge-scroll from a stale battlefield sample while the
-            // cursor rests on a HUD button or a scrollable panel.
-            engine.mouse_cursor_seen = false;
+        if !hovered {
+            // A full-height sidebar would otherwise make one direction
+            // unreachable. Only pass the physical edge to the camera. Never
+            // forward a hover, button or placement action into the battlefield.
+            let position = (f32::from(event.position.x), f32::from(event.position.y));
+            let scrolling = !captured
+                && event.pressed_button.is_none()
+                && self.engine.as_ref().is_some_and(|engine| {
+                    !engine.is_windowed && engine.native_bar_visible() && engine.side_hud()
+                        && side_scroll_edge(position, engine.game_logic.session_view.camera.viewport.display_size(), engine.left_hud())
+                        && engine.modern_setting("ModernEdges", 0) > 0
+                })
+                && self.can_navigate(false);
+            if let Some(engine) = self.engine.as_mut() {
+                engine.mouse_cursor_seen = scrolling;
+                if scrolling {
+                    engine.mouse_position = position;
+                }
+            }
         }
     }
 
@@ -1569,6 +1636,10 @@ impl GeneralsGpuiHostView {
                     cx.listener(move |view, ev: &gpui::MouseDownEvent, window, cx| {
                         view.game_focus.focus(window, cx);
                         view.forward_modifiers(ev.modifiers);
+                        if view.economy.open {
+                            view.economy.open = false;
+                            cx.notify();
+                        }
                         view.forward_mouse_button(ev.position, native, true);
                     }),
                 )
@@ -1613,6 +1684,17 @@ impl GeneralsGpuiHostView {
             // it belongs to the communicator unless a field or remap owns it.
             .capture_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
                 let Some(engine) = view.engine.as_mut() else { return };
+                if view.economy.open && !view.menu_visible
+                    && ev.keystroke.key == "escape" && engine.native_bar_visible()
+                    && !engine.game_client.diplomacy().is_active()
+                    && !engine.control_bar.get_science_state().is_visible
+                {
+                    view.economy.open = false;
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 let mods = ev.keystroke.modifiers;
                 let tab = ev.keystroke.key == "tab" && !mods.control && !mods.shift
                     && !mods.alt && !mods.platform;
@@ -1658,12 +1740,14 @@ impl GeneralsGpuiHostView {
             .size_full()
             .child(viewport)
             .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
-                view.children(self.native_bar(window, cx))
+                view.children(self.native_damage(window, cx))
+                    .children(self.native_bar(window, cx))
                     .children(self.native_radar(window, cx))
                     .children(self.native_command_grid(window, cx))
                     .children(self.native_observer(window, cx))
+                    .children(self.production_browser(window, cx))
             })
-            .children(self.transport(cx))
+            .children(self.transport(window, cx))
             .children(self.native_briefing(window, cx))
             .children(self.promotions(window, cx))
             .into_any_element()
@@ -1895,10 +1979,13 @@ pub fn run_cnc_game_in_gpui(
                                     icon_dark: None,
                                     layout_scale: WindowLayoutScale::default(),
                                     last_physical_size: (width, height),
+                                    runtime_bridge: None,
                                     last_frame_start: None,
                                     last_modifiers: gpui::Modifiers::default(),
                                     held_buttons: Vec::new(),
                                     radar: Default::default(),
+                                    housing: Default::default(),
+                                    economy: Default::default(),
                                     hand: HandTool::default(),
                                     translated: Default::default(),
                                     last_cursor: gpui::CursorStyle::Arrow,
@@ -1979,6 +2066,20 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn side_scroll_edge_uses_only_the_outer_three_logical_points() {
+        let size = (1200, 800);
+        for (x, left) in [(0., true), (2.99, true), (1197., false), (1199.9, false)] {
+            assert!(side_scroll_edge((x, 440.), size, left));
+            assert!(!side_scroll_edge((x, 440.), size, !left));
+            assert!(!side_scroll_edge((x, 800.), size, left));
+        }
+        for x in [-1., 3., 215., 984., 1196.9, 1200.] {
+            assert!(!side_scroll_edge((x, 440.), size, true));
+            assert!(!side_scroll_edge((x, 440.), size, false));
+        }
+    }
 
     #[test]
     fn pointer_capture_belongs_to_the_press_surface_until_release() {

@@ -6,7 +6,8 @@ pub struct Row {
     pub label: String,
     pub color: u32,
     pub icon: String,
-    pub counters: Option<[i32; 7]>,
+    /// The seven retail columns, followed by total spending for economic comparisons.
+    pub counters: Option<[i32; 8]>,
 }
 
 impl Row {
@@ -29,6 +30,7 @@ impl Row {
                     score.get_total_buildings_lost(),
                     score.get_total_buildings_destroyed(),
                     score.get_total_money_earned(),
+                    score.get_total_money_spent(),
                 ]
             }),
         }
@@ -73,6 +75,7 @@ pub fn rows(snapshot: &ScoreScreenAcademySnapshot) -> Vec<Row> {
                 score.total_buildings_lost,
                 score.total_buildings_destroyed,
                 score.total_money_earned,
+                score.total_money_spent,
             ]),
         });
     }
@@ -212,6 +215,7 @@ mod tests {
     fn player(id: i32, earned: i32) -> ScoreScreenPlayerSnapshot {
         let mut score_keeper = game_engine::common::rts::score_keeper::ScoreKeeper::new();
         score_keeper.add_money_earned(earned);
+        score_keeper.add_money_spent(earned / 2);
         ScoreScreenPlayerSnapshot {
             id,
             player_name: format!("player{id}"),
@@ -252,14 +256,14 @@ mod tests {
         let ranked = rows(&snapshot);
         assert_eq!(ranked.len(), 3);
         assert_eq!(ranked[0].label, "Commander 1");
-        assert_eq!(ranked[1].counters.unwrap()[6], 300);
+        assert_eq!(&ranked[1].counters.unwrap()[6..], &[300, 150]);
         snapshot.is_single_player = Some(true);
         snapshot.is_skirmish = Some(false);
         let campaign = rows(&snapshot);
         assert_eq!(campaign.len(), 2);
         assert_eq!(campaign[0].label, "GUI:Player");
         assert_eq!(campaign[1].label, "GUI:USAEnemies");
-        assert_eq!(campaign[1].counters.unwrap()[6], 800);
+        assert_eq!(&campaign[1].counters.unwrap()[6..], &[800, 400]);
         snapshot.replay_multiplayer = Some(true);
         snapshot.player_roster.as_mut().unwrap()[2].is_observer = true;
         let replay = rows(&snapshot);

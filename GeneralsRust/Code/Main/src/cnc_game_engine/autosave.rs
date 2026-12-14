@@ -6,9 +6,68 @@ use super::*;
 #[derive(Default)]
 pub(super) struct AutosaveClock {
     anchor: Option<(u32, u32)>,
+    recovery: Option<RecoveryMarker>,
+}
+
+/// A clean world exit retires the marker. An interrupted process leaves
+/// the last completed checkpoint discoverable without changing save bytes.
+struct RecoveryMarker {
+    path: std::path::PathBuf,
+    receipt: String,
+}
+
+impl RecoveryMarker {
+    fn for_save(save: &std::path::Path) -> std::io::Result<Self> {
+        let metadata = save.metadata()?;
+        let modified = metadata.modified()?.duration_since(std::time::UNIX_EPOCH)
+            .map_err(std::io::Error::other)?.as_nanos();
+        let name = save.file_name().unwrap_or_default().to_string_lossy();
+        Ok(Self {
+            path: save.with_file_name(".generals-recovery"),
+            receipt: format!("{name} {} {modified}", metadata.len()),
+        })
+    }
+
+    fn matches(&self) -> bool {
+        std::fs::read_to_string(&self.path).is_ok_and(|v| v == self.receipt)
+    }
+
+    fn publish(&self) -> std::io::Result<()> {
+        use std::io::Write;
+        let mut pending = tempfile::NamedTempFile::new_in(self.path.parent().unwrap())?;
+        pending.write_all(self.receipt.as_bytes())?;
+        pending.as_file().sync_all()?;
+        pending.persist(&self.path)?;
+        Ok(())
+    }
+
+    fn retire(&self) {
+        if self.matches() {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl Drop for AutosaveClock {
+    fn drop(&mut self) {
+        if !std::thread::panicking() && let Some(marker) = &self.recovery {
+            marker.retire();
+        }
+    }
+}
+
+#[cfg(gpui_menu_native)]
+pub(super) fn interrupted_checkpoint(save: &std::path::Path) -> bool {
+    RecoveryMarker::for_save(save).is_ok_and(|marker| marker.matches())
 }
 
 impl AutosaveClock {
+    pub(super) fn resumed(&mut self, save: &std::path::Path) {
+        if let Ok(marker) = RecoveryMarker::for_save(save) && marker.matches() {
+            self.recovery = Some(marker);
+        }
+    }
+
     fn due(&mut self, frame: u32, minutes: i32) -> bool {
         if !(1..=60).contains(&minutes) {
             self.anchor = None;
@@ -48,10 +107,15 @@ impl CnCGameEngine {
             return;
         }
         let frame = self.presentation_or_boot_logic_frame();
+        #[cfg(gpui_menu_native)]
+        let default_minutes = self.gpui_menu.as_ref().filter(|h| h.in_process_mode)
+            .map_or(0, |host| host.play_value("AutosaveMinutes"));
+        #[cfg(not(gpui_menu_native))]
+        let default_minutes = 0;
         let preferences = self.ui_manager.options_preferences_mut();
         if !self
             .autosave_clock
-            .due(frame, preferences.get_int_or("AutosaveMinutes", 0))
+            .due(frame, preferences.get_int_or("AutosaveMinutes", default_minutes))
         {
             return;
         }
@@ -67,6 +131,13 @@ impl CnCGameEngine {
         let info = self.build_save_info(&slot, &label, &label, SaveFileType::AutoSave);
         if let Err(error) = self.host_save_game_authority(&slot, &info) {
             log::warn!("Could not write {slot}: {error}");
+            self.host_push_info_message("Could not save the automatic checkpoint.");
+        } else if let Ok(marker) = RecoveryMarker::for_save(&self.save_file_manager.get_save_path(&slot)) {
+            if let Err(error) = marker.publish() {
+                log::warn!("Could not mark recovery checkpoint: {error}");
+            } else {
+                self.autosave_clock.recovery = Some(marker);
+            }
         }
     }
 }
@@ -74,6 +145,29 @@ impl CnCGameEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn autosave_recovery_identifies_only_the_latest_intact_slot() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("autosave_01.sav");
+        let b = dir.path().join("autosave_02.sav");
+        std::fs::write(&a, "first").unwrap();
+        std::fs::write(&b, "second").unwrap();
+        let old = RecoveryMarker::for_save(&a).unwrap();
+        let last = RecoveryMarker::for_save(&b).unwrap();
+        old.publish().unwrap();
+        assert!(old.matches());
+        last.publish().unwrap();
+        old.retire();
+        assert!(last.matches());
+        std::fs::write(&b, "manual replacement").unwrap();
+        assert!(!RecoveryMarker::for_save(&b).unwrap().matches());
+        let mut clock = AutosaveClock::default();
+        clock.recovery = Some(last);
+        drop(clock);
+        assert!(!dir.path().join(".generals-recovery").exists());
+        assert_eq!(std::fs::read_to_string(&b).unwrap(), "manual replacement");
+    }
 
     #[test]
     fn autosave_clock_follows_logic_frames_without_bursts_or_cross_world_leaks() {

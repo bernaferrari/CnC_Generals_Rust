@@ -110,6 +110,8 @@ impl ScriptedCameraPlayerCancel {
 pub(super) struct LookAtHostModes {
     // Navigation history is local to the current match, never part of saves.
     previous_view: Option<(CameraViewLocation, f32)>,
+    // An in-progress gesture, never a replay or save command.
+    pub(super) formation_drag: Option<super::modern_orders::FormationDrag>,
     // A grab follows the elevation at the press, even across cliffs.
     grab_plane: f32,
     prev_cursor: Option<&'static str>,
@@ -174,6 +176,7 @@ impl LookAtHostModes {
         self.mmb_original_anchor = state.mmb_original_anchor;
         self.mmb_press_frame = state.mmb_press_frame;
         self.previous_view = None;
+        self.formation_drag = None;
         self.views = state.views;
         self.scroll_type = state.scroll_type;
         self.last_mouse_move_frame = state.last_mouse_move_frame;
@@ -283,6 +286,7 @@ impl LookAtHostModes {
     /// Preserve resetModes' narrow lifetime: bookmarks, height goal, activity
     /// and pending player cancellation survive; only translator modes stop.
     fn reset_modes(&mut self) {
+        self.formation_drag = None;
         self.mmb_original_anchor = None;
         self.mmb_press_frame = 0;
         self.scroll_type = LookAtScrollType::None;

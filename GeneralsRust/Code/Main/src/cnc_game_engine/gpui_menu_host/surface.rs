@@ -499,7 +499,7 @@ impl Surface {
     }
 
     pub(crate) fn render_with_hud(&self, window: &Window, hud: Option<&Hud>) -> Option<Div> {
-        if (self.current.is_empty() && hud.is_none_or(|hud| hud.outcome.is_none()))
+        if (self.current.is_empty() && hud.is_none_or(|hud| !hud.has_standalone_overlay()))
             || self.size.0 == 0 || self.size.1 == 0
         {
             return None;

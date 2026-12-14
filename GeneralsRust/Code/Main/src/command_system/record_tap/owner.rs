@@ -359,6 +359,15 @@ impl ReplayPendingState {
 
 #[cfg(feature = "game_client")]
 impl ReplayPendingState {
+    /// A detached, validated stream for timeline indexing. No lifecycle,
+    /// camera, team or simulation messages reach the active replay.
+    #[cfg(gpui_menu_native)]
+    pub(crate) fn replay_index_reader(
+        &self,
+    ) -> Result<game_engine::common::recorder::Recorder, String> {
+        Ok(self.reopen_for_seek()?.recorder)
+    }
+
     /// Prepare an independent reader from the same profile without consuming
     /// any commands, random state or UI effects on the visible replay.
     pub(crate) fn reopen_for_seek(&self) -> Result<Self, String> {

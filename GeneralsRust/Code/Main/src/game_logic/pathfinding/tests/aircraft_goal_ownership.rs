@@ -64,7 +64,7 @@ fn aircraft_move_to_adjusts_claims_and_clips_the_spiral_seed_like_cpp() {
     let unit = aircraft(seeker.0, LocomotorAppearance::Wings, requested);
     let mut objects = registered_path_fixture([(seeker, unit)]);
     let adjust = |grid: &PathfindingGrid, objects: HostObjectRead<'_>, goal| {
-        grid.adjust_aircraft_destination(&objects[&seeker], objects, goal, &ground)
+        grid.adjust_destination_for_object(&objects[&seeker], objects, goal, &ground)
             .unwrap()
     };
     assert_eq!(adjust(&grid, objects.read(), requested), centered);

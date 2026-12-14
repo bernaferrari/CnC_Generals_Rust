@@ -89,6 +89,9 @@ pub struct ParticleVertex {
     pub alpha: f32,
     /// 1 = camera billboard (C++ shouldBillboard), 0 = world-XZ ground quad (Y-up host).
     pub billboard: f32,
+    /// Normalized terrain distance at the center (w) and its gradient
+    /// in particle space (xyz). A constant one keeps full coverage.
+    pub contact_plane: [f32; 4],
 }
 
 impl Default for ParticleVertex {
@@ -101,6 +104,7 @@ impl Default for ParticleVertex {
             rotation: 0.0,
             alpha: 1.0,
             billboard: 1.0,
+            contact_plane: [0., 0., 0., 1.],
         }
     }
 }
@@ -545,6 +549,7 @@ fn particle_billboard_vertex(particle: &Particle, system: &ParticleSystem) -> Pa
         rotation: particle.angle_z,
         alpha: particle.alpha,
         billboard: if system.should_billboard() { 1.0 } else { 0.0 },
+        contact_plane: [0., 0., 0., 1.],
     }
 }
 
@@ -614,6 +619,8 @@ struct ParticleViewBuffers {
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
     instance_buffer: Option<wgpu::Buffer>,
+    upload_bytes: Vec<u8>,
+    instance_ranges: Vec<Option<(std::ops::Range<u64>, FieldShader)>>,
 }
 
 impl ParticleViewBuffers {
@@ -640,25 +647,29 @@ impl ParticleViewBuffers {
             uniform_buffer,
             uniform_bind_group,
             instance_buffer: None,
+            upload_bytes: Vec::new(),
+            instance_ranges: Vec::new(),
         }
     }
 
     /// Copy all batch vertices into the persistent instance buffer (growing it
-    /// when needed) and return each batch's byte range (`None` = empty batch).
+    /// when needed) and retain each batch's byte range (`None` = empty batch).
     fn upload_batch_instances(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         batches: &[prepared_frame::PreparedParticleBatch],
         retail_fields: &HashSet<String>,
-    ) -> Vec<Option<(std::ops::Range<u64>, FieldShader)>> {
+    ) {
+        self.instance_ranges.clear();
+        self.upload_bytes.clear();
         let byte_len = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
         let total: u64 = batches
             .iter()
             .map(|batch| byte_len(std::mem::size_of_val(batch.vertices.as_slice())))
             .sum();
         if total == 0 {
-            return vec![None; batches.len()];
+            return;
         }
         let capacity = self.instance_buffer.as_ref().map_or(0, wgpu::Buffer::size);
         if capacity < total {
@@ -669,8 +680,9 @@ impl ParticleViewBuffers {
                 mapped_at_creation: false,
             }));
         }
-        let mut bytes = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
-        let ranges = batches
+        let bytes = &mut self.upload_bytes;
+        bytes.reserve(usize::try_from(total).unwrap_or(0));
+        self.instance_ranges.extend(batches
             .iter()
             .map(|batch| {
                 if batch.vertices.is_empty() {
@@ -690,12 +702,10 @@ impl ParticleViewBuffers {
                     bytes.extend_from_slice(bytemuck::cast_slice(&batch.vertices));
                 }
                 Some((start..byte_len(bytes.len()), field))
-            })
-            .collect();
+            }));
         if let Some(buffer) = self.instance_buffer.as_ref() {
-            queue.write_buffer(buffer, 0, &bytes);
+            queue.write_buffer(buffer, 0, bytes);
         }
-        ranges
     }
 }
 
@@ -713,6 +723,7 @@ pub struct ParticleRenderer {
     flame_pipeline: wgpu::RenderPipeline,
     ripple_pipeline: wgpu::RenderPipeline,
     plume_pipeline: wgpu::RenderPipeline,
+    grit_pipeline: wgpu::RenderPipeline,
     foam_pipeline: wgpu::RenderPipeline,
     radiance_pipeline: wgpu::RenderPipeline,
     alpha_pipeline: wgpu::RenderPipeline,
@@ -928,6 +939,11 @@ impl ParticleRenderer {
                     offset: 60,
                     shader_location: 8,
                 },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: std::mem::offset_of!(ParticleVertex, contact_plane) as u64,
+                    shader_location: 9,
+                },
             ],
         };
 
@@ -1105,6 +1121,7 @@ impl ParticleRenderer {
 
         let alpha_pipeline = alpha("Particle Alpha Pipeline", "vs_main", "fs_main");
         let plume_pipeline = alpha("Plume", "vs_soft", "fs_plume");
+        let grit_pipeline = alpha("Grit", "vs_soft", "fs_grit");
         let foam_pipeline = alpha("Foam", "vs_soft", "fs_foam");
 
         // Create alpha test pipeline
@@ -1407,6 +1424,7 @@ impl ParticleRenderer {
             flame_pipeline,
             ripple_pipeline,
             plume_pipeline,
+            grit_pipeline,
             foam_pipeline,
             radiance_pipeline,
             alpha_pipeline,
@@ -1542,7 +1560,7 @@ impl ParticleRenderer {
             0,
             bytemuck::cast_slice(&[prepared.uniforms]),
         );
-        let instance_ranges = view.upload_batch_instances(
+        view.upload_batch_instances(
             &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,
         );
 
@@ -1557,7 +1575,7 @@ impl ParticleRenderer {
             let mut rendered_batches = 0usize;
 
             // Render each batch
-            for (batch, instances) in prepared.batches.iter().zip(&instance_ranges) {
+            for (batch, instances) in prepared.batches.iter().zip(&view.instance_ranges) {
                 let Some((instance_buffer, (instances, field))) = view
                     .instance_buffer
                     .as_ref()
@@ -1581,6 +1599,7 @@ impl ParticleRenderer {
                     ParticleShaderType::Alpha => {
                         render_pass.set_pipeline(match field {
                             FieldShader::Plume { .. } => &self.plume_pipeline,
+                            FieldShader::Grit { .. } => &self.grit_pipeline,
                             FieldShader::Foam { .. } => &self.foam_pipeline,
                             _ => &self.alpha_pipeline,
                         });
@@ -1653,6 +1672,7 @@ impl ParticleRenderer {
                 rotation: particle.rotation,
                 alpha,
                 billboard: 1.0,
+                contact_plane: [0., 0., 0., 1.],
             };
             vertices.push(vertex);
         }
@@ -1745,6 +1765,7 @@ impl ParticleRenderer {
                 rotation: dy.atan2(dx),
                 alpha: color[3],
                 billboard: 1.0,
+                contact_plane: [0., 0., 0., 1.],
             });
         }
         for ray in input.rays {
@@ -1767,6 +1788,7 @@ impl ParticleRenderer {
                 rotation: dy.atan2(dx),
                 alpha,
                 billboard: 1.0,
+                contact_plane: [0., 0., 0., 1.],
             });
         }
         if vertices.is_empty() {
@@ -2043,6 +2065,8 @@ impl ParticleRenderer {
             "excloud02.tga" => Some((64, 64, 0xbda5_c9f0)),
             "exsmoknew1.tga" => Some((256, 256, 0x2df9_7a30)),
             "exsmokepuf07.tga" => Some((128, 128, 0x66fa_b272)),
+            "exsmokepuff.tga" => Some((256, 256, 0x1475_d5f1)),
+            "exdrtexp01.tga" => Some((64, 64, 0x59be_2c9e)),
             "exfire01.tga" => Some((256, 256, 0xccc4_8a55)),
             "exshockwav.tga" => Some((256, 256, 0x6216_1e5d)),
             "exwave01.tga" => Some((256, 128, 0x2e63_206a)),
@@ -2396,7 +2420,7 @@ mod tests {
     fn test_particle_vertex_layout() {
         crate::test_support::ensure_ambient_host();
         // Test that ParticleVertex is correctly sized and aligned
-        assert_eq!(std::mem::size_of::<ParticleVertex>(), 64);
+        assert_eq!(std::mem::size_of::<ParticleVertex>(), 80);
         assert_eq!(std::mem::align_of::<ParticleVertex>(), 4);
         assert_eq!(std::mem::offset_of!(ParticleVertex, position), 0);
         assert_eq!(std::mem::offset_of!(ParticleVertex, size), 12);

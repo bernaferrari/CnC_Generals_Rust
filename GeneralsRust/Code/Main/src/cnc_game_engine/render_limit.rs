@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub(super) const DEFAULT_RATE: u32 = 60;
-pub(super) const RATES: &[u32] = &[0, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240];
+pub const RATES: &[u32] = &[0, 15, 20, 24, 30, 45, 60, 90, 120, 144, 165, 240];
 
 pub(super) struct RenderLimit {
     path: PathBuf,

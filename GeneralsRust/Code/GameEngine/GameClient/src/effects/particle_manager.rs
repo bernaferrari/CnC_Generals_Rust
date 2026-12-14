@@ -83,6 +83,7 @@ pub(crate) enum FieldShader {
     Mist { motion: f32, density: f32 },
     Radiance { motion: f32, density: f32 },
     Plume { motion: f32, density: f32 },
+    Grit { motion: f32, density: f32 },
     Flame { motion: f32, density: f32 },
     Ripple { motion: f32, density: f32 },
     Foam { motion: f32, density: f32 },
@@ -92,7 +93,7 @@ impl FieldShader {
     fn parse(value: &str) -> Result<Self, String> {
         let mut parts = value.split_whitespace();
         let invalid = || format!(
-            "Invalid FieldShader '{value}'. Expected Auto, Classic or Mist/Radiance/Plume/Flame/Ripple/Foam [motion 0..2] [density 0.25..2]"
+            "Invalid FieldShader '{value}'. Expected Auto, Classic or Mist/Radiance/Plume/Grit/Flame/Ripple/Foam [motion 0..2] [density 0.25..2]"
         );
         let mode = parts.next().ok_or_else(invalid)?;
         let shader = if mode.eq_ignore_ascii_case("Auto") {
@@ -111,6 +112,7 @@ impl FieldShader {
                 "mist" => Self::Mist { motion, density },
                 "radiance" => Self::Radiance { motion, density },
                 "plume" => Self::Plume { motion, density },
+                "grit" => Self::Grit { motion, density },
                 "flame" => Self::Flame { motion, density },
                 "ripple" => Self::Ripple { motion, density },
                 "foam" => Self::Foam { motion, density },
@@ -1416,7 +1418,7 @@ mod tests {
             FieldShader::parse("Radiance 0.5").unwrap(),
             FieldShader::Radiance { motion: 0.5, density: 1. },
         );
-        for mode in ["Plume", "Flame", "Ripple", "Foam"] {
+        for mode in ["Plume", "Grit", "Flame", "Ripple", "Foam"] {
             assert!(FieldShader::parse(&format!("{mode} 0.8 1.25")).is_ok());
             assert!(FieldShader::parse(&format!("{mode} 3")).is_err());
         }

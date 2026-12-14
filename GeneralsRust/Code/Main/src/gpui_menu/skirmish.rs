@@ -184,6 +184,52 @@ pub(super) fn map_label(text: &str) -> (&str, Option<u8>) {
     (text, None)
 }
 
+pub(crate) const TOGGLE_FAVORITE: &str = "SkirmishMapSelectMenu.wnd:ToggleFavorite";
+
+fn favorite_action(index: usize) -> MenuAction {
+    MenuAction::Select { name: TOGGLE_FAVORITE.into(), index }
+}
+
+pub(super) fn favorite_selected(controls: &[MenuControl]) -> Option<MenuAction> {
+    controls.iter().find_map(|control| match control {
+        MenuControl::MapTile {
+            selected: true, enabled: true, favorite: Some(_),
+            action: MenuAction::Select { index, .. }, ..
+        } => Some(favorite_action(*index)),
+        _ => None,
+    })
+}
+
+pub(super) fn with_favorite(
+    tile: AnyElement,
+    row: usize,
+    starred: bool,
+    text: &str,
+    tab: usize,
+    revision: u64,
+    cx: &mut gpui_kit::Context<super::MenuView>,
+) -> AnyElement {
+    use gpui_kit::component::Icon;
+    let label = if starred { format!("Remove {text} from favorites") } else { format!("Add {text} to favorites") };
+    let star = div().id(("map-favorite", row))
+        .role(gpui_kit::accesskit::Role::Button).aria_label(label).aria_selected(starred)
+        .tab_index(tab as isize).cursor_pointer()
+        .absolute().top_2().right_2().size(px(30.))
+        .flex().items_center().justify_center().rounded_sm().border_1()
+        .bg(rgba(if starred { 0xf4cd83ff } else { 0x071421e8 }))
+        .text_color(rgba(if starred { 0x071421ff } else { 0xdce9f5ff }))
+        .border_color(rgba(if starred { 0xffe2a9ff } else { 0x99bfd260 }))
+        .hover(|s| s.bg(rgba(0xffdfa2ff)).text_color(rgba(0x0a1420ff)))
+        .focus_visible(|s| s.border_color(rgba(0xffffffff)))
+        .child(Icon::default().path("icons/star.svg").size(px(17.)))
+        .on_click(cx.listener(move |view, _, _, cx| {
+            cx.stop_propagation();
+            super::activate(cx, revision, favorite_action(row), view.text_edits(cx));
+        }));
+    // Siblings keep a click on the star independent of the provisional map selection.
+    div().relative().min_w(px(0.)).w_full().child(tile).child(star).into_any_element()
+}
+
 pub(super) fn map_tile(text: &str, image: Option<&std::path::Path>, selected: bool) -> gpui_kit::Div {
     map_tile_with_height(text, image, selected, 110.)
 }
@@ -257,6 +303,21 @@ fn capacities<'a>(labels: impl Iterator<Item = &'a str>) -> Vec<u8> {
     (1..=8).filter(|n| present[*n as usize]).collect()
 }
 
+pub(super) fn selection_hidden(controls: &[MenuControl], size: Option<u8>) -> bool {
+    size.is_some() && !controls.iter().any(|control| matches!(
+        control, MenuControl::MapTile { text, selected: true, .. } if map_label(text).1 == size
+    ))
+}
+
+fn capacity_selection(controls: &[MenuControl], size: Option<u8>) -> Option<MenuAction> {
+    if !selection_hidden(controls, size) { return None; }
+    controls.iter().find_map(|control| match control {
+        MenuControl::MapTile { action, text, enabled: true, favorite: Some(_), .. }
+            if map_label(text).1 == size => Some(action.clone()),
+        _ => None,
+    })
+}
+
 pub(super) fn capacity_filter(
     screen: &MenuScreen,
     selected: Option<u8>,
@@ -285,6 +346,9 @@ pub(super) fn capacity_filter(
                 .hover(|d| d.bg(rgba(0x213950ff)))
                 .focus_visible(|d| d.border_color(rgba(0xffffffff)))
                 .on_click(cx.listener(move |view, _, _, cx| {
+                    if let Some(action) = capacity_selection(&view.frame.screen.controls, size) {
+                        super::activate(cx, view.frame.revision, action, view.text_edits(cx));
+                    }
                     view.map_capacity = size;
                     cx.notify();
                 }))
@@ -360,7 +424,7 @@ pub(super) fn render(
                 Some("ButtonReset") => &mut stats,
                 Some("CheckboxLimitSuperweapons") => &mut limits,
                 Some("RadioButtonSystemMaps") => &mut official,
-                Some("RadioButtonUserMaps") => &mut unofficial,
+                Some("RadioButtonUserMaps" | "RadioButtonFavoriteMaps" | "RadioButtonRecentMaps") => &mut unofficial,
                 Some("ButtonStart" | "ButtonOK") => &mut primary,
                 Some("ButtonBack") => &mut footer,
                 _ => &mut main,
@@ -369,6 +433,10 @@ pub(super) fn render(
         };
         entries.push(control(index, row));
     }
+    let category = screen.controls.iter().position(|control| matches!(
+        control, MenuControl::Action { action: MenuAction::Press(name), selected: Some(true), .. }
+            if name.contains(":RadioButton")
+    )).unwrap_or(0);
     let tile_count = tiles.len();
     if tile_count > 0 {
         let columns = if width >= 1060. { 3 } else { 2 };
@@ -518,9 +586,9 @@ pub(super) fn render(
                                                 .border_color(rgba(0x6287a750))
                                                 .items_center()
                                                 .children(filters)
-                                                .children((tile_count > 0).then(|| div().flex_1().text_right()
+                                                .children((tile_count > 0 && !narrow).then(|| div().flex_1().text_right()
                                                     .text_sm().text_color(colors.muted_foreground)
-                                                    .child(SharedString::from(format!("{tile_count} maps")))))
+                                                    .child(SharedString::from(format!("{tile_count} {}", if tile_count == 1 { "map" } else { "maps" })))))
                                         }))
                                         .child(
                                             // Outer non-scrolling wrapper holds border/bg/rounded so borders never scroll off.
@@ -540,7 +608,7 @@ pub(super) fn render(
                                                         .overflow_y_scrollbar()
                                                         .id((
                                                             "skirmish-settings",
-                                                            if map_browser { (tile_count + 1) * 9 + active.unwrap_or(0) as usize } else { 0 },
+                                                            if map_browser { ((tile_count + 1) * 9 + active.unwrap_or(0) as usize) * 8 + category } else { 0 },
                                                         ))
                                                         .children(main.into_iter().map(|item| {
                                                             div().flex_shrink_0().child(item)
@@ -589,6 +657,44 @@ pub(super) fn render(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn tile(index: usize, text: &str, selected: bool, enabled: bool, favorite: Option<bool>) -> MenuControl {
+        MenuControl::MapTile {
+            action: MenuAction::Select { name: "maps".into(), index },
+            text: text.into(), selected, enabled, favorite, map_path: String::new(), image: None,
+        }
+    }
+
+    #[test]
+    fn favorite_shortcut_targets_only_enabled_native_selection() {
+        let controls = [
+            tile(0, "Official (2)", true, true, None),
+            tile(1, "Locked (4)", true, false, Some(false)),
+            tile(2, "Others (4)", false, true, Some(true)),
+            tile(3, "Custom (6)", true, true, Some(false)),
+        ];
+        assert_eq!(favorite_selected(&controls[..3]), None);
+        assert_eq!(favorite_selected(&controls), Some(favorite_action(3)));
+        for (i, control) in controls.iter().enumerate() {
+            assert_eq!(control.permits(&favorite_action(i)), i >= 2);
+            assert!(!control.permits(&favorite_action(99)));
+        }
+    }
+
+    #[test]
+    fn capacity_filter_keeps_the_preview_on_a_visible_native_map() {
+        let controls = [
+            tile(5, "First (2)", true, true, Some(true)),
+            tile(6, "Disabled (4)", false, false, Some(false)),
+            tile(7, "Available (4)", false, true, Some(false)),
+        ];
+        assert_eq!(capacity_selection(&controls, None), None);
+        assert_eq!(capacity_selection(&controls, Some(2)), None);
+        assert_eq!(capacity_selection(&controls, Some(4)),
+            Some(MenuAction::Select { name: "maps".into(), index: 7 }));
+    }
+
     #[test]
     fn medals_fit_beside_the_map_at_common_window_sizes() {
         for width in [800., 920., 1024., 1152., 1280., 1600.] {

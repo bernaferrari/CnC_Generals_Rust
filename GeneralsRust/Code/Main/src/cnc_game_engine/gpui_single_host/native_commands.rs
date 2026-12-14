@@ -5,7 +5,7 @@ use crate::cnc_game_engine::gpui_menu_host::GRID_KEYS;
 use game_client::gui::control_bar::{
     CommandAvailability, ControlBarStage, NativeCommand, NativeCommandSlot,
 };
-use gpui::{FontWeight, ObjectFit, img, relative};
+use gpui::{FontWeight, ObjectFit, img, linear_color_stop, linear_gradient, relative};
 
 #[derive(Clone)]
 pub(super) struct HudTip {
@@ -118,6 +118,98 @@ fn grid_rect(width: f32, height: f32, slot: usize) -> [f32; 4] {
     ]
 }
 
+// The retail palette has fourteen commands. The final two sockets complete
+// its four-by-four frame; player shortcuts always stay in their own tray.
+fn command_slots(slots: impl Iterator<Item = NativeCommandSlot>) -> ([bool; 16], usize) {
+    let mut occupied = [false; 16];
+    let mut shortcuts = 0;
+    for slot in slots {
+        match slot {
+            NativeCommandSlot::Grid(i) => occupied[i] = true,
+            NativeCommandSlot::Shortcut(_) => shortcuts += 1,
+        }
+    }
+    (occupied, shortcuts)
+}
+
+const COMMAND_FACE: &str = "hud-command-face";
+
+// The stamped rim is outside the art but inside the existing hit rectangle.
+// Empty sockets get a dark ribbed backing rather than a disabled command.
+fn socket([x, y, w, h]: [f32; 4]) -> gpui::Div {
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(rgba(0x536976ff))
+        .overflow_hidden()
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(rgba(0x02080eff), 0.),
+            linear_color_stop(rgba(0x142632ff), 1.),
+        ))
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .border_2()
+                .rounded(px(3.))
+                .border_color(rgba(0x040b10cf)),
+        )
+        .child(
+            div()
+                .absolute()
+                .top(px(4.))
+                .bottom(px(4.))
+                .left(px(4.))
+                .right(px(4.))
+                .flex()
+                .justify_around()
+                .children((0..5).map(|_| div().w(px(1.)).h_full().bg(rgba(0x658b9c15)))),
+        )
+}
+
+fn command_glass(enabled: bool, active: bool) -> gpui::Div {
+    div()
+        .absolute()
+        .inset_0()
+        .rounded(px(2.))
+        .border_1()
+        .border_color(rgba(if active { 0xffd97dff } else { 0x02080caa }))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(rgba(if enabled { 0xe1f5ff38 } else { 0x34526e22 }), 0.),
+            linear_color_stop(rgba(0x06152300), 0.36),
+        ))
+        .when(enabled, |d| {
+            d.group_hover(COMMAND_FACE, |d| {
+                d.bg(rgba(0xffdc871f)).border_color(rgba(0xffe8b6ff))
+            })
+        })
+        .child(
+            div()
+                .absolute()
+                .left(px(2.))
+                .right(px(2.))
+                .top_0()
+                .h(px(1.))
+                .bg(rgba(if active { 0xffedb4ff } else { 0xd9f7ff77 })),
+        )
+        .child(
+            div()
+                .absolute()
+                .bottom_0()
+                .left(px(2.))
+                .right(px(2.))
+                .h(px(2.))
+                .bg(rgba(if active { 0xffbc43ff } else { 0x03091285 })),
+        )
+}
+
 impl GeneralsGpuiHostView {
     pub(super) fn native_command_grid(
         &mut self,
@@ -136,29 +228,71 @@ impl GeneralsGpuiHostView {
         let viewport = window.viewport_size();
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
-        let panel_w = width * 0.52;
-        let panel_h = game_client::gui::control_bar::ControlBar::native_grid_height(width);
+        let side = engine.side_layout(window);
+        let panel_w = side.map_or(width * 0.52, |s| s.width);
+        let panel_h = side.map_or_else(
+            || engine.control_bar.native_panel_height(width),
+            |s| s.grid_h,
+        );
         let mut grid = div()
             .id("native-command-grid")
             .absolute()
-            .left(px(width * 0.24))
+            .left(px(side.map_or(width * 0.24, |s| s.x)))
             .bottom_0()
             .w(px(panel_w))
             .h(px(panel_h))
             .occlude();
         let commands: Vec<_> = engine.control_bar.native_commands().collect();
-        let shortcuts = commands
-            .iter()
-            .filter(|c| matches!(c.slot, NativeCommandSlot::Shortcut(_)))
-            .count();
-        let shortcut_h = ((height - panel_h - 56.) / shortcuts.max(1) as f32).clamp(18., 60.);
+        let (occupied, shortcuts) = command_slots(commands.iter().map(|c| c.slot));
+        if let Some(side) = side
+            && commands.len() > shortcuts
+        {
+            for (slot, filled) in occupied.into_iter().enumerate() {
+                if !filled {
+                    grid = grid.child(socket(side.command(slot)));
+                }
+            }
+        } else if let Some(side) = side
+            && commands.len() == shortcuts
+            && engine.modern_production_enabled()
+            && let Some(frame) = engine.last_presentation_frame.as_ref()
+            && frame.local_is_alive
+            && frame.selected.is_empty()
+        {
+            grid =
+                grid.child(side.quick_selection(frame, engine.host_direct_visual_world_epoch, cx));
+        }
+        // Keep the first power anchored to the bottom socket as more unlock.
+        let tray_bottom = if side.is_some() { 1. } else { panel_h + 42. };
+        let available = (height - tray_bottom - 36.) / shortcuts.max(1) as f32;
+        let (shortcut_w, shortcut_h) = if let Some(side) = side {
+            let [_, _, w, h] = side.command(0);
+            let fit = ((available - 4.) / h).clamp(0., 1.);
+            (w * fit, h * fit)
+        } else {
+            let pitch = available.clamp(18., 60.);
+            (pitch * 1.28, pitch - 4.)
+        };
         let mut tray = div()
             .absolute()
-            .right(px(7.))
-            .bottom(px(panel_h + 42.))
+            .when(side.is_none(), |tray| tray.right(px(7.)))
+            .when_some(side, |tray, s| {
+                let rack = tray
+                    .bg(rgba(0x091923fa))
+                    .border_1()
+                    .border_color(rgba(0x54768bff))
+                    .p(px(4.))
+                    .gap(px(4.))
+                    .flex_col_reverse();
+                if s.left {
+                    rack.left(px(s.width - 1.)).rounded_r_md()
+                } else {
+                    rack.right(px(s.width - 1.)).rounded_l_md()
+                }
+            })
+            .bottom(px(tray_bottom))
             .flex()
-            .flex_col()
-            .gap_1();
+            .when(side.is_none(), |d| d.flex_col().gap_1());
         let grid_keys =
             engine.modern_production_enabled() && engine.modern_setting("ModernKeys", 0) == 1;
         let tips = !engine.receiving_tooltips_disabled();
@@ -168,7 +302,7 @@ impl GeneralsGpuiHostView {
                 NativeCommandSlot::Grid(i) => (
                     i,
                     grid_keys.then(|| (GRID_KEYS[i] as char).to_ascii_uppercase()),
-                    Some(grid_rect(panel_w, panel_h, i)),
+                    Some(side.map_or_else(|| grid_rect(panel_w, panel_h, i), |s| s.command(i))),
                 ),
                 NativeCommandSlot::Shortcut(i) => (i + 14, None, None),
             };
@@ -178,15 +312,16 @@ impl GeneralsGpuiHostView {
             let flashing = command.button.flash_count > 0 && command.button.flash_count % 2 == 1;
             let mut item = div()
                 .id(("native-command", index))
+                .group(COMMAND_FACE)
                 .occlude()
-                .rounded_sm()
+                .rounded(px(4.))
                 .overflow_hidden()
-                .bg(rgba(0x102133ff))
+                .bg(rgba(0x081521ff))
                 .border_1()
                 .border_color(rgba(if active {
-                    0x79dfb6ff
+                    0xffb740ff
                 } else if command.enabled {
-                    0x6184a7ff
+                    0x7796a7ff
                 } else {
                     0x30475eff
                 }))
@@ -197,8 +332,8 @@ impl GeneralsGpuiHostView {
                 item.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
             } else {
                 item.relative()
-                    .w(px(shortcut_h * 1.28))
-                    .h(px(shortcut_h - 4.))
+                    .w(px(shortcut_w))
+                    .h(px(shortcut_h))
             };
             item = if let Some(art) = image {
                 item.child(
@@ -206,7 +341,11 @@ impl GeneralsGpuiHostView {
                         .absolute()
                         .inset_0()
                         .size_full()
-                        .object_fit(ObjectFit::Fill)
+                        .object_fit(if side.is_some() {
+                            ObjectFit::Cover
+                        } else {
+                            ObjectFit::Fill
+                        })
                         .opacity(if command.enabled { 1. } else { 0.52 }),
                 )
             } else {
@@ -226,14 +365,15 @@ impl GeneralsGpuiHostView {
                 .as_deref()
                 .and_then(|name| engine.promotion_artwork(name, &mut can_decode))
             {
-                item = item.child(
-                    img(overlay)
-                        .absolute()
-                        .inset_0()
-                        .size_full()
-                        .object_fit(ObjectFit::Fill),
-                );
+                item = item.child(img(overlay).absolute().inset_0().size_full().object_fit(
+                    if side.is_some() {
+                        ObjectFit::Cover
+                    } else {
+                        ObjectFit::Fill
+                    },
+                ));
             }
+            item = item.child(command_glass(command.enabled, active));
             if flashing {
                 item = item.child(
                     div()
@@ -300,7 +440,8 @@ impl GeneralsGpuiHostView {
             if command.enabled {
                 item = item
                     .cursor_pointer()
-                    .hover(|s| s.border_color(rgba(0xffda85ff)))
+                    .hover(|s| s.border_color(rgba(0xffc45aff)))
+                    .active(|s| s.border_color(rgba(0x9bb7c8ff)))
                     .on_click(cx.listener(move |view, _, _, cx| {
                         if let Some(engine) = view.engine.as_mut() {
                             engine.activate_native_hud_command(&command);
@@ -319,10 +460,24 @@ impl GeneralsGpuiHostView {
                 .absolute()
                 .inset_0()
                 .child(grid)
-                .child(tray)
+                .when(shortcuts > 0 && !self.economy.open, |d| d.child(tray))
                 .into_any_element(),
         )
     }
+}
+
+#[test]
+fn side_command_sockets_leave_tray_and_reserved_positions_independent() {
+    use NativeCommandSlot::{Grid, Shortcut};
+    let (slots, shortcuts) =
+        command_slots([Grid(0), Grid(13), Shortcut(0), Shortcut(1)].into_iter());
+    assert_eq!(shortcuts, 2);
+    assert!(slots[0] && slots[13]);
+    assert!(!slots[1] && !slots[14] && !slots[15]);
+    let (slots, shortcuts) = command_slots((0..14).map(Grid));
+    assert_eq!(shortcuts, 0);
+    assert!(slots[..14].iter().all(|&slot| slot));
+    assert!(!slots[14] && !slots[15]);
 }
 
 #[test]

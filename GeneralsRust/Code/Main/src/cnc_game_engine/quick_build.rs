@@ -28,36 +28,68 @@ impl CnCGameEngine {
         else {
             return;
         };
-        let (bit, text) = if self.pending_structure_placement.is_some() {
-            (1, "Drag to rotate. Hold Shift to place another building.")
+        // Check the once-per-session flag before formatting physical keys.
+        // These come from the active settings, never an unaccepted draft.
+        const PLACEMENT: u8 = 1;
+        const GROUP: u8 = 2;
+        const TRAIN: u8 = 4;
+        const COPY: u8 = 8;
+        const ROUTE: u8 = 16;
+        let bit = if self.pending_structure_placement.is_some() {
+            PLACEMENT
         } else if self.selected_objects.len() > 1 {
-            (
-                2,
-                "Ctrl + 1 saves this group. Double-tap 1 to find it again.",
-            )
+            GROUP
         } else if unit.is_structure && unit.can_produce {
-            (
-                4,
-                "Shift-click a unit to train five. Hover over your cash to see all queues.",
-            )
+            TRAIN
         } else if super::ui_commands::object_is_construct_builder(unit) {
-            (
-                8,
-                "Hover over your own building and use the copy shortcut to place another.",
-            )
+            COPY
         } else if unit.is_mobile {
-            (16, "Hold Shift while giving orders to queue a route.")
+            ROUTE
         } else {
             return;
         };
-        if let Some(host) = self
+        let Some(host) = self
             .gpui_menu
             .as_mut()
             .filter(|h| h.hud_enabled && h.tips_seen & bit == 0)
-        {
-            host.tips_seen |= bit;
-            self.host_push_info_message(text);
-        }
+        else {
+            return;
+        };
+        host.tips_seen |= bit;
+        let text = match bit {
+            PLACEMENT => {
+                let rotate = host.active_build_shortcuts().rotate;
+                format!(
+                    "Drag to rotate or tap {rotate} for a quarter turn. Hold Shift to keep placing."
+                )
+            }
+            GROUP
+                if self.use_alternate_mouse
+                    && self
+                        .selected_objects
+                        .iter()
+                        .filter(|&&id| {
+                            super::modern_orders::FormationDrag::eligible(&self.game_logic, id)
+                                .is_some()
+                        })
+                        .nth(1)
+                        .is_some() =>
+            {
+                "Alt + right drag on open ground to form ranks. Release to move.".into()
+            }
+            GROUP => "Ctrl + 1 saves this group. Double-tap 1 to find it again.".into(),
+            TRAIN => {
+                "Shift-click a unit to train five. Hover over your cash to see all queues.".into()
+            }
+            COPY => {
+                let copy = host.active_build_shortcuts().copy_chord();
+                format!(
+                    "Hover over your building and press {copy} to place another with an idle builder."
+                )
+            }
+            _ => "Hold Shift while giving orders to queue a route.".into(),
+        };
+        self.host_push_info_message(&text);
     }
 
     pub(super) fn pick_construction(&mut self) -> bool {

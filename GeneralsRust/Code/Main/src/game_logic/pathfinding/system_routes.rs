@@ -456,7 +456,7 @@ impl PathfindingSystem {
         ground: &PathfindingGround<'_>,
     ) -> Vec3 {
         self.grid
-            .adjust_aircraft_destination(unit, objects, requested, ground)
+            .adjust_destination_for_object(unit, objects, requested, ground)
             .unwrap_or_else(|| {
                 self.snap_closest_goal_position_with_receiver(
                     requested,

@@ -13,6 +13,18 @@ pub(crate) enum BonePoseUnavailable {
 }
 
 impl W3DModel {
+    /// Prefixes vary per skeleton and W3D truncates long pivot names.
+    /// Require complete left/right pairs rather than assuming bone indices.
+    pub(crate) fn infantry_contact_indices(&self) -> Option<[usize; 4]> {
+        let tree = self.hierarchy_for_sampled_hlod_or_legacy()?;
+        let find = |suffix: &str| tree.pivots.iter().position(|pivot| {
+            let name = pivot.name.trim_end();
+            name.get(name.len().saturating_sub(suffix.len())..)
+                .is_some_and(|end| end.eq_ignore_ascii_case(suffix))
+        });
+        Some([find(" L FOOT")?, find(" R FOOT")?, find(" PELVIS")?, find(" HEAD")?])
+    }
+
     /// Ordered source controls installed by native doDrawModule, shared by
     /// render and named-camera sampling. None is unsupported/malformed input.
     pub(crate) fn native_draw_capture_controls(

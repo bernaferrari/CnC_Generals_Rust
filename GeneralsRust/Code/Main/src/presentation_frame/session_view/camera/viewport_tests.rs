@@ -308,3 +308,28 @@ fn outbound_viewport_observation_cannot_mutate_camera_or_hag_owner() {
     camera.viewport.observe_in_core_view(&mut observation);
     assert_eq!((observation.height(), observation.origin()), (482, (0, 0)));
 }
+
+#[cfg(feature = "game_client")]
+#[test]
+fn native_hud_docking_moves_the_view_without_moving_the_camera() {
+    use game_client::gui::callbacks::control_bar_callbacks::ControlBarViewport;
+    for (width, height) in [(800, 600), (1280, 720), (3840, 2160)] {
+        let mut camera = SessionCamera::default();
+        camera.resize_display(width, height).unwrap();
+        let original = camera.projection_matrix;
+        let pose = camera.view_matrix;
+        let (w, h) = (width as i32, height as i32);
+        let strip = w / 4;
+        camera.set_native_rect(0, w - strip, h);
+        let right = camera.projection_matrix;
+        assert_ne!(right, original);
+        camera.set_native_rect(strip, w - strip, h);
+        assert_eq!(camera.viewport.origin(), (strip, 0));
+        assert_eq!(camera.viewport.size(), (w - strip, h));
+        assert_eq!(camera.projection_matrix, right);
+        camera.set_native_rect(0, w, h);
+        assert_eq!(camera.viewport.origin(), (0, 0));
+        assert_eq!(camera.projection_matrix, original);
+        assert_eq!(camera.view_matrix, pose);
+    }
+}

@@ -11,9 +11,9 @@ use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePa
 fn live_shadow_object<'a>(
     world: &'a crate::game_logic::GameLogic,
     unit: &RenderableObject,
+    allow_contact: bool,
 ) -> Option<&'a Object> {
-    if !unit.shadows_enabled
-        || !crate::graphics::selection_renderer::shadow_visible_through_shroud(
+    if !crate::graphics::selection_renderer::shadow_visible_through_shroud(
             unit.drawable_shroud,
             unit.fow_visibility,
         )
@@ -21,6 +21,11 @@ fn live_shadow_object<'a>(
         return None;
     }
     let object = world.host_object(unit.id)?;
+    if !unit.shadows_enabled
+        && !(allow_contact && object.sinking_infantry_contact(unit.shadow_type_bits))
+    {
+        return None;
+    }
     if unit.destroyed && object.slow_death.is_none() {
         return None;
     }
@@ -42,12 +47,8 @@ fn shadow_layer_height(
         return Some(None);
     }
     let terrain = world.world_services.terrain().read().ok()?;
-    Some(Some(terrain.get_layer_height(
-        unit.position.x,
-        unit.position.z,
-        layer,
-        None,
-        true,
+    Some(Some(world.pathfinding_system.grid.receiving_surface_height(
+        &terrain, unit.position, layer,
     )))
 }
 
@@ -100,7 +101,7 @@ impl RenderPipeline {
                 if modules.peek().is_none() || !direct.resident {
                     continue;
                 }
-                let Some(object) = live_shadow_object(world, unit) else {
+                let Some(object) = live_shadow_object(world, unit, true) else {
                     continue;
                 };
                 // This source path owns DECAL even without a render object or
@@ -114,6 +115,7 @@ impl RenderPipeline {
                 };
                 for module_index in modules {
                     shadows.push(ProjectedUnitShadow {
+                        contact_only: !unit.shadows_enabled,
                         object_id: unit.id.0,
                         module_index: Some(module_index),
                         texture_name: texture_name.to_owned(),
@@ -128,7 +130,7 @@ impl RenderPipeline {
                 if unit.shadow_type_bits != SHADOW_DECAL || handled.contains(&unit.id.0) {
                     continue;
                 }
-                let Some(object) = live_shadow_object(world, unit) else {
+                let Some(object) = live_shadow_object(world, unit, false) else {
                     continue;
                 };
                 let template = &object.thing().template;
@@ -148,6 +150,7 @@ impl RenderPipeline {
                     continue;
                 };
                 shadows.push(ProjectedUnitShadow {
+                    contact_only: !unit.shadows_enabled,
                     object_id: unit.id.0,
                     module_index: None,
                     texture_name: texture_name.to_owned(),
@@ -195,9 +198,9 @@ impl RenderPipeline {
         }
         let poses = &mut self.native_draw_world.drawable_visual_states;
         let interpolation = &self.interpolation;
-        terrain.resolve_projected_unit_shadow_casters(|shadow| {
+        terrain.resolve_posed_shadow_casters(|shadow, retail_infantry| {
             let Some(module_index) = shadow.module_index else {
-                return Some((*visible.get(&shadow.object_id)?, shadow.size));
+                return Some((*visible.get(&shadow.object_id)?, shadow.size, None));
             };
             if !visible_modules.contains(&(shadow.object_id, module_index)) {
                 return None;
@@ -214,7 +217,12 @@ impl RenderPipeline {
             // from the displayed object. Apply the same root correction as
             // the visible meshes without advancing the stored animation pose.
             let world = interpolation.projected_shadow_world(ObjectID(shadow.object_id), pose.world);
-            Some((world, projected_size(shadow.size, bounds)?))
+            let contacts = if retail_infantry && shadow.offset == Vec2::ZERO {
+                pose.infantry_contacts(world)
+            } else {
+                None
+            };
+            Some((world, projected_size(shadow.size, bounds)?, contacts))
         });
     }
 }

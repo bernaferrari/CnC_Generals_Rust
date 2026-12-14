@@ -950,7 +950,7 @@ fn pack_health_bar_quads(
     frame: &crate::presentation_frame::PresentationFrame,
     view_matrix: &Mat4,
     projection_matrix: &Mat4,
-    tactical_viewport: (f32, f32),
+    tactical_viewport: (f32, f32, f32, f32),
     display_size: (f32, f32),
     camera_zoom: f32,
     hovered_id: Option<u32>,
@@ -980,7 +980,7 @@ fn pack_health_bar_quads(
 
     let viewport = Vec2::new(display_size.0.max(1.0), display_size.1.max(1.0));
     let view_proj = *projection_matrix * *view_matrix;
-    let (vp_w, vp_h) = (tactical_viewport.0.max(1.0), tactical_viewport.1.max(1.0));
+    let (vp_x, vp_y, vp_w, vp_h) = tactical_viewport;
     let mut vertices = Vec::new();
     let mut selected_bars = 0;
 
@@ -1049,9 +1049,8 @@ fn pack_health_bar_quads(
             (fill, outline)
         };
 
-        // Project the bar anchor (unit top + lift) into tactical-viewport
-        // pixels; the viewport starts at target pixel (0,0) so the coordinates
-        // double as full-target pixels for the clip conversion below.
+        // The full-window overlay shares the tactical viewport’s origin only
+        // with a bottom or right HUD. Translate projected anchors once here.
         // `-interpolate`: the anchor rides the blended root pose.
         let object_position = interp(object.id, object.position);
         let anchor = Vec3::new(
@@ -1073,8 +1072,8 @@ fn pack_health_bar_quads(
         {
             continue;
         }
-        let cx = (ndc.x * 0.5 + 0.5) * vp_w;
-        let cy = (1.0 - (ndc.y * 0.5 + 0.5)) * vp_h;
+        let cx = vp_x + (ndc.x * 0.5 + 0.5) * vp_w;
+        let cy = vp_y + (1.0 - (ndc.y * 0.5 + 0.5)) * vp_h;
         if !cx.is_finite() || !cy.is_finite() {
             continue;
         }
@@ -1180,12 +1179,11 @@ pub fn enqueue_selection_render(
     // 2738-2754 / 3825-3937), packed for the 2D overlay pass.
     let (health_bar_vertices, selected_bars) = presentation
         .map(|frame| {
-            let tactical_viewport = pipeline.tactical_viewport_pixel_size();
             pack_health_bar_quads(
                 frame,
                 view_matrix,
                 projection_matrix,
-                (tactical_viewport.0.max(1.0), tactical_viewport.1.max(1.0)),
+                pipeline.tactical_viewport_pixel_rect(),
                 display_size,
                 camera_zoom,
                 hovered_drawable,
@@ -1777,7 +1775,7 @@ mod presentation_selection_tests {
                 &frame,
                 &view,
                 &proj,
-                (640.0, 384.0),
+                (0.0, 0.0, 640.0, 384.0),
                 (640.0, 480.0),
                 1.0,
                 None,
@@ -1845,7 +1843,7 @@ mod presentation_selection_tests {
                 snap,
                 &view,
                 &proj,
-                (640.0, 384.0),
+                (0.0, 0.0, 640.0, 384.0),
                 (640.0, 480.0),
                 1.0,
                 hover,
@@ -1873,6 +1871,18 @@ mod presentation_selection_tests {
             180,
             "outline 4 + fill 1 quads, 6 verts x 6 floats each"
         );
+        // Moving the same viewport to the right of a left-hand HUD must
+        // translate every vertex once, preserving bar dimensions and color.
+        let (shifted, _) = pack_health_bar_quads(
+            &snap, &view, &proj, (128.0, 0.0, 640.0, 384.0), (768.0, 480.0),
+            1.0, None, &|_, p| p,
+        );
+        assert_eq!(shifted.len(), verts.len());
+        for (a, b) in verts.chunks_exact(6).zip(shifted.chunks_exact(6)) {
+            let translated_x = (b[0] + 1.0) * 384.0 - (a[0] + 1.0) * 320.0;
+            assert!((translated_x - 128.0).abs() < 0.001);
+            assert_eq!(&a[1..], &b[1..]);
+        }
         // C++ Object::getHealthBoxPosition uses authored height, never bar width.
         let object = snap.objects.iter().find(|object| object.id == id).unwrap();
         let anchor = object.position + Vec3::Y * object.health_box_z_offset;
@@ -1897,7 +1907,7 @@ mod presentation_selection_tests {
                 &snap,
                 &view,
                 &proj,
-                (640.0, 384.0),
+                (0.0, 0.0, 640.0, 384.0),
                 (640.0, 480.0),
                 zoom,
                 None,

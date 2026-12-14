@@ -761,7 +761,7 @@ mod particle_renderer_tests {
     fn test_particle_vertex_size() {
         crate::test_support::ensure_ambient_host();
         // Ensure ParticleVertex has the expected size and alignment
-        assert_eq!(std::mem::size_of::<ParticleVertex>(), 64);
+        assert_eq!(std::mem::size_of::<ParticleVertex>(), 80);
         assert_eq!(std::mem::align_of::<ParticleVertex>(), 4);
     }
 
@@ -776,6 +776,7 @@ mod particle_renderer_tests {
             rotation: 1.57, // 90 degrees
             alpha: 0.75,
             billboard: 1.0,
+            contact_plane: [0., 0., 0., 1.],
         };
 
         assert_eq!(vertex.position, [1.0, 2.0, 3.0]);

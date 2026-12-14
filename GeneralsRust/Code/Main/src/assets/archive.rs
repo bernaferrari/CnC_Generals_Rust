@@ -72,6 +72,9 @@ pub struct ArchiveFileSystem {
     /// `(name, byte len)` keys of the application-supplied images mounted by
     /// the last `init_with_images`, in mount order.
     init_image_keys: Vec<(String, usize)>,
+    // The explicit user choice belongs to this archive owner. Reusing the
+    // startup scan must not mount an already selected BIG a second time.
+    selected_mod: Option<PathBuf>,
 }
 
 fn local_file_candidates(roots: &[PathBuf], filename: &str) -> Vec<PathBuf> {
@@ -212,6 +215,7 @@ impl ArchiveFileSystem {
             scan_probe_list: Vec::new(),
             scan_mounted_paths: Vec::new(),
             init_image_keys: Vec::new(),
+            selected_mod: None,
         }
     }
 
@@ -555,25 +559,45 @@ impl ArchiveFileSystem {
         Ok(loaded)
     }
 
+    pub(crate) fn selected_mod(&self) -> Option<&Path> {
+        self.selected_mod.as_deref()
+    }
+
+    pub(crate) fn mount_selected_mod(&mut self, path: &Path) -> Result<()> {
+        if self.selected_mod() == Some(path) {
+            return Ok(());
+        }
+        self.core.mount_user_mod(path)?;
+        if path.is_dir() {
+            let roots = super::resolver::prepend_roots(
+                self.local_search_roots(), &[path.to_owned(), path.join("Data")],
+            );
+            self.set_local_search_roots(roots);
+        }
+        self.selected_mod = Some(path.to_owned());
+        Ok(())
+    }
+
+    // Only an explicitly selected mod can supersede the startup INI callback.
+    // Ordinary loose files and archives keep their established fallback order.
+    pub(crate) fn read_mod_definition(&mut self, path: &str) -> Result<Option<Vec<u8>>> {
+        let Some(selected) = self.selected_mod() else { return Ok(None) };
+        if let Some(file) = self.resolve_local_file(path).filter(|file| file.starts_with(selected)) {
+            return std::fs::read(&file)
+                .with_context(|| format!("Reading mod definition {}", file.display()))
+                .map(Some);
+        }
+        if self.get_archive_filename_for_file(path).is_some_and(|owner| Path::new(&owner).starts_with(selected)) {
+            return self.read_big_member(path).map(Some);
+        }
+        Ok(None)
+    }
+
     /// C++ ArchiveFileSystem::loadMods — overwrite only the user -mod BIG/dir.
     pub fn load_user_mods(&mut self, mod_dir: &str, mod_big: &str) -> Result<()> {
-        use game_engine::common::ascii_string::AsciiString;
-        if !mod_big.trim().is_empty() {
-            let path = Path::new(mod_big);
-            if path.exists() {
-                self.core
-                    .open_archive_file(mod_big)
-                    .map_err(anyhow::Error::from)?;
-            }
-        }
-        if !mod_dir.trim().is_empty() {
-            let dir = Path::new(mod_dir);
-            if dir.exists() {
-                let dir_ascii = AsciiString::from(dir.to_string_lossy().as_ref());
-                let mask = AsciiString::from("*.big");
-                self.core
-                    .load_big_files_from_directory(&dir_ascii, &mask, true)
-                    .map_err(anyhow::Error::from)?;
+        for path in [mod_big, mod_dir] {
+            if !path.trim().is_empty() && Path::new(path).exists() {
+                self.mount_selected_mod(Path::new(path))?;
             }
         }
         Ok(())
@@ -596,6 +620,10 @@ impl ArchiveFileSystem {
                 return Ok(data);
             }
         }
+        self.read_big_member(filename)
+    }
+
+    fn read_big_member(&mut self, filename: &str) -> Result<Vec<u8>> {
         let mut reader = self
             .core
             .open_file(filename, 0)
@@ -620,7 +648,9 @@ impl ArchiveFileSystem {
     ) -> std::result::Result<Vec<(&'a str, String)>, String> {
         let mut sources = Vec::new();
         for &path in paths {
-            let text = if let Some(text) = read_loose(path) {
+            let text = if let Some(bytes) = self.read_mod_definition(path).map_err(|e| e.to_string())? {
+                Some(String::from_utf8(bytes).map_err(|error| format!("{path}: {error}"))?)
+            } else if let Some(text) = read_loose(path) {
                 Some(text)
             } else {
                 match self.open_file_sync(path) {
@@ -1316,6 +1346,11 @@ pub(crate) fn init_archive_file_system_with_images(images: &[ArchiveImage]) -> R
     {
         let mut system = archive_system.lock().unwrap_or_else(|e| e.into_inner());
         system.init_with_images(images)?;
+        if let Some(previous) = slot.as_ref()
+            && let Some(path) = previous.lock().unwrap_or_else(|e| e.into_inner()).selected_mod()
+        {
+            system.mount_selected_mod(path)?;
+        }
     }
 
     *slot = Some(archive_system);
@@ -1433,6 +1468,56 @@ mod tests {
         file.write_all(data)?;
 
         Ok(())
+    }
+
+    #[test]
+    fn selected_profile_mod_overrides_retail_ini_and_mounts_once_per_owner() {
+        use crate::command_line::CommandLineArgs;
+        use crate::config::mod_selection::ModSelection;
+
+        const GAME: &str = "Data/INI/GameData.ini";
+        const EVA: &str = "Data/INI/Eva.ini";
+        const LOOSE: &str = "GameData\n  MaxCameraHeight = 456\nEnd\n";
+        const PACK: &str = "GameData\n  MaxCameraHeight = 123\nEnd\n";
+        const STANDALONE: &str = "GameData\n  MaxCameraHeight = 789\nEnd\n";
+        let profile = tempfile::tempdir().unwrap();
+        let mods = profile.path().join("Mods");
+        let folder = mods.join("A pack");
+        std::fs::create_dir_all(folder.join("Data/INI")).unwrap();
+        std::fs::write(folder.join(GAME), LOOSE.as_bytes()).unwrap();
+        create_single_file_big(&folder.join("nested.big"), GAME, PACK.as_bytes()).unwrap();
+        create_single_file_big(&folder.join("audio.big"), EVA, b"pack voice").unwrap();
+        create_single_file_big(&mods.join("B.BIG"), GAME, STANDALONE.as_bytes()).unwrap();
+        let base = profile.path().join("retail.big");
+        create_single_file_big(&base, GAME, b"retail").unwrap();
+
+        let mut owners = Vec::new();
+        for (index, expected) in [(1, LOOSE), (2, STANDALONE)] {
+            let mut menu = ModSelection::open(profile.path());
+            menu.choose(index);
+            menu.save().unwrap();
+            let mut args = CommandLineArgs::default();
+            ModSelection::apply(profile.path(), &mut args);
+            let selected = Path::new(args.mod_dir.as_deref().or(args.mod_big.as_deref()).unwrap());
+            let mut files = ArchiveFileSystem::new();
+            files.set_local_search_roots([]);
+            files.load_big_file(&base).unwrap();
+            files.mount_selected_mod(selected).unwrap();
+            let generation = files.archive_mount_generation();
+            files.mount_selected_mod(selected).unwrap();
+            assert_eq!(files.archive_mount_generation(), generation);
+            assert_eq!(files.open_file_sync(GAME).unwrap(), expected.as_bytes());
+            let texts = files.read_ordered_ini_sources(&[GAME, EVA], |_| Some("base extract".into())).unwrap();
+            assert_eq!(texts[0].1, expected);
+            assert_eq!(texts[1].1, if index == 1 { "pack voice" } else { "base extract" });
+            owners.push(files);
+        }
+        assert_eq!(owners[0].open_file_sync(GAME).unwrap(), LOOSE.as_bytes());
+        assert_eq!(owners[1].open_file_sync(GAME).unwrap(), STANDALONE.as_bytes());
+        let mut base_only = ArchiveFileSystem::new();
+        base_only.set_local_search_roots([]);
+        base_only.load_big_file(&base).unwrap();
+        assert_eq!(base_only.open_file_sync(GAME).unwrap(), b"retail");
     }
 
     #[cfg(feature = "game_client")]

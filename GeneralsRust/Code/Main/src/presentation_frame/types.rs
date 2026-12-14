@@ -22,6 +22,9 @@ pub struct PresentationCanMakeCameo {
 /// Fail-closed: not full ControlBar queue UI / cancel-button WND parity.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PresentationProductionItem {
+    /// Producer-local identity for stale click rejection, never serialized.
+    #[serde(skip)]
+    pub(crate) runtime_entry_identity: u64,
     pub template_name: String,
     /// Absolute research/build progress seconds residual.
     pub progress: f32,
@@ -45,6 +48,7 @@ impl PresentationProductionItem {
     #[inline]
     pub fn from_host_item(item: &crate::game_logic::buildings::ProductionItem) -> Self {
         Self {
+            runtime_entry_identity: item.runtime_entry_identity,
             template_name: item.template_name.clone(),
             progress: item.progress,
             total_time: item.total_time,

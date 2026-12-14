@@ -214,6 +214,7 @@ pub(crate) struct ObjectFxServices<'a, 's> {
     pub effects: &'a mut crate::game_logic::ScriptPresentationEffects<'s>,
     pub environment: &'a ObjectFxEnvironment,
     pub terrain: &'a std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
+    pub grid: &'a crate::game_logic::pathfinding::PathfindingGrid,
     pub logic_random: &'a game_engine::common::random_value::SessionRandom,
 }
 impl ObjectFxServices<'_, '_> {
@@ -530,6 +531,7 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
         let services = &mut *self.services;
         let random = &mut services.session.client_random;
         let terrain = services.terrain;
+        let grid = services.grid;
         let manager = services
             .effects
             .particle_systems_mut()
@@ -550,9 +552,9 @@ impl GameClientFxRuntime for ObjectFxRuntime<'_, '_, '_, '_> {
             &mut |lo, hi| random.next_real(lo, hi),
             &mut |position| {
                 let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
-                let point = glam::Vec3::new(position.x, position.y, position.z);
-                let layer = terrain.get_layer_for_destination(&point);
-                Some(terrain.get_layer_height(point.x, point.y, layer, None, true))
+                // Particle positions use C++ Z-up. Main pathfinding is Y-up.
+                let point = glam::Vec3::new(position.x, position.z, position.y);
+                Some(grid.destination_surface(&terrain, point).1)
             },
         );
         Ok(())

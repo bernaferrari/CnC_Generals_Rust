@@ -132,6 +132,7 @@ struct BenchNumbers {
     peak_radar_pixels: u32,
     peak_terrain_chunks: u32,
     avg_present_ms: f64,
+    p95_present_ms: Option<f32>,
     avg_collect_ms: f64,
     avg_terrain_ms: f64,
     avg_forward_ms: f64,
@@ -151,6 +152,22 @@ fn mean(xs: &[f32]) -> f64 {
         return 0.0;
     }
     xs.iter().map(|v| f64::from(*v)).sum::<f64>() / xs.len() as f64
+}
+
+fn p95(samples: &[f32]) -> Option<f32> {
+    let mut times: Vec<_> = samples.iter().copied().filter(|ms| ms.is_finite() && *ms > 0.).collect();
+    times.sort_unstable_by(f32::total_cmp);
+    times.get((times.len() * 95).div_ceil(100).checked_sub(1)?).copied()
+}
+
+// -fps and -nofpslimit are legacy simulation settings. Use the same
+// independent presentation rate as the Display menu in this private profile.
+fn set_presentation_rate(profile: &Path, fps: u32) -> Result<(), String> {
+    let rates = generals_main::cnc_game_engine::PRESENTATION_RATES;
+    if !rates.contains(&fps) {
+        return Err(format!("Unsupported presentation rate {fps}. Choose from {rates:?}"));
+    }
+    fs::write(profile.join("RenderLimit.txt"), fps.to_string()).map_err(|e| e.to_string())
 }
 
 fn run_mode(
@@ -198,9 +215,11 @@ fn run_mode(
             let fps = value
                 .parse::<std::num::NonZeroU32>()
                 .map_err(|_| "LONE_EAGLE_BENCH_FPS must be a positive integer".to_string())?;
-            command.arg(format!("-fps={fps}")).arg("-novsync");
+            set_presentation_rate(&user_data, fps.get())?;
+            command.arg("-novsync");
         } else if std::env::var_os("LONE_EAGLE_BENCH_UNCAPPED").is_some() {
-            command.args(["-nofpslimit", "-novsync"]);
+            set_presentation_rate(&user_data, 0)?;
+            command.arg("-novsync");
         }
         if let Ok(extra) = std::env::var("LONE_EAGLE_BENCH_EXTRA_ARGS") {
             command.args(extra.split_whitespace().map(str::to_owned));
@@ -506,6 +525,7 @@ fn run_mode(
         peak_radar_pixels: peak_radar,
         peak_terrain_chunks: peak_chunks,
         avg_present_ms: mean(&present_samples),
+        p95_present_ms: p95(&present_samples),
         avg_collect_ms: mean(&collect_samples),
         avg_terrain_ms: mean(&terrain_samples),
         avg_forward_ms: mean(&forward_samples),
@@ -517,6 +537,20 @@ fn run_mode(
 #[cfg(test)]
 mod tests {
     use super::{BenchNumbers, Snap};
+
+    #[test]
+    fn presentation_target_never_changes_logic_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        super::set_presentation_rate(dir.path(), 120).unwrap();
+        let path = dir.path().join("RenderLimit.txt");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "120");
+        assert!(super::set_presentation_rate(dir.path(), 121).is_err());
+        super::set_presentation_rate(dir.path(), 0).unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "0");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(super::p95(&[]), None);
+        assert_eq!(super::p95(&(1..=20).rev().map(|n| n as f32).collect::<Vec<_>>()), Some(19.));
+    }
 
     #[test]
     fn windowed_gpu_and_surface_counters_have_distinct_roles() {
@@ -604,6 +638,9 @@ fn write_docs(path: &Path, rows: &[BenchNumbers], notes: &str) -> std::io::Resul
         "Present breakdown comes from `RenderPipeline::execute` residuals (`present_collect_ms` / `present_terrain_ms` / `present_forward_ms`). These are wall-clock durations of CPU stages, including any waits inside them."
     )?;
     for r in rows {
+        if let Some(p95) = r.p95_present_ms {
+            writeln!(f, "- **{}** sampled CPU present time at the 95th percentile was {p95:.3} ms.", r.mode)?;
+        }
         let mut parts = BTreeMap::new();
         parts.insert("collect", r.avg_collect_ms);
         parts.insert("terrain", r.avg_terrain_ms);

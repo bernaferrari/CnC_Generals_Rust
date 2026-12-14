@@ -803,14 +803,7 @@ impl GameLogic {
         let mut path = vec![natural];
         if ai && (rider.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_GROUND) != 0 {
             if let Some(custom) = custom.and_then(|point| {
-                self.adjust_factory_exit_destination(
-                    point,
-                    rider.locomotor_surfaces,
-                    rider.crusher_level > 0,
-                    rider.owner_player_id,
-                    rider.crusher_level,
-                    rider.selection_radius,
-                )
+                self.adjust_factory_exit_destination(rider_id, point)
             }) {
                 path.push(custom)
             }

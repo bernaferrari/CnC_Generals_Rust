@@ -525,6 +525,12 @@ impl CnCGameEngine {
         host_gpu: Option<ww3d_engine::HostGpu>,
         prewarmed_workers: Option<StartupPrewarmWorkers>,
     ) -> Result<Self> {
+        let mut command_line = command_line;
+        if host_gpu.is_none() && !RuntimeHostBridge::is_headless_mode(&command_line) {
+            crate::config::mod_selection::ModSelection::apply(
+                application_paths.root(), Arc::make_mut(&mut command_line),
+            );
+        }
         let total_timer = InitTimer::new("🎮 Engine initialization");
         info!("🎮 Initializing Command & Conquer Generals Zero Hour Game Engine");
         info!("📋 Starting subsystem initialization sequence...");
@@ -619,6 +625,34 @@ impl CnCGameEngine {
         let command_line_timer = BootStageTimer::start("boot.command_line_overrides");
         Self::apply_command_line_overrides(&command_line);
         command_line_timer.finish();
+
+        // Profile discovery deliberately uses the base UserDataLeafName. Once
+        // the profile is fixed, load the selected GameData for the simulation,
+        // and keep the same mount for early definitions such as Eva.ini.
+        let selected_mod = command_line.mod_dir.as_deref()
+            .or(command_line.mod_big.as_deref()).map(std::path::Path::new);
+        let startup_sources = if let Some(path) = selected_mod {
+            crate::assets::archive::init_archive_file_system_with_images(archive_images)?;
+            let archive = crate::assets::archive::get_archive_file_system()
+                .ok_or_else(|| anyhow::anyhow!("Startup archive unavailable for selected mod"))?;
+            let mounted = archive.lock().unwrap_or_else(|err| err.into_inner()).mount_selected_mod(path);
+            match mounted {
+                Ok(()) => {
+                    application_channels.file_system.lock()
+                        .map_err(|_| anyhow::anyhow!("Common filesystem unavailable for mod"))?
+                        .mount_user_mod(path)?;
+                    Self::load_startup_game_data_with_images(None, archive_images)
+                        .map_err(anyhow::Error::msg)?
+                }
+                Err(error) => {
+                    warn!("Could not mount mod '{}': {error}. Using base data.", path.display());
+                    startup_sources
+                }
+            }
+        } else {
+            startup_sources
+        };
+
         // C++ GameEngine::init (GameEngine.cpp:360-361): TheGameLODManager
         // after parseCommandLine, before Water/Weather INI. init() loads
         // GameLOD.ini + GameLODPresets.ini, applies Options.ini, then
@@ -826,6 +860,7 @@ impl CnCGameEngine {
                 graphics_system.device_arc().as_ref(),
                 graphics_system.queue_arc().as_ref(),
                 archive_images,
+                selected_mod,
                 |manager| {
                     super::object_ini_boot::capture_receiving_object_sources(
                         manager,
@@ -1490,6 +1525,7 @@ impl CnCGameEngine {
             },
             sticky_waypoint_mode: false,
             planned_orders: Default::default(),
+            production_loops: Default::default(),
             sticky_auto_attack: false,
             use_alternate_mouse,
             is_dragging: false,

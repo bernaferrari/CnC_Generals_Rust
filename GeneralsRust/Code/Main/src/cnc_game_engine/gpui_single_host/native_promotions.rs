@@ -11,6 +11,14 @@ impl CnCGameEngine {
         if self.game_client.diplomacy().is_active() {
             self.dismiss_communicator();
         }
+        // The WND layout changes height only. Return its full horizontal
+        // viewport before handing it a camera previously docked to a side.
+        if !enabled && self.control_bar.native_side() {
+            self.control_bar.set_native_position(
+                game_client::gui::control_bar::control_bar::NativeHudPosition::Bottom,
+            );
+            self.control_bar.sync_native_viewport(&mut self.game_logic.session_view.camera);
+        }
         let open = self.control_bar.get_science_state().is_visible;
         self.game_client.with_window_event_effects(None, |effects| {
             effects.with_manager(|manager, effects| {

@@ -616,6 +616,31 @@ impl BuildingData {
     }
 
 
+    /// Modern offline ordering preserves the entire paid node. Never move
+    /// the working head, upgrades, or a partially released quantity batch.
+    pub(crate) fn promote_waiting_unit(
+        &mut self,
+        index: usize,
+        depth: usize,
+        earlier: &str,
+        later: &str,
+    ) -> bool {
+        let queue = &mut self.production_queue;
+        if depth != queue.len() || index < 2 || index >= depth || earlier == later {
+            return false;
+        }
+        let waiting = |entry: &ProductionItem, name: &str| {
+            !entry.is_upgrade() && entry.template_name == name
+                && entry.construction_frames == 0 && entry.progress == 0.
+                && entry.quantity_produced == 0
+        };
+        if !waiting(&queue[index - 1], earlier) || !waiting(&queue[index], later) {
+            return false;
+        }
+        queue.swap(index - 1, index);
+        true
+    }
+
     pub fn cancel_production(&mut self, index: usize) -> Option<ProductionItem> {
         if index < self.production_queue.len() {
             Some(self.production_queue.remove(index))
@@ -1523,6 +1548,31 @@ mod retained_upgrade_entry_tests {
         );
         building.retire_upgrade_entry(replacement);
         assert!(building.production_queue.is_empty());
+    }
+
+    #[test]
+    fn promote_waiting_units_preserves_paid_nodes_and_rejects_stale_pairs() {
+        let mut building = BuildingData::new(BuildingType::WarFactory);
+        for (name, cost) in [("Working", 200), ("First", 500), ("Second", 700)] {
+            building.push_authorized_unit(name.into(), 2, 20., Resources { supplies: cost, ..Default::default() });
+        }
+        building.production_queue[0].construction_frames = 7;
+        let identity = building.production_queue[2].runtime_entry_identity;
+        assert!(!building.promote_waiting_unit(1, 3, "Working", "First"));
+        assert!(!building.promote_waiting_unit(2, 4, "First", "Second"));
+        assert!(!building.promote_waiting_unit(2, 3, "First", "Other"));
+        assert!(building.promote_waiting_unit(2, 3, "First", "Second"));
+        assert!(!building.promote_waiting_unit(2, 3, "First", "Second"));
+        assert_eq!(building.production_queue[0].construction_frames, 7);
+        let moved = &building.production_queue[1];
+        assert_eq!(moved.runtime_entry_identity, identity);
+        assert_eq!(moved.quantity_total, 2);
+        assert_eq!(moved.cost.supplies, 700);
+        building.production_queue[1].kind = ProductionKind::Upgrade;
+        assert!(!building.promote_waiting_unit(2, 3, "Second", "First"));
+        building.production_queue[1].kind = ProductionKind::Unit;
+        building.production_queue[1].quantity_produced = 1;
+        assert!(!building.promote_waiting_unit(2, 3, "Second", "First"));
     }
 
     #[test]

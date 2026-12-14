@@ -7,6 +7,7 @@ struct VertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
+    @location(4) clearance: f32,
 };
 
 @group(1) @binding(0)
@@ -24,7 +25,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var final_color = tex_color * input.color;
 
     // Apply alpha
-    final_color.a *= input.alpha;
+    final_color.a *= input.alpha * smoothstep(0.0, 1.0, input.clearance);
 
     // Early discard for fully transparent pixels
     if (final_color.a < 0.01) {
@@ -49,8 +50,28 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let detail = textureSample(particle_texture, particle_sampler, clamp(detail_uv, vec2f(0.01), vec2f(0.99)));
     let fade = 1.0 - smoothstep(0.15, 0.25, dot(p, p));
     let coverage = puff.a * (0.73 + 0.33 * detail.a) + 0.11 * detail.a * (1.0 - puff.a);
-    let alpha = clamp(coverage * input.color.a * input.alpha * fade, 0.0, 1.0);
+    let alpha = clamp(coverage * input.color.a * input.alpha * fade * smoothstep(0.0, 1.0, input.clearance), 0.0, 1.0);
     return vec4f(input.color.rgb * puff.rgb, alpha);
+}
+
+// A sparse mask of individual grains. Warp its spacing in sprite space,
+// never in screen space, so the grains remain attached while the camera moves.
+@fragment
+fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let drift = phase.xy * 6.283185 + phase.z * vec2f(1.8, -1.3);
+    let lobes = sin(p.xy * 12.0 + p.yx * vec2f(7.0, -8.0) + drift);
+    let radius2 = dot(p, p);
+    let edge = min(0.5 - abs(p.x), 0.5 - abs(p.y));
+    let interior = smoothstep(0.0, 0.09, edge);
+    let uv = input.tex_coord + lobes * (0.013 * interior);
+    let dirt = textureSample(particle_texture, particle_sampler, uv);
+    // Break up the outline without adding light or filling gaps in the mask.
+    let contour = radius2 + 0.044 * dot(lobes, vec2f(0.6, 0.4));
+    let falloff = (1.0 - smoothstep(0.115, 0.255, contour)) * interior;
+    let alpha = dirt.a * input.color.a * input.alpha * falloff * smoothstep(0.0, 1.0, input.clearance);
+    return vec4f(input.color.rgb * dirt.rgb, clamp(alpha, 0.0, 1.0));
 }
 
 // Ripples shear only the interior, preserving the wake's orientation and ends.
@@ -65,6 +86,6 @@ fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
     let trail_uv = uv - 0.62 * flow * edge + vec2f(0.0, 0.045 * edge);
     let trail = textureSample(particle_texture, particle_sampler, trail_uv);
     let froth = foam.a * (0.86 + 0.13 * surge) + 0.21 * trail.a * (1.0 - foam.a);
-    let coverage = froth * input.color.a * input.alpha * edge;
+    let coverage = froth * input.color.a * input.alpha * edge * smoothstep(0.0, 1.0, input.clearance);
     return vec4f(input.color.rgb * foam.rgb, clamp(coverage, 0.0, 1.0));
 }

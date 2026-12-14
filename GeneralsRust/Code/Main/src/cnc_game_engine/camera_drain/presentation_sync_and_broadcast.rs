@@ -406,7 +406,16 @@ impl CnCGameEngine {
         ff_steps: usize,
         headless_step_budget: Option<usize>,
     ) -> std::result::Result<bool, String> {
-        for _ in 0..ff_steps {
+        // Cheap early frames can cover several seconds in one batch.
+        // In a busy battle, hand control back to the UI after ~12 ms.
+        // Always finish the current frame, using the same fixed logic dt.
+        let seek_started = self.replay_seek_target.map(|_| std::time::Instant::now());
+        for step in 0..ff_steps {
+            if step != 0 && seek_started.is_some_and(|start| {
+                start.elapsed() >= std::time::Duration::from_millis(12)
+            }) {
+                break;
+            }
             if self.replay_seek_target.is_some_and(|target| self.game_logic.frame >= target) {
                 self.replay_seek_target = None;
                 break;

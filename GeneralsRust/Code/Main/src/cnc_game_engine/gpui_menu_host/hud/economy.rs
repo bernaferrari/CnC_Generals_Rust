@@ -233,6 +233,7 @@ mod tests {
     #[test]
     fn modern_production_overview_groups_queues_and_reports_next_completion() {
         let item = |name: &str, progress_ratio| PresentationProductionItem {
+            runtime_entry_identity: 0,
             template_name: name.into(),
             progress: progress_ratio,
             total_time: 1.,

@@ -936,8 +936,8 @@ impl CnCGameEngine {
                 self.host_select_next_idle_worker_from_control_bar();
             }
             Key::Character(c) if c == "," || c == "<" => {
-                // Previous idle worker residual (comma key) — same C++ idle list.
-                self.host_select_next_idle_worker_from_control_bar();
+                // Modern comma reverses the cycle. Retail uses the same next-worker list.
+                self.host_cycle_idle_worker(true);
             }
             Key::Character(c)
                 if c.eq_ignore_ascii_case("w")
@@ -1813,11 +1813,20 @@ impl CnCGameEngine {
 
     /// Retail TAKE_SCREENSHOT (KEY_F12) residual.
     pub(super) fn take_screenshot_hotkey(&mut self) {
-        let dir = std::env::temp_dir().join("generals_screenshots");
-        let _ = std::fs::create_dir_all(&dir);
+        #[cfg(gpui_menu_native)]
+        let profile = self.gpui_menu.as_ref().and_then(|host| host.screenshot_directory());
+        #[cfg(not(gpui_menu_native))]
+        let profile: Option<std::path::PathBuf> = None;
+        let dir = profile
+            .filter(|path| std::fs::create_dir_all(path).is_ok())
+            .unwrap_or_else(|| std::env::temp_dir().join("generals_screenshots"));
+        if let Err(error) = std::fs::create_dir_all(&dir) {
+            log::warn!("Cannot create screenshot directory {}: {error}", dir.display());
+            return;
+        }
         let stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
+            .map(|d| d.as_nanos())
             .unwrap_or(0);
         let path = dir.join(format!("screenshot_{stamp}.png"));
         self.ww3d.lock().make_screenshot(&path);

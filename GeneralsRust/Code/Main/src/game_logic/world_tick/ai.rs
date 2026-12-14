@@ -425,6 +425,7 @@ impl GameLogic {
                         presentation_effects,
                         &fx_operation_environment,
                         self.world_services.terrain(),
+                        &self.pathfinding_system.grid,
                         &self.logic_random,
                         |view| {
                             let shroud = self.world_services.shroud();
@@ -566,6 +567,7 @@ impl GameLogic {
                                 presentation_effects,
                                 fx_operation_environment,
                                 self.world_services.terrain(),
+                                &self.pathfinding_system.grid,
                                 &self.logic_random,
                                 |view| {
                                     let shroud = self.world_services.shroud();
@@ -736,6 +738,7 @@ impl GameLogic {
                             .as_ref()
                             .expect("collapse requires an FX environment"),
                         self.world_services.terrain(),
+                        &self.pathfinding_system.grid,
                         &self.logic_random,
                         |view| {
                             let shroud = self.world_services.shroud();
@@ -787,6 +790,7 @@ impl GameLogic {
                             presentation_effects,
                             fx_operation_environment,
                             self.world_services.terrain(),
+                            &self.pathfinding_system.grid,
                             &self.logic_random,
                             |view| {
                                 let shroud = self.world_services.shroud();

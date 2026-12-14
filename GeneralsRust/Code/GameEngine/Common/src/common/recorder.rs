@@ -477,11 +477,14 @@ const CPP_MSG_SELECT_TEAM0: u32 = 1016;
 const CPP_MSG_ADD_TEAM0: u32 = 1026;
 const CPP_MSG_DO_ATTACKSQUAD: u32 = 1036;
 const CPP_MSG_LOGIC_CRC: u32 = 1095;
+/// Versioned Rust replay-only extension, outside both retail and dense IDs.
+const REPLAY_PRODUCTION_V1: u32 = u32::from_le_bytes(*b"PRD1");
 
 /// C++ `GameMessage::Type` stored in `.rep` files (MessageStream.h:447-570).
 fn replay_type_id(msg: &GameMessageType) -> Result<u32, std::io::Error> {
     use GameMessageType::*;
     let id = match msg {
+        ReplayProductionV1 => REPLAY_PRODUCTION_V1,
         ClearGameData => CPP_MSG_CLEAR_GAME_DATA,
         NewGame => CPP_MSG_NEW_GAME,
         CreateSelectedGroup(..) => CPP_MSG_CREATE_SELECTED_GROUP,
@@ -515,6 +518,7 @@ fn decode_replay_type_id(
     args: &[GameMessageArgumentType],
 ) -> Result<(GameMessageType, usize), std::io::Error> {
     let (dense, team_slot) = match id {
+        REPLAY_PRODUCTION_V1 => return Ok((GameMessageType::ReplayProductionV1, 0)),
         CPP_MSG_CLEAR_GAME_DATA => (25u16, None),
         CPP_MSG_NEW_GAME => (26u16, None),
         1001..=1005 => ((79 + (id - CPP_MSG_CREATE_SELECTED_GROUP)) as u16, None),
@@ -717,7 +721,8 @@ fn set_replay_camera_file_args(
 
 fn keep_command_during_playback(msg: &GameMessage) -> bool {
     let ty = msg.get_type();
-    !(is_network_command_message(ty) && !matches!(ty, GameMessageType::LogicCRC(_)))
+    !matches!(ty, GameMessageType::ReplayProductionV1)
+        && !(is_network_command_message(ty) && !matches!(ty, GameMessageType::LogicCRC(_)))
 }
 
 /// Replay header structure
@@ -1166,7 +1171,10 @@ impl Recorder {
                         self.filename.clear();
                     }
                     _ => {
-                        if self.file.is_some() && self.is_network_message(&msg) {
+                        if self.file.is_some()
+                            && (self.is_network_message(&msg)
+                                || matches!(msg.get_type(), GameMessageType::ReplayProductionV1))
+                        {
                             if let Err(err) = self.write_to_file(&msg) {
                                 log::error!("Failed to write replay command: {}", err);
                             }

@@ -11,6 +11,7 @@ pub(crate) enum OptionsArea {
     Audio,
     Controls,
     Network,
+    Mods,
     Advanced,
     Footer,
     Shortcuts,
@@ -27,7 +28,7 @@ impl OptionsArea {
             Self::Controls => "GUI:ControlOptions",
             Self::Network => "GUI:NetworkOptions",
             Self::Advanced => "GUI:AdvanceDisplayOptions",
-            Self::Footer | Self::Shortcuts | Self::Play | Self::Keys | Self::Access => "",
+            Self::Mods | Self::Footer | Self::Shortcuts | Self::Play | Self::Keys | Self::Access => "",
         }
     }
 }
@@ -53,6 +54,28 @@ pub(crate) struct BuildShortcuts {
     pub copy: char,
     pub rotate: char,
     pub grid: bool,
+    #[serde(default)]
+    pub wasd: bool,
+    #[serde(default = "default_pause_key")]
+    pub pause: char,
+    #[serde(default)]
+    pub planning: bool,
+    #[serde(default)]
+    pub attack_move: bool,
+}
+
+fn default_pause_key() -> char {
+    'P'
+}
+
+impl BuildShortcuts {
+    pub(crate) fn copy_chord(&self) -> String {
+        if self.grid {
+            format!("Alt + {}", self.copy)
+        } else {
+            self.copy.to_string()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -65,7 +88,48 @@ pub(crate) struct OptionsLayout {
     pub build_shortcuts: Option<BuildShortcuts>,
 }
 
+pub(super) const SEARCH_FIELD: &str = "options-search";
+
 impl OptionsLayout {
+    // Keep original indices so a filtered row dispatches to its real control.
+    pub(super) fn filtered(&self, query: &str, controls: &[super::MenuControl]) -> Option<Self> {
+        use super::MenuControl;
+        let query = query.trim().to_lowercase();
+        if query.is_empty() { return None; }
+        let mut rows = Vec::new();
+        for section in &self.sections {
+            for row in &section.rows {
+                let mut text = format!("{} {} {}", section.heading,
+                    row.caption.as_deref().unwrap_or_default(), row.hint.as_deref().unwrap_or_default());
+                match controls.get(row.index) {
+                    Some(MenuControl::Action { text: name, .. }) => text.push_str(&format!(" {name}")),
+                    Some(MenuControl::Slider(slider)) => text.push_str(&format!(" {}", slider.text)),
+                    Some(MenuControl::Text(field)) => text.push_str(&format!(" {}", field.label)),
+                    Some(MenuControl::Choices(choices)) => {
+                        for item in &choices.items { text.push(' '); text.push_str(&item.text); }
+                    }
+                    _ => {}
+                }
+                let text = text.to_lowercase();
+                if query.split_whitespace().all(|word| text.contains(word)) {
+                    rows.push(row.clone());
+                }
+            }
+        }
+        let heading = match rows.len() {
+            0 => "No matching settings".into(),
+            1 => "1 matching setting".into(),
+            n => format!("{n} matching settings"),
+        };
+        Some(Self {
+            title: self.title.clone(),
+            sections: vec![OptionsSection { area: OptionsArea::Play, heading, rows }],
+            version: self.version.clone(),
+            footer: self.footer.clone(),
+            build_shortcuts: None,
+        })
+    }
+
     fn active(&self, preferred: OptionsArea) -> Option<&OptionsSection> {
         self.sections
             .iter()
@@ -101,7 +165,7 @@ impl OptionsLayout {
                 OptionsArea::Controls => "icons/mouse.svg",
                 OptionsArea::Access => "icons/monitor.svg",
                 OptionsArea::Play | OptionsArea::Keys | OptionsArea::Shortcuts => "icons/keyboard.svg",
-                OptionsArea::Network => "icons/globe.svg",
+                OptionsArea::Network | OptionsArea::Mods => "icons/globe.svg",
                 OptionsArea::Footer => "icons/ellipsis.svg",
             };
             div()
@@ -219,75 +283,309 @@ const GROUP_KEYS: [(&str, &str); 6] = [
     ("Ctrl + Shift + 1", "Add selection to group"),
 ];
 
-const CAMERA_KEYS: [(&str, &str); 6] = [
-    ("⌘ + / −", "Zoom in / out"),
-    ("⌘ 0", "Reset zoom"),
-    ("⌘ 1", "Frame all forces"),
-    ("⌘ 2", "Frame selection"),
-    ("⌘ 3", "Swap with previous view"),
-    ("⌘ 4", "Follow / release unit"),
-];
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+enum GuidePage {
+    #[default]
+    Orders,
+    Building,
+    Camera,
+    Groups,
+}
 
-fn order_hint(right_orders: bool) -> &'static str {
-    if right_orders {
-        "Right-click to order. Shift + right-click queues moves. Esc cancels."
-    } else {
-        "Left-click to order. Right-click or Esc cancels."
+impl GuidePage {
+    const ALL: [(Self, &'static str); 4] = [
+        (Self::Orders, "Orders"),
+        (Self::Building, "Building"),
+        (Self::Camera, "Camera"),
+        (Self::Groups, "Groups"),
+    ];
+
+    fn rows(
+        self,
+        right: bool,
+        keys: &BuildShortcuts,
+    ) -> (Vec<(String, &'static str)>, &'static str) {
+        match self {
+            Self::Orders => {
+                let mut rows = vec![
+                    ("Left drag".into(), "Select units in a rectangle"),
+                    (
+                        if right { "Right-click" } else { "Left-click" }.into(),
+                        if keys.attack_move {
+                            "Attack-move on open ground with combat units"
+                        } else {
+                            "Move to open ground or interact with a target"
+                        },
+                    ),
+                ];
+                if right {
+                    rows.push((
+                        "Shift + right-click".into(),
+                        "Queue moves and preview the next leg",
+                    ));
+                    rows.push((
+                        "Alt + right-click".into(),
+                        "Add a waypoint without dragging",
+                    ));
+                    rows.push((
+                        "Alt + right drag".into(),
+                        "Draw a formation for two or more ground units",
+                    ));
+                }
+                rows.extend([
+                    ("Esc".into(), "Cancel placement or a formation drag"),
+                    ("Space".into(), "Jump to the last radar event"),
+                    (
+                        keys.pause.to_string(),
+                        if keys.planning {
+                            "Pause to issue orders, then resume"
+                        } else {
+                            "Pause or resume the game"
+                        },
+                    ),
+                    (
+                        "Ctrl + Shift + H".into(),
+                        "Switch between the modern and classic HUD",
+                    ),
+                ]);
+                let tip = if right {
+                    "In single player or skirmish, select a squad and Alt + right drag across open ground. Release to confirm the preview."
+                } else {
+                    "Turn on Right-click orders in Controls to draw formations in single player and skirmish. With left-click orders, right-click cancels."
+                };
+                (rows, tip)
+            }
+            Self::Building => {
+                let mut rows = vec![
+                    (
+                        "Period / Comma".into(),
+                        "Cycle idle builders forward or backward",
+                    ),
+                    (keys.copy_chord(), "Copy your building under the pointer"),
+                    ("Left drag".into(), "Turn the building before placing it"),
+                    (
+                        format!("{} / Shift + {}", keys.rotate, keys.rotate),
+                        "Turn the preview by 90° in either direction",
+                    ),
+                    ("Shift + place".into(), "Queue a building and keep placing"),
+                    ("Shift + click".into(), "Train five of the selected unit"),
+                    (
+                        "Ctrl + click".into(),
+                        "Train up to nine of the selected unit",
+                    ),
+                ];
+                if keys.grid {
+                    rows.push((
+                        "QWERTYU / ASDFGHJ".into(),
+                        "Use the top or bottom command row",
+                    ));
+                }
+                (
+                    rows,
+                    "In single player or skirmish, hover over your building and use Copy. The nearest available builder picks up the plan.",
+                )
+            }
+            Self::Camera => {
+                let system = if cfg!(target_os = "macos") {
+                    "⌘"
+                } else {
+                    "Super"
+                };
+                let rows = vec![
+                    (
+                        if keys.wasd { "W A S D" } else { "Arrow keys" }.into(),
+                        "Pan the camera",
+                    ),
+                    ("Right or middle drag".into(), "Pan with the mouse"),
+                    ("Space + left drag".into(), "Grab the terrain and pan"),
+                    ("Alt + middle drag".into(), "Rotate the view"),
+                    ("Wheel / pinch".into(), "Zoom at the pointer"),
+                    ("Two-finger scroll".into(), "Pan with a trackpad"),
+                    ("Ctrl + plus / minus".into(), "Zoom in or out"),
+                    (
+                        format!("{system} + 0 / 1 / 2"),
+                        "Reset zoom, frame all forces or frame selection",
+                    ),
+                    (
+                        format!("{system} + 3 / 4"),
+                        "Return to the previous view or toggle follow",
+                    ),
+                ];
+                (
+                    rows,
+                    if keys.wasd {
+                        "WASD and the arrow keys trade places. Use the arrow keys for the original W, A, S and D commands."
+                    } else {
+                        "Hold Shift while scrolling to pan sideways. To bookmark a location, see Groups."
+                    },
+                )
+            }
+            Self::Groups => {
+                let mut rows: Vec<_> = GROUP_KEYS
+                    .into_iter()
+                    .map(|(key, action)| (key.to_owned(), action))
+                    .collect();
+                rows.extend([
+                    ("Ctrl + F1–F8".into(), "Save this camera view"),
+                    ("F1–F8".into(), "Recall a saved camera view"),
+                ]);
+                (
+                    rows,
+                    "Use any digit from 0 to 9. Save a squad with Ctrl + 1 and your base with Ctrl + F1. Press F1 to check home without changing your selection.",
+                )
+            }
+        }
     }
 }
 
-fn shortcut_column(title: &'static str, shortcuts: [(&'static str, &'static str); 6], key_width: f32, min_width: f32) -> AnyElement {
-    div().flex().flex_col().flex_1().min_w(px(min_width)).gap(px(2.))
-        .child(div().mb_1().font_weight(FontWeight::SEMIBOLD)
-            .text_color(rgba(0xffdf9aff)).child(title))
-        .children(shortcuts.into_iter().map(move |(keys, action)| {
-            div().flex().items_center().gap_2().min_h(px(20.))
-                .child(div().w(px(key_width)).flex_shrink_0().flex().justify_center()
-                    .items_center().h(px(19.)).rounded_sm().border_1()
-                    .border_color(rgba(0x507293cc)).bg(rgba(0x091626ff))
-                    .font_weight(FontWeight::SEMIBOLD).text_color(rgba(0xe5f1ffff))
-                    .child(keys))
-                .child(div().min_w(px(0.)).flex_1().child(action))
-        })).into_any_element()
-}
-
-fn camera_reference(right_orders: bool, keys: &BuildShortcuts) -> AnyElement {
-    let copy = if keys.grid { "Alt + " } else { "" };
-    let rotate = keys.rotate;
-    // Keep both key lists side by side in the 800-point settings panel.
-    // Below that, allow wrapping without squeezing the longer group keys.
-    let guide = div()
-        .flex().flex_col().gap_2()
-        .mt_2().py_2().px_3()
-        .bg(rgba(0x102338c9))
-        .border_l_2().border_color(rgba(0x6489adcc))
-        .text_xs().text_color(rgba(0xc7d7e7ff))
-        .child(div().flex().flex_col().gap(px(2.))
-            .children([
-                ("Orders", SharedString::from(order_hint(right_orders))),
-                ("Pan", "Right or middle drag, Space + left drag or two-finger scroll".into()),
-                ("Rotate", "Alt + middle drag".into()),
-                ("Zoom", "Pinch or scroll the mouse wheel".into()),
-                ("Build", format!("{copy}{} over your building to copy it", keys.copy).into()),
-                ("Rotate site", format!("{rotate} or Shift + {rotate} for a quarter turn").into()),
-            ].into_iter().map(|(label, gesture)| {
-                div().flex().items_center().gap_2()
-                    .child(div().w(px(58.)).flex_shrink_0().font_weight(FontWeight::SEMIBOLD)
-                        .text_color(rgba(0xffdf9aff)).child(label))
-                    .child(div().flex_1().min_w(px(0.)).child(gesture))
-            })))
-        .child(div().flex().flex_wrap().items_start().gap_3()
-            .border_t_1().border_color(rgba(0x50729366)).pt_2()
-            .child(shortcut_column("Camera", CAMERA_KEYS, 58., 215.))
-            .child(shortcut_column("Control groups · 0–9", GROUP_KEYS, 98., 253.)));
-    guide.flex_shrink_0().into_any_element()
+impl OptionsLayout {
+    pub(super) fn shortcut_guide(
+        &self,
+        preferred: OptionsArea,
+        controls: &[super::MenuControl],
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::Context<super::MenuView>,
+    ) -> Option<AnyElement> {
+        if self.active(preferred)?.area != OptionsArea::Shortcuts {
+            return None;
+        }
+        let keys = self.build_shortcuts.as_ref()?;
+        let right = controls.iter().any(|item| matches!(item,
+            super::MenuControl::Action { action: super::MenuAction::Press(name), selected: Some(true), .. }
+                if name == "OptionsMenu.wnd:CheckAlternateMouse"
+        ));
+        let state = window.use_keyed_state("shortcut-guide", cx, |_, _| GuidePage::default());
+        let active = *state.read(cx);
+        let (rows, tip) = active.rows(right, keys);
+        let tabs = GuidePage::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(index, (page, label))| {
+                let selected = page == active;
+                let click = state.clone();
+                let keyboard = state.clone();
+                div()
+                    .id(("shortcut-tab", index))
+                    .tab_index(index as isize)
+                    .role(gpui_kit::accesskit::Role::Tab)
+                    .aria_label(label)
+                    .aria_selected(selected)
+                    .flex()
+                    .flex_1()
+                    .justify_center()
+                    .items_center()
+                    .h(px(34.))
+                    .min_w(px(85.))
+                    .cursor_pointer()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .border_b_2()
+                    .border_color(if selected {
+                        rgba(0xffc560ff)
+                    } else {
+                        rgba(0x344c65ff)
+                    })
+                    .when(selected, |d| {
+                        d.bg(rgba(0x18314bff)).text_color(rgba(0xffdf9aff))
+                    })
+                    .hover(|d| d.bg(rgba(0x203d57ff)))
+                    .focus_visible(|d| d.border_color(rgba(0xffffffff)).bg(rgba(0x254867ff)))
+                    .child(label)
+                    .on_click(move |_, window, cx| {
+                        click.update(cx, |current, cx| {
+                            *current = page;
+                            cx.notify();
+                        });
+                        window.refresh();
+                    })
+                    .on_key_down(move |event: &gpui_kit::KeyDownEvent, window, cx| {
+                        let next = match event.keystroke.key.as_str() {
+                            "left" if index > 0 => {
+                                window.focus_prev(cx);
+                                index - 1
+                            }
+                            "right" if index + 1 < GuidePage::ALL.len() => {
+                                window.focus_next(cx);
+                                index + 1
+                            }
+                            _ => return,
+                        };
+                        keyboard.update(cx, |current, cx| {
+                            *current = GuidePage::ALL[next].0;
+                            cx.notify();
+                        });
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        window.refresh();
+                    })
+            });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .gap_2()
+                .text_sm()
+                .text_color(rgba(0xc7d7e7ff))
+                .child(
+                    div()
+                        .tab_group()
+                        .tab_index(0)
+                        .tab_stop(false)
+                        .flex()
+                        .flex_wrap()
+                        .children(tabs),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .children(rows.into_iter().map(|(key, action)| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .min_h(px(29.))
+                                .gap_3()
+                                .child(
+                                    div()
+                                        .w(px(158.))
+                                        .flex_shrink_0()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(rgba(0xe5f1ffff))
+                                        .min_h(px(23.))
+                                        .rounded_sm()
+                                        .border_1()
+                                        .border_color(rgba(0x507293cc))
+                                        .bg(rgba(0x102338ff))
+                                        .child(SharedString::from(key)),
+                                )
+                                .child(div().flex_1().min_w(px(0.)).child(action))
+                        })),
+                )
+                .child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .border_l_2()
+                        .border_color(rgba(0xeac37ccc))
+                        .bg(rgba(0x102338c9))
+                        .text_sm()
+                        .child(tip),
+                )
+                .into_any_element(),
+        )
+    }
 }
 
 pub(super) fn render(
     layout: &OptionsLayout,
     preferred: OptionsArea,
-    right_orders: bool,
+    guide: Option<AnyElement>,
     navigation: Option<AnyElement>,
+    search: Option<AnyElement>,
     backdrop: super::shell_style::StageBackdrop<'_>,
     colors: &ColorTokens,
     mut control: impl FnMut(usize) -> Option<AnyElement>,
@@ -317,11 +615,7 @@ pub(super) fn render(
             section.map_or(0, |section| section.area as usize),
         ));
     if let Some(section) = section {
-        if section.area == OptionsArea::Shortcuts
-            && let Some(keys) = &layout.build_shortcuts
-        {
-            content = content.child(camera_reference(right_orders, keys));
-        }
+        content = content.children(guide);
         if section.area == OptionsArea::Keys {
             content = content.child(div().text_xs().text_color(colors.muted_foreground)
                 .child("Changing a letter swaps its shortcuts with the other key, including modified shortcuts."));
@@ -426,7 +720,8 @@ pub(super) fn render(
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(colors.foreground)
                                     .child(SharedString::from(layout.title.clone())),
-                            ),
+                            )
+                            .children(search.map(|input| div().w(px(240.)).min_w(px(0.)).child(input))),
                     )
                     .child(
                         div()
@@ -500,14 +795,68 @@ mod tests {
     }
 
     #[test]
+    fn search_matches_across_categories_and_preserves_dispatch() {
+        let mut original = layout(&[OptionsArea::Display, OptionsArea::Audio]);
+        original.footer = vec![9, 10];
+        original.sections[1].rows.push(OptionsRow {
+            index: 7, caption: Some("Unit chatter".into()), compact: false, hint: Some("Quiet".into()),
+        });
+        assert!(original.filtered("  ", &[]).is_none());
+        let found = original.filtered(" QUIET audio UNIT ", &[]).unwrap();
+        assert_eq!(found.sections[0].rows[0].index, 7);
+        assert_eq!(found.footer, original.footer);
+        assert!(original.filtered("xyz", &[]).unwrap().sections[0].rows.is_empty());
+    }
+
+    #[test]
     fn modern_guide_distinguishes_selection_from_group_changes() {
         let groups = std::collections::HashMap::from(GROUP_KEYS);
         assert_eq!(groups["Shift + 1"], "Add group to selection");
         assert_eq!(groups["Ctrl + Shift + 1"], "Add selection to group");
         assert_eq!(groups["Alt + 1"], "View without selecting");
         assert_eq!(groups["1, 1"], "Double-tap to focus");
-        assert!(order_hint(true).contains("queues moves"));
-        assert!(!order_hint(false).contains("queues moves"));
+    }
+
+    #[test]
+    fn shortcut_guide_reflects_orders_layout_and_remapped_keys() {
+        let mut keys = BuildShortcuts {
+            copy: 'P',
+            rotate: 'X',
+            grid: false,
+            wasd: false,
+            pause: 'Q',
+            planning: true,
+            attack_move: true,
+        };
+        let (right, _) = GuidePage::Orders.rows(true, &keys);
+        assert!(right.iter().any(|(k, _)| k == "Alt + right drag"));
+        assert!(
+            right
+                .iter()
+                .any(|(k, a)| k == "Q" && a.contains("issue orders"))
+        );
+        assert!(
+            right
+                .iter()
+                .any(|(k, a)| k == "Right-click" && a.contains("Attack-move"))
+        );
+        let (left, hint) = GuidePage::Orders.rows(false, &keys);
+        assert!(!left.iter().any(|(k, _)| k.contains("right")));
+        assert!(hint.contains("Right-click orders"));
+        let (building, _) = GuidePage::Building.rows(true, &keys);
+        assert!(building.iter().any(|(k, _)| k == "P"));
+        assert!(building.iter().any(|(k, _)| k == "X / Shift + X"));
+        keys.grid = true;
+        keys.copy = 'Q';
+        let (grid, _) = GuidePage::Building.rows(true, &keys);
+        assert!(grid.iter().any(|(k, _)| k == "Alt + Q"));
+        assert!(!grid.iter().any(|(k, _)| k == "Q"));
+        keys.grid = false;
+        keys.wasd = true;
+        let (camera, _) = GuidePage::Camera.rows(true, &keys);
+        assert!(camera.iter().any(|(k, _)| k == "W A S D"));
+        let (groups, _) = GuidePage::Groups.rows(true, &keys);
+        assert!(groups.iter().any(|(k, _)| k == "Ctrl + F1–F8"));
     }
 
     #[test]

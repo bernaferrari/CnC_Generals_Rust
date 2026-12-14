@@ -51,6 +51,7 @@ impl GameLogic {
                 effects,
                 &environment,
                 terrain,
+                &self.pathfinding_system.grid,
                 logic_random,
                 |view| {
                     let object = self.objects.get_mut(&id)?;

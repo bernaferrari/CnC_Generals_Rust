@@ -1,7 +1,7 @@
 # Particle shaders for mods
 
 Use the **same ParticleSystem.ini, map.ini and images** in both games.
-The Rust renderer already ships six styles. It selects them for specific
+The Rust renderer already ships seven styles. It selects them for specific
 retail effects only when their decoded artwork matches the original.
 Replacement artwork, new system names and unrelated effects sharing a
 texture retain their original sprite rendering by default.
@@ -15,6 +15,7 @@ The file is optional and uses one line per existing particle system.
 AnthraxFieldLarge = Mist 0.6 0.85
 RadiationFieldMedium = Radiance 0.5 0.8
 ChimneySmoke = Plume
+MortarDebris = Grit 0.8 0.9
 FireSmall = Image
 ```
 
@@ -31,7 +32,12 @@ system. Unknown systems are skipped, so maps can share one preset file.
 | Ripple | Ground, additive | Uneven crest and a trailing ring |
 | Flame | Additive | Flame tips sway while the base stays anchored |
 | Plume | Alpha | Rolling smoke, dust and steam with soft edges |
+| Grit | Alpha | Scattered dirt with an irregular, feathered outline |
 | Foam | Alpha | Moving detail in water spray and wakes |
+
+The main menu beach uses Plume for `MortarDust` and Grit for
+`MortarDebris`. Each keeps its own texture, color and timing. Use
+`MortarDebris = Image` to restore just the original dirt sprite.
 
 Motion ranges from 0 to 2. Density ranges from 0.25 to 2. Both default
 to 1. Setting motion to 0 freezes the internal animation. The emitter can

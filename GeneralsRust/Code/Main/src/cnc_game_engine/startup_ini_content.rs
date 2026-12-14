@@ -26,6 +26,20 @@ impl CnCGameEngine {
             return assets.read_ordered_ini_sources(paths, Self::read_startup_ini_from_disk);
         }
 
+        // A profile mod mounts after resolving the user data root but before
+        // Eva and the gameplay baseline. Respect its INIs even when the base
+        // install also exposes a loose extraction of the same virtual path.
+        if let Some(services) = crate::main_services::try_main_services() {
+            let handle = services.archive_system.lock()
+                .unwrap_or_else(|err| err.into_inner()).clone();
+            if let Some(handle) = handle {
+                let mut archive = handle.lock().unwrap_or_else(|err| err.into_inner());
+                if archive.selected_mod().is_some() && archive.construction_is_reusable(archive_images) {
+                    return archive.read_ordered_ini_sources(paths, Self::read_startup_ini_from_disk);
+                }
+            }
+        }
+
         // Before the application service exists, startup has its own archive
         // reader. It must never adopt another application's published manager.
         //

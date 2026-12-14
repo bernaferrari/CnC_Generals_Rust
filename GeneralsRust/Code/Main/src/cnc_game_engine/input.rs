@@ -457,6 +457,13 @@ impl CnCGameEngine {
         pressed: bool,
         os_repeat: bool,
     ) -> Result<(), String> {
+        if pressed && matches!(key, Key::Named(NamedKey::Escape))
+            && self.look_at_modes.formation_drag.is_some()
+        {
+            self.stop_rmb_lookat_scroll();
+            self.rmb_scroll_started_physically = false;
+            return Ok(());
+        }
         let state = if pressed {
             ElementState::Pressed
         } else {
@@ -1071,6 +1078,11 @@ impl CnCGameEngine {
                                         | None => {}
                                     }
                                 }
+                            } else if self.finish_formation_drag() {
+                                self.interactive_playability.note_gameplay_order(
+                                    physical_rmb_gesture && !self.runtime_host_headless,
+                                    true,
+                                );
                             }
                         }
                         self.stop_rmb_lookat_scroll();
@@ -2176,6 +2188,7 @@ impl CnCGameEngine {
             let planning = false;
             if !planning && Self::should_update_game_logic_frame(self.game_paused, network_frame_data_ready) {
                 self.issue_ready_orders();
+                self.issue_repeat_training();
                 // Wave 602: host InGame logic+shadow+presentation residual via helper.
                 if let Err(error) = self.host_run_ingame_logic_presentation_frame(dt) {
                     error!("Native simulation/presentation could not be published: {error}");
@@ -2392,7 +2405,11 @@ impl CnCGameEngine {
                         .then(|| self.game_client.get_drawable_for_object(hovered))
                         .flatten()
                         .map(|_| ObjectId(hovered));
-                    if self.modern_camera_enabled() && !in_waypoint_mode {
+                    if self.look_at_modes.formation_drag.is_some()
+                        && self.rmb_deselect_down_screen.is_none()
+                    {
+                        self.formation_drag_preview()
+                    } else if self.modern_camera_enabled() && !in_waypoint_mode {
                         self.modern_order_paths(hovered)
                     } else {
                         crate::presentation_frame::waypoint_overlay::capture(
@@ -2673,13 +2690,30 @@ impl CnCGameEngine {
             self.game_client.collect_native_radius_render_items(native_specs)
         };
         #[cfg(feature = "game_client")]
-        let prepared_particles = self.render_pipeline.capture_native_particles(
+        let mut prepared_particles = self.render_pipeline.capture_native_particles(
             self.game_client.particle_systems_mut(),
             view_matrix,
             projection_matrix,
             camera_position,
             render_time_delta,
         );
+        #[cfg(all(feature = "game_client", gpui_menu_native))]
+        if let (Some(frame), Some(host)) = (
+            prepared_particles.as_mut(),
+            self.gpui_menu.as_ref().filter(|host| host.in_process_mode),
+        ) {
+            let style = host.play_value("ParticleEffects");
+            let gentle = style == 1 || self.modern_setting("ModernMotion", 0) == 1;
+            frame.apply_sprite_preferences(style == 0, gentle);
+            if style != 0 && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
+                let sample = |x, y| {
+                    let mut normal = Default::default();
+                    let height = terrain.get_ground_height(x, y, Some(&mut normal));
+                    (height, [normal.x, normal.y, normal.z])
+                };
+                frame.soften_ground_contacts(sample);
+            }
+        }
         #[cfg(feature = "game_client")]
         let render_result = {
             let world_bounds = self.presentation_world_bounds();

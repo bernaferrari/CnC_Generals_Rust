@@ -241,7 +241,7 @@ impl CnCGameEngine {
         unproject_mouse_ray(
             self.game_logic.session_view.camera.view_matrix,
             self.game_logic.session_view.camera.projection_matrix,
-            screen,
+            self.tactical_pointer(screen),
             view_w,
             view_h,
         )
@@ -1000,6 +1000,9 @@ impl CnCGameEngine {
             let player_team = frame.local_team();
             let (vw, vh) = self.tactical_viewport_size();
             let viewport = glam::Vec2::new(vw, vh);
+            let origin = glam::Vec2::from(self.tactical_viewport_origin());
+            let region_lo = region_lo - origin;
+            let region_hi = region_hi - origin;
             let garrison_candidates = frame.garrisonable_building_ids_in_screen_rect(
                 self.game_logic.session_view.camera.view_matrix,
                 self.game_logic.session_view.camera.projection_matrix,
@@ -1079,7 +1082,9 @@ impl CnCGameEngine {
         }
         let queue_move = self.modern_camera_enabled()
             && self.use_alternate_mouse
-            && self.keys_pressed.contains(&Key::Named(NamedKey::Shift));
+            && (self.keys_pressed.contains(&Key::Named(NamedKey::Shift))
+                || self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+                || self.sticky_waypoint_mode);
         if queue_move {
             // Two close waypoints must not be promoted to a guard order.
             self.last_right_click_time = None;

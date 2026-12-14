@@ -249,6 +249,7 @@ impl crate::game_logic::GameLogic {
                 effects,
                 &environment,
                 &terrain,
+                &self.pathfinding_system.grid,
                 &self.logic_random,
                 |view| {
                     let (objects, particles) = (&mut self.objects, &mut self.combat_particles);
@@ -297,6 +298,7 @@ impl crate::game_logic::GameLogic {
                         effects,
                         &environment,
                         &terrain,
+                        &self.pathfinding_system.grid,
                         &self.logic_random,
                         |view| {
                             Self::dispatch_fx_list_at_position_with_view(
@@ -383,6 +385,7 @@ impl crate::game_logic::GameLogic {
                         effects,
                         &environment,
                         &terrain,
+                        &self.pathfinding_system.grid,
                         &self.logic_random,
                         |view| {
                             let (objects, particles) =

@@ -99,9 +99,20 @@ fn capture_receiving_object_sources_with_inventory(
     roots: &[&str],
     filesystem_paths: Vec<String>,
 ) -> Result<ObjectSourceSnapshot, String> {
-    let paths = ordered_object_source_paths(filesystem_paths, manager.list_all_files(), roots);
+    // New loose mod definitions have no corresponding retail filesystem or
+    // BIG inventory entry. Walk them alongside the original roots.
+    let mod_root = manager.selected_mod().filter(|path| path.is_dir())
+        .and_then(Path::to_str).map(str::to_owned);
+    let mut roots = roots.to_vec();
+    if let Some(root) = mod_root.as_deref() {
+        roots.insert(0, root);
+    }
+    let paths = ordered_object_source_paths(filesystem_paths, manager.list_all_files(), &roots);
     let mut read = |path: &str| {
-        read_receiving_object_source(path, roots, |path| {
+        if let Some(bytes) = manager.read_mod_definition(path).map_err(|e| e.to_string())? {
+            return decode_receiving_object_source(path, bytes).map(Some);
+        }
+        read_receiving_object_source(path, &roots, |path| {
             manager
                 .read_optional_definition_source(path)
                 .map_err(|error| format!("Receiving Object source '{path}': {error}"))
@@ -957,6 +968,35 @@ mod retail_receiving_content_tests {
 #[cfg(test)]
 mod detached_source_tests {
     use super::*;
+    #[test]
+    fn selected_mod_adds_nested_object_definitions_and_overrides_loose_retail_sources() {
+        const BASE: &str = "Object Retail\n  Scale = 1\nEnd\n";
+        const MOD: &str = "Object Custom\n  Scale = 2\nEnd\n";
+        let base = tempfile::tempdir().unwrap();
+        let pack = tempfile::tempdir().unwrap();
+        for path in [DEFAULT_OBJECT_INI, CRATE_INI_PATHS[0], CRATE_INI_PATHS[1]] {
+            let file = base.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, BASE).unwrap();
+        }
+        let added = "Data/INI/Object/Nested/Custom.ini";
+        for path in [DEFAULT_OBJECT_INI, added] {
+            let file = pack.path().join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, MOD).unwrap();
+        }
+        let mut manager = crate::assets::manager::AssetManager::new().unwrap();
+        manager.load_user_mods(pack.path().to_str().unwrap(), "").unwrap();
+        let snapshot = capture_receiving_object_sources_with_inventory(
+            &mut manager, &[base.path().to_str().unwrap()], Vec::new(),
+        ).unwrap();
+        assert_eq!(snapshot.sources(), &[
+            (DEFAULT_OBJECT_INI.to_owned(), MOD.to_owned()),
+            (added.to_owned(), MOD.to_owned()),
+        ]);
+        assert!(snapshot.crate_sources().iter().all(|(_, text)| text == BASE));
+    }
+
     #[test]
     fn captured_sources_admit_on_worker_while_original_manager_is_held() {
         // The exact capture helper runs with the real manager borrowed. All

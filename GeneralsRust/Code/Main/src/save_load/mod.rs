@@ -196,27 +196,46 @@ pub fn normalize_default_save_description_from_map_name(mut default_desc: String
     default_desc
 }
 
+// Campaign.ini gives us a text key. Older saves and mods may supply a literal
+// display name instead. Resolve in the receiving client's language at display time.
+fn campaign_save_label(
+    state: &game_engine::System::CampaignManagerXferState,
+    fetch: impl FnOnce(&str) -> (String, bool),
+) -> String {
+    let label = state.campaign_label.trim();
+    if label.is_empty() {
+        return state.campaign.clone();
+    }
+    let (translated, found) = fetch(label);
+    if found && !translated.trim().is_empty() {
+        translated
+    } else if label.contains(':') {
+        state.campaign.clone()
+    } else {
+        label.into()
+    }
+}
+
 /// Localized between-mission save description (`GameState.cpp:616-618`).
-/// `fetch` is the receiving GameClient's `TheGameText->fetch(key, &exists)`.
 pub fn current_mission_save_description(
     state: Option<&game_engine::System::CampaignManagerXferState>,
-    fetch: impl FnOnce(&str) -> (String, bool),
+    mut fetch: impl FnMut(&str) -> (String, bool),
 ) -> String {
     let Some(state) = state.filter(|state| !state.campaign.trim().is_empty()) else {
         return String::new();
     };
-    let label = if state.campaign_label.trim().is_empty() {
-        state.campaign.as_str()
-    } else {
-        state.campaign_label.as_str()
-    };
+    let label = campaign_save_label(state, &mut fetch);
     let (format, exists) = fetch("GUI:MissionSave");
     let format = if exists && format.contains('%') {
         format
     } else {
         "%s Mission %d".to_string()
     };
-    format_mission_save_description(&format, label, state.mission_number.unwrap_or(0).max(0) + 1)
+    format_mission_save_description(
+        &format,
+        &label,
+        state.mission_number.unwrap_or(0).max(0).saturating_add(1),
+    )
 }
 
 /// C++ `setEditDescription` (`PopupSaveLoad.cpp:422-457`): campaign +
@@ -225,15 +244,19 @@ pub fn default_save_edit_description(
     map_name: &str,
     state: Option<&game_engine::System::CampaignManagerXferState>,
 ) -> String {
-    if let Some(state) =
-        state.filter(|state| !state.campaign.trim().is_empty() && state.mission_number.is_some())
+    localized_save_edit_description(map_name, state, |_| (String::new(), false))
+}
+
+pub(crate) fn localized_save_edit_description(
+    map_name: &str,
+    state: Option<&game_engine::System::CampaignManagerXferState>,
+    fetch: impl FnOnce(&str) -> (String, bool),
+) -> String {
+    if let Some(state) = state.filter(|state| !state.campaign.trim().is_empty())
+        && let Some(number) = state.mission_number.filter(|n| *n >= 0)
     {
-        let label = if state.campaign_label.trim().is_empty() {
-            state.campaign.as_str()
-        } else {
-            state.campaign_label.as_str()
-        };
-        return format!("{} {}", label, state.mission_number.unwrap_or_default() + 1);
+        let label = campaign_save_label(state, fetch);
+        return format!("{label} {}", number.saturating_add(1));
     }
     let map = map_name.trim();
     if map.is_empty() {
@@ -548,6 +571,27 @@ mod tests {
         );
         assert_eq!(campaign_header_from_campaign_manager(None), (None, None));
     }
+    #[test]
+    fn campaign_save_descriptions_localize_the_campaign_and_keep_literal_names() {
+        let mut state = game_engine::System::CampaignManagerXferState {
+            campaign: "usa".into(),
+            campaign_label: "CAMPAIGN:USA".into(),
+            mission_number: Some(2),
+            ..Default::default()
+        };
+        let fetch = |key: &str| match key {
+            "GUI:MissionSave" => ("Missão %d · %s".into(), true),
+            "CAMPAIGN:USA" => ("Estados Unidos".into(), true),
+            _ => (format!("MISSING: {key}"), false),
+        };
+        assert_eq!(current_mission_save_description(Some(&state), fetch), "Missão 3 · Estados Unidos");
+        assert_eq!(localized_save_edit_description("", Some(&state), fetch), "Estados Unidos 3");
+        state.campaign_label = "CAMPAIGN:Missing".into();
+        assert_eq!(current_mission_save_description(Some(&state), fetch), "Missão 3 · usa");
+        state.campaign_label = "Generals Challenge".into();
+        assert_eq!(localized_save_edit_description("", Some(&state), fetch), "Generals Challenge 3");
+    }
+
     #[test]
     fn mission_save_description_formats_gui_mission_save_like_cpp() {
         assert_eq!(

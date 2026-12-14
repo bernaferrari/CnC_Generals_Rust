@@ -114,6 +114,28 @@ impl<'a> CommandExecutor<'a> {
         }
     }
 
+    pub(super) fn execute_promote_queued_unit(
+        &mut self,
+        units: &[ObjectId],
+        index: u32,
+        depth: u32,
+        earlier: &str,
+        later: &str,
+    ) -> CommandResult {
+        use crate::game_logic::GameMode;
+        let [producer] = units else { return CommandResult::InvalidCommand };
+        if !matches!(self.game_logic.game_mode(), GameMode::SinglePlayer | GameMode::Skirmish | GameMode::Replay)
+            || self.game_logic.airfield_parking_capacity(*producer).is_some()
+        {
+            return CommandResult::InvalidCommand;
+        }
+        let moved = self.game_logic.host_object_mut(*producer)
+            .filter(|o| o.owner_player_id == Some(self.current_player_id) && o.is_alive() && !o.status.sold)
+            .and_then(|o| o.building_data.as_mut())
+            .is_some_and(|b| b.promote_waiting_unit(index as usize, depth as usize, earlier, later));
+        if moved { CommandResult::Success } else { CommandResult::InvalidCommand }
+    }
+
     /// Pause or resume authoritative production when the logic-frame command
     /// executes.  This is a host extension with no retail C++ message, but its
     /// world-state effect follows the same player-command boundary.

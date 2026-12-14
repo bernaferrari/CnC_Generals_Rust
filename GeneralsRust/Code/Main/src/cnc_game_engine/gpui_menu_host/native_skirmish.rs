@@ -4,6 +4,7 @@ use super::{
     BattleHonor, CnCGameEngine, MapPreview, MenuAction, MenuChoice, MenuChoices, MenuControl,
     MenuScreen, MenuText, MenuTextEdit, StartPosition,
 };
+use crate::gpui_menu::skirmish::TOGGLE_FAVORITE;
 use game_client::gui::{
     callbacks::{self, skirmish_game_options_menu as options},
     gadgets::text::ValidationMode,
@@ -15,7 +16,10 @@ use game_engine::common::{
     rts::player_template::get_player_template_store,
     skirmish_battle_honors::*,
 };
-use std::collections::HashSet;
+use std::{
+    collections::{BTreeSet, HashSet},
+    path::Path,
+};
 
 const OPTIONS: &str = "skirmishgameoptionsmenu.wnd";
 const GALLERY: &str = "skirmishmapselectmenu.wnd";
@@ -26,12 +30,117 @@ const PIN: &str = "SkirmishGameOptionsMenu.wnd:ButtonMapStartPosition";
 const SLOT_COUNT: usize = 8;
 
 struct Map {
+    id: MapId,
     path: String,
     label: String,
     meta: MapMetaData,
 }
 
+// Names and row numbers can change after localizing or installing maps.
+// Use the same case-insensitive path matching as the skirmish preferences.
+#[derive(Debug, Clone, Eq, PartialEq, Ord, PartialOrd, serde::Serialize, serde::Deserialize)]
+struct MapId {
+    system: bool,
+    path: String,
+}
+
+impl MapId {
+    fn new(system: bool, path: &str) -> Self {
+        Self {
+            system,
+            path: path.replace('\\', "/").to_ascii_lowercase(),
+        }
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct MapLibrary {
+    favorites: BTreeSet<MapId>,
+    recent: Vec<MapId>,
+    #[serde(skip)]
+    read_failed: bool,
+}
+
+impl MapLibrary {
+    fn load(root: Option<&Path>) -> Self {
+        let Some(root) = root else {
+            return Self::default();
+        };
+        match std::fs::read(root.join("MapLibrary.json")) {
+            Ok(bytes) => {
+                if let Ok(library) = serde_json::from_slice(&bytes) {
+                    return library;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            Err(_) => {}
+        }
+        // Keep unreadable profiles intact. The gallery can still be used in memory.
+        Self {
+            read_failed: true,
+            ..Self::default()
+        }
+    }
+
+    fn save(&self, root: Option<&Path>) -> std::io::Result<()> {
+        let Some(root) = root else { return Ok(()) };
+        if self.read_failed {
+            return Err(std::io::Error::other("Could not read map library"));
+        }
+        std::fs::create_dir_all(root)?;
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        serde_json::to_writer_pretty(file.as_file_mut(), self)?;
+        file.persist(root.join("MapLibrary.json"))
+            .map_err(|e| e.error)?;
+        Ok(())
+    }
+
+    fn record_start(&mut self, id: MapId) {
+        self.recent.retain(|other| *other != id);
+        self.recent.insert(0, id);
+        self.recent.truncate(12);
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Collection {
+    Official,
+    Custom,
+    Favorites,
+    Recent,
+}
+
+const COLLECTIONS: [(Collection, &str, &str); 4] = [
+    (
+        Collection::Official,
+        "SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps",
+        "Official",
+    ),
+    (
+        Collection::Custom,
+        "SkirmishMapSelectMenu.wnd:RadioButtonUserMaps",
+        "Custom",
+    ),
+    (
+        Collection::Favorites,
+        "SkirmishMapSelectMenu.wnd:RadioButtonFavoriteMaps",
+        "Favorites",
+    ),
+    (
+        Collection::Recent,
+        "SkirmishMapSelectMenu.wnd:RadioButtonRecentMaps",
+        "Recent",
+    ),
+];
+
 #[derive(Clone, Copy)]
+struct Gallery {
+    collection: Collection,
+    selected: Option<Selection>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Selection {
     system: bool,
     index: usize,
@@ -41,7 +150,9 @@ type Choices = Vec<(i32, MenuChoice)>;
 pub(super) struct Setup {
     catalogs: [Vec<Map>; 2],
     active: Selection,
-    browsing: Option<Selection>,
+    browsing: Option<Gallery>,
+    library: MapLibrary,
+    library_warning: Option<String>,
     columns: [Choices; 4],
     cash: Choices,
     honors: Vec<BattleHonor>,
@@ -252,24 +363,80 @@ impl Setup {
         self.catalogs[sel.system as usize].get(sel.index)
     }
 
+    fn entries(&self, collection: Collection) -> Vec<Selection> {
+        if collection == Collection::Recent {
+            return self
+                .library
+                .recent
+                .iter()
+                .filter_map(|id| {
+                    let index = self.catalogs[id.system as usize]
+                        .iter()
+                        .position(|m| m.id == *id)?;
+                    Some(Selection {
+                        system: id.system,
+                        index,
+                    })
+                })
+                .collect();
+        }
+        let mut rows = Vec::new();
+        for system in [true, false] {
+            for (index, map) in self.catalogs[system as usize].iter().enumerate() {
+                if match collection {
+                    Collection::Official => system,
+                    Collection::Custom => !system,
+                    Collection::Favorites => self.library.favorites.contains(&map.id),
+                    Collection::Recent => unreachable!(),
+                } {
+                    rows.push(Selection { system, index });
+                }
+            }
+        }
+        rows
+    }
+
+    fn browse(&mut self, collection: Collection, preferred: Option<Selection>) {
+        let rows = self.entries(collection);
+        self.browsing = Some(Gallery {
+            collection,
+            selected: preferred
+                .filter(|sel| rows.contains(sel))
+                .or_else(|| rows.first().copied()),
+        });
+    }
+
+    fn select_row(&mut self, gallery: Gallery, index: usize, favorite: bool, root: Option<&Path>) {
+        let Some(&sel) = self.entries(gallery.collection).get(index) else {
+            return;
+        };
+        if favorite {
+            let id = self.map(sel).unwrap().id.clone();
+            if !self.library.favorites.remove(&id) {
+                self.library.favorites.insert(id);
+            }
+            self.library_warning = self
+                .library
+                .save(root)
+                .err()
+                .map(|_| "Could not save favorites to this profile.".into());
+            self.browse(gallery.collection, gallery.selected);
+        } else {
+            self.browsing = Some(Gallery {
+                selected: Some(sel),
+                ..gallery
+            });
+        }
+    }
+
     fn screen(&self, lobby: &SkirmishLobby) -> MenuScreen {
-        if let Some(sel) = self.browsing {
-            let mut controls = vec![
-                MenuControl::ScreenTitle("Select map".into()),
-                button(
-                    "SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps",
-                    "Official",
-                    Some(sel.system),
-                    true,
-                ),
-                button(
-                    "SkirmishMapSelectMenu.wnd:RadioButtonUserMaps",
-                    "Custom",
-                    Some(!sel.system),
-                    true,
-                ),
-            ];
-            for (index, map) in self.catalogs[sel.system as usize].iter().enumerate() {
+        if let Some(gallery) = self.browsing {
+            let mut controls = vec![MenuControl::ScreenTitle("Select map".into())];
+            controls.extend(COLLECTIONS.map(|(collection, name, label)| {
+                button(name, label, Some(collection == gallery.collection), true)
+            }));
+            for (index, sel) in self.entries(gallery.collection).into_iter().enumerate() {
+                let map = self.map(sel).unwrap();
                 controls.push(MenuControl::MapTile {
                     action: MenuAction::Select {
                         name: MAPS.into(),
@@ -277,15 +444,26 @@ impl Setup {
                     },
                     text: map.label.clone(),
                     enabled: true,
-                    selected: index == sel.index,
+                    selected: Some(sel) == gallery.selected,
+                    favorite: Some(self.library.favorites.contains(&map.id)),
                     map_path: map.path.clone(),
                     image: None,
                 });
             }
-            if let Some(map) = self.map(sel) {
+            let selected = gallery.selected.and_then(|sel| self.map(sel));
+            if let Some(map) = selected {
                 controls.push(preview(map, None));
             } else {
-                controls.push(MenuControl::Label("No maps in this category".into()));
+                controls.push(MenuControl::Label(
+                    match gallery.collection {
+                        Collection::Favorites => {
+                            "Click a star or press F on a selected map to save it here."
+                        }
+                        Collection::Recent => "Start a skirmish to see recent maps here.",
+                        _ => "No maps in this category.",
+                    }
+                    .into(),
+                ));
             }
             controls.push(button(
                 "SkirmishMapSelectMenu.wnd:ButtonBack",
@@ -297,9 +475,9 @@ impl Setup {
                 "SkirmishMapSelectMenu.wnd:ButtonOK",
                 "Select map",
                 None,
-                self.map(sel).is_some(),
+                selected.is_some(),
             ));
-            return screen(GALLERY, controls, None);
+            return screen(GALLERY, controls, self.library_warning.clone());
         }
         let map = self.map(self.active);
         let mut controls = vec![MenuControl::ScreenTitle("Skirmish".into())];
@@ -599,7 +777,12 @@ impl CnCGameEngine {
                     .into_iter()
                     .filter_map(|(path, label)| {
                         let meta = cache.find_map(&path)?;
-                        Some(Map { path, label, meta })
+                        Some(Map {
+                            id: MapId::new(system, &path),
+                            path,
+                            label,
+                            meta,
+                        })
                     })
                     .collect::<Vec<_>>()
             })
@@ -634,6 +817,12 @@ impl CnCGameEngine {
             catalogs,
             active,
             browsing: None,
+            library: MapLibrary::load(
+                self.gpui_menu
+                    .as_ref()
+                    .and_then(|h| h.user_data_root.as_deref()),
+            ),
+            library_warning: None,
             columns,
             cash,
             honors: Vec::new(),
@@ -701,7 +890,7 @@ impl CnCGameEngine {
         action: &MenuAction,
         edits: &[MenuTextEdit],
     ) -> Result<bool, String> {
-        if let Some(mut selected) = setup.browsing {
+        if let Some(gallery) = setup.browsing {
             if layout != GALLERY {
                 return Ok(false);
             }
@@ -710,34 +899,29 @@ impl CnCGameEngine {
                     setup.browsing = None
                 }
                 MenuAction::Press(name) if name == "SkirmishMapSelectMenu.wnd:ButtonOK" => {
-                    if let Some(map) = setup.map(selected) {
+                    if let Some(selected) = gallery.selected
+                        && let Some(map) = setup.map(selected)
+                    {
                         self.commit_native_map(map, selected.system);
                         setup.active = selected;
                         setup.browsing = None;
                         setup.error = None;
                     }
                 }
-                MenuAction::Press(name)
-                    if matches!(
-                        name.as_str(),
-                        "SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps"
-                            | "SkirmishMapSelectMenu.wnd:RadioButtonUserMaps"
-                    ) =>
-                {
-                    let system = name.ends_with("SystemMaps");
-                    if system != selected.system {
-                        setup.browsing = Some(if setup.active.system == system {
-                            setup.active
-                        } else {
-                            Selection { system, index: 0 }
-                        });
+                MenuAction::Press(name) => {
+                    if let Some(&(collection, _, _)) =
+                        COLLECTIONS.iter().find(|(_, id, _)| *id == name.as_str())
+                        && collection != gallery.collection
+                    {
+                        setup.browse(collection, gallery.selected.or(Some(setup.active)));
                     }
                 }
-                MenuAction::Select { name, index } if name == MAPS => {
-                    selected.index = *index;
-                    if setup.map(selected).is_some() {
-                        setup.browsing = Some(selected);
-                    }
+                MenuAction::Select { name, index } if name == MAPS || name == TOGGLE_FAVORITE => {
+                    let root = self
+                        .gpui_menu
+                        .as_ref()
+                        .and_then(|h| h.user_data_root.as_deref());
+                    setup.select_row(gallery, *index, name == TOGGLE_FAVORITE, root);
                 }
                 _ => {}
             }
@@ -779,9 +963,14 @@ impl CnCGameEngine {
                     );
                     return Ok(true);
                 }
-                "SkirmishGameOptionsMenu.wnd:ButtonSelectMap" => {
-                    setup.browsing = Some(setup.active)
-                }
+                "SkirmishGameOptionsMenu.wnd:ButtonSelectMap" => setup.browse(
+                    if setup.active.system {
+                        Collection::Official
+                    } else {
+                        Collection::Custom
+                    },
+                    Some(setup.active),
+                ),
                 "SkirmishGameOptionsMenu.wnd:ButtonReset" => {
                     let mut stats = SkirmishBattleHonors::new();
                     stats.clear();
@@ -832,6 +1021,14 @@ impl CnCGameEngine {
                     if self.with_receiving_menu_effects(|effects| {
                         options::simulate_skirmish_start_button_gadget_selected(effects)
                     })? {
+                        setup.library.record_start(map.id.clone());
+                        let root = self
+                            .gpui_menu
+                            .as_ref()
+                            .and_then(|h| h.user_data_root.as_deref());
+                        if let Err(error) = setup.library.save(root) {
+                            log::warn!("Could not save recent maps: {error}");
+                        }
                         game_client::shell_hooks::signal_ui_interaction(
                             game_client::shell_hooks::SHELL_SCRIPT_HOOK_SKIRMISH_CLOSED,
                         );
@@ -851,6 +1048,110 @@ impl CnCGameEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn gallery_setup() -> Setup {
+        Setup {
+            catalogs: [false, true].map(|system| {
+                vec![Map {
+                    id: MapId::new(system, "Maps/Lake/Lake.map"),
+                    path: "Maps/Lake/Lake.map".into(),
+                    label: "Lake (2)".into(),
+                    meta: MapMetaData::default(),
+                }]
+            }),
+            active: Selection {
+                system: true,
+                index: 0,
+            },
+            browsing: None,
+            library: MapLibrary::default(),
+            library_warning: None,
+            columns: Default::default(),
+            cash: Vec::new(),
+            honors: Vec::new(),
+            stats: Vec::new(),
+            error: None,
+        }
+    }
+
+    #[test]
+    fn map_library_round_trips_per_profile_and_preserves_unreadable_files() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut library = MapLibrary::default();
+        let key = MapId::new(true, r"Maps\Lake\LAKE.map");
+        library.favorites.insert(key.clone());
+        library.record_start(key);
+        library.save(Some(a.path())).unwrap();
+        let loaded = MapLibrary::load(Some(a.path()));
+        assert!(
+            loaded
+                .favorites
+                .contains(&MapId::new(true, "maps/lake/lake.map"))
+        );
+        assert_eq!(loaded.recent, library.recent);
+        assert!(MapLibrary::load(Some(b.path())).favorites.is_empty());
+        let file = b.path().join("MapLibrary.json");
+        std::fs::write(&file, b"broken").unwrap();
+        assert!(
+            MapLibrary::load(Some(b.path()))
+                .save(Some(b.path()))
+                .is_err()
+        );
+        assert_eq!(std::fs::read(file).unwrap(), b"broken");
+    }
+
+    #[test]
+    fn gallery_favorites_use_catalog_identity_and_do_not_commit_previews() {
+        let mut setup = gallery_setup();
+        let original = setup.active;
+        let custom = Selection {
+            system: false,
+            index: 0,
+        };
+        setup.browse(Collection::Custom, None);
+        setup.select_row(setup.browsing.unwrap(), 999, true, None);
+        assert!(setup.library.favorites.is_empty());
+        setup.select_row(setup.browsing.unwrap(), 0, true, None);
+        setup.browse(Collection::Favorites, Some(original));
+        assert_eq!(setup.entries(Collection::Favorites), [custom]);
+        assert_eq!(setup.browsing.unwrap().selected, Some(custom));
+        setup.select_row(setup.browsing.unwrap(), 0, false, None);
+        assert_eq!(setup.active, original);
+        assert!(setup.library.recent.is_empty());
+        setup.select_row(setup.browsing.unwrap(), 0, true, None);
+        assert_eq!(setup.browsing.unwrap().selected, None);
+        let screen = setup.screen(&SkirmishLobby::default());
+        assert!(
+            screen
+                .controls
+                .iter()
+                .any(|c| matches!(c, MenuControl::Action {
+            action: MenuAction::Press(id), enabled: false, ..
+        } if id.ends_with(":ButtonOK")))
+        );
+    }
+
+    #[test]
+    fn recent_maps_are_bounded_unique_and_resolve_installed_paths() {
+        let mut setup = gallery_setup();
+        for i in 0..20 {
+            setup
+                .library
+                .record_start(MapId::new(false, &format!("removed/{i}.map")));
+        }
+        let custom = Selection {
+            system: false,
+            index: 0,
+        };
+        for sel in [custom, setup.active, custom] {
+            let key = setup.map(sel).unwrap().id.clone();
+            setup.library.record_start(key);
+        }
+        assert_eq!(setup.library.recent.len(), 12);
+        assert_eq!(setup.entries(Collection::Recent), [custom, setup.active]);
+    }
+
     #[test]
     fn start_marker_uses_terrain_bounds_and_inverts_vertical_axis() {
         let mut meta = MapMetaData::default();
@@ -866,6 +1167,7 @@ mod tests {
             },
         );
         let map = Map {
+            id: MapId::new(true, "Maps/Test/Test.map"),
             path: "Maps/Test/Test.map".into(),
             label: "Test (2)".into(),
             meta,

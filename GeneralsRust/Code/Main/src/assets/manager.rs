@@ -797,11 +797,6 @@ impl AssetManager {
             }
         }
 
-        if let Some(mod_path) = &self.active_mod_path {
-            asset_paths.insert(0, mod_path.clone());
-            asset_paths.insert(1, mod_path.join("Data"));
-        }
-
         for language_path in self.language_specific_paths() {
             asset_paths.insert(0, language_path);
         }
@@ -841,14 +836,8 @@ impl AssetManager {
         // on this manager before any asset definitions are read, so starting
         // another application cannot modify a previously initialized owner.
         if let Some(path) = self.active_mod_path.clone() {
-            let path_text = path.to_string_lossy();
-            let result = if path.is_dir() {
-                self.load_user_mods(&path_text, "")
-            } else {
-                self.load_user_mods("", &path_text)
-            };
-            if let Err(error) = result {
-                warn!("Failed to load mod archive '{}': {}", path_text, error);
+            if let Err(error) = self.archive_system.mount_selected_mod(&path) {
+                warn!("Failed to load mod archive '{}': {}", path.display(), error);
             }
         }
         if let Err(e) = self.run_startup_maintenance() {
@@ -1242,6 +1231,12 @@ impl AssetManager {
         let mut seen = HashSet::new();
         let mut localization_dirs = Vec::new();
         for path in paths {
+            // A language subdirectory may also be underneath the mod pack.
+            // Keep its loose-file lookup but leave all pack BIGs for the
+            // final override pass, once the base scan is complete.
+            if self.active_mod_path.as_ref().is_some_and(|root| path.starts_with(root)) {
+                continue;
+            }
             let key = path.to_string_lossy().to_string();
             if !seen.insert(key.clone()) {
                 continue;
@@ -1254,6 +1249,9 @@ impl AssetManager {
             }
         }
 
+        if let Some(root) = self.active_mod_path.as_ref().filter(|path| path.is_dir()) {
+            localization_dirs.splice(..0, Self::discover_localization_dirs(root));
+        }
         if localization_dirs.is_empty() {
             localization_dirs.push(PathBuf::from("Data/Localization"));
             localization_dirs.push(PathBuf::from("Localization"));
@@ -1998,6 +1996,14 @@ impl AssetManager {
         self.archive_system.open_file_sync(filename)
     }
 
+    pub(crate) fn selected_mod(&self) -> Option<&Path> {
+        self.archive_system.selected_mod()
+    }
+
+    pub(crate) fn read_mod_definition(&mut self, path: &str) -> Result<Option<Vec<u8>>> {
+        self.archive_system.read_mod_definition(path)
+    }
+
     /// Read startup definitions through this application's mounted archive.
     /// The archive reads synchronously, so no asset lock crosses an await.
     pub(crate) fn read_ordered_ini_sources<'a>(
@@ -2739,7 +2745,7 @@ impl AssetSearchResults {
 
 /// Initialize the global asset manager
 pub async fn init_asset_manager(device: &wgpu::Device, queue: &wgpu::Queue) -> Result<()> {
-    init_asset_manager_with_sources(device, queue, &[], |_| Ok(()))
+    init_asset_manager_with_sources(device, queue, &[], None, |_| Ok(()))
         .await
         .map(|_| ())
 }
@@ -2750,12 +2756,16 @@ pub(crate) async fn init_asset_manager_with_sources<T>(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     archive_images: &[super::archive::ArchiveImage],
+    selected_mod: Option<&Path>,
     capture: impl FnOnce(&mut AssetManager) -> Result<T>,
 ) -> Result<(T, Arc<Mutex<AssetManager>>)> {
     let manager_create_start = Instant::now();
     info!("📂 Creating asset manager and loading BIG archives...");
 
     let mut manager = AssetManager::new()?;
+    if let Some(path) = selected_mod {
+        manager.active_mod_path = Some(path.to_owned());
+    }
     manager.archive_system.mount_images(archive_images)?;
     let manager_create_duration = manager_create_start.elapsed();
     info!(

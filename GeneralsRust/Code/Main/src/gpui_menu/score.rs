@@ -8,6 +8,9 @@ use gpui_kit::{
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+mod comparison;
+pub(super) use comparison::ReportTab;
+
 const HEADINGS: [&str; 8] = [
     "PlayerName",
     "UnitsBuilt",
@@ -58,6 +61,8 @@ pub(crate) struct ScoreSummary {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct ScoreRow {
     cells: [String; 8],
+    #[serde(default)]
+    totals: Option<[i32; 8]>,
     color: u32,
     #[serde(default)]
     icon: Option<PathBuf>,
@@ -111,7 +116,7 @@ impl ScoreSummary {
                 cells[0].push_str(" · ");
                 cells[0].push_str(&label("GUI:Observer", "Observer"));
             }
-            ScoreRow { cells, color: row.color, icon: None, icon_name: (!row.icon.is_empty()).then_some(row.icon) }
+            ScoreRow { cells, totals: row.counters, color: row.color, icon: None, icon_name: (!row.icon.is_empty()).then_some(row.icon) }
         }).collect();
         let tips: Vec<_> = snapshot.advice.advice.iter().take(snapshot.advice.num_tips.max(0) as usize)
             .filter(|key| !key.is_empty()).map(|key| label(key, "")).filter(|tip| !tip.is_empty()).collect();
@@ -194,6 +199,7 @@ impl ScoreSummary {
                 }
                 Some(ScoreRow {
                     cells,
+                    totals: None,
                     color,
                     icon: None,
                     icon_name: image_name(&format!("{WINNER}{row}")),
@@ -312,12 +318,23 @@ impl ScoreSummary {
         }).fold(104., f32::max).min(208.)
     }
 
-    pub(super) fn render(&self, colors: &ColorTokens, classic: bool, window: &gpui_kit::Window) -> AnyElement {
+    pub(super) fn has_comparisons(&self) -> bool {
+        self.rows.iter().any(|row| row.totals.is_some())
+    }
+
+    pub(super) fn render(
+        &self,
+        colors: &ColorTokens,
+        classic: bool,
+        window: &gpui_kit::Window,
+        tabs: Option<(ReportTab, gpui_kit::Entity<ReportTab>)>,
+    ) -> AnyElement {
         if self.rows.is_empty() && self.advice.is_none() {
             return div().flex().items_center().justify_center().p_6()
                 .text_sm().text_color(rgb(0xb9cde0))
                 .child("No match statistics available.").into_any_element();
         }
+        let active = tabs.as_ref().map(|(tab, _)| *tab).unwrap_or_default();
         let roster = if classic { 0. } else { self.roster_width(window) };
         let yellow = rgb(if classic { 0xbaff0c } else { 0xffd58a });
         let outline = rgba(if classic { 0x5268d8b8 } else { 0x39536fff });
@@ -410,7 +427,10 @@ impl ScoreSummary {
             .when(classic, |panel| panel.gap_3().border_1().border_t_2())
             .border_color(outline)
             .bg(rgba(0x040a14d8))
-            .child(
+            .children(tabs.map(|(tab, state)| comparison::tabs(tab, state)))
+            .child(if active != ReportTab::Summary {
+                comparison::chart(self, active, roster)
+            } else {
                 div()
                     .when(classic, |d| d.flex_1())
                     .min_h(px(0.))
@@ -426,8 +446,9 @@ impl ScoreSummary {
                         // WND WinColor stores ARGB. GPUI rgba expects RGBA.
                         row(&entry.cells, false, entry.icon.as_deref(), idx % 2 == 1, Some(entry.color))
                             .text_color(if classic { rgba(entry.color.rotate_left(8)) } else { rgba(0xeaf2faff) })
-                    })),
-            )
+                    }))
+                    .into_any_element()
+            })
             .children(self.advice.as_ref().map(|(title, tips)| {
                 div()
                     .relative()

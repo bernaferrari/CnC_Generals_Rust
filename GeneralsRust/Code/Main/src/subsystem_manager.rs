@@ -652,7 +652,82 @@ pub(crate) trait ReceivingClientPhaseDriver {
     ) -> Result<()>;
 }
 
+/// A short release keeps consecutive salvos from pumping the music or
+/// dialogue buses. Only the gain of new, ordinary world samples changes.
+#[derive(Default)]
+struct BattleMix {
+    mode: i32,
+    last: Option<std::time::Instant>,
+    load: f32,
+}
+
+impl BattleMix {
+    fn volume(
+        &mut self,
+        now: std::time::Instant,
+        event: &crate::game_logic::AudioEventRequest,
+        info: &game_engine::common::audio::AudioEventInfo,
+    ) -> Option<f32> {
+        use game_engine::common::audio::audio_event_rts::{AudioPriority, AudioType, ST_WORLD};
+        // AudioEventInfo.h ST_VOICE. World-space acknowledgements and
+        // high-priority callouts must not be masked by combat.
+        const VOICE: u32 = 0x10;
+        if self.mode == 0 || event.is_looping || event.stop || event.unit_response
+            || event.variation_memory_key.is_some()
+            || info.sound_type != AudioType::SoundEffect
+            || info.type_field & (ST_WORLD | VOICE) != ST_WORLD
+            || matches!(info.priority, AudioPriority::High | AudioPriority::Critical)
+        {
+            return event.volume;
+        }
+        let level = event.volume.filter(|v| *v != -1.).unwrap_or(info.volume);
+        if level <= 0. || !level.is_finite() {
+            return event.volume;
+        }
+        let elapsed = self.last.replace(now)
+            .map_or(1., |last| now.saturating_duration_since(last).as_secs_f32());
+        self.load = if elapsed >= 1. { 0. } else { self.load * (-elapsed / 0.16).exp() };
+        let pressure = self.load;
+        self.load = (self.load + level.min(1.)).min(12.);
+        let reduced = if self.mode == 2 {
+            // Compress peaks gently above the knee, preserving quiet ambience.
+            (level.min(0.3) + (level - 0.3).max(0.) * 0.25) / (1. + pressure * 0.55).sqrt()
+        } else {
+            level / (1. + pressure * 0.27).sqrt()
+        };
+        (reduced < level).then_some(reduced).or(event.volume)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn battle_mix_recovers_between_bursts_and_protects_world_voices() {
+    use game_engine::common::audio::audio_event_rts::{AudioPriority, AudioType, ST_WORLD};
+    let mut mix = BattleMix { mode: 1, ..Default::default() };
+    let mut info = game_engine::common::audio::AudioEventInfo::default();
+    info.sound_type = AudioType::SoundEffect;
+    info.priority = AudioPriority::Normal;
+    info.type_field = ST_WORLD;
+    info.volume = 0.9;
+    let event = crate::game_logic::AudioEventRequest::new("Test");
+    let now = std::time::Instant::now();
+    assert_eq!(mix.volume(now, &event, &info), None);
+    let overlap = mix.volume(now, &event, &info).unwrap();
+    assert!(overlap > 0. && overlap < 0.9);
+    info.priority = AudioPriority::Critical;
+    assert_eq!(mix.volume(now, &event, &info), None);
+    info.priority = AudioPriority::Normal;
+    info.type_field |= 0x10;
+    assert_eq!(mix.volume(now, &event, &info), None);
+    info.type_field = ST_WORLD;
+    let later = now + std::time::Duration::from_secs(2);
+    assert_eq!(mix.volume(later, &event, &info), None);
+    mix.mode = 2;
+    assert!(mix.volume(later, &event, &info).unwrap() < overlap);
+}
+
 pub struct AudioManagerSubsystem {
+    battle_mix: BattleMix,
     audio_manager: Option<crate::assets::audio::AudioManager>,
     _music_on: bool,
     _sounds_on: bool,
@@ -679,6 +754,12 @@ impl Default for AudioManagerSubsystem {
 }
 
 impl AudioManagerSubsystem {
+    pub(crate) fn set_battle_mix(&mut self, mode: i32) {
+        if mode != self.battle_mix.mode {
+            self.battle_mix = BattleMix { mode, ..Default::default() };
+        }
+    }
+
     pub fn new() -> Self {
         Self {
             audio_manager: None,
@@ -691,6 +772,7 @@ impl AudioManagerSubsystem {
             common_audio_device: None,
             audio_instance: game_engine::common::audio::AudioInstance::default(),
             voice_variation_indexes: HashMap::new(),
+            battle_mix: BattleMix::default(),
             common_audio_handles: Vec::new(),
         }
     }
@@ -945,6 +1027,13 @@ impl AudioManagerSubsystem {
                             let mut manager = manager
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            let volume = if self.battle_mix.mode != 0
+                                && let Some(info) = manager.find_audio_event_info(&event.event_type)
+                            {
+                                self.battle_mix.volume(std::time::Instant::now(), &event, &info)
+                            } else {
+                                event.volume
+                            };
                             crate::assets::audio::play_admitted_sound_at(
                                 &mut manager,
                                 &self.audio_instance,
@@ -952,7 +1041,7 @@ impl AudioManagerSubsystem {
                                 position,
                                 object.as_ref(),
                                 event.player_index,
-                                event.volume,
+                                volume,
                                 &locality,
                                 event
                                     .script_audio_policy
@@ -1106,6 +1195,7 @@ impl SubsystemInterface for AudioManagerSubsystem {
             audio_manager.stop_all_sounds();
         }
         self.queued_events.clear();
+        self.battle_mix.last = None;
         self.looping_object_audio.clear();
         // Miles reset covers Main, menu, direct and Drawable output grouped
         // under this engine's instance on the application mixer.

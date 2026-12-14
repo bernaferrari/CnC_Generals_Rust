@@ -111,6 +111,7 @@ pub(crate) struct Hud {
     pointer_radius: f32,
     damage: Option<damage::Marker>,
     placement: Option<placement::PlacementHint>,
+    tactical_view: Option<crate::presentation_frame::camera::viewport::TacticalViewport>,
     grid_keys: bool,
     idle_button: Option<(Rect, i32)>,
     status: Vec<(Rect, String, i32)>,
@@ -755,6 +756,7 @@ impl CnCGameEngine {
             if self.control_bar.native_hud() {
                 // The native grid and queue read the latest simulation snapshot
                 // at paint time, independently of the compatibility draw list.
+                hud.tactical_view = Some(self.game_logic.session_view.camera.viewport);
                 hud.native_frame = self.last_presentation_frame.as_ref().map(|frame| {
                     (frame.frame.0, self.game_client.diplomacy().is_active())
                 });
@@ -1212,6 +1214,10 @@ impl Hud {
         log::trace!("HUD icon {} clock {:?}", win.get_name(), icon.clock.map(|c| c.percent));
         self.icons.push(icon);
         self.delegated.push(win.get_id());
+    }
+
+    pub(super) fn has_standalone_overlay(&self) -> bool {
+        self.outcome.is_some() || self.placement.is_some() || self.damage.is_some() || self.pointer_radius > 0.
     }
 
     pub(super) fn paint_pointer(&self, layer: Div, window: &Window) -> Div {

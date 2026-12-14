@@ -1264,7 +1264,7 @@ impl BigFileSystem {
         file_mask: &str,
         overwrite: bool,
     ) -> io::Result<bool> {
-        self.load_big_files_from_directory_inner(dir, file_mask, overwrite, None)
+        self.load_big_files_from_directory_inner(dir, file_mask, overwrite, false, None)
     }
 
     pub(super) fn load_startup_big_files(&mut self, paths: &[PathBuf]) {
@@ -1284,6 +1284,7 @@ impl BigFileSystem {
                 path.to_string_lossy().as_ref(),
                 "*.big",
                 false,
+                true,
                 overlapping_roots.then_some(&mut listings),
             );
         }
@@ -1294,6 +1295,7 @@ impl BigFileSystem {
         dir: &str,
         file_mask: &str,
         overwrite: bool,
+        startup_scan: bool,
         mut listings: Option<&mut StartupArchiveDirectories>,
     ) -> io::Result<bool> {
         use std::collections::VecDeque;
@@ -1328,7 +1330,10 @@ impl BigFileSystem {
             let Some(name) = name.to_str() else {
                 return false;
             };
-            if name.starts_with('.') {
+            // A portable profile can live inside the install or working
+            // directory. Auto-discovery must not enable every installed mod.
+            // Explicit directory mounts still recurse into their own packs.
+            if name.starts_with('.') || (startup_scan && name.eq_ignore_ascii_case("Mods")) {
                 return true;
             }
             if is_cargo_root
@@ -1693,6 +1698,17 @@ impl BigFileSystem {
                 data: Some(data),
                 stream: None,
             }))
+        }
+    }
+
+    // C++ ArchiveFileSystem::loadMods mounts a single BIG or a directory
+    // after the retail archives, with replacement enabled in both cases.
+    pub(super) fn mount_user_mod(&mut self, path: &Path) -> io::Result<()> {
+        if path.is_dir() {
+            self.load_big_files_from_directory(&path.to_string_lossy(), "*.big", true)?;
+            Ok(())
+        } else {
+            self.open_archive_file(path)
         }
     }
 
@@ -2081,6 +2097,10 @@ impl BigArchiveBackend {
         {
             self.search_paths.push(incoming.to_path_buf());
         }
+    }
+
+    pub(super) fn mount_user_mod(&mut self, path: &Path) -> io::Result<()> {
+        self.big_system.mount_user_mod(path)
     }
 
     /// Mount an application-supplied BIG image in the Common filesystem.
@@ -2659,6 +2679,19 @@ mod tests {
         assert!(snapshot.contains(event));
         assert_eq!(snapshot.read_file(event).unwrap().unwrap(), b"speech");
         assert!(!snapshot.contains(r"Data\Audio\Speech\xg1hu106.wav"));
+    }
+
+    #[test]
+    fn startup_scan_skips_unselected_mods_but_explicit_pack_still_mounts() {
+        let root = tempfile::tempdir().unwrap();
+        let pack = root.path().join("Profile/Mods/Pack");
+        std::fs::create_dir_all(&pack).unwrap();
+        create_test_big_file(pack.join("Custom.big").to_str().unwrap()).unwrap();
+        let mut system = BigFileSystem::new();
+        system.load_startup_big_files(&[root.path().to_owned()]);
+        assert_eq!(system.loaded_archive_count(), 0);
+        system.mount_user_mod(&pack).unwrap();
+        assert_eq!(system.loaded_archive_count(), 1);
     }
 
     #[test]

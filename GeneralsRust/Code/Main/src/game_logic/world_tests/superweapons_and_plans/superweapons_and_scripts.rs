@@ -1840,6 +1840,39 @@ fn queue_factory_exit_follows_snapped_production_path() {
 }
 
 #[test]
+fn factory_exit_dozer_drives_out_immediately_before_rally_on_a_loaded_map() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+    use glam::Vec3;
+
+    let mut logic = GameLogic::new();
+    ensure_test_player_for_team(&mut logic, Team::China);
+    let mut factory = ThingTemplate::new("Factory");
+    factory.add_kind_of(KindOf::Structure).set_health(1000.0);
+    logic.templates.insert("Factory".into(), factory);
+    let mut vehicle = ThingTemplate::new("FactoryDozer");
+    vehicle.add_kind_of(KindOf::Vehicle).set_health(100.0);
+    logic.templates.insert("FactoryDozer".into(), vehicle);
+    let start = Vec3::new(100.0, 0.0, 100.0);
+    let door = Vec3::new(161.0, 0.0, 118.0);
+    let rally = Vec3::new(240.0, 0.0, 220.0);
+    let producer = logic.create_object("Factory", Team::China, start).unwrap();
+    let id = logic
+        .create_object("FactoryDozer", Team::China, start)
+        .unwrap();
+    logic.force_map_loaded_for_path_test(true);
+    logic.follow_exit_production_path(id, &[door, rally], Some(producer));
+
+    let unit = logic.host_object(id).unwrap();
+    assert!(!unit.waiting_for_path && unit.status.moving);
+    assert!(!unit.can_path_through_units);
+    assert_eq!(unit.ignored_obstacle_id, Some(producer));
+    assert_eq!(unit.movement.target_position, Some(door));
+    assert_eq!(unit.movement.path[0], start);
+    assert_eq!(unit.movement.path[1], door);
+    assert_eq!(unit.movement.path.last(), Some(&rally));
+}
+
+#[test]
 fn queue_exit_with_a_rally_keeps_the_next_segment() {
     use crate::game_logic::buildings::BuildingType;
     use crate::game_logic::{

@@ -9,6 +9,22 @@ pub struct NativeParticleFrame {
     pub(super) mirror: Option<game_client::effects::particle_renderer::ParticleRenderFrame>,
 }
 
+impl NativeParticleFrame {
+    pub(crate) fn soften_ground_contacts(&mut self, sample: impl Fn(f32, f32) -> (f32, [f32; 3])) {
+        self.scene.soften_ground_contacts(&sample);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.soften_ground_contacts(sample);
+        }
+    }
+
+    pub(crate) fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
+        self.scene.apply_sprite_preferences(original, gentle);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.apply_sprite_preferences(original, gentle);
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct ParticleCamera {
     pub(super) uniforms: ParticleUniforms,

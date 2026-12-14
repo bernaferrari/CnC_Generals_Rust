@@ -1353,6 +1353,18 @@ impl Object {
         }) {
             return false;
         }
+        self.shadow_receiver_visible(bits)
+    }
+
+    /// Sinking turns off the original flat decal. A posed infantry contact
+    /// can instead fade per limb as it descends below the receiving terrain.
+    pub(crate) fn sinking_infantry_contact(&self, bits: u32) -> bool {
+        self.slow_death.as_ref().is_some_and(|death| {
+            death.is_active() && self.slow_death_hides_shadow(death.sink_rate_per_frame)
+        }) && self.shadow_receiver_visible(bits)
+    }
+
+    fn shadow_receiver_visible(&self, bits: u32) -> bool {
         // C++ W3DModelDraw::allocateShadows / setModelState: Shadow == NONE allocates nothing.
         if bits == 0 {
             return false;

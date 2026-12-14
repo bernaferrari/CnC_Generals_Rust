@@ -274,11 +274,35 @@ impl CampaignManager {
         &mut self,
         store: &game_engine::common::ini::ini_campaign::CampaignStore,
     ) {
+        // Reloading a mod can reorder both vectors. A retained index could silently
+        // switch a running campaign (or its next checkpoint) to an unrelated map.
+        let active = self.get_current_campaign().map(|campaign| {
+            (
+                campaign.name.clone(),
+                campaign.is_challenge_campaign,
+                self.get_current_mission().map(|mission| mission.name.clone()),
+            )
+        });
         self.campaign_list = store
             .campaign_names()
             .iter()
             .filter_map(|name| store.get_campaign(name).map(Campaign::from))
             .collect();
+        if let Some((name, challenge, mission)) = active {
+            let Some(index) = self.campaign_list.iter().position(|campaign| {
+                campaign.name == name && campaign.is_challenge_campaign == challenge
+            }) else {
+                self.set_campaign("");
+                return;
+            };
+            self.current_campaign = Some(index);
+            self.current_mission = mission.as_ref().and_then(|name| {
+                self.campaign_list[index].missions.iter().position(|m| &m.name == name)
+            });
+            if mission.is_some() && self.current_mission.is_none() {
+                self.set_campaign("");
+            }
+        }
     }
 
     /// Find a campaign by name (case-insensitive).
@@ -309,8 +333,9 @@ impl CampaignManager {
     /// Matches C++ CampaignManager::getNextMission() - returns NULL at end.
     pub fn get_next_mission(&self) -> Option<&Mission> {
         let campaign = self.get_current_campaign()?;
-        let current_mission = self.get_current_mission();
-        campaign.get_next_mission(current_mission)
+        // Campaign::get_next_mission(None) means *start* a campaign.
+        // At the end of a run, peeking must agree with goto_next_mission.
+        campaign.get_next_mission(Some(self.get_current_mission()?))
     }
 
     /// Advance to the next mission. Matches C++ CampaignManager::gotoNextMission().
@@ -397,6 +422,7 @@ impl CampaignManager {
 
         self.current_campaign = None;
         self.current_mission = None;
+        self.victorious = false;
         self.current_rank_points = 0;
         self.difficulty = GameDifficulty::Normal;
         self.challenge_game_info = None;
@@ -405,7 +431,14 @@ impl CampaignManager {
     pub fn new_campaign(&mut self, name: String) -> &mut Campaign {
         let name_lower = name.to_lowercase();
 
-        self.campaign_list.retain(|c| c.name != name_lower);
+        if let Some(removed) = self.campaign_list.iter().position(|c| c.name == name_lower) {
+            self.campaign_list.remove(removed);
+            match self.current_campaign {
+                Some(index) if index == removed => self.set_campaign(""),
+                Some(index) if index > removed => self.current_campaign = Some(index - 1),
+                _ => {}
+            }
+        }
 
         self.campaign_list.push(Campaign::with_name(name_lower));
         self.campaign_list.last_mut().unwrap()
@@ -654,6 +687,8 @@ impl CampaignManager {
         &mut self,
         state: game_engine::System::CampaignManagerXferState,
     ) {
+        // Victory describes the outgoing battle and is not part of the v5 snapshot.
+        self.victorious = false;
         self.set_campaign_and_mission(&state.campaign, &state.mission);
         self.current_rank_points = state.rank_points;
         self.difficulty = match state.difficulty {
@@ -699,6 +734,7 @@ impl CampaignManager {
         }
 
         if xfer.is_loading() {
+            self.victorious = false;
             self.set_campaign_and_mission(&current_campaign_name, &current_mission_name);
         }
 
@@ -1123,6 +1159,57 @@ mod tests {
         assert!(manager.goto_next_mission().is_none());
         assert!(manager.get_current_mission().is_none());
         assert!(manager.get_current_map().unwrap_or_default().is_empty());
+    }
+
+    #[test]
+    fn campaign_reload_keeps_the_mission_by_name_across_reordering() {
+        let mut manager = CampaignManager::new();
+        manager.new_campaign("intro".into());
+        let usa = manager.new_campaign("USA".into());
+        usa.first_mission = "first".into();
+        usa.new_mission("first".into());
+        usa.new_mission("second".into());
+        manager.set_campaign_and_mission("usa", "second");
+        manager.new_campaign("intro".into());
+        assert_eq!(manager.get_current_mission().unwrap().name, "second");
+
+        let mut store = game_engine::common::ini::ini_campaign::CampaignStore::new();
+        store.add_campaign(IniCampaign::with_name("intro".into()));
+        let mut usa = IniCampaign::with_name("usa".into());
+        usa.first_mission = "first".into();
+        usa.new_mission("second".into()).map_name = "remastered.map".into();
+        usa.new_mission("first".into());
+        store.add_campaign(usa);
+        manager.install_definitions(&store);
+        assert_eq!(manager.get_current_map().as_deref(), Some("remastered.map"));
+        assert_eq!(manager.get_current_mission_number(), Some(0));
+        store.get_campaign_mut("usa").unwrap().missions.remove(0);
+        manager.install_definitions(&store);
+        assert!(manager.get_current_campaign().is_none());
+        assert!(manager.get_current_map().is_none());
+    }
+
+    #[test]
+    fn restored_campaign_forgets_outgoing_victory_and_stops_after_final_mission() {
+        let mut manager = CampaignManager::new();
+        let usa = manager.new_campaign("USA".into());
+        usa.first_mission = "first".into();
+        usa.new_mission("first".into()).next_mission = "second".into();
+        usa.new_mission("second".into());
+        manager.set_campaign_and_mission("usa", "second");
+        manager.set_rank_points(71);
+        manager.set_difficulty(GameDifficulty::Hard);
+        let saved = manager.capture_logic_chunk_state();
+        manager.set_campaign("usa");
+        manager.set_victorious(true);
+        manager.apply_logic_chunk_state(saved);
+        assert!(!manager.is_victorious());
+        assert_eq!(manager.get_current_mission().unwrap().name, "second");
+        assert_eq!(manager.capture_logic_chunk_state().rank_points, 71);
+        assert_eq!(manager.get_game_difficulty(), GameDifficulty::Hard);
+        assert!(manager.goto_next_mission().is_none());
+        assert!(manager.get_next_mission().is_none());
+        assert!(manager.get_current_map().is_none());
     }
 
     #[test]

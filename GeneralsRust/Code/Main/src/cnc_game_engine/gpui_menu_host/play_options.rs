@@ -6,6 +6,40 @@ use super::{
 use crate::gpui_menu::options_style::BuildShortcuts;
 use game_engine::common::user_preferences::UserPreferences;
 
+use game_client::gui::control_bar::control_bar::NativeHudPosition;
+
+impl super::super::CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn sync_hud_position(&mut self) {
+        if !self.control_bar.native_hud() || !matches!(self.current_state,
+            super::super::GameState::InGame | super::super::GameState::Paused) {
+            return;
+        }
+        let position = if self.presentation_or_boot_in_replay_game() {
+            NativeHudPosition::Bottom
+        } else {
+            match self.gpui_menu.as_ref().map(|host| host.play_value("HudPosition")) {
+                Some(1) => NativeHudPosition::Right,
+                Some(2) => NativeHudPosition::Left,
+                _ => NativeHudPosition::Bottom,
+            }
+        };
+        self.control_bar.set_native_position(position);
+        self.control_bar.sync_native_viewport(&mut self.game_logic.session_view.camera);
+    }
+
+    pub(in crate::cnc_game_engine) fn side_hud(&self) -> bool {
+        self.control_bar.native_side()
+    }
+
+    pub(in crate::cnc_game_engine) fn left_hud(&self) -> bool {
+        self.control_bar.native_left()
+    }
+
+    pub(in crate::cnc_game_engine) fn right_hud(&self) -> bool {
+        self.control_bar.native_right()
+    }
+}
+
 const PLAY_PREFIX: &str = "GPUI:Play:";
 
 impl GpuiMenuHost {
@@ -38,6 +72,10 @@ impl GpuiMenuHost {
         self.play.assigned(b'p')
     }
 
+    pub(in crate::cnc_game_engine) fn active_build_shortcuts(&self) -> BuildShortcuts {
+        self.play.build_shortcuts()
+    }
+
     /// Apply a GPUI-only choice to this host's draft. The separate menu
     /// window exposes the renderer cap but has no in-match control settings.
     pub(super) fn select_option(
@@ -68,7 +106,8 @@ impl GpuiMenuHost {
         };
         // A change of control style or key layout can hide subsequent
         // requests already queued by the previous frame.
-        if !self.pending_modern_camera && key != "UnitChatter" && !key.starts_with("Autosave")
+        if key == "HudPosition" && !self.hud_enabled
+            || !self.pending_modern_camera && (key.starts_with("Modern") || key.starts_with("Letter"))
             || key.starts_with("Letter") && self.draft.value("ModernKeys") != 0
         {
             return false;
@@ -88,10 +127,28 @@ const SPEED: &[i32] = &[100, 50, 75, 125, 150, 200];
 const PERCENT: &[&str] = &["100%", "50%", "75%", "125%", "150%", "200%"];
 const SETTINGS: &[Choice] = &[
     Choice {
+        key: "ParticleEffects",
+        title: "Particle effects",
+        values: &[2, 1, 0],
+        labels: &["Enhanced", "Gentle", "Original"],
+    },
+    Choice {
+        key: "HudPosition",
+        title: "HUD position",
+        values: &[0, 1, 2],
+        labels: &["Bottom", "Right", "Left"],
+    },
+    Choice {
         key: "UnitChatter",
         title: "Unit chatter",
         values: &[3, 8, 0],
         labels: &["Balanced", "Quiet", "Classic"],
+    },
+    Choice {
+        key: "BattleMix",
+        title: "Battle mix",
+        values: &[0, 1, 2],
+        labels: &["Original", "Balanced", "Night"],
     },
     Choice {
         key: "AutosaveMinutes",
@@ -228,7 +285,12 @@ pub(super) struct PlayOptions {
 impl Default for PlayOptions {
     fn default() -> Self {
         Self {
-            indices: [0; SETTINGS.len()],
+            indices: std::array::from_fn(|index| {
+                let choice = &SETTINGS[index];
+                if choice.key == "AutosaveMinutes" {
+                    choice.values.iter().position(|v| *v == 5).unwrap()
+                } else { 0 }
+            }),
             letters: *b"abcdefghijklmnopqrstuvwxyz",
         }
     }
@@ -241,7 +303,7 @@ impl PlayOptions {
                 .values
                 .iter()
                 .position(|v| Some(*v) == p.get_int(s.key))
-                .unwrap_or(0);
+                .unwrap_or(result.indices[i]);
         }
         if let Some(keys) = p.get_string("ModernLetterKeys") {
             let mut sorted = keys.as_bytes().to_vec();
@@ -307,6 +369,10 @@ impl PlayOptions {
             copy: self.assigned(b'q'),
             rotate: self.assigned(b'r'),
             grid: self.value("ModernKeys") == 1,
+            wasd: self.value("ModernKeys") == 2,
+            pause: self.assigned(b'p'),
+            planning: self.value("ModernPlanning") == 1,
+            attack_move: self.value("ModernAttackMove") == 1,
         }
     }
 
@@ -325,6 +391,7 @@ impl PlayOptions {
         controls: &mut Vec<MenuControl>,
         sections: &mut Vec<OptionsSection>,
         modern: bool,
+        native_hud: bool,
     ) {
         let mut row = |key: &str,
                        title: String,
@@ -363,11 +430,32 @@ impl PlayOptions {
             if !modern && s.key.starts_with("Modern") {
                 continue;
             }
-            if s.key == "UnitChatter" {
+            if s.key == "HudPosition" && !native_hud {
+                continue;
+            }
+            if matches!(s.key, "ParticleEffects" | "HudPosition") {
+                if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
+                    let hint = match (s.key, self.value(s.key)) {
+                        ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
+                        (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
+                        (_, 1) => "Keep the soft edges with less movement inside each effect.",
+                        _ => "Animate smoke, flames, water and ground effects.",
+                    };
+                    let mut choice = row(s.key, s.title.into(),
+                        s.labels.iter().map(|x| x.to_string()).collect(), self.indices[i], Some(hint.into()));
+                    choice.compact = false;
+                    display.rows.push(choice);
+                }
+                continue;
+            }
+            if matches!(s.key, "UnitChatter" | "BattleMix") {
                 if let Some(audio) = sections.iter_mut().find(|section| section.area == OptionsArea::Audio) {
-                    let hint = match self.value(s.key) {
-                        0 => "Units respond at the original frequency.",
-                        8 => "At least 8 seconds between replies. Alerts are unchanged.",
+                    let hint = match (s.key, self.value(s.key)) {
+                        ("BattleMix", 1) => "Soften overlapping battlefield sounds while keeping alerts clear.",
+                        ("BattleMix", 2) => "Tame loud effects and soften bursts for quieter play.",
+                        ("BattleMix", _) => "Use the original balance for battlefield sounds.",
+                        (_, 0) => "Units respond at the original frequency.",
+                        (_, 8) => "At least 8 seconds between replies. Alerts are unchanged.",
                         _ => "At least 3 seconds between replies. Alerts are unchanged.",
                     };
                     let mut choice = row(s.key, s.title.into(),
@@ -484,6 +572,57 @@ mod tests {
     }
 
     #[test]
+    fn particle_styles_are_display_preferences_independent_of_controls() {
+        for modern in [true, false] {
+            let mut host = GpuiMenuHost::new_in_process(None, None);
+            host.pending_modern_camera = modern;
+            assert!(host.select_option("GPUI:Play:ParticleEffects", 2, &mut 60));
+            assert_eq!(host.draft.value("ParticleEffects"), 0);
+            assert_eq!(host.play.value("ParticleEffects"), 2);
+            let mut controls = Vec::new();
+            let mut sections = vec![OptionsSection {
+                area: OptionsArea::Display, heading: "DISPLAY".into(), rows: vec![],
+            }];
+            host.draft.project(&mut controls, &mut sections, modern, true);
+            let row = &sections[0].rows[0];
+            assert_eq!(row.caption.as_deref(), Some("Particle effects"));
+            let MenuControl::Choices(choices) = &controls[row.index] else { panic!("missing picker") };
+            assert_eq!(choices.current_text, "Original");
+        }
+    }
+
+    #[test]
+    fn hud_position_is_gpui_only_and_round_trips_without_changing_orders() {
+        let mut host = GpuiMenuHost::new_in_process(None, Some("wnd"));
+        let mut profile = UserPreferences::new();
+        for modern in [false, true] {
+            host.pending_modern_camera = modern;
+            for native in [false, true] {
+                host.hud_enabled = native;
+                let mut controls = Vec::new();
+                let mut sections = vec![OptionsSection {
+                    area: OptionsArea::Display, heading: "Display".into(), rows: vec![],
+                }];
+                host.draft.project(&mut controls, &mut sections, modern, native);
+                assert_eq!(sections[0].rows.iter().any(|row|
+                    row.caption.as_deref() == Some("HUD position")), native);
+                for position in [1, 2, 0] {
+                    assert_eq!(host.select_option("GPUI:Play:HudPosition", position, &mut 60), native);
+                    if native {
+                        host.draft.save(&mut profile);
+                        assert_eq!(PlayOptions::read(&profile).value("HudPosition"), position as i32);
+                    }
+                    assert_eq!(host.play.value("HudPosition"), 0);
+                    assert_eq!(host.pending_modern_camera, modern);
+                }
+                assert!(!host.select_option("GPUI:Play:HudPosition", 3, &mut 60));
+            }
+        }
+        profile.set_int("HudPosition", -1);
+        assert_eq!(PlayOptions::read(&profile).value("HudPosition"), 0);
+    }
+
+    #[test]
     fn chatter_is_in_audio_with_either_control_style() {
         use crate::game_logic::{AudioEventRequest, audio_dispatch_impl::UnitVoiceSlot};
         for modern in [true, false] {
@@ -493,8 +632,9 @@ mod tests {
                 heading: "AUDIO".into(),
                 rows: vec![],
             }];
-            PlayOptions::default().project(&mut controls, &mut sections, modern);
-            assert_eq!(sections[0].rows.len(), 1);
+            PlayOptions::default().project(&mut controls, &mut sections, modern, true);
+            assert_eq!(sections[0].rows.len(), 2);
+            assert_eq!(sections[0].rows[1].caption.as_deref(), Some("Battle mix"));
             let row = &sections[0].rows[0];
             assert_eq!(row.caption.as_deref(), Some("Unit chatter"));
             let MenuControl::Choices(choices) = &controls[row.index] else { panic!("missing picker") };
@@ -537,13 +677,22 @@ mod tests {
         assert!(host.draft.select("Letter17", 23));
         let keys = host.draft.build_shortcuts();
         assert_eq!((keys.copy, keys.rotate, keys.grid), ('P', 'X', false));
+        assert_eq!(keys.pause, 'Q');
         assert_eq!(host.draft.mapped("x"), Some("r"));
         assert_eq!(host.planning_key(), 'P');
+        assert_eq!(host.active_build_shortcuts().copy_chord(), "Q");
         host.play = host.draft.clone();
         assert_eq!(host.planning_key(), 'Q');
+        assert_eq!(host.active_build_shortcuts().copy_chord(), "P");
         assert!(host.draft.select("ModernKeys", 1));
         let keys = host.draft.build_shortcuts();
         assert_eq!((keys.copy, keys.rotate, keys.grid), ('Q', 'R', true));
+        assert_eq!(keys.pause, 'P');
+        assert!(host.draft.select("ModernKeys", 2));
+        assert!(host.draft.select("ModernPlanning", 1));
+        assert!(host.draft.select("ModernAttackMove", 1));
+        let keys = host.draft.build_shortcuts();
+        assert!(keys.wasd && !keys.grid && keys.planning && keys.attack_move);
     }
 
     #[test]

@@ -924,6 +924,7 @@ impl GameLogic {
                         effects,
                         environment,
                         self.world_services.terrain(),
+                        &self.pathfinding_system.grid,
                         &self.logic_random,
                         |view| {
                             receiver.record_impact_wave_with_view(
@@ -1226,6 +1227,7 @@ impl GameLogic {
                             effects,
                             &fx_operation_environment,
                             self.world_services.terrain(),
+                            &self.pathfinding_system.grid,
                             &self.logic_random,
                             |view| {
                                 obj.apply_topple_with_fx(
@@ -2530,6 +2532,7 @@ impl GameLogic {
                     effects,
                     &fx_operation_environment,
                     self.world_services.terrain(),
+                    &self.pathfinding_system.grid,
                     &self.logic_random,
                     |view| receiver.advance_particle_intensity_schedule_with_effects(fx_arg_0, view),
                 )
@@ -2562,6 +2565,7 @@ impl GameLogic {
                     effects,
                     &fx_operation_environment,
                     self.world_services.terrain(),
+                    &self.pathfinding_system.grid,
                     &self.logic_random,
                     |view| receiver.bind_beam_source_axes_with_effects(fx_arg_0, view),
                 )
@@ -2606,6 +2610,7 @@ impl GameLogic {
                 effects,
                 &fx_operation_environment,
                 self.world_services.terrain(),
+                &self.pathfinding_system.grid,
                 &self.logic_random,
                 |view| {
                     crate::game_logic::special_power_strikes::apply_particle_beam_scorch_and_ground_hit_fx_with_view(

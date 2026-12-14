@@ -1,5 +1,14 @@
 // Split from `gui/control_bar/control_bar.rs` dump. Included by `control_bar_impl/mod.rs`.
 
+/// Local display preference. Never part of a save or a recorded command.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum NativeHudPosition {
+    #[default]
+    Bottom,
+    Right,
+    Left,
+}
+
 pub const MAX_PURCHASE_SCIENCE_RANK_1: usize = 4;
 pub const MAX_PURCHASE_SCIENCE_RANK_3: usize = 15;
 pub const MAX_PURCHASE_SCIENCE_RANK_8: usize = 4;
@@ -326,6 +335,7 @@ pub struct ControlBar {
     radar_attack_glow_on: bool,
     remaining_radar_attack_glow_frames: u32,
     native_hud: bool,
+    native_position: NativeHudPosition,
     science_layout_loaded: bool,
     rally_point_drawable_id: u32,
     default_control_bar_x: i32,

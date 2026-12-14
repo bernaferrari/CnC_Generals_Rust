@@ -215,6 +215,21 @@ impl FileSystem {
         Self::downcast_backend_mut::<T>(backend).expect("backend should downcast after insertion")
     }
 
+    /// Both read paths must see the same override. Normal reads fall back
+    /// through the local backend's application archive, while mounted-only
+    /// reads bypass that fallback and consult the BIG backend directly.
+    pub fn mount_user_mod(&mut self, path: &Path) -> std::io::Result<()> {
+        use super::{big_file_system::BigArchiveBackend, local_file_system::LocalFileSystem};
+        self.get_backend_mut::<LocalFileSystem>()
+            .ok_or_else(|| std::io::Error::other("Mod selection requires a local backend"))?
+            .mount_user_mod(path)?;
+        self.get_backend_mut::<BigArchiveBackend>()
+            .ok_or_else(|| std::io::Error::other("Mod selection requires a BIG backend"))?
+            .mount_user_mod(path)?;
+        self.clear_cache();
+        Ok(())
+    }
+
     /// Open a file using the registered backends
     ///
     /// This searches through all backends in order until a file is found.
@@ -727,6 +742,41 @@ mod tests {
         file.write_all(&[0])?;
         file.write_all(data)?;
         Ok(())
+    }
+
+    #[test]
+    fn selected_mod_reaches_common_serial_mounted_and_snapshot_reads() {
+        const MEMBER: &str = "Data/INI/SelectedModFixture.ini";
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().join("retail");
+        let pack = temp.path().join("pack");
+        fs::create_dir_all(&base).unwrap();
+        fs::create_dir_all(&pack).unwrap();
+        create_named_single_file_big(&base.join("retail.big"), MEMBER, b"retail").unwrap();
+        create_named_single_file_big(&pack.join("mod.big"), MEMBER, b"mod").unwrap();
+        let access = FileAccess::READ.combine(FileAccess::BINARY);
+
+        for (selection, expected) in [
+            (Some(pack.clone()), &b"mod"[..]),
+            (Some(pack.join("mod.big")), &b"mod"[..]),
+            (None, &b"retail"[..]),
+        ] {
+            let app = crate::common::common_services::ApplicationChannels::new();
+            let mut files = app.file_system.lock().unwrap();
+            let local = files.ensure_backend(crate::common::system::local_file_system::LocalFileSystem::new);
+            local.bind_archives(&app);
+            local.add_search_path(&base);
+            files.ensure_backend(BigArchiveBackend::new).add_search_path(&base);
+            files.init().unwrap();
+            let original = files.archive_read_snapshot_for_file(MEMBER).unwrap();
+            if let Some(path) = selection {
+                files.mount_user_mod(&path).unwrap();
+            }
+            assert_eq!(original.read_file(MEMBER).unwrap().unwrap(), b"retail");
+            assert_eq!(files.archive_read_snapshot_for_file(MEMBER).unwrap().read_file(MEMBER).unwrap().unwrap(), expected);
+            assert_eq!(files.open_file(MEMBER, access).unwrap().read_entire_and_close().unwrap(), expected);
+            assert_eq!(files.open_mounted_file(MEMBER, access).unwrap().read_entire_and_close().unwrap(), expected);
+        }
     }
 
     #[test]

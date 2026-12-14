@@ -307,6 +307,7 @@ pub(super) struct GpuiMenuHost {
     pub(super) fork_prompt: bool,
     pub(super) observer_roster: Option<game_client::gui::control_bar::control_bar_observer::NativeObserverRoster>,
     pub(super) transport_error: Option<String>,
+    pub(super) replay_timeline: super::gpui_single_host::transport::ReplayTimeline,
     pub(super) session_epoch: Option<u64>,
     navigation: navigation::Navigation,
     replay_browser: Option<native_replay::Browser>,
@@ -340,6 +341,10 @@ impl GpuiMenuHost {
 
     pub(super) fn mapped_letter(&self, key: &str) -> Option<&'static str> {
         self.play.mapped(key)
+    }
+
+    pub(super) fn screenshot_directory(&self) -> Option<PathBuf> {
+        self.user_data_root.as_ref().map(|root| root.join("Screenshots"))
     }
 
     pub(super) fn new(user_data_root: Option<&Path>) -> Self {
@@ -1207,7 +1212,7 @@ fn active_menu(engine: &CnCGameEngine) -> MenuProjection {
             items,
         }));
         if let Some(options) = screen.options.as_mut() {
-            host.draft.project(&mut screen.controls, &mut options.sections, host.pending_modern_camera);
+            host.draft.project(&mut screen.controls, &mut options.sections, host.pending_modern_camera, host.hud_enabled);
         }
         // Keep all editable controls visible together at 960 × 600.
         // The guide reads the draft, without adding synthetic WND gadgets.
@@ -2082,7 +2087,7 @@ fn collect_controls(
                     && let Some(ListBoxItemData::Text(path)) = item.data.as_ref()
                 {
                     MenuControl::MapTile {
-                        action, text, enabled, selected, map_path: path.clone(), image: None,
+                        action, text, enabled, selected, favorite: None, map_path: path.clone(), image: None,
                     }
                 } else {
                     MenuControl::Action {

@@ -264,6 +264,30 @@ fn select_next_idle_worker_target(
     Some(targets[(index + 1) % targets.len()])
 }
 
+/// Start at the builder nearest the current view. After the first jump the
+/// camera has moved, so continue in stable ID order to reach every builder
+/// exactly once, even when several of them occupy the same screen position.
+fn modern_idle_target(
+    targets: &[IdleWorkerSelectionTarget],
+    selected: &[ObjectId],
+    center: glam::Vec3,
+    backwards: bool,
+) -> Option<IdleWorkerSelectionTarget> {
+    if let [id] = selected
+        && let Some(i) = targets.iter().position(|t| t.worker_id == *id)
+    {
+        let step = if backwards { targets.len() - 1 } else { 1 };
+        return Some(targets[(i + step) % targets.len()]);
+    }
+    let distance = |t: &IdleWorkerSelectionTarget| {
+        let delta = t.focus_position - center;
+        delta.x * delta.x + delta.z * delta.z
+    };
+    targets.iter().copied().min_by(|a, b| {
+        distance(a).total_cmp(&distance(b)).then(a.worker_id.0.cmp(&b.worker_id.0))
+    })
+}
+
 /// Both the Modern badge and the cycle command use this predicate. Retail
 /// worker cycling also admits harvesters and hackers, which cannot build.
 pub(super) fn modern_idle_builder(
@@ -271,6 +295,9 @@ pub(super) fn modern_idle_builder(
     worker: &crate::presentation_frame::RenderableObject,
 ) -> bool {
     worker.is_mobile
+        && worker.contained_by.is_none()
+        && !worker.drawable_hidden
+        && worker.position.is_finite()
         && !worker.destroyed
         && !worker.sold
         && !worker.disabled
@@ -405,6 +432,10 @@ impl CnCGameEngine {
 
     /// C++ `SelectionXlat.cpp:429` mouseover hardcodes `getPickTypesForContext(true)`.
     pub(super) fn host_pick_hover_object_at_cursor(&self) -> Option<ObjectId> {
+        #[cfg(gpui_menu_native)]
+        if self.native_bar_visible() && !self.mouse_cursor_seen {
+            return None;
+        }
         self.host_pick_object_at_screen_ex(self.mouse_position, true, true)
     }
 
@@ -433,7 +464,7 @@ impl CnCGameEngine {
         let (ray_start, ray_end) = super::mouse::unproject_mouse_ray(
             self.game_logic.session_view.camera.view_matrix,
             self.game_logic.session_view.camera.projection_matrix,
-            screen,
+            self.tactical_pointer(screen),
             view_w,
             view_h,
         )?;
@@ -495,6 +526,14 @@ impl CnCGameEngine {
     }
 
     pub(super) fn host_pixel_blocked_by_opaque_window(&self, screen: (f32, f32)) -> bool {
+        #[cfg(gpui_menu_native)]
+        if self.native_bar_visible() && !self.inside_tactical_view(screen) {
+            return true;
+        }
+        self.host_window_chain_blocks_pick(screen)
+    }
+
+    fn host_window_chain_blocks_pick(&self, screen: (f32, f32)) -> bool {
         #[cfg(feature = "game_client")]
         {
             let x = screen.0 as i32;
@@ -528,21 +567,11 @@ impl CnCGameEngine {
         else {
             return false;
         };
-        #[cfg(feature = "game_client")]
-        {
-            self.game_client
-                .window_manager_owner()
-                .with_manager_ref(|manager| {
-                    crate::pick_ray::opaque_window_chain_blocks_pick(&opaque_see_thru_chain(
-                        manager.get_window_under_cursor(screen.x as i32, screen.y as i32, false),
-                    ))
-                })
-        }
-        #[cfg(not(feature = "game_client"))]
-        {
-            let _ = screen;
-            false
-        }
+        // Native HUD strips are outside the render viewport. The actual
+        // pointer has already passed that check, so keep a visible vehicle
+        // pickable when its center has just moved beyond the view edge.
+        let origin = self.tactical_viewport_origin();
+        self.host_window_chain_blocks_pick((screen.x + origin.0, screen.y + origin.1))
     }
 
     /// Retail `ControlBar.wnd:ButtonIdleWorker` and
@@ -551,6 +580,11 @@ impl CnCGameEngine {
     /// workers only and always centers the tactical view on the selected
     /// worker (or its container).
     pub(super) fn host_select_next_idle_worker_from_control_bar(&mut self) {
+        self.host_cycle_idle_worker(false);
+    }
+
+    pub(super) fn host_cycle_idle_worker(&mut self, backwards: bool) {
+        let modern = self.modern_production_enabled();
         let (local_player_id, targets) = {
             let Some(frame) = self.last_presentation_frame.as_ref() else {
                 return;
@@ -558,17 +592,34 @@ impl CnCGameEngine {
             (
                 frame.local_player_id,
                 idle_worker_selection_targets_from_presentation(
-                    frame, frame.local_team(), self.modern_production_enabled(),
+                    frame, frame.local_team(), modern,
                 ),
             )
         };
-        let Some(target) = select_next_idle_worker_target(&targets, &self.selected_objects) else {
+        let target = if modern {
+            modern_idle_target(
+                &targets,
+                &self.selected_objects,
+                self.game_logic.session_view.target,
+                backwards,
+            )
+        } else {
+            select_next_idle_worker_target(&targets, &self.selected_objects)
+        };
+        let Some(target) = target else {
+            if modern {
+                self.host_push_info_message("No idle builders.");
+            }
             return;
         };
 
         self.host_set_selection(local_player_id, vec![target.selection_id]);
         self.play_sound_effect(SoundType::Select);
-        self.host_center_camera_and_request_focus(target.focus_position);
+        if modern {
+            self.modern_focus_group(target.focus_position);
+        } else {
+            self.host_center_camera_and_request_focus(target.focus_position);
+        }
     }
 
     /// Retail SELECT_NEXT/PREV_UNIT residual.
@@ -1889,10 +1940,30 @@ mod idle_worker_selection_tests {
         supply.template_name = "SupplyTruck".into();
         supply.id = ObjectId(24);
         keeper.selected = false;
-        frame.objects = vec![keeper, other, busy, supply];
+        let mut passenger = keeper.clone();
+        passenger.contained_by = Some(ObjectId(25));
+        passenger.id = ObjectId(26);
+        let mut hidden = keeper.clone();
+        hidden.drawable_hidden = true;
+        hidden.id = ObjectId(27);
+        frame.objects = vec![keeper, other, busy, supply, passenger, hidden];
         let cycle = idle_worker_selection_targets_from_presentation(&frame, Team::USA, true);
         assert_eq!(cycle.len(), 1);
         assert_eq!(cycle[0].worker_id, id);
+    }
+
+    #[test]
+    fn modern_idle_builder_starts_near_camera_and_cycles_both_ways_without_skipping() {
+        let targets = [target(3, 3, 0.), target(4, 4, 50.), target(7, 7, 50.)];
+        let center = glam::Vec3::new(51., 900., 60.);
+        let choose = |selected, back| modern_idle_target(&targets, selected, center, back);
+        assert_eq!(choose(&[], false), Some(targets[1]));
+        assert_eq!(choose(&[ObjectId(99)], true), Some(targets[1]));
+        assert_eq!(choose(&[ObjectId(4)], false), Some(targets[2]));
+        assert_eq!(choose(&[ObjectId(7)], false), Some(targets[0]));
+        assert_eq!(choose(&[ObjectId(3)], true), Some(targets[2]));
+        assert_eq!(choose(&[ObjectId(7)], true), Some(targets[1]));
+        assert_eq!(modern_idle_target(&[], &[], center, true), None);
     }
 
     #[test]

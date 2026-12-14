@@ -1063,3 +1063,37 @@ fn native_client_culls_by_actual_receiving_replay_reader_while_global_recorder_i
         },
     );
 }
+
+#[test]
+fn modern_production_round_trips_file_with_explicit_factory_and_no_network_id() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut state, inputs) = recording(directory.path(), "Maps/ModernProduction.map");
+    let commands = [
+        CommandType::PromoteQueuedUnit {
+            index: 2,
+            depth: 3,
+            earlier: "AmericaInfantryRanger".into(),
+            later: "AmericaInfantryMissileDefender".into(),
+        },
+        CommandType::CancelProductionAtIndex { queue_index: 1 },
+        CommandType::SetProductionPaused { paused: true },
+    ];
+    for cmd in &commands {
+        state.record_command_owned(&host_command(cmd.clone()));
+    }
+    state.flush_owned(1, &mut VecDeque::new(), 0, 2, None);
+    let mut played = read_recording(&mut state, inputs, 1);
+    // EOF emits its own lifecycle message, after all three commands.
+    assert!(matches!(played.pop().unwrap().get_type(), GameMessageType::ClearGameData));
+    assert_eq!(played.len(), commands.len());
+    for (mut message, expected) in played.into_iter().zip(commands) {
+        assert!(!is_network_command_message(message.get_type()));
+        assert!(!keep_command_during_playback(&message));
+        let decoded = game_message_to_host_command(&message).unwrap();
+        assert_eq!(decoded.command_type, expected);
+        assert_eq!(decoded.player_id, 2);
+        assert_eq!(decoded.selected_units, vec![ObjectId(9)]);
+        message.append_integer_argument(0);
+        assert!(game_message_to_host_command(&message).is_none());
+    }
+}

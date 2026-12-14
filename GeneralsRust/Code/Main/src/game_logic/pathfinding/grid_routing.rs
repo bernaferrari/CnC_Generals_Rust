@@ -1564,9 +1564,9 @@ impl PathfindingGrid {
             .unwrap_or(zone)
     }
 
-    /// For a flying MoveTo, checkForAdjust skips ground connectivity but
-    /// still checks the candidate's cliff, logical extent, and aircraft footprint.
-    pub(super) fn adjust_aircraft_destination(
+    /// Pathfinder::checkForAdjust (AIPathfind.cpp:5177-5226). Flying MoveTo
+    /// and factory rallies use the same spiral and the entire unit footprint.
+    pub(in crate::game_logic) fn adjust_destination_for_object(
         &self,
         mover: &Object,
         objects: HostObjectRead<'_>,
@@ -1580,6 +1580,15 @@ impl PathfindingGrid {
             .owner_player_id
             .and_then(|id| objects.controller_is_human(id))
             .unwrap_or(true);
+        let aircraft = mover.is_kind_of(crate::game_logic::KindOf::Aircraft);
+        let surfaces = if mover.locomotor_surfaces == 0 {
+            SURFACE_GROUND
+        } else {
+            mover.locomotor_surfaces
+        };
+        let reachable = |from, to| self.quick_path_exists_with_ground(from, to, surfaces, ground);
+        let origin = mover.get_position();
+        let requested_reachable = aircraft || reachable(origin, dest);
         let candidate = |cell| {
             if !self.is_valid_pos(cell) || (human && !self.in_logical_extent(cell)) {
                 return None;
@@ -1590,7 +1599,12 @@ impl PathfindingGrid {
             {
                 return None;
             }
-            Some(self.adjust_coord_to_cell_on_layer(cell, centered, actual_layer, ground))
+            let adjusted = self.adjust_coord_to_cell_on_layer(cell, centered, actual_layer, ground);
+            // When the requested point itself is inaccessible, keep candidates
+            // reachable from that point as well (a factory can start in an obstacle).
+            (aircraft || reachable(origin, adjusted)
+                || (!requested_reachable && reachable(dest, adjusted)))
+                .then_some(adjusted)
         };
         // AIPathfind.cpp:5331–5407 visits the origin followed by each
         // +X, +Y, -X, -Y turn. It completes the last spiral before stopping.

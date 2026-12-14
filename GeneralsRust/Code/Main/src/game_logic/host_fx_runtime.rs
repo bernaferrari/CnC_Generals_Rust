@@ -259,6 +259,7 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
         let world = &mut *self.world;
         let random = &mut world.session_view.client_random;
         let terrain = world.world_services.terrain();
+        let grid = &world.pathfinding_system.grid;
         let view = self
             .effects
             .view
@@ -283,9 +284,9 @@ impl GameClientFxRuntime for HostFxRuntime<'_, '_> {
             &mut |low, high| random.next_real(low, high),
             &mut |position| {
                 let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
-                let point = glam::Vec3::new(position.x, position.y, position.z);
-                let layer = terrain.get_layer_for_destination(&point);
-                Some(terrain.get_layer_height(point.x, point.y, layer, None, true))
+                // Particle positions use C++ Z-up. Main pathfinding is Y-up.
+                let point = glam::Vec3::new(position.x, position.z, position.y);
+                Some(grid.destination_surface(&terrain, point).1)
             },
         );
         Ok(())

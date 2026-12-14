@@ -1129,6 +1129,7 @@ pub struct CnCGameEngine {
     /// C++ sticky waypoint mode residual (Alt hold still works; Z toggles).
     pub(crate) sticky_waypoint_mode: bool,
     pub(super) planned_orders: super::modern_orders::PlannedOrders,
+    pub(super) production_loops: super::modern_production::ProductionLoops,
     /// Sticky auto-attack residual (Ctrl+Shift+A): convert plain moves to attack-move.
     pub(crate) sticky_auto_attack: bool,
     /// C++ `GlobalData::m_useAlternateMouse`, consumed by Main's sole

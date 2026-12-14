@@ -1,3 +1,4 @@
+pub(crate) mod mod_selection;
 pub mod global_data;
 pub mod ini_parser;
 pub(crate) mod startup_paths;

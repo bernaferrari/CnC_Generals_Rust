@@ -9,6 +9,7 @@ use game_engine::common::message_stream::{
 };
 
 mod admitted_batch;
+mod production;
 pub(crate) use admitted_batch::{AdmittedCommand, AdmittedCommandBatch};
 
 /// Camera pose carried by `MSG_SET_REPLAY_CAMERA`.
@@ -256,7 +257,8 @@ fn vec3_from_coord(coord: &Coord3D) -> Vec3 {
 
 fn keep_command_during_playback(msg: &GameMessage) -> bool {
     let ty = msg.get_type();
-    !(is_network_command_message(ty) && !matches!(ty, GameMessageType::LogicCRC(_)))
+    !matches!(ty, GameMessageType::ReplayProductionV1)
+        && !(is_network_command_message(ty) && !matches!(ty, GameMessageType::LogicCRC(_)))
 }
 
 fn replay_camera_to_message(pose: ReplayCameraPose) -> GameMessage {
@@ -488,6 +490,9 @@ fn game_command_to_message_in(
             GameMessageType::DozerCancelConstruct(object_id_to_message(*object_id))
         }
         Sell { object_id } => GameMessageType::Sell(object_id_to_message(*object_id)),
+        PromoteQueuedUnit { .. } | CancelProductionAtIndex { .. } | SetProductionPaused { .. } => {
+            return production::encode(command, template_id);
+        }
         QueueUnitCreate {
             template_name,
             quantity,
@@ -662,6 +667,7 @@ fn game_message_to_host_command_in(
     };
     use GameMessageType::*;
     let command_type = match message.get_type() {
+        ReplayProductionV1 => return production::decode(message, template_name),
         DoMoveTo(coord) => CommandType::MoveTo {
             destination: vec3_from_coord(coord),
             waypoints: Vec::new(),

@@ -20,6 +20,7 @@ pub(super) struct Draft {
     previous_detail: usize,
     advanced: Option<NativeOptionsValues>,
     in_match: bool,
+    mods: Option<crate::config::mod_selection::ModSelection>,
 }
 
 impl Draft {
@@ -73,6 +74,9 @@ impl Draft {
             return;
         }
         match id {
+            "ComboBoxMod" if !self.in_match => {
+                if let Some(mods) = self.mods.as_mut() { mods.choose(index); }
+            }
             "ComboBoxDetail" if index < 4 => {
                 if index == 3 {
                     self.previous_detail = self.values.base.detail_index;
@@ -362,6 +366,27 @@ impl Draft {
                 );
             }
         }
+        if !advanced && !self.in_match && let Some(mods) = &self.mods {
+            let index = controls.len();
+            controls.push(MenuControl::Choices(MenuChoices {
+                name: format!("{PREFIX}ComboBoxMod"),
+                current_text: mods.labels()[mods.selected].clone(),
+                selected: Some(mods.selected),
+                enabled: true,
+                caption: None,
+                items: mods.labels().into_iter().map(|text| MenuChoice {
+                    text, enabled: true, swatch_rgb: None, icon_name: None, icon: None,
+                }).collect(),
+            }));
+            sections.push(OptionsSection {
+                area: OptionsArea::Mods,
+                heading: "MODS".into(),
+                rows: vec![OptionsRow {
+                    index, caption: Some("Game on next launch".into()), compact: false,
+                    hint: Some(mods.hint()),
+                }],
+            });
+        }
         let first = controls.len();
         controls.push(button(
             if advanced {
@@ -445,6 +470,8 @@ impl CnCGameEngine {
                 modes,
                 window,
                 in_match,
+                mods: host.user_data_root.as_deref().filter(|_| !in_match)
+                    .map(crate::config::mod_selection::ModSelection::open),
                 default_scroll: (observation.default_scroll_factor * 100.) as i32,
                 advanced: None,
             });
@@ -535,6 +562,7 @@ impl CnCGameEngine {
                         self.render_limit.cancel();
                     }
                     (false, Some("ButtonAccept")) => {
+                        if let Some(mods) = &draft.mods { mods.save()?; }
                         let modern = host.pending_modern_camera;
                         let values = draft.values.clone();
                         let window = draft.window;
@@ -627,6 +655,7 @@ mod tests {
             modes: vec![(960, 600), (1280, 800)],
             default_scroll: 50,
             in_match: true,
+            mods: None,
             previous_detail: 1,
             advanced: None,
         };

@@ -5,7 +5,6 @@ use crate::game_logic::host_jet_slow_death::HostJetSlowDeathData;
 use crate::game_logic::native_die_definition::{
     NativeDieKind, NativeJetSlowDeath, NativeSlowFamily,
 };
-use glam::Vec3 as Coord3D;
 use generals_sim::pathfinding::PathfindLayerEnum;
 
 impl GameLogic {
@@ -153,18 +152,16 @@ impl GameLogic {
         let (layer, height) = {
             let owner = self.world_services.terrain();
             let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            let layer = terrain
-                .get_layer_for_destination(&Coord3D::new(position.x, position.z, position.y));
+            let (layer, surface) = self.pathfinding_system.grid.destination_surface(&terrain, position);
             let height = if layer == PathfindLayerEnum::Ground {
                 let ground = if terrain.has_height_map() {
-                    terrain.get_ground_height(position.x, position.z, None)
+                    surface
                 } else {
                     ground_height
                 };
                 position.y - ground
             } else {
-                let clearance = position.y
-                    - terrain.get_layer_height(position.x, position.z, layer, None, true);
+                let clearance = position.y - surface;
                 if (0.0..=1.0).contains(&clearance) {
                     0.0
                 } else {

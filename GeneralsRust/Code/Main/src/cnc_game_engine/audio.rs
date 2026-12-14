@@ -19,10 +19,19 @@ impl CnCGameEngine {
                 audio_service.as_mut().map(|service| service.receiver()),
             )
         };
+        // Keep the normal admission/drain path during replay seeking, but
+        // don't play a burst of historical sounds on the next visible frame.
+        if self.replay_seek_target.is_some() {
+            return;
+        }
         if let Some(audio) = self
             .subsystem_manager
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
         {
+            #[cfg(gpui_menu_native)]
+            audio.set_battle_mix(self.gpui_menu.as_ref()
+                .filter(|host| host.in_process_mode)
+                .map_or(0, |host| host.play_value("BattleMix")));
             for event in events {
                 #[cfg(gpui_menu_native)]
                 if event.unit_response

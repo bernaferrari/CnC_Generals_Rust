@@ -84,6 +84,10 @@ const KEY_ESC: usize = 0x1B;
 pub trait ControlBarViewport {
     fn display_size(&self) -> (u32, u32);
     fn set_height_px(&mut self, height: i32);
+    /// WND adapters only adjust height. Native hosts can also dock to a side.
+    fn set_native_rect(&mut self, _x: i32, _width: i32, height: i32) {
+        self.set_height_px(height);
+    }
     fn camera_input(
         &mut self,
         _action: game_engine::common::message_stream::CameraInputAction,

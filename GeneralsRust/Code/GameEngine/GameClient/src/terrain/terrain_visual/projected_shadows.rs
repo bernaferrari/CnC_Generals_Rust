@@ -6,6 +6,8 @@ const TREE_DECAL_TEXTURE: &str = "shadow.tga";
 /// One visible W3DModelDraw shadow using an authored SHADOW_DECAL texture.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ProjectedUnitShadow {
+    /// A buried infantry model must never fall back to a floating disc.
+    pub contact_only: bool,
     pub object_id: u32,
     /// Exact receiving Draw module. Earlier callers may retain object-only identity.
     pub module_index: Option<u32>,
@@ -56,6 +58,7 @@ struct ProjectedShadowVertex {
     position: [f32; 3],
     uv: [f32; 2],
     relative_height: f32,
+    contacts: [[f32; 4]; 4],
 }
 
 struct ProjectedDecalGrid {
@@ -212,6 +215,9 @@ struct ProjectedShadowGpu {
     texture_layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     textures: HashMap<String, BindGroup>,
+    infantry_masks: HashSet<String>,
+    contacts: HashMap<(u32, Option<u32>), [Vec3; 4]>,
+    previous_contacts: HashMap<(u32, Option<u32>), [Vec3; 4]>,
     missing_texture: Option<BindGroup>,
     inputs: Vec<ProjectedUnitShadow>,
     pending_inputs: Option<Vec<ProjectedUnitShadow>>,
@@ -274,7 +280,7 @@ impl ProjectedShadowGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ProjectedShadowVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32, 3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4],
                 })],
                 compilation_options: Default::default(),
             },
@@ -301,7 +307,14 @@ impl ProjectedShadowGpu {
                 depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: Default::default(),
-                bias: Default::default(),
+                // The terrain and the projected mesh are rasterized separately.
+                // Keep a small depth margin at shallow camera angles, where the
+                // authored world-space lift can round back onto the receiver.
+                bias: wgpu::DepthBiasState {
+                    constant: -2,
+                    slope_scale: -0.5,
+                    clamp: 0.0,
+                },
             }),
             multisample: Default::default(),
             multiview_mask: None,
@@ -313,6 +326,9 @@ impl ProjectedShadowGpu {
             texture_layout,
             sampler,
             textures: HashMap::new(),
+            infantry_masks: HashSet::new(),
+            contacts: HashMap::new(),
+            previous_contacts: HashMap::new(),
             missing_texture: None,
             inputs: Vec::new(),
             pending_inputs: None,
@@ -341,6 +357,11 @@ impl ProjectedShadowGpu {
         let texture = ["dds", "tga"].into_iter().find_map(|extension| {
             let path = format!("Art/Textures/{name}.{extension}");
             let bytes = read(&path)?;
+            // Only replace the stock ShadowI image. A mod can keep the same
+            // texture name and supply its own silhouette.
+            if name == "shadowi" && crc32fast::hash(&bytes) == 0xe9c5_6c2a {
+                self.infantry_masks.insert(texture_name.to_owned());
+            }
             // Average RGB independently of alpha. WW3D's road mip builder
             // truncates white to 252, which would darken the entire quad.
             let format = if extension == "dds" { image::ImageFormat::Dds } else { image::ImageFormat::Tga };
@@ -437,6 +458,7 @@ impl TerrainVisualImpl {
         if inputs.is_empty() {
             if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
                 gpu.inputs.clear();
+                gpu.contacts.clear();
                 gpu.pending_inputs = None;
                 gpu.geometry_draw_window = None;
                 gpu.mesh_cache.invalidate();
@@ -542,15 +564,33 @@ impl TerrainVisualImpl {
         &mut self,
         mut resolve: impl FnMut(&ProjectedUnitShadow) -> Option<(Mat4, Vec2)>,
     ) {
+        self.resolve_posed_shadow_casters(|shadow, _| {
+            resolve(shadow).map(|(world, size)| (world, size, None))
+        });
+    }
+
+    pub fn resolve_posed_shadow_casters(
+        &mut self,
+        mut resolve: impl FnMut(&ProjectedUnitShadow, bool) -> Option<(Mat4, Vec2, Option<[Vec3; 4]>)>,
+    ) {
         if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
             let pending = gpu.pending_inputs.is_some();
             let inputs = gpu.pending_inputs.as_mut().unwrap_or(&mut gpu.inputs);
             let mut changed = false;
+            std::mem::swap(&mut gpu.contacts, &mut gpu.previous_contacts);
+            gpu.contacts.clear();
             inputs.retain_mut(|shadow| {
-                let Some((transform, size)) = resolve(shadow) else {
+                let infantry = gpu.infantry_masks.contains(&shadow.texture_name);
+                let Some((transform, size, contacts)) = resolve(shadow, infantry) else {
                     changed = true;
                     return false;
                 };
+                if infantry && let Some(points) = contacts {
+                    gpu.contacts.insert((shadow.object_id, shadow.module_index), points);
+                } else if shadow.contact_only {
+                    changed = true;
+                    return false;
+                }
                 if shadow.transform != transform || shadow.size != size {
                     shadow.transform = transform;
                     shadow.size = size;
@@ -558,7 +598,7 @@ impl TerrainVisualImpl {
                 }
                 true
             });
-            if changed && !pending {
+            if (changed && !pending) || gpu.contacts != gpu.previous_contacts {
                 gpu.geometry_draw_window = None;
             }
         }
@@ -573,7 +613,7 @@ impl TerrainVisualImpl {
         }
     }
 
-    /// Rebuild receiver geometry after changed casters, terrain, or clipping.
+    /// Rebuild receiver geometry after changed casters or terrain.
     /// The result is the number of bytes queued for the two vertex/index writes.
     fn update_projected_unit_shadow_meshes(&mut self) -> usize {
         let (Some(gpu), Some(map), Some(device), Some(queue)) = (
@@ -590,12 +630,7 @@ impl TerrainVisualImpl {
             gpu.inputs = inputs;
             gpu.geometry_draw_window = None;
         }
-        let start = [self.draw_origin_x, self.draw_origin_y];
-        let end = [
-            (start[0] + self.draw_width - 1).min(map.width as i32 - 1),
-            (start[1] + self.draw_height - 1).min(map.height as i32 - 1),
-        ];
-        let draw_window = (start, end);
+        let draw_window = shadow_receiver_bounds(map);
         if gpu.geometry_draw_window == Some(draw_window) {
             return 0;
         }
@@ -608,14 +643,29 @@ impl TerrainVisualImpl {
         };
         for shadow in &gpu.inputs {
             let before = gpu.indices.len() as u32;
+            let start = gpu.vertices.len();
+            let mut projection = shadow.projection();
+            let points = gpu.contacts.get(&(shadow.object_id, shadow.module_index));
+            let radius = (shadow.size.min_element() * 0.09).clamp(0.4, 3.0);
+            if let Some(points) = points {
+                let lo = points.iter().copied().reduce(Vec3::min).unwrap();
+                let hi = points.iter().copied().reduce(Vec3::max).unwrap();
+                projection.transform = Mat4::from_translation((lo + hi) * 0.5);
+                projection.size = Vec2::new(hi.x - lo.x, hi.z - lo.z) + Vec2::splat(10.0 * radius);
+            }
             gpu.mesh_cache.append(
                 &ground,
                 draw_window,
                 (shadow.object_id, shadow.module_index),
-                shadow.projection(),
+                projection,
                 &mut gpu.vertices,
                 &mut gpu.indices,
             );
+            // Pose changes inside the same terrain cells still need fresh joints.
+            let contacts = points.map_or([[0.; 4]; 4], |p| p.map(|v| v.extend(radius).to_array()));
+            for vertex in &mut gpu.vertices[start..] {
+                vertex.contacts = contacts;
+            }
             let after = gpu.indices.len() as u32;
             if before == after {
                 continue;
@@ -669,12 +719,7 @@ impl TerrainVisualImpl {
             return 0;
         };
         let tree = &mut gpu.tree_decals;
-        let start = [self.draw_origin_x, self.draw_origin_y];
-        let end = [
-            (start[0] + self.draw_width - 1).min(map.width as i32 - 1),
-            (start[1] + self.draw_height - 1).min(map.height as i32 - 1),
-        ];
-        let window = (start, end);
+        let window = shadow_receiver_bounds(map);
         if tree.geometry_draw_window == Some(window) {
             return 0;
         }
@@ -774,6 +819,14 @@ impl TerrainVisualImpl {
     }
 }
 
+/// The native renderer draws whole visible chunks, including ones beyond the
+/// legacy draw area during cinematic camera moves. Unit and tree casters have
+/// already passed visibility checks. Restrict their small footprints only to
+/// valid map samples so a moving draw-area edge cannot bisect a visible decal.
+fn shadow_receiver_bounds(map: &HeightMap) -> ([i32; 2], [i32; 2]) {
+    ([0, 0], [map.width as i32 - 1, map.height as i32 - 1])
+}
+
 /// Clip the C++ queueDecal footprint before sampling receiver heights or diagonals.
 fn project_decal_grid(
     map: &HeightMap,
@@ -857,6 +910,7 @@ fn append_decal_grid(
                 position: [planar.x, y, planar.y],
                 uv: grid.uv_at(planar),
                 relative_height: grid.relative_height(y),
+                contacts: [[0.; 4]; 4],
             });
         }
     }
@@ -954,6 +1008,7 @@ mod projected_unit_shadow_tests {
             classes: &[],
         };
         let mut decal = ProjectedUnitShadow {
+            contact_only: false,
             object_id: 1,
             module_index: None,
             transform: Mat4::from_cols_array_2d(&[

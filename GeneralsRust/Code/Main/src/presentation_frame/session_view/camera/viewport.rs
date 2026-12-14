@@ -248,6 +248,15 @@ impl game_client::gui::callbacks::control_bar_callbacks::ControlBarViewport
     fn display_size(&self) -> (u32, u32) {
         self.viewport.display_size()
     }
+    fn set_native_rect(&mut self, x: i32, width: i32, height: i32) {
+        if self.viewport.origin() == (x, 0) && self.viewport.size() == (width, height) {
+            return;
+        }
+        match self.viewport.set_rect(x, 0, width, height) {
+            Ok(()) => self.rebuild_projection(),
+            Err(error) => log::warn!("Rejected native HUD viewport: {error}"),
+        }
+    }
     fn set_height_px(&mut self, height: i32) {
         if let Err(error) = self.set_view_height_px(height) {
             log::warn!("Rejected empty or overflowing ControlBar viewport: {error}");

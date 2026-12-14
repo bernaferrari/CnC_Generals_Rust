@@ -218,6 +218,7 @@ impl ControlBar {
             radar_attack_glow_on: false,
             remaining_radar_attack_glow_frames: 0,
             native_hud: false,
+            native_position: NativeHudPosition::Bottom,
             science_layout_loaded: false,
             rally_point_drawable_id: 0,
             default_control_bar_x: 0,

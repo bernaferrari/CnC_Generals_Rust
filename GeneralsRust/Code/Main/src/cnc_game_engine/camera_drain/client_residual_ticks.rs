@@ -497,7 +497,7 @@ impl CnCGameEngine {
         // so input, rendering and cancellation are serviced on long jumps.
         let seeking = self.replay_seek_target.is_some() && self.game_logic.game_mode() == GameMode::Replay;
         let (ff_steps, dt) = if seeking {
-            (16, game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL)
+            (96, game_engine::common::game_common::SECONDS_PER_LOGICFRAME_REAL)
         } else {
             (replay_logic_step_count(self.replay_fast_forward), dt)
         };

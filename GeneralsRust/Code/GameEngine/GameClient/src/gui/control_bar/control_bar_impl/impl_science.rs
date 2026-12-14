@@ -464,6 +464,28 @@ impl ControlBar {
     /// The presentation backend belongs to the receiving match's bar.
     pub fn set_native_hud(&mut self, enabled: bool) {
         self.native_hud = enabled;
+        if !enabled {
+            self.native_position = NativeHudPosition::Bottom;
+        }
+    }
+
+    pub fn set_native_position(&mut self, position: NativeHudPosition) {
+        if self.native_hud && self.native_position != position {
+            self.native_position = position;
+            self.mark_ui_dirty();
+        }
+    }
+
+    pub fn native_left(&self) -> bool {
+        self.native_position == NativeHudPosition::Left
+    }
+
+    pub fn native_right(&self) -> bool {
+        self.native_position == NativeHudPosition::Right
+    }
+
+    pub fn native_side(&self) -> bool {
+        self.native_position != NativeHudPosition::Bottom
     }
 
     pub fn native_hud(&self) -> bool {

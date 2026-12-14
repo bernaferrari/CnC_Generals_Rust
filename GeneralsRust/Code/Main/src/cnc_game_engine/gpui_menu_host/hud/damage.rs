@@ -18,6 +18,30 @@ pub(super) struct Marker {
 }
 
 impl CnCGameEngine {
+    /// Native HUDs can have an empty compatibility surface, so project the
+    /// clickable marker directly into the logical battlefield rectangle.
+    pub(in crate::cnc_game_engine) fn native_damage_button(
+        &self,
+        width: f32,
+        height: f32,
+    ) -> Option<(f32, f32, &'static str, f32, Vec3)> {
+        let alert = self.gpui_menu.as_ref()?.damage.as_ref()?;
+        let frame = self.last_presentation_frame.as_ref()?;
+        if !self.modern_production_enabled()
+            || !self.lookat_input_enabled()
+            || self.game_client.diplomacy().is_active()
+            || self.control_bar.get_science_state().is_visible
+            || self.pending_structure_placement.is_some()
+            || self.modern_setting("ModernDamage", 1) == 0
+        {
+            return None;
+        }
+        let camera = &self.game_logic.session_view.camera;
+        let marker = alert.marker(self.host_direct_visual_world_epoch, frame.frame.0, camera)?;
+        let (x, y) = marker.anchor(camera.viewport.pixel_rect(), width, height)?;
+        Some((x, y, marker.glyph, marker.opacity, alert.position))
+    }
+
     pub(in crate::cnc_game_engine) fn observe_modern_damage(&mut self, frame: &PresentationFrame) {
         if !self.modern_production_enabled()
             || self.modern_setting("ModernDamage", 1) == 0
@@ -106,6 +130,23 @@ fn edge(
     })
 }
 
+impl Marker {
+    fn anchor(
+        &self,
+        (left, top, w, h): (f32, f32, f32, f32),
+        width: f32,
+        height: f32,
+    ) -> Option<(f32, f32)> {
+        if width < 64. || height < 64. || w <= 0. || h <= 0. {
+            return None;
+        }
+        Some((
+            ((self.x - left) * width / w).clamp(22., width - 22.),
+            ((self.y - top) * height / h).clamp(22., height - 22.),
+        ))
+    }
+}
+
 impl Hud {
     pub(in crate::cnc_game_engine::gpui_menu_host) fn paint_damage(
         &self,
@@ -113,6 +154,9 @@ impl Hud {
         sx: f32,
         sy: f32,
     ) -> Div {
+        if self.native_frame.is_some() {
+            return layer;
+        }
         let Some(marker) = self.damage.as_ref() else {
             return layer;
         };
@@ -149,6 +193,16 @@ impl Hud {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_damage_marker_accounts_for_view_origin_and_retina_scale() {
+        let source = (20., 40., 1920., 960.);
+        let right = edge(Vec4::new(2., 0., 0., 1.), source, 1.).unwrap();
+        assert_eq!(right.anchor(source, 960., 480.), Some((938., 240.)));
+        let bottom = edge(Vec4::new(0., -2., 0., 1.), source, 1.).unwrap();
+        assert_eq!(bottom.anchor(source, 960., 480.), Some((480., 458.)));
+        assert_eq!(bottom.anchor(source, 50., 480.), None);
+    }
+
     #[test]
     fn modern_damage_tracks_victim_direction_and_hides_visible_targets() {
         let view = (0., 0., 960., 480.);

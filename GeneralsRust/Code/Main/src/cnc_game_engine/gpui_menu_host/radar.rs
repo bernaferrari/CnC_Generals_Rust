@@ -262,11 +262,6 @@ impl Radar {
         Some(())
     }
 
-    pub(in crate::cnc_game_engine) fn native_size(window: &Window) -> [i32; 2] {
-        let width = f32::from(window.viewport_size().width);
-        [(width * 0.23).round() as i32, game_client::gui::control_bar::ControlBar::native_grid_height(width) as i32]
-    }
-
     pub(in crate::cnc_game_engine) fn update_native(
         &mut self,
         engine: &mut super::super::CnCGameEngine,
@@ -286,7 +281,7 @@ impl Radar {
             );
             self.hero_reticle = engine.gpui_menu.as_ref()
                 .and_then(|host| host.surface.radar.hero_reticle.clone());
-            let [w, h] = Self::native_size(window);
+            let [_, _, w, h] = engine.native_radar_rect(window).map(|v| v as i32);
             let observer = engine.native_radar_observer();
             if let Some(radar) = frame.presentation()
                 .filter(|r| r.is_radar_shown() || (observer && !r.is_radar_hidden()))

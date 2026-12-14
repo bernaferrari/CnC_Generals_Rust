@@ -90,6 +90,11 @@ impl ArchiveFileSystem {
         Ok(())
     }
 
+    /// Mount only the selected BIG or pack, after the base archives.
+    pub fn mount_user_mod(&mut self, path: &Path) -> io::Result<()> {
+        self.big_system.mount_user_mod(path)
+    }
+
     /// Load mod archives from configured search paths.
     pub fn load_mods(&mut self) -> io::Result<()> {
         for path in self.search_paths.clone() {

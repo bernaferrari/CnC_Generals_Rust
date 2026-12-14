@@ -664,6 +664,7 @@ impl GameLogic {
                 presentation_effects,
                 &fx_operation_environment,
                 self.world_services.terrain(),
+                &self.pathfinding_system.grid,
                 &self.logic_random,
                 |view| {
                     prop.try_topple_from_crusher_with_fx(

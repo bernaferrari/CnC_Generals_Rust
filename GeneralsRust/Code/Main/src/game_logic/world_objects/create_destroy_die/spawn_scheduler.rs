@@ -165,16 +165,13 @@ impl GameLogic {
                 let Some(child) = self.host_object(child_id) else { return Ok(false) };
                 if child.has_ai_update_interface() {
                     let radius = child.selection_radius;
-                    let surfaces = if child.locomotor_surfaces != 0 { child.locomotor_surfaces } else { crate::game_logic::LOCO_SURFACE_GROUND };
-                    let crusher = child.crusher_level;
-                    let player = child.owner_player_id;
                     let ground_move = crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(child);
                     let mut natural = transform(exit.natural_rally_point_with_path_offset(crate::game_logic::PATHFIND_CELL_SIZE_F_RESIDUAL));
                     if exit.is_queue() { natural = self.snap_factory_exit_position(natural, radius); }
                     let mut path = vec![natural];
                     if let Some(rally) = rally {
                         if ground_move {
-                            if let Some(adjusted) = self.adjust_factory_exit_destination(rally, surfaces, crusher > 0, player, crusher, radius) {
+                            if let Some(adjusted) = self.adjust_factory_exit_destination(child_id, rally) {
                                 path.push(adjusted);
                             }
                         }

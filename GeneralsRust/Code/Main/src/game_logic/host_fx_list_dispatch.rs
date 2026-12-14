@@ -1081,6 +1081,7 @@ impl crate::game_logic::GameLogic {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
         environment: &ObjectFxEnvironment,
         terrain: &std::sync::Arc<std::sync::RwLock<gamelogic::terrain::TerrainLogic>>,
+        grid: &crate::game_logic::pathfinding::PathfindingGrid,
         logic_random: &game_engine::common::random_value::SessionRandom,
         run: impl FnOnce(&mut ObjectFxServices<'_, '_>) -> R,
     ) -> R {
@@ -1092,6 +1093,7 @@ impl crate::game_logic::GameLogic {
             effects,
             environment,
             terrain,
+            grid,
             logic_random,
         })
     }

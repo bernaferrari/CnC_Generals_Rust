@@ -483,6 +483,15 @@ impl CommandLineArgs {
         [underscored, hyphenated]
     }
 
+    pub(crate) fn use_profile_mod(&mut self, path: &str) {
+        if let Some(resolved) = Self::resolve_mod_path(path) {
+            self.options.insert("mod".into(), Some(path.to_owned()));
+            self.mod_name = Some(resolved.active_mod);
+            self.mod_dir = resolved.mod_dir;
+            self.mod_big = resolved.mod_big;
+        }
+    }
+
     fn resolve_mod_path(candidate: &str) -> Option<ResolvedModPath> {
         let candidate = candidate.trim().trim_matches('"');
         if candidate.is_empty() {

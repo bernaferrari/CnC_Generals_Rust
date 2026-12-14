@@ -186,6 +186,23 @@ impl LocalFileSystem {
         LocalArchiveReadProbe::Archive(archive.archive_read_snapshot())
     }
 
+    pub(super) fn mount_user_mod(&mut self, path: &Path) -> std::io::Result<()> {
+        let index = self.archives.as_ref().ok_or_else(|| {
+            std::io::Error::other("Mod selection requires a bound application archive")
+        })?;
+        index.lock().mount_user_mod(path)?;
+        if path.is_dir() {
+            for root in [path.join("Data"), path.to_owned()] {
+                if root.is_dir() {
+                    let canonical = fs::canonicalize(&root).unwrap_or(root);
+                    self.search_paths.retain(|old| *old != canonical);
+                    self.search_paths.insert(0, canonical);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Add a search path for file lookups
     ///
     /// Files will be searched in the order paths were added.

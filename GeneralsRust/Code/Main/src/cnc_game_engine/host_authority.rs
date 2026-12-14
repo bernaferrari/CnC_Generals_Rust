@@ -3854,6 +3854,7 @@ impl CnCGameEngine {
 
         match self.host_try_load_game_authority(slot, SaveLoadEntry::UserInterface) {
             Ok(save_info) => {
+                self.autosave_clock.resumed(&self.save_file_manager.get_save_path(slot));
                 // A camera continuation includes the physical keys held at
                 // capture (e.g. Ctrl+S). Their releases belong to the old
                 // session. Only live UI loads discard that keyboard state.

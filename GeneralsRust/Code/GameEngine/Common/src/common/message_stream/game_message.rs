@@ -424,6 +424,9 @@ pub enum GameMessageType {
     ObjectPosition(ObjectID, Coord3D),
     ObjectOrientation(ObjectID, f32), // object ID, angle
     ObjectJoinedTeam(ObjectID, u32),  // object ID, team ID
+
+    /// Rust offline replay only. No dense/network ID and no legacy tag reused.
+    ReplayProductionV1,
 }
 
 impl fmt::Display for GameMessageType {

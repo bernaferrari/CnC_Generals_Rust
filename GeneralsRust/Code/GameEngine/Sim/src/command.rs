@@ -447,6 +447,14 @@ pub enum CommandType {
     AddTeamSlot {
         slot: u8,
     },
+    /// Offline Modern HUD. Swap two adjacent waiting units only if both
+    /// entries still match the click. Append to preserve all bincode tags.
+    PromoteQueuedUnit {
+        index: u32,
+        depth: u32,
+        earlier: String,
+        later: String,
+    },
 }
 
 /// Target types for guard command

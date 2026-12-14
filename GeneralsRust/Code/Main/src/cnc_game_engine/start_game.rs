@@ -1893,6 +1893,11 @@ impl CnCGameEngine {
         let (width, height) = self.game_logic.session_view.camera.viewport.size();
         (width as f32, height as f32)
     }
+    pub(super) fn tactical_viewport_origin(&self) -> (f32, f32) {
+        let (x, y) = self.game_logic.session_view.camera.viewport.origin();
+        (x as f32, y as f32)
+    }
+
     pub(super) fn rebuild_tactical_projection(&mut self) {
         self.game_logic.session_view.camera.rebuild_projection();
     }

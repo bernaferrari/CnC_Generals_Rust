@@ -61,9 +61,19 @@ With Modern selected, **Options → Shortcuts** uses group 1 as an example. The 
 
 Group jumps preserve zoom and favor the main squad when a scout splits off. Command + 3 takes you back. Holding the right button still counts as a click. Once a pan starts, releasing the button issues no order, even if the pointer returns to its starting point. Manual panning releases camera follow. Tapping Space keeps its original game action. Control + 0 still assigns a control group. Fullscreen edge scrolling is opt-in under Gameplay.
 
+### HUD and settings
+
+**Options → Display → HUD position** moves the native GPUI radar and commands to the **Bottom**, **Right** or **Left**. Bottom is the default. Press **Accept** to apply the change to this profile. Replay playback uses the bottom layout for its observer controls. The original WND HUD has no docking setting.
+
+Use **Ctrl+F** or **Command+F** in Options to find settings across tabs. **Escape** clears a search first. The shortcut guide follows the pending bindings so you can review them before accepting.
+
+**Particle effects** offers Enhanced, Gentle and Original. Gentle reduces motion inside effects. Original uses the image sprites. The choices leave particle timing and gameplay unchanged. In Audio, **Unit chatter** spaces out replies. **Battle mix** controls overlapping effects separately. Balanced reduces bursts, and Night also lowers the starting volume of ordinary battlefield effects. Original is the default mix.
+
+The main menu’s **Options → Mods** page shows the current profile’s Mods folder. Add a BIG archive or a mod folder there and reopen Options. Select a game, accept and restart. An explicit `-mod` argument takes priority. Choose Zero Hour to clear the saved override. **F12** saves PNG captures in the GPUI profile’s Screenshots folder when available.
+
 ### Modern play
 
-**Options → Gameplay** controls autosave interval and retention, ground orders, simulation speed, tactical pause, contextual tips, edge scrolling, drag tolerance, wheel sensitivity, trackpad sensitivity and keyboard layout. Autosave is off by default. Its intervals use elapsed simulation time and rotate only designated autosave slots. Frame rate remains a separate Display preference.
+**Options → Gameplay** controls autosave interval and retention, ground orders, simulation speed, tactical pause, contextual tips, edge scrolling, drag tolerance, wheel sensitivity, trackpad sensitivity and keyboard layout. GPUI uses a five-minute interval for profiles without an explicit setting. Choosing Off keeps it disabled. If the game is interrupted and the latest save matches its automatic checkpoint, the main menu offers **Recover Game**. Its intervals use elapsed simulation time and rotate only designated autosave slots. Frame rate remains a separate Display preference.
 
 **Key bindings** swaps letter shortcuts in Classic shortcuts mode. The same swap applies to modified letter shortcuts. Grid follows the two visible command rows from left to right with QWERTYU and ASDFGHJ. WASD swaps those four letters with the arrow keys for camera movement. The original actions remain accessible on the arrows. Text entry retains the normal keyboard layout.
 
@@ -71,13 +81,19 @@ Group jumps preserve zoom and favor the main squad when a scout splits off. Comm
 
 The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
 
+Use Period and Comma to cycle through idle builders. With right-click orders enabled in single player or skirmish, Alt-drag with the right button to preview a formation for two or more ground units. In the skirmish map gallery, use the star or press F on the selected map to update Favorites.
+
 Click a group above the cash display to recall it. In a mixed selection, click a portrait to isolate a unit, Shift-click to remove it, Ctrl-click to isolate that type, or Ctrl+Shift-click to remove the type. Multiple selected factories share a training batch across available queues.
+
+Click the cash display to review production across your base. In supported offline matches, use the up arrow to swap waiting units, or **Repeat** to keep one extra batch queued at that factory. Active work keeps its place. Canceling an order stops repeat. The income figure estimates recent earnings in simulation time.
+
+Recordings that use the new factory-specific queue actions require a Rust build with the `PRD1` replay extension. Existing retail command IDs and the network protocol are unchanged.
 
 ### Replay practice
 
 Load a skirmish replay in the Modern GPUI HUD. Choose a player from the roster, pause or use the time bar, then choose **Take control** and an opponent difficulty. With no explicit player, the recorded local slot is preferred when playable. Practice starts from the current world and can be saved separately. The source recording stays intact.
 
-Seeking forward applies recorded commands in bounded batches. Seeking backward reopens the recording and reconstructs the match from its original seed, so a long rewind can take time. The progress bar depends on a known replay duration. The takeover requires a surviving player and opponent and does not enable network play.
+Timeline markers identify recorded orders and let you jump between events. Seeking forward applies recorded commands in bounded batches. Seeking backward reopens the recording and reconstructs the match from its original seed, so a long rewind can take time. The progress bar depends on a known replay duration. The takeover requires a surviving player and opponent and does not enable network play.
 
 To check placement, choose a building, hold the left button on clear ground and drag at least five points. The footprint should stay at the press point and rotate toward the pointer. Releasing should build where the preview stood. Modern keeps the original ground point if the camera moves during rotation. Legacy reprojects the original screen point. Walls still use the other end of the drag to set their length.
 

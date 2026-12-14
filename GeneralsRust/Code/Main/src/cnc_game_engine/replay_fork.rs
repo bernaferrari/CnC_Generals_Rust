@@ -4,7 +4,11 @@ use super::*;
 use crate::ai::AIDifficulty;
 
 impl CnCGameEngine {
-    pub(super) fn fork_replay(&mut self, difficulty: AIDifficulty) -> Result<(), String> {
+    pub(super) fn fork_replay(
+        &mut self,
+        target: Option<u32>,
+        difficulty: AIDifficulty,
+    ) -> Result<(), String> {
         if !matches!(self.current_state, GameState::InGame | GameState::Paused)
             || self.match_over
             || self.replay_seek_target.is_some()
@@ -22,9 +26,6 @@ impl CnCGameEngine {
         {
             return Err("Start a replay and choose a point before the match ends.".into());
         }
-        let target = self
-            .receiving_observer_look_at_player()
-            .and_then(|id| u32::try_from(id).ok());
         let local = take_control(&mut self.game_logic, target, difficulty)?;
         // Recorder::stop_playback emits ClearGameData. Reset just this reader
         // and its queued playback data, leaving the simulation intact.
@@ -58,17 +59,15 @@ impl CnCGameEngine {
     }
 }
 
-pub(super) fn take_control(
-    world: &mut GameLogic,
-    requested: Option<u32>,
-    difficulty: AIDifficulty,
-) -> Result<u32, String> {
+/// The retail observer panel only lists the recorded human in a skirmish.
+/// Practice may switch to any surviving side, including the recorded AI.
+pub(super) fn playable_replay_slots(world: &GameLogic) -> Result<Vec<u32>, String> {
     if world.game_mode() != GameMode::Replay || world.script_interpreter().is_none() {
         return Err("Wait for the replay to finish loading.".into());
     }
-    let mut admission = world
+    let admission = world
         .initial_skirmish_admission
-        .clone()
+        .as_ref()
         .ok_or("Takeover is available for skirmish replays with player slots.")?;
     let mut playable = Vec::new();
     for slot in admission.config.slots.iter().filter(|s| s.is_active) {
@@ -80,18 +79,38 @@ pub(super) fn take_control(
             playable.push(id);
         }
     }
+    if let Some(first) = playable.first().copied() {
+        let team = world.get_player(first).unwrap().alliance_team;
+        if playable
+            .iter()
+            .skip(1)
+            .any(|&id| team < 0 || world.get_player(id).unwrap().alliance_team != team)
+        {
+            if let Some(local) = admission.local_slot
+                && let Some(position) = playable.iter().position(|id| *id == local)
+            {
+                playable.rotate_left(position);
+            }
+            return Ok(playable);
+        }
+    }
+    Err("No opposing player is still in the match.".into())
+}
+
+pub(super) fn take_control(
+    world: &mut GameLogic,
+    requested: Option<u32>,
+    difficulty: AIDifficulty,
+) -> Result<u32, String> {
+    let playable = playable_replay_slots(world)?;
+    let mut admission = world
+        .initial_skirmish_admission
+        .clone()
+        .ok_or("Takeover is available for skirmish replays with player slots.")?;
     let local = requested
-        .or_else(|| admission.local_slot.filter(|id| playable.contains(id)))
         .or_else(|| playable.first().copied())
         .filter(|id| playable.contains(id))
         .ok_or("Choose a player still in the match.")?;
-    let team = world.get_player(local).unwrap().alliance_team;
-    if !playable
-        .iter()
-        .any(|&id| id != local && (team < 0 || world.get_player(id).unwrap().alliance_team != team))
-    {
-        return Err("No opposing player is still in the match.".into());
-    }
     let (code, level) = match difficulty {
         AIDifficulty::Easy => (0, "Easy"),
         AIDifficulty::Medium => (1, "Medium"),
@@ -192,6 +211,18 @@ mod tests {
     }
 
     #[test]
+    fn replay_fork_picker_includes_ai_and_never_converts_a_finished_match() {
+        let mut world = replay_world();
+        assert_eq!(playable_replay_slots(&world).unwrap(), [0, 1]);
+        let original = world.initial_skirmish_admission.clone();
+        world.get_player_mut(1).unwrap().is_alive = false;
+        assert!(playable_replay_slots(&world).is_err());
+        assert!(take_control(&mut world, Some(0), AIDifficulty::Easy).is_err());
+        assert_eq!(world.game_mode(), GameMode::Replay);
+        assert_eq!(world.initial_skirmish_admission, original);
+    }
+
+    #[test]
     fn replay_fork_rejects_invalid_target_without_losing_replay() {
         let mut world = replay_world();
         let observer = world.local_player_id();
@@ -254,7 +285,9 @@ impl CnCGameEngine {
                 .as_mut()
                 .filter(|pending| pending.request.mode == GameMode::Replay)
                 .ok_or("The replay could not be loaded.")?;
-            pending.replay_seek_target = (target != 0).then_some(target);
+            // Keep an explicit target even for frame zero. The GPUI session
+            // changes epoch on reload and must stay paused at the first frame.
+            pending.replay_seek_target = Some(target);
             self.replay_seek_target = pending.replay_seek_target;
         } else {
             self.replay_seek_target = (target != frame).then_some(target);

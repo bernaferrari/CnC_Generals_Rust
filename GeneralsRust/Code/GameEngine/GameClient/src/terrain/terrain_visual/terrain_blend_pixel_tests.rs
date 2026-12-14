@@ -1085,6 +1085,7 @@ fn render_named_road_pixel(
             .write_to(&mut encoded, image::ImageFormat::Tga)
             .unwrap();
         let caster = ProjectedUnitShadow {
+            contact_only: false,
             object_id: 73,
             module_index: None,
             transform: Mat4::from_translation(Vec3::new(32.0, 0.0, 2.0)),
@@ -1498,6 +1499,7 @@ fn projected_unit_shadow_uses_source_v_axis_and_offsets_in_native_pixels() {
     .write_to(&mut encoded, image::ImageFormat::Tga)
     .unwrap();
     let caster = ProjectedUnitShadow {
+        contact_only: false,
         object_id: 7,
         module_index: None,
         transform: Mat4::from_translation(Vec3::new(14.0, 0.0, 18.0)),
@@ -1603,6 +1605,7 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
         .write_to(&mut encoded, image::ImageFormat::Tga)
         .unwrap();
     let caster = ProjectedUnitShadow {
+        contact_only: false,
         object_id: 73,
         module_index: None,
         transform: Mat4::from_translation(Vec3::new(17.0, 0.0, 15.0)),
@@ -1630,7 +1633,24 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
         .unwrap();
     let shaded = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
 
+    // Preserve the same view of the footprint while compressing the depth
+    // range. The projected lift now falls below a depth step on the far side
+    // of the cell, as it can during a long cinematic camera sweep.
+    let mut distant = transform;
+    distant.y_axis.z = -2.0e-8;
+    distant.z_axis.z = -2.5e-5;
+    distant.w_axis.z = 0.995;
+    let far = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
     let gray = |pixels: &[u8], column: usize, row: usize| pixels[row * 256 + column * 4];
+    for row in 1..7 {
+        for column in 7..27 {
+            assert_eq!(
+                gray(&far, column, row),
+                gray(&shaded, column, row),
+                "distant projected shadow split at {column}, {row}"
+            );
+        }
+    }
     for (column, row) in [(25, 4), (14, 5), (14, 3)] {
         // The first probe is in an ordinary adjacent cell; both others are
         // across the flipped cell. A stale p0–p2 receiver sinks into the ground.
@@ -1687,6 +1707,7 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
         .write_to(&mut encoded, image::ImageFormat::Tga)
         .unwrap();
     let caster = ProjectedUnitShadow {
+        contact_only: false,
         object_id: 42,
         module_index: None,
         transform: Mat4::from_translation(Vec3::new(30.5, 0.0, 1.5)),
@@ -1760,6 +1781,33 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
         pixels
     );
 
+    // A prone body should make a continuous shadow along the sand, even
+    // across cell diagonals. An authored replacement keeps its own mask.
+    let posed = |visual: &mut TerrainVisualImpl, altitude: f32| {
+        visual.resolve_posed_shadow_casters(|shadow, retail| {
+            assert_eq!(retail, source.is_some());
+            let joints = [25., 26., 30., 35.].map(|x| Vec3::new(x, altitude, 1.5));
+            Some((shadow.transform, shadow.size, Some(joints)))
+        });
+        visual.update_projected_unit_shadow_meshes()
+    };
+    if source.is_some() {
+        assert!(posed(&mut visual, 0.5) > 0);
+        let prone = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        for x in 7..25 {
+            assert!(prone[4 * 256 + x * 4] < 160, "missing contact at {x}");
+        }
+        assert_eq!(posed(&mut visual, 0.5), 0, "unchanged skeleton uploaded twice");
+        assert!(posed(&mut visual, 16.) > 0);
+        let lifted = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        assert!(lifted[4 * 256 + 16 * 4] > 180);
+        visual.retain_projected_unit_shadow_casters(|_| Some(caster.transform));
+        assert!(visual.update_projected_unit_shadow_meshes() > 0);
+    } else {
+        assert_eq!(posed(&mut visual, 0.5), 0);
+    }
+    assert_eq!(render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform), pixels);
+
     // Only altitude changes. Sample the exact same receiver as the unit
     // rises and lands, including the stationary mesh-cache path.
     let mut previous = center[0];
@@ -1823,15 +1871,17 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
     assert_eq!(visual.update_projected_unit_shadow_meshes(), move_bytes);
 
     let restore_draw_origin = visual.draw_origin_x;
+    // Cinematic cameras can see chunks beyond the legacy draw area. Sliding
+    // that area through a visible caster must neither cut the decal nor upload
+    // changed geometry for a stationary unit.
     visual.draw_origin_x = 32;
-    let clipped_bytes = visual.update_projected_unit_shadow_meshes();
-    assert!(clipped_bytes > 0 && clipped_bytes < move_bytes);
-    assert_ne!(
+    assert_eq!(visual.update_projected_unit_shadow_meshes(), 0);
+    assert_eq!(
         render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform),
         pixels
     );
     visual.draw_origin_x = restore_draw_origin;
-    assert_eq!(visual.update_projected_unit_shadow_meshes(), move_bytes);
+    assert_eq!(visual.update_projected_unit_shadow_meshes(), 0);
 
     let center_height = |visual: &TerrainVisualImpl| {
         visual.projected_shadow_gpu.as_ref().unwrap().vertices.iter()
@@ -1855,7 +1905,7 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
     assert_eq!(visual.update_projected_unit_shadow_meshes(), move_bytes);
     assert!(center_height(&visual) > flat);
     eprintln!(
-        "authored decal CRC32 {:08x}, 20 idle updates {repeated_bytes} bytes, moved {move_bytes}, clipped {clipped_bytes}",
+        "authored decal CRC32 {:08x}, 20 idle updates {repeated_bytes} bytes, moved {move_bytes}",
         crc32fast::hash(&pixels)
     );
 

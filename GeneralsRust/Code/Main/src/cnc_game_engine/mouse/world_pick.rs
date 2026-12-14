@@ -65,7 +65,48 @@ pub(super) fn higher_bridge_or_terrain(
     }
 }
 
+/// Input events and GPUI use logical window points. Projection math uses
+/// tactical pixels relative to the view. Captured drags must stay unclamped.
+fn relative_to_view(screen: (f32, f32), origin: (f32, f32)) -> (f32, f32) {
+    (screen.0 - origin.0, screen.1 - origin.1)
+}
+
+fn inside_view(point: (f32, f32), size: (f32, f32)) -> bool {
+    (0.0..size.0).contains(&point.0) && (0.0..size.1).contains(&point.1)
+}
+
+#[test]
+fn tactical_pointer_matches_the_same_ground_ray_with_each_hud_dock() {
+    let view = Mat4::look_at_rh(Vec3::new(0., 140., 180.), Vec3::ZERO, Vec3::Y);
+    let projection = Mat4::perspective_rh(0.8, 1.6, 1., 2000.);
+    let size = (960., 600.);
+    let local = (531.25, 316.5);
+    let expected = unproject_mouse_ray(view, projection, local, size.0, size.1).unwrap();
+    for origin in [(0., 0.), (240., 0.), (200., 24.)] {
+        let window = (local.0 + origin.0, local.1 + origin.1);
+        let point = relative_to_view(window, origin);
+        assert!(inside_view(point, size));
+        assert_eq!(unproject_mouse_ray(view, projection, point, size.0, size.1), Some(expected));
+        assert!(inside_view(relative_to_view(origin, origin), size));
+        for outside in [
+            (origin.0 - 0.5, origin.1),
+            (origin.0 + size.0, origin.1),
+            (origin.0, origin.1 + size.1),
+        ] {
+            assert!(!inside_view(relative_to_view(outside, origin), size));
+        }
+    }
+}
+
 impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn tactical_pointer(&self, screen: (f32, f32)) -> (f32, f32) {
+        relative_to_view(screen, self.tactical_viewport_origin())
+    }
+
+    pub(in crate::cnc_game_engine) fn inside_tactical_view(&self, screen: (f32, f32)) -> bool {
+        inside_view(self.tactical_pointer(screen), self.tactical_viewport_size())
+    }
+
     pub(in crate::cnc_game_engine) fn update_mouse_world_position(&mut self) {
         // C++ maps device coordinates through the active W3D camera.  The former
         // whole-map linear interpolation only happened to work while the camera
@@ -89,6 +130,11 @@ impl CnCGameEngine {
         screen: (f32, f32),
     ) -> Option<Vec3> {
         let (view_w, view_h) = self.tactical_viewport_size();
+        let screen = self.tactical_pointer(screen);
+        #[cfg(gpui_menu_native)]
+        if self.native_bar_visible() && !inside_view(screen, (view_w, view_h)) {
+            return None;
+        }
         if screen.1 > view_h {
             return None;
         }

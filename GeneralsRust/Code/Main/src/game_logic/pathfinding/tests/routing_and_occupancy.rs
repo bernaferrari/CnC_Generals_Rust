@@ -47,6 +47,31 @@ fn stamp_position(grid: &mut PathfindingGrid, actor: &crate::game_logic::Object)
 }
 
 #[test]
+fn factory_rally_moves_a_vehicle_whose_edge_overlaps_a_neighboring_building() {
+    use crate::game_logic::{KindOf, Team, ThingTemplate};
+
+    let mut grid = open_grid(20, 20);
+    let ground = PathfindingGround::Flat(3.0);
+    let mut template = ThingTemplate::new("FactoryVehicle");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.0);
+    sphere(&mut template, 8.0);
+    let id = ObjectId(7);
+    let mut vehicle = Object::new(template, id, Team::USA);
+    vehicle.set_position(Vec3::new(35.0, 3.0, 35.0));
+    vehicle.locomotor_surfaces = SURFACE_GROUND;
+    let objects = registered_path_fixture([(id, vehicle)]);
+    let target = Vec3::new(80.0, 0.0, 80.0);
+    let adjust = |grid: &PathfindingGrid| {
+        grid.adjust_destination_for_object(&objects[&id], objects.read(), target, &ground)
+    };
+    assert_eq!(adjust(&grid), Some(Vec3::new(80.5, 3.0, 80.5)));
+    // Cell (8,8) is clear. A two-cell vehicle also occupies (7,8), so
+    // checkForAdjust must try the next cell to the right.
+    grid.set_cell_type(GridPos::new(7, 8), PathfindCellType::Obstacle);
+    assert_eq!(adjust(&grid), Some(Vec3::new(90.5, 3.0, 80.5)));
+}
+
+#[test]
 fn ground_route_rechecks_live_occupant_relationship_in_the_same_frame() {
     use crate::game_logic::host_defection_helper::HostDefectionHelperData;
     use crate::game_logic::{GameLogic, Player, Team, ThingTemplate};

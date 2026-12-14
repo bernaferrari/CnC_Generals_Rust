@@ -19,6 +19,7 @@ struct ParticleInstance {
     @location(4) rotation: f32,
     @location(5) alpha: f32,
     @location(8) billboard: f32,
+    @location(9) contact_plane: vec4<f32>,
 };
 
 struct BillboardVertex {
@@ -32,6 +33,7 @@ struct VertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
+    @location(4) clearance: f32,
 };
 
 @group(0) @binding(0)
@@ -86,6 +88,7 @@ fn expand_particle(
     output.color = particle.color;
     output.alpha = particle.alpha;
     output.world_position = world_pos;
+    output.clearance = dot(particle.contact_plane, vec4f(offset, 1.0));
 
     return output;
 }

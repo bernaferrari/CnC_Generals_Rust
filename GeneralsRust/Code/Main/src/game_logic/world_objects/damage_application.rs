@@ -614,6 +614,7 @@ impl GameLogic {
             effects,
             &fx_operation_environment,
             self.world_services.terrain(),
+            &self.pathfinding_system.grid,
             &self.logic_random,
             |view| {
                 let victim = self
@@ -895,6 +896,7 @@ impl GameLogic {
                     effects,
                     &environment,
                     self.world_services.terrain(),
+                    &self.pathfinding_system.grid,
                     &self.logic_random,
                     |view| {
                         let players = &mut self.players;
@@ -1082,6 +1084,7 @@ impl GameLogic {
             effects,
             &fx_operation_environment,
             self.world_services.terrain(),
+            &self.pathfinding_system.grid,
             &self.logic_random,
             |view| {
                 if let Some(victim) = self.objects.get_mut(&victim_id) {
@@ -1135,6 +1138,7 @@ impl GameLogic {
                 effects,
                 &environment,
                 self.world_services.terrain(),
+                &self.pathfinding_system.grid,
                 &self.logic_random,
                 |view| {
                     if let Some(victim) = self.objects.get_mut(&victim_id) {
@@ -1349,6 +1353,7 @@ impl GameLogic {
             effects,
             &fx_operation_environment,
             self.world_services.terrain(),
+            &self.pathfinding_system.grid,
             &self.logic_random,
             |view| {
                 let victim = self
@@ -1449,6 +1454,7 @@ impl GameLogic {
             effects,
             &fx_operation_environment,
             self.world_services.terrain(),
+            &self.pathfinding_system.grid,
             &self.logic_random,
             |view| {
                 let victim = self
@@ -2662,6 +2668,7 @@ impl GameLogic {
                 effects,
                 &fx_operation_environment,
                 self.world_services.terrain(),
+                &self.pathfinding_system.grid,
                 &self.logic_random,
                 |view| {
                     self.combat_system.prepare_projectile_impact_with_runtime_garrison_mode(

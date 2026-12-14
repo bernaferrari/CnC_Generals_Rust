@@ -69,6 +69,7 @@ pub(super) struct InstalledDrawPose {
     pub(super) hierarchy_valid: bool,
     pub(super) sampled_frame: f32,
     hierarchy_transforms: Vec<[f32; 16]>,
+    contact_indices: Option<Option<[usize; 4]>>,
 }
 
 /// C++ `ModelConditionInfo::m_turrets[0]` and `[1]` yaw/pitch bone names.
@@ -149,6 +150,7 @@ impl InstalledDrawPose {
             hierarchy_valid: false,
             sampled_frame: 0.,
             hierarchy_transforms: Vec::new(),
+            contact_indices: None,
         }
     }
     /// W3DModelDraw.cpp:2318–2360. Supply and condition-state mutations
@@ -221,6 +223,25 @@ impl InstalledDrawPose {
         )?;
         Ok(())
     }
+    /// Sample the displayed skeleton at the already admitted animation frame.
+    /// Never advance the clip or alter the source model for a shadow pass.
+    pub(super) fn infantry_contacts(&mut self, world: Mat4) -> Option<[glam::Vec3; 4]> {
+        let indices = (*self.contact_indices.get_or_insert_with(|| self.model.infantry_contact_indices()))?;
+        if !self.hierarchy_valid || self.hierarchy_transforms.is_empty() {
+            self.resample_hierarchy().ok()?;
+            self.hierarchy_valid = true;
+        }
+        let mut points = [glam::Vec3::ZERO; 4];
+        for (point, index) in points.iter_mut().zip(indices) {
+            let m = self.hierarchy_transforms.get(index)?;
+            *point = world.transform_point3(glam::Vec3::new(m[12], m[14], m[13]));
+            if !point.is_finite() {
+                return None;
+            }
+        }
+        Some(points)
+    }
+
     fn install_controls(&mut self, controls: Vec<(i32, Mat4)>) {
         // Capture_Bone state persists until the render object is recreated.
         // Later Control_Bone replaces an earlier control on the same pivot.

@@ -225,6 +225,8 @@ pub(crate) enum MenuControl {
         text: String,
         enabled: bool,
         selected: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        favorite: Option<bool>,
         #[serde(skip)]
         map_path: String,
         image: Option<PathBuf>,
@@ -279,6 +281,8 @@ impl MenuControl {
             (Self::SaveRow { action: MenuAction::Select { index, .. }, new_save: false,
                 enabled: true, selected: Some(true), .. }, MenuAction::RenameSave { index: requested, value }) =>
                 index == requested && save_gallery::valid_name(value),
+            (Self::MapTile { action: MenuAction::Select { index, .. }, favorite: Some(_), enabled: true, .. },
+                MenuAction::Select { name, index: target }) if name == skirmish::TOGGLE_FAVORITE => index == target,
             (Self::MapTile { action, enabled: true, .. }
                 | Self::ReplayRow { action, enabled: true, .. }
                 | Self::SaveRow { action, enabled: true, .. }, _) => action == requested,
@@ -850,6 +854,7 @@ pub(crate) struct MenuView {
     live_3d_backdrop: bool,
     classic: bool,
     options_area: options_style::OptionsArea,
+    options_search: Option<Entity<text_input::TextInput>>,
     focus: FocusHandle,
     text_fields: BTreeMap<String, Entity<text_input::TextInput>>,
 }
@@ -876,6 +881,7 @@ impl MenuView {
             live_3d_backdrop,
             classic: classic_style(),
             options_area: options_style::OptionsArea::Display,
+            options_search: None,
             frame: MenuFrame {
                 revision: 1,
                 screen: initial,
@@ -912,6 +918,12 @@ impl MenuView {
             return;
         }
         let layout_changed = self.replaces_controls(&screen);
+        if screen.layout == "skirmishmapselectmenu.wnd"
+            && self.map_capacity.is_some()
+            && skirmish::selection_hidden(&screen.controls, self.map_capacity)
+        {
+            self.map_capacity = None;
+        }
         if self.current_layout() != screen.layout {
             self.options_area = options_style::OptionsArea::Display;
             self.map_capacity = None;
@@ -921,6 +933,7 @@ impl MenuView {
         self.shell_backdrop_ready = screen.shell_backdrop_is_ready();
         self.frame.screen = screen;
         if layout_changed {
+            self.options_search = None;
             self.gallery.reset_overlay();
             self.open_picker = None;
             self.dragging_slider = None;
@@ -1027,7 +1040,36 @@ impl Render for MenuView {
             MenuControl::ScoreSummary(score) => Some(score),
             _ => None,
         });
-        let options = self.frame.screen.options.as_ref();
+        let score_tabs = score.filter(|report| !self.classic && report.has_comparisons()).map(|_| {
+            let state = window.use_keyed_state("report-comparison", cx, |_, _| score::ReportTab::default());
+            (*state.read(cx), state)
+        });
+        let search = self.frame.screen.options.as_ref().map(|_| {
+            self.options_search.get_or_insert_with(|| {
+                let field = MenuText {
+                    name: options_style::SEARCH_FIELD.into(),
+                    label: "Search settings".into(),
+                    placeholder: "Search settings".into(),
+                    value: String::new(),
+                    enabled: true,
+                    max_bytes: 96,
+                    validation: ValidationMode::None,
+                };
+                let input = cx.new(|cx| text_input::TextInput::new(&field, 0, cx.focus_handle()));
+                cx.observe(&input, |view, _, cx| {
+                    view.open_picker = None;
+                    cx.notify();
+                }).detach();
+                input
+            }).clone()
+        });
+        let filtered = self.frame.screen.options.as_ref().and_then(|layout| {
+            layout.filtered(search.as_ref()?.read(cx).value(), &self.frame.screen.controls)
+        });
+        let options = filtered.as_ref().or(self.frame.screen.options.as_ref());
+        let guide = options.and_then(|layout| {
+            layout.shortcut_guide(self.options_area, &self.frame.screen.controls, window, cx)
+        });
         let skirmish_screen = self.frame.screen.uses_skirmish_layout();
         let structured_screen = self.current_layout() == lan::LAYOUT
             || shell_screen
@@ -1073,6 +1115,26 @@ impl Render for MenuView {
             )
             .on_key_down(cx.listener(move |view, event: &gpui::KeyDownEvent, window, cx| {
                 let key = event.keystroke.key.as_str();
+                if key == "f" && event.keystroke.modifiers == Default::default()
+                    && view.current_layout() == "skirmishmapselectmenu.wnd"
+                    && let Some(action) = skirmish::favorite_selected(&view.frame.screen.controls)
+                {
+                    if !event.is_held {
+                        activate(cx, view.frame.revision, action, view.text_edits(cx));
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                if key == "f" && (event.keystroke.modifiers.platform || event.keystroke.modifiers.control)
+                    && view.frame.screen.options.is_some()
+                    && let Some(search) = &view.options_search
+                {
+                    search.update(cx, |input, cx| input.focus_and_select(window, cx));
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
                 if key == "enter" && view.current_layout() == lan::LAYOUT
                     && lan::submit_field(view, event.is_held, window, cx)
                 {
@@ -1159,6 +1221,12 @@ impl Render for MenuView {
                     cx.notify();
                 } else if view.open_picker.take().is_some() {
                     cx.notify();
+                } else if view.frame.screen.options.is_some()
+                    && view.options_search.as_ref().is_some_and(|search| !search.read(cx).value().is_empty())
+                {
+                    view.options_search = None;
+                    view.focus.focus(window, cx);
+                    cx.notify();
                 } else if view.frame.screen.escape_action().is_some() {
                     emit_menu_event(cx, MenuEvent::Escape(view.frame.revision));
                 } else {
@@ -1238,19 +1306,19 @@ impl Render for MenuView {
                 MenuControl::ChallengeRoster(cards) => {
                     return render_challenge_roster(cards, revision, roster.as_ref().unwrap(), compact, cx);
                 }
-                MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic, window),
+                MenuControl::ScoreSummary(score) => return score.render(&colors, self.classic, window, score_tabs.clone()),
                 MenuControl::BattleHonors(honors) => return skirmish::render_honors(
                     honors, skirmish_viewport.width.into(),
                 ),
                 MenuControl::CareerStats(stats) => return skirmish::render_stats(stats, &colors),
-                MenuControl::MapTile { action, text, selected, enabled, image, .. } => {
+                MenuControl::MapTile { action, text, selected, enabled, image, favorite, .. } => {
                     let event = action.clone();
                     let tile = skirmish::map_tile(text, image.as_deref(), *selected)
                         .id(event.element_id())
                         .role(gpui::accesskit::Role::ListBoxOption)
                         .aria_label(text.clone())
                         .aria_selected(*selected);
-                    return if *enabled {
+                    let tile = if *enabled {
                         tile.tab_index(index as isize)
                             .cursor_pointer()
                             .focus_visible(|s| s.border_color(rgb(0xffffff)))
@@ -1262,6 +1330,10 @@ impl Render for MenuView {
                     } else {
                         tile.opacity(0.5).into_any_element()
                     };
+                    if *enabled && let (Some(starred), MenuAction::Select { index: row, .. }) = (favorite, action) {
+                        return skirmish::with_favorite(tile, *row, *starred, text, index, revision, cx);
+                    }
+                    return tile;
                 }
                 MenuControl::MapPreview(preview) => {
                     let sidebar = skirmish::sidebar_width(
@@ -1419,7 +1491,9 @@ impl Render for MenuView {
             let radio_button = !list_row && selected.is_some();
             let map_filter = matches!(&event, MenuAction::Press(name)
                 if name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonSystemMaps")
-                || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonUserMaps"));
+                || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonUserMaps")
+                || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonFavoriteMaps")
+                || name.ends_with("SkirmishMapSelectMenu.wnd:RadioButtonRecentMaps"));
             let button_short_name = match &event {
                 MenuAction::Press(name) => name.rsplit(':').next().unwrap_or(name.as_str()),
                 _ => "",
@@ -1655,7 +1729,7 @@ impl Render for MenuView {
                     button.bg(rgba(0x15293fe6)).border_color(rgba(0x6484a6bb))
                 })
                 .when(map_filter, |tab| {
-                    tab.px_3()
+                    tab.px(px(if f32::from(skirmish_viewport.width) < 920. { 6. } else { 12. }))
                         .py_2()
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -1829,12 +1903,8 @@ impl Render for MenuView {
             shell_style::StageBackdrop::Solid
         };
         if let Some(options) = options {
-            let right_orders = self.frame.screen.controls.iter().any(|item| matches!(item,
-                MenuControl::Action { action: MenuAction::Press(name), selected: Some(true), .. }
-                    if name == "OptionsMenu.wnd:CheckAlternateMouse"
-            ));
             let mut tab_index = 0;
-            pane.child(options_style::render(options, self.options_area, right_orders, navigation, backdrop, &colors, |index| {
+            pane.child(options_style::render(options, self.options_area, guide, navigation, search.map(|s| s.into_any_element()), backdrop, &colors, |index| {
                 let control = self.frame.screen.controls.get(index)?;
                 let element = render_row(tab_index, MenuRow::Control(control));
                 tab_index += 1;
@@ -3675,6 +3745,7 @@ pub fn run_child_if_requested() -> bool {
                         live_3d_backdrop: false,
                         classic: classic_style(),
                         options_area: options_style::OptionsArea::Display,
+                        options_search: None,
                         frame: initial,
                         last_presented: None,
                         open_picker: None,
@@ -3710,6 +3781,7 @@ pub fn run_child_if_requested() -> bool {
                             .update(app, |_, window, app| menu.update(app, |model, cx| {
                                 if model.replaces_controls(&frame.screen) {
                                     if model.current_layout() != frame.screen.layout {
+                                        model.options_search = None;
                                         model.options_area = options_style::OptionsArea::Display;
                                         model.gallery = Default::default();
                                     }
