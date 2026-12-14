@@ -1376,6 +1376,16 @@ impl GeneralsGpuiHostView {
                 self.translated.insert(keystroke.key.clone(), None);
                 return;
             }
+            if translated.key == "g" && plain && self.held_buttons.is_empty()
+                && engine.pending_structure_placement.is_some()
+                && engine.native_bar_visible()
+                && let Some(host) = engine.gpui_menu.as_mut()
+            {
+                host.cycle_build_grid();
+                engine.sync_pending_structure_placement_cursor();
+                self.translated.insert(keystroke.key.clone(), None);
+                return;
+            }
             if translated.key == "r"
                 && !mods.control
                 && !mods.alt
@@ -1780,7 +1790,8 @@ impl GeneralsGpuiHostView {
             .size_full()
             .child(viewport)
             .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
-                view.children(self.native_damage(window, cx))
+                view.children(self.build_grid(window))
+                    .children(self.native_damage(window, cx))
                     .children(self.native_bar(window, cx))
                     .children(self.native_radar(window, cx))
                     .children(self.native_command_grid(window, cx))

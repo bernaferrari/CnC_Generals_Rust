@@ -268,14 +268,39 @@ impl CnCGameEngine {
         object.destroyed || object.health_current <= 0.0 || object.sold
     }
 
+    pub(in crate::cnc_game_engine) fn build_grid_mode(&self) -> i32 {
+        #[cfg(gpui_menu_native)]
+        if self.control_bar.native_hud() {
+            return self.modern_setting("ModernBuildGrid", 0);
+        }
+        0
+    }
+
+    fn align_build_point(&self, point: Vec3) -> Vec3 {
+        if self.build_grid_mode() != 2 {
+            return point;
+        }
+        let mut snapped = Self::nearest_grid_point(point);
+        snapped.y = self.sample_presentation_height_under(snapped);
+        snapped
+    }
+
+    pub(in crate::cnc_game_engine) const BUILD_GRID_STEP: f32 = 2. * PATHFIND_CELL_SIZE_F;
+
+    pub(in crate::cnc_game_engine) fn nearest_grid_point(point: Vec3) -> Vec3 {
+        let round = |v: f32| (v / Self::BUILD_GRID_STEP).round() * Self::BUILD_GRID_STEP;
+        Vec3::new(round(point.x), point.y, round(point.z))
+    }
+
     /// InGameUI.cpp:1395 uses the press point for both the ghost and its
     /// footprint. In modern mode keep that ground point even if the view pans.
     pub(in crate::cnc_game_engine) fn placement_origin(
         &self,
         anchor: Option<StructurePlacementAnchor>,
     ) -> Vec3 {
-        placement_ground_point(anchor, self.mouse_world_position, self.modern_camera_enabled(),
-            |screen| self.screen_to_terrain(screen))
+        let origin = placement_ground_point(anchor, self.mouse_world_position, self.modern_camera_enabled(),
+            |screen| self.screen_to_terrain(screen));
+        self.align_build_point(origin)
     }
 
     /// C++ PlaceEventTranslator RAW_MOUSE_POSITION: `setPlacementEnd` after 5px.
@@ -296,7 +321,9 @@ impl CnCGameEngine {
             return;
         }
         self.mirror_structure_placement_end();
-        let start_world = self.placement_origin(Some(anchor));
+        // Measure rotation from the raw press. The offset to the nearest
+        // grid intersection must never contribute to the drag direction.
+        let start_world = if self.build_grid_mode() == 2 { anchor.world } else { self.placement_origin(Some(anchor)) };
         let end_world = self.mouse_world_position;
         let wdx = end_world.x - start_world.x;
         let wdz = end_world.z - start_world.z;
@@ -900,8 +927,9 @@ impl CnCGameEngine {
                 return;
             }
             let start_world = self.placement_origin(Some(anchor));
-            let dx = end.x - start_world.x;
-            let dz = end.z - start_world.z;
+            let pivot = if self.build_grid_mode() == 2 { anchor.world } else { start_world };
+            let dx = end.x - pivot.x;
+            let dz = end.z - pivot.z;
             if placement_screen_drag_exceeds_threshold(drag_dx, drag_dy)
                 && (dx.abs() > f32::EPSILON || dz.abs() > f32::EPSILON)
             {
@@ -910,7 +938,7 @@ impl CnCGameEngine {
             }
             let line_end = (line_build
                 && (drag_dx * drag_dx + drag_dy * drag_dy).sqrt() > DRAG_TOLERANCE_PX)
-                .then_some(end);
+                .then(|| self.align_build_point(end));
             self.confirm_structure_placement(&template, start_world, line_end);
             return;
         }
@@ -1434,4 +1462,15 @@ fn placement_drag_rotates_at_press_and_releases_back_to_hover() {
         }), if modern { press.world } else { shifted });
         assert_eq!(placement_ground_point(Some(press), cursor, modern, |_| None), press.world);
     }
+}
+
+#[test]
+fn modern_build_grid_is_stable_across_ground_quadrants_and_drag() {
+    let p = Vec3::new(29.8, 7., -31.);
+    let snapped = CnCGameEngine::nearest_grid_point(p);
+    assert_eq!(snapped, Vec3::new(20., 7., -40.));
+    assert_eq!(CnCGameEngine::nearest_grid_point(snapped), snapped);
+    let press = StructurePlacementAnchor { screen: (50., 90.), world: p };
+    let origin = placement_ground_point(Some(press), Vec3::ZERO, true, |_| None);
+    assert_eq!(CnCGameEngine::nearest_grid_point(origin), snapped);
 }

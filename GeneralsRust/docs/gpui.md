@@ -37,6 +37,7 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Queue moves or contextual orders | Hold Shift while issuing orders |
 | Copy a building | Q over your own building, or Alt + Q in Grid mode |
 | Rotate the preview | R or Shift + R |
+| Cycle building grid modes during placement | G |
 | Queue five units | Shift-click the training button |
 | Inspect all production | Hover over the cash display |
 | Toggle tactical pause when enabled | P |
@@ -80,6 +81,8 @@ The main menu’s **Options → Mods** page shows the current profile’s Mods f
 **Accessibility** offers health bar visibility, team contrast, offscreen damage alerts, reduced motion, pointer highlights and separate battlefield text and cinematic caption sizes.
 
 With modern controls, **Offscreen damage alerts** defaults to **Radar preview**. When a local unit or building takes damage outside the view, the screen edge shows a magnified section of the live radar for up to four simulation seconds after the latest hit. Click it to focus the location and keep your selection. The preview respects fog of war and falls back to a direction arrow when radar is offline or space is limited. Choose **Arrow only** or **Off** for fewer interruptions.
+
+**Options → Gameplay → Building grid** is available with Modern controls and the native GPUI HUD. **Off** is the default. **Guides** shows a local grid while preserving free placement. **Snap** aligns building centers to the nearest grid intersection, spaced two pathfinding cells apart. Press **G** before dragging to cycle modes. Dragging still rotates freely. The usual placement rules and costs apply.
 
 The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
 

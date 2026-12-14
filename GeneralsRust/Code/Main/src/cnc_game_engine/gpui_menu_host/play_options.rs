@@ -8,6 +8,14 @@ use game_engine::common::user_preferences::UserPreferences;
 
 use game_client::gui::control_bar::control_bar::NativeHudPosition;
 
+impl GpuiMenuHost {
+    pub(in crate::cnc_game_engine) fn cycle_build_grid(&mut self) {
+        let index = (self.play.value("ModernBuildGrid") as usize + 1) % 3;
+        self.play.select("ModernBuildGrid", index);
+        self.draft.select("ModernBuildGrid", index);
+    }
+}
+
 impl super::super::CnCGameEngine {
     pub(in crate::cnc_game_engine) fn sync_hud_position(&mut self) {
         if !self.control_bar.native_hud() || !matches!(self.current_state,
@@ -255,6 +263,12 @@ const SETTINGS: &[Choice] = &[
         labels: PERCENT,
     },
     Choice {
+        key: "ModernBuildGrid",
+        title: "Building grid",
+        values: &[0, 1, 2],
+        labels: &["Off", "Guides", "Snap"],
+    },
+    Choice {
         key: "ModernDrag",
         title: "Drag threshold",
         values: &[5, 3, 7, 10],
@@ -430,7 +444,7 @@ impl PlayOptions {
             if !modern && s.key.starts_with("Modern") {
                 continue;
             }
-            if s.key == "HudPosition" && !native_hud {
+            if matches!(s.key, "HudPosition" | "ModernBuildGrid") && !native_hud {
                 continue;
             }
             if matches!(s.key, "ParticleEffects" | "HudPosition") {
@@ -693,6 +707,21 @@ mod tests {
         assert!(host.draft.select("ModernAttackMove", 1));
         let keys = host.draft.build_shortcuts();
         assert!(keys.wasd && !keys.grid && keys.planning && keys.attack_move);
+    }
+
+    #[test]
+    fn modern_build_grid_is_opt_in_and_cycles_without_writing_the_profile() {
+        let mut host = GpuiMenuHost::default();
+        let mut prefs = UserPreferences::new();
+        assert_eq!(host.play.value("ModernBuildGrid"), 0);
+        for next in [1, 2, 0, 1, 2] {
+            host.cycle_build_grid();
+            assert_eq!(host.play.value("ModernBuildGrid"), next);
+            assert_eq!(host.draft.value("ModernBuildGrid"), next);
+            assert_eq!(prefs.get_int("ModernBuildGrid"), None);
+        }
+        host.draft.save(&mut prefs);
+        assert_eq!(PlayOptions::read(&prefs).value("ModernBuildGrid"), 2);
     }
 
     #[test]
