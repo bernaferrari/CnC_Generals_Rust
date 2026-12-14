@@ -1141,9 +1141,7 @@ impl GeneralsGpuiHostView {
                 if nearby > 0 {
                     let hint = HudTip::new(
                         "Expand selection".into(),
-                        format!(
-                            "Add {nearby} nearby ungrouped combat units of the same movement type."
-                        ),
+                        "Add nearby ungrouped combat units. Ground and air stay separate.".into(),
                         "Existing groups stay unchanged",
                     );
                     groups = groups.child(

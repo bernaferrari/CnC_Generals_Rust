@@ -206,7 +206,7 @@ impl CnCGameEngine {
         let count = accepted.iter().filter(|&&ok| ok).count();
         let remaining = sites.len() - count;
         let summary = if remaining == 0 {
-            format!("Layout queued · {count} buildings")
+            format!("Buildings queued · {count}")
         } else {
             format!("{count} queued · {remaining} still in plan")
         };
