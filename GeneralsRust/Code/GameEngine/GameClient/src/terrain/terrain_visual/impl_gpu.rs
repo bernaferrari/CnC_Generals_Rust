@@ -1405,6 +1405,10 @@ impl TerrainVisualImpl {
             && let Some(road_bg) = self.road_texture_bind_group.as_ref()
         {
             pass.set_bind_group(0, camera_bg, &[]);
+            let (fallback, authored) = match &self.placement_road_pipelines {
+                Some([fallback, authored]) if self.build_grid[2] > 0.0 => (fallback, authored),
+                _ => (road_pipeline, self.terrain_alpha_pipeline.as_ref().unwrap_or(road_pipeline)),
+            };
             let mut current_pipeline: Option<&wgpu::RenderPipeline> = None;
             let mut current_texture = None;
             for mesh in self
@@ -1416,11 +1420,8 @@ impl TerrainVisualImpl {
                     .road_named_bind_groups
                     .get(mesh.texture_key.as_ref());
                 let pipeline = match (mesh.diffuse_mode, texture) {
-                    (RoadDiffuseMode::AuthoredRoad, Some(_)) => self
-                        .terrain_alpha_pipeline
-                        .as_ref()
-                        .unwrap_or(road_pipeline),
-                    _ => road_pipeline,
+                    (RoadDiffuseMode::AuthoredRoad, Some(_)) => authored,
+                    _ => fallback,
                 };
                 if current_pipeline.is_none_or(|current| !std::ptr::eq(current, pipeline)) {
                     pass.set_pipeline(pipeline);

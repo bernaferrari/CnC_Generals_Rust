@@ -153,6 +153,7 @@ pub struct TerrainVisualImpl {
     shroud_gpu: ShroudGpuState,
     water_named_bind_groups: HashMap<String, NamedWaterBind>,
     road_pipeline: Option<wgpu::RenderPipeline>,
+    placement_road_pipelines: Option<[wgpu::RenderPipeline; 2]>,
     terrain_alpha_pipeline: Option<wgpu::RenderPipeline>,
     /// C++ W3DSnow _PresetAlphaShader DEPTH_WRITE_DISABLE.
     snow_pipeline: Option<wgpu::RenderPipeline>,

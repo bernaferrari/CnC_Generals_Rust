@@ -23,7 +23,7 @@ fn terrain_fog_uniform_layout_and_receiving_inputs_match_wgsl() {
     );
     drop(peer);
     assert_eq!(receiving.terrain_fog_uniforms().1, [10.0, 100.0, 0.0, 0.0]);
-    let shader = include_str!("../../shaders/terrain.wgsl");
+    let shader = TERRAIN_SHADER;
     assert!(shader.contains("fog_color: vec4<f32>"));
     assert!(shader.contains("fog_range: vec4<f32>"));
     assert!(shader.contains("if (fog_span > 0.0)"));

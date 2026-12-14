@@ -1,3 +1,13 @@
+const ROAD_SHADER: &str = concat!(
+    include_str!("../../shaders/ground_placement.wgsl"),
+    include_str!("../../shaders/road.wgsl"),
+);
+
+const TERRAIN_SHADER: &str = concat!(
+    include_str!("../../shaders/ground_placement.wgsl"),
+    include_str!("../../shaders/terrain.wgsl"),
+);
+
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
 
 impl TerrainVisualImpl {
@@ -5,7 +15,7 @@ impl TerrainVisualImpl {
     fn create_terrain_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Terrain Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/terrain.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(TERRAIN_SHADER.into()),
         });
 
         let camera_layout = Arc::new(device.create_bind_group_layout(
@@ -488,7 +498,7 @@ impl TerrainVisualImpl {
     fn create_road_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Road Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../../shaders/road.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(ROAD_SHADER.into()),
         });
 
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
@@ -594,6 +604,12 @@ impl TerrainVisualImpl {
             "fs_texture_diffuse",
             false,
         ));
+        // Only road draws use these variants. Props, snow, tracks and bibs
+        // share the ordinary pipelines and must never inherit placement tint.
+        self.placement_road_pipelines = Some([
+            ground_overlay_pipeline("Road placement", "vs_main", RoadVertex::desc(), "fs_main_placement", true),
+            ground_overlay_pipeline("Authored road placement", "vs_main", RoadVertex::desc(), "fs_texture_diffuse_placement", false),
+        ]);
         self.tank_track_pipeline = Some(ground_overlay_pipeline(
             "Tank Track Pipeline",
             "vs_tank_track",

@@ -332,7 +332,13 @@ fn render_live_terrain_visual_with_transform(
     let uniforms = TerrainUniforms {
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
-        time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
+        time: 0.0,
+        grid_center_step: visual.build_grid[..3].try_into().unwrap(),
+        grid_footprint: visual.build_grid[4..8].try_into().unwrap(),
+        grid_tiles: visual.grid_tiles,
+        grid_row: visual.grid_row,
+        fog_color: [0.0; 4],
+        fog_range: [0.0, 0.0, visual.build_grid[3], visual.build_grid[8]],
     };
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("live terrain test camera"), contents: bytemuck::bytes_of(&uniforms),
@@ -1007,6 +1013,7 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
 
 #[cfg(not(target_arch = "wasm32"))]
 enum RoadReceiverPass {
+    Placement(f32),
     Lit,
     ProjectedShadow,
     Shroud,
@@ -1079,6 +1086,14 @@ fn render_named_road_pixel(
             .contains_key(&texture_path.to_str().unwrap().to_ascii_lowercase()),
         "the receiving road definition must bind its own authored palette"
     );
+
+    if let RoadReceiverPass::Placement(style) = receiver_pass {
+        visual.set_build_grid(
+            Some([32., 2., 20., style, 10., 10., 1., 0., 0.]),
+            [0; 16],
+            [0.; 4],
+        );
+    }
 
     if matches!(receiver_pass, RoadReceiverPass::ProjectedShadow) {
         let mut encoded = std::io::Cursor::new(Vec::new());
@@ -1158,6 +1173,22 @@ fn authored_road_uses_diffuse_below_the_old_lighting_floor() {
     assert_road_pixel(road, [20, 28, 36]);
     // The adjacent terrain is still shaded by the separate terrain pass.
     assert_eq!(terrain, [89, 89, 89, 255]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn placement_grid_crosses_opaque_and_translucent_road_pixels() {
+    // Equal albedo on both receivers must produce identical placement tint,
+    // including at a road shoulder where both passes contribute.
+    for (style, alpha) in [(2., 255), (-2., 128)] {
+        let (road, ground) = render_named_road_pixel(
+            [255, 255, 255, alpha], 1., RoadReceiverPass::Placement(style),
+        );
+        assert_road_pixel(road, ground[..3].try_into().unwrap());
+        let (green, red) = (road[1], road[2]);
+        assert!(if style > 0. { green > red } else { red > green }, "{road:?}");
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

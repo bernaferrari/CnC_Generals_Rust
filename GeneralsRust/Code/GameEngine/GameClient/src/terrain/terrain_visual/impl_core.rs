@@ -220,6 +220,7 @@ impl TerrainVisualImpl {
             shroud_gpu: ShroudGpuState::default(),
             water_named_bind_groups: HashMap::new(),
             road_pipeline: None,
+            placement_road_pipelines: None,
             terrain_alpha_pipeline: None,
             snow_pipeline: None,
             road_texture_bind_group_layout: None,
