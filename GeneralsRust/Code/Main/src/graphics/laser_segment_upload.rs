@@ -3,8 +3,8 @@
 use crate::game_logic::host_base_defense::HostLaserLine3DSegment;
 use crate::presentation_frame::{PresentationFrame, PresentationLaserBeam};
 
-/// Floats per packed laser vertex (pos.xyz + uv.xy + color.rgba = 9 × f32).
-pub const LASER_VERTEX_FLOATS: usize = 9;
+/// Floats per packed laser vertex (pos.xyz + uv.xy + color.rgba + width).
+pub const LASER_VERTEX_FLOATS: usize = 10;
 /// Two vertices (start + end) per Line3D segment.
 pub const LASER_VERTS_PER_SEGMENT: usize = 2;
 /// Bytes per Line3D segment in the upload buffer.
@@ -18,6 +18,7 @@ struct LaserSegmentVertex {
     /// U = tile factor along beam, V = scroll offset.
     pub uv: [f32; 2],
     pub color: [f32; 4],
+    pub width: f32,
 }
 
 impl LaserSegmentVertex {
@@ -32,6 +33,7 @@ impl LaserSegmentVertex {
             self.color[1],
             self.color[2],
             self.color[3],
+            self.width,
         ]
     }
 }
@@ -207,11 +209,13 @@ fn segment_to_vertices(
             position: [seg.start.0, seg.start.1, seg.start.2],
             uv: [0.0, scroll],
             color: c,
+            width: seg.width.max(0.0),
         },
         LaserSegmentVertex {
             position: [seg.end.0, seg.end.1, seg.end.2],
             uv: [seg.tile_factor.max(0.0), scroll],
             color: c,
+            width: seg.width.max(0.0),
         },
     ]
 }
@@ -376,6 +380,7 @@ mod tests {
             0.5,
         );
         assert_eq!(pack.vertex_count(), 2);
+        assert_eq!(read_vertex_float(&pack.vertex_bytes, 0, 9), 4.5);
         // End vertex U = authored tile_factor (3.5), not hardcoded 1.0.
         let end_u = read_vertex_float(&pack.vertex_bytes, 1, 3);
         assert!((end_u - 3.5).abs() < 1e-5);

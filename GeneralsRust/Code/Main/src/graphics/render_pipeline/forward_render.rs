@@ -14,13 +14,6 @@ use std::fmt::Write;
 use ww3d_renderer_3d::rendering::mesh_system::FrozenFowVisibility;
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase;
 
-struct LaserCallbackPack {
-    pipeline: std::sync::Arc<wgpu::RenderPipeline>,
-    camera_bg: std::sync::Arc<wgpu::BindGroup>,
-    buffer: std::sync::Arc<wgpu::Buffer>,
-    vertex_count: u32,
-}
-
 #[inline]
 fn push_usize_ascii(dst: &mut String, mut value: usize) {
     let mut digits = [0u8; 20];
@@ -375,28 +368,16 @@ impl ForwardPass {
         let Some(gpu) = self.laser_draw_gpu.as_ref() else {
             return false;
         };
-        self.queue.write_buffer(
-            gpu.camera_buffer.as_ref(),
-            0,
-            bytemuck::bytes_of(&view_proj),
-        );
-        let pipeline = gpu.pipeline.clone();
-        let camera_bg = gpu.camera_bind_group.clone();
-        let pack = LaserCallbackPack {
-            pipeline,
-            camera_bg,
-            buffer,
-            vertex_count,
-        };
-        self.renderer.enqueue_frame_work(FramePhase::Translucent, move |frame| {
-            // Laser lines share the frame's scene pass (plan R12).
-            let render_pass = frame.scene_pass();
-            render_pass.set_pipeline(pack.pipeline.as_ref());
-            render_pass.set_bind_group(0, Some(pack.camera_bg.as_ref()), &[]);
-            render_pass.set_vertex_buffer(0, pack.buffer.slice(..));
-            render_pass.draw(0..pack.vertex_count, 0..1);
-            Ok(())
-        });
+        let gpu = gpu.clone();
+        let queue = Arc::clone(&self.queue);
+        let viewport = self.tactical_viewport;
+        self.renderer
+            .enqueue_frame_work(FramePhase::Translucent, move |frame| {
+                let (_, _, width, height) = viewport.attachment_rect(frame.size());
+                gpu.set_camera(&queue, view_proj, width, height);
+                gpu.draw(frame.scene_pass(), &buffer, vertex_count);
+                Ok(())
+            });
         true
     }
 
