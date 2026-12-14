@@ -1,5 +1,4 @@
 use super::*;
-use crate::presentation_frame::waypoint_overlay::WaypointPathStyle;
 use game_client::snow::{SnowManager, SnowRenderState, WeatherSetting};
 use game_client::terrain::{
     BreezeInfo,
@@ -7,6 +6,26 @@ use game_client::terrain::{
     terrain_visual::{TerrainBibOwnerKind, TerrainVisualImpl, TerrainVisualMotion},
 };
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::{FramePhase, ScopedNativePass};
+
+#[test]
+fn modern_route_dashes_stay_fixed_as_the_builder_approaches() {
+    let mut path = WaypointOverlayPath {
+        origin: Vec3::ZERO,
+        goals: vec![Vec3::X * 8., Vec3::X * 8. + Vec3::Z * 17.],
+        style: WaypointPathStyle::ModernRoute,
+    };
+    assert!(!needs_nodes(path.style));
+    for x in [0., 3.] {
+        path.origin.x = x;
+        let mut packed = Vec::new();
+        append_ribbon(&path, Vec3::Y * 60., &mut packed);
+        assert!(packed.iter().all(|v| v.dashed == 1.));
+        assert_eq!(packed[0].uv[1], 25. - x);
+        assert_eq!(packed[2].uv[1], 17.);
+        assert_eq!(packed[6].uv[1], 17.);
+        assert_eq!(packed[8].uv[1], 0.);
+    }
+}
 
 #[test]
 fn waypoint_ribbon_uv_uses_goal_ordinals_and_preserves_miter_vertices() {
@@ -199,9 +218,10 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
         [
             WaypointPathStyle::Selected,
             WaypointPathStyle::RevealedEnemy,
+            WaypointPathStyle::ModernRoute,
         ]
         .into_iter()
-        .zip([20.5, 40.5])
+        .zip([20.5, 40.5, 30.5])
         .map(|(style, z)| WaypointOverlayPath {
             // Ground is at zero. A normal LessEqual shader rejects both ribbons.
             origin: Vec3::new(8.0, -1.0, z),
@@ -216,6 +236,11 @@ fn native_waypoint_ribbon_is_textured_always_depth_and_precedes_terrain_bibs() {
     let delta = |after: [u8; 4], before: [u8; 4], channel: usize| {
         i16::from(after[channel]) - i16::from(before[channel])
     };
+    // Modern routes alternate visible strokes and clear gaps from the target.
+    let stroke = pixel(14, 30);
+    let gap = pixel(19, 30);
+    assert!(delta(with_lines[stroke], bare[stroke], 1) > 20);
+    assert_eq!(with_lines[gap], bare[gap]);
     let selected = pixel(16, 20);
     let enemy = pixel(16, 40);
     // Bgra target. Mesh shader preserves EXLaser's independent channel values.

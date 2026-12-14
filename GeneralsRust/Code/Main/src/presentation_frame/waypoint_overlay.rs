@@ -9,6 +9,7 @@ pub(crate) const MAX_RIBBON_GOALS: usize = 512;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WaypointPathStyle {
     Selected,
+    ModernRoute,
     Rally,
     RevealedEnemy,
 }
@@ -17,6 +18,7 @@ impl WaypointPathStyle {
     pub(crate) fn width(self) -> f32 {
         match self {
             Self::Selected => 1.5,
+            Self::ModernRoute => 1.1,
             Self::Rally => 1.0,
             Self::RevealedEnemy => 3.0,
         }
@@ -25,6 +27,7 @@ impl WaypointPathStyle {
     pub(crate) fn rgb(self) -> [f32; 3] {
         match self {
             Self::Selected => [0.25, 0.5, 1.0],
+            Self::ModernRoute => [0.39, 0.68, 0.71],
             Self::Rally => [0.15, 0.85, 0.75],
             Self::RevealedEnemy => [0.95, 0.5, 0.0],
         }

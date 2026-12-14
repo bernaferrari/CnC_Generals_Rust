@@ -1,10 +1,14 @@
 //! The SCMNode and EXLaser draw between ground shroud and terrain bibs.
 use super::*;
-use crate::presentation_frame::waypoint_overlay::WaypointOverlayPath;
+use crate::presentation_frame::waypoint_overlay::{WaypointOverlayPath, WaypointPathStyle};
 use std::ops::Range;
 
 const NODE_MODEL: &str = "SCMNode";
 const LINE_TEXTURE: &str = "EXLaser.tga";
+
+fn needs_nodes(style: WaypointPathStyle) -> bool {
+    matches!(style, WaypointPathStyle::Selected | WaypointPathStyle::RevealedEnemy)
+}
 
 impl RenderPipeline {
     pub(crate) fn stage_native_waypoint_overlay(
@@ -17,7 +21,7 @@ impl RenderPipeline {
             return;
         }
 
-        if graphics.get_model(NODE_MODEL).is_none() {
+        if paths.iter().any(|p| needs_nodes(p.style)) && graphics.get_model(NODE_MODEL).is_none() {
             let mut no_deferred_loads = 0;
             let _ = Self::ensure_render_model_loaded(
                 self.forward_pass.application_assets.as_deref(),
@@ -94,7 +98,7 @@ impl ForwardPass {
             let mut nodes = Vec::new();
             // The factory already owns the flag at this endpoint.
             if let Some(model) = node_model
-                && path.style != crate::presentation_frame::waypoint_overlay::WaypointPathStyle::Rally
+                && needs_nodes(path.style)
             {
                 for &goal in path.goals.iter().filter(|goal| goal.is_finite()) {
                     for (index, node) in model.meshes.iter().enumerate() {
@@ -167,6 +171,7 @@ struct RibbonVertex {
     position: [f32; 3],
     uv: [f32; 2],
     color: [f32; 3],
+    dashed: f32,
 }
 
 fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<RibbonVertex>) {
@@ -198,30 +203,48 @@ fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<Ribbo
         }
     };
 
+    // Anchor dashes at the destination so they stay put as the unit moves.
+    let modern = path.style == WaypointPathStyle::ModernRoute;
+    let dashed = if modern { 1. } else { 0. };
+    let mut remaining = if modern {
+        points.windows(2).map(|p| p[0].distance(p[1])).sum::<f32>()
+    } else {
+        0.
+    };
     let mut previous_edge = edge(0);
     for (index, pair) in points.windows(2).enumerate() {
         let next_edge = edge(index + 1);
         if pair[0] != pair[1] {
-            let v = index as f32;
+            let (v, end) = if modern {
+                let start = remaining;
+                remaining -= pair[0].distance(pair[1]);
+                (start, remaining)
+            } else {
+                (index as f32, index as f32 + 1.)
+            };
             let a = RibbonVertex {
                 position: (pair[0] - previous_edge).to_array(),
                 uv: [0.0, v],
                 color,
+                dashed,
             };
             let b = RibbonVertex {
                 position: (pair[0] + previous_edge).to_array(),
                 uv: [1.0, v],
                 color,
+                dashed,
             };
             let c = RibbonVertex {
                 position: (pair[1] - next_edge).to_array(),
-                uv: [0.0, v + 1.0],
+                uv: [0.0, end],
                 color,
+                dashed,
             };
             let d = RibbonVertex {
                 position: (pair[1] + next_edge).to_array(),
-                uv: [1.0, v + 1.0],
+                uv: [1.0, end],
                 color,
+                dashed,
             };
             vertices.extend([a, b, c, c, b, d]);
         }
@@ -300,7 +323,7 @@ impl WaypointRibbonGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<RibbonVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x3],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x3, 3 => Float32],
                 })],
             },
             fragment: Some(wgpu::FragmentState {

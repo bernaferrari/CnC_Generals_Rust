@@ -597,7 +597,7 @@ impl PlannedOrders {
                 paths.push(WaypointOverlayPath {
                     origin: actor.get_position(),
                     goals,
-                    style: WaypointPathStyle::Selected,
+                    style: WaypointPathStyle::ModernRoute,
                 });
             }
         }
