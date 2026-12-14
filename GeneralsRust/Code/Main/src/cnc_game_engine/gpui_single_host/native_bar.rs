@@ -1,11 +1,163 @@
 //! The match HUD reads the same frozen selection and economy as the command
 //! bridge. Layout and pointer ownership are entirely local to the GPUI view.
-use super::native_commands::{HudTip, quantity_badge};
+use super::native_commands::{HudTip, production_sweep, quantity_badge};
 use super::native_economy::{QueueSlot, active_producer};
 use super::*;
 use crate::presentation_frame::PresentationProductionItem;
 use game_client::gui::control_bar::{ControlBarStage, MAX_BUILD_QUEUE_BUTTONS};
 use gpui::{FontWeight, ObjectFit, img, relative};
+
+fn grid_has_progress(engine: &CnCGameEngine, template: &str, upgrade: bool) -> bool {
+    use game_client::gui::control_bar::NativeCommandSlot;
+    engine.control_bar.native_commands().any(|cmd| {
+        matches!(cmd.slot, NativeCommandSlot::Grid(_))
+            && if upgrade {
+                cmd.button.upgrade == template
+            } else {
+                cmd.button.object.eq_ignore_ascii_case(template)
+            }
+    })
+}
+
+pub(super) fn selected_site(
+    engine: &CnCGameEngine,
+) -> Option<&crate::presentation_frame::RenderableObject> {
+    let frame = engine.last_presentation_frame.as_ref()?;
+    let [builder] = frame.selected.as_slice() else {
+        return None;
+    };
+    let worker = engine.presentation_ro(*builder)?;
+    let site = engine.presentation_ro(worker.dozer_build_target?)?;
+    (frame.local_is_alive
+        && frame.is_owned_by_local(worker)
+        && frame.is_owned_by_local(site)
+        && !engine.presentation_or_boot_in_replay_game()
+        && site.under_construction
+        && !site.destroyed
+        && !site.sold)
+        .then_some(site)
+}
+
+pub(super) struct CancelledSite {
+    epoch: u64,
+    builder: crate::game_logic::ObjectId,
+    target: crate::game_logic::ObjectId,
+    template: String,
+    progress: f32,
+    requested: Instant,
+    removed: Option<Instant>,
+}
+
+impl CancelledSite {
+    // Start the rewind only after the simulation removes this particular site.
+    fn rewind(&mut self, engine: &CnCGameEngine) -> Option<f32> {
+        let frame = engine.last_presentation_frame.as_ref()?;
+        if engine.host_direct_visual_world_epoch != self.epoch
+            || frame.selected.as_slice() != [self.builder]
+            || self.requested.elapsed() > Duration::from_secs(2)
+            || engine
+                .presentation_ro(self.builder)?
+                .dozer_build_target
+                .is_some()
+            || engine
+                .presentation_ro(self.target)
+                .is_some_and(|s| !s.destroyed && !s.sold)
+        {
+            return None;
+        }
+        let t = self
+            .removed
+            .get_or_insert_with(Instant::now)
+            .elapsed()
+            .as_secs_f32()
+            / 0.38;
+        (t < 1.).then_some(t)
+    }
+}
+
+struct SelectionEntry {
+    kind: String,
+    label: String,
+    key: Option<String>,
+    owned: bool,
+    members: Vec<(crate::game_logic::ObjectId, Option<f32>)>,
+}
+
+impl SelectionEntry {
+    fn average_health(&self) -> Option<f32> {
+        let mut health = self.members.iter().filter_map(|(_, hp)| *hp);
+        let first = health.next()?;
+        let (total, count) = health.fold((first, 1), |(sum, n), hp| (sum + hp, n + 1));
+        Some(total / count as f32)
+    }
+}
+
+struct SelectionLayout {
+    cols: usize,
+    capacity: usize,
+    row_h: f32,
+    header: f32,
+    list: bool,
+}
+
+fn selection_layout(
+    width: f32,
+    height: f32,
+    font: f32,
+    entries: usize,
+    single_type: bool,
+) -> SelectionLayout {
+    let list = !single_type && entries <= 3 && height >= entries as f32 * (font + 13.);
+    if list {
+        return SelectionLayout {
+            cols: 1,
+            capacity: entries,
+            row_h: (height / entries as f32).min(font * 3.6),
+            header: 0.,
+            list,
+        };
+    }
+    let header = font + 9.;
+    let cols = ((width / (font * 2.95)).floor() as usize)
+        .clamp(3, 6)
+        .min(entries);
+    let rows = if height - header >= 2. * (font + 16.) {
+        2
+    } else {
+        1
+    };
+    let used_rows = entries.div_ceil(cols).min(rows);
+    let row_h = ((height - header) / used_rows as f32)
+        .min(width / cols as f32 * 0.88)
+        .min(font * 4.4);
+    SelectionLayout {
+        cols,
+        capacity: rows * cols,
+        row_h,
+        header,
+        list,
+    }
+}
+
+#[test]
+fn selection_trays_fit_small_and_wide_displays() {
+    for (w, h, font) in [
+        (132., 68., 11.),
+        (164., 94., 11.),
+        (268., 148., 15.),
+        (428., 238., 20.),
+    ] {
+        for n in 1..=128 {
+            for single in [true, false] {
+                let layout = selection_layout(w, h, font, n, single);
+                let rows = n.min(layout.capacity).div_ceil(layout.cols);
+                assert!(layout.row_h * rows as f32 + layout.header <= h + 0.01);
+                assert!(layout.row_h >= 24.);
+                assert!(n <= layout.capacity || layout.header > 0.);
+            }
+        }
+    }
+}
 
 fn suggested_slot(occupied: u16, exact_match: bool) -> Option<u8> {
     (1..=9)
@@ -1200,13 +1352,414 @@ impl GeneralsGpuiHostView {
             .cloned()
             .flatten();
         if let Some(object) = selected {
-            let name = if frame.selected.len() > 1 {
-                format!("{} selected", frame.selected.len())
-            } else {
-                engine.hud_template_label(&object.template_name)
-            };
+            if frame.selected.len() > 1 {
+                // A selection belongs to the whole roster. A busy first
+                // producer must not replace its peers with a private queue.
+                let mut roster = Vec::<SelectionEntry>::new();
+                for &id in &frame.selected {
+                    let Some(unit) = engine.presentation_ro(id) else {
+                        continue;
+                    };
+                    if unit.destroyed || unit.sold || unit.masked || unit.unselectable {
+                        continue;
+                    }
+                    let owned = frame.is_owned_by_local(unit);
+                    let key = frame.selected_portraits.get(&id).and_then(Option::as_deref);
+                    // Do not reveal a concealed identity in a mixed selection.
+                    let kind = if owned || !unit.disguised {
+                        unit.template_name.as_str()
+                    } else {
+                        unit.disguise_as_template.as_deref().unwrap_or("")
+                    };
+                    let ratio = (unit.health_max > 0.)
+                        .then(|| (unit.health_current / unit.health_max).clamp(0., 1.));
+                    if let Some(group) = roster
+                        .iter_mut()
+                        .find(|g| g.kind == kind && g.owned == owned)
+                    {
+                        group.members.push((id, ratio));
+                    } else {
+                        let label = if !kind.is_empty() && (owned || key.is_some()) {
+                            engine.hud_template_label(kind)
+                        } else if unit.is_structure {
+                            "Structure".into()
+                        } else {
+                            "Unit".into()
+                        };
+                        roster.push(SelectionEntry {
+                            kind: kind.to_owned(),
+                            label,
+                            key: key.map(str::to_owned),
+                            owned,
+                            members: vec![(id, ratio)],
+                        });
+                    }
+                }
+                if roster.is_empty() {
+                    return Some(strip.into_any_element());
+                }
+                let single_type = roster.len() == 1;
+                let entries = if single_type {
+                    roster[0].members.len()
+                } else {
+                    roster.len()
+                };
+                let page_index = engine.gpui_menu.as_ref().map_or(0, |h| h.portrait_page);
+                let inner_w =
+                    detail_width + if side.is_some() { 12. } else { 0. } - padding * 2. - 2.;
+                let layout = selection_layout(
+                    inner_w,
+                    height - 2. * padding - 2.,
+                    font,
+                    entries,
+                    single_type,
+                );
+                let pages = entries.div_ceil(layout.capacity);
+                let page = page_index % pages;
+                let offset = page * layout.capacity;
+                let shown = (entries - offset).min(layout.capacity);
+                let body_height = layout.row_h * shown.div_ceil(layout.cols) as f32 + layout.header;
+                detail = detail.gap_0().justify_center().when(side.is_some(), |d| {
+                    d.h(px(body_height + 2. * padding + 2.))
+                        .border_color(rgba(0x537185ff))
+                });
+                if layout.header > 0. {
+                    let label = if single_type {
+                        roster[0].label.clone()
+                    } else {
+                        "Selection".into()
+                    };
+                    let total = roster.iter().map(|g| g.members.len()).sum::<usize>();
+                    let mut heading = div()
+                        .flex_none()
+                        .h(px(layout.header))
+                        .flex()
+                        .items_center()
+                        .gap(px(5.))
+                        .px(px(2.))
+                        .text_size(px(font))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(
+                            div()
+                                .flex_none()
+                                .rounded_sm()
+                                .px(px(4.))
+                                .bg(rgba(0xffd080ff))
+                                .text_color(rgba(0x081a27ff))
+                                .font_weight(FontWeight::BOLD)
+                                .child(total.to_string()),
+                        )
+                        .child(div().min_w_0().flex_1().truncate().child(label));
+                    if pages > 1 {
+                        heading = heading.child(
+                            div()
+                                .id("hud-next-portraits")
+                                .flex_none()
+                                .cursor_pointer()
+                                .px_1()
+                                .text_color(rgba(0xa5ccdeff))
+                                .hover(|d| d.text_color(rgba(0xffd080ff)))
+                                .child(format!("{}/{} ›", page + 1, pages))
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    if let Some(h) =
+                                        view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                    {
+                                        h.portrait_page = if window.modifiers().shift {
+                                            (page + pages - 1) % pages
+                                        } else {
+                                            (page + 1) % pages
+                                        };
+                                        cx.notify();
+                                    }
+                                })),
+                        );
+                    }
+                    detail = detail.child(heading);
+                }
+                let mut row = div().flex().flex_none().w_full().justify_center();
+                let mut decode = true;
+                for index in offset..offset + shown {
+                    let group = &roster[if single_type { 0 } else { index }];
+                    let (id, hp) = if single_type {
+                        group.members[index]
+                    } else {
+                        (group.members[0].0, group.average_health())
+                    };
+                    let count = if single_type { 1 } else { group.members.len() };
+                    let w = inner_w / layout.cols as f32;
+                    let h = layout.row_h;
+                    let picture_w = if layout.list {
+                        (h * 1.18).min(w * 0.31)
+                    } else {
+                        w - 4.
+                    };
+                    let mut picture = div()
+                        .relative()
+                        .flex_none()
+                        .w(px(picture_w))
+                        .h(px(h - 5.))
+                        .overflow_hidden()
+                        .rounded_sm()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(rgba(0x162f40ff));
+                    if let Some(art) = group
+                        .key
+                        .as_deref()
+                        .and_then(|key| engine.promotion_artwork(key, &mut decode))
+                    {
+                        picture = picture.child(img(art).size_full().object_fit(ObjectFit::Cover));
+                    } else {
+                        picture = picture.child(compact_label(&group.label));
+                    }
+                    if count > 1 && !layout.list {
+                        picture = picture.child(quantity_badge(count, true));
+                    }
+                    let mut card = div()
+                        .id(("hud-portrait", id.0 as usize))
+                        .relative()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .w(px(w))
+                        .h(px(h))
+                        .p(px(2.))
+                        .rounded_sm()
+                        .child(picture);
+                    if layout.list {
+                        let mut text = div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .when(count > 1, |d| {
+                                        d.child(
+                                            div()
+                                                .text_color(rgba(0xffd080ff))
+                                                .child(count.to_string()),
+                                        )
+                                    })
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_1()
+                                            .truncate()
+                                            .child(group.label.clone()),
+                                    ),
+                            );
+                        if let Some(ratio) = hp {
+                            text = text.child(meter(ratio, health_tone(ratio)).h(px(3.)));
+                        }
+                        card = card.child(text);
+                    } else if let Some(ratio) = hp {
+                        card = card.child(
+                            div()
+                                .absolute()
+                                .bottom(px(1.))
+                                .left(px(2.))
+                                .w(px(w - 4.))
+                                .child(meter(ratio, health_tone(ratio)).h(px(3.))),
+                        );
+                    }
+                    let interactive = group.owned && !replay;
+                    if tips {
+                        let hint = HudTip::new(
+                            group.label.clone(),
+                            hp.map(|r| format!("Health · {:.0}%", 100. * r))
+                                .unwrap_or_default(),
+                            if !interactive {
+                                ""
+                            } else if single_type {
+                                "Click to isolate · Shift to remove"
+                            } else {
+                                "Click to select type · Shift to remove type"
+                            },
+                        );
+                        card = card.tooltip(move |_, cx| cx.new(|_| hint.clone()).into());
+                    }
+                    if interactive {
+                        card = card
+                            .cursor_pointer()
+                            .hover(|d| d.bg(rgba(0x416479ff)))
+                            .on_click(cx.listener(move |view, _, window, cx| {
+                                if let Some(e) = view.engine.as_mut() {
+                                    let mods = window.modifiers();
+                                    e.select_hud_portrait(
+                                        id,
+                                        !single_type || mods.control,
+                                        mods.shift,
+                                    );
+                                    cx.notify();
+                                }
+                            }));
+                    }
+                    row = row.child(card);
+                    if (index - offset + 1) % layout.cols == 0 || index + 1 == offset + shown {
+                        detail = detail.child(row);
+                        row = div().flex().flex_none().w_full().justify_center();
+                    }
+                }
+                return Some(strip.child(detail).into_any_element());
+            }
+            let name = engine.hud_template_label(&object.template_name);
             let show_queue =
                 frame.is_owned_by_local(object) && !replay && !object.production_queue.is_empty();
+            let site = side.and_then(|_| selected_site(engine));
+            let rewind = self
+                .cancelled_site
+                .as_mut()
+                .and_then(|last| last.rewind(engine));
+            if rewind.is_none()
+                && !self.cancelled_site.as_ref().is_some_and(|last| {
+                    site.is_some_and(|s| s.id == last.target)
+                        && last.requested.elapsed() < Duration::from_secs(2)
+                })
+            {
+                self.cancelled_site = None;
+            }
+            if side.is_some()
+                && let Some((target, template, progress)) = site
+                    .map(|s| (s.id, s.template_name.as_str(), s.construction_percent))
+                    .or_else(|| {
+                        let last = self.cancelled_site.as_ref()?;
+                        Some((
+                            last.target,
+                            last.template.as_str(),
+                            last.progress * (1. - rewind?).powi(3),
+                        ))
+                    })
+            {
+                let epoch = engine.host_direct_visual_world_epoch;
+                let builder = object.id;
+                let label = engine.hud_template_label(template);
+                let template = template.to_owned();
+                let sweep_here = rewind.is_some() || !grid_has_progress(engine, &template, false);
+                let image = engine
+                    .game_logic
+                    .planned_cameo(&template)
+                    .and_then(|key| engine.promotion_artwork(&key, &mut true));
+                let mut cancel = div()
+                    .id("cancel-builder-site")
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .px(px(7.))
+                    .h(px(font + 15.))
+                    .rounded_sm()
+                    .bg(rgba(0x263d4cff))
+                    .text_color(rgba(0xf5eae5ff))
+                    .child("Cancel");
+                if engine.host_effective_input_enabled() && rewind.is_none() {
+                    cancel = cancel
+                        .cursor_pointer()
+                        .hover(|d| d.bg(rgba(0x8f3934ff)))
+                        .active(|d| d.bg(rgba(0xc04d40ff)))
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if let Some(e) = view.engine.as_mut()
+                                && e.host_direct_visual_world_epoch == epoch
+                            {
+                                e.cancel_builder_site(builder, target);
+                                view.cancelled_site = Some(CancelledSite {
+                                    epoch,
+                                    builder,
+                                    target,
+                                    template: template.clone(),
+                                    progress,
+                                    requested: Instant::now(),
+                                    removed: None,
+                                });
+                                cx.notify();
+                            }
+                        }));
+                    if tips {
+                        let hint = HudTip::new(
+                            format!("Cancel {label}"),
+                            name,
+                            "Stop construction at this site",
+                        );
+                        cancel = cancel.tooltip(move |_, cx| cx.new(|_| hint.clone()).into());
+                    }
+                } else {
+                    cancel = cancel.opacity(0.5);
+                }
+                let art_h = (height - 2. * padding - font - 12.).floor();
+                let art_w = (art_h * 1.22).min(detail_width * 0.46).round();
+                let mut art = div()
+                    .relative()
+                    .overflow_hidden()
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgba(if rewind.is_some() {
+                        0xf18d74ff
+                    } else {
+                        0xffce78ff
+                    }))
+                    .w(px(art_w))
+                    .h(px(art_h))
+                    .flex_none()
+                    .bg(rgba(0x385264ff))
+                    .when_some(image, |d, art| {
+                        d.child(img(art).size_full().object_fit(ObjectFit::Cover))
+                    })
+                    .when(sweep_here, |d| d.child(production_sweep(progress)));
+                if let Some(t) = rewind {
+                    window.request_animation_frame();
+                    art = art.opacity(1. - t * t);
+                }
+                detail = detail
+                    .justify_between()
+                    .child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label),
+                    )
+                    .child(
+                        div().flex().items_center().gap(px(7.)).child(art).child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .gap(px(4.))
+                                .items_center()
+                                .when(rewind.is_none(), |d| {
+                                    d.child(
+                                        div()
+                                            .text_color(rgba(0xffd080ff))
+                                            .text_size(px(font + 2.))
+                                            .font_weight(FontWeight::BOLD)
+                                            .child(format!(
+                                                "{}%",
+                                                (progress * 100.).round() as u32
+                                            )),
+                                    )
+                                    .child(cancel)
+                                })
+                                .when_some(rewind, |d, t| {
+                                    d.child(
+                                        div()
+                                            .opacity(1. - t.powi(4))
+                                            .text_color(rgba(0xffb59eff))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child("Cancelled"),
+                                    )
+                                }),
+                        ),
+                    );
+                return Some(strip.child(detail).into_any_element());
+            }
             if side.is_some() && !show_queue && frame.selected.len() == 1 {
                 let hp = object.health_current.max(0.);
                 let max_hp = object.health_max;
@@ -1355,7 +1908,9 @@ impl GeneralsGpuiHostView {
                         .child(format!("{:.0}%", hp.clamp(0., 1.) * 100.)),
                 );
             }
-            detail = detail.child(title);
+            if side.is_none() || !show_queue {
+                detail = detail.child(title);
+            }
             if object.health_max > 0. && side.is_none() {
                 let hp = object.health_current / object.health_max;
                 detail = detail.child(meter(hp, health_tone(hp)));
@@ -1385,14 +1940,25 @@ impl GeneralsGpuiHostView {
                     queue_space(height, padding, font, compact_queue),
                     cards.len(),
                 );
+                let single_run = side.is_some() && cards.len() == 1;
                 if side.is_some() {
-                    cols = 5;
+                    let inner = detail_width + 10. - 2. * padding;
+                    let room = height - 2. * padding - font - 12.;
+                    cols = if cards.len() > 5 {
+                        cards.len().div_ceil(2)
+                    } else {
+                        cards.len()
+                    };
                     let rows = cards.len().div_ceil(cols);
-                    let room = queue_space(height, padding, font, compact_queue) + 4.;
-                    cell_w = ((detail_width - 2. * padding - 18.) / 5.).floor();
                     cell_h = ((room - 4. * (rows - 1) as f32) / rows as f32)
                         .floor()
-                        .clamp(1., cell_w * 0.9);
+                        .max(1.);
+                    cell_w = ((inner - 4. * (cols - 1) as f32) / cols as f32)
+                        .min(cell_h * 1.25)
+                        .min(inner * 0.5 - 2.)
+                        .floor();
+                    cell_h = cell_h.min(cell_w * 0.9);
+                    detail = detail.justify_between();
                 }
                 let heading = div()
                     .flex()
@@ -1414,14 +1980,37 @@ impl GeneralsGpuiHostView {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(format!("{:.0}%", progress * 100.)),
                     );
-                if !compact_queue {
+                if single_run {
+                    detail = detail.child(
+                        div()
+                            .w_full()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(cards[0].2.clone()),
+                    );
+                } else if side.is_some() || !compact_queue {
                     detail = detail.child(heading);
                 }
-                detail = detail.child(meter(progress, 0xffca73ff));
+                if side.is_none() {
+                    detail = detail.child(meter(progress, 0xffca73ff));
+                } else if object.health_max > 0. && object.health_current < object.health_max {
+                    let hp = object.health_current / object.health_max;
+                    detail = detail.child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .w_full()
+                            .child(meter(hp, health_tone(hp)).h(px(2.))),
+                    );
+                }
                 let gap = if side.is_some() { 4. } else { 2. };
                 let mut queue = div().flex().flex_col().gap(px(gap)).w_full().flex_none();
                 let mut row = div().flex().gap(px(gap));
                 let mut decode = true;
+                let active = &object.production_queue[0];
+                let sweep_here = side.is_some()
+                    && !grid_has_progress(engine, &active.template_name, active.is_upgrade);
                 let count = cards.len();
                 for (index, (slot, upgrade, title, art, run)) in cards.into_iter().enumerate() {
                     let image = art.and_then(|key| engine.promotion_artwork(&key, &mut decode));
@@ -1475,6 +2064,23 @@ impl GeneralsGpuiHostView {
                                 .child(compact_label(&title)),
                         )
                     };
+                    if single_run && pending > 1 {
+                        card = card.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .text_center()
+                                .text_size(px(font.min(cell_w / 6.5)))
+                                .bg(rgba(0x051320de))
+                                .text_color(rgba(0xe1f2ffff))
+                                .child(format!("{} waiting", pending - 1)),
+                        );
+                    }
+                    if index == 0 && sweep_here {
+                        card = card.child(production_sweep(progress));
+                    }
                     card = card.child(
                         div()
                             .absolute()
@@ -1490,121 +2096,75 @@ impl GeneralsGpuiHostView {
                             .group_hover("production-item", |s| s.opacity(1.))
                             .child("×"),
                     );
-                    if run.len() > 1 {
+                    if run.len() > 1 && !single_run {
                         card = card.child(quantity_badge(run.len(), index == 0));
                     }
                     if tips {
                         card = card.tooltip(move |_, cx| cx.new(|_| hint.clone()).into());
                     }
+                    if engine.modern_production_enabled() {
+                        let tail = slot.clone();
+                        let count = run.len();
+                        card = card.on_mouse_down(
+                            gpui::MouseButton::Right,
+                            cx.listener(move |view, event: &gpui::MouseDownEvent, _, cx| {
+                                view.cancel_group(
+                                    &tail,
+                                    if event.modifiers.shift { count } else { 1 },
+                                );
+                                cx.stop_propagation();
+                                cx.notify();
+                            }),
+                        );
+                    }
+                    let cancel_one = slot.clone();
                     row = row.child(card.on_click(cx.listener(move |view, _, _, cx| {
                         view.cancel_slot(&slot, true);
                         cx.notify();
                     })));
+                    if single_run {
+                        row = row.items_center().child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgba(0xffd18aff))
+                                        .text_size(px(font + 2.))
+                                        .child(format!("{:.0}%", progress * 100.)),
+                                )
+                                .child(
+                                    div()
+                                        .id("cancel-current-batch")
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .px(px(6.))
+                                        .h(px(font + 15.))
+                                        .rounded_sm()
+                                        .bg(rgba(0x263d4cff))
+                                        .hover(|d| d.bg(rgba(0x8f3934ff)))
+                                        .active(|d| d.bg(rgba(0xc04d40ff)))
+                                        .child(if pending > 1 { "Cancel one" } else { "Cancel" })
+                                        .on_click(cx.listener(move |view, _, _, cx| {
+                                            view.cancel_slot(&cancel_one, true);
+                                            cx.notify();
+                                        })),
+                                ),
+                        );
+                    }
                     if (index + 1) % cols == 0 || index + 1 == count {
                         queue = queue.child(row);
                         row = div().flex().gap(px(gap));
                     }
                 }
                 detail = detail.child(queue);
-            } else if frame.selected.len() > 1 && frame.is_owned_by_local(object) && !replay {
-                let count = frame.selected.len();
-                let pages = if count > 12 { count.div_ceil(11) } else { 1 };
-                let page = engine
-                    .gpui_menu
-                    .as_ref()
-                    .map_or(0, |h| h.portrait_page % pages);
-                let n = if pages > 1 { 11 } else { 12 };
-                let cards = frame
-                    .selected
-                    .iter()
-                    .skip(page * n)
-                    .take(n)
-                    .map(|&id| {
-                        let label = engine
-                            .presentation_ro(id)
-                            .map(|unit| engine.hud_template_label(&unit.template_name))
-                            .unwrap_or_else(|| "Unit".into());
-                        (
-                            id,
-                            frame.selected_portraits.get(&id).cloned().flatten(),
-                            label,
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let mut row = div().flex().flex_wrap().w_full();
-                let cell_h = (height - 52.).min(detail_width) / if count > 6 { 2. } else { 1. };
-                let cell_w = (detail_width - 2. * padding - 3.) / (count.min(6) as f32);
-                let mut decode = true;
-                for (id, key, label) in cards {
-                    let hint = HudTip::new(
-                        label.clone(),
-                        "Ctrl-click to select this type".into(),
-                        "Shift-click to remove from selection",
-                    );
-                    let image = key.and_then(|k| engine.promotion_artwork(&k, &mut decode));
-                    let mut card = div()
-                        .id(("hud-portrait", id.0 as usize))
-                        .w(px(cell_w))
-                        .h(px(cell_h))
-                        .p_px()
-                        .cursor_pointer()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .hover(|d| d.bg(rgba(0xffcf7dff)));
-                    if let Some(image) = image {
-                        card = card.child(img(image).size_full().object_fit(ObjectFit::Contain));
-                    } else {
-                        card = card.child(compact_label(&label));
-                    }
-                    if tips {
-                        card = card.tooltip(move |_, cx| cx.new(|_| hint.clone()).into());
-                    }
-                    row = row.child(card.on_click(cx.listener(move |view, _, window, cx| {
-                        if let Some(e) = view.engine.as_mut() {
-                            let mods = window.modifiers();
-                            e.select_hud_portrait(id, mods.control, mods.shift);
-                            cx.notify();
-                        }
-                    })));
-                }
-                if pages > 1 {
-                    row = row.child(
-                        div()
-                            .id("hud-next-portraits")
-                            .w(px(cell_w))
-                            .h(px(cell_h))
-                            .cursor_pointer()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded_sm()
-                            .bg(rgba(0x1c3852ff))
-                            .hover(|s| s.bg(rgba(0x365672ff)))
-                            .when(tips, |card| {
-                                card.tooltip(move |_, cx| {
-                                    cx.new(|_| {
-                                        HudTip::new(
-                                            "Next group".into(),
-                                            format!("Page {} of {pages}", page + 1),
-                                            "",
-                                        )
-                                    })
-                                    .into()
-                                })
-                            })
-                            .child("›")
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                if let Some(host) =
-                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
-                                {
-                                    host.portrait_page = (page + 1) % pages;
-                                    cx.notify();
-                                }
-                            })),
-                    );
-                }
-                detail = detail.child(row);
             } else if let Some(image) =
                 portrait.and_then(|n| engine.promotion_artwork(&n, &mut true))
             {

@@ -2330,8 +2330,6 @@ impl PathfindingSystem {
         if path.len() < 2 {
             return Vec::new();
         }
-        let is_dozer = mover.is_kind_of(KindOf::Dozer);
-        let is_harvester = mover.is_kind_of(KindOf::Harvester);
         let mover_infantry = mover.is_kind_of(KindOf::Infantry);
         let (radius, center_in_cell) = PathfindingGrid::radius_and_center(
             mover.geometry_info().bounding_circle_radius(),
@@ -2342,67 +2340,55 @@ impl PathfindingSystem {
             num_above += 1;
         }
         let ignore = self.ignore_obstacle_id;
-        let blocked_by_ally = path.iter().skip(1).any(|wp| {
-            let cell = self.grid.world_to_grid(*wp);
-            objects.registered_values().any(|obj| {
-                if obj.id == mover_id || !obj.is_alive() || ignore == Some(obj.id) {
-                    return false;
-                }
-                if !self.is_allied_to(mover, obj) {
-                    return false;
-                }
-                let oc = self.grid.world_to_grid(obj.get_position());
-                oc.x >= cell.x - radius
-                    && oc.x < cell.x + num_above
-                    && oc.y >= cell.y - radius
-                    && oc.y < cell.y + num_above
-            })
-        });
-        if !is_dozer && !is_harvester && !blocked_by_ally {
-            return Vec::new();
-        }
-        let mut nudged = Vec::new();
-        for wp in path.iter().skip(1).rev() {
-            let cell = self.grid.world_to_grid(*wp);
-            for obj in objects.registered_values() {
-                if obj.id == mover_id || !obj.is_alive() {
-                    continue;
-                }
-                if ignore == Some(obj.id) {
-                    continue;
-                }
-                if !self.is_allied_to(mover, obj) {
-                    continue;
-                }
-                if obj.is_kind_of(KindOf::Structure) || obj.is_kind_of(KindOf::Immobile) {
-                    continue;
-                }
-                if mover_infantry && obj.is_kind_of(KindOf::Infantry) {
-                    continue;
-                }
-                if mover_infantry && !obj.is_kind_of(KindOf::Infantry) && !blocked_by_ally {
-                    continue;
-                }
-                if !obj.movement.path.is_empty()
-                    || obj.movement.velocity.length_squared() > 0.25
-                    || obj.status.attacking
-                    || obj.status.using_ability
-                    || obj.deploy_style.as_ref().is_some_and(|d| d.is_busy())
-                {
-                    continue;
-                }
-                let oc = self.grid.world_to_grid(obj.get_position());
-                if oc.x >= cell.x - radius
-                    && oc.x < cell.x + num_above
-                    && oc.y >= cell.y - radius
-                    && oc.y < cell.y + num_above
-                    && !nudged.contains(&obj.id)
-                {
-                    nudged.push(obj.id);
+        // C++ moveAllies walks backwards from the goal. Resolve the last
+        // matching waypoint once per actor, preserving registration order
+        // within a waypoint. Each match already proves the old blocked-by-ally
+        // predicate, so no preliminary scan of every object per node is needed.
+        let mut last_visit = FxHashMap::default();
+        let direct = (path.len() == 2).then(|| self.grid.world_to_grid(path[1]));
+        if direct.is_none() {
+            for (index, &wp) in path.iter().enumerate().skip(1) {
+                let cell = self.grid.world_to_grid(wp);
+                for x in cell.x - radius..cell.x + num_above {
+                    for y in cell.y - radius..cell.y + num_above {
+                        last_visit.insert(GridPos::new(x, y), index);
+                    }
                 }
             }
         }
-        nudged
+        let mut matches = Vec::new();
+        for obj in objects.registered_values() {
+            if obj.id == mover_id || ignore == Some(obj.id) || !obj.is_alive() {
+                continue;
+            }
+            let oc = self.grid.world_to_grid(obj.get_position());
+            let index = if let Some(cell) = direct {
+                if oc.x < cell.x - radius || oc.x >= cell.x + num_above
+                    || oc.y < cell.y - radius || oc.y >= cell.y + num_above
+                {
+                    continue;
+                }
+                1
+            } else {
+                let Some(&index) = last_visit.get(&oc) else { continue };
+                index
+            };
+            if !self.is_allied_to(mover, obj)
+                || obj.is_kind_of(KindOf::Structure)
+                || obj.is_kind_of(KindOf::Immobile)
+                || (mover_infantry && obj.is_kind_of(KindOf::Infantry))
+                || !obj.movement.path.is_empty()
+                || obj.movement.velocity.length_squared() > 0.25
+                || obj.status.attacking
+                || obj.status.using_ability
+                || obj.deploy_style.as_ref().is_some_and(|d| d.is_busy())
+            {
+                continue;
+            }
+            matches.push((index, obj.id));
+        }
+        matches.sort_by_key(|(index, _)| std::cmp::Reverse(*index));
+        matches.into_iter().map(|(_, id)| id).collect()
     }
 }
 

@@ -448,6 +448,10 @@ impl RenderPipeline {
                 let cell_size = projection.cell_size_xy[0];
                 // The native mask origin includes W3D's leading border texel.
                 let origin = projection.draw_origin_xy.map(|origin| origin - cell_size);
+                use crate::game_logic::GameMode;
+                visual.set_unexplored_ground_relief(self.presentation_frame.as_ref().is_some_and(|frame| {
+                    matches!(frame.game_mode, GameMode::Skirmish | GameMode::Multiplayer | GameMode::Lan | GameMode::Internet)
+                }));
                 visual.set_shared_projected_shroud_overlay_r8(
                     projection.texture_width as i32,
                     projection.texture_height as i32,

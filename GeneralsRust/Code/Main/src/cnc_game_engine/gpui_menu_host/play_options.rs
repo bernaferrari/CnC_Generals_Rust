@@ -269,6 +269,18 @@ const SETTINGS: &[Choice] = &[
         labels: &["Off", "Guides", "Snap"],
     },
     Choice {
+        key: "ModernPlanReserve",
+        title: "Blueprint cash reserve",
+        values: &[0, 500, 1000, 2000, 5000],
+        labels: &["Off", "$500", "$1,000", "$2,000", "$5,000"],
+    },
+    Choice {
+        key: "ModernDoubleClick",
+        title: "Double-click selection",
+        values: &[0, 1, 2],
+        labels: &["On screen", "Nearby", "Entire map"],
+    },
+    Choice {
         key: "ModernDrag",
         title: "Drag threshold",
         values: &[5, 3, 7, 10],
@@ -444,7 +456,7 @@ impl PlayOptions {
             if !modern && s.key.starts_with("Modern") {
                 continue;
             }
-            if matches!(s.key, "HudPosition" | "ModernBuildGrid") && !native_hud {
+            if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
             if matches!(s.key, "ParticleEffects" | "HudPosition") {
@@ -545,7 +557,7 @@ impl PlayOptions {
                     let key = char::from(b'A' + i as u8);
                     row(
                         &format!("Letter{i}"),
-                        format!("Original {key} shortcuts"),
+                        crate::gpui_menu::options_style::binding_caption(key),
                         labels,
                         usize::from(assigned - b'a'),
                         None,
@@ -733,6 +745,9 @@ mod tests {
         assert_eq!(opts.mapped("a"), Some("s"));
         assert!(!opts.select("Letter26", 4));
         assert!(!opts.select("ModernWheel", 100));
+        assert_eq!(opts.value("ModernDoubleClick"), 0);
+        assert!(opts.select("ModernDoubleClick", 1));
+        assert!(!opts.select("ModernDoubleClick", 3));
         assert!(opts.select("AutosaveMinutes", 2));
         opts.save(&mut p);
         assert_eq!(p.get_int("AutosaveMinutes"), Some(5));

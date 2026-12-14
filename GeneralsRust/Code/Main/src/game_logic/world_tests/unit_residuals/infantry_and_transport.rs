@@ -586,6 +586,8 @@ fn troop_crawler_residual_transport_load_unload() {
         }
         game_logic.frame += 1;
         game_logic.drain_pending_transport_exits_for_test();
+        let riders = game_logic.host_object(crawler_id).unwrap().contained_units();
+        game_logic.update_ai(&riders, 1.0 / 30.0).expect("rider AI_EXIT update");
     }
     {
         let crawler = game_logic.host_object(crawler_id).expect("crawler");
@@ -659,6 +661,8 @@ fn troop_crawler_residual_transport_load_unload() {
         }
         game_logic.frame += 1;
         game_logic.drain_pending_transport_exits_for_test();
+        let riders = game_logic.host_object(crawler_id).unwrap().contained_units();
+        game_logic.update_ai(&riders, 1.0 / 30.0).expect("rider AI_EXIT update");
     }
 
     for unit_id in [unit_a, unit_b] {

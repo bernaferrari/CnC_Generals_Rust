@@ -553,7 +553,10 @@ impl GameLogic {
                 .add_kind_of(KindOf::Selectable)
                 .add_kind_of(KindOf::Attackable)
                 .set_health(70.0)
-                .set_cost(110, 0);
+                .set_cost(110, 0)
+                // ChinaInfantry.ini SET_NORMAL. Without a ground locomotor,
+                // the exit-door terrain check strands the fallback passengers.
+                .set_locomotor_name(crate::game_logic::locomotor_bootstrap::MISSILE_DEFENDER_LOCOMOTOR);
             self.templates
                 .insert(LISTENING_OUTPOST_PAYLOAD_TEMPLATE_ALT.to_string(), th);
         }

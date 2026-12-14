@@ -56,6 +56,10 @@ fn append_attack_lines(
         if unit.destroyed || unit.drawable_hidden {
             continue;
         }
+        // Logistics and construction also use the shared target slot.
+        if !unit.attacking {
+            continue;
+        }
         if let Some(target) = unit.attack_target {
             if let Some(&position) = positions.get(&target) {
                 push_segment(
@@ -127,6 +131,13 @@ mod tests {
         logic.host_object_mut(attacker).unwrap().target = Some(target);
 
         let mut frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
+        assert!(pack_order_lines(&frame.objects, false, true, &|_, p| p).is_empty());
+        frame
+            .objects
+            .iter_mut()
+            .find(|o| o.id == attacker)
+            .unwrap()
+            .attacking = true;
         let interp = |id, p| {
             if id == attacker {
                 p + Vec3::X * 5.0

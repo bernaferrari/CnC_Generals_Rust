@@ -25,16 +25,23 @@ fn vs_main(@location(0) position: vec3<f32>, @location(1) uv: vec2<f32>,
 // Contact occlusion along a bone projected onto the receiving terrain.
 // The penumbra grows and weakens as each end lifts from the sand.
 fn contact(p: vec3f, a: vec3f, b: vec3f, radius: f32) -> f32 {
-    let axis = b.xz - a.xz;
-    let t = clamp(dot(p.xz - a.xz, axis) / max(dot(axis, axis), 0.0001), 0., 1.);
+    // A nearly upright leg projects to a point. Using only XZ can select
+    // the raised hip instead of the grounded foot on half of that point.
+    let axis = b - a;
+    let weighted = axis * vec3f(1., 0.25, 1.);
+    let t = clamp(dot(p - a, weighted) / max(dot(axis, weighted), 0.0001), 0., 1.);
     let closest = mix(a, b, t);
     let signed_height = (closest.y - p.y) / radius;
     // Pivots are inside the mesh. The underside reaches the ground
     // before the bone does and remains visible as the pivot sinks.
     let h = max(0., signed_height - 0.72);
     let exposed = smoothstep(-1.10, -0.32, signed_height);
-    let delta = (p.xz - closest.xz) / (radius * (1. + 0.23 * h));
-    return exposed * exp2(-1.18 * dot(delta, delta) - 0.43 * h - 0.40 * max(h - 1.5, 0.));
+    let delta = (p.xz - closest.xz) / radius;
+    let d2 = dot(delta, delta);
+    let blur = 1. + 0.23 * h;
+    let falloff = exp2(-1.18 * d2 / (blur * blur) - 0.43 * h - 0.40 * max(h - 1.5, 0.));
+    // Fade to neutral before the pose-dependent receiver grid ends.
+    return exposed * falloff * (1. - smoothstep(2.5 * 2.5, 3.25 * 3.25, d2));
 }
 
 @fragment
@@ -50,6 +57,18 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let size = vec2<f32>(dimensions);
     let dx = dpdx(in.uv) * size;
     let dy = dpdy(in.uv) * size;
+    if in.left.w > 0. {
+        let p = in.receiver;
+        let spine = in.head.xyz - in.hip.xyz;
+        let legs = max(contact(p, in.left.xyz, in.hip.xyz, in.left.w),
+                       contact(p, in.right.xyz, in.hip.xyz, in.left.w));
+        let shoulders = in.hip.xyz + spine * 0.76;
+        let body = contact(p, in.hip.xyz, shoulders, in.hip.w);
+        let head = contact(p, shoulders, in.head.xyz + spine * 0.16, in.head.w);
+        let silhouette = max(max(legs, body), head);
+        let opacity = (0.48 + 0.14 * in.right.w) * silhouette + 0.06 * min(legs, body);
+        return vec4f(vec3f(1. - opacity), 1.);
+    }
     let lift = max(in.lift - 0.12, 0.0);
     let spread = lift / (lift + 2.0);
     let radius = 1.0 + 0.08 * min(size.x, size.y) * spread;
@@ -57,22 +76,6 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let footprint = 0.5 * max(dot(dx, dx), dot(dy, dy));
     let level = min(3.0, 0.5 * log2(max(footprint, radius * radius)));
     let sample_color = textureSampleLevel(shadow, shadow_sampler, in.uv, level);
-    if in.left.w > 0. {
-        let p = in.receiver;
-        let spine = in.head.xyz - in.hip.xyz;
-        let prone = 1. - smoothstep(0.22, 0.78, abs(spine.y) / max(length(spine), 0.001));
-        // A prone figure casts a broad connected silhouette. Scale from
-        // the displayed skeleton so a small footprint cannot pinch the chest.
-        let r = mix(in.left.w, max(in.left.w * 1.16, length(spine) * 0.18), prone);
-        let legs = max(contact(p, in.left.xyz, in.hip.xyz, r),
-                       contact(p, in.right.xyz, in.hip.xyz, r));
-        let shoulders = in.hip.xyz + spine * 0.76;
-        let body = contact(p, in.hip.xyz, shoulders, (1.65 + 0.52 * prone) * r);
-        let head = contact(p, shoulders, in.head.xyz + spine * 0.16, 1.37 * r);
-        let silhouette = max(max(legs, body), head);
-        let opacity = (0.48 + 0.14 * prone) * silhouette + 0.06 * min(legs, body);
-        return vec4f(vec3f(1. - opacity), 1.);
-    }
     if all(dimensions == vec2<u32>(1u)) {
         return sample_color; // WW3D's solid missing-texture diagnostic
     }

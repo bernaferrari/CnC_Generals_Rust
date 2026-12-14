@@ -1,7 +1,8 @@
 //! Sample an owned building without changing camera, spending money, or
 //! replacing a pending order. Placement is the same action as its command card.
 use super::CnCGameEngine;
-use crate::game_logic::GameMode;
+use crate::game_logic::{GameMode, pathfinding::PathfindingSystem};
+use glam::Vec3;
 
 impl CnCGameEngine {
     pub(super) fn offer_context_tip(&mut self) {
@@ -166,53 +167,22 @@ impl CnCGameEngine {
             return false;
         }
         let (min, max) = self.presentation_world_bounds();
-        let mut workers = frame
-            .objects
-            .iter()
-            .filter(|worker| super::selection::modern_idle_builder(frame, worker))
-            .filter_map(|worker| {
-                let id = worker.id;
-                let jobs = self.planned_orders.points(id).count()
-                    + self
-                        .game_logic
-                        .command_queue
-                        .iter()
-                        .filter(|c| {
-                            c.selected_units.contains(&id)
-                                && matches!(
-                                    c.command_type,
-                                    crate::command_system::CommandType::DozerConstruct { .. }
-                                        | crate::command_system::CommandType::Repair { .. }
-                                )
-                        })
-                        .count();
-                let score = if scheduled {
-                    local_job_cost(worker.position, position, max - min, jobs)?
-                } else {
-                    if jobs != 0 {
-                        return None;
-                    }
-                    worker.position.distance_squared(position)
-                };
-                Some((score, worker))
-            })
-            .collect::<Vec<_>>();
-        workers.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.0.cmp(&b.1.id.0)));
-        let Some(worker) = workers.into_iter().map(|(_, w)| w).find(|worker| {
-            self.game_logic.get_object(worker.id).is_some_and(|obj| {
-                self.game_logic
-                    .receiving_build_authorized(obj, &template, "DOZER_CONSTRUCT")
-                    == Some(true)
-            })
-        }) else {
+        let Some(builder) = choose_builder(
+            &self.game_logic,
+            frame,
+            &self.planned_orders,
+            &template,
+            position,
+            max - min,
+            scheduled,
+        ) else {
             self.host_push_info_message(if scheduled {
-                "No nearby idle builder · Site kept in plan"
+                "No nearby idle builder can reach this site · Kept in plan"
             } else {
                 "No idle builder can construct this building."
             });
             return false;
         };
-        let builder = worker.id;
         let player = frame.local_player_id;
         let can_make = self.game_logic.can_make_unit_for_place(builder, &template);
         if self.report_placement_can_make_failure(can_make) {
@@ -226,6 +196,74 @@ impl CnCGameEngine {
     }
 }
 
+pub(super) fn choose_builder(
+    world: &crate::game_logic::GameLogic,
+    frame: &crate::presentation_frame::PresentationFrame,
+    orders: &super::modern_orders::PlannedOrders,
+    template: &str,
+    position: Vec3,
+    span: Vec3,
+    scheduled: bool,
+) -> Option<crate::game_logic::ObjectId> {
+    let mut best = None;
+    for worker in frame
+        .objects
+        .iter()
+        .filter(|o| super::selection::modern_idle_builder(frame, o))
+    {
+        let id = worker.id;
+        let jobs = orders.points(id).count()
+            + world
+                .command_queue
+                .iter()
+                .filter(|c| {
+                    c.selected_units.contains(&id)
+                        && matches!(
+                            c.command_type,
+                            crate::command_system::CommandType::DozerConstruct { .. }
+                                | crate::command_system::CommandType::Repair { .. }
+                        )
+                })
+                .count();
+        if (scheduled && local_job_cost(worker.position, position, span, jobs).is_none())
+            || (!scheduled && jobs != 0)
+        {
+            continue;
+        }
+        let Some(unit) = world.host_object(id) else {
+            continue;
+        };
+        if !unit.is_alive()
+            || !world.is_object_locally_controlled(id)
+            || world.receiving_build_authorized(unit, template, "DOZER_CONSTRUCT") != Some(true)
+        {
+            continue;
+        }
+        let score = if scheduled {
+            let Some(cost) = local_route_cost(
+                &world.pathfinding_system,
+                worker.position,
+                position,
+                span,
+                jobs,
+                unit.locomotor_surfaces,
+                unit.effective_max_speed(),
+            ) else {
+                continue;
+            };
+            cost
+        } else {
+            // Sampling an existing building has no placement destination yet.
+            worker.position.distance_squared(position)
+        };
+        let key = (score, id.0);
+        if best.as_ref().is_none_or(|(current, _)| key < *current) {
+            best = Some((key, id));
+        }
+    }
+    best.map(|(_, id)| id)
+}
+
 // Always measure from the actual worker, never from the last planned site.
 // A chain of nearby sites must not relay a dozer across the entire map.
 pub(super) fn local_job_cost(
@@ -234,9 +272,93 @@ pub(super) fn local_job_cost(
     span: glam::Vec3,
     jobs: usize,
 ) -> Option<f32> {
-    let radius = (span.x.min(span.z) * 0.18).min(300.);
+    let radius = local_radius(span);
     let distance = (worker - site).with_y(0.).length();
     (distance <= radius).then_some(distance + jobs as f32 * 90.)
+}
+
+fn local_radius(span: Vec3) -> f32 {
+    (span.x.min(span.z) * 0.18).min(300.)
+}
+
+// The C++ UI terrain-zone test decides connectivity (AIPathfind.cpp:8055).
+// Use its bounded checkPathCost only as an estimate, never as placement authority.
+// Neither query requests a path or mutates the simulation's search queue.
+pub(super) fn local_route_cost(
+    paths: &PathfindingSystem,
+    worker: Vec3,
+    site: Vec3,
+    span: Vec3,
+    jobs: usize,
+    surfaces: u32,
+    speed: f32,
+) -> Option<f32> {
+    local_job_cost(worker, site, span, jobs)?;
+    let grid = &paths.grid;
+    if !grid.quick_path_exists_for_ui(worker, site) {
+        return None;
+    }
+    let mask = if surfaces == 0 {
+        generals_sim::pathfinding::SURFACE_GROUND
+    } else {
+        surfaces
+    };
+    let distance = (worker - site).with_y(0.).length();
+    let cell = grid.grid_size();
+    // Repairs target occupied building centers. End the estimate at the near
+    // edge of the building rather than searching for a path inside its mesh.
+    let mut end = site;
+    let toward = (worker - site).with_y(0.).normalize_or_zero();
+    let mut inset = 0.;
+    while inset < distance && !grid.cell_passable_for(grid.world_to_grid(end), mask, false) {
+        inset = (inset + cell).min(distance);
+        end = site + toward * inset;
+    }
+    let route = if paths.line_passable_for_surfaces(worker, end, mask) {
+        distance
+    } else {
+        let cost = grid.check_path_cost(mask, false, worker, end);
+        if cost >= 0x7fff_0000u32 as f32 {
+            // An exhausted 500-cell search is inconclusive. Prefer a known
+            // local route but keep the original placement gate for this one.
+            distance + local_radius(span)
+        } else {
+            let length = distance.max(inset + cost * cell / 10.);
+            if length > local_radius(span) + cell {
+                return None;
+            }
+            length
+        }
+    };
+    // Keep the original 90-world-unit workload bias at normal dozer speed.
+    Some(route / speed.max(1.) + jobs as f32 * 3.)
+}
+
+#[test]
+fn planning_builder_prefers_clear_approach_and_accounts_for_damage() {
+    use crate::game_logic::pathfinding::GridPos;
+    use generals_sim::pathfinding::PathfindCellType;
+    let mut paths = PathfindingSystem::new(400., 400.);
+    let site = Vec3::new(155., 0., 155.);
+    let span = Vec3::splat(2000.);
+    let cost = |p: &PathfindingSystem, from, speed| {
+        local_route_cost(p, from, site, span, 0, 0, speed).unwrap()
+    };
+    let close = Vec3::new(95., 0., 155.);
+    let far = Vec3::new(155., 0., 235.);
+    assert!(cost(&paths, close, 30.) < cost(&paths, far, 30.));
+    assert!(cost(&paths, close, 15.) > cost(&paths, far, 30.));
+    for y in 10..=20 {
+        paths
+            .grid
+            .set_cell_type(GridPos::new(12, y), PathfindCellType::Impassable);
+    }
+    assert!(cost(&paths, close, 30.) > cost(&paths, far, 30.));
+    assert_eq!(paths.pending_path_count(), 0);
+    paths
+        .grid
+        .set_cell_type(GridPos::new(15, 15), PathfindCellType::Cliff);
+    assert!(local_route_cost(&paths, close, site, span, 0, 0, 30.).is_none());
 }
 
 #[test]

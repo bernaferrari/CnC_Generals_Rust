@@ -504,6 +504,9 @@ pub struct RenderableObject {
     /// C++ `dozerAI->isTaskPending(DOZER_TASK_BUILD)` (`dozer_task_build_target`).
     #[serde(default)]
     pub is_dozer_task_pending: bool,
+    /// Site referenced by this builder in the same presentation snapshot.
+    #[serde(default)]
+    pub dozer_build_target: Option<ObjectId>,
     /// Construction progress 0..1 residual (structures / dozer builds).
     pub construction_percent: f32,
     /// Wave 1031: OCL timer residual seconds (ControlBar OclTimer dual path).

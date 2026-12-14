@@ -390,23 +390,15 @@ fn supply_spawn_notifies_ai_before_exit_without_replaying_create_or_draining_pai
             assert_eq!(world.ai_manager.ai_players[&1].team_queue[0].work_orders[0].num_completed, 0);
             assert_eq!(world.ai_manager.ai_players[&1].team_queue[1].work_orders[0].num_completed, 1);
             assert_eq!(world.host_object(spawned).unwrap().weapon_lock_type, WeaponLockType::LockedPermanently);
-            // CPP AIFollowPathState::onEnter copies the authored point, but
-            // Pathfinder::prependCells installs adjustCoordToCell output
-            // (AIPathfind.cpp:9005-9017), not the raw model coordinate.
+            // SupplyCenterProductionExitUpdate.cpp:82-106 hands the authored
+            // point to aiFollowExitProductionPath. This inspects the order
+            // immediately after spawn, before a pathfinder tick.
             let output = world.host_object(spawned).unwrap();
-            let grid = &world.pathfinding_system.grid;
-            let (_, center) = crate::game_logic::PathfindingGrid::radius_and_center(
-                output.selection_radius,
-                grid.grid_size(),
-            );
-            let expected_exit = ({
-                let ground_source = crate::game_logic::pathfinding::PathfindingGround::Flat(0.0);
-                grid.snap_position(Vec3::new(30.0, 0.0, 0.0), center, &ground_source)
-            });
+            let expected_exit = Vec3::new(30.0, 0.0, 0.0);
             assert_eq!(
                 output.movement.path.last(),
                 Some(&expected_exit),
-                "the actual snapped exit follows the earlier AI callback"
+                "the authored exit follows the earlier AI callback"
             );
             assert_eq!(output.ignored_obstacle_id, Some(center_id));
             for _ in 0..32 {

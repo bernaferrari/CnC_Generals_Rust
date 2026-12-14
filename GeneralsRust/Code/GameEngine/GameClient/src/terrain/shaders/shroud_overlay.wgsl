@@ -34,7 +34,10 @@ fn vs_main(@location(0) position: vec3<f32>) -> VertexOutput {
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
-    return vec4<f32>(sample_projected_shroud(shroud_texture, shroud_sampler, shroud, in.world_position.xz), 1.0);
+    let visibility = sample_projected_shroud(shroud_texture, shroud_sampler, shroud, in.world_position.xz);
+    let relief = shroud.tint.w > 0.5 && all(shroud.tint.rgb == vec3f(1.));
+    let reflected = select(vec3f(0.), vec3f(0.095, 0.145, 0.20), relief);
+    return vec4f(max(visibility, reflected), 1.);
 }
 
 // Terrain presentation only. Object visibility and targeting read the original
@@ -66,6 +69,9 @@ fn fs_ground(in: VertexOutput) -> @location(0) vec4f {
     let detail = sin(phase) * sin(dot(p.xz, vec2f(0.021, -0.061)));
     let visibility = filtered * (1.0 - edge * (0.16 + 0.50 * cliff + 0.12 * detail));
     // A trace of cool reflected light lets the ground read in deep shadow.
-    let floor = vec3f(0.043, 0.060, 0.082) * (1.0 - 0.32 * cliff + 0.09 * detail);
+    // A dim, cool chart for open matches. Only the terrain receives this
+    // floor. Object shaders continue to use the unmodified shroud mask.
+    let ambient = mix(vec3f(0.043, 0.060, 0.082), vec3f(0.145, 0.175, 0.215), shroud.tint.w);
+    let floor = ambient * (1.0 - 0.32 * cliff + 0.09 * detail);
     return vec4f(max(visibility, floor), 1.);
 }

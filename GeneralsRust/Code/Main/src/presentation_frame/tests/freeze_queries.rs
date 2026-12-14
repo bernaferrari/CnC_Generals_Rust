@@ -671,6 +671,9 @@ fn select_similar_is_structure_aware_and_alt_selects_across_map() {
     let off_screen = logic
         .create_object("Ranger", Team::USA, Vec3::new(40.0, 0.0, 0.0))
         .expect("off-screen ranger");
+    let distant = logic
+        .create_object("Ranger", Team::USA, Vec3::new(150.0, 0.0, 0.0))
+        .expect("distant ranger");
     let barracks_a = logic
         .create_object("AmericaBarracks", Team::USA, Vec3::new(2.0, 0.0, 2.0))
         .expect("barracks a");
@@ -707,7 +710,14 @@ fn select_similar_is_structure_aware_and_alt_selects_across_map() {
         viewport,
     );
     across_map.sort_by_key(|id| id.0);
-    let mut expect_map = vec![on_screen, off_screen];
+    // The distant ranger is close to off_screen, but outside the radius
+    // of the original click. Do not flood-fill through the second ranger.
+    let mut nearby = frame.similar_unit_ids_nearby(on_screen, Team::USA);
+    nearby.sort_by_key(|id| id.0);
+    let mut expected_nearby = vec![on_screen, off_screen];
+    expected_nearby.sort_by_key(|id| id.0);
+    assert_eq!(nearby, expected_nearby);
+    let mut expect_map = vec![on_screen, off_screen, distant];
     expect_map.sort_by_key(|id| id.0);
     assert_eq!(
         across_map, expect_map,
@@ -1040,6 +1050,7 @@ fn construction_and_veterancy_freeze_from_host() {
         .create_object("BuildMe", Team::USA, glam::Vec3::new(5.0, 0.0, 0.0))
         .expect("b");
     if let Some(obj) = logic.host_object_mut(uid) {
+        obj.set_dozer_task_build_target(Some(bid));
         obj.experience.level = VeterancyLevel::Elite;
         obj.experience.current = 420.0;
     }
@@ -1049,6 +1060,8 @@ fn construction_and_veterancy_freeze_from_host() {
     }
     let frame = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let u = frame.objects.iter().find(|o| o.id == uid).expect("u");
+    logic.host_object_mut(uid).unwrap().set_dozer_task_build_target(None);
+    assert_eq!(u.dozer_build_target, Some(bid));
     assert_eq!(u.veterancy, PresentationVeterancy::Elite);
     assert!((u.experience_points - 420.0).abs() < 0.01);
     let b = frame.objects.iter().find(|o| o.id == bid).expect("b");
@@ -1056,6 +1069,8 @@ fn construction_and_veterancy_freeze_from_host() {
     assert!((b.construction_percent - 0.55).abs() < 0.01);
     assert_eq!(frame.under_construction_objects().len(), 1);
     assert_eq!(frame.veteran_or_higher_units().len(), 1);
+    let next = PresentationFrame::try_build_from_logic(&mut logic, 1).unwrap();
+    assert_eq!(next.objects.iter().find(|o| o.id == uid).unwrap().dozer_build_target, None);
 }
 
 #[test]

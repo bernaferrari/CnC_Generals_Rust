@@ -1133,6 +1133,8 @@ pub struct CnCGameEngine {
     pub(super) eva_recipient: super::eva_delivery::EvaRecipient,
     /// C++ sticky waypoint mode residual (Alt hold still works; Z toggles).
     pub(crate) sticky_waypoint_mode: bool,
+    #[cfg(gpui_menu_native)]
+    pub(super) build_plans: super::gpui_single_host::build_plans::BuildPlans,
     pub(super) planned_orders: super::modern_orders::PlannedOrders,
     pub(super) production_loops: super::modern_production::ProductionLoops,
     /// Sticky auto-attack residual (Ctrl+Shift+A): convert plain moves to attack-move.

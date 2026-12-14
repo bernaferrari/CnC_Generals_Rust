@@ -1524,6 +1524,8 @@ impl CnCGameEngine {
                 }
             },
             sticky_waypoint_mode: false,
+            #[cfg(gpui_menu_native)]
+            build_plans: Default::default(),
             planned_orders: Default::default(),
             production_loops: Default::default(),
             sticky_auto_attack: false,
@@ -1577,7 +1579,7 @@ impl CnCGameEngine {
             // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
             // the selected unit's remaining route in modern_order_paths.
             show_move_lines: false,
-            show_attack_lines: true,
+            show_attack_lines: false,
             frame_counter: 0,
             fps: 0.0,
             average_fps_tracker: super::run_loop::AverageFpsTracker::new(),

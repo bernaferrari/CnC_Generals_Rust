@@ -80,6 +80,11 @@ impl SideHud {
         self.grid_y() + self.visible_grid_h()
     }
 
+    pub(super) fn covers_deck(self, position: gpui::Point<gpui::Pixels>) -> bool {
+        (self.x..self.x + self.width).contains(&f32::from(position.x))
+            && (self.grid_y()..self.deck_end()).contains(&f32::from(position.y))
+    }
+
     pub(super) fn radar(self) -> [f32; 4] {
         [
             self.x + 9. + if self.left { 0. } else { self.power_w },
@@ -294,9 +299,10 @@ impl CnCGameEngine {
                 }
                 side.portrait_w = 0.;
             } else if frame.selected.len() == 1
-                && self
-                    .presentation_ro(frame.selected[0])
-                    .is_some_and(|o| !frame.is_owned_by_local(o) || o.production_queue.is_empty())
+                && self.presentation_ro(frame.selected[0]).is_some_and(|o| {
+                    !frame.is_owned_by_local(o)
+                        || (o.production_queue.is_empty() && o.dozer_build_target.is_none())
+                })
             {
                 side.portrait_w = (side.width * 0.82).max(144.).min(side.width).round();
             }

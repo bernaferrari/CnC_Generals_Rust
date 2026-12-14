@@ -3,7 +3,7 @@
 //! the engine's offscreen target and GPUI's own native swapchain.
 
 mod alert_history;
-mod build_plans;
+pub(super) mod build_plans;
 mod factory_tools;
 mod native_bar;
 mod native_briefing;
@@ -211,7 +211,7 @@ fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<(gpui::Po
     let mut fields = args.split('|');
     let click = match fields.next()? {
         "move" | "shift_down" | "shift_drag" | "shift_up" => false,
-        "click" | "shift_click" => true,
+        "click" | "shift_click" | "right_click" | "shift_right_click" => true,
         _ => return None,
     };
     let point = gpui::point(px(fields.next()?.parse().ok()?), px(fields.next()?.parse().ok()?));
@@ -233,6 +233,7 @@ enum Navigation {
     FrameForces,
     FrameSelection,
     PreviousView,
+    History(bool),
     FollowUnit,
 }
 
@@ -257,6 +258,13 @@ fn modern_scroll(delta: ScrollDelta, mods: gpui::Modifiers) -> Option<Navigation
 }
 
 fn modern_shortcut(key: &str, mods: gpui::Modifiers) -> Option<Navigation> {
+    if mods.alt && !mods.platform && !mods.control && !mods.shift {
+        return match key {
+            "left" => Some(Navigation::History(false)),
+            "right" => Some(Navigation::History(true)),
+            _ => None,
+        };
+    }
     if mods.alt || !(mods.platform || mods.control) {
         return None;
     }
@@ -296,9 +304,9 @@ struct GeneralsGpuiHostView {
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
     hovered_order: Option<usize>,
-    build_plans: build_plans::BuildPlans,
     factory_tools: factory_tools::FactoryTools,
     economy: native_economy::Economy,
+    cancelled_site: Option<native_bar::CancelledSite>,
     hand: HandTool,
     // Hold the translated identity until key-up, including across modifier changes.
     translated: std::collections::HashMap<String, Option<(PhysicalKey, Key)>>,
@@ -439,9 +447,9 @@ impl GeneralsGpuiHostView {
             radar: Default::default(),
             housing: Default::default(),
             hovered_order: None,
-            build_plans: Default::default(),
             factory_tools: Default::default(),
             economy: Default::default(),
+            cancelled_site: None,
             hand: HandTool::default(),
             translated: Default::default(),
             last_cursor: gpui::CursorStyle::Arrow,
@@ -718,7 +726,7 @@ impl GeneralsGpuiHostView {
         let started = Instant::now();
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
-            self.build_plans.run_schedule(engine);
+            engine.with_build_plans(|plans, engine| plans.run_schedule(engine));
             // The same opt-in, per-process test channel as the Winit host.
             // A normal GPUI session neither polls files nor builds snapshots.
             if let Some(bridge) = self.runtime_bridge.as_mut() {
@@ -732,12 +740,12 @@ impl GeneralsGpuiHostView {
                             let point = glam::Vec3::new(x.parse().ok()?, 0., z.parse().ok()?);
                             point.is_finite().then_some((Some(point), code))
                         }).unwrap_or((None, code));
-                        self.build_plans.import_code(engine, code, anchor);
+                        engine.with_build_plans(|plans, engine| plans.import_code(engine, code, anchor));
                         continue;
                     }
                     #[cfg(debug_assertions)]
                     if command == "gpui_queue_blueprint" {
-                        self.build_plans.probe_queue(engine);
+                        engine.with_build_plans(|plans, engine| plans.probe_queue(engine));
                         continue;
                     }
                     #[cfg(debug_assertions)]
@@ -747,6 +755,7 @@ impl GeneralsGpuiHostView {
                                 shift: args.starts_with("shift_"),
                                 ..Default::default()
                             };
+                            let button = if args.starts_with("right_click|") || args.starts_with("shift_right_click|") { gpui::MouseButton::Right } else { gpui::MouseButton::Left };
                             let down = click || args.starts_with("shift_down|");
                             let up = click || args.starts_with("shift_up|");
                             let drag = args.starts_with("shift_drag|") || (up && !click);
@@ -757,13 +766,13 @@ impl GeneralsGpuiHostView {
                                 }), cx);
                                 if down {
                                     window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent {
-                                        position, button: MouseButton::Left, click_count: 1,
+                                        position, button, click_count: 1,
                                         first_mouse: false, modifiers,
                                     }), cx);
                                 }
                                 if up {
                                     window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent {
-                                        position, button: MouseButton::Left, click_count: 1,
+                                        position, button, click_count: 1,
                                         modifiers,
                                     }), cx);
                                 }
@@ -1043,6 +1052,7 @@ impl GeneralsGpuiHostView {
             Navigation::FrameForces => engine.modern_frame_units(false),
             Navigation::FrameSelection => engine.modern_frame_units(true),
             Navigation::PreviousView => engine.modern_swap_view(),
+            Navigation::History(forward) => engine.modern_visit_view(forward),
             Navigation::FollowUnit => engine.modern_follow_unit(),
             _ => return,
         }
@@ -1307,7 +1317,7 @@ impl GeneralsGpuiHostView {
         }
         let mods = keystroke.modifiers;
         if pressed && let Some(engine) = self.engine.as_mut()
-            && self.build_plans.name_key(engine,keystroke) {
+            && engine.with_build_plans(|plans, engine| plans.name_key(engine,keystroke)) {
             self.translated.insert(keystroke.key.clone(),None);
             return;
         }
@@ -1400,7 +1410,7 @@ impl GeneralsGpuiHostView {
                 translated.key = replacement.into();
             }
             if self.held_buttons.is_empty() && self.hand.anchor.is_none()
-                && (self.build_plans.key(engine, keystroke)
+                && (engine.with_build_plans(|plans, engine| plans.key(engine, keystroke))
                     || (mods.control && mods.shift && !mods.alt && self.factory_tools.shortcut(engine, key)))
             {
                 self.translated.insert(keystroke.key.clone(), None);
@@ -1731,6 +1741,13 @@ impl GeneralsGpuiHostView {
                 .on_mouse_down(
                     button,
                     cx.listener(move |view, ev: &gpui::MouseDownEvent, window, cx| {
+                        // A grid rebuild between press and release must never
+                        // turn a production click into a battlefield order.
+                        if view.engine.as_ref().filter(|e| e.native_bar_visible())
+                            .and_then(|e| e.side_layout(window))
+                            .is_some_and(|side| side.covers_deck(ev.position)) {
+                            return;
+                        }
                         view.game_focus.focus(window, cx);
                         view.forward_modifiers(ev.modifiers);
                         if view.economy.open {
@@ -1828,7 +1845,7 @@ impl GeneralsGpuiHostView {
                     && !view.menu_visible
                     && view.held_buttons.is_empty()
                     && let Some(engine) = view.engine.as_mut()
-                    && view.build_plans.clipboard_key(engine, &ev.keystroke, cx)
+                    && engine.with_build_plans(|plans, engine| plans.clipboard_key(engine, &ev.keystroke, cx))
                 {
                     view.translated.insert(ev.keystroke.key.clone(), None);
                     window.prevent_default();
@@ -2099,9 +2116,9 @@ pub fn run_cnc_game_in_gpui(
                                     radar: Default::default(),
                                     housing: Default::default(),
                                     hovered_order: None,
-                                    build_plans: Default::default(),
                                     factory_tools: Default::default(),
                                     economy: Default::default(),
+                                    cancelled_site: None,
                                     hand: HandTool::default(),
                                     translated: Default::default(),
                                     last_cursor: gpui::CursorStyle::Arrow,

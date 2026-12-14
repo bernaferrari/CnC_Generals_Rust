@@ -1,6 +1,7 @@
 //! W3DLeftHUDDraw / W3DRadar::draw for the GPUI host. WND and native HUD share one projection.
 //! Use the final render camera and the receiving UI's event receipt sink.
 use crate::graphics::ui_radar::NativeRadarFrame;
+use crate::game_logic::GameMode;
 use game_client::gui::{WindowStatus, window_manager::WindowManager};
 use game_engine::common::system::radar::{
     ICoord2D, RADAR_CELL_HEIGHT, RADAR_CELL_WIDTH, RGBAColorInt, RadarEventMarkerKind,
@@ -31,14 +32,45 @@ impl Rect {
 
 /// The radar stores its southern row first. GPUI stores its northern row first
 /// and consumes BGRA. Do both conversions only when a texture changes.
+#[cfg(test)]
 fn texture(bytes: &[u8]) -> Option<Image> {
-    let mut pixels =
-        image::RgbaImage::from_raw(RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT, bytes.to_vec())?;
+    texture_owned(bytes.to_vec())
+}
+
+fn texture_owned(bytes: Vec<u8>) -> Option<Image> {
+    let mut pixels = image::RgbaImage::from_raw(RADAR_CELL_WIDTH, RADAR_CELL_HEIGHT, bytes)?;
     image::imageops::flip_vertical_in_place(&mut pixels);
     for pixel in pixels.pixels_mut() {
         pixel.0.swap(0, 2);
     }
     Some(Arc::new(RenderImage::new([image::Frame::new(pixels)])))
+}
+
+fn terrain_chart(mode: GameMode) -> bool {
+    matches!(mode, GameMode::Skirmish | GameMode::Multiplayer | GameMode::Lan | GameMode::Internet)
+}
+
+// Keep the mask opaque above the blip layer. Only static terrain contributes
+// to the chart, never a building, resource marker or last-known contact.
+fn chart_color(pixel: &[u8]) -> [u8; 4] {
+    let [r, g, b, a] = [pixel[0], pixel[1], pixel[2], pixel[3]];
+    let luma = (3 * u16::from(r) + 6 * u16::from(g) + u16::from(b)) / 10;
+    let shade = 12 + (luma * 3 / 10).min(54) as u8;
+    if a == 0 {
+        [14, 19, 24, 255]
+    } else if b > r.saturating_add(16) && b > g {
+        [shade / 2, shade.saturating_sub(3), shade + 9, 255]
+    } else {
+        [shade, shade + 5, shade + 9, 255]
+    }
+}
+
+fn paint_chart(mask: &mut [u8], chart: &[[u8; 4]]) {
+    for (cell, color) in mask.chunks_exact_mut(4).zip(chart) {
+        if cell[3] == 255 {
+            cell.copy_from_slice(color);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -51,6 +83,7 @@ pub(crate) struct Radar {
     layers: [Option<Image>; 3],
     terrain_generation: u64,
     shroud_revision: u64,
+    chart: Vec<[u8; 4]>,
     overlay_frame: u32,
     overlay_rgba: Vec<u8>,
     heroes: Vec<u32>,
@@ -78,6 +111,7 @@ impl Radar {
 
     pub(crate) fn clear(&mut self) {
         self.pan_button = None;
+        self.chart.clear();
         self.dirty |= self.owner.take().is_some();
         self.retired
             .extend(self.layers.iter_mut().filter_map(Option::take));
@@ -108,7 +142,11 @@ impl Radar {
     }
 
     fn replace(&mut self, index: usize, data: &[u8]) -> Option<()> {
-        let next = texture(data)?;
+        self.replace_owned(index, data.to_vec())
+    }
+
+    fn replace_owned(&mut self, index: usize, data: Vec<u8>) -> Option<()> {
+        let next = texture_owned(data)?;
         if let Some(previous) = self.layers[index].replace(next) {
             self.retired.push(previous);
         }
@@ -140,11 +178,11 @@ impl Radar {
         }
         let (x, y) = left.get_screen_position();
         let (w, h) = left.get_size();
-        self.capture_rect(frame, Rect(x, y, w, h))?;
+        self.capture_rect(frame, Rect(x, y, w, h), false)?;
         Some(left.get_id())
     }
 
-    fn capture_rect(&mut self, frame: &NativeRadarFrame, Rect(x, y, w, h): Rect) -> Option<()> {
+    fn capture_rect(&mut self, frame: &NativeRadarFrame, Rect(x, y, w, h): Rect, use_chart: bool) -> Option<()> {
         let radar = frame.presentation()?;
         if w <= 2 || h <= 2 {
             return None;
@@ -192,8 +230,25 @@ impl Radar {
             self.overlay_frame = tick;
             self.heroes = radar.build_hero_reticle_object_ids();
         }
-        if fresh || self.shroud_revision != radar.shroud_revision() {
-            self.replace(2, radar.build_shroud_texture_rgba())?;
+        let had_chart = !self.chart.is_empty();
+        let changed = fresh || use_chart != had_chart;
+        if changed {
+            self.chart.clear();
+            if use_chart {
+                // Freeze the background for this radar owner. Later terrain
+                // repaints (e.g. a destroyed bridge) cannot update unseen cells.
+                self.chart.extend(radar.get_terrain_texture().chunks_exact(4).map(chart_color));
+            }
+        }
+        if changed || self.shroud_revision != radar.shroud_revision() {
+            let mask = radar.build_shroud_texture_rgba();
+            if use_chart {
+                let mut painted = mask.to_vec();
+                paint_chart(&mut painted, &self.chart);
+                self.replace_owned(2, painted)?;
+            } else {
+                self.replace(2, mask)?;
+            }
             self.shroud_revision = radar.shroud_revision();
         }
         self.extent = extent;
@@ -285,7 +340,7 @@ impl Radar {
             let observer = engine.native_radar_observer();
             if let Some(radar) = frame.presentation()
                 .filter(|r| r.is_radar_shown() || (observer && !r.is_radar_hidden()))
-                && self.capture_rect(&frame, Rect(0, 0, w, h)).is_some()
+                && self.capture_rect(&frame, Rect(0, 0, w, h), terrain_chart(engine.game_logic.game_mode())).is_some()
             {
                 NativeRadarFrame::admit(radar, engine.game_client.in_game_ui_subsystem_mut());
             } else {
@@ -428,6 +483,25 @@ mod tests {
     };
 
     #[test]
+    fn terrain_only_chart_preserves_visibility_and_campaign_blackout() {
+        for mode in [GameMode::Skirmish, GameMode::Multiplayer, GameMode::Lan, GameMode::Internet] {
+            assert!(terrain_chart(mode));
+        }
+        for mode in [GameMode::SinglePlayer, GameMode::Shell, GameMode::Replay, GameMode::None] {
+            assert!(!terrain_chart(mode));
+        }
+        let hill = chart_color(&[190, 180, 140, 255]);
+        let water = chart_color(&[40, 70, 105, 255]);
+        assert!(hill[0] > water[0] && hill[2] < 80);
+        assert!(water[2] > water[0]);
+        let mut mask = [0, 0, 0, 0, 0, 0, 0, 127, 0, 0, 0, 255];
+        paint_chart(&mut mask, &[hill, hill, water]);
+        assert_eq!(mask[..8], [0, 0, 0, 0, 0, 0, 0, 127]);
+        assert_eq!(mask[8..], water);
+        assert_eq!(mask[11], 255, "unseen contacts must stay fully covered");
+    }
+
+    #[test]
     fn native_radar_without_windows_rejects_letterbox_and_reuses_layers_on_resize() {
         let mut owner = RadarSystem::new();
         owner.new_map_owned(Coord3D::new(0., 0., 0.), Coord3D::new(256., 128., 0.), &[]);
@@ -437,7 +511,7 @@ mod tests {
         let camera = RadarCamera::capture(&crate::presentation_frame::SessionView::default(), 0.);
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
         let mut radar = Radar::default();
-        radar.capture_rect(&frame, Rect(0, 0, 130, 130)).unwrap();
+        radar.capture_rect(&frame, Rect(0, 0, 130, 130), true).unwrap();
         // North is up. Ground coordinates use X/Z, altitude has no influence.
         let pos = glam::Vec3::new(64., 91., 96.);
         let Rect(x, y, w, h) = radar.detail_rect(pos, 180., 80.).unwrap();
@@ -447,7 +521,7 @@ mod tests {
         assert!(!radar.native_hit(65, 8));
         assert!(!radar.native_hit(130, 65));
         let original = radar.layers.clone();
-        radar.capture_rect(&frame, Rect(0, 0, 512, 130)).unwrap();
+        radar.capture_rect(&frame, Rect(0, 0, 512, 130), true).unwrap();
         assert!(original == radar.layers);
         assert!(radar.native_hit(255, 65));
         assert!(!radar.native_hit(65, 65));

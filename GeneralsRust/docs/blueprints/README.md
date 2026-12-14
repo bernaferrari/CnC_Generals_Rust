@@ -4,12 +4,15 @@ In a skirmish or single-player game with GPUI and Modern controls, select your b
 
 Try the [USA air base](air-base.txt) with a USA builder and command center. The [editable plan](air-base.json) includes two Raptor orders. Use a clear area with room for the airfield, power plant and supply center.
 
-**Build next** places a single building without buying its production list. **Queue layout** authorizes the entire plan, including future purchases and required research. Hover the queue button to review the requests. The number after the plus sign counts explicit jobs. Auto-research can cost extra. Pasting alone never places a building, issues orders or spends supplies.
+**Build next** places a single building without buying its production list. **Queue** authorizes the entire plan, including future purchases and required research. When all prices are known the button shows an estimate for the buildings and explicit orders. Hover for the total time if everything ran in sequence. Builders can work in parallel. Travel and extra research are excluded.
+
+Set **Blueprint cash reserve** in Options to protect $500, $1,000, $2,000 or $5,000. Scheduled purchases wait until the price leaves that amount available. The reserve defaults to off and does not restrict manual purchases. Pasting alone never places a building, issues orders or spends supplies.
 
 - The active builders and command sets determine which templates and jobs can be used. Unavailable entries are skipped. Mods should use their exact INI identifiers.
 - The game checks nearby builders and construction rules. A locked building can wait for a prerequisite. A building order does not invent extra structures, spend promotion points or bypass build restrictions.
 - Production starts after the planned factory exists and finishes construction. Each factory waits for its normal queue to clear. A unit with a NEED_UPGRADE command button waits for the indicated research. Player upgrades can use another eligible building. Object upgrades run on the relevant producer.
-- The plan shows each building and its follow-up orders as icons. Repeated units share a quantity badge. Hover an icon to see what it needs. The × at the end cancels all unpaid requests. A blocked site returns to the editable plan. Paid orders stay in their normal queues. Unissued requests expire after ten minutes of simulation time and are local to the current match. They do not survive a reload.
+- The plan shows each building and its follow-up orders as icons. Repeated units share a quantity badge. Hover an icon to see what it needs. Clear in the Planned row cancels all unpaid requests. The row sits above the selection panel or beside it on short displays. A blocked site returns to the editable plan. Paid orders stay in their normal queues. Unissued requests expire after ten minutes of simulation time. When a builder is lost the game tries a nearby replacement. If none is available, the site returns to the editable plan. Losing a scheduled factory returns its remaining requests to the plan for manual rebuilding.
+- GPUI saves staged layouts and outstanding orders in a matching `.plans.json` file next to the save. Keep both files together when moving a save. Missing or mismatched plan files are ignored. Paid production remains in the game save.
 
 ## GEN1 for website authors
 

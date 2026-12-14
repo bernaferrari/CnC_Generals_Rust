@@ -122,6 +122,14 @@ impl TerrainVisualImpl {
         );
     }
 
+    /// Terrain presentation only. The projected visibility mask remains unchanged.
+    pub fn set_unexplored_ground_relief(&mut self, enabled: bool) {
+        if self.overlay.chart_unexplored_ground != enabled {
+            self.overlay.chart_unexplored_ground = enabled;
+            self.shroud_gpu.dirty = true;
+        }
+    }
+
     /// C++ `W3DShroud::setShroudLevel` updates the projected texture.
     pub fn set_shroud_level(&mut self, cell_x: i32, cell_y: i32, alpha: u8) {
         if self.overlay.shroud_width <= 0 || self.overlay.shroud_height <= 0 {
@@ -173,6 +181,7 @@ impl TerrainVisualImpl {
     /// Remove the previous world's projected shroud. An inactive presentation
     /// snapshot has no shroud pass and must not reuse a prior map's texture.
     pub fn clear_shroud_overlay(&mut self) {
+        self.set_unexplored_ground_relief(false);
         self.shroud_gpu.dirty |= self.overlay.shroud_width != 0
             || self.overlay.shroud_height != 0
             || self.overlay.shroud_cell_size != 0.0

@@ -883,14 +883,21 @@ impl CnCGameEngine {
         };
         let player_team = frame.local_team();
         let (vw, vh) = self.tactical_viewport_size();
-        let similar_units = frame.similar_unit_ids_for_double_click(
-            clicked_object_id,
-            player_team,
-            across_map,
-            self.game_logic.session_view.camera.view_matrix,
-            self.game_logic.session_view.camera.projection_matrix,
-            glam::Vec2::new(vw, vh),
-        );
+        let scope = self.modern_setting("ModernDoubleClick", 0);
+        let across_map = across_map || scope == 2;
+        let nearby = !across_map && scope == 1;
+        let similar_units = if nearby {
+            frame.similar_unit_ids_nearby(clicked_object_id, player_team)
+        } else {
+            frame.similar_unit_ids_for_double_click(
+                clicked_object_id,
+                player_team,
+                across_map,
+                self.game_logic.session_view.camera.view_matrix,
+                self.game_logic.session_view.camera.projection_matrix,
+                glam::Vec2::new(vw, vh),
+            )
+        };
         let template_label = frame
             .objects
             .iter()
@@ -910,12 +917,15 @@ impl CnCGameEngine {
         };
         // C++ selectSingleDrawableWithoutSound + MSG_CREATE_SELECTED_GROUP_NO_SOUND.
         self.host_set_selection_no_sound(self.current_player_id, selection);
-        let msg = if across_map {
-            "GUI:SelectedAcrossMap"
+        if nearby {
+            self.host_push_info_message("Selected matching units nearby");
         } else {
-            "GUI:SelectedAcrossScreen"
-        };
-        self.host_push_localized_info_message(msg);
+            self.host_push_localized_info_message(if across_map {
+                "GUI:SelectedAcrossMap"
+            } else {
+                "GUI:SelectedAcrossScreen"
+            });
+        }
         info!(
             "Selected {} similar units ({})",
             self.selected_objects.len(),

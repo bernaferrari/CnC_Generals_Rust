@@ -119,11 +119,8 @@ fn skirmish_queues_a_selected_team_without_waiting_for_team_seconds() {
             // Let the actual production update create the Ranger and stamp its
             // producer.  C++ onUnitProduced shortcuts m_teamDelay at this point;
             // do not wait for the normal 2-second queue poll before starting the
-            // second Ranger required by USA_BasicForce.  Retail AmericaBarracks
-            // authors a production door (NumDoorAnimations=1, ProductionUpdate.cpp:
-            // 746-776): the finished head starts OPENING on its completing frame and
-            // spawns only once that door reads WAITING_OPEN, so a couple of fixed
-            // logic frames are required before the producer-linked output exists.
+            // second Ranger required by USA_BasicForce. Retail barracks
+            // omit NumDoorAnimations and can deliver on the completing tick.
             // Production delivers synchronously to the AI owned by this match.
             // Suppress its ordinary update here so this fixture can explicitly
             // exercise the preexisting military scheduling assertions below.
@@ -218,7 +215,7 @@ fn work_order_waits_for_live_factory_output_before_completing() {
                     .module(
                         "Behavior = DefaultProductionExitUpdate FixtureExit\n UnitCreatePoint = X: 0.0 Y: 0.0 Z: 0.0\n NaturalRallyPoint = X: 55.0 Y: 0.0 Z: 0.0\nEnd",
                     ),
-                // Finish training in one frame; the door still gates delivery.
+                // Complete in one frame to test the actual delivery boundary.
                 FixtureObject::new("AmericaInfantryRanger")
                     .kind_of("INFANTRY SELECTABLE")
                     .build_cost(225)
@@ -258,21 +255,12 @@ fn work_order_waits_for_live_factory_output_before_completing() {
     // completion; callbacks synchronously update this owned entry.
     ai.is_active = false;
     logic.ai_manager.ai_players.insert(1, ai);
-    // ProductionUpdate.cpp:746-776: a completed head opens the retail
-    // barracks door first; it cannot deliver until WAITING_OPEN is observed.
+    // AmericaBarracks omits NumDoorAnimations. ProductionUpdate.cpp
+    // delivers a completed head immediately without a door callback.
+    assert!(!logic.host_objects().registered_values().any(|unit| {
+        unit.producer_id == Some(factory) && unit.template_name == "AmericaInfantryRanger"
+    }), "enqueue alone must not spawn the unit");
     logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
-    let pending = &logic.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
-    assert_eq!(pending.num_completed, 0, "door opening is not delivery");
-    assert_eq!(pending.queued_count, 1);
-    assert!(
-        !logic.host_objects().registered_values().any(|unit| {
-            unit.producer_id == Some(factory) && unit.template_name == "AmericaInfantryRanger"
-        }),
-        "the closed/opening door holds the completed production head"
-    );
-    for _ in 0..2 {
-        logic.update_with_dt(1.0 / LOGIC_FRAMES_PER_SECOND);
-    }
     let delivered = &logic.ai_manager.ai_players[&1].team_queue[0].work_orders[0];
     assert_eq!(delivered.num_completed, 1);
     assert_eq!(delivered.queued_count, 0);
@@ -280,7 +268,7 @@ fn work_order_waits_for_live_factory_output_before_completing() {
         logic.host_objects().registered_values().any(|unit| {
             unit.producer_id == Some(factory) && unit.template_name == "AmericaInfantryRanger"
         }),
-        "the real factory callback delivers after its door opens"
+        "the real factory callback delivers on completion"
     );
     let mut ai = logic
         .ai_manager

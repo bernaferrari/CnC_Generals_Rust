@@ -1004,6 +1004,28 @@ impl PresentationFrame {
         clicked_id: ObjectId,
         player_team: crate::game_logic::Team,
     ) -> Vec<ObjectId> {
+        self.similar_unit_ids_where(clicked_id, player_team, |_, _| true)
+    }
+
+    /// Use the same ground radius as the nearby squad shortcut. Always anchor
+    /// on the clicked unit, even when the selection grows across the screen.
+    pub fn similar_unit_ids_nearby(
+        &self,
+        clicked_id: ObjectId,
+        player_team: crate::game_logic::Team,
+    ) -> Vec<ObjectId> {
+        self.similar_unit_ids_where(clicked_id, player_team, |clicked, candidate| {
+            let delta = candidate.position - clicked.position;
+            delta.x * delta.x + delta.z * delta.z <= 120.0 * 120.0
+        })
+    }
+
+    fn similar_unit_ids_where(
+        &self,
+        clicked_id: ObjectId,
+        player_team: crate::game_logic::Team,
+        in_scope: impl Fn(&RenderableObject, &RenderableObject) -> bool,
+    ) -> Vec<ObjectId> {
         let Some(clicked) = self.objects.iter().find(|o| o.id == clicked_id) else {
             return Vec::new();
         };
@@ -1022,6 +1044,7 @@ impl PresentationFrame {
                     && self.similar_unit_is_local(o, player_team)
                     && Self::presentation_is_mass_selectable(o)
                     && !self.presentation_is_off_map(o)
+                    && in_scope(clicked, o)
                     && (Self::templates_equivalent_for_type_select(
                         template,
                         o.template_name.as_str(),
@@ -1077,26 +1100,20 @@ impl PresentationFrame {
         if !view_projection.is_finite() {
             return Vec::new();
         }
-        self.similar_unit_ids(clicked_id, player_team)
-            .into_iter()
-            .filter(|id| {
-                self.objects.iter().any(|object| {
-                    object.id == *id
-                        && super::alive::project_position_to_screen(
-                            view_projection,
-                            object.position,
-                            viewport_width,
-                            viewport_height,
-                        )
-                        .is_some_and(|screen| {
-                            screen.x >= 0.0
-                                && screen.y >= 0.0
-                                && screen.x <= viewport_width
-                                && screen.y <= viewport_height
-                        })
-                })
+        self.similar_unit_ids_where(clicked_id, player_team, |_, object| {
+            super::alive::project_position_to_screen(
+                view_projection,
+                object.position,
+                viewport_width,
+                viewport_height,
+            )
+            .is_some_and(|screen| {
+                screen.x >= 0.0
+                    && screen.y >= 0.0
+                    && screen.x <= viewport_width
+                    && screen.y <= viewport_height
             })
-            .collect()
+        })
     }
 
     /// Double-click / ALT variant (`SelectionXlat.cpp:466,498-501`).

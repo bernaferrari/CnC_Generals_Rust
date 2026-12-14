@@ -913,6 +913,7 @@ impl PresentationFrame {
                 },
                 under_construction: auth_under_construction,
                 is_dozer_task_pending: obj.dozer_tasks.requests[0].target.is_some(),
+                dozer_build_target: obj.dozer_tasks.requests[0].target,
                 construction_percent: auth_construction_percent.clamp(0.0, 1.0),
                 // Wave 1031: OCL timer residual for dual-world ControlBar OclTimer context.
                 ocl_timer_seconds:

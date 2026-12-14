@@ -1611,7 +1611,9 @@ impl GameLogic {
                 }
             }
         }
-        if transport_mood && !is_helix {
+        // The passenger roster drives this condition independently of the
+        // exit mood module. Fallback transports also update it on entry.
+        if !is_helix {
             self.refresh_battle_bus_armed_riders_weapon_set(container_id);
         }
         if !is_garrison && !is_helix && !is_cave && !is_tunnel {

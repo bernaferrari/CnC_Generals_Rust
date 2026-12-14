@@ -267,13 +267,14 @@ mod tests {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct Schedule {
     factories: Vec<ProductionPlan>,
     waiting: Vec<(Site, u64)>,
     next_check: u64,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct ProductionPlan {
     site: Site,
     producer: Option<ObjectId>,
@@ -345,6 +346,33 @@ fn filter_jobs(world: &GameLogic, site: &mut Site) -> usize {
     before - site.jobs.len()
 }
 
+fn reserve(engine: &CnCGameEngine) -> u32 {
+    engine.modern_setting("ModernPlanReserve", 0).max(0) as u32
+}
+
+fn within_budget(cash: u32, price: u32, keep: u32) -> bool {
+    cash.checked_sub(price).is_some_and(|left| left >= keep)
+}
+
+fn shortfall(engine: &CnCGameEngine, name: &str) -> Option<u64> {
+    let world = &engine.game_logic;
+    let id = engine.current_player_id;
+    let cash = world.get_player(id)?.resources.supplies;
+    let template = world.get_templates().get(name)?;
+    let price = world.modified_build_cost_supplies(id, name, template.build_cost.supplies);
+    let keep = reserve(engine);
+    (!within_budget(cash, price, keep))
+        .then(|| u64::from(price) + u64::from(keep) - u64::from(cash))
+}
+
+#[test]
+fn blueprint_cash_floor_allows_exact_change_and_rejects_overdraft() {
+    assert!(within_budget(2000, 1500, 500));
+    assert!(!within_budget(1999, 1500, 500));
+    assert!(!within_budget(0, 1, 0));
+    assert!(!within_budget(u32::MAX, u32::MAX, 1));
+}
+
 fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
     let world = &engine.game_logic;
     let Some(factory) = world.host_object(id) else {
@@ -375,7 +403,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
             };
             use crate::game_logic::host_production_buildable_command_residual::COMMAND_OPTION_NEED_UPGRADE;
             if button.options_bits & COMMAND_OPTION_NEED_UPGRADE == 0 {
-                return if world.can_make_unit_ok(id, name) {
+                return if world.can_make_unit_ok(id, name) && shortfall(engine, name).is_none() {
                     Decision::Train(name.clone())
                 } else {
                     Decision::Wait
@@ -397,7 +425,11 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
     if complete {
         return match job {
             Job::Upgrade(_) => Decision::Skip,
-            Job::Unit(name) if world.can_make_unit_ok(id, name) => Decision::Train(name.clone()),
+            Job::Unit(name)
+                if world.can_make_unit_ok(id, name) && shortfall(engine, name).is_none() =>
+            {
+                Decision::Train(name.clone())
+            }
             _ => Decision::Wait,
         };
     }
@@ -450,7 +482,7 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
             .unwrap_or_else(|| {
                 crate::game_logic::host_upgrades::resolve_upgrade_retail_cost_supplies(&upgrade)
             });
-        if player.resources.supplies < cost {
+        if !within_budget(player.resources.supplies, cost, reserve(engine)) {
             return Decision::Wait;
         }
         return Decision::Research(candidate.id, upgrade);
@@ -463,12 +495,13 @@ fn decide(engine: &CnCGameEngine, id: ObjectId, job: &Job) -> Decision {
 }
 
 impl Schedule {
-    // Only a missing prerequisite may defer a site. A red placement,
-    // distant worker or exhausted budget never silently retries.
+    // A protected budget serializes dispatch so each purchase sees the
+    // previous debit. Ordinary layouts retain immediate multi-builder issue.
     pub(super) fn wait_for_unlock(&mut self, engine: &CnCGameEngine, site: &Site) -> bool {
         let name = &site.building.template;
         let world = &engine.game_logic;
-        if world.player_satisfies_build_prerequisites(engine.current_player_id, name)
+        if (reserve(engine) == 0
+            && world.player_satisfies_build_prerequisites(engine.current_player_id, name))
             || world.human_control_bar_buildable_hidden(name)
             || self
                 .waiting
@@ -573,6 +606,7 @@ impl BuildPlans {
             let ready = waiting.iter().position(|(site, _)| {
                 let name = &site.building.template;
                 world.player_satisfies_build_prerequisites(player, name)
+                    && shortfall(engine, name).is_none()
                     && frame.objects.iter().any(|o| {
                         crate::cnc_game_engine::selection::modern_idle_builder(frame, o)
                             && crate::cnc_game_engine::quick_build::local_job_cost(
@@ -639,6 +673,8 @@ impl BuildPlans {
             });
             let Some(target) = target else {
                 if plan.producer.is_some() {
+                    // Let the player decide whether to rebuild a lost factory.
+                    unstarted.push(plan.site.clone());
                     return false;
                 }
                 if missing_foundation(
@@ -676,7 +712,7 @@ impl BuildPlans {
         if !unstarted.is_empty() {
             self.remember();
             self.staged.extend(unstarted);
-            engine.host_push_info_message("Construction did not start · Returned to plan");
+            engine.host_push_info_message("Site unavailable · Remaining orders returned to plan");
         }
         if skipped > 0 {
             engine.host_push_info_message(&format!("Blueprint · {skipped} unavailable or expired"));
@@ -746,12 +782,18 @@ impl Schedule {
                     world.player_satisfies_build_prerequisites(engine.current_player_id, name);
                 icons.push(PlannedIcon {
                     name: factory.clone(),
-                    detail: if unlocked {
-                        "Waiting for a nearby builder and funds"
+                    detail: if !unlocked {
+                        "Waiting for required buildings".into()
+                    } else if let Some(needed) = shortfall(engine, name) {
+                        let extra = super::super::native_bar::formatted_supplies(needed);
+                        if reserve(engine) > 0 {
+                            format!("Needs {extra} more to keep your reserve")
+                        } else {
+                            format!("Needs {extra} more")
+                        }
                     } else {
-                        "Waiting for required buildings"
-                    }
-                    .into(),
+                        "Waiting for a nearby idle builder".into()
+                    },
                     quantity: 1,
                     art: world.planned_cameo(name),
                 });
@@ -767,9 +809,30 @@ impl Schedule {
                             .map(|u| u.get_button_image_name().to_string()),
                     ),
                 };
+                let needed = match job {
+                    Job::Unit(_) => shortfall(engine, name),
+                    Job::Upgrade(_) => world.upgrade_template(name).and_then(|upgrade| {
+                        let cash = world
+                            .get_player(engine.current_player_id)?
+                            .resources
+                            .supplies;
+                        let price = upgrade.get_cost().max(0) as u32;
+                        let keep = reserve(engine);
+                        (!within_budget(cash, price, keep))
+                            .then(|| u64::from(price) + u64::from(keep) - u64::from(cash))
+                    }),
+                };
+                let mut detail = format!("{action} at {factory} when ready");
+                if let Some(needed) = needed {
+                    let extra = super::super::native_bar::formatted_supplies(needed);
+                    detail.push_str(&format!("\nNeeds {extra} more"));
+                    if reserve(engine) > 0 {
+                        detail.push_str(" to keep your reserve");
+                    }
+                }
                 icons.push(PlannedIcon {
                     name: engine.hud_template_label(name),
-                    detail: format!("{action} at {factory} when ready"),
+                    detail,
                     quantity,
                     art,
                 });
@@ -792,4 +855,244 @@ fn blueprint_groups_repeats_without_reordering_research() {
         groups(&jobs).collect::<Vec<_>>(),
         vec![(&jobs[0], 2), (&jobs[2], 1), (&jobs[3], 1)]
     );
+}
+
+// Save pending input separately from the authoritative GameState archive.
+// A slot may be overwritten or copied without its companion.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct SavedPlans {
+    save_date: std::time::SystemTime,
+    archive_crc: u32,
+    player: u32,
+    staged: Vec<Site>,
+    schedule: Schedule,
+}
+
+fn archive_crc(path: &std::path::Path) -> std::io::Result<u32> {
+    let mut file = std::fs::File::open(path)?;
+    let mut hash = crc32fast::Hasher::new();
+    let mut buf = [0; 32768];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok(hash.finalize());
+        }
+        hash.update(&buf[..n]);
+    }
+}
+
+impl SavedPlans {
+    fn read(path: &std::path::Path, date: std::time::SystemTime, player: u32) -> Option<Self> {
+        let companion = path.with_extension("plans.json");
+        if std::fs::metadata(&companion).ok()?.len() > 4 * 1024 * 1024 {
+            return None;
+        }
+        let saved: Self = serde_json::from_slice(&std::fs::read(companion).ok()?).ok()?;
+        (saved.save_date == date
+            && saved.player == player
+            && saved.archive_crc == archive_crc(path).ok()?)
+        .then_some(saved)
+    }
+
+    fn defer_construction(&mut self, name: &str, facing: f32, position: Vec3, now: u64) {
+        let site = self.schedule.take_unstarted(name, facing, position);
+        self.schedule.waiting.push((site, now + 30 * 600));
+    }
+}
+
+impl Schedule {
+    fn take_unstarted(&mut self, name: &str, facing: f32, position: Vec3) -> Site {
+        // A factory waiting in a builder's Shift queue also owns its future
+        // production list. Restore that site once, with its orders attached.
+        let pending = self.factories.iter().position(|p| {
+            p.producer.is_none() && p.site.building.template == name && p.site.position == position
+        });
+        pending
+            .map(|i| self.factories.remove(i).site)
+            .unwrap_or_else(|| Site {
+                building: Building {
+                    template: name.to_owned(),
+                    facing,
+                },
+                position,
+                jobs: Vec::new(),
+            })
+    }
+}
+
+impl CnCGameEngine {
+    pub(in crate::cnc_game_engine) fn return_build_to_plan(
+        &mut self,
+        name: String,
+        facing: f32,
+        position: Vec3,
+    ) {
+        let plans = &mut self.build_plans;
+        plans.observe(
+            self.host_direct_visual_world_epoch,
+            self.current_player_id,
+            self.game_logic.get_current_frame() as u32,
+        );
+        let site = plans.schedule.take_unstarted(&name, facing, position);
+        plans.remember();
+        plans.staged.push(site);
+        self.host_push_info_message("Builder lost · Order returned to construction plan");
+    }
+
+    pub(in crate::cnc_game_engine) fn save_pending_plans(
+        &self,
+        path: &std::path::Path,
+        save_date: std::time::SystemTime,
+    ) {
+        let companion = path.with_extension("plans.json");
+        let plans = &self.build_plans;
+        let player = self.current_player_id;
+        if !self.modern_production_enabled()
+            || (plans.staged.is_empty()
+                && plans.schedule.count() == 0
+                && self.planned_orders.pending_buildings().next().is_none())
+        {
+            let _ = std::fs::remove_file(companion);
+            return;
+        }
+        let write = || -> std::io::Result<()> {
+            let mut saved = SavedPlans {
+                save_date,
+                archive_crc: archive_crc(path)?,
+                player,
+                staged: plans.staged.clone(),
+                schedule: plans.schedule.clone(),
+            };
+            for (name, facing, position) in self.planned_orders.pending_buildings() {
+                saved.defer_construction(
+                    name,
+                    facing,
+                    position,
+                    self.game_logic.get_current_frame(),
+                );
+            }
+            crate::save_load::replace_save_file(&companion, &serde_json::to_vec(&saved)?)
+        };
+        if let Err(err) = write() {
+            log::warn!("Could not save pending construction: {err}");
+        }
+    }
+
+    pub(in crate::cnc_game_engine) fn restore_pending_plans(
+        &mut self,
+        path: &std::path::Path,
+        date: std::time::SystemTime,
+    ) {
+        if !self.modern_production_enabled() {
+            return;
+        }
+        let player = self.current_player_id;
+        let Some(saved) = SavedPlans::read(path, date, player) else {
+            return;
+        };
+        self.build_plans = BuildPlans {
+            session: Some((self.host_direct_visual_world_epoch, player)),
+            staged: saved.staged,
+            schedule: saved.schedule,
+            ..Default::default()
+        };
+    }
+}
+
+#[test]
+fn blueprint_save_reunites_queued_factory_and_jobs_and_rejects_overwrites() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("a.sav");
+    std::fs::write(&path, b"first").unwrap();
+    let date = std::time::SystemTime::UNIX_EPOCH;
+    let mut saved = SavedPlans {
+        save_date: date,
+        archive_crc: archive_crc(&path).unwrap(),
+        player: 1,
+        staged: Vec::new(),
+        schedule: Schedule::default(),
+    };
+    let site = Site {
+        building: Building {
+            template: "Factory".into(),
+            facing: 1.,
+        },
+        position: Vec3::X,
+        jobs: vec![Job::Unit("Worker".into())],
+    };
+    saved.schedule.add(&site, 10);
+    saved.defer_construction("Factory", 1., Vec3::X, 10);
+    std::fs::write(
+        path.with_extension("plans.json"),
+        serde_json::to_vec(&saved).unwrap(),
+    )
+    .unwrap();
+    let loaded = SavedPlans::read(&path, date, 1).unwrap();
+    assert!(loaded.schedule.factories.is_empty());
+    assert_eq!(loaded.schedule.waiting[0].0, site);
+    assert!(SavedPlans::read(&path, date, 2).is_none());
+    std::fs::write(&path, b"second").unwrap();
+    assert!(SavedPlans::read(&path, date, 1).is_none());
+}
+
+pub(super) fn estimate(engine: &CnCGameEngine, sites: &[Site]) -> (String, String) {
+    let world = &engine.game_logic;
+    let mut cost = 0u64;
+    let mut time = 0f32;
+    let mut jobs = 0;
+    let mut unknown = false;
+    for site in sites {
+        let entries = std::iter::once((site.building.template.as_str(), false)).chain(
+            site.jobs.iter().map(|j| match j {
+                Job::Unit(n) => (n.as_str(), false),
+                Job::Upgrade(n) => (n.as_str(), true),
+            }),
+        );
+        jobs += site.jobs.len();
+        for (name, research) in entries {
+            let entry = if research {
+                world
+                    .upgrade_template(name)
+                    .map(|u| (u.get_cost().max(0) as u32, u.get_build_time()))
+            } else {
+                world.get_templates().get(name).map(|t| {
+                    (
+                        world.modified_build_cost_supplies(
+                            engine.current_player_id,
+                            name,
+                            t.build_cost.supplies,
+                        ),
+                        t.build_time,
+                    )
+                })
+            };
+            if let Some((price, seconds)) = entry {
+                cost += u64::from(price);
+                time += seconds.max(0.);
+            } else {
+                unknown = true;
+            }
+        }
+    }
+    let label = if unknown {
+        "Queue layout".into()
+    } else {
+        format!(
+            "Queue {}",
+            super::super::native_bar::formatted_supplies(cost)
+        )
+    };
+    let mut detail = format!("{} sites · {jobs} follow-up orders", sites.len());
+    if !unknown {
+        let seconds = time.ceil() as u64;
+        detail.push_str(&format!(
+            " · {}m {:02}s in sequence",
+            seconds / 60,
+            seconds % 60
+        ));
+    }
+    detail.push_str(
+        "\nNearby builders can work in parallel. Extra research and travel are excluded.",
+    );
+    (label, detail)
 }

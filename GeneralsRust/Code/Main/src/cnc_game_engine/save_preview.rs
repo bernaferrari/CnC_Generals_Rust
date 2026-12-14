@@ -57,6 +57,7 @@ pub(crate) fn remove(path: &Path) {
         let _ = std::fs::remove_file(image_path(path, meta.save_date));
     }
     let _ = std::fs::remove_file(path.with_extension("preview.json"));
+    let _ = std::fs::remove_file(path.with_extension("plans.json"));
 }
 
 #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]

@@ -1049,6 +1049,36 @@ impl CnCGameEngine {
         )
     }
 
+    #[cfg(feature = "gpui-menu")]
+    pub(super) fn cancel_builder_site(
+        &mut self,
+        builder: crate::game_logic::ObjectId,
+        site: crate::game_logic::ObjectId,
+    ) {
+        let player = self.local_player_id_for_ui();
+        if !self.host_effective_input_enabled()
+            || self.presentation_or_boot_in_replay_game()
+            || self.ui_selected_ids(player).as_slice() != [builder]
+            || !self.game_logic.host_object(builder).is_some_and(|worker| {
+                worker.owner_player_id == Some(player)
+                    && worker.dozer_task_build_target() == Some(site)
+            })
+            || !self.game_logic.host_object(site).is_some_and(|building| {
+                building.owner_player_id == Some(player)
+                    && building.status.under_construction
+                    && !building.status.sold
+            })
+        {
+            return;
+        }
+        // The command carries the site ID explicitly. Leave the builder selected.
+        self.host_control_bar_queue_command(
+            player,
+            vec![site],
+            crate::command_system::CommandType::DozerCancelConstruct { object_id: site },
+        );
+    }
+
     /// Admit a Control Bar user command without executing it at input time.
     /// Validation, selection mirroring, target arming, and single-use greying
     /// remain synchronous in the caller; the logic-frame command phase executes.

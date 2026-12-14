@@ -206,13 +206,19 @@ impl PlannedOrders {
     }
 
     #[cfg(gpui_menu_native)]
+    pub(super) fn pending_buildings(&self) -> impl Iterator<Item = (&str, f32, Vec3)> {
+        self.entries.iter().filter_map(|entry| match &entry.command.command_type {
+            CommandType::DozerConstruct { template_name, orientation, location } => {
+                Some((template_name.as_str(), *orientation, *location))
+            }
+            _ => None,
+        })
+    }
+
+    #[cfg(gpui_menu_native)]
     pub(super) fn site_waiting_at(&self, point: Vec3) -> bool {
-        self.entries.iter().any(|entry| {
-            matches!(
-                entry.command.command_type,
-                CommandType::DozerConstruct { .. }
-            ) && (entry.point.x - point.x).abs() < 0.1
-                && (entry.point.z - point.z).abs() < 0.1
+        self.pending_buildings().any(|(_, _, site)| {
+            (site.x - point.x).abs() < 0.1 && (site.z - point.z).abs() < 0.1
         })
     }
 
@@ -264,6 +270,39 @@ impl PlannedOrders {
                             ))
                 })
         })
+    }
+
+    // Only retarget unissued, single-builder orders. Once a site has been
+    // admitted the simulation owns it and a second construct would duplicate it.
+    #[cfg(gpui_menu_native)]
+    fn recover_builders(
+        &mut self,
+        world: &GameLogic,
+        mut choose: impl FnMut(&Self, &str, Vec3) -> Option<ObjectId>,
+    ) -> (usize, Vec<(String, f32, Vec3)>) {
+        let mut reassigned = 0;
+        let mut deferred = Vec::new();
+        for index in 0..self.entries.len() {
+            let command = &self.entries[index].command;
+            let CommandType::DozerConstruct { template_name, location, orientation } = &command.command_type
+            else { continue };
+            let &[builder] = command.selected_units.as_slice() else { continue };
+            if !world.is_local_player(command.player_id)
+                || (world.is_object_locally_controlled(builder)
+                    && world.host_object(builder).is_some_and(|actor| actor.is_alive()))
+            {
+                continue;
+            }
+            if let Some(id) = choose(self, template_name, *location) {
+                self.entries[index].command.selected_units[0] = id;
+                reassigned += 1;
+            } else {
+                // ready() removes the lost actor. Never pull a distant builder
+                // away from another base to satisfy an abandoned order.
+                deferred.push((template_name.clone(), *orientation, *location));
+            }
+        }
+        (reassigned, deferred)
     }
 
     fn ready(&mut self, world: &GameLogic) -> Vec<GameCommand> {
@@ -443,7 +482,29 @@ impl CnCGameEngine {
         if !self.host_effective_input_enabled() || !self.game_logic.command_queue.is_empty() {
             return;
         }
-        for order in self.planned_orders.ready(&self.game_logic) {
+        #[cfg(gpui_menu_native)]
+        let (reassigned, deferred) = {
+            let (lo, hi) = self.presentation_world_bounds();
+            let world = &self.game_logic;
+            let frame = self.last_presentation_frame.as_deref();
+            self.planned_orders.recover_builders(
+                world,
+                |orders, template, site| {
+                    super::quick_build::choose_builder(world, frame?, orders, template, site, hi - lo, true)
+                },
+            )
+        };
+        let ready = self.planned_orders.ready(&self.game_logic);
+        #[cfg(gpui_menu_native)]
+        {
+            for (template, facing, site) in deferred {
+                self.return_build_to_plan(template, facing, site);
+            }
+            if reassigned > 0 {
+                self.host_push_info_message("Builder lost · Construction reassigned nearby");
+            }
+        }
+        for order in ready {
             // C++ replay messages resolve the issuing player's selection at
             // dispatch. A queued order can mature long after the human selects
             // a different squad. Preserve both lists without changing the HUD.
@@ -479,6 +540,89 @@ fn factory_exit_arrow(
     let side = direction.cross(Vec3::Y) * 5.;
     let base = tip - direction * 7.;
     Some([start, tip, base + side, base - side])
+}
+
+/// A rally marker predates the unit, so its exact path and radius are not
+/// available yet. Route the preview around the producer in local X/Z space.
+/// A convex rectangle needs at most two adjacent corners after the exit.
+#[cfg(feature = "game_client")]
+fn rally_bends(exit: glam::Vec2, goal: glam::Vec2, half: glam::Vec2) -> Vec<glam::Vec2> {
+    use glam::Vec2;
+    let clear = |a: Vec2, b: Vec2| {
+        a.x.min(b.x) >= half.x || a.x.max(b.x) <= -half.x
+            || a.y.min(b.y) >= half.y || a.y.max(b.y) <= -half.y
+    };
+    if clear(exit, goal) || goal.abs().cmplt(half).all() {
+        return Vec::new();
+    }
+    // Opposite half-planes can still have a direct leg past a corner.
+    let segment = goal - exit;
+    let normal = segment.perp();
+    if normal.dot(exit).abs() >= normal.abs().dot(half) {
+        return Vec::new();
+    }
+    let corners = [half, Vec2::new(-half.x, half.y), -half, Vec2::new(half.x, -half.y)];
+    let mut best = f32::INFINITY;
+    let mut route = Vec::with_capacity(2);
+    for a in corners {
+        if !clear(exit, a) { continue; }
+        for b in corners {
+            if !clear(a, b) || !clear(b, goal) { continue; }
+            let cost = exit.distance(a) + a.distance(b) + b.distance(goal);
+            if cost < best {
+                best = cost;
+                route.clear();
+                if a != exit && a != goal { route.push(a); }
+                if b != a && b != goal && b != exit { route.push(b); }
+            }
+        }
+    }
+    route
+}
+
+#[cfg(feature = "game_client")]
+fn factory_rally_preview(world: &GameLogic, actor: &Object, rally: Vec3) -> crate::presentation_frame::waypoint_overlay::WaypointOverlayPath {
+    use crate::presentation_frame::waypoint_overlay::{WaypointOverlayPath, WaypointPathStyle};
+    use glam::Vec2;
+    let mut path = WaypointOverlayPath {
+        origin: actor.get_position() + Vec3::Y,
+        goals: Vec::with_capacity(4),
+        style: WaypointPathStyle::Rally,
+    };
+    if let Some(exit) = actor.get_template().production_exit_metadata {
+        let thing = actor.thing();
+        let [x, y, z] = exit.unit_create_point;
+        path.origin = thing.transform_point(Vec3::new(x, z, y)) + Vec3::Y;
+        let cell = generals_sim::pathfinding::PATHFIND_CELL_SIZE_F;
+        let [u, v, _] = if exit.is_supply_center() {
+            exit.natural_rally_point
+        } else {
+            exit.natural_rally_point_with_path_offset(cell)
+        };
+        let (major, minor, _) = world.structure_place_footprint(&actor.template_name);
+        let half = Vec2::new(major, minor) + Vec2::splat(cell * 0.5);
+        let mut door = Vec2::new(u, v);
+        let local = |p: Vec2| thing.transform_point(Vec3::new(p.x, 0., p.y)) + Vec3::Y;
+        // Some authored natural points sit just inside the padded footprint.
+        let ratio = (door / half).abs().max_element();
+        if ratio > 0. && ratio < 1. {
+            door /= ratio;
+            if (door.x / half.x).abs() >= (door.y / half.y).abs() {
+                door.x = door.x.signum() * half.x;
+            } else {
+                door.y = door.y.signum() * half.y;
+            }
+        }
+        if ratio > 0. {
+            path.goals.push(local(door));
+            let delta = rally - actor.get_position();
+            let goal = Vec2::new(delta.dot(local(Vec2::X) - local(Vec2::ZERO)),
+                delta.dot(local(Vec2::Y) - local(Vec2::ZERO)));
+            path.goals.extend(rally_bends(door, goal, half).into_iter().map(local));
+        }
+    }
+    path.goals.push(rally + Vec3::Y);
+    path
 }
 
 /// A queued blueprint has no simulation object yet. Draw its authored
@@ -605,12 +749,7 @@ impl PlannedOrders {
                 continue;
             }
             if let Some(rally) = actor.rally_point_for_exit().filter(|p| p.is_finite()) {
-                // Lift slightly above the terrain to keep the line legible.
-                paths.push(WaypointOverlayPath {
-                    origin: actor.get_position() + Vec3::Y,
-                    goals: vec![rally + Vec3::Y],
-                    style: WaypointPathStyle::Rally,
-                });
+                paths.push(factory_rally_preview(world, actor, rally));
             }
             let mut goals = waypoint_overlay::active_goals(actor)
                 .unwrap_or_default()
@@ -692,6 +831,22 @@ impl PlannedOrders {
 mod tests {
     use super::*;
     use crate::game_logic::{KindOf, Player, Team, ThingTemplate};
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn rally_preview_routes_behind_the_nearer_factory_side() {
+        use glam::Vec2;
+        let half = Vec2::new(30., 20.);
+        let door = Vec2::new(0., -40.);
+        for sign in [-1., 1.] {
+            let goal = Vec2::new(sign * 10., 60.);
+            assert_eq!(rally_bends(door, goal, half),
+                [Vec2::new(sign * 30., -20.), Vec2::new(sign * 30., 20.)]);
+        }
+        assert!(rally_bends(door, Vec2::new(10., -80.), half).is_empty());
+        assert!(rally_bends(door, Vec2::new(120., 0.), half).is_empty());
+        assert_eq!(rally_bends(door, Vec2::new(40., 0.), half), [Vec2::new(30., -20.)]);
+    }
 
     #[cfg(feature = "game_client")]
     #[test]
@@ -885,6 +1040,38 @@ mod tests {
         world.selected_objects.push(actor);
         assert_eq!(plan.paths(&world, None, None)[0].goals, [first]);
         assert_eq!(plan.ready(&world)[0].selected_units, [ObjectId(8)]);
+    }
+
+    #[cfg(gpui_menu_native)]
+    #[test]
+    fn planning_reassigns_only_lost_workers_and_keeps_site_order() {
+        let world = fixture();
+        let mut plan = PlannedOrders::default();
+        for (actor, x) in [(99, 1.), (7, 2.), (99, 3.), (99, 4.)] {
+            let location = Vec3::X * x;
+            plan.entries.push(PlannedOrder {
+                command: click(actor, CommandType::DozerConstruct {
+                    template_name: "Factory".into(),
+                    location,
+                    orientation: 0.5,
+                }),
+                point: location,
+            });
+        }
+        let result = plan.recover_builders(&world, |orders, template, site| {
+            assert_eq!(template, "Factory");
+            assert_ne!(site.x, 2.);
+            if site.x == 3. {
+                assert_eq!(orders.points(ObjectId(8)).count(), 1);
+            }
+            (site.x < 4.).then_some(ObjectId(8))
+        });
+        assert_eq!(result, (2, vec![("Factory".to_string(), 0.5, Vec3::X * 4.)]));
+        let ready = plan.ready(&world);
+        assert_eq!(ready.len(), 2);
+        assert_eq!(ready[0].selected_units, [ObjectId(8)]);
+        assert_eq!(ready[1].selected_units, [ObjectId(7)]);
+        assert_eq!(plan.pending_buildings().collect::<Vec<_>>(), [("Factory", 0.5, Vec3::X * 3.)]);
     }
 
     #[cfg(gpui_menu_native)]
@@ -1106,8 +1293,16 @@ impl CnCGameEngine {
             let Some((_, (load, _, id))) = workers
                 .iter_mut()
                 .filter_map(|worker| {
-                    let cost =
-                        super::quick_build::local_job_cost(worker.1, point, hi - lo, worker.0)?;
+                    let unit = self.game_logic.host_object(worker.2)?;
+                    let cost = super::quick_build::local_route_cost(
+                        &self.game_logic.pathfinding_system,
+                        worker.1,
+                        point,
+                        hi - lo,
+                        worker.0,
+                        unit.locomotor_surfaces,
+                        unit.effective_max_speed(),
+                    )?;
                     Some((cost, worker))
                 })
                 .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.2.0.cmp(&b.1.2.0)))
@@ -1154,6 +1349,46 @@ fn crossing_time(
         .then_some(t)
 }
 
+// Check both legs in the same time frame, including the bend itself.
+// Offsets are relative to the moving unit at the instant of the order.
+fn safe_traffic_detour(
+    leg: Vec3,
+    goal: Vec3,
+    speed: f32,
+    traffic: &[(Vec3, Vec3, f32)],
+) -> bool {
+    let duration = leg.length() / speed;
+    let out = leg.normalize_or_zero() * speed;
+    let back = (goal - leg).normalize_or_zero() * speed;
+    let remaining = (1. - duration).min((goal - leg).length() / speed);
+    traffic.iter().all(|&(offset, velocity, gap)| {
+        if crossing_time(offset, velocity - out, gap, duration.min(1.)).is_some() {
+            return false;
+        }
+        if duration > 1. {
+            return true;
+        }
+        let at_bend = offset + velocity * duration - leg;
+        at_bend.length_squared() >= gap * gap
+            && crossing_time(at_bend, velocity - back, gap, remaining).is_none()
+    })
+}
+
+#[test]
+fn planning_detour_checks_the_bend_and_return_leg_for_secondary_traffic() {
+    let leg = Vec3::new(30., 0., 20.);
+    let goal = Vec3::X * 100.;
+    let speed = 80.;
+    let velocity = Vec3::Z * 10.;
+    let at_bend = leg - velocity * (leg.length() / speed);
+    assert!(!safe_traffic_detour(leg, goal, speed, &[(at_bend, velocity, 8.)]));
+    let ahead = leg + (goal - leg).normalize() * 24.;
+    let on_return = ahead - velocity * ((leg.length() + 24.) / speed);
+    assert!(!safe_traffic_detour(leg, goal, speed, &[(on_return, velocity, 8.)]));
+    let opposite = Vec3::new(30., 0., -20.);
+    assert!(safe_traffic_detour(opposite, goal, speed, &[(on_return, velocity, 8.)]));
+}
+
 impl CnCGameEngine {
     fn traffic_bend(&self, id: ObjectId, destination: Vec3) -> Option<Vec3> {
         let unit = FormationDrag::eligible(&self.game_logic, id)?;
@@ -1167,6 +1402,7 @@ impl CnCGameEngine {
         let right = forward.cross(Vec3::Y);
         let mut horizon = (delta.length() / speed).min(1.);
         let mut threat = None;
+        let mut traffic = Vec::new();
         for o in &self.last_presentation_frame.as_ref()?.objects {
             if o.id == id
                 || !o.is_mobile
@@ -1192,6 +1428,7 @@ impl CnCGameEngine {
                 continue;
             }
             let clearance = (unit.selection_radius + other.selection_radius + 3.).clamp(8., 32.);
+            traffic.push((offset.with_y(0.), velocity, clearance));
             if let Some(t) = crossing_time(
                 offset.with_y(0.),
                 velocity - forward * speed,
@@ -1208,18 +1445,29 @@ impl CnCGameEngine {
         if along + gap >= delta.length() {
             return None;
         }
-        let mut bend = from + forward * along + right * side * (gap * 1.25);
         let (lo, hi) = self.presentation_world_bounds();
-        if bend.x < lo.x || bend.z < lo.z || bend.x > hi.x || bend.z > hi.z {
-            return None;
-        }
-        bend.y = self.sample_presentation_height_under(bend);
         let clear = |a, b| {
             self.game_logic
                 .pathfinding_system
                 .line_passable_for_surfaces(a, b, unit.locomotor_surfaces)
         };
-        (clear(from, bend) && clear(bend, destination)).then_some(bend)
+        // Prefer passing behind crossing traffic. If that shoulder is blocked
+        // or another mover is converging there, try the opposite side before
+        // falling back to the pathfinder. Never insert two detours per order.
+        for sign in [side, -side] {
+            let leg = forward * along + right * sign * (gap * 1.25);
+            let mut bend = from + leg;
+            if bend.x < lo.x || bend.z < lo.z || bend.x > hi.x || bend.z > hi.z
+                || !safe_traffic_detour(leg, delta, speed, &traffic)
+            {
+                continue;
+            }
+            bend.y = self.sample_presentation_height_under(bend);
+            if clear(from, bend) && clear(bend, destination) {
+                return Some(bend);
+            }
+        }
+        None
     }
 
     pub(super) fn queue_ground_order(&mut self, mut command: GameCommand) {

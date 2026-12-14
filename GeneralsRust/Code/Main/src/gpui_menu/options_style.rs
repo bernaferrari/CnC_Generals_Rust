@@ -90,14 +90,42 @@ pub(crate) struct OptionsLayout {
 
 pub(super) const SEARCH_FIELD: &str = "options-search";
 
+pub(crate) fn binding_caption(key: char) -> String {
+    let action = match key {
+        'G' => "Placement grid",
+        'P' => "Planning pause",
+        'Q' => "Copy building",
+        'R' => "Rotate building",
+        _ => return format!("Original {key} shortcuts"),
+    };
+    format!("{action} · original {key}")
+}
+
+fn grid_chord(controls: &[super::MenuControl]) -> &str {
+    // Original G is entry six in the zero-based letter map. The grid and
+    // WASD layouts omit these controls and leave G in its default position.
+    controls.iter().find_map(|item| match item {
+        super::MenuControl::Choices(c) if c.name == "GPUI:Play:Letter6" => {
+            Some(c.current_text.as_str())
+        }
+        _ => None,
+    }).unwrap_or("G")
+}
+
 impl OptionsLayout {
     // Keep original indices so a filtered row dispatches to its real control.
     pub(super) fn filtered(&self, query: &str, controls: &[super::MenuControl]) -> Option<Self> {
         use super::MenuControl;
         let query = query.trim().to_lowercase();
         if query.is_empty() { return None; }
+        let single_key = query.len() == 1
+            && query.as_bytes()[0].is_ascii_alphabetic()
+            && self.sections.iter().any(|s| s.area == OptionsArea::Keys);
         let mut rows = Vec::new();
         for section in &self.sections {
+            if single_key && section.area != OptionsArea::Keys {
+                continue;
+            }
             for row in &section.rows {
                 let mut text = format!("{} {} {}", section.heading,
                     row.caption.as_deref().unwrap_or_default(), row.hint.as_deref().unwrap_or_default());
@@ -105,6 +133,16 @@ impl OptionsLayout {
                     Some(MenuControl::Action { text: name, .. }) => text.push_str(&format!(" {name}")),
                     Some(MenuControl::Slider(slider)) => text.push_str(&format!(" {}", slider.text)),
                     Some(MenuControl::Text(field)) => text.push_str(&format!(" {}", field.label)),
+                    Some(MenuControl::Choices(choices)) if section.area == OptionsArea::Keys => {
+                        // All 26 letters are offered in every picker. Only index
+                        // the active binding, never the potential swap targets.
+                        let assigned = choices.current_text.to_lowercase();
+                        if single_key && query != assigned {
+                            continue;
+                        }
+                        text.push_str(" shortcuts ");
+                        text.push_str(&assigned);
+                    }
                     Some(MenuControl::Choices(choices)) => {
                         for item in &choices.items { text.push(' '); text.push_str(&item.text); }
                     }
@@ -306,6 +344,7 @@ impl GuidePage {
         self,
         right: bool,
         keys: &BuildShortcuts,
+        grid_key: &str,
     ) -> (Vec<(String, &'static str)>, &'static str) {
         match self {
             Self::Orders => {
@@ -424,12 +463,17 @@ impl GuidePage {
             }
             Self::Plans => (
                 vec![
-                    ("G".into(), "Cycle snap, guides and free placement"),
+                    (grid_key.into(), "Cycle snap, guides and free placement"),
                     ("Shift + drag".into(), "Queue a row and skip blocked sites"),
                     ("Ctrl + Alt + 1–4".into(), "Pin a building and its facing"),
                     ("Alt + Shift + 1–4".into(), "Place a favorite"),
                     ("Ctrl + Alt + C / V".into(), "Copy a layout or plan it at the pointer"),
                     ("Ctrl + Alt + [ / ]".into(), "Browse copied layouts"),
+                    ("Ctrl + Alt + S / L".into(), "Save a plan or open the library"),
+                    (
+                        if cfg!(target_os = "macos") { "⌘ + C / V" } else { "Ctrl + C / V" }.into(),
+                        "Copy or paste a blueprint code",
+                    ),
                     ("R / F".into(), "Rotate or mirror a plan"),
                     ("Ctrl + Z".into(), "Undo an edit or the last waiting order"),
                     ("Ctrl + Shift + Z".into(), "Redo a plan edit"),
@@ -475,7 +519,7 @@ impl OptionsLayout {
         ));
         let state = window.use_keyed_state("shortcut-guide", cx, |_, _| GuidePage::default());
         let active = *state.read(cx);
-        let (rows, tip) = active.rows(right, keys);
+        let (rows, tip) = active.rows(right, keys, grid_chord(controls));
         let tabs = GuidePage::ALL
             .into_iter()
             .enumerate()
@@ -637,7 +681,7 @@ pub(super) fn render(
         content = content.children(guide);
         if section.area == OptionsArea::Keys {
             content = content.child(div().text_xs().text_color(colors.muted_foreground)
-                .child("Changing a letter swaps its shortcuts with the other key, including modified shortcuts."));
+                .child("Choose a key to swap two bindings. Search a letter to find its current assignment. Blueprint and HUD shortcuts stay fixed."));
         }
         let mut full_rows = Vec::new();
         let mut compact_rows = Vec::new();
@@ -814,6 +858,45 @@ mod tests {
     }
 
     #[test]
+    fn binding_search_and_grid_guide_follow_pending_swaps() {
+        use super::super::{MenuChoice, MenuChoices, MenuControl};
+        let mut original = layout(&[OptionsArea::Keys]);
+        let mut controls = Vec::new();
+        for (letter, assigned) in [('G', "Q"), ('Q', "G")] {
+            original.sections[0].rows.push(OptionsRow {
+                index: controls.len(),
+                caption: Some(binding_caption(letter)),
+                compact: true,
+                hint: None,
+            });
+            controls.push(MenuControl::Choices(MenuChoices {
+                name: format!("GPUI:Play:Letter{}", letter as u8 - b'A'),
+                current_text: assigned.into(),
+                selected: None,
+                enabled: true,
+                caption: None,
+                items: vec![MenuChoice {
+                    text: "R · swap with Rotate building".into(),
+                    enabled: true,
+                    swatch_rgb: None,
+                    icon_name: None,
+                    icon: None,
+                }],
+            }));
+        }
+        let hits = |q: &str| {
+            original.filtered(q, &controls).unwrap().sections[0].rows
+                .iter().map(|row| row.index).collect::<Vec<_>>()
+        };
+        assert_eq!(hits("q"), vec![0]);
+        assert_eq!(hits("G"), vec![1]);
+        assert_eq!(hits("copy building"), vec![1]);
+        assert!(hits("rotate").is_empty());
+        assert_eq!(grid_chord(&controls), "Q");
+        assert_eq!(grid_chord(&[]), "G");
+    }
+
+    #[test]
     fn search_matches_across_categories_and_preserves_dispatch() {
         let mut original = layout(&[OptionsArea::Display, OptionsArea::Audio]);
         original.footer = vec![9, 10];
@@ -847,7 +930,7 @@ mod tests {
             planning: true,
             attack_move: true,
         };
-        let (right, _) = GuidePage::Orders.rows(true, &keys);
+        let (right, _) = GuidePage::Orders.rows(true, &keys, "G");
         assert!(right.iter().any(|(k, _)| k == "Alt + right drag"));
         assert!(
             right
@@ -859,24 +942,26 @@ mod tests {
                 .iter()
                 .any(|(k, a)| k == "Right-click" && a.contains("Attack-move"))
         );
-        let (left, hint) = GuidePage::Orders.rows(false, &keys);
+        let (left, hint) = GuidePage::Orders.rows(false, &keys, "G");
         assert!(!left.iter().any(|(k, _)| k.contains("right")));
         assert!(hint.contains("Right-click orders"));
-        let (building, _) = GuidePage::Building.rows(true, &keys);
+        let (building, _) = GuidePage::Building.rows(true, &keys, "G");
         assert!(building.iter().any(|(k, _)| k == "P"));
         assert!(building.iter().any(|(k, _)| k == "X / Shift + X"));
         keys.grid = true;
         keys.copy = 'Q';
-        let (grid, _) = GuidePage::Building.rows(true, &keys);
+        let (grid, _) = GuidePage::Building.rows(true, &keys, "G");
         assert!(grid.iter().any(|(k, _)| k == "Alt + Q"));
         assert!(!grid.iter().any(|(k, _)| k == "Q"));
         keys.grid = false;
         keys.wasd = true;
-        let (camera, _) = GuidePage::Camera.rows(true, &keys);
+        let (camera, _) = GuidePage::Camera.rows(true, &keys, "G");
         assert!(camera.iter().any(|(k, _)| k == "W A S D"));
-        let (plans, _) = GuidePage::Plans.rows(true, &keys);
+        let (plans, _) = GuidePage::Plans.rows(true, &keys, "X");
+        assert!(plans.iter().any(|(k, _)| k == "X"));
+        assert!(plans.iter().any(|(_, a)| a.contains("blueprint code")));
         assert!(plans.iter().any(|(k, _)| k == "Shift + drag"));
-        let (groups, _) = GuidePage::Groups.rows(true, &keys);
+        let (groups, _) = GuidePage::Groups.rows(true, &keys, "G");
         assert!(groups.iter().any(|(k, _)| k == "Ctrl + ↑ / ↓"));
         assert!(groups.iter().any(|(k, _)| k == "Ctrl + F1–F8"));
     }

@@ -13,6 +13,7 @@ enum Action {
     Speed,
     Stop,
     Seek(u32),
+    Bookmark(u32),
     Stay,
     Fork,
     CycleSide(bool),
@@ -103,6 +104,9 @@ pub(in crate::cnc_game_engine) struct ReplayTimeline {
     cursor: u32,
     markers: Vec<Marker>,
     hover: Option<u32>,
+    bookmarks: Vec<u32>,
+    rewinding: bool,
+    dragging: bool,
     // Resetting the world for a rewind clears the selected observer target.
     // Keep its sparse player ID, never the old roster or a pointer into it.
     rewind_player: Option<i32>,
@@ -110,6 +114,22 @@ pub(in crate::cnc_game_engine) struct ReplayTimeline {
 }
 
 impl ReplayTimeline {
+    fn toggle_bookmark(&mut self, frame: u32) {
+        match self.bookmarks.binary_search(&frame) {
+            Ok(index) => {
+                self.bookmarks.remove(index);
+            }
+            Err(index) => self.bookmarks.insert(index, frame),
+        }
+    }
+
+    fn stops(&self) -> impl Iterator<Item = u32> + '_ {
+        self.markers
+            .iter()
+            .map(|m| m.frame)
+            .chain(self.bookmarks.iter().copied())
+    }
+
     fn record(&mut self, marker: Marker, duration: u32) {
         if marker.frame >= duration || marker.player < 0 {
             return;
@@ -176,6 +196,16 @@ impl ReplayTimeline {
         if frame == 0 || frame == count.saturating_sub(1) {
             return (frame, marker.filter(|m| m.frame == frame));
         }
+        if let Some(pin) = self
+            .bookmarks
+            .iter()
+            .copied()
+            .min_by_key(|f| f.abs_diff(frame))
+            && pin.abs_diff(frame) as f32 <= tolerance
+            && marker.is_none_or(|m| pin.abs_diff(frame) <= m.frame.abs_diff(frame))
+        {
+            return (pin, None);
+        }
         (marker.map_or(frame, |m| m.frame), marker)
     }
 }
@@ -198,7 +228,15 @@ impl CnCGameEngine {
         }
         let duration = replay.recorder_owned().current_replay_frame_count();
         if timeline.epoch != Some(self.host_direct_visual_world_epoch) {
+            // Reconstructing a replay changes its world epoch. Only carry
+            // personal bookmarks over a successful rewind, never a new match.
+            let bookmarks = if timeline.rewinding {
+                std::mem::take(&mut timeline.bookmarks)
+            } else {
+                Vec::new()
+            };
             *timeline = ReplayTimeline {
+                bookmarks,
                 epoch: Some(self.host_direct_visual_world_epoch),
                 rewind_player: timeline.rewind_player,
                 reader: if duration > 1 {
@@ -301,7 +339,12 @@ impl GeneralsGpuiHostView {
                 host.freeze = true;
                 Ok(())
             }
+            Action::Bookmark(frame) => {
+                host.replay_timeline.toggle_bookmark(frame);
+                Ok(())
+            }
             Action::Seek(target) => {
+                let bookmarks = host.replay_timeline.bookmarks.clone();
                 let observer = host.replay_timeline.rewind_player.or_else(|| {
                     host.observer_roster
                         .as_ref()
@@ -311,6 +354,8 @@ impl GeneralsGpuiHostView {
                     if let Some(h) = e.gpui_menu.as_mut() {
                         h.freeze = true;
                         h.replay_timeline.hover = None;
+                        h.replay_timeline.bookmarks = bookmarks;
+                        h.replay_timeline.rewinding = e.pending_match_start.is_some();
                         h.replay_timeline.rewind_player = observer;
                     }
                 })
@@ -346,7 +391,13 @@ impl GeneralsGpuiHostView {
         if !replay && (!host.modern_camera || !host.freeze) {
             return None;
         }
-        let width = f32::from(window.viewport_size().width);
+        let side = e
+            .native_bar_visible()
+            .then(|| e.side_layout(window))
+            .flatten();
+        let left = side.filter(|s| s.left).map_or(0., |s| s.width);
+        let right = side.filter(|s| !s.left).map_or(0., |s| s.width);
+        let width = (f32::from(window.viewport_size().width) - left - right).max(1.);
         let mut bar = div()
             .occlude()
             .flex()
@@ -406,7 +457,12 @@ impl GeneralsGpuiHostView {
                             })
                             .flatten()
                     });
-                let (label, tint) = if let Some(mark) = highlight {
+                let (label, tint) = if let Some(pin) = timeline
+                    .hover
+                    .filter(|f| timeline.bookmarks.binary_search(f).is_ok())
+                {
+                    (format!("{}  ·  Bookmark", clock(pin)), 0xffd188ff)
+                } else if let Some(mark) = highlight {
                     let (name, color) = mark.kind.appearance();
                     let player = host
                         .observer_roster
@@ -433,9 +489,24 @@ impl GeneralsGpuiHostView {
                         .text_color(rgba(tint))
                         .child(label),
                 );
-                if !timeline.markers.is_empty() {
-                    let previous = timeline.markers.iter().rev().find(|m| m.frame < frame);
-                    let next = timeline.markers.iter().find(|m| m.frame > frame);
+                let marked = timeline.bookmarks.binary_search(&frame).is_ok();
+                status = status.child(
+                    div()
+                        .id("bookmark-replay")
+                        .cursor_pointer()
+                        .flex_shrink_0()
+                        .rounded_sm()
+                        .px_1()
+                        .text_color(rgba(if marked { 0xffd188ff } else { 0xa5dcffff }))
+                        .hover(|d| d.bg(rgba(0x315f87ff)))
+                        .child(if marked { "Unmark" } else { "Bookmark" })
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.transport_action(Action::Bookmark(frame), cx)
+                        })),
+                );
+                if !timeline.markers.is_empty() || !timeline.bookmarks.is_empty() {
+                    let previous = timeline.stops().filter(|&f| f < frame).max();
+                    let next = timeline.stops().filter(|&f| f > frame).min();
                     for (id, title, marker) in [
                         ("prev-replay-order", "‹ Prev", previous),
                         ("next-replay-order", "Next ›", next),
@@ -446,8 +517,7 @@ impl GeneralsGpuiHostView {
                             .px_1()
                             .rounded_sm()
                             .child(title);
-                        status = status.child(if let Some(mark) = marker {
-                            let target = mark.frame;
+                        status = status.child(if let Some(target) = marker {
                             button
                                 .cursor_pointer()
                                 .text_color(rgba(0xa5dcffff))
@@ -598,6 +668,18 @@ impl GeneralsGpuiHostView {
                             .bg(rgba(marker.kind.appearance().1)),
                     );
                 }
+                for &pin in &timeline.bookmarks {
+                    strip = strip.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(px(position(pin) - 2.))
+                            .rounded_sm()
+                            .w(px(4.))
+                            .h(px(16.))
+                            .bg(rgba(0xffcc6bff)),
+                    );
+                }
                 if let Some(at) = e.replay_seek_target.or(timeline.hover) {
                     strip = strip.child(
                         div()
@@ -631,18 +713,15 @@ impl GeneralsGpuiHostView {
                             }
                         }))
                         .on_mouse_move(cx.listener(
-                            move |view, ev: &gpui::MouseMoveEvent, window, cx| {
+                            move |view, ev: &gpui::MouseMoveEvent, _, cx| {
                                 let Some(host) =
                                     view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
                                 else {
                                     return;
                                 };
                                 let timeline = &mut host.replay_timeline;
-                                let (target, _) = timeline.hit(
-                                    ev.position.x.into(),
-                                    window.viewport_size().width.into(),
-                                    count,
-                                );
+                                let (target, _) =
+                                    timeline.hit(f32::from(ev.position.x) - left, width, count);
                                 if timeline.hover.replace(target) != Some(target) {
                                     cx.notify();
                                 }
@@ -650,18 +729,43 @@ impl GeneralsGpuiHostView {
                         ))
                         .on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |view, ev: &gpui::MouseDownEvent, window, cx| {
+                            cx.listener(move |view, _: &gpui::MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(host) =
+                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                {
+                                    host.replay_timeline.dragging = true;
+                                }
+                            }),
+                        )
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(move |view, ev: &gpui::MouseUpEvent, _, cx| {
                                 let Some(host) =
-                                    view.engine.as_ref().and_then(|e| e.gpui_menu.as_ref())
+                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
                                 else {
                                     return;
                                 };
+                                if !std::mem::take(&mut host.replay_timeline.dragging) {
+                                    return;
+                                }
+                                cx.stop_propagation();
                                 let (target, _) = host.replay_timeline.hit(
-                                    ev.position.x.into(),
-                                    window.viewport_size().width.into(),
+                                    f32::from(ev.position.x) - left,
+                                    width,
                                     count,
                                 );
                                 view.transport_action(Action::Seek(target), cx);
+                            }),
+                        )
+                        .on_mouse_up_out(
+                            MouseButton::Left,
+                            cx.listener(|view, _: &gpui::MouseUpEvent, _, _| {
+                                if let Some(host) =
+                                    view.engine.as_mut().and_then(|e| e.gpui_menu.as_mut())
+                                {
+                                    host.replay_timeline.dragging = false;
+                                }
                             }),
                         ),
                 );
@@ -675,13 +779,12 @@ impl GeneralsGpuiHostView {
                 );
             }
         }
-        let side = e.native_bar_visible().then(|| e.side_layout(window)).flatten();
         Some(
             div()
                 .absolute()
                 .top(px(10.))
-                .left(px(side.filter(|s| s.left).map_or(0., |s| s.width)))
-                .right(px(side.filter(|s| !s.left).map_or(0., |s| s.width)))
+                .left(px(left))
+                .right(px(right))
                 .flex()
                 .justify_center()
                 .child(bar.child(row))
@@ -1028,4 +1131,27 @@ fn replay_picker_preserves_sparse_ids_and_refuses_observers() {
     roster.multiplayer = false;
     assert!(!select_observer_target(&mut bar, &roster, Some(6)));
     assert!(select_observer_target(&mut bar, &roster, Some(1)));
+}
+
+#[test]
+fn replay_bookmarks_sort_toggle_and_snap_without_hiding_nearer_orders() {
+    let mut timeline = ReplayTimeline::default();
+    timeline.toggle_bookmark(700);
+    timeline.toggle_bookmark(300);
+    timeline.record(
+        Marker {
+            frame: 305,
+            player: 1,
+            kind: OrderKind::Attack,
+        },
+        961,
+    );
+    assert_eq!(timeline.bookmarks, [300, 700]);
+    assert_eq!(timeline.stops().filter(|&f| f < 400).max(), Some(305));
+    assert_eq!(timeline.hit(390., 960., 961), (300, None));
+    assert_eq!(timeline.hit(393., 960., 961).0, 305);
+    timeline.toggle_bookmark(300);
+    assert_eq!(timeline.bookmarks, [700]);
+    assert_eq!(timeline.hit(390., 960., 961).0, 305);
+    assert!(ReplayTimeline::default().bookmarks.is_empty());
 }

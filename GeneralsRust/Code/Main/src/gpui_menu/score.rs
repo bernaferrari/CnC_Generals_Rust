@@ -334,7 +334,7 @@ impl ScoreSummary {
                 .text_sm().text_color(rgb(0xb9cde0))
                 .child("No match statistics available.").into_any_element();
         }
-        let active = tabs.as_ref().map(|(tab, _)| *tab).unwrap_or_default();
+        let active = tabs.as_ref().map(|(tab, _)| tab.category).unwrap_or_default();
         let roster = if classic { 0. } else { self.roster_width(window) };
         let yellow = rgb(if classic { 0xbaff0c } else { 0xffd58a });
         let outline = rgba(if classic { 0x5268d8b8 } else { 0x39536fff });
@@ -427,8 +427,8 @@ impl ScoreSummary {
             .when(classic, |panel| panel.gap_3().border_1().border_t_2())
             .border_color(outline)
             .bg(rgba(0x040a14d8))
-            .children(tabs.map(|(tab, state)| comparison::tabs(tab, state)))
-            .child(if active != ReportTab::Summary {
+            .children(tabs.map(|(tab, state)| comparison::tabs(self, tab, state)))
+            .child(if active != comparison::Category::Summary {
                 comparison::chart(self, active, roster)
             } else {
                 div()

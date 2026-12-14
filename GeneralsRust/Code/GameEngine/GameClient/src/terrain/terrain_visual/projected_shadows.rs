@@ -646,13 +646,9 @@ impl TerrainVisualImpl {
             let start = gpu.vertices.len();
             let mut projection = shadow.projection();
             let points = gpu.contacts.get(&(shadow.object_id, shadow.module_index));
-            let radius = (shadow.size.min_element() * 0.09).clamp(0.4, 3.0);
-            if let Some(points) = points {
-                let lo = points.iter().copied().reduce(Vec3::min).unwrap();
-                let hi = points.iter().copied().reduce(Vec3::max).unwrap();
-                projection.transform = Mat4::from_translation((lo + hi) * 0.5);
-                projection.size = Vec2::new(hi.x - lo.x, hi.z - lo.z) + Vec2::splat(10.0 * radius);
-            }
+            let contacts = points.map_or([[0.; 4]; 4], |points| {
+                posed_contact_grid(&mut projection, *points)
+            });
             gpu.mesh_cache.append(
                 &ground,
                 draw_window,
@@ -662,7 +658,6 @@ impl TerrainVisualImpl {
                 &mut gpu.indices,
             );
             // Pose changes inside the same terrain cells still need fresh joints.
-            let contacts = points.map_or([[0.; 4]; 4], |p| p.map(|v| v.extend(radius).to_array()));
             for vertex in &mut gpu.vertices[start..] {
                 vertex.contacts = contacts;
             }
@@ -819,6 +814,43 @@ impl TerrainVisualImpl {
     }
 }
 
+/// Unlike the authored queueDecal texture, these bones are already in world
+/// space. Fit the mesh to the same radii used by the fragment shader. The
+/// fourth components carry leg width, prone blend, torso width and head width.
+fn posed_contact_grid(projection: &mut DecalProjection, joints: [Vec3; 4]) -> [[f32; 4]; 4] {
+    let [left, right, hip, head] = joints;
+    let spine = head - hip;
+    let length = spine.length();
+    let tilt = ((spine.y.abs() / length.max(0.001) - 0.22) / 0.56).clamp(0., 1.);
+    let prone = 1. - tilt * tilt * (3. - 2. * tilt);
+    let base = (projection.size.min_element() * 0.09).clamp(0.4, 3.);
+    let leg = base + prone * ((base * 1.16).max(length * 0.18) - base);
+    let body = (1.65 + 0.52 * prone) * leg;
+    let skull = 1.37 * leg;
+    let shoulder = hip + spine * 0.76;
+    let crown = head + spine * 0.16;
+    // Each capsule fades out by 3.25 radii. Include both ends of the widest
+    // segment and the head extension even for a very small authored decal.
+    let mut lo = Vec2::splat(f32::INFINITY);
+    let mut hi = Vec2::splat(f32::NEG_INFINITY);
+    for (joint, radius) in [(left, leg), (right, leg), (hip, body), (shoulder, body), (crown, skull)] {
+        let center = Vec2::new(joint.x, joint.z);
+        let margin = Vec2::splat(3.25 * radius);
+        lo = lo.min(center - margin);
+        hi = hi.max(center + margin);
+    }
+    let center = (lo + hi) * 0.5;
+    projection.transform = Mat4::from_translation(Vec3::new(center.x, hip.y, center.y));
+    projection.offset = Vec2::ZERO;
+    projection.size = hi - lo;
+    [
+        left.extend(leg).to_array(),
+        right.extend(prone).to_array(),
+        hip.extend(body).to_array(),
+        head.extend(skull).to_array(),
+    ]
+}
+
 /// The native renderer draws whole visible chunks, including ones beyond the
 /// legacy draw area during cinematic camera moves. Unit and tree casters have
 /// already passed visibility checks. Restrict their small footprints only to
@@ -946,6 +978,31 @@ fn append_projected_shadow(
 #[cfg(test)]
 mod projected_unit_shadow_tests {
     use super::*;
+
+    #[test]
+    fn prone_contacts_cover_the_entire_pose_without_an_authored_offset() {
+        let mut decal = DecalProjection {
+            transform: Mat4::IDENTITY,
+            size: Vec2::splat(4.),
+            offset: Vec2::new(12., -8.),
+            layer_height: Some(3.),
+        };
+        let joints = [
+            Vec3::new(12., 4., 18.),
+            Vec3::new(12., 4., 22.),
+            Vec3::new(20., 4., 20.),
+            Vec3::new(30., 4., 20.),
+        ];
+        let contacts = posed_contact_grid(&mut decal, joints);
+        assert_eq!(decal.offset, Vec2::ZERO);
+        assert_eq!(decal.layer_height, Some(3.));
+        assert_eq!(contacts[1][3], 1.);
+        let center = decal.transform.w_axis;
+        let half = decal.size * 0.5;
+        assert!(center.x - half.x <= 12. - 3. * contacts[0][3]);
+        assert!(center.x + half.x >= 31.6 + 3. * contacts[3][3]);
+        assert!(half.y >= 3. * contacts[2][3]);
+    }
 
     #[test]
     fn decal_cache_reuses_static_casters_and_preserves_order_and_clipping() {

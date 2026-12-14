@@ -50,7 +50,12 @@ fn listening_outpost_residual_transport_load_unload() {
             .host_object(outpost_id)
             .map(|o| o.contained_units())
             .unwrap_or_default();
-        if !occupants.is_empty() {
+        assert_eq!(occupants.len(), 2, "the outpost must start with both passengers");
+        for id in &occupants {
+            assert_eq!(game_logic.host_object(*id).unwrap().cur_locomotor_name.as_deref(),
+                Some(crate::game_logic::locomotor_bootstrap::MISSILE_DEFENDER_LOCOMOTOR));
+        }
+        {
             game_logic.queue_command(GameCommand {
                 command_type: CommandType::Evacuate,
                 player_id: 1,
@@ -62,12 +67,13 @@ fn listening_outpost_residual_transport_load_unload() {
             game_logic.process_commands();
             // C++ TransportContain files riders out over frames (door
             // reservation, TransportContain.cpp orderAllPassengersToExit);
-            // the world tick drains pending_stream_exit each frame
-            // (world_tick/movement.rs drain_pending_transport_exits). Mirror
+            // each passenger polls its own AI_EXIT state. Mirror
             // the tick until the InitialPayload riders are all out.
             for _ in 0..30 {
                 game_logic.frame = game_logic.frame.saturating_add(1);
                 game_logic.drain_pending_transport_exits_for_test();
+                let riders = game_logic.host_object(outpost_id).unwrap().contained_units();
+                game_logic.update_ai(&riders, 1.0 / 30.0).expect("rider AI_EXIT update");
             }
         }
     }

@@ -110,11 +110,17 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let inv_w = 1.0 / max(abs(in.proj_clip.w), 1e-4);
     let ndc = in.proj_clip.xy * inv_w;
     let proj_uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    let refl_uv = clamp(proj_uv + duv * 1.15, vec2<f32>(0.02), vec2<f32>(0.98));
+    // Ease distortion towards the screen boundary instead of stretching a
+    // fixed strip of reflected scenery as the camera pans along a shoreline.
+    let margin = min(proj_uv, vec2<f32>(1.0) - proj_uv);
+    let ripple = duv * 1.15 * smoothstep(vec2<f32>(0.0), vec2<f32>(0.08), margin);
+    let refl_uv = saturate(proj_uv + ripple);
     let sky = textureSample(reflection_texture, reflection_sampler, refl_uv);
     // The mirror pass negates clip Y to preserve the material winding.
     // Undo that flip after perturbation. The transparent clear exposes sky.
-    let mirror = textureSample(mirror_texture, reflection_sampler, vec2<f32>(refl_uv.x, 1.0 - refl_uv.y));
+    let mirror_uv = vec2<f32>(refl_uv.x, 1.0 - refl_uv.y);
+    let edge = smoothstep(0.0, 0.04, min(margin.x, margin.y));
+    let mirror = textureSample(mirror_texture, reflection_sampler, mirror_uv) * edge;
     let refl = mirror + sky * (1.0 - mirror.a);
 
     // Subtle grazing-angle Fresnel weighting + soft wave specular glint.

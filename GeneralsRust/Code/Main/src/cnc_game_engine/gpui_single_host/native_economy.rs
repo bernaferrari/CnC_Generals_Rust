@@ -250,7 +250,71 @@ impl GeneralsGpuiHostView {
         button.into_any_element()
     }
 
+    // Resolve a command's aggregate count against the latest selected
+    // queues. Prefer waiting copies, removing high indices first per producer.
+    pub(super) fn cancel_matching(
+        &mut self,
+        epoch: u64,
+        template: &str,
+        upgrade: bool,
+        batch: bool,
+    ) {
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        let Some(frame) = engine.last_presentation_frame.as_ref() else {
+            return;
+        };
+        if engine.host_direct_visual_world_epoch != epoch
+            || !engine.modern_production_enabled()
+            || !engine.native_bar_visible()
+            || !engine.host_effective_input_enabled()
+            || engine.presentation_or_boot_in_replay_game()
+            || !frame.local_is_alive
+        {
+            return;
+        }
+        let player = frame.local_player_id;
+        let mut slots = Vec::new();
+        for id in &frame.selected {
+            if self.economy.edited_sites.contains(id) {
+                continue;
+            }
+            if let Some(producer) = engine
+                .presentation_ro(*id)
+                .filter(|p| active_producer(frame, p))
+            {
+                for (index, item) in producer.production_queue.iter().enumerate().rev() {
+                    if item.template_name == template && item.is_upgrade == upgrade {
+                        slots.push((*id, index));
+                    }
+                }
+            }
+        }
+        prioritize_waiting(&mut slots, batch);
+        let mut any = false;
+        for (id, index) in slots {
+            if engine.host_queue_cancel_production_at_index(player, id, index) {
+                any = true;
+                if !self.economy.edited_sites.contains(&id) {
+                    self.economy.edited_sites.push(id);
+                }
+            }
+        }
+        if any {
+            engine.play_receiving_ui_cue("GUICommandBarClick", None);
+        }
+    }
+
+    pub(super) fn cancel_group(&mut self, slot: &QueueSlot, count: usize) {
+        self.cancel_orders(slot, true, count.min(5));
+    }
+
     pub(super) fn cancel_slot(&mut self, slot: &QueueSlot, selected_only: bool) {
+        self.cancel_orders(slot, selected_only, 1);
+    }
+
+    fn cancel_orders(&mut self, slot: &QueueSlot, selected_only: bool, count: usize) {
         let Some(engine) = self.engine.as_mut() else {
             return;
         };
@@ -267,11 +331,27 @@ impl GeneralsGpuiHostView {
         {
             return;
         }
-        if engine.host_queue_cancel_production_at_index(
-            frame.local_player_id,
-            slot.producer,
-            slot.index,
-        ) {
+        let player = frame.local_player_id;
+        let Some(producer) = engine.presentation_ro(slot.producer) else {
+            return;
+        };
+        let copies = producer.production_queue[..=slot.index]
+            .iter()
+            .rev()
+            .take(count)
+            .take_while(|item| {
+                item.template_name == slot.template && item.is_upgrade == slot.upgrade
+            })
+            .count();
+        let mut any = false;
+        for offset in 0..copies {
+            any |= engine.host_queue_cancel_production_at_index(
+                player,
+                slot.producer,
+                slot.index - offset,
+            );
+        }
+        if any {
             if engine.modern_production_enabled() {
                 self.economy.edited_sites.push(slot.producer);
             }
@@ -648,4 +728,20 @@ mod tests {
         frame.objects[index].production_queue[0].runtime_entry_identity = 2;
         assert!(!slot.valid(3, &frame, false));
     }
+}
+
+fn prioritize_waiting(slots: &mut Vec<(ObjectId, usize)>, batch: bool) {
+    slots.sort_by_key(|(_, index)| *index == 0);
+    slots.truncate(if batch { 5 } else { 1 });
+}
+
+#[test]
+fn cancel_copies_keeps_active_orders_and_descending_indices() {
+    let a = ObjectId(1);
+    let b = ObjectId(2);
+    let mut slots = vec![(a, 4), (a, 1), (a, 0), (b, 5), (b, 3), (b, 2), (b, 0)];
+    prioritize_waiting(&mut slots, true);
+    assert_eq!(slots, [(a, 4), (a, 1), (b, 5), (b, 3), (b, 2)]);
+    prioritize_waiting(&mut slots, false);
+    assert_eq!(slots, [(a, 4)]);
 }

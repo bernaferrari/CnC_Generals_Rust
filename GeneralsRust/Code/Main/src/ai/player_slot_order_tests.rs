@@ -1,32 +1,22 @@
 //! PlayerList.cpp:221-229 and AISkirmishPlayer.cpp:473-515 visit numeric slots.
 use super::*;
 
-fn roster_with_first_enemy(first: u32, insertion: [u32; 3]) -> GameLogic {
-    // Realize both legal HashMap orders explicitly, so OLD fails reliably rather
-    // than only when the process happens to randomize the buckets unfavorably.
-    for _ in 0..256 {
-        let mut world = GameLogic::new();
-        for id in insertion {
-            let team = match id {
-                1 => Team::USA,
-                2 => Team::China,
-                3 => Team::GLA,
-                _ => unreachable!(),
-            };
-            // Distinct lobby teams: every slot is an enemy of the others.
-            let mut player = Player::new(id, team, "Numeric slot", false);
-            player.alliance_team = id as i32;
-            world.add_player(player);
-        }
-        if world.get_players().keys().copied().find(|id| *id != 1) == Some(first) {
-            return world;
-        }
+fn enemy_tie_world(insertion: [u32; 3]) -> GameLogic {
+    // Player storage uses deterministic Fx hashing. Rebuilding the same
+    // world cannot shuffle buckets. Vary registration order explicitly.
+    let mut world = GameLogic::new();
+    for id in insertion {
+        let team = match id {
+            1 => Team::USA,
+            2 => Team::China,
+            3 => Team::GLA,
+            _ => unreachable!(),
+        };
+        // Distinct lobby teams: every slot is an enemy of the others.
+        let mut player = Player::new(id, team, "Numeric slot", false);
+        player.alliance_team = id as i32;
+        world.add_player(player);
     }
-    panic!("could not realize fixture HashMap order");
-}
-
-fn enemy_tie_world(first: u32, insertion: [u32; 3]) -> GameLogic {
-    let mut world = roster_with_first_enemy(first, insertion);
     for (name, kinds) in [
         ("SlotBarracks", vec![KindOf::Structure, KindOf::FSBarracks]),
         ("SlotInfantry", vec![KindOf::Infantry]),
@@ -64,8 +54,8 @@ fn enemy_tie_world(first: u32, insertion: [u32; 3]) -> GameLogic {
 
 #[test]
 fn fixed_tick_enemy_ties_choose_lower_slot_in_independent_worlds() {
-    let mut first = enemy_tie_world(3, [1, 2, 3]);
-    let mut second = enemy_tie_world(2, [3, 2, 1]);
+    let mut first = enemy_tie_world([1, 2, 3]);
+    let mut second = enemy_tie_world([3, 2, 1]);
     second.update_with_dt_budget(1.0 / 30.0, 1);
     first.update_with_dt_budget(1.0 / 30.0, 1);
     for world in [&mut first, &mut second] {

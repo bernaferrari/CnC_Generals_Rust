@@ -658,24 +658,56 @@ pub(crate) trait ReceivingClientPhaseDriver {
 struct BattleMix {
     mode: i32,
     last: Option<std::time::Instant>,
+    last_callout: Option<std::time::Instant>,
     load: f32,
 }
 
 impl BattleMix {
+    // AudioEventInfo.h ST_VOICE. Some mods instead use streaming speech or
+    // only mark the response on the command that emitted it.
+    const VOICE: u32 = 0x10;
+
+    fn callout(
+        event: &crate::game_logic::AudioEventRequest,
+        info: &game_engine::common::audio::AudioEventInfo,
+    ) -> bool {
+        use game_engine::common::audio::audio_event_rts::{AC_LOOP, AudioPriority, AudioType};
+        let level = event.volume.filter(|v| *v != -1.).unwrap_or(info.volume);
+        !event.stop
+            && !event.is_looping
+            && info.control & AC_LOOP == 0
+            && info.sound_type != AudioType::Music
+            && level.is_finite()
+            && level > 0.
+            && (event.unit_response
+                || event.variation_memory_key.is_some()
+                || info.type_field & Self::VOICE != 0
+                || info.sound_type == AudioType::Streaming
+                || info.priority == AudioPriority::Critical)
+    }
+
+    fn callout_gain(&self, now: std::time::Instant) -> f32 {
+        let Some(start) = self.last_callout else { return 1. };
+        // Keep the first syllable clear, then smoothly release over 600 ms.
+        // Only new one-shots change. No live channel or bus is faded.
+        let elapsed = now.saturating_duration_since(start).as_secs_f32();
+        let t = ((elapsed - 0.3) / 0.6).clamp(0., 1.);
+        let depth = if self.mode == 2 { 0.55 } else { 0.32 };
+        1. - depth * (1. - t * t * (3. - 2. * t))
+    }
+
     fn volume(
         &mut self,
         now: std::time::Instant,
         event: &crate::game_logic::AudioEventRequest,
         info: &game_engine::common::audio::AudioEventInfo,
     ) -> Option<f32> {
-        use game_engine::common::audio::audio_event_rts::{AudioPriority, AudioType, ST_WORLD};
-        // AudioEventInfo.h ST_VOICE. World-space acknowledgements and
-        // high-priority callouts must not be masked by combat.
-        const VOICE: u32 = 0x10;
-        if self.mode == 0 || event.is_looping || event.stop || event.unit_response
+        use game_engine::common::audio::audio_event_rts::{AC_LOOP, AudioPriority, AudioType, ST_WORLD};
+        if self.mode == 0 || event.is_looping || info.control & AC_LOOP != 0
+            || event.stop || event.unit_response
             || event.variation_memory_key.is_some()
             || info.sound_type != AudioType::SoundEffect
-            || info.type_field & (ST_WORLD | VOICE) != ST_WORLD
+            || info.type_field & (ST_WORLD | Self::VOICE) != ST_WORLD
             || matches!(info.priority, AudioPriority::High | AudioPriority::Critical)
         {
             return event.volume;
@@ -687,7 +719,13 @@ impl BattleMix {
         let elapsed = self.last.replace(now)
             .map_or(1., |last| now.saturating_duration_since(last).as_secs_f32());
         self.load = if elapsed >= 1. { 0. } else { self.load * (-elapsed / 0.16).exp() };
-        let pressure = self.load;
+        // Let quieter, low-priority ambience yield before normal gameplay
+        // cues when many effects arrive together.
+        let pressure = self.load * match info.priority {
+            AudioPriority::Lowest => 2.,
+            AudioPriority::Low => 1.5,
+            _ => 1.,
+        };
         self.load = (self.load + level.min(1.)).min(12.);
         let reduced = if self.mode == 2 {
             // Compress peaks gently above the knee, preserving quiet ambience.
@@ -695,6 +733,7 @@ impl BattleMix {
         } else {
             level / (1. + pressure * 0.27).sqrt()
         };
+        let reduced = reduced * self.callout_gain(now);
         (reduced < level).then_some(reduced).or(event.volume)
     }
 }
@@ -724,6 +763,42 @@ fn battle_mix_recovers_between_bursts_and_protects_world_voices() {
     assert_eq!(mix.volume(later, &event, &info), None);
     mix.mode = 2;
     assert!(mix.volume(later, &event, &info).unwrap() < overlap);
+}
+
+#[cfg(test)]
+#[test]
+fn battle_mix_prioritizes_callouts_and_releases_without_muting_the_world() {
+    use game_engine::common::audio::audio_event_rts::{AC_LOOP, AudioPriority, AudioType, ST_WORLD};
+    let mut info = game_engine::common::audio::AudioEventInfo::default();
+    info.sound_type = AudioType::SoundEffect;
+    info.priority = AudioPriority::Normal;
+    info.type_field = ST_WORLD;
+    info.volume = 0.8;
+    let now = std::time::Instant::now();
+    let mut event = crate::game_logic::AudioEventRequest::new("World");
+    assert!(!BattleMix::callout(&event, &info));
+    event.unit_response = true;
+    assert!(BattleMix::callout(&event, &info));
+    event.unit_response = false;
+    info.type_field |= BattleMix::VOICE;
+    assert!(BattleMix::callout(&event, &info));
+    event.volume = Some(0.);
+    assert!(!BattleMix::callout(&event, &info));
+    event.volume = None;
+    info.control |= AC_LOOP;
+    assert!(!BattleMix::callout(&event, &info));
+    info.type_field = ST_WORLD;
+    info.control = 0;
+    let mix = || BattleMix { mode: 1, last_callout: Some(now), ..Default::default() };
+    let during = mix().volume(now, &event, &info).unwrap();
+    let release = mix().volume(now + std::time::Duration::from_millis(600), &event, &info).unwrap();
+    assert!(0. < during && during < release && release < info.volume);
+    assert_eq!(mix().volume(now + std::time::Duration::from_secs(1), &event, &info), None);
+    let mut original = BattleMix::default();
+    assert_eq!(original.volume(now, &event, &info), None);
+    info.priority = AudioPriority::Critical;
+    assert!(BattleMix::callout(&event, &info));
+    assert_eq!(mix().volume(now, &event, &info), None);
 }
 
 pub struct AudioManagerSubsystem {
@@ -976,6 +1051,20 @@ impl AudioManagerSubsystem {
         // Apply high-level toggles/events that don't require archive lookups yet.
         // Wave 528: presentation FireSound loop stop is stop-only (no replay).
         let admitted = std::mem::take(&mut self.queued_events);
+        let now = std::time::Instant::now();
+        // Reserve space before the first sound in the batch, even when the
+        // announcement was enqueued last. Keep dispatch and RNG order intact.
+        if self.battle_mix.mode != 0 && self._sounds_on && !admitted.is_empty()
+            && let Some(device) = &self.common_audio_device
+        {
+            let manager = device.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if admitted.iter().any(|event| {
+                manager.find_audio_event_info(&event.event_type)
+                    .is_some_and(|info| BattleMix::callout(event, &info))
+            }) {
+                self.battle_mix.last_callout = Some(now);
+            }
+        }
         for admitted in admitted {
             let (event, locality, object) = admitted.into_parts();
             if event.stop {
@@ -1030,7 +1119,7 @@ impl AudioManagerSubsystem {
                             let volume = if self.battle_mix.mode != 0
                                 && let Some(info) = manager.find_audio_event_info(&event.event_type)
                             {
-                                self.battle_mix.volume(std::time::Instant::now(), &event, &info)
+                                self.battle_mix.volume(now, &event, &info)
                             } else {
                                 event.volume
                             };
@@ -1195,7 +1284,7 @@ impl SubsystemInterface for AudioManagerSubsystem {
             audio_manager.stop_all_sounds();
         }
         self.queued_events.clear();
-        self.battle_mix.last = None;
+        self.battle_mix = BattleMix { mode: self.battle_mix.mode, ..Default::default() };
         self.looping_object_audio.clear();
         // Miles reset covers Main, menu, direct and Drawable output grouped
         // under this engine's instance on the application mixer.

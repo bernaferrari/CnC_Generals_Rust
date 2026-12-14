@@ -2634,3 +2634,23 @@ fn snap_goal_uses_receiving_object_not_previous_query() {
     peer.host_object_mut(peer_mover).unwrap().ignored_obstacle_id = None;
     assert_eq!(snap(&peer_sys, &peer), blocked);
 }
+
+#[test]
+fn move_allies_visits_each_idle_ally_once_in_reverse_waypoint_order() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    let sys = PathfindingSystem::new(300., 200.);
+    let mut objects = HostObjectStore::new();
+    let point = |x| Vec3::new(x, 0., 20.);
+    for (id, x) in [(1, 10.), (2, 75.), (3, 155.), (4, 75.), (5, 10.)] {
+        let mut template = ThingTemplate::new("TestVehicle");
+        template.add_kind_of(KindOf::Vehicle);
+        let mut vehicle = Object::new(template, ObjectId(id), Team::USA);
+        vehicle.set_position(point(x));
+        objects.admit(vehicle.id, vehicle);
+    }
+    let route = [point(10.), point(75.), point(155.), point(75.)];
+    let mut expected = sys.allies_to_nudge_off_path(ObjectId(1), &[route[0], route[1]], objects.read());
+    assert_eq!(expected.len(), 2);
+    expected.push(ObjectId(3));
+    assert_eq!(sys.allies_to_nudge_off_path(ObjectId(1), &route, objects.read()), expected);
+}

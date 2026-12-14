@@ -45,6 +45,8 @@ In **Options → Controls → Control style**, choose **Modern** or **Legacy** a
 | Cancel building placement and keep the builder selected | Right-click |
 | Pan | Two-finger scroll, middle-drag, right-drag, or Space + left drag |
 | Rotate the camera | Alt + middle drag |
+| Back or forward through camera jumps | Alt + Left or Alt + Right |
+| Cancel a queued unit | Right-click its production icon. Hold Shift to cancel up to five. |
 | Pan horizontally | Shift + wheel |
 | Zoom at the pointer | Pinch, mouse wheel, or Command/Control + scroll |
 | Zoom in or out | Command + plus or minus, or Control if the shortcut is unassigned |
@@ -69,7 +71,11 @@ Give a moving ground unit another move order to redirect it. When the new destin
 
 ### HUD and settings
 
+In skirmish and multiplayer, the native GPUI minimap shows unexplored terrain in dark gray with muted blue water. The cover remains opaque to contacts. Scouted ground and visible areas retain their normal colors. Campaign minimaps retain black unexplored areas. Skirmish and multiplayer battlefields also lift the darkest terrain and water slightly. Custom shroud tints, detection and targeting keep their original behavior.
+
 **Options → Display → HUD position** moves the native GPUI radar and commands to the **Bottom**, **Right** or **Left**. Bottom is the default. Press **Accept** to apply the change to this profile. On either side, the radar and commands sit at the top and the selection panel sits at the bottom. The battlefield between them accepts orders and selection. Press **Esc** for the pause menu or **Tab** for the player roster or mission briefing. With modern controls, right-click the house to switch between compact and regular panel sizes. The vertical gauge beside the radar shows generated power and marks consumption. Hover it for exact values. The house beside the balance returns the camera to your base while preserving selection. Hover a command to see its description on the battlefield side of the panel. Click the balance to open production even when the queue is empty. Replay playback uses the bottom layout for its observer controls. The original WND HUD has no docking setting.
+
+**Double-click selection** can select matching units on screen, nearby or across the map. On screen is the default. The [blueprint guide](blueprints/README.md) covers plan sharing, spending limits and save files.
 
 Use **Ctrl+F** or **Command+F** in Options to find settings across tabs. **Escape** clears a search first. The shortcut guide follows the pending bindings so you can review them before accepting.
 
@@ -101,7 +107,7 @@ In offline games a steep uphill step or a rising cliff blocks a ground scout’s
 
 ### Planning and recovery
 
-Use Modern controls and the native GPUI HUD in offline matches. The clipboard and staged orders reset each match. Named layouts and the four shortcut slots are stored in your profile in `BuildLibrary.json`.
+Use Modern controls and the native GPUI HUD in offline matches. A new match clears the in-game clipboard and staged orders. Loading a save restores its matching plan file. Named layouts and the four shortcut slots are stored in your profile in `BuildLibrary.json`.
 
 | Action | Control |
 | --- | --- |
@@ -129,7 +135,9 @@ Use Modern controls and the native GPUI HUD in offline matches. The clipboard an
 
 Before you copy your first layout, Ctrl + Alt + V retains its original action of cycling ready special-power buildings.
 
-**Queue layout** assigns sites in numbered order to nearby eligible idle builders. Each assignment adds 90 world units to that builder’s travel score so a second local crew can help. Auto-assignment uses a straight-line radius of 18% of the shorter map dimension, capped at 300 world units. This also applies to **Build next** and area repair. A distant idle builder stays put even when there is no local crew. Move one closer and retry. Manual placement still uses the selected builder.
+Hover **Library** or a pinned layout to see the arrangement before placing it. Gold marks the anchor.
+
+**Queue** assigns sites to nearby eligible builders. The picker weighs route length, worker speed and a three-second penalty per waiting site so a second local crew can help. Auto-assignment uses a straight-line radius of 18% of the shorter map dimension, capped at 300 world units. This also applies to **Build next** and area repair. A distant idle builder stays put even when there is no local crew. Move one closer and retry. Manual placement still uses the selected builder.
 
 **Alt + right-drag** balances the ranks and reduces crossing on approach. For single-unit ground moves and formation slots the game checks for crossing friendly traffic at order time. It can insert a short pathfinder-checked bend before the original destination. A change of direction later in the trip still uses normal collision handling.
 
@@ -141,7 +149,7 @@ Use Period and Comma to cycle through idle builders. With right-click orders ena
 
 In Modern offline play, select units and click **+ Group** to assign the first free number. **+ Nearby** expands the selection with nearby ungrouped combat units on the ground or in the air, matching the first unit. The selection limit still applies. Assign when the selection looks right.
 
-Click a group or press its number to recall it. Double-tap to center the camera. The gold digit is the shortcut, the adjacent number counts surviving members and the bar shows average health. Ctrl + number replaces a group, Ctrl + Shift + number reinforces it, and Shift + number adds the group to the current selection. In a mixed selection, click a portrait to isolate a unit, Shift-click to remove it, Ctrl-click to isolate that type, or Ctrl+Shift-click to remove the type. Multiple selected factories share a training batch across available queues.
+Click a group or press its number to recall it. Double-tap to center the camera. The gold digit is the shortcut, the adjacent number counts surviving members and the bar shows average health. Ctrl + number replaces a group, Ctrl + Shift + number reinforces it, and Shift + number adds the group to the current selection. The selection tray groups mixed selections by type, showing count and average health. Click a type to see individual portraits and health, or Shift-click to remove that type. Within a type, click an individual to isolate it or Shift-click to remove it. Click the page indicator to advance or Shift-click to go back. Multiple selected factories share a training batch across available queues.
 
 Click the cash display to review production across your base. In supported offline matches, use the up arrow to swap waiting units, or **Repeat** to keep one extra batch queued at that factory. Active work keeps its place. Canceling an order stops repeat. The income figure estimates recent earnings in simulation time.
 
@@ -207,6 +215,8 @@ WGPU supplies the 3D scene and annotations. Both modes draw unit labels once, al
 In skirmish, moving an eight-player roster to a two-player map shows the localized capacity warning in the header. Returning to a larger map clears the warning without discarding opponents. The original start callback still validates the lobby. In-game options continue the current match’s pause backdrop behind the hidden control bar.
 
 The general picker follows its visible columns with the arrow keys. Home and End focus the first and last available generals. With the pause menu itself focused, Enter resumes play. Multi-choice prompts require an explicit choice.
+
+During playback, drag the timeline to preview a destination and release to seek. **Bookmark** marks the current position for this playback session. Rewinding keeps the marks. The battle report can copy results to a spreadsheet.
 
 In the modern replay library, use Up and Down to move through recordings or Home and End to jump to either end. The selection scrolls into view. Enter or a double-click starts the selected replay when playback is enabled.
 
@@ -309,6 +319,10 @@ Open Promotions from the HUD. Hold a purchase across multiple updates. One accep
 In Challenge, select a general twice, hover a different portrait and then select it. Hover should leave the first checkmark in place. Selecting the second portrait should move the checkmark and leave Play available.
 
 At the end of a replay, compare the first statistic with its header across short and long player names. Replay Summary and Battle Report share a measured roster column with a cap for long names. Tactical Analysis sits directly below the last row. The classic score layout retains its own spacing.
+
+Select a single builder with an active construction site on either side HUD. The selection panel shows the site's name and percentage. The matching command tile uses the same clockwise progress sweep as unit production. The lower portrait only shows a sweep when the tile is absent. Cancel stops only that site through the ordinary construction refund command. After the site disappears, its portrait briefly rewinds and fades back to the selected builder. Check that switching sites or finishing construction removes the previous action.
+
+Set a rally flag behind a ground factory. The preview should pass through the authored exit before turning around the factory. The bends estimate clearance around the producer. The live pathfinder handles other obstacles when the unit emerges.
 
 For each faction, check the empty command grid, a builder, a production structure and a mixed selection. Clicking a portrait narrows the selection. Shift removes a unit and Control selects matching units.
 

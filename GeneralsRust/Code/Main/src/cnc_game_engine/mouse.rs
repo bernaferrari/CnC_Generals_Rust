@@ -110,6 +110,7 @@ impl ScriptedCameraPlayerCancel {
 pub(super) struct LookAtHostModes {
     // Navigation history is local to the current match, never part of saves.
     previous_view: Option<(CameraViewLocation, f32)>,
+    view_history: ViewHistory,
     // An in-progress gesture, never a replay or save command.
     pub(super) formation_drag: Option<super::modern_orders::FormationDrag>,
     // A grab follows the elevation at the press, even across cliffs.
@@ -176,6 +177,7 @@ impl LookAtHostModes {
         self.mmb_original_anchor = state.mmb_original_anchor;
         self.mmb_press_frame = state.mmb_press_frame;
         self.previous_view = None;
+        self.view_history = Default::default();
         self.formation_drag = None;
         self.views = state.views;
         self.scroll_type = state.scroll_type;
@@ -1136,3 +1138,68 @@ mod camera_input_admission_tests;
 #[path = "mouse/camera_input_delivery.rs"]
 mod camera_input_delivery;
 pub(super) use camera_input_delivery::CameraInputLoan;
+
+type SavedView = (CameraViewLocation, f32);
+
+#[derive(Default)]
+struct ViewHistory {
+    back: Vec<SavedView>,
+    forward: Vec<SavedView>,
+}
+
+impl ViewHistory {
+    fn push(stack: &mut Vec<SavedView>, view: SavedView) {
+        if stack.last() == Some(&view) {
+            return;
+        }
+        if stack.len() >= 32 {
+            stack.remove(0);
+        }
+        stack.push(view);
+    }
+
+    fn record(&mut self, view: SavedView) {
+        Self::push(&mut self.back, view);
+        self.forward.clear();
+    }
+
+    fn visit(&mut self, current: SavedView, forward: bool) -> Option<SavedView> {
+        let (from, to) = if forward {
+            (&mut self.forward, &mut self.back)
+        } else {
+            (&mut self.back, &mut self.forward)
+        };
+        while let Some(next) = from.pop() {
+            if next != current {
+                Self::push(to, current);
+                return Some(next);
+            }
+        }
+        None
+    }
+}
+
+#[test]
+fn modern_view_history_tracks_branches_and_bounds() {
+    let view = |n: f32| {
+        (
+            CameraViewLocation {
+                pos: glam::Vec3::X * n,
+                yaw: 0.,
+                pitch: 0.,
+                zoom: 1.,
+            },
+            n,
+        )
+    };
+    let mut history = ViewHistory::default();
+    for n in 0..40 {
+        history.record(view(n as f32));
+    }
+    assert_eq!(history.back.len(), 32);
+    assert_eq!(history.visit(view(40.), false), Some(view(39.)));
+    assert_eq!(history.visit(view(39.), false), Some(view(38.)));
+    assert_eq!(history.visit(view(38.), true), Some(view(39.)));
+    history.record(view(39.));
+    assert_eq!(history.visit(view(42.), true), None);
+}

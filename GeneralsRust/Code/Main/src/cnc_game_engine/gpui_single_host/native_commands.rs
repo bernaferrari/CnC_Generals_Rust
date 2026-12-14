@@ -197,6 +197,21 @@ impl Render for HudTip {
     }
 }
 
+fn power_forecast(supply: i32, usage: i32, change: i32) -> String {
+    let spare = i64::from(supply) - i64::from(usage) + i64::from(change);
+    if spare < 0 {
+        format!("Power {change:+} · {} short", -spare)
+    } else {
+        format!("Power {change:+} · {spare} spare")
+    }
+}
+
+#[test]
+fn power_preview_accounts_for_existing_deficit() {
+    assert_eq!(power_forecast(3, 8, 2), "Power +2 · 3 short");
+    assert_eq!(power_forecast(10, 4, -5), "Power -5 · 1 spare");
+}
+
 fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
     let button = &command.button;
     let mut title = engine.native_hud_text(&button.text_label);
@@ -209,9 +224,27 @@ fn tip(engine: &CnCGameEngine, command: &NativeCommand) -> HudTip {
             super::native_bar::readable_template(button.command_name.trim_start_matches("Command_"))
         };
     }
+    let mut detail = engine.native_hud_text(&button.descriptive_text);
+    if let Some(frame) = engine.last_presentation_frame.as_ref()
+        && let Some(delta) = engine
+            .game_logic
+            .get_templates()
+            .get(&button.object)
+            .and_then(|t| t.energy_production)
+            .filter(|d| *d != 0)
+    {
+        if !detail.is_empty() {
+            detail.push('\n');
+        }
+        detail.push_str(&power_forecast(
+            frame.local_power_produced,
+            frame.local_power_consumed,
+            delta,
+        ));
+    }
     HudTip {
         title,
-        detail: engine.native_hud_text(&button.descriptive_text),
+        detail,
         cost: button
             .presentation_build_cost
             .or_else(|| {
@@ -344,18 +377,18 @@ pub(super) fn quantity_badge(quantity: usize, active: bool) -> gpui::Div {
         .top_0()
         .left_0()
         .rounded_br_sm()
-        .min_w(px(16.))
+        .min_w(px(13.))
         .text_center()
         .px(px(2.))
         .text_size(px(11.))
-        .line_height(px(16.))
+        .line_height(px(14.))
         .font_weight(FontWeight::BOLD)
-        .bg(rgba(if active { 0xffd487ff } else { 0x071727f5 }))
-        .text_color(rgba(if active { 0x091725ff } else { 0xe1f2ffff }))
+        .bg(rgba(0x03111ec4))
+        .text_color(rgba(if active { 0xffdc95ff } else { 0xe1f2ffff }))
         .child(quantity.to_string())
 }
 
-fn production_sweep(progress: f32) -> impl IntoElement {
+pub(super) fn production_sweep(progress: f32) -> impl IntoElement {
     gpui::canvas(
         |_, _, _| (),
         move |bounds, _, window, _| {
@@ -426,7 +459,13 @@ impl GeneralsGpuiHostView {
         let viewport = window.viewport_size();
         let width = f32::from(viewport.width);
         let height = f32::from(viewport.height);
-        let side = engine.side_layout(window);
+        let mut side = engine.side_layout(window);
+        if let Some(s) = side.as_mut()
+            && self.cancelled_site.is_some()
+        {
+            // The outgoing construction portrait still occupies the full bay.
+            s.portrait_w = s.width;
+        }
         let panel_w = side.map_or(width * 0.52, |s| s.width);
         let panel_h = side.map_or_else(
             || engine.control_bar.native_panel_height(width),
@@ -539,6 +578,9 @@ impl GeneralsGpuiHostView {
                 }
             }
         }
+        let construction = side
+            .and_then(|_| super::native_bar::selected_site(engine))
+            .map(|s| (s.template_name.clone(), s.construction_percent));
         let mut by_slot = [None; 16];
         for command in &commands {
             if let NativeCommandSlot::Grid(i) = command.slot {
@@ -565,10 +607,18 @@ impl GeneralsGpuiHostView {
                     (i + 14, None, None)
                 }
             };
+            let command_tip = |engine: &CnCGameEngine| {
+                let mut data = tip(engine, &command);
+                if queued.is_some() && engine.modern_production_enabled() {
+                    data.detail
+                        .push_str("\nRight-click to cancel one · Shift for up to five");
+                }
+                data
+            };
             let focused = if let Some(s) = side {
                 let over = inspect && self.hovered_order == Some(index);
                 if over && tips {
-                    let data = tip(engine, &command);
+                    let data = command_tip(engine);
                     let seconds = engine
                         .game_logic
                         .get_templates()
@@ -698,7 +748,16 @@ impl GeneralsGpuiHostView {
                         .child(production_sweep(fraction))
                         .border_color(rgba(0xffce78ff));
                 }
-                item = item.child(quantity_badge(quantity, progress.is_some()));
+                if quantity > 1 {
+                    item = item.child(quantity_badge(quantity, progress.is_some()));
+                }
+            } else if let Some((_, fraction)) = construction.as_ref().filter(|(name, _)| {
+                matches!(command.slot, NativeCommandSlot::Grid(_))
+                    && command.button.object.eq_ignore_ascii_case(name)
+            }) {
+                item = item
+                    .child(production_sweep(*fraction))
+                    .border_color(rgba(0xffce78ff));
             } else if command.count > 1 {
                 item = item.child(
                     div()
@@ -749,11 +808,28 @@ impl GeneralsGpuiHostView {
                 );
             }
             if tips && side.is_none() {
-                let mut tip = tip(engine, &command);
+                let mut tip = command_tip(engine);
                 if let Some(key) = key {
                     tip.title.push_str(&format!("  [{key}]"));
                 }
                 item = item.tooltip(move |_, cx| cx.new(|_| tip.clone()).into());
+            }
+            if queued.is_some() && engine.modern_production_enabled() {
+                let epoch = engine.host_direct_visual_world_epoch;
+                let upgrade = command.button.object.is_empty();
+                let target = if upgrade {
+                    command.button.upgrade.clone()
+                } else {
+                    command.button.object.clone()
+                };
+                item = item.on_mouse_down(
+                    gpui::MouseButton::Right,
+                    cx.listener(move |view, event: &gpui::MouseDownEvent, _, cx| {
+                        view.cancel_matching(epoch, &target, upgrade, event.modifiers.shift);
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                );
             }
             if command.enabled {
                 item = item

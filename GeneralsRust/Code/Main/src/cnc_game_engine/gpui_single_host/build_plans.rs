@@ -1,4 +1,4 @@
-//! Modern GPUI planning is local to one view and match. Copying, staging and
+//! Modern GPUI planning is owned by one engine and match. Copying, staging and
 //! undoing plans never enqueue simulation commands. Only explicit confirmation
 //! goes through the same builder picker and placement checks as ordinary play.
 mod blueprint;
@@ -22,7 +22,7 @@ struct Site {
 }
 
 #[derive(Default)]
-pub(super) struct BuildPlans {
+pub(in crate::cnc_game_engine) struct BuildPlans {
     session: Option<(u64, u32)>,
     last_tick: u32,
     library: Library,
@@ -36,6 +36,80 @@ pub(super) struct BuildPlans {
     // Only unissued sites belong here. The order queue has its own undo.
     undo: Vec<Vec<Site>>,
     redo: Vec<Vec<Site>>,
+}
+
+// Use the plan's ground coordinates, independent of the live camera.
+#[derive(Clone)]
+struct LayoutTip {
+    name: String,
+    points: Vec<(f32, f32)>,
+    help: String,
+}
+
+fn layout_points(sites: &[Site]) -> Vec<(f32, f32)> {
+    let Some(first) = sites.first() else {
+        return Vec::new();
+    };
+    let (mut lo, mut hi) = (first.position, first.position);
+    for site in sites {
+        lo = lo.min(site.position);
+        hi = hi.max(site.position);
+    }
+    let center = (lo + hi) * 0.5;
+    let size = hi - lo;
+    let scale = (160.0 / size.x.max(1.)).min(70.0 / size.z.max(1.));
+    sites
+        .iter()
+        .map(|site| {
+            let d = (site.position - center) * scale;
+            (90. + d.x, 45. - d.z)
+        })
+        .collect()
+}
+
+impl Render for LayoutTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let mut map = div()
+            .relative()
+            .w(px(190.))
+            .h(px(100.))
+            .bg(rgba(0x06131dff))
+            .rounded_sm();
+        // Draw the gold anchor last, so it remains visible on dense layouts.
+        for (i, &(x, y)) in self.points.iter().enumerate().rev() {
+            map = map.child(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .size(px(10.))
+                    .rounded_sm()
+                    .border_1()
+                    .border_color(rgba(0x082237ff))
+                    .bg(rgba(if i == 0 { 0xffce75ff } else { 0x7bd3edff })),
+            );
+        }
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .w(px(216.))
+            .p(px(12.))
+            .bg(rgba(0x0b1b2afa))
+            .rounded_md()
+            .border_1()
+            .border_color(rgba(0x416579ff))
+            .text_size(px(12.))
+            .text_color(rgba(0xb9d4e6ff))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(rgba(0xffce75ff))
+                    .child(self.name.clone()),
+            )
+            .child(map)
+            .child(self.help.clone())
+    }
 }
 
 fn available(engine: &CnCGameEngine) -> bool {
@@ -487,7 +561,11 @@ impl BuildPlans {
                         accepted[i] = ok;
                     }
                 }
-                if waiting == 1 {
+                if waiting > 0 && engine.modern_setting("ModernPlanReserve", 0) > 0 {
+                    engine.host_push_info_message(&format!(
+                        "Scheduled · {waiting} with cash reserve"
+                    ));
+                } else if waiting == 1 {
                     engine.host_push_info_message("Waiting for prerequisites");
                 } else if waiting > 1 {
                     engine.host_push_info_message(&format!(
@@ -576,6 +654,19 @@ impl CnCGameEngine {
     }
 }
 
+impl CnCGameEngine {
+    // Dispatch synchronously so plan edits can issue ordinary local orders.
+    pub(super) fn with_build_plans<R>(
+        &mut self,
+        edit: impl FnOnce(&mut BuildPlans, &mut Self) -> R,
+    ) -> R {
+        let mut plans = std::mem::take(&mut self.build_plans);
+        let result = edit(&mut plans, self);
+        self.build_plans = plans;
+        result
+    }
+}
+
 impl GeneralsGpuiHostView {
     pub(super) fn build_plan_overlay(
         &mut self,
@@ -586,12 +677,19 @@ impl GeneralsGpuiHostView {
         if !available(engine) || self.economy.open {
             return None;
         }
+        engine.with_build_plans(|plans, engine| Self::render_build_plans(engine, plans, window, cx))
+    }
+
+    fn render_build_plans(
+        engine: &mut CnCGameEngine,
+        plans: &mut BuildPlans,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
         let frame = engine.last_presentation_frame.as_ref()?;
         let epoch = engine.host_direct_visual_world_epoch;
-        self.build_plans
-            .observe(epoch, frame.local_player_id, frame.frame.0);
-        self.build_plans.ensure_library(engine);
-        let plans = &self.build_plans;
+        plans.observe(epoch, frame.local_player_id, frame.frame.0);
+        plans.ensure_library(engine);
         let mut decode = true;
         let icons = if plans.staged.is_empty() && engine.pending_structure_placement.is_none() {
             plans
@@ -665,10 +763,57 @@ impl GeneralsGpuiHostView {
             (124. * (pinned + usize::from(show_library) + usize::from(pending_jobs > 0)) as f32)
                 .min(420.)
         });
+        // Keep unpaid work next to the production bay. Short windows
+        // use the space beside the dock, clear of the shortcut stack.
+        let dock = engine.side_layout(window);
+        let screen_h = f32::from(window.viewport_size().height);
+        let screen_w = f32::from(window.viewport_size().width);
+        let (left, strip_top, width) = if schedule_visible || queue_only {
+            let rows_h = if schedule_visible { 76. } else { 32. }
+                + if !queued.is_empty() && schedule_visible {
+                    36.
+                } else {
+                    0.
+                }
+                + if schedule_visible && (pinned > 0 || show_library) {
+                    28.
+                } else {
+                    0.
+                };
+            if let Some(side) = dock {
+                let bottom = screen_h - side.detail_h;
+                let wanted = if queue_only || !queued.is_empty() {
+                    224.
+                } else {
+                    side.width
+                };
+                if bottom - side.deck_end() >= rows_h + 4. && wanted <= side.width {
+                    (side.x, bottom - rows_h, side.width)
+                } else {
+                    let width = wanted.min(screen_w - side.width - 12.);
+                    let left = if side.left {
+                        side.width + 6.
+                    } else {
+                        side.x - width - 6.
+                    };
+                    (left, bottom - rows_h, width)
+                }
+            } else {
+                let width = width.max(220.).min(screen_w - 12.);
+                (
+                    screen_w - width - 6.,
+                    (screen_h - engine.control_bar.native_panel_height(screen_w) - rows_h - 6.)
+                        .max(0.),
+                    width,
+                )
+            }
+        } else {
+            ((x + w * 0.5) * sx - width * 0.5, top, width)
+        };
         let mut strip = div()
             .absolute()
-            .top(px(top))
-            .left(px((x + w * 0.5) * sx - width * 0.5))
+            .top(px(strip_top))
+            .left(px(left))
             .w(px(width))
             .when(!schedule_visible, |d| {
                 d.h(px(if next.is_some() { 62. } else { 34. }))
@@ -688,7 +833,17 @@ impl GeneralsGpuiHostView {
             .text_color(rgba(0xe0efffff));
         let mut layer = div().absolute().inset_0();
         let button = |id: usize, label: String, action: Action, help: String| {
-            let hint = HudTip::new(label.clone(), help, "");
+            let preview = match action {
+                Action::Library if !plans.library.layouts.is_empty() => plans
+                    .library
+                    .layouts
+                    .get(plans.saved_index % plans.library.layouts.len()),
+                Action::Recall(slot) => plans.library.pinned_layouts[slot]
+                    .as_ref()
+                    .and_then(|title| plans.library.layouts.iter().find(|(name, _)| name == title)),
+                _ => None,
+            };
+            let hint = HudTip::new(label.clone(), help.clone(), "");
             div()
                 .id(("build-plan", id))
                 .flex_1()
@@ -709,7 +864,16 @@ impl GeneralsGpuiHostView {
                 .hover(|d| d.bg(rgba(0x345b72ff)))
                 .child(div().truncate().child(label))
                 .when(!engine.receiving_tooltips_disabled(), |b| {
-                    b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+                    if let Some((name, sites)) = preview {
+                        let card = LayoutTip {
+                            name: name.clone(),
+                            points: layout_points(sites),
+                            help,
+                        };
+                        b.tooltip(move |_, cx| cx.new(|_| card.clone()).into())
+                    } else {
+                        b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+                    }
                 })
                 .when(matches!(action, Action::Recall(_)), |b| {
                     b.on_mouse_down(
@@ -719,7 +883,9 @@ impl GeneralsGpuiHostView {
                                 && let Some(engine) = view.engine.as_mut()
                                 && engine.host_direct_visual_world_epoch == epoch
                             {
-                                view.build_plans.apply(engine, Action::Unpin(index));
+                                engine.with_build_plans(|plans, engine| {
+                                    plans.apply(engine, Action::Unpin(index))
+                                });
                                 cx.stop_propagation();
                                 cx.notify();
                             }
@@ -731,9 +897,9 @@ impl GeneralsGpuiHostView {
                         && engine.host_direct_visual_world_epoch == epoch
                     {
                         if action == Action::Share {
-                            view.build_plans.share(engine, cx);
+                            engine.with_build_plans(|plans, engine| plans.share(engine, cx));
                         } else {
-                            view.build_plans.apply(engine, action);
+                            engine.with_build_plans(|plans, engine| plans.apply(engine, action));
                         }
                         cx.notify();
                     }
@@ -778,12 +944,18 @@ impl GeneralsGpuiHostView {
             }
             let queue = div()
                 .absolute()
-                .top(px(if queue_only || placing {
+                .top(px(if queue_only {
+                    strip_top
+                } else if placing {
                     top
                 } else {
                     top + 39.
                 }))
-                .left(px((x + w * 0.5) * sx - 106.))
+                .left(px(if queue_only {
+                    left
+                } else {
+                    (x + w * 0.5) * sx - 106.
+                }))
                 .w(px(212.))
                 .h(px(32.))
                 .occlude()
@@ -819,15 +991,7 @@ impl GeneralsGpuiHostView {
         if let Some(site) = next {
             let name = engine.hud_template_label(&site.building.template);
             let row = || div().w_full().flex().items_center().gap(px(4.)).h(px(24.));
-            let jobs: Vec<_> = plans
-                .staged
-                .iter()
-                .flat_map(|s| &s.jobs)
-                .map(|job| match job {
-                    blueprint::Job::Unit(n) => engine.hud_template_label(n),
-                    blueprint::Job::Upgrade(n) => engine.hud_template_label(n),
-                })
-                .collect();
+            let estimate = blueprint::estimate(engine, &plans.staged);
             let primary = row()
                 .child(
                     div()
@@ -842,12 +1006,7 @@ impl GeneralsGpuiHostView {
                     Action::Build,
                     "Send an idle builder to the highlighted site.".into(),
                 ))
-                .child(button(
-                    11,
-                    if jobs.is_empty(){"Queue layout".into()}else{format!("Queue + {}",jobs.len())},
-                    Action::Queue,
-                    if jobs.is_empty(){"Schedule nearby builders. Unavailable sites stay in the plan.".into()}else{format!("Also buy {} and required upgrades when ready. Build next places only the building.",jobs.join(", "))},
-                ))
+                .child(button(11, estimate.0, Action::Queue, estimate.1))
                 .child(button(
                     7,
                     "Skip".into(),
@@ -1000,7 +1159,9 @@ impl GeneralsGpuiHostView {
                                     if let Some(engine) = view.engine.as_mut()
                                         && engine.host_direct_visual_world_epoch == epoch
                                     {
-                                        view.build_plans.apply(engine, Action::Prioritize(i));
+                                        engine.with_build_plans(|plans, engine| {
+                                            plans.apply(engine, Action::Prioritize(i))
+                                        });
                                         cx.notify();
                                     }
                                 }))
@@ -1103,10 +1264,31 @@ impl GeneralsGpuiHostView {
             return Some(layer.child(toggle).into_any_element());
         } else {
             if schedule_visible {
+                strip = strip.rounded_sm().bg(rgba(0x091a29fa)).child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .pl(px(3.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba(0xbcd3e3ff))
+                                .child("Planned"),
+                        )
+                        .child(div().w(px(52.)).flex_none().flex().child(button(
+                            19,
+                            "Clear".into(),
+                            Action::CancelJobs,
+                            "Cancel unpaid blueprint orders. Paid work continues.".into(),
+                        ))),
+                );
                 let mut orders = div()
                     .id("planned-orders")
-                    .min_w_0()
-                    .flex_1()
+                    .w_full()
+                    .h(px(37.))
+                    .flex_none()
                     .flex()
                     .gap(px(4.))
                     .overflow_x_scroll();
@@ -1116,8 +1298,8 @@ impl GeneralsGpuiHostView {
                         .id(("planned-order", i))
                         .relative()
                         .flex_none()
-                        .w(px(38.))
-                        .h(px(33.))
+                        .w(px(42.))
+                        .h(px(36.))
                         .rounded_sm()
                         .overflow_hidden()
                         .border_1()
@@ -1137,39 +1319,14 @@ impl GeneralsGpuiHostView {
                         tile = tile.child(div().truncate().text_size(px(10.)).child(icon.name));
                     }
                     if icon.quantity > 1 {
-                        tile = tile.child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .left_0()
-                                .min_w(px(16.))
-                                .text_center()
-                                .rounded_br_sm()
-                                .bg(rgba(0x071727ef))
-                                .text_color(rgba(0xffdc96ff))
-                                .font_weight(FontWeight::BOLD)
-                                .line_height(px(16.))
-                                .child(icon.quantity.to_string()),
-                        );
+                        tile = tile
+                            .child(super::native_commands::quantity_badge(icon.quantity, false));
                     }
                     orders = orders.child(tile.when(!engine.receiving_tooltips_disabled(), |t| {
                         t.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
                     }));
                 }
-                strip = strip.child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .items_center()
-                        .gap(px(4.))
-                        .child(orders)
-                        .child(div().w(px(24.)).flex_none().flex().child(button(
-                            19,
-                            "×".into(),
-                            Action::CancelJobs,
-                            "Cancel all unpaid blueprint orders. Paid orders continue.".into(),
-                        ))),
-                );
+                strip = strip.child(orders);
             }
             let mut shortcuts = div().w_full().flex().gap(px(4.));
             for (i, b) in plans.library.favorites.iter().enumerate() {
@@ -1371,6 +1528,19 @@ mod tests {
                 position,
             })
             .collect()
+    }
+
+    #[test]
+    fn planning_thumbnail_centers_one_site_and_keeps_the_layout_in_bounds() {
+        let mut sites = layout(200.);
+        assert_eq!(layout_points(&sites[..1]), vec![(90., 45.)]);
+        let points = layout_points(&sites);
+        assert_eq!(points[1].0 - points[0].0, 160.);
+        assert_eq!(points[0].1 - points[2].1, 32.);
+        for site in &mut sites {
+            site.position += Vec3::new(1300., 15., 850.);
+        }
+        assert_eq!(layout_points(&sites), points);
     }
 
     #[test]

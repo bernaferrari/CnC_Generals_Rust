@@ -267,7 +267,7 @@ impl CnCGameEngine {
         if !self.modern_navigation_available() {
             return;
         }
-        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.remember_modern_view();
         self.break_camera_follow_lock();
         self.host_player_look_at(position);
         self.refresh_modern_pointer();
@@ -281,8 +281,30 @@ impl CnCGameEngine {
         self.modern_restore_view(saved, Some(height));
     }
 
+    fn remember_modern_view(&mut self) {
+        let view = self.modern_view();
+        self.look_at_modes.previous_view = Some(view);
+        self.look_at_modes.view_history.record(view);
+    }
+
+    #[cfg(gpui_menu_native)]
+    pub(in crate::cnc_game_engine) fn modern_visit_view(&mut self, forward: bool) {
+        if !self.modern_navigation_available() {
+            return;
+        }
+        let current = self.modern_view();
+        if let Some((saved, height)) = self.look_at_modes.view_history.visit(current, forward) {
+            self.look_at_modes.previous_view = Some(current);
+            self.apply_modern_view(saved, Some(height));
+        }
+    }
+
     fn modern_restore_view(&mut self, saved: CameraViewLocation, height: Option<f32>) {
-        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.remember_modern_view();
+        self.apply_modern_view(saved, height);
+    }
+
+    fn apply_modern_view(&mut self, saved: CameraViewLocation, height: Option<f32>) {
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_set();
         let terrain = self.native_camera_terrain_height_around(saved.pos).unwrap_or(0.);
@@ -321,7 +343,7 @@ impl CnCGameEngine {
         {
             return;
         }
-        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.remember_modern_view();
         self.host_set_camera_follow_object(Some(id));
     }
 
@@ -393,7 +415,7 @@ impl CnCGameEngine {
             return;
         }
         let goal = min + (limit - min) * fraction.clamp(0., 1.);
-        self.look_at_modes.previous_view = Some(self.modern_view());
+        self.remember_modern_view();
         self.break_camera_follow_lock();
         self.cancel_scripted_camera_from_player_set();
         let view = &mut self.game_logic.session_view;
@@ -1622,6 +1644,7 @@ impl CnCGameEngine {
 
     pub(in crate::cnc_game_engine) fn clear_look_at_host_modes(&mut self) {
         self.look_at_modes.previous_view = None;
+        self.look_at_modes.view_history = Default::default();
         if self.modern_camera_enabled() {
             // Full match reset only. Temporary camera mode resets keep slots.
             self.look_at_modes.views = [None; 8];

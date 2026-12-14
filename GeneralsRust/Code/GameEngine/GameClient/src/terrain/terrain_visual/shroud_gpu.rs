@@ -367,7 +367,7 @@ impl TerrainVisualImpl {
             tint[0],
             tint[1],
             tint[2],
-            0.0,
+            if self.overlay.chart_unexplored_ground { 1.0 } else { 0.0 },
         ];
         let param_bits = params.map(f32::to_bits);
         if self.shroud_gpu.uploaded_params != Some(param_bits) {
