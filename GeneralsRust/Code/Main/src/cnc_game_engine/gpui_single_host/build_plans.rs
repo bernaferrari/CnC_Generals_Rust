@@ -6,13 +6,13 @@ use super::*;
 use glam::Vec3;
 use gpui::FontWeight;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Building {
     template: String,
     facing: f32,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Site {
     building: Building,
     position: Vec3,
@@ -22,7 +22,10 @@ struct Site {
 pub(super) struct BuildPlans {
     session: Option<(u64, u32)>,
     last_tick: u32,
-    favorites: [Option<Building>; 4],
+    library: Library,
+    loaded: bool,
+    naming: Option<String>,
+    saved_index: usize,
     layouts: Vec<Vec<Site>>,
     current: usize,
     staged: Vec<Site>,
@@ -52,6 +55,8 @@ fn available(engine: &CnCGameEngine) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
+    Save,
+    Library,
     Pin(usize),
     Recall(usize),
     Unpin(usize),
@@ -81,6 +86,8 @@ fn shortcut(key: &str, mods: gpui::Modifiers) -> Option<Action> {
         (false, false, vertical, "f") => Some(Action::Flip(vertical)),
         (true, true, false, "[") => Some(Action::Browse(true)),
         (true, true, false, "]") => Some(Action::Browse(false)),
+        (true, true, false, "s") => Some(Action::Save),
+        (true, true, false, "l") => Some(Action::Library),
         (true, true, false, "c") => Some(Action::Copy),
         (true, true, false, "v") => Some(Action::Stage),
         (ctrl, true, shift, "1" | "2" | "3" | "4") if ctrl != shift => {
@@ -106,14 +113,11 @@ impl BuildPlans {
         self.last_tick = tick;
     }
 
-    fn copy(&mut self, mut sites: Vec<Site>) {
+    fn copy(&mut self, sites: Vec<Site>) {
         // The first building is the anchor, so pasting preserves even a
         // hand-spaced arrangement when the new anchor snaps to the grid.
-        if let Some(origin) = sites.first().map(|s| s.position) {
-            for site in &mut sites {
-                site.position -= origin;
-                site.position.y = 0.; // Elevations are sampled again on paste.
-            }
+        if !sites.is_empty() {
+            let sites = relative_sites(&sites);
             self.staged.clear();
             self.undo.clear();
             self.redo.clear();
@@ -250,10 +254,25 @@ impl BuildPlans {
             frame.local_player_id,
             frame.frame.0,
         );
-        self.apply(engine, action)
+        self.ensure_library(engine);
+        self.apply_at(engine, action, None)
     }
 
     fn apply(&mut self, engine: &mut CnCGameEngine, action: Action) -> bool {
+        // A toolbar click is over the HUD. Put the preview in the usable viewport.
+        let (x, y, w, h) = engine.game_logic.session_view.camera.viewport.pixel_rect();
+        let anchor = engine
+            .mouse_world_position_at_screen((x + w * 0.5, y + h * 0.5))
+            .map(|p| engine.align_build_point(p));
+        self.apply_at(engine, action, anchor)
+    }
+
+    fn apply_at(
+        &mut self,
+        engine: &mut CnCGameEngine,
+        action: Action,
+        anchor: Option<Vec3>,
+    ) -> bool {
         let Some(frame) = engine.last_presentation_frame.as_ref() else {
             return false;
         };
@@ -275,7 +294,58 @@ impl BuildPlans {
             )
         };
         match action {
+            Action::Save => {
+                if self.staged.is_empty() {
+                    return false;
+                }
+                self.naming = Some(String::new());
+            }
+            Action::Library => {
+                if self.library.layouts.is_empty() {
+                    engine.host_push_info_message(
+                        "Stage a layout and press Ctrl + Alt + S to save it.",
+                    );
+                    return true;
+                }
+                if engine.pending_structure_placement.is_some() {
+                    return false;
+                }
+                let i = self.saved_index % self.library.layouts.len();
+                let (name, sites) = self.library.layouts[i].clone();
+                self.saved_index = (i + 1) % self.library.layouts.len();
+                let anchor = self
+                    .staged
+                    .first()
+                    .map(|s| s.position)
+                    .or(anchor)
+                    .unwrap_or_else(|| engine.placement_origin(None));
+                self.copy(sites);
+                self.stage(anchor, |p| engine.sample_presentation_height_under(p));
+                engine.host_push_info_message(&format!(
+                    "{name} · {} / {}",
+                    i + 1,
+                    self.library.layouts.len()
+                ));
+            }
             Action::Pin(index) => {
+                if !self.staged.is_empty() && engine.pending_structure_placement.is_none() {
+                    let sites = relative_sites(&self.staged);
+                    let Some((title, _)) = self.library.layouts.iter().find(|(_, s)| *s == sites)
+                    else {
+                        engine.host_push_info_message(
+                            "Save the layout before pinning it · Ctrl + Alt + S",
+                        );
+                        return true;
+                    };
+                    self.library.pinned_layouts[index] = Some(title.clone());
+                    self.library.favorites[index] = None;
+                    engine.host_push_info_message(&format!(
+                        "{title} pinned · Alt + Shift + {}",
+                        index + 1
+                    ));
+                    self.persist(engine);
+                    return true;
+                }
                 let candidate = engine
                     .pending_structure_placement
                     .as_ref()
@@ -296,17 +366,27 @@ impl BuildPlans {
                     return true;
                 };
                 let name = engine.hud_template_label(&building.template);
-                self.favorites[index] = Some(building);
+                self.library.pinned_layouts[index] = None;
+                self.library.favorites[index] = Some(building);
                 engine.host_push_info_message(&format!(
                     "{name} pinned · Alt + Shift + {}",
                     index + 1
                 ));
+                self.persist(engine);
             }
             Action::Unpin(index) => {
-                self.favorites[index] = None;
+                self.library.pinned_layouts[index] = None;
+                self.library.favorites[index] = None;
+                self.persist(engine);
             }
             Action::Recall(index) => {
-                let Some(b) = &self.favorites[index] else {
+                if let Some(title) = &self.library.pinned_layouts[index]
+                    && let Some(i) = self.library.layouts.iter().position(|(n, _)| n == title)
+                {
+                    self.saved_index = i;
+                    return self.apply_at(engine, Action::Library, anchor);
+                }
+                let Some(b) = &self.library.favorites[index] else {
                     engine.host_push_info_message(&format!(
                         "Point at your building and press Ctrl + Alt + {} to pin it.",
                         index + 1
@@ -416,7 +496,7 @@ impl BuildPlans {
                     return false;
                 };
                 let b = &site.building;
-                if !engine.arm_planned_build(b.template.clone(), b.facing, site.position) {
+                if !engine.arm_build_near(b.template.clone(), b.facing, site.position, true) {
                     return true;
                 }
                 if engine.confirm_structure_placement(&b.template, site.position, None) {
@@ -460,6 +540,7 @@ impl GeneralsGpuiHostView {
         let epoch = engine.host_direct_visual_world_epoch;
         self.build_plans
             .observe(epoch, frame.local_player_id, frame.frame.0);
+        self.build_plans.ensure_library(engine);
         let plans = &self.build_plans;
         let placing = engine.pending_structure_placement.is_some();
         let next = plans.staged.first().filter(|_| !placing);
@@ -467,10 +548,13 @@ impl GeneralsGpuiHostView {
             [builder] if next.is_none() => engine.planned_orders.waiting_sites(*builder).collect(),
             _ => Vec::new(),
         };
+        let pinned = plans.library.favorites.iter().flatten().count()
+            + plans.library.pinned_layouts.iter().flatten().count();
+        let show_library = !plans.library.layouts.is_empty();
         if next.is_none()
             && queued.is_empty()
             && !placing
-            && !(plans.favorites.iter().any(Option::is_some)
+            && !((pinned > 0 || show_library)
                 && frame.selected.iter().any(|id| {
                     engine.presentation_ro(*id).is_some_and(|obj| {
                         frame.is_owned_by_local(obj)
@@ -490,14 +574,13 @@ impl GeneralsGpuiHostView {
         } else {
             10.
         };
-        let pinned = plans.favorites.iter().flatten().count();
         let queue_only = !placing && !queued.is_empty() && pinned == 0;
         let width = (w * sx - 20.).min(if queue_only {
             212.
         } else if next.is_some() {
             510.
         } else {
-            (124. * pinned as f32).min(420.)
+            (124. * (pinned + usize::from(show_library)) as f32).min(420.)
         });
         let mut strip = div()
             .absolute()
@@ -705,7 +788,39 @@ impl GeneralsGpuiHostView {
                 Action::Clear,
                 "Discard unissued sites. Ctrl + Alt + V to paste a fresh copy.".into(),
             ));
-            strip = strip.child(primary).child(edits);
+            edits = edits.child(button(
+                16,
+                "Save".into(),
+                Action::Save,
+                "Ctrl + Alt + S · Save a named layout to this profile".into(),
+            ));
+            if !plans.library.layouts.is_empty() {
+                edits = edits.child(button(
+                    17,
+                    "Library".into(),
+                    Action::Library,
+                    "Ctrl + Alt + L · Cycle saved layouts here, replacing the current preview"
+                        .into(),
+                ));
+            }
+            if let Some(name) = &plans.naming {
+                strip = strip
+                    .child(
+                        div()
+                            .w_full()
+                            .px_2()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!("Layout name    {name}▏")),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .px_2()
+                            .child("Enter to save    ·    Esc to cancel"),
+                    );
+            } else {
+                strip = strip.child(primary).child(edits);
+            }
             let camera = &engine.game_logic.session_view.camera;
             let transform = camera.projection_matrix * camera.view_matrix;
             for (i, site) in plans.staged.iter().enumerate() {
@@ -878,10 +993,12 @@ impl GeneralsGpuiHostView {
                 }));
             return Some(layer.child(toggle).into_any_element());
         } else {
-            for (i, b) in plans.favorites.iter().enumerate() {
+            for (i, b) in plans.library.favorites.iter().enumerate() {
                 let n = i + 1;
-                if let Some(b) = b {
-                    let name = engine.hud_template_label(&b.template);
+                if let Some(name) = plans.library.pinned_layouts[i]
+                    .clone()
+                    .or_else(|| b.as_ref().map(|b| engine.hud_template_label(&b.template)))
+                {
                     strip = strip.child(button(
                         i,
                         format!("{n}  {name}"),
@@ -890,8 +1007,145 @@ impl GeneralsGpuiHostView {
                     ));
                 }
             }
+            if show_library {
+                strip = strip.child(button(
+                    17,
+                    "Library".into(),
+                    Action::Library,
+                    "Ctrl + Alt + L · Stage saved layouts. Ctrl + Alt + 1–4 pins a saved plan."
+                        .into(),
+                ));
+            }
         }
         Some(layer.child(strip).into_any_element())
+    }
+}
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct Library {
+    favorites: [Option<Building>; 4],
+    #[serde(default)]
+    pinned_layouts: [Option<String>; 4],
+    layouts: Vec<(String, Vec<Site>)>,
+    #[serde(skip)]
+    read_failed: bool,
+}
+
+impl Library {
+    fn load(root: Option<&std::path::Path>) -> Self {
+        let Some(root) = root else {
+            return Self::default();
+        };
+        match std::fs::read(root.join("BuildLibrary.json")) {
+            Ok(bytes) => {
+                if let Ok(data) = serde_json::from_slice::<Self>(&bytes)
+                    && data.layouts.iter().all(|(name, sites)| {
+                        !name.is_empty()
+                            && !sites.is_empty()
+                            && sites
+                                .iter()
+                                .all(|s| s.position.is_finite() && s.building.facing.is_finite())
+                    })
+                {
+                    return data;
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Self::default(),
+            _ => {}
+        }
+        Self {
+            read_failed: true,
+            ..Default::default()
+        }
+    }
+
+    fn save(&self, root: Option<&std::path::Path>) -> std::io::Result<()> {
+        let root = root
+            .filter(|_| !self.read_failed)
+            .ok_or_else(|| std::io::Error::other("Unavailable profile"))?;
+        std::fs::create_dir_all(root)?;
+        let mut file = tempfile::NamedTempFile::new_in(root)?;
+        serde_json::to_writer_pretty(file.as_file_mut(), self)?;
+        file.persist(root.join("BuildLibrary.json"))
+            .map_err(|e| e.error)?;
+        Ok(())
+    }
+}
+
+fn relative_sites(sites: &[Site]) -> Vec<Site> {
+    let mut sites = sites.to_vec();
+    if let Some(origin) = sites.first().map(|s| s.position) {
+        for site in &mut sites {
+            site.position = (site.position - origin).with_y(0.);
+        }
+    }
+    sites
+}
+
+fn profile(engine: &CnCGameEngine) -> Option<&std::path::Path> {
+    engine.gpui_menu.as_ref()?.user_data_root.as_deref()
+}
+
+impl BuildPlans {
+    fn ensure_library(&mut self, engine: &CnCGameEngine) {
+        if !self.loaded {
+            self.library = Library::load(profile(engine));
+            self.loaded = true;
+        }
+    }
+
+    fn persist(&self, engine: &mut CnCGameEngine) {
+        if self.library.save(profile(engine)).is_err() {
+            engine
+                .host_push_info_message("Profile unavailable · Changes kept for this session only");
+        }
+    }
+
+    pub(super) fn name_key(&mut self, engine: &mut CnCGameEngine, key: &gpui::Keystroke) -> bool {
+        if self.naming.is_none() {
+            return false;
+        }
+        if !available(engine) || self.staged.is_empty() {
+            self.naming = None;
+            return false;
+        }
+        let Some(name) = self.naming.as_mut() else {
+            return false;
+        };
+        match key.key.as_str() {
+            "escape" => self.naming = None,
+            "backspace" => {
+                name.pop();
+            }
+            "enter" | "return" => {
+                let title = name.trim().to_string();
+                if title.is_empty() {
+                    return true;
+                }
+                if self
+                    .library
+                    .layouts
+                    .iter()
+                    .any(|(n, _)| n.eq_ignore_ascii_case(&title))
+                {
+                    engine.host_push_info_message("Name already used · Choose another name");
+                    return true;
+                }
+                let sites = relative_sites(&self.staged);
+                self.library.layouts.insert(0, (title.clone(), sites));
+                self.naming = None;
+                self.saved_index = 0;
+                engine.host_push_info_message(&format!("Saved {title} · Ctrl + Alt + L"));
+                self.persist(engine);
+            }
+            _ => {
+                if let Some(chars) = &key.key_char {
+                    let left = 28usize.saturating_sub(name.chars().count());
+                    name.extend(chars.chars().filter(|c| !c.is_control()).take(left));
+                }
+            }
+        }
+        true
     }
 }
 
@@ -1011,6 +1265,24 @@ mod tests {
         assert!(plans.staged.is_empty() && plans.layouts.is_empty() && plans.undo.is_empty());
     }
 
+    #[test]
+    fn planning_library_is_profile_local_and_preserves_corrupt_files() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = Some(root.path());
+        let mut data = Library::default();
+        data.layouts.push(("Depot".into(), layout(24.)));
+        data.favorites[2] = Some(data.layouts[0].1[0].building.clone());
+        data.pinned_layouts[0] = Some("Depot".into());
+        data.save(dir).unwrap();
+        let saved = Library::load(dir);
+        assert_eq!(saved.layouts, data.layouts);
+        assert_eq!(saved.favorites, data.favorites);
+        assert_eq!(saved.pinned_layouts, data.pinned_layouts);
+        let path = root.path().join("BuildLibrary.json");
+        std::fs::write(&path, b"broken").unwrap();
+        assert!(Library::load(dir).save(dir).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"broken");
+    }
     #[test]
     fn modern_build_plans_do_not_steal_control_groups() {
         for n in ["1", "2", "3", "4"] {

@@ -9,7 +9,10 @@ use std::collections::HashSet;
 use winit::keyboard::{Key, NamedKey};
 
 #[derive(Default)]
-pub(super) struct PlannedOrders(Vec<PlannedOrder>);
+pub(super) struct PlannedOrders {
+    entries: Vec<PlannedOrder>,
+    pub(super) editing: bool,
+}
 
 struct PlannedOrder {
     command: GameCommand,
@@ -68,6 +71,10 @@ impl FormationDrag {
             toward = -toward;
         }
         let columns = ((length / self.spacing).floor() as usize).min(count - 1) + 1;
+        // Balance short ranks instead of leaving a lone unit trailing
+        // behind a full line. Reduce lateral travel on the shorter ranks.
+        let ranks = count.div_ceil(columns);
+        let columns = count.div_ceil(ranks);
         let step = length / columns.saturating_sub(1).max(1) as f32;
         let mut slots = self.movers.clone();
         // Units nearest the front take the first rank. Preserve left/right
@@ -78,12 +85,33 @@ impl FormationDrag {
         if columns < count {
             slots.sort_unstable_by(order(toward));
         }
-        for (rank, row) in slots.chunks_mut(columns).enumerate() {
+        let mut starts = Vec::with_capacity(count);
+        let mut rest = slots.as_mut_slice();
+        for rank in 0..ranks {
+            let size = count / ranks + usize::from(rank < count % ranks);
+            let (row, tail) = rest.split_at_mut(size);
+            rest = tail;
             row.sort_unstable_by(order(axis));
             let midpoint = (row.len() - 1) as f32 * 0.5;
             for (i, (_, pos)) in row.iter_mut().enumerate() {
-                *pos = center + axis * ((i as f32 - midpoint) * step)
+                starts.push(*pos);
+                *pos = center
+                    + axis * ((i as f32 - midpoint) * step)
                     + toward * (rank as f32 * self.spacing);
+            }
+        }
+        // Swap crossing assignments only when the pair would actually
+        // travel less. Two adjacent sweeps keep this linear after sorting.
+        for _ in 0..2 {
+            for i in 1..slots.len() {
+                let (a, p) = slots[i - 1];
+                let (b, q) = slots[i];
+                let travel = |i: usize, goal: Vec3| (starts[i] - goal).with_y(0.).length();
+                if travel(i - 1, q) + travel(i, p) + 0.5 < travel(i - 1, p) + travel(i, q) {
+                    starts.swap(i - 1, i);
+                    slots[i - 1].0 = b;
+                    slots[i].0 = a;
+                }
             }
         }
         // Translate the whole shape near an edge. Clamping each unit would
@@ -161,7 +189,7 @@ fn busy(actor: &Object, append_movement: bool) -> bool {
 
 impl PlannedOrders {
     pub(super) fn clear_for(&mut self, actors: &[ObjectId]) {
-        self.0.retain_mut(|entry| {
+        self.entries.retain_mut(|entry| {
             entry
                 .command
                 .selected_units
@@ -171,7 +199,7 @@ impl PlannedOrders {
     }
 
     pub(super) fn points(&self, actor: ObjectId) -> impl Iterator<Item = Vec3> + '_ {
-        self.0
+        self.entries
             .iter()
             .filter(move |entry| entry.command.selected_units.contains(&actor))
             .map(|entry| entry.point)
@@ -179,28 +207,41 @@ impl PlannedOrders {
 
     #[cfg(gpui_menu_native)]
     pub(super) fn site_waiting_at(&self, point: Vec3) -> bool {
-        self.0.iter().any(|entry| {
-            matches!(entry.command.command_type, CommandType::DozerConstruct { .. })
-                && (entry.point.x - point.x).abs() < 0.1
+        self.entries.iter().any(|entry| {
+            matches!(
+                entry.command.command_type,
+                CommandType::DozerConstruct { .. }
+            ) && (entry.point.x - point.x).abs() < 0.1
                 && (entry.point.z - point.z).abs() < 0.1
         })
     }
 
     #[cfg(gpui_menu_native)]
     pub(super) fn waiting_sites(&self, builder: ObjectId) -> impl Iterator<Item = Vec3> + '_ {
-        self.0.iter().filter(move |entry| {
-            entry.command.selected_units.as_slice() == [builder]
-                && matches!(entry.command.command_type, CommandType::DozerConstruct { .. })
-        }).map(|entry| entry.point)
+        self.entries
+            .iter()
+            .filter(move |entry| {
+                entry.command.selected_units.as_slice() == [builder]
+                    && matches!(
+                        entry.command.command_type,
+                        CommandType::DozerConstruct { .. }
+                    )
+            })
+            .map(|entry| entry.point)
     }
 
     #[cfg(gpui_menu_native)]
     pub(super) fn undo_waiting_site(&mut self, builder: ObjectId) -> bool {
-        let Some(index) = self.0.iter().rposition(|entry| {
+        let Some(index) = self.entries.iter().rposition(|entry| {
             entry.command.selected_units.as_slice() == [builder]
-                && matches!(entry.command.command_type, CommandType::DozerConstruct { .. })
-        }) else { return false };
-        self.0.remove(index);
+                && matches!(
+                    entry.command.command_type,
+                    CommandType::DozerConstruct { .. }
+                )
+        }) else {
+            return false;
+        };
+        self.entries.remove(index);
         true
     }
 
@@ -230,7 +271,7 @@ impl PlannedOrders {
         let mut occupied = HashSet::new();
         // Keep group destinations together. Independent selections progress
         // concurrently, even when an earlier group is still busy.
-        self.0.retain_mut(|entry| {
+        self.entries.retain_mut(|entry| {
             let command = &mut entry.command;
             command.selected_units.retain(|&id| {
                 world.is_object_locally_controlled(id)
@@ -346,7 +387,7 @@ impl CnCGameEngine {
                 self.host_admit_user_command(command);
             } else {
                 self.planned_orders.clear_for(&[id]);
-                self.host_queue_command(command);
+                self.queue_ground_order(command);
             }
         }
         self.host_admit_selection_command(player, selected, false);
@@ -374,7 +415,9 @@ impl CnCGameEngine {
                 .planned_orders
                 .wait_for_previous(&self.game_logic, &command)
         {
-            self.planned_orders.0.push(PlannedOrder { command, point });
+            self.planned_orders
+                .entries
+                .push(PlannedOrder { command, point });
             return None;
         }
         if !matches!(command.command_type, CommandType::AddWaypoint { .. }) {
@@ -384,7 +427,7 @@ impl CnCGameEngine {
     }
 
     pub(super) fn issue_ready_orders(&mut self) {
-        if self.planned_orders.0.is_empty() {
+        if self.planned_orders.entries.is_empty() {
             return;
         }
         if !self.modern_camera_enabled()
@@ -624,9 +667,12 @@ impl PlannedOrders {
                 });
             }
         }
-        for order in &self.0 {
-            if let CommandType::DozerConstruct { template_name, location, orientation } =
-                &order.command.command_type
+        for order in &self.entries {
+            if let CommandType::DozerConstruct {
+                template_name,
+                location,
+                orientation,
+            } = &order.command.command_type
                 && order.command.selected_units.iter().any(|id| {
                     world.selected_objects.contains(id)
                         && world.is_object_locally_controlled(*id)
@@ -754,7 +800,7 @@ mod tests {
             .unwrap()
             .set_dozer_task_build_target(Some(ObjectId(8)));
         for (actor, kind) in [(7, repair.clone()), (7, build.clone()), (8, attack.clone())] {
-            plan.0.push(PlannedOrder {
+            plan.entries.push(PlannedOrder {
                 command: click(actor, kind),
                 point: Vec3::Z,
             });
@@ -822,7 +868,7 @@ mod tests {
             },
         );
         command.selected_units.push(ObjectId(8));
-        plan.0.push(PlannedOrder {
+        plan.entries.push(PlannedOrder {
             command,
             point: next,
         });
@@ -847,15 +893,26 @@ mod tests {
         let mut plan = PlannedOrders::default();
         for (id, x) in [(7, 1.), (7, 2.), (8, 3.)] {
             let location = Vec3::X * x;
-            plan.0.push(PlannedOrder {
-                command: click(id, CommandType::DozerConstruct {
-                    template_name: "Factory".into(), location, orientation: 0.,
-                }),
+            plan.entries.push(PlannedOrder {
+                command: click(
+                    id,
+                    CommandType::DozerConstruct {
+                        template_name: "Factory".into(),
+                        location,
+                        orientation: 0.,
+                    },
+                ),
                 point: location,
             });
         }
-        plan.0.push(PlannedOrder {
-            command: click(7, CommandType::MoveTo { destination: Vec3::Z, waypoints: vec![] }),
+        plan.entries.push(PlannedOrder {
+            command: click(
+                7,
+                CommandType::MoveTo {
+                    destination: Vec3::Z,
+                    waypoints: vec![],
+                },
+            ),
             point: Vec3::Z,
         });
         assert!(plan.undo_waiting_site(ObjectId(7)));
@@ -879,10 +936,15 @@ mod tests {
         assert!(circle.goals.iter().all(|p| (p.distance(location + Vec3::Y * 1.5) - 16.).abs() < 0.001));
         let mut world = fixture();
         let mut plan = PlannedOrders::default();
-        plan.0.push(PlannedOrder {
-            command: click(7, CommandType::DozerConstruct {
-                template_name: "Factory".into(), location, orientation: facing,
-            }),
+        plan.entries.push(PlannedOrder {
+            command: click(
+                7,
+                CommandType::DozerConstruct {
+                    template_name: "Factory".into(),
+                    location,
+                    orientation: facing,
+                },
+            ),
             point: location,
         });
         world.selected_objects = vec![ObjectId(8)];
@@ -892,4 +954,400 @@ mod tests {
         plan.clear_for(&world.selected_objects);
         assert!(plan.paths(&world, None, None).is_empty());
     }
+}
+
+fn near_segment(p: glam::Vec2, a: glam::Vec2, b: glam::Vec2) -> f32 {
+    let line = b - a;
+    let t = ((p - a).dot(line) / line.length_squared().max(0.001)).clamp(0., 1.);
+    p.distance(a + t * line)
+}
+
+impl CnCGameEngine {
+    pub(super) fn planning_gesture_enabled(&self) -> bool {
+        self.modern_production_enabled()
+            && !self.presentation_or_boot_in_replay_game()
+            && self.pending_map_command.is_none()
+            && self.pending_structure_placement.is_none()
+            && !self.chat_panel.is_open()
+            && !self.game_logic.cinematic_letterbox()
+            && !self.host_quit_menu_blocks_world_selection()
+            && self.keys_pressed.contains(&Key::Named(NamedKey::Control))
+            && self.keys_pressed.contains(&Key::Named(NamedKey::Alt))
+    }
+
+    fn plan_pixel(&self, position: Vec3) -> Option<glam::Vec2> {
+        let cam = &self.game_logic.session_view.camera;
+        let q = cam.projection_matrix * cam.view_matrix * position.extend(1.);
+        let (x, y, w, h) = cam.viewport.pixel_rect();
+        (q.w > 0. && q.z >= 0. && q.z <= q.w).then(|| {
+            glam::vec2(
+                x + w * 0.5 * (1. + q.x / q.w),
+                y + h * 0.5 * (1. - q.y / q.w),
+            )
+        })
+    }
+
+    pub(super) fn finish_planning_gesture(&mut self, anchor: (f32, f32)) {
+        if !self.modern_production_enabled()
+            || self.presentation_or_boot_in_replay_game()
+            || !self.inside_tactical_view(self.mouse_position)
+            || self.host_pixel_blocked_by_opaque_window(self.mouse_position)
+        {
+            return;
+        }
+        let start = glam::Vec2::from(anchor);
+        let end = glam::Vec2::from(self.mouse_position);
+        let player = self.current_player_id;
+        let selected = self.ui_selected_ids(player);
+        let make = |id, command_type| GameCommand {
+            command_type,
+            player_id: player,
+            command_id: 0,
+            timestamp: crate::platform::wall_time_now(),
+            selected_units: vec![id],
+            modifier_keys: Default::default(),
+        };
+        if let [id] = selected.as_slice()
+            && let Some(unit) = FormationDrag::eligible(&self.game_logic, *id)
+            && let Some(route) = crate::presentation_frame::waypoint_overlay::active_goals(unit)
+        {
+            let Some(point) = self
+                .mouse_world_position_at_screen(self.mouse_position)
+                .filter(|p| p.is_finite())
+            else {
+                return;
+            };
+            let Some(goals) = edit_route(unit.get_position(), route, start, end, point, |p| {
+                self.plan_pixel(p)
+            }) else {
+                self.host_push_info_message(
+                    "Drag a waypoint or a route segment. Click a waypoint to remove it.",
+                );
+                return;
+            };
+            // Reissue the remaining suffix using recordable commands. Pending
+            // non-movement jobs stay on the same actor.
+            if goals.is_empty() {
+                self.host_queue_command(make(*id, CommandType::Stop));
+            }
+            for (i, destination) in goals.into_iter().enumerate() {
+                self.host_queue_command(make(
+                    *id,
+                    if i == 0 {
+                        CommandType::MoveTo {
+                            destination,
+                            waypoints: Vec::new(),
+                        }
+                    } else {
+                        CommandType::AddWaypoint { destination }
+                    },
+                ));
+            }
+            return;
+        }
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return;
+        };
+        let mut workers = Vec::new();
+        let mut targets = Vec::new();
+        let mut reserved = HashSet::new();
+        for c in &self.game_logic.command_queue {
+            if let CommandType::Repair { target_id } = c.command_type {
+                reserved.insert(target_id);
+            }
+        }
+        for o in &frame.objects {
+            if !frame.is_owned_by_local(o) {
+                continue;
+            }
+            let Some(unit) = self.game_logic.host_object(o.id) else {
+                continue;
+            };
+            if let Some(id) = unit.dozer_task_repair_target() {
+                reserved.insert(id);
+            }
+            if super::selection::modern_idle_builder(frame, o)
+                && unit.can_repair()
+                && self.planned_orders.points(o.id).next().is_none()
+                && !self
+                    .game_logic
+                    .command_queue
+                    .iter()
+                    .any(|c| c.selected_units.contains(&o.id))
+            {
+                workers.push((0usize, o.position, o.id));
+            }
+            if o.is_structure
+                && !o.destroyed
+                && !o.sold
+                && !o.under_construction
+                && unit.health.current < unit.health.maximum
+                && !unit.rebuild_hole.present
+                && let Some(p) = self.plan_pixel(o.position)
+                && p.cmpge(start.min(end) - glam::Vec2::splat(3.)).all()
+                && p.cmple(start.max(end) + glam::Vec2::splat(3.)).all()
+            {
+                targets.push((o.id, o.position));
+            }
+        }
+        for entry in &self.planned_orders.entries {
+            if let CommandType::Repair { target_id } = entry.command.command_type {
+                reserved.insert(target_id);
+            }
+        }
+        targets.sort_by_key(|(id, _)| id.0);
+        let (lo, hi) = self.presentation_world_bounds();
+        let mut count = 0;
+        let mut outside = 0;
+        for (target_id, point) in targets {
+            if reserved.contains(&target_id) {
+                continue;
+            }
+            let Some((_, (load, _, id))) = workers
+                .iter_mut()
+                .filter_map(|worker| {
+                    let cost =
+                        super::quick_build::local_job_cost(worker.1, point, hi - lo, worker.0)?;
+                    Some((cost, worker))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.2.0.cmp(&b.1.2.0)))
+            else {
+                outside += 1;
+                continue;
+            };
+            self.planned_orders.entries.push(PlannedOrder {
+                command: make(*id, CommandType::Repair { target_id }),
+                point,
+            });
+            *load += 1;
+
+            count += 1;
+        }
+        self.host_push_info_message(&if workers.is_empty() {
+            "No idle repair crews".to_owned()
+        } else if outside > 0 {
+            format!("Repairs queued · {count}   Out of reach · {outside}")
+        } else if count == 0 {
+            "No damaged buildings need repair here".to_owned()
+        } else {
+            format!("Repairs queued · {count}")
+        });
+    }
+}
+
+// Project relative velocities only over the first second of a direct order.
+// The pathfinder still owns each leg and the recorder sees both destinations.
+fn crossing_time(
+    offset: Vec3,
+    relative_velocity: Vec3,
+    clearance: f32,
+    horizon: f32,
+) -> Option<f32> {
+    let speed_sq = relative_velocity.length_squared();
+    if speed_sq < 1. {
+        return None;
+    }
+    let t = -offset.dot(relative_velocity) / speed_sq;
+    (t > 0.
+        && t < horizon
+        && (offset + relative_velocity * t).length_squared() < clearance * clearance)
+        .then_some(t)
+}
+
+impl CnCGameEngine {
+    fn traffic_bend(&self, id: ObjectId, destination: Vec3) -> Option<Vec3> {
+        let unit = FormationDrag::eligible(&self.game_logic, id)?;
+        let from = unit.get_position();
+        let delta = (destination - from).with_y(0.);
+        let speed = unit.effective_max_speed();
+        if speed < 1. || delta.length() < 40. {
+            return None;
+        }
+        let forward = delta.normalize_or_zero();
+        let right = forward.cross(Vec3::Y);
+        let mut horizon = (delta.length() / speed).min(1.);
+        let mut threat = None;
+        for o in &self.last_presentation_frame.as_ref()?.objects {
+            if o.id == id
+                || !o.is_mobile
+                || o.destroyed
+                || o.contained_by.is_some()
+                || o.drawable_hidden
+                || o.move_destination.is_none()
+            {
+                continue;
+            }
+            let offset = o.position - from;
+            if offset.y.abs() > 12.
+                || offset.dot(forward) <= 0.
+                || offset.length_squared() > (speed + 140.).powi(2)
+            {
+                continue;
+            }
+            let Some(other) = FormationDrag::eligible(&self.game_logic, o.id) else {
+                continue;
+            };
+            let velocity = other.movement.velocity.with_y(0.);
+            if velocity.length_squared() < 1. {
+                continue;
+            }
+            let clearance = (unit.selection_radius + other.selection_radius + 3.).clamp(8., 32.);
+            if let Some(t) = crossing_time(
+                offset.with_y(0.),
+                velocity - forward * speed,
+                clearance,
+                horizon,
+            ) {
+                horizon = t;
+                let side = if velocity.dot(right) > 0.5 { -1. } else { 1. };
+                threat = Some((clearance, side));
+            }
+        }
+        let (gap, side) = threat?;
+        let along = (speed * horizon).max(gap);
+        if along + gap >= delta.length() {
+            return None;
+        }
+        let mut bend = from + forward * along + right * side * (gap * 1.25);
+        let (lo, hi) = self.presentation_world_bounds();
+        if bend.x < lo.x || bend.z < lo.z || bend.x > hi.x || bend.z > hi.z {
+            return None;
+        }
+        bend.y = self.sample_presentation_height_under(bend);
+        let clear = |a, b| {
+            self.game_logic
+                .pathfinding_system
+                .line_passable_for_surfaces(a, b, unit.locomotor_surfaces)
+        };
+        (clear(from, bend) && clear(bend, destination)).then_some(bend)
+    }
+
+    pub(super) fn queue_ground_order(&mut self, mut command: GameCommand) {
+        if let CommandType::MoveTo {
+            destination,
+            ref waypoints,
+        } = command.command_type
+            && waypoints.is_empty()
+            && self.modern_production_enabled()
+            && !self.presentation_or_boot_in_replay_game()
+            && command.player_id == self.local_player_id_for_ui()
+            && let [id] = command.selected_units.as_slice()
+            && let Some(bend) = self.traffic_bend(*id, destination)
+        {
+            let mut first = command.clone();
+            first.command_type = CommandType::MoveTo {
+                destination: bend,
+                waypoints: Vec::new(),
+            };
+            self.host_queue_command(first);
+            command.command_type = CommandType::AddWaypoint { destination };
+        }
+        self.host_queue_command(command);
+    }
+}
+
+#[test]
+fn planning_crossing_ignores_parallel_departing_and_late_traffic() {
+    let delta = Vec3::X * 24.;
+    assert_eq!(crossing_time(delta, -Vec3::X * 48., 8., 1.), Some(0.5));
+    assert_eq!(crossing_time(delta, Vec3::ZERO, 8., 1.), None);
+    assert_eq!(crossing_time(delta, Vec3::X * 48., 8., 1.), None);
+    assert_eq!(crossing_time(delta, -Vec3::X * 10., 8., 1.), None);
+    assert_eq!(
+        crossing_time(delta + Vec3::Z * 10., -Vec3::X * 48., 8., 1.),
+        None
+    );
+}
+
+#[test]
+fn planning_segment_hit_clamps_to_visible_leg() {
+    use glam::Vec2;
+    assert_eq!(
+        near_segment(Vec2::new(8., 2.), Vec2::ZERO, Vec2::X * 10.),
+        2.
+    );
+    assert_eq!(near_segment(Vec2::X * 20., Vec2::ZERO, Vec2::X * 10.), 10.);
+    assert_eq!(near_segment(Vec2::Y, Vec2::ZERO, Vec2::ZERO), 1.);
+}
+
+#[test]
+fn planning_balances_last_rank_instead_of_stranding_one_unit() {
+    let drag = FormationDrag {
+        anchor: Vec3::new(20., 0., 90.),
+        movers: (0..5)
+            .map(|i| (ObjectId(i), Vec3::new(i as f32 * 12., 0., 0.)))
+            .collect(),
+        selected: (0..5).map(ObjectId).collect(),
+        spacing: 12.,
+    };
+    let slots = drag.destinations(Vec3::new(56., 0., 90.), (Vec3::ZERO, Vec3::splat(200.)));
+    assert_eq!(slots.iter().filter(|(_, p)| p.z == 90.).count(), 3);
+    assert_eq!(slots.iter().filter(|(_, p)| p.z == 78.).count(), 2);
+}
+fn edit_route(
+    origin: Vec3,
+    route: &[Vec3],
+    start: glam::Vec2,
+    end: glam::Vec2,
+    point: Vec3,
+    project: impl Fn(Vec3) -> Option<glam::Vec2>,
+) -> Option<Vec<Vec3>> {
+    let mut goals = route.to_vec();
+    let mut last = project(origin);
+    let mut node = None;
+    let mut edge = None;
+    let mut best_node = 14.;
+    let mut best_edge = 10.;
+    for (i, &goal) in route.iter().enumerate() {
+        let pixel = project(goal);
+        if let Some(p) = pixel {
+            if p.distance(start) < best_node {
+                best_node = p.distance(start);
+                node = Some(i);
+            }
+            if let Some(a) = last {
+                let d = near_segment(start, a, p);
+                if d < best_edge {
+                    best_edge = d;
+                    edge = Some(i);
+                }
+            }
+        }
+        last = pixel;
+    }
+    if let Some(i) = node {
+        if start.distance(end) <= 4. {
+            goals.remove(i);
+        } else {
+            goals[i] = point;
+        }
+    } else if let Some(i) = edge {
+        goals.insert(i, point);
+    } else {
+        return None;
+    }
+    Some(goals)
+}
+
+#[test]
+fn planning_edit_preserves_unaffected_stops() {
+    use glam::Vec2;
+    let route = [Vec3::X * 50., Vec3::X * 100.];
+    let edit = |x: f32, y: f32| {
+        edit_route(
+            Vec3::ZERO,
+            &route,
+            Vec2::new(x, 0.),
+            Vec2::new(x, y),
+            Vec3::new(x, 0., y),
+            |p| Some(Vec2::new(p.x, p.z)),
+        )
+    };
+    assert_eq!(edit(50., 0.).unwrap(), [route[1]]);
+    assert_eq!(edit(50., 20.).unwrap(), [Vec3::new(50., 0., 20.), route[1]]);
+    assert_eq!(
+        edit(75., 30.).unwrap(),
+        [route[0], Vec3::new(75., 0., 30.), route[1]]
+    );
+    assert!(edit(130., 0.).is_none());
 }

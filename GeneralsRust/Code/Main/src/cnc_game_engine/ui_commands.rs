@@ -2019,7 +2019,7 @@ impl CnCGameEngine {
     fn admit_order(&mut self, command: crate::command_system::GameCommand, append: bool) {
         self.host_play_input_command_voice(&command);
         if let Some(command) = self.plan_user_order(command, append) {
-            self.host_queue_command(command);
+            self.queue_ground_order(command);
         }
     }
 

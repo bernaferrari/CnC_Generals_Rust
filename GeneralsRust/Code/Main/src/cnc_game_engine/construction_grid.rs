@@ -194,7 +194,7 @@ impl CnCGameEngine {
         }
         for (i, (name, facing, point)) in sites.iter().enumerate() {
             if self.planned_orders.site_waiting_at(*point)
-                || !self.arm_planned_build(name.clone(), *facing, *point)
+                || !self.arm_build_near(name.clone(), *facing, *point, true)
             {
                 continue;
             }

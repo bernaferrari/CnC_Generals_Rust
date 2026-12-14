@@ -1290,6 +1290,11 @@ impl GeneralsGpuiHostView {
             return;
         }
         let mods = keystroke.modifiers;
+        if pressed && let Some(engine) = self.engine.as_mut()
+            && self.build_plans.name_key(engine,keystroke) {
+            self.translated.insert(keystroke.key.clone(),None);
+            return;
+        }
         if pressed && keystroke.key == "escape" && self.hand.anchor.take().is_some() {
             return;
         }

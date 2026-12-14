@@ -138,7 +138,21 @@ impl CnCGameEngine {
         facing: f32,
         position: glam::Vec3,
     ) -> bool {
-        if !self.modern_camera_enabled() || self.live_multiplayer.is_some() || !position.is_finite() || !facing.is_finite() {
+        self.arm_build_near(template, facing, position, false)
+    }
+
+    pub(super) fn arm_build_near(
+        &mut self,
+        template: String,
+        facing: f32,
+        position: glam::Vec3,
+        scheduled: bool,
+    ) -> bool {
+        if !self.modern_camera_enabled()
+            || self.live_multiplayer.is_some()
+            || !position.is_finite()
+            || !facing.is_finite()
+        {
             return false;
         }
         let Some(frame) = self.last_presentation_frame.as_ref() else {
@@ -151,28 +165,51 @@ impl CnCGameEngine {
             self.host_push_info_message("This structure is unavailable in this mission.");
             return false;
         }
+        let (min, max) = self.presentation_world_bounds();
         let mut workers = frame
             .objects
             .iter()
-            .filter(|worker| {
-                worker.contained_by.is_none()
-                    && super::selection::modern_idle_builder(frame, worker)
+            .filter(|worker| super::selection::modern_idle_builder(frame, worker))
+            .filter_map(|worker| {
+                let id = worker.id;
+                let jobs = self.planned_orders.points(id).count()
+                    + self
+                        .game_logic
+                        .command_queue
+                        .iter()
+                        .filter(|c| {
+                            c.selected_units.contains(&id)
+                                && matches!(
+                                    c.command_type,
+                                    crate::command_system::CommandType::DozerConstruct { .. }
+                                        | crate::command_system::CommandType::Repair { .. }
+                                )
+                        })
+                        .count();
+                let score = if scheduled {
+                    local_job_cost(worker.position, position, max - min, jobs)?
+                } else {
+                    if jobs != 0 {
+                        return None;
+                    }
+                    worker.position.distance_squared(position)
+                };
+                Some((score, worker))
             })
             .collect::<Vec<_>>();
-        workers.sort_by(|a, b| {
-            a.position
-                .distance_squared(position)
-                .total_cmp(&b.position.distance_squared(position))
-                .then(a.id.0.cmp(&b.id.0))
-        });
-        let Some(worker) = workers.into_iter().find(|worker| {
+        workers.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.0.cmp(&b.1.id.0)));
+        let Some(worker) = workers.into_iter().map(|(_, w)| w).find(|worker| {
             self.game_logic.get_object(worker.id).is_some_and(|obj| {
                 self.game_logic
                     .receiving_build_authorized(obj, &template, "DOZER_CONSTRUCT")
                     == Some(true)
             })
         }) else {
-            self.host_push_info_message("No idle builder can construct this building.");
+            self.host_push_info_message(if scheduled {
+                "No nearby idle builder · Site kept in plan"
+            } else {
+                "No idle builder can construct this building."
+            });
             return false;
         };
         let builder = worker.id;
@@ -187,4 +224,27 @@ impl CnCGameEngine {
         self.sync_pending_structure_placement_cursor();
         self.pending_structure_placement.is_some()
     }
+}
+
+// Always measure from the actual worker, never from the last planned site.
+// A chain of nearby sites must not relay a dozer across the entire map.
+pub(super) fn local_job_cost(
+    worker: glam::Vec3,
+    site: glam::Vec3,
+    span: glam::Vec3,
+    jobs: usize,
+) -> Option<f32> {
+    let radius = (span.x.min(span.z) * 0.18).min(300.);
+    let distance = (worker - site).with_y(0.).length();
+    (distance <= radius).then_some(distance + jobs as f32 * 90.)
+}
+
+#[test]
+fn planning_locality_beats_an_empty_remote_queue() {
+    use glam::Vec3;
+    let cost = |d, j| local_job_cost(Vec3::X * d, Vec3::ZERO, Vec3::splat(2400.), j);
+    assert!(cost(1400., 0).is_none());
+    assert!(cost(40., 1).unwrap() > cost(65., 0).unwrap());
+    assert!(cost(40., 1).unwrap() < cost(265., 0).unwrap());
+    assert!(local_job_cost(Vec3::X * 200., Vec3::ZERO, Vec3::splat(800.), 0).is_none());
 }

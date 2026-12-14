@@ -97,11 +97,15 @@ In Snap mode the faint outer tiles show **candidate centers** for the selected b
 
 ### Planning and recovery
 
-In offline matches with Modern controls and the native GPUI HUD, these tools use the local player's current match. Favorites and copied layouts reset when you leave the match.
+Use Modern controls and the native GPUI HUD in offline matches. The clipboard and staged orders reset each match. Named layouts and the four shortcut slots are stored in your profile in `BuildLibrary.json`.
 
 | Action | Control |
 | --- | --- |
-| Pin a building and its facing | Ctrl + Alt + 1–4 while placing or hovering your building |
+| Pin a building or saved layout | Ctrl + Alt + 1–4 while placing or hovering your building or previewing a saved layout |
+| Save a staged layout | Save or Ctrl + Alt + S, then type a name and press Enter. Esc cancels |
+| Cycle saved layouts | Library or Ctrl + Alt + L. This replaces the staged preview |
+| Edit a route | Select one ground unit with Shift waypoints. Hold Ctrl + Alt and drag a stop to move it, drag a segment to insert a stop, or click a stop to remove it |
+| Repair an area | With no active single-unit waypoint route selected, hold Ctrl + Alt and drag a box around your damaged buildings |
 | Recall a favorite | Choose its slot with a builder selected, or press Alt + Shift + 1–4 |
 | Copy a layout | Select buildings and press Ctrl + Alt + C. With no buildings selected, point at one of your buildings |
 | Place or reposition a plan at the pointer | Ctrl + Alt + V |
@@ -119,7 +123,11 @@ In offline matches with Modern controls and the native GPUI HUD, these tools use
 
 Before you copy your first layout, Ctrl + Alt + V retains its original action of cycling ready special-power buildings.
 
-**Queue layout** sends the sites in numbered order. Rejected sites stay on the map for correction. Bright numbers mark waiting orders, and the first waiting site is gold. Undo leaves construction already in progress alone. **Build next** uses an eligible idle builder and the normal placement checks. **Skip** removes the first planned site. **Clear** discards the remaining plan. None of these controls undo orders already sent to the simulation. **Rebuild** opens a placement preview with the original facing. Confirm it like any other building.
+**Queue layout** assigns sites in numbered order to nearby eligible idle builders. Each assignment adds 90 world units to that builder’s travel score so a second local crew can help. Auto-assignment uses a straight-line radius of 18% of the shorter map dimension, capped at 300 world units. This also applies to **Build next** and area repair. A distant idle builder stays put even when there is no local crew. Move one closer and retry. Manual placement still uses the selected builder.
+
+**Alt + right-drag** balances the ranks and reduces crossing on approach. For single-unit ground moves and formation slots the game checks for crossing friendly traffic at order time. It can insert a short pathfinder-checked bend before the original destination. A change of direction later in the trip still uses normal collision handling.
+
+**Queue layout** keeps sites that lack an eligible builder. Rejected sites stay on the map for correction. Bright numbers mark waiting orders, and the first waiting site is gold. Undo leaves construction already in progress alone. **Build next** uses an eligible idle builder and the normal placement checks. **Skip** removes the first planned site. **Clear** discards the remaining plan. None of these controls undo orders already sent to the simulation. **Rebuild** opens a placement preview with the original facing. Confirm it like any other building.
 
 The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
 

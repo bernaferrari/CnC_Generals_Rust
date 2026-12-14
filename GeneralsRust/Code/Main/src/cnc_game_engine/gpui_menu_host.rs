@@ -283,7 +283,7 @@ pub(super) struct GpuiMenuHost {
     unavailable: bool,
     shell_backdrop: Option<ShellBackdrop>,
     menu_artwork: Option<MenuArtCache>,
-    user_data_root: Option<PathBuf>,
+    pub(super) user_data_root: Option<PathBuf>,
     browser: save_browser::SaveBrowser,
     pub(super) restore: Option<restore::Restore>,
     pub(super) loading_video: loading_video::LoadingVideo,

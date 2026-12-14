@@ -276,7 +276,7 @@ impl CnCGameEngine {
         0
     }
 
-    fn align_build_point(&self, point: Vec3) -> Vec3 {
+    pub(in crate::cnc_game_engine) fn align_build_point(&self, point: Vec3) -> Vec3 {
         if self.build_grid_mode() != 2 {
             return point;
         }
@@ -413,6 +413,10 @@ impl CnCGameEngine {
         self.selection_start_screen = Some(self.mouse_position);
         self.left_click_release_behavior = LeftMouseReleaseBehavior::Selection;
         let mouse_pos = self.mouse_world_position;
+        self.planned_orders.editing = self.planning_gesture_enabled();
+        if self.planned_orders.editing {
+            return;
+        }
 
         // C++ GameClient.cpp:276-280 attach order (lower number first):
         // PlaceEventTranslator 30, GUICommandTranslator 40, SelectionTranslator
@@ -963,6 +967,12 @@ impl CnCGameEngine {
         };
 
         let end = self.mouse_world_position;
+        if std::mem::take(&mut self.planned_orders.editing) {
+            if let Some(anchor) = selection_start_screen {
+                self.finish_planning_gesture(anchor);
+            }
+            return;
+        }
 
         // A map-target, structure placement, force attack, or double-click
         // selection already consumed the press edge.  C++'s higher-priority
