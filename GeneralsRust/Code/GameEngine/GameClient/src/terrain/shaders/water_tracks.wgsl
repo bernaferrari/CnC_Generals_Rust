@@ -13,10 +13,15 @@ fn fs_track(in: VertexOutput) -> @location(0) vec4<f32> {
     );
     var coverage = tex.a;
     if ((i32(camera.position.w) & 4) != 0) {
-        let p = in.world_position.xz * 1.45;
+        let t = select(0.0, camera.time, (i32(camera.position.w) & 8) != 0);
+        let swell = water_swell(in.world_position.xz * 3.1, t);
+        let p = in.world_position.xz * 1.45 + swell.xy * 9.0;
         let lace = sin(p.x + 2.2 * sin(p.y)) * cos(1.72 * p.y - p.x);
         let resolve = 1.0 - smoothstep(0.5, 2.5, length(fwidth(p)));
-        coverage += 0.76 * lace * resolve * coverage * (1.0 - coverage);
+        // Modulate foam density along long strips without spilling into
+        // transparent texels or exposing the ends of adjacent strips.
+        coverage *= 0.72 + 0.33 * swell.z;
+        coverage += 0.84 * lace * resolve * coverage * (1.0 - coverage);
     }
     return vec4<f32>(in.color * tex.rgb * shade, clamp(coverage * in.alpha, 0.0, 1.0));
 }

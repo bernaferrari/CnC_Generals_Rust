@@ -77,18 +77,32 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
 // (-m_riverVOrigin + vScale*i + wobble, W3DWater.cpp:2834-2841), NOT here —
 // the vertex phase is recomputed every frame from river_v_origin.
 fn shade_water(in: VertexOutput) -> vec4<f32> {
-    let t0_a = textureSample(river_texture, river_sampler, in.tex_coords);
+    let flags = i32(camera.position.w);
+    var uv = in.tex_coords;
+    var weight = 0.30;
+    var swell = vec3f(0.0);
+    if ((flags & 4) != 0) {
+        swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
+        uv += swell.xy;
+        weight = swell.z;
+    }
+    let t0_a = textureSample(river_texture, river_sampler, uv);
     // Gentle counter-scrolling secondary wave sample breaks static texture repetition.
-    let wave_uv_b = in.tex_coords * 0.73 + vec2<f32>(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
+    var wave_uv_b = in.tex_coords * 0.73 + vec2<f32>(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
+    if ((flags & 4) != 0) {
+        // Keep downstream movement on flowing rivers. Open water can
+        // rotate its second ripple layer freely.
+        wave_uv_b = select(wave_uv_b - swell.yx, crossing_uv(in.tex_coords, swell), river.is_trapezoid > 0.5);
+    }
     let t0_b = textureSample(river_texture, river_sampler, wave_uv_b);
-    let t0 = mix(t0_a, t0_b, 0.30);
+    let t0 = mix(t0_a, t0_b, weight);
 
-    let t1 = textureSample(sparkle_texture, river_sampler, in.tex_coords);
+    let t1 = textureSample(sparkle_texture, river_sampler, uv);
     // C++ stage 2: camera-space world XZ * NOISE_REPEAT_FACTOR + m_riverVOrigin
     // (setupJbaWaterShader texture transform, W3DWater.cpp:229-233).
     let noise_uv = in.world_position.xz * river.noise_repeat
         + vec2<f32>(river.river_v_origin, river.river_v_origin);
-    let t2 = textureSample(noise_texture, river_sampler, noise_uv);
+    let t2 = textureSample(noise_texture, river_sampler, noise_uv - swell.yx);
 
     var rgb = in.color * t0.rgb;
     var alpha = clamp(t0.a * in.alpha, 0.0, 1.0);

@@ -57,21 +57,26 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
     let phase = input.world_position;
     let weight = 1.0 - smoothstep(0.0, 0.25, dot(p, p));
+    let phase_offset = phase.xy * 8.0 + vec2f(0.31, -0.68) * phase.z;
+    let eddies = vec2f(wisp_noise(p * 4.2 + phase_offset),
+                       wisp_noise(p.yx * 5.7 - phase_offset));
     let turn = (phase.x - 0.5) * (phase.z * 1.6 - 0.6);
-    let curl = vec2f(-p.y, p.x) * turn + (phase.xy - 0.5) * 0.12;
+    let curl = vec2f(-p.y, p.x) * turn + (phase.xy - 0.5) * 0.12
+        + eddies * (0.09 + 0.08 * phase.z);
     let uv = input.tex_coord + curl * weight;
     let puff = textureSample(particle_texture, particle_sampler, uv);
     // A second, slower eddy lifts detail out of flat cloud masks.
     let detail_uv = 0.5 + vec2f(p.y, -p.x) * 0.84 - curl * (0.5 * weight);
     let detail = textureSample(particle_texture, particle_sampler, clamp(detail_uv, vec2f(0.01), vec2f(0.99)));
-    let fade = 1.0 - smoothstep(0.15, 0.25, dot(p, p));
+    let fade = 1.0 - smoothstep(0.08, 0.25, dot(p, p) + 0.055 * eddies.x);
     let coverage = puff.a * (0.73 + 0.33 * detail.a) + 0.11 * detail.a * (1.0 - puff.a);
     // Keep the stock silhouette. Increase contrast in thin filaments,
     // with less modulation where dense smoke already blocks the background.
     let flow = uv + phase.xy + vec2f(0.04, -0.12) * phase.z;
     let billow = wisp_noise(flow * 15.0);
     let fine = wisp_noise(vec2f(flow.x + flow.y, flow.y - flow.x) * 36.0 - phase.xy);
-    let density = coverage * (1.0 + (0.52 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
+    let density = coverage * (1.0 + 0.28 * eddies.y
+        + (0.68 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
     let alpha = clamp(density * input.color.a * input.alpha * fade * smoothstep(0.0, 1.0, input.clearance), 0.0, 1.0);
     return vec4f(input.color.rgb * puff.rgb * (1.0 + 0.10 * fine), alpha);
 }
@@ -191,9 +196,18 @@ fn fs_puff(input: VertexOutput) -> @location(0) vec4f {
 
 @fragment
 fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
+    // Continuous world-space eddies along the entire flight path. The
+    // narrow axis of the retail 16x64 contrail is its alpha cross-section.
     let p = input.world_position;
-    let curl = wisp_noise(p.xy*0.21 + p.z*vec2f(0.09,-0.17));
-    let weight = 1.0 - smoothstep(0.0,0.5,abs(input.tex_coord.y-0.5));
-    let tex = textureSample(particle_texture,particle_sampler,input.tex_coord+vec2f(0.0,0.12*curl*weight));
-    return soft_surface(input,tex,vec3f(1.0 + 0.09*curl),1.0 + 0.31*curl);
+    let q = p.xy + p.z * vec2f(0.57, -0.83);
+    let curl = wisp_noise(q * 0.058);
+    let fringe = wisp_noise(q * 0.24 + vec2f(0.0, 4.8));
+    let across = input.tex_coord.y;
+    let fade = 1.0 - smoothstep(0.32, 0.5, abs(across - 0.5));
+    let v = across + (0.19 * curl + 0.07 * fringe) * fade;
+    let size = textureDimensions(particle_texture);
+    let uv = select(vec2f(input.tex_coord.x, v), vec2f(v, 0.5 + 0.78 * curl), size.y > size.x);
+    let tex = textureSample(particle_texture, particle_sampler, uv);
+    return soft_surface(input, tex, vec3f(1.0 + 0.09 * fringe),
+                        fade * (0.93 + 0.41 * curl + 0.24 * fringe));
 }

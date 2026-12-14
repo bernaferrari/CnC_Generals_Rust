@@ -104,6 +104,27 @@ fn vs_main(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput 
     return expand_particle(vertex, particle);
 }
 
+// Join neighboring particle centers in source space. A screen-space angle
+// loses altitude and turns a steep descent into a horizontal dash.
+@vertex
+fn vs_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    let delta = particle.uv_rect.xyz;
+    let view = transpose(uniforms.view_matrix);
+    let side = cross(view[2].xyz, delta);
+    let normal = side * inverseSqrt(max(dot(side, side), 1e-10));
+    let width = mix(particle.uv_rect.w, particle.size.y, vertex.tex_coord.x);
+    let offset = delta * vertex.corner.x + normal * (width * vertex.corner.y);
+    let world = particle.position + offset;
+    var out: VertexOutput;
+    out.position = uniforms.projection_matrix * (uniforms.view_matrix * vec4f(world, 1.0));
+    out.tex_coord = vertex.tex_coord;
+    out.color = particle.color;
+    out.alpha = particle.alpha;
+    out.world_position = world;
+    out.clearance = dot(particle.contact_plane, vec4f(offset, 1.0));
+    return out;
+}
+
 @vertex
 fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     var output = expand_particle(vertex, particle);

@@ -249,7 +249,9 @@ fn fs_beacon(input: VertexOutput) -> @location(0) vec4f {
 // Segment X is its length. Keep the ends open to meet adjacent segments.
 @fragment
 fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
-    let tex = textureSample(particle_texture,particle_sampler,input.tex_coord);
+    let size = textureDimensions(particle_texture);
+    let uv = select(input.tex_coord, input.tex_coord.yx, size.y > size.x);
+    let tex = textureSample(particle_texture, particle_sampler, uv);
     let cross_section = abs(input.tex_coord.y - 0.5);
     let width = max(fwidth(cross_section),0.025);
     let core = exp2(-44.0*cross_section*cross_section);

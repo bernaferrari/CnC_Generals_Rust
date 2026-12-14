@@ -1095,14 +1095,18 @@ impl TerrainVisualImpl {
             .vertices
             .iter()
             .map(|vertex| {
-                OverlayGpuVertex::from_cpp_xyzduv(
+                let mut overlay = OverlayGpuVertex::from_cpp_xyzduv(
                     vertex.x,
                     vertex.y,
                     vertex.z,
                     vertex.diffuse,
                     vertex.u1,
                     vertex.v1,
-                )
+                );
+                // RGB is already unpacked into overlay.color. Reuse the spare
+                // packed lane without changing the overlay vertex stride.
+                overlay.diffuse = vertex.variation;
+                overlay
             })
             .collect();
         let gpu_indices: Vec<u32> = baked.indices.iter().map(|index| *index as u32).collect();

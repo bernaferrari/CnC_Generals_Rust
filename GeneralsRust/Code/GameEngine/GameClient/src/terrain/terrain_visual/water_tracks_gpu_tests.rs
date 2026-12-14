@@ -430,6 +430,18 @@ fn usa05_polygon_water_uses_the_mounted_map_standing_texture() {
         };
         let authored = read(&mut visual);
         assert!(authored.chunks_exact(4).any(|pixel| pixel[..3] != [0; 3]));
+        // Use the mounted map texture to exercise the live polygon shader.
+        // Vary just the camera clock, leaving the authored vertex scroll fixed.
+        visual.set_surface_detail(true, false);
+        let swell = read(&mut visual);
+        assert_ne!(swell, authored);
+        visual.time = 4.0;
+        assert_ne!(read(&mut visual), swell);
+        visual.set_surface_detail(true, true);
+        assert_eq!(read(&mut visual), swell);
+        visual.set_surface_detail(false, false);
+        assert_eq!(read(&mut visual), authored);
+        visual.time = 0.0;
         let initially_shared = visual.river_gpu.river_tex == visual.water_texture;
         assert_eq!(
             Path::new(&visual.bound_standing_water_texture)
@@ -1470,7 +1482,7 @@ fn set_water_test_camera(
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),
         camera_position: [0.0, 0.0, 0.0, f32::from(visual.surface_detail_flags)],
-        time: 0.0,
+        time: visual.time,
         grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
         fog_color: [0.0; 4],
         fog_range: [0.0; 4],

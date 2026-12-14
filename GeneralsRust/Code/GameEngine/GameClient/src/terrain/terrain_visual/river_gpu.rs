@@ -106,6 +106,7 @@ impl TerrainVisualImpl {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("../shaders/projected_shroud_sample.wgsl"),
+                    include_str!("../shaders/water_swell.wgsl"),
                     include_str!("../shaders/water_river.wgsl"),
                 )
                 .into(),
@@ -252,7 +253,10 @@ impl TerrainVisualImpl {
         });
         let sea_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Sea water bump+reflection shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/water_sea.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../shaders/water_swell.wgsl"),
+                include_str!("../shaders/water_sea.wgsl"),
+            ).into()),
         });
         let make_sea_pipeline = |label: &str, blend: wgpu::BlendState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {

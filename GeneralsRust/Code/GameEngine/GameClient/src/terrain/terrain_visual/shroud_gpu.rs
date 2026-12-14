@@ -146,6 +146,7 @@ impl TerrainVisualImpl {
                 label: Some("Shrouded water tracks"),
                 source: wgpu::ShaderSource::Wgsl(concat!(
                     include_str!("../shaders/projected_shroud_sample.wgsl"),
+                    include_str!("../shaders/water_swell.wgsl"),
                     include_str!("../shaders/water.wgsl"),
                     include_str!("../shaders/water_tracks.wgsl"),
                 ).into()),

@@ -61,7 +61,10 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let flags = i32(camera.position.w);
     if ((flags & 4) != 0) {
         let t = select(0.0, camera.time, (flags & 8) != 0);
-        let p = in.world_position.xz * 0.31;
+        let swell = water_swell(in.world_position.xz, t);
+        let cross_wave = textureSample(water_texture, water_sampler, crossing_uv(in.tex_coords, swell));
+        rgb = mix(rgb, in.color * cross_wave.rgb, swell.z);
+        let p = in.world_position.xz * 0.31 + swell.xy * 5.0;
         let bend = sin(p.y + t) + sin(0.73 * p.x - t);
         let caustic = abs(sin(p.x + bend) + cos(p.y - bend * 0.65));
         let resolve = 1.0 - smoothstep(0.3, 1.25, length(fwidth(p)));

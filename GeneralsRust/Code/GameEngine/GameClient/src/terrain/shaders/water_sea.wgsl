@@ -90,18 +90,30 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // staying driven by the 32-frame animated bump array.
     let drift_a = vec2<f32>(camera.time * 0.014, camera.time * 0.009);
     let drift_b = vec2<f32>(-camera.time * 0.010, camera.time * 0.015);
-    let bump_uv_a = in.world_position.xz * 0.0115 + drift_a;
-    let bump_uv_b = in.world_position.xz * 0.0067 + drift_b;
+    let flags = i32(camera.position.w);
+    let enhanced = (flags & 4) != 0;
+    var swell = vec3f(0.0);
+    var bump_uv_a = in.world_position.xz * 0.0115 + drift_a;
+    var bump_uv_b = in.world_position.xz * 0.0067 + drift_b;
+    if (enhanced) {
+        swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
+        bump_uv_a += swell.xy;
+        bump_uv_b -= swell.yx;
+    }
     let bump_a = textureSample(bump_texture, water_sampler, bump_uv_a, frame_a);
     let bump_b = textureSample(bump_texture, water_sampler, bump_uv_b, frame_b);
-    let bump_rg = mix(bump_a.rg, bump_b.rg, 0.45);
+    let bump_rg = mix(bump_a.rg, bump_b.rg, select(0.45, swell.z, enhanced));
     let bump_h = mix(bump_a.b, bump_b.b, 0.45);
     let duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
 
     // Stage 0: seamless world-space standing water albedo + gentle ripple relief
     // modulated by baked terrain-light vertex diffuse.
     let albedo_uv = in.world_position.xz * 0.0085 + drift_a * 0.35 + duv * 0.55;
-    let base = textureSample(water_texture, water_sampler, albedo_uv);
+    var base = textureSample(water_texture, water_sampler, albedo_uv + swell.xy);
+    if (enhanced) {
+        let cross_wave = textureSample(water_texture, water_sampler, crossing_uv(albedo_uv, swell));
+        base = mix(base, cross_wave, swell.z);
+    }
     let bump_luma = mix(0.92, 1.08, bump_h);
     let stage0 = in.color * base.rgb * bump_luma;
 
@@ -146,9 +158,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         + refl.rgb * spec
         + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
 
-    if ((i32(camera.position.w) & 4) != 0) {
+    if (enhanced) {
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
-        rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), 0.41 * breaking);
+        rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
     }
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {

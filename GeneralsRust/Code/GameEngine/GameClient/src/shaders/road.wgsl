@@ -91,29 +91,52 @@ fn road_detail(color: vec4f, p: vec2f) -> vec4f {
     return vec4f(color.rgb * tint * (1.0 + 0.17 * grit + 0.085 * wear), color.a);
 }
 
+struct ScorchOutput {
+    @builtin(position) clip_position: vec4f,
+    @location(0) color: vec3f,
+    @location(1) tex_coords: vec2f,
+    @location(2) local: vec2f,
+    @location(3) world_xz: vec2f,
+    @location(4) @interpolate(flat) cell_gain: vec3f,
+}
+
+@vertex
+fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
+    let key = vertex.packed_diffuse;
+    let tile = key & 15u;
+    let center = vec2f(f32(tile % 3u), f32(tile / 3u)) * 1.5 + 0.5;
+    let angle = f32((key >> 4u) & 255u) * 0.024543693;
+    let spin = vec2f(cos(angle), sin(angle));
+    let stretch = 1.0 + 0.36 * f32((key >> 12u) & 255u) / 255.0;
+    let gain = 0.59 + 0.34 * f32(key >> 20u) / 4095.0;
+    let delta = vertex.tex_coords * 4.0 - center;
+    let local = vec2f(dot(delta, spin), dot(delta, vec2f(-spin.y, spin.x)) * stretch);
+    return ScorchOutput(camera.view_proj * vec4f(vertex.position, 1.0), vertex.color,
+        vertex.tex_coords, local, vertex.position.xz, vec3f(center, gain));
+}
+
 @fragment
-fn fs_scorch(in: VertexOutput) -> @location(0) vec4f {
-    let soot = fs_texture_diffuse_color(in);
+fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
+    if ((u32(camera.position.w) & 4u) == 0u) {
+        return textureSample(road_texture, road_sampler, in.tex_coords) * vec4f(in.color, 1.0);
+    }
+    // The mesh extends to whole terrain cells. Never sample another decal
+    // from the atlas when a small impact straddles a grid boundary.
+    let p = in.local;
     let scale = length(fwidth(in.world_xz));
-    if ((u32(camera.position.w) & 4u) == 0u) { return soot; }
-    // BaseHeightMap uses a 3x3 atlas with half-tile gutters. Keep each
-    // mark inside its authored coverage even on a sloping receiver.
-    let uv = in.tex_coords * 4.0 - 0.5;
-    let p = uv - 1.5 * round(uv / 1.5);
     let ash = surface_noise(in.world_xz * 1.3) * (1.0 - smoothstep(0.24, 0.8, scale));
     let fracture = surface_noise(in.world_xz * 0.47);
-    let r = length(p) + 0.032 * fracture + 0.014 * ash;
-    let bowl = 1.0 - smoothstep(0.06, 0.32, r);
-    let rim = 1.0 - smoothstep(0.012, 0.084, abs(r - 0.32));
-    let light = dot(p, vec2f(-1.7, 2.2));
-    // A charred core with an uneven ridge of pale ejecta. Keep the
-    // damaged footprint fixed in the world as the viewer zooms.
-    let cracks = (1.0 - smoothstep(0.01, 0.065, abs(fracture + ash * 0.23)))
-        * (1.0 - smoothstep(0.28, 1.2, scale));
-    let relief = 1.0 - bowl * (0.31 + 0.24 * cracks)
-        + rim * (0.21 * light + 0.16 * smoothstep(0.04, 0.36, ash)) + 0.30 * ash;
-    let edge = smoothstep(0.22, 0.46, r);
-    return vec4f(soot.rgb * relief, soot.a * (1.0 - edge * (0.24 + 0.42 * fracture)));
+    let warp = vec2f(fracture, surface_noise(in.world_xz * 0.21 + 9.2)) * 0.093;
+    let r = length(p + warp) + 0.026 * ash;
+    let uv = (in.cell_gain.xy + clamp(p + warp, vec2f(-0.49), vec2f(0.49))) * 0.25;
+    let soot = textureSample(road_texture, road_sampler, uv);
+    let bowl = 1.0 - smoothstep(0.04, 0.26, r);
+    let rim = 1.0 - smoothstep(0.012, 0.082, abs(r - 0.29));
+    let grit = max(0.0, 0.5 + ash + 0.42 * fracture);
+    let edge = 1.0 - smoothstep(0.23, 0.47, r);
+    let coverage = edge * in.cell_gain.z * (0.88 + 0.22 * fracture + 0.22 * ash);
+    let color = soot.rgb * (1.0 - 0.35 * bowl) + vec3f(0.15, 0.12, 0.09) * rim * grit;
+    return vec4f(color * in.color, saturate(soot.a * coverage));
 }
 
 @fragment

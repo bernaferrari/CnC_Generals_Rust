@@ -68,6 +68,8 @@ pub struct ScorchVertex {
     pub diffuse: u32,
     pub u1: f32,
     pub v1: f32,
+    /// Presentation-only atlas cell and stable per-impact rotation/scale.
+    pub(crate) variation: u32,
 }
 
 /// Baked scorch overlay (CPU mirror of `m_vertexScorch` / `m_indexScorch`).
@@ -227,6 +229,12 @@ impl TerrainScorchBuffer {
             );
             let u_offset = (ty % SCORCH_PER_ROW) as f32 * 1.5;
             let v_offset = (ty / SCORCH_PER_ROW) as f32 * 1.5;
+            // Seed once per impact, independent of draw order and gameplay RNG.
+            let mut seed = loc[0].to_bits().rotate_left(13) ^ loc[1].to_bits() ^ radius.to_bits().rotate_left(7);
+            seed ^= seed >> 16;
+            seed = seed.wrapping_mul(0x7feb_352d);
+            seed ^= seed >> 15;
+            let variation = (seed << 4) | ty as u32;
             let diameter = 2.0 * radius;
             let atlas_width = SCORCH_PER_ROW as f32 + 1.0;
             for j in min_y..max_y {
@@ -247,6 +255,7 @@ impl TerrainScorchBuffer {
                         diffuse,
                         u1,
                         v1,
+                        variation,
                     });
                 }
             }
@@ -377,6 +386,22 @@ mod tests {
         fn flip_state(&self, _x: i32, _y: i32) -> bool {
             self.flip
         }
+    }
+
+    #[test]
+    fn scorch_variation_is_per_impact_and_preserves_the_atlas_cell() {
+        crate::test_support::ensure_ambient_host();
+        let bake = |x| {
+            let mut buffer = TerrainScorchBuffer::new();
+            buffer.add_scorch([x, 10.0, 0.0], 15.0, 7);
+            let mesh = buffer.update_scorches(&MockHeight { flip: false }, 0xFFFFFFFF);
+            let variation = mesh.vertices[0].variation;
+            assert_eq!(variation & 15, 7);
+            assert!(mesh.vertices.iter().all(|v| v.variation == variation));
+            variation
+        };
+        assert_eq!(bake(10.0), bake(10.0));
+        assert_ne!(bake(10.0), bake(20.0));
     }
 
     #[test]

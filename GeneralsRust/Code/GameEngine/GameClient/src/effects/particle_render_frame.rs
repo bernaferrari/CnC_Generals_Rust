@@ -6,8 +6,7 @@ use super::*;
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let info = system.info();
     let template = system.template();
-    // Streaks and six-layer volumes retain their original vertex data. Their
-    // shaders use the existing UVs and never consume the sprite phase lanes.
+    // Enhanced streaks use the atlas lane for a 3D segment and starting width.
     if template.field_shader == FieldShader::Auto
         && info.particle_type_name.eq_ignore_ascii_case(&template.info().particle_type_name)
     {
@@ -531,7 +530,7 @@ impl ParticleRenderFrame {
                 .iter()
                 .filter(|p| p.is_draw_alive())
                 .count();
-            batch.add_streak_polyline(system);
+            append_streak_polyline(&mut batch.vertices, system, field == FieldShader::Trail);
             self.particles_rendered += batch.vertices.len().saturating_sub(before);
             self.source_particle_count += source_before;
         } else if info.particle_type == ParticleType::VolumeParticle {

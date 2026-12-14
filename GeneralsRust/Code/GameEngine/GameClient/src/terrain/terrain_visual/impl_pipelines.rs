@@ -375,7 +375,10 @@ impl TerrainVisualImpl {
     fn create_water_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Water Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("../shaders/water.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../shaders/water_swell.wgsl"),
+                include_str!("../shaders/water.wgsl"),
+            ).into()),
         });
 
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
@@ -598,7 +601,7 @@ impl TerrainVisualImpl {
             true,
         ));
         self.scorch_pipeline = Some(ground_overlay_pipeline(
-            "Scorch relief", "vs_main", RoadVertex::desc(), "fs_scorch", false,
+            "Scorch relief", "vs_scorch", RoadVertex::desc(), "fs_scorch", false,
         ));
         self.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
             "Terrain Alpha Pipeline",

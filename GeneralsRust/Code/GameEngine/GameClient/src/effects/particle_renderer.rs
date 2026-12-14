@@ -347,7 +347,7 @@ impl ParticleBatch {
 
     /// C++ `StreakLineClass`: one ribbon through all live particles.
     pub fn add_streak_polyline(&mut self, system: &ParticleSystem) {
-        append_streak_polyline(&mut self.vertices, system);
+        append_streak_polyline(&mut self.vertices, system, false);
         self.dirty = true;
     }
 
@@ -446,7 +446,7 @@ pub fn bake_particle_system_gpu_mesh(system: &ParticleSystem) -> Vec<ParticleVer
         return vertices;
     }
     if info.particle_type == ParticleType::Streak {
-        append_streak_polyline(&mut vertices, system);
+        append_streak_polyline(&mut vertices, system, false);
         return vertices;
     }
     for particle in system.particles() {
@@ -577,7 +577,11 @@ fn live_streak_particles(system: &ParticleSystem) -> Vec<&Particle> {
 }
 
 /// C++ W3DParticleSys.cpp:233-274 — one StreakLine through creation order.
-fn append_streak_polyline(vertices: &mut Vec<ParticleVertex>, system: &ParticleSystem) {
+fn append_streak_polyline(
+    vertices: &mut Vec<ParticleVertex>,
+    system: &ParticleSystem,
+    ribbon: bool,
+) {
     let live = live_streak_particles(system);
     if live.len() < 2 {
         return;
@@ -587,6 +591,12 @@ fn append_streak_polyline(vertices: &mut Vec<ParticleVertex>, system: &ParticleS
             break;
         }
         let mut vertex = particle_streak_segment(live[index], live[index + 1], system);
+        if ribbon {
+            // The ribbon vertex shader needs the actual 3D segment, including
+            // altitude. Classic and mod fallback restore the full atlas rect.
+            let delta = live[index + 1].position - live[index].position;
+            vertex.uv_rect = [delta.x, delta.y, delta.z, live[index].size.max(0.001)];
+        }
         if index == 0 {
             // C++ zeros RGBA[0] to kill the trailing scissor edge.
             vertex.color = [0.0, 0.0, 0.0, 0.0];
@@ -1182,8 +1192,8 @@ impl ParticleRenderer {
         let point_pipeline = additive("Point", "vs_field", "fs_point");
         let beacon_pipeline = additive("Beacon", "vs_field", "fs_beacon");
         let puff_pipeline = alpha("Puff", "vs_soft", "fs_puff");
-        let trail_additive_pipeline = additive("Emissive trail", "vs_main", "fs_trail");
-        let trail_alpha_pipeline = alpha("Smoke trail", "vs_main", "fs_trail");
+        let trail_additive_pipeline = additive("Emissive trail", "vs_trail", "fs_trail");
+        let trail_alpha_pipeline = alpha("Smoke trail", "vs_trail", "fs_trail");
         let volume_glow_pipeline = additive("Volume glow", "vs_main", "fs_volume_glow");
         let foam_pipeline = alpha("Foam", "vs_soft", "fs_foam");
 
@@ -2580,6 +2590,11 @@ mod tests {
         assert_eq!(vertices[1].size[0], 4.0);
         assert_eq!(vertices[1].size[1], 0.25);
         assert_eq!(vertices[1].color[2], 1.0);
+        let mut ribbon = Vec::new();
+        append_streak_polyline(&mut ribbon, &system, true);
+        assert_eq!(ribbon[0].uv_rect, [4., 3., 0., 0.5]);
+        assert_eq!(ribbon[1].uv_rect, [0., 0., 4., 0.5]);
+        assert_eq!(vertices[1].uv_rect, [0., 0., 1., 1.]);
     }
 
     #[test]
