@@ -572,6 +572,19 @@ impl PlannedOrders {
             let mut goals = waypoint_overlay::active_goals(actor)
                 .unwrap_or_default()
                 .to_vec();
+            // Ordinary moves have no FollowPath list. Start at the live
+            // optimized cursor so a turn never draws back to an old cell.
+            // Keep group selections readable by showing explicit plans only.
+            if goals.is_empty() && world.selected_objects.len() == 1
+                && matches!(actor.ai_state(), AIState::Moving)
+                && actor.movement.target_position.is_some()
+                && !actor.waiting_for_path
+            {
+                let movement = &actor.movement;
+                goals.extend(movement.path.iter_from_raw(movement.path_cursor.current())
+                    .take(waypoint_overlay::MAX_RIBBON_GOALS)
+                    .map(|(_, node)| node.position));
+            }
             let mut pending = self.points(id).peekable();
             let preview = cursor.is_some() && actor.can_move() && !actor.is_contained();
             if goals.is_empty() && (pending.peek().is_some() || preview) {
@@ -757,6 +770,34 @@ mod tests {
         assert_eq!(ready[0].command_type, repair);
         assert_eq!(plan.ready(&world)[0].command_type, build);
         assert!(plan.ready(&world).is_empty());
+    }
+
+    #[test]
+    #[cfg(feature = "game_client")]
+    fn modern_route_only_shows_remaining_bends_of_one_selected_mover() {
+        let mut world = fixture();
+        let id = ObjectId(7);
+        let unit = world.host_object_mut(id).unwrap();
+        unit.set_ai_state(
+            AIState::Moving,
+            1,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        let bend = Vec3::X * 15.;
+        let end = bend + Vec3::Z * 60.;
+        unit.movement.path.push(Vec3::ZERO);
+        unit.movement.path.push(bend);
+        unit.movement.path.push(end);
+        unit.movement.path_cursor = unit.movement.path.cursor_at_ordinal(1);
+        unit.movement.target_position = Some(bend);
+        world.selected_objects = vec![id];
+        let plan = PlannedOrders::default();
+        assert_eq!(plan.paths(&world, None, None)[0].goals, [bend, end]);
+        let unit = world.host_object_mut(id).unwrap();
+        unit.movement.path_cursor.advance(&unit.movement.path);
+        assert_eq!(plan.paths(&world, None, None)[0].goals, [end]);
+        world.selected_objects.push(ObjectId(8));
+        assert!(plan.paths(&world, None, None).is_empty());
     }
 
     #[test]

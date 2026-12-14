@@ -1574,7 +1574,9 @@ impl CnCGameEngine {
             show_debug_info: debug_overlay,
             show_health_bars: true,
             show_fps: false,
-            show_move_lines: true,
+            // Ctrl+F3 is the all-unit diagnostic. Normal movement uses
+            // the selected unit's remaining route in modern_order_paths.
+            show_move_lines: false,
             show_attack_lines: true,
             frame_counter: 0,
             fps: 0.0,
