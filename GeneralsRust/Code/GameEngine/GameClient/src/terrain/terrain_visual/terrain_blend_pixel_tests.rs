@@ -1760,6 +1760,24 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
         pixels
     );
 
+    // Only altitude changes. Sample the exact same receiver as the unit
+    // rises and lands, including the stationary mesh-cache path.
+    let mut previous = center[0];
+    for altitude in [7., 28., 112.] {
+        let mut flying = caster.transform;
+        flying.w_axis.y += altitude;
+        visual.retain_projected_unit_shadow_casters(|_| Some(flying));
+        assert!(visual.update_projected_unit_shadow_meshes() > 0);
+        let airborne = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        let intensity = airborne[4 * 256 + 16 * 4];
+        assert!(intensity > previous && intensity < 200, "height {altitude}: {previous} -> {intensity}");
+        assert_eq!(airborne[4 * 256], 200, "shadow leaked beyond the receiver");
+        previous = intensity;
+    }
+    visual.retain_projected_unit_shadow_casters(|_| Some(caster.transform));
+    assert!(visual.update_projected_unit_shadow_meshes() > 0);
+    assert_eq!(render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform), pixels);
+
     // Main admits a position before the Draw visit supplies the final
     // oriented model matrix. A stationary actor can repeat that handoff.
     let rotated = caster.transform * Mat4::from_rotation_y(0.55);

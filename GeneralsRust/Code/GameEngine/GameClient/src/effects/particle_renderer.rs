@@ -697,6 +697,7 @@ pub struct ParticleRenderer {
 
     /// Render pipelines for different shader modes
     additive_pipeline: wgpu::RenderPipeline,
+    field_pipeline: wgpu::RenderPipeline,
     alpha_pipeline: wgpu::RenderPipeline,
     alpha_test_pipeline: wgpu::RenderPipeline,
     multiply_pipeline: wgpu::RenderPipeline,
@@ -985,12 +986,12 @@ impl ParticleRenderer {
         };
 
         // Create additive blend pipeline
-        let additive_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Particle Additive Pipeline"),
+        let additive = |label, vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &vertex_shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vs),
                 buffers: &[
                     Some(billboard_layout.clone()),
                     Some(vertex_buffer_layout.clone()),
@@ -999,7 +1000,7 @@ impl ParticleRenderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &additive_fragment_shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fs),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
                     blend: Some(wgpu::BlendState {
@@ -1038,6 +1039,9 @@ impl ParticleRenderer {
             multiview_mask: None,
             cache: None,
         });
+
+        let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
+        let field_pipeline = additive("Ground field", "vs_field", "fs_field");
 
         // Create alpha blend pipeline
         let alpha_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1374,6 +1378,7 @@ impl ParticleRenderer {
             queue,
 
             additive_pipeline,
+            field_pipeline,
             alpha_pipeline,
             alpha_test_pipeline,
             multiply_pipeline,
@@ -1532,7 +1537,7 @@ impl ParticleRenderer {
                 match batch.shader_type {
                     ParticleShaderType::Invalid => continue,
                     ParticleShaderType::Additive => {
-                        render_pass.set_pipeline(&self.additive_pipeline);
+                        render_pass.set_pipeline(if batch.field { &self.field_pipeline } else { &self.additive_pipeline });
                     }
                     ParticleShaderType::Alpha => {
                         render_pass.set_pipeline(&self.alpha_pipeline);

@@ -32,3 +32,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     return final_color;
 }
+
+// Two scales of drifting mist inside the original ground quad. A soft
+// envelope hides tile edges, and the INI still supplies hue and lifetime.
+@fragment
+fn fs_field(input: VertexOutput) -> @location(0) vec4<f32> {
+    let phase = input.world_position.xy;
+    let age = input.world_position.z;
+    let p = input.tex_coord - 0.5;
+    let drift = (phase - 0.5) * (age - 0.5);
+    let broad_uv = p * 0.54 + 0.5 + 0.24 * (phase - 0.5) + drift * 0.36;
+    let broad = textureSample(particle_texture, particle_sampler, broad_uv).r;
+    let curl = vec2<f32>(-p.y, p.x) * (0.36 * broad + 0.25 * age);
+    let fine_uv = 0.5 + 0.81 * (p + curl) - drift * 0.27;
+    let fine = textureSample(particle_texture, particle_sampler, clamp(fine_uv, vec2<f32>(0.01), vec2<f32>(0.99))).r;
+    let envelope = 1.0 - smoothstep(0.025, 0.25, dot(p, p));
+    let density = envelope * (0.09 + 0.5 * broad + 0.45 * fine);
+    let opacity = input.color.a * input.alpha;
+    return vec4<f32>(input.color.rgb * density * opacity, opacity);
+}

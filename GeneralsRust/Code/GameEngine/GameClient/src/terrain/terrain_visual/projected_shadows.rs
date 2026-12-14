@@ -55,9 +55,11 @@ impl TreeDecalCaster {
 struct ProjectedShadowVertex {
     position: [f32; 3],
     uv: [f32; 2],
+    relative_height: f32,
 }
 
 struct ProjectedDecalGrid {
+    caster_y: f32,
     bounds: [i32; 4],
     center: Vec2,
     u: Vec2,
@@ -67,6 +69,12 @@ struct ProjectedDecalGrid {
 }
 
 impl ProjectedDecalGrid {
+    // Measure separation in footprint widths so small units lose contact
+    // faster than large aircraft. Use the actual receiver, including bridges.
+    fn relative_height(&self, receiver_y: f32) -> f32 {
+        (self.caster_y - receiver_y) / self.size.min_element().max(0.01)
+    }
+
     fn uv_at(&self, planar: Vec2) -> [f32; 2] {
         let rel = planar - self.center;
         // queueDecal applies addShadow's negative V scale.
@@ -79,6 +87,7 @@ impl ProjectedDecalGrid {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct DecalMeshKey {
+    caster_y: u32,
     bounds: [i32; 4],
     center: [u32; 2],
     u: [u32; 2],
@@ -129,6 +138,7 @@ impl DecalMeshCache {
             return;
         };
         let key = DecalMeshKey {
+            caster_y: grid.caster_y.to_bits(),
             bounds: grid.bounds,
             center: grid.center.to_array().map(f32::to_bits),
             u: grid.u.to_array().map(f32::to_bits),
@@ -147,8 +157,9 @@ impl DecalMeshCache {
         if same_receiver {
             vertices.extend_from_slice(&self.previous_vertices[mesh.vertices.clone()]);
             if mesh.key != Some(key) {
-                // Inside the same cells, only the projection UV changes.
+                // Inside the same cells, reuse the receiver even during flight.
                 for vertex in &mut vertices[vertex_start..] {
+                    vertex.relative_height = grid.relative_height(vertex.position[1]);
                     vertex.uv = grid.uv_at(Vec2::new(vertex.position[0], vertex.position[2]));
                 }
             }
@@ -240,6 +251,7 @@ impl ProjectedShadowGpu {
             label: Some("Projected shadow clamp sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -262,7 +274,7 @@ impl ProjectedShadowGpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ProjectedShadowVertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32],
                 })],
                 compilation_options: Default::default(),
             },
@@ -329,7 +341,14 @@ impl ProjectedShadowGpu {
         let texture = ["dds", "tga"].into_iter().find_map(|extension| {
             let path = format!("Art/Textures/{name}.{extension}");
             let bytes = read(&path)?;
-            TerrainVisualImpl::upload_runtime_texture(device, queue, Path::new(&path), &bytes, 1).ok()
+            // Average RGB independently of alpha. WW3D's road mip builder
+            // truncates white to 252, which would darken the entire quad.
+            let format = if extension == "dds" { image::ImageFormat::Dds } else { image::ImageFormat::Tga };
+            let mask = image::load_from_memory_with_format(&bytes, format).ok()?.into_rgba8();
+            Some(ww3d_gpu::mips::create_rgba8_texture_with_mips(
+                device, queue, &path, wgpu::TextureFormat::Rgba8Unorm,
+                mask.width(), mask.height(), &mask,
+            ))
         });
         let layout = &self.texture_layout;
         let sampler = &self.sampler;
@@ -806,6 +825,7 @@ fn project_decal_grid(
         return None;
     }
     Some(ProjectedDecalGrid {
+        caster_y: shadow.transform.w_axis.y,
         bounds: [x0, x1, z0, z1],
         center,
         u,
@@ -836,6 +856,7 @@ fn append_decal_grid(
             vertices.push(ProjectedShadowVertex {
                 position: [planar.x, y, planar.y],
                 uv: grid.uv_at(planar),
+                relative_height: grid.relative_height(y),
             });
         }
     }
@@ -905,6 +926,9 @@ mod projected_unit_shadow_tests {
             assert_eq!(actual_indices, expected_indices);
         };
         compare(&[first, second], ([0, 0], [30, 30]), 2);
+        let mut airborne = first;
+        airborne.1.transform.w_axis.y += 50.;
+        compare(&[airborne, second], ([0, 0], [30, 30]), 2);
         compare(&[second, moved], ([0, 0], [30, 30]), 2);
         compare(&[second, moved], ([1, 0], [31, 30]), 2);
         compare(&[second, moved], ([7, 0], [31, 30]), 3);

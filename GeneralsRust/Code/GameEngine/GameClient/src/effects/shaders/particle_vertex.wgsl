@@ -37,8 +37,7 @@ struct VertexOutput {
 @group(0) @binding(0)
 var<uniform> uniforms: ParticleUniforms;
 
-@vertex
-fn vs_main(
+fn expand_particle(
     vertex: BillboardVertex,
     particle: ParticleInstance,
 ) -> VertexOutput {
@@ -88,5 +87,19 @@ fn vs_main(
     output.alpha = particle.alpha;
     output.world_position = world_pos;
 
+    return output;
+}
+
+@vertex
+fn vs_main(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return expand_particle(vertex, particle);
+}
+
+@vertex
+fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var output = expand_particle(vertex, particle);
+    output.tex_coord = vertex.tex_coord;
+    // The field fragment uses this varying for phase and age instead of XYZ.
+    output.world_position = particle.uv_rect.xyz;
     return output;
 }

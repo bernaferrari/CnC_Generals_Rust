@@ -6,6 +6,7 @@ use super::*;
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     pub(super) shader_type: ParticleShaderType,
+    pub(super) field: bool,
     pub(super) texture_name: String,
     pub(super) vertices: Vec<ParticleVertex>,
 }
@@ -172,6 +173,17 @@ impl ParticleRenderFrame {
             return;
         }
 
+        // EXPuddle also serves cleanup and radiation. Opt in only the
+        // colored ground fields, never sprays or unrelated custom sprites.
+        let field = info.particle_type == ParticleType::Particle
+            && info.shader_type == ParticleShaderType::Additive
+            && info.is_ground_aligned
+            && info.particle_type_name.eq_ignore_ascii_case("EXPuddle.tga")
+            && {
+                let name = system.template().name();
+                ["Anthrax", "Toxin", "Poison", "BioContamination", "ViralOutbreak"]
+                    .iter().any(|tag| name.contains(tag))
+            };
         let texture_name = if info.particle_type_name.is_empty() {
             "default".to_string()
         } else {
@@ -213,6 +225,25 @@ impl ParticleRenderFrame {
                     continue;
                 }
                 match info.particle_type {
+                    ParticleType::Particle if field => {
+                        if batch.vertices.len() >= MAX_PARTICLES_PER_BATCH {
+                            break;
+                        }
+                        let mut vertex = particle_billboard_vertex(particle, system);
+                        // The field shader uses full UVs. Reuse the atlas
+                        // attribute for stable phase and normalized simulation
+                        // age. Pauses, save/load and extra presents stay still.
+                        let seed = particle.personality.wrapping_mul(0x9e37_79b9)
+                            ^ particle.create_timestamp.wrapping_mul(0x85eb_ca6b);
+                        let age = particle.lifetime.saturating_sub(particle.lifetime_left);
+                        vertex.uv_rect = [
+                            (seed & 65535) as f32 / 65536.,
+                            (seed >> 16) as f32 / 65536.,
+                            age as f32 / particle.lifetime.max(1) as f32,
+                            0.,
+                        ];
+                        batch.vertices.push(vertex);
+                    }
                     ParticleType::Particle => batch.add_particle(particle, system),
                     ParticleType::VolumeParticle
                     | ParticleType::Streak
@@ -229,6 +260,7 @@ impl ParticleRenderFrame {
         if !batch.vertices.is_empty() {
             self.batches.push(PreparedParticleBatch {
                 shader_type: batch.shader_type,
+                field,
                 texture_name: batch.texture_name,
                 vertices: batch.vertices,
             });
@@ -240,6 +272,48 @@ impl ParticleRenderFrame {
 mod owned_info_tests {
     use super::*;
     use crate::system::particle_sys::ParticleInfo;
+
+    #[test]
+    fn field_shader_preserves_positions_and_uses_particle_age_without_new_random_draws() {
+        for (name, field) in [
+            ("AnthraxFieldLarge", true), ("GC_Chem_AnthraxGammaFieldMedium", true),
+            ("PoisonFieldSmall", true), ("ToxinPuddle", true),
+            ("RadiationFieldLarge", false), ("CleanupPuddle", false),
+        ] {
+            let mut template = ParticleSystemTemplate::new(name.into());
+            let info = template.info_mut();
+            info.particle_type = ParticleType::Particle;
+            info.shader_type = ParticleShaderType::Additive;
+            info.is_ground_aligned = true;
+            info.particle_type_name = "EXPuddle.tga".into();
+            let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+            for id in 1..=2 {
+                let mut particle = Particle::new(&ParticleInfo::default(), id, 20);
+                particle.lifetime = 80;
+                particle.lifetime_left = 60;
+                particle.size = 10.;
+                particle.position = Vec3::new(3., 5., 7.);
+                system.push_particle(particle);
+            }
+            let capture = || ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let frame = capture();
+            assert_eq!(frame.batches, capture().batches);
+            let batch = &frame.batches[0];
+            assert_eq!(batch.field, field);
+            assert_eq!(batch.vertices.len(), 2);
+            let first = batch.vertices[0];
+            assert_eq!(first.position, [3., 5., 7.]);
+            assert_eq!(first.size, [10.; 2]);
+            if field {
+                assert_eq!(first.uv_rect[2], 0.25);
+                assert_ne!(first.uv_rect, batch.vertices[1].uv_rect);
+            } else {
+                assert_eq!(first.uv_rect, [0., 0., 1., 1.]);
+            }
+        }
+    }
 
     #[test]
     fn owned_particle_info_load_drives_emission_and_prepared_vertices() {
@@ -339,5 +413,92 @@ impl ParticleRenderFrame {
     pub(crate) fn with_preloaded_texture_assets(mut self, names: Arc<[String]>) -> Self {
         self.preloaded_texture_assets = names;
         self
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
+    use crate::system::particle_sys::ParticleInfo;
+    use wgpu::*;
+    crate::test_support::ensure_ambient_host();
+    let instance = Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let format = TextureFormat::Rgba8Unorm;
+    let mut renderer = ParticleRenderer::new(device.clone(), queue.clone(), format).unwrap();
+    let size = Extent3d { width: 256, height: 256, depth_or_array_layers: 1 };
+    let target = |format, usage| device.create_texture(&TextureDescriptor {
+        label: None, size, mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+        format, usage, view_formats: &[],
+    });
+    let color = target(format, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
+    let depth = target(ww3d_gpu::SCENE_DEPTH_FORMAT, TextureUsages::RENDER_ATTACHMENT);
+    let mask = image::RgbaImage::from_fn(64, 64, |x, y| {
+        let l = ((x * 3 + y) % 256) as u8;
+        image::Rgba([l, l, l, 255])
+    });
+    let image = DynamicImage::ImageRgba8(mask);
+    renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
+    let mut render = |remaining| {
+        let mut template = ParticleSystemTemplate::new("AnthraxFieldLarge".into());
+        let info = template.info_mut();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Additive;
+        info.is_ground_aligned = true;
+        info.particle_type_name = "EXPuddle.tga".into();
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
+        particle.lifetime = 90;
+        particle.lifetime_left = remaining;
+        particle.position = Vec3::new(0., 0., 0.5);
+        particle.size = 2.;
+        particle.color = [0.32, 0.52, 1.];
+        particle.alpha = 1.;
+        system.push_particle(particle);
+        let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
+        let frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &color.create_view(&Default::default()), depth_slice: None, resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth.create_view(&Default::default()),
+                    depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Discard }),
+                    stencil_ops: None,
+                }), ..Default::default()
+            });
+            renderer.render_prepared_particles(&mut pass, &frame);
+        }
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: None, size: 256 * 1024, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(color.as_image_copy(), TexelCopyBufferInfo {
+            buffer: &buffer, layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(1024), rows_per_image: None },
+        }, size);
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer.slice(..).map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        let pixels = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        pixels
+    };
+    let start = render(80);
+    assert_eq!(start, render(80));
+    let end = render(15);
+    assert_ne!(start, end);
+    for pixels in [start, end] {
+        let blue = |x: usize, y: usize| pixels[y * 1024 + 4 * x + 2];
+        assert!(blue(128, 128) > 30);
+        for i in 0..256 {
+            assert_eq!([blue(i, 0), blue(i, 255), blue(0, i), blue(255, i)], [0; 4]);
+        }
     }
 }
