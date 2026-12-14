@@ -7,7 +7,7 @@ use game_engine::common::system::{
 use glam::{Mat4, Vec2, Vec3};
 use std::{collections::HashMap, path::PathBuf};
 use ww3d_assets::w3d_loader::W3DLoader;
-pub const NAMES: [&str; 34] = [
+pub const NAMES: [&str; 38] = [
     "CBFARMSILO",
     "CBOilRefny",
     "CBTower01",
@@ -42,6 +42,10 @@ pub const NAMES: [&str; 34] = [
     "NBSupCent",
     "UBSupply",
     "PMCrates",
+    "AVPaladin",
+    "PMRocks02",
+    "PMTent01",
+    "CBSandBW1",
 ];
 pub const UNIT: [&str; 6] = [
     "Construction Dozer",

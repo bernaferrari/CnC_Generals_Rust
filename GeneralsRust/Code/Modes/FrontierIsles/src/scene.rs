@@ -658,3 +658,140 @@ mod tests {
         }
     }
 }
+
+pub fn valley(models: &Models, camera: Camera) -> Option<Arc<RenderImage>> {
+    use crate::convoy::{POSTS, bank, route};
+    use glam::vec2;
+    let gpu = models.gpu.as_ref()?;
+    let density = (3_800_000. / (camera.w * camera.h) as f32).sqrt().min(2.);
+    let cam = Camera {
+        w: (camera.w as f32 * density) as usize,
+        h: (camera.h as f32 * density) as usize,
+        ..camera
+    };
+    let mut s = Scene {
+        cam,
+        models,
+        theme: 0,
+        vertices: vec![],
+        shadows: vec![],
+        depth: vec![],
+        pixels: image::RgbaImage::new(cam.w as u32, cam.h as u32),
+    };
+    for (x, y) in [(-1., -1.), (3., -1.), (-1., 3.)] {
+        let q = cam.focus
+            + cam.offset(vec2(
+                x * cam.w as f32 * 0.5,
+                (-y * 0.5 - 0.01) * cam.h as f32,
+            ));
+        s.vertices
+            .push([x, y, 0.999, 1., 1., 1., 1., q.x, q.y, -10.]);
+    }
+    // A single height field follows each bank. Match the flat layer below
+    // at the tree line and displace only the upper and lower ridges.
+    let ridge = |x: f32, y: f32| {
+        let p = vec2(x, y);
+        let edge = (y.abs() - 2.23 + (x * 3.3).sin() * 0.13).clamp(0., 1.);
+        let shore = ((x - bank(y)).abs() - 0.47).clamp(0., 1.);
+        let rough = |k: f32| 1. - (2. * crate::relief::noise(p * k, 73) - 1.).abs();
+        p.extend(shore * edge * (0.14 + 0.55 * rough(1.2) + 0.18 * rough(3.8) + 0.07 * rough(10.)))
+    };
+    for side in [-1., 1.] {
+        for j in 0..64 {
+            let y = side * (2. + j as f32 * 0.04);
+            let mut a = ridge(-7., y);
+            let mut b = ridge(-7., y + side * 0.04);
+            for i in 1..=350 {
+                let x = -7. + i as f32 * 0.04;
+                let c = ridge(x, y);
+                let d = ridge(x, y + side * 0.04);
+                for tri in [[a, c, b], [b, c, d]] {
+                    let n = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalize_or_zero() * side;
+                    let sun = 0.52 + 0.66 * n.dot(Vec3::new(-0.6, -0.28, 0.75)).max(0.);
+                    let start = s.vertices.len();
+                    s.batch(
+                        tri,
+                        Vec3::splat(255. * sun),
+                        1.,
+                        tri.map(|v| v.truncate()),
+                        0,
+                    );
+                    for (v, p) in s.vertices[start..].iter_mut().zip(tri) {
+                        v[9] = -10.;
+                        v[6] = 1. + p.z;
+                    }
+                }
+                a = c;
+                b = d;
+            }
+        }
+    }
+    let rand = |i: u32| hash(i + 163) as f32 / u32::MAX as f32;
+    for i in 0..1360 {
+        let x = rand(i) * 13. - 6.5;
+        let y = rand(i + 1500) * 9. - 4.5;
+        let p = vec2(x, y);
+        if (x - bank(y)).abs() < 0.44
+            || (y - route(x).y).abs() < 0.77
+            || POSTS.iter().any(|a| a.distance(p) < 0.8)
+            || (x.abs() > 3.4 && y.abs() < 1.65)
+        {
+            continue;
+        }
+        let r = rand(i + 3000);
+        let ridge = y.abs() + 0.32 * (x * 3.2 + y).sin();
+        if ridge > 2.60 {
+            continue;
+        } else if (x - bank(y)).abs() < 0.56 && y.abs() > 0.58 {
+            s.oriented(35, p, 0.08 + r * 0.22, 0x817761, Vec2::from_angle(r * 15.));
+        } else if ridge > 2.01 || (ridge > 1.18 && (x * 4. + y * 1.5).cos() > 0.6 && x.abs() > 0.88)
+        {
+            s.oriented(
+                if i % 3 == 0 { 13 } else { 11 },
+                p,
+                0.28 + r * 0.42,
+                0x447440,
+                Vec2::from_angle(r * 8.),
+            );
+        }
+    }
+    for p in POSTS {
+        let sign = p.y.signum();
+        s.miniature(36, p + vec2(-0.29, 0.32 * sign), 0.53, 0xc0a477);
+        s.miniature(33, p + vec2(0.22, 0.25 * sign), 0.32, 0xc0a477);
+        s.miniature(18, p + vec2(0.43, 0.15 * sign), 0.18, 0xc0a477);
+        s.miniature(37, p + vec2(0.03, 0.56 * sign), 0.58, 0xc0a477);
+    }
+    for (id, x, y, size) in [
+        (20, -4.12, -1.06, 0.85),
+        (27, -3.26, -1.42, 0.67),
+        (30, 4.09, 1.1, 0.95),
+        (17, 3.49, 1.28, 0.37),
+        (17, 3.46, 1.68, 0.37),
+        (2, 4.15, -1.39, 0.68),
+        (33, 3.68, 0.90, 0.24),
+    ] {
+        s.miniature(id, vec2(x, y), size, 0x4d9eaa);
+    }
+    for sign in [-1., 1.] {
+        s.road(
+            vec2(-0.66, 0.246 * sign),
+            vec2(0.66, 0.246 * sign),
+            0.017,
+            0.09,
+            0xb4b0a7,
+        );
+        for i in -4..=4 {
+            s.column(
+                vec2(i as f32 * 0.16, 0.246 * sign),
+                [0., 0.12],
+                [0.026, 0.022],
+                4,
+                0x838281,
+            );
+        }
+    }
+    s.vertices.append(&mut s.shadows);
+    gpu.render(&s.vertices, &mut s.pixels)?;
+    Some(Arc::new(RenderImage::new([image::Frame::new(s.pixels)])))
+}

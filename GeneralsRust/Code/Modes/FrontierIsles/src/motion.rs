@@ -83,11 +83,15 @@ impl Frame<'_> {
         self.board = std::mem::replace(&mut self.board, div()).child(d);
     }
     fn piece(&mut self, model: usize, pos: Vec3, dir: Vec2) {
+        self.scaled_piece(model, pos, dir, 1.)
+    }
+    fn scaled_piece(&mut self, model: usize, pos: Vec3, dir: Vec2, factor: f32) {
         let cam = self.cam;
         let p = cam.project(pos).truncate();
         // Undo the framing margin in the cached 3D view. The same vehicle
         // has one length whether it is parked, driving or part of a raid.
-        let size = super::scene::unit_length(model) * cam.scale() * 9.6 / super::scene::VIEW_SCALE;
+        let size = factor * super::scene::unit_length(model) * cam.scale() * 9.6
+            / super::scene::VIEW_SCALE;
         if p.x < -size || p.x > cam.w as f32 + size || p.y < -size || p.y > cam.h as f32 + size {
             return;
         }
@@ -340,5 +344,70 @@ impl Motion {
             }
         }
         f.board
+    }
+}
+
+impl Motion {
+    pub fn mission(
+        &mut self,
+        board: gpui::Div,
+        models: &Models,
+        cam: Camera,
+        run: &crate::convoy::Run,
+        ambient: f32,
+    ) -> gpui::Div {
+        use crate::convoy::Side;
+        let mut frame = Frame {
+            board,
+            cam,
+            models,
+            views: &mut self.views,
+            plumes: self
+                .plumes
+                .get_or_insert_with(|| std::array::from_fn(plume)),
+        };
+        for u in &run.units {
+            if u.hp <= 0 {
+                continue;
+            }
+            let (id, scale) = match u.side {
+                Side::Freight => (6, 1.49),
+                Side::Raiders => (7, 1.16),
+                Side::Escort if u.slot == 0 => (34, 1.54),
+                Side::Escort => (23, 1.26),
+            };
+            frame.scaled_piece(id, u.pos.extend(0.075), u.facing, scale);
+        }
+        for effect in &run.effects {
+            if let Some(p) = effect.from {
+                let t = effect.age / 0.17;
+                for j in 0..5 {
+                    let v = (t - j as f32 * 0.047).max(0.);
+                    frame.dot(
+                        cam.screen(p.lerp(effect.pos, v)),
+                        cam.scale() * 0.036,
+                        0xffcf71ff,
+                        1. - j as f32 * 0.17,
+                    )
+                }
+            } else {
+                frame.impact(effect.pos, effect.age)
+            }
+        }
+        if let Some((target, age)) = run.strike {
+            let dir = Vec2::new(0.89, -0.46);
+            frame.scaled_piece(14, (target + dir * (age - 1.) * 8.).extend(1.), dir, 1.85);
+        } else {
+            let t = ambient.rem_euclid(19.);
+            if t < 5. {
+                let dir = Vec2::new(0.96, 0.28);
+                for k in 0..2 {
+                    let p = dir * (t * 3.45 - 6.3 - k as f32 * 0.76)
+                        + Vec2::Y * (k as f32 * 0.68 - 0.45);
+                    frame.scaled_piece(14, p.extend(1.6), dir, 1.35)
+                }
+            }
+        }
+        frame.board
     }
 }

@@ -4,7 +4,7 @@ use super::island::hash;
 use glam::{Vec2, Vec3};
 use std::f32::consts::TAU;
 
-fn noise(p: Vec2, seed: u32) -> f32 {
+pub(super) fn noise(p: Vec2, seed: u32) -> f32 {
     let cell = p.floor().as_ivec2();
     let f = p - p.floor();
     let t = f * f * (3. - 2. * f);

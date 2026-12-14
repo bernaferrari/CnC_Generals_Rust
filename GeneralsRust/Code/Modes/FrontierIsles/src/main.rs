@@ -1,8 +1,11 @@
 #![forbid(unsafe_code)]
 mod assets;
+mod convoy;
 mod gpu;
 mod island;
 mod motion;
+mod operation;
+mod radio;
 mod relief;
 mod scene;
 use assets::Models;
@@ -27,14 +30,22 @@ fn main() {
         .run(|app: &mut App| {
             gpui::init(app);
             let bounds = Bounds::centered(None, size(px(1160.), px(760.)), app);
-            if let Err(e) = app.open_window(
-                WindowOptions {
-                    window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(940.), px(710.))),
-                    ..Default::default()
-                },
-                |_, cx| cx.new(|_| Table::new()),
-            ) {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                window_min_size: Some(size(px(940.), px(710.))),
+                ..Default::default()
+            };
+            let board = std::env::args().any(|a| a == "--board");
+            let opened = if board {
+                app.open_window(options, |_, cx| cx.new(|_| Table::new()))
+                    .map(|_| ())
+            } else {
+                app.open_window(options, |window, cx| {
+                    cx.new(|cx| operation::Operation::new(window, cx))
+                })
+                .map(|_| ())
+            };
+            if let Err(e) = opened {
                 eprintln!("Cannot open Frontier Isles. {e}");
                 app.quit();
                 return;

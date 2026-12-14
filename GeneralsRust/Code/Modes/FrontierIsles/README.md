@@ -1,9 +1,29 @@
 # Frontier Isles
 
+## Operation Breakwater
+
+From GeneralsRust run
+
+```sh
+cargo run --locked -p generals_frontier_isles
+```
+
+Escort three trucks through the pass, across the river and into the depot. At least two must survive. The convoy stops at each checkpoint. You can issue orders during a stop or pause at any time with **Space**. Press Space again to continue.
+
+- Click a green vehicle to select it. Click terrain to send the selection there. Right-click always issues a move. **Esc** selects all and cancels targeting.
+- Escorts engage nearby raiders automatically. **F** returns the selected units to convoy duty.
+- Send an escort to either supply post to collect two supplies once. Each checkpoint also grants one supply.
+- Repair restores up to 40 health per surviving friendly vehicle. Reinforce adds one escort up to six. Air support takes a second to arrive and hits enemy vehicles inside the marked area.
+- Zoom toward the pointer with the wheel, drag to pan and press **0** to fit the valley.
+
+Use `--silent` to disable audio or `--demo` for an automated opening you can take over. The mission uses its own fixed-step simulation, WGPU terrain, installed W3D models, cached directional views and GPUI controls. It requires a GPU. It is a single scenario with no persistent campaign or saved progress.
+
+## Frontier Isles board
+
 A standalone turn-based island economy for two to six commanders. From GeneralsRust run
 
 ```sh
-cargo run --locked -p generals_frontier_isles -- --players=6 --setup
+cargo run --locked -p generals_frontier_isles -- --board --players=6 --setup
 ```
 
 Click a faction to cycle USA, China and GLA. Every seat has its own number, color, roads, buildings, supplies and score. Even six commanders from the same faction compete independently. P1 is human. Click AI on any other seat to share the screen locally. Pass the device when prompted.
@@ -34,7 +54,7 @@ After ten rounds the highest score wins. Each outpost scores two, each city four
 
 ## Implementation
 
-The game uses the Generals installation finder, BIG archive reader, W3D mesh loader and GPUI stack. The mode renders its own depth-tested WGPU scene. GPUI displays a cached frame between camera and board changes. A software fallback draws simpler, untextured models.
+The game uses the Generals installation finder, BIG archive reader, W3D mesh loader and GPUI stack. The mode renders its own depth-tested WGPU scene. GPUI displays a cached frame between camera and board changes. The board’s software fallback draws simpler, untextured models.
 
 Point `GENERALS_ASSETS_DIR` at the Zero Hour installation and `GENERALS_BASE_DIR` at the base game if automatic discovery misses either. Both installations contribute W3D models and textures. Loose files in `FRONTIER_W3D` override archive entries. Missing models have procedural substitutes. No game assets are bundled.
 
@@ -44,4 +64,4 @@ Moving vehicles and aircraft use cached views of W3D models, with separate proje
 
 Run `cargo test --locked -p generals_frontier_isles` for portable rules and camera tests. With both games installed and a GPU available, add `-- --include-ignored` to verify the texture bindings and render all six vehicle portraits.
 
-For reproducible starts use `--seed=7` and `--theme=0` (Emerald Coast), 1 (Desert Dawn) or 2 (Frost Harbor). The optional `--round=5` simulates four rounds using AI decisions. Use `--focus=1` to open on P1's base or `--depot` for the central corners. The optional `--demo-raid` spends the first action on a convoy raid after two seconds when available.
+For reproducible board starts with `--board` use `--seed=7` and `--theme=0` (Emerald Coast), 1 (Desert Dawn) or 2 (Frost Harbor). The optional `--round=5` simulates four rounds using AI decisions. Use `--focus=1` to open on P1's base or `--depot` for the central corners. The optional `--demo-raid` spends the first action on a convoy raid after two seconds when available.

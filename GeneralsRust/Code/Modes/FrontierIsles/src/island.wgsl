@@ -13,9 +13,51 @@ struct Fragment {
  @location(0) color: vec4f,
  @builtin(frag_depth) depth: f32,
 }
+fn valley(p:vec2f)->vec3f{
+ let noise=textureSampleLevel(surfaces,linear_repeat,p*0.28,5,0.).rgb;
+ let grass=textureSampleLevel(surfaces,linear_repeat,p*0.46,1,0.).rgb;
+ let rocks=textureSampleLevel(surfaces,linear_repeat,p*0.69,3,0.).rgb;
+ let dirt=textureSampleLevel(surfaces,linear_repeat,p*0.86,2,0.).rgb;
+ let g=dot(grass,vec3f(0.32,0.53,0.15));
+ let n=noise.x*0.57+g*0.43;
+ let ridge=abs(p.y+0.3*sin(p.x*3.))+n*1.6;
+ let shelf=0.5+0.22*sin(p.x*3.+p.y*5.)+0.23*sin(p.y*3.-p.x*2.+n*2.);
+ let bank=abs(p.x-0.21*sin(p.y*1.7)-p.y*0.11)+0.19*(n-0.5);
+ var c=mix(grass*vec3f(0.62,0.86,0.79),noise*vec3f(0.75,0.84,0.61),smoothstep(0.33,1.14,shelf+n*0.18));
+ c=mix(c,rocks*vec3f(0.83,0.8,0.75),smoothstep(3.15,3.72,ridge));
+ c*=0.93+0.11*shelf+0.09*sin(p.y*2.+p.x*1.2);
+ c=mix(c,dirt*vec3f(1.06,1.03,0.87),1.-smoothstep(0.39,0.665,bank));
+ let ripple=sin(p.y*131.+p.x*29.+8.*rocks.x)*0.03;
+ let river=mix(vec3f(0.035,0.19,0.23),vec3f(0.25,0.59,0.51),smoothstep(0.,0.39,bank))+ripple+0.19*(n-0.5);
+ c=mix(river+vec3f(0.26)*(1.-smoothstep(0.,0.044,abs(bank-0.395))),c,smoothstep(0.34,0.425,bank));
+ let x=p.x;
+ let y=0.64*sin(x*1.46)*smoothstep(0.61,1.487193,abs(x));
+ let d=abs(p.y-y);
+ let side=abs(abs(x)-2.1+0.09*sin(p.y*4.));
+ if x*p.y>0. && abs(p.y)<1.64 && side<0.20 {c=mix(c,dirt*0.89,1.-smoothstep(0.07,0.18,side+n*0.05));}
+ let bridge=abs(x)<0.67;
+ if !bridge{c=mix(c,noise*vec3f(1.23,1.08,0.93),1.-smoothstep(0.23,0.51,d+0.11*(n-0.5)));}
+ let asphalt=vec3f(0.26,0.26,0.245)*(0.55+n*0.88)+0.05*rocks;
+ c=mix(c,asphalt,1.-smoothstep(0.214,0.226,d));
+ if d<0.011 && fract(x*3.3)<0.59 {c=mix(c,vec3f(0.98,0.74,0.33),n+0.28);}
+ if abs(d-0.18)<0.007 {c=mix(c,vec3f(0.94,0.90,0.76),n+0.18);}
+ if bridge && abs(d-0.24)<0.024 {c=vec3f(0.54,0.51,0.43)+0.12*sin(x*40.);}
+ let sky = 0.51+0.23*sin(1.5*p.x+p.y*0.9)+0.24*sin(p.y*2.7-0.6*p.x+0.5*sin(p.x*2.));
+ let tint=mix(vec3f(0.62,0.78,0.87),vec3f(1.06,1.,0.93),smoothstep(0.,0.85,sky));
+ let vignette=1.-0.49*smoothstep(2.1,4.3,abs(p.y));
+ return c*tint*vignette;
+}
+
 @fragment fn fs(i:Out)->Fragment {
  let p=i.uv.xy;
  let grain=fract(sin(dot(floor(p*150.),vec2f(32.7,57.19)))*2731.73);
+ if i.uv.z < -9. {
+    let h=i.color.a-1.;
+    let stone=textureSampleLevel(surfaces,linear_repeat,p*0.55,3,0.).rgb;
+    let crest=mix(vec3f(0.33,0.33,0.31),vec3f(0.64,0.63,0.60),smoothstep(0.22,0.95,h));
+    let rock=crest*i.color.rgb*(0.52+stone*0.81);
+    return Fragment(vec4f(mix(valley(p),rock,smoothstep(0.,0.34,h)),1.),i.pos.z);
+ }
  if i.uv.z<0. {
     // The nearest coastal cell can switch at an inset corner.
     // Measuring both neighbors prevents a seam along their bisector.
