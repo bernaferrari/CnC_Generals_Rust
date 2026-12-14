@@ -1,12 +1,15 @@
 #![forbid(unsafe_code)]
+mod assets;
+mod gpu;
 mod island;
 mod scene;
+use assets::Models;
 use gpui_kit::{
     self as gpui, App, Bounds, Context, FontWeight, RenderImage, Window, WindowBounds,
     WindowOptions, div, img, prelude::*, px, rgb, rgba, size,
 };
 use island::*;
-use scene::{Camera, Models, THEMES};
+use scene::{Camera, THEMES};
 use std::sync::Arc;
 
 const GOLD: u32 = 0xffcf82;
@@ -65,6 +68,7 @@ enum Action {
     End,
     Ready,
     Rotate(f32),
+    Focus(usize),
     Zoom(f32),
     Reset,
 }
@@ -81,9 +85,12 @@ struct Table {
     count: usize,
     theme: usize,
     seed: u32,
+    portraits: [Option<Arc<RenderImage>>; 6],
     models: Models,
     cache: Option<(usize, usize, Arc<RenderImage>)>,
     dirty: bool,
+    drag: Option<glam::Vec2>,
+    focus: glam::Vec2,
     yaw: f32,
     zoom: f32,
 }
@@ -129,8 +136,17 @@ impl Table {
             }
             game.end_turn();
         }
-        Self {
-            models: Models::load(),
+        let models = if cfg!(test) {
+            Models {
+                meshes: std::array::from_fn(|_| vec![]),
+                gpu: None,
+            }
+        } else {
+            Models::load()
+        };
+        let mut table = Self {
+            portraits: std::array::from_fn(|i| scene::portrait(&models, i)),
+            models,
             seats,
             count,
             seed,
@@ -145,9 +161,15 @@ impl Table {
             offer: None,
             dirty: true,
             cache: None,
+            drag: None,
+            focus: glam::Vec2::ZERO,
             yaw: 0.,
             zoom: 1.,
+        };
+        if let Some(i) = arg("--focus=").filter(|i| (1..=count).contains(i)) {
+            table.act(Action::Focus(i - 1));
         }
+        table
     }
     fn do_move(&mut self, m: Move) {
         if self.game.legal(m) {
@@ -183,6 +205,7 @@ impl Table {
         match a {
             Action::Open => {
                 self.setup = true;
+                self.act(Action::Reset);
                 self.count = self.game.players.len();
                 self.seed = self.game.seed;
                 for (s, p) in self.seats.iter_mut().zip(&self.game.players) {
@@ -262,6 +285,9 @@ impl Table {
             Action::End => {
                 let old = self.game.turn;
                 self.game.end_turn();
+                if old != self.game.turn {
+                    self.act(Action::Reset);
+                }
                 self.privacy = old != self.game.turn && !self.game.finished;
                 self.undo.clear();
                 self.selected = None;
@@ -270,14 +296,24 @@ impl Table {
             }
             Action::Ready => self.privacy = false,
             Action::Rotate(x) => {
-                self.yaw += x;
+                self.yaw = (self.yaw + x).rem_euclid(std::f32::consts::TAU);
                 self.dirty = true;
             }
             Action::Zoom(x) => {
-                self.zoom = (self.zoom * x).clamp(0.75, 1.45);
+                self.zoom = (self.zoom * x).clamp(0.75, 4.);
+                self.dirty = true;
+            }
+            Action::Focus(i) => {
+                if self.zoom > 1. && self.focus == self.game.nodes[self.game.players[i].home].pos {
+                    self.act(Action::Reset);
+                    return;
+                }
+                self.focus = self.game.nodes[self.game.players[i].home].pos;
+                self.zoom = 2.8;
                 self.dirty = true;
             }
             Action::Reset => {
+                self.focus = glam::Vec2::ZERO;
                 self.yaw = 0.;
                 self.zoom = 1.;
                 self.dirty = true;
@@ -387,9 +423,23 @@ impl Table {
             } else {
                 g.turn == i
             };
+            let id = p.seat.faction + if g.nodes[p.home].level == 2 { 3 } else { 0 };
             panel = panel.child(
                 row()
-                    .h(px(23.))
+                    .id(("commander", i))
+                    .cursor_pointer()
+                    .rounded_md()
+                    .px(px(7.))
+                    .bg(rgb(if active { 0x203b4c } else { INK }))
+                    .hover(|d| d.bg(rgb(0x294454)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.act(Action::Focus(i));
+                        cx.notify()
+                    }))
+                    .h(px(32.))
+                    .when_some(self.portraits[id].as_ref(), |r, photo| {
+                        r.child(img(photo.clone()).w(px(43.)).h(px(30.)))
+                    })
                     .child(label(
                         format!("P{}   {}", i + 1, p.seat.name()),
                         COLORS[i],
@@ -399,9 +449,9 @@ impl Table {
                         if g.finished && active {
                             "Winner"
                         } else if active {
-                            "Playing"
+                            "Your turn"
                         } else if !p.seat.human {
-                            "AI"
+                            "CPU"
                         } else {
                             ""
                         },
@@ -578,7 +628,7 @@ impl Table {
             .child(col().gap(px(4.)).child(goods).child(take))
             .child(label(
                 self.offer.map_or_else(
-                    || "Use +1 for a drop or select a resource to trade.".to_owned(),
+                    || "Trade a resource or spend 1 action for +1.".to_owned(),
                     |i| format!("Offering {}. Choose what to receive.", GOODS[i]),
                 ),
                 SUB,
@@ -609,16 +659,46 @@ impl Table {
                 )));
         } else {
             panel = panel
-                .child(label("Expand your network", WHITE, 16.))
                 .child(label(
-                    "Select a + to lay a road. Build at its end or upgrade a flagged outpost.",
+                    if g.remaining == 0 {
+                        "Turn complete"
+                    } else {
+                        "Build & expand"
+                    },
+                    WHITE,
+                    16.,
+                ))
+                .child(label(
+                    if g.remaining == 0 {
+                        "Undo a move or finish your turn."
+                    } else {
+                        "Choose + for a road, ⌂ for an outpost or ↑ to upgrade."
+                    },
                     SUB,
                     13.,
                 ));
         }
         let mut log = col().gap(px(3.)).flex_1().min_h_0().overflow_hidden();
-        for entry in g.events.iter().take(3) {
-            log = log.child(label(entry.clone(), SUB, 12.));
+        if g.events.is_empty() {
+            log = log.child(label("Select a commander to zoom in.", SUB, 12.));
+            if self.models.meshes[5..11].iter().any(Vec::is_empty) {
+                log = log.child(label(
+                    "Some unit models are missing. Check the Generals installation.",
+                    GOLD,
+                    12.,
+                ));
+            }
+        }
+        if !g.events.is_empty() {
+            log = log.child(divider()).child(label("Recent orders", SUB, 12.));
+        }
+        for group in g.events.chunk_by(|a, b| a == b).take(3) {
+            let entry = if group.len() > 1 {
+                format!("{}  ×{}", group[0], group.len())
+            } else {
+                group[0].clone()
+            };
+            log = log.child(label(entry, SUB, 12.));
         }
         panel.child(log).child(
             row()
@@ -639,6 +719,7 @@ impl Render for Table {
         let cam = Camera {
             w,
             h,
+            focus: self.focus,
             yaw: self.yaw,
             zoom: self.zoom,
             large: board_game.players.len() > 4,
@@ -656,7 +737,31 @@ impl Render for Table {
             self.dirty = false;
         }
         let mut board = div()
-            .on_scroll(cx.listener(|this, event: &gpui::ScrollEvent, _, cx| {
+            .on_mouse_down(
+                gpui::MouseButton::Left,
+                cx.listener(|this, e: &gpui::MouseDownEvent, _, _| {
+                    this.drag = Some(glam::Vec2::new(e.position.x.into(), e.position.y.into()));
+                }),
+            )
+            .on_mouse_up(
+                gpui::MouseButton::Left,
+                cx.listener(|this, _, _, _| this.drag = None),
+            )
+            .on_mouse_move(cx.listener(move |this, e: &gpui::MouseMoveEvent, _, cx| {
+                if e.pressed_button != Some(gpui::MouseButton::Left) {
+                    this.drag = None;
+                    return;
+                }
+                if let Some(last) = this.drag {
+                    let point = glam::Vec2::new(e.position.x.into(), e.position.y.into());
+                    this.focus = (this.focus - cam.offset(point - last))
+                        .clamp_length_max(if cam.large { 6. } else { 4. });
+                    this.drag = Some(point);
+                    this.dirty = true;
+                    cx.notify()
+                }
+            }))
+            .on_scroll(cx.listener(move |this, event: &gpui::ScrollEvent, _, cx| {
                 let delta = match event.delta {
                     gpui::ScrollDelta::Lines(p) => p.y * 0.09,
                     gpui::ScrollDelta::Pixels(p) => f32::from(p.y) * 0.003,
@@ -664,6 +769,10 @@ impl Render for Table {
                 let zoom = this.zoom;
                 this.act(Action::Zoom(delta.clamp(-0.22, 0.22).exp()));
                 if this.zoom != zoom {
+                    let cursor = glam::Vec2::new(event.position.x.into(), event.position.y.into());
+                    let delta = cursor - glam::Vec2::new(w as f32 * 0.5, h as f32 * 0.51);
+                    this.focus = (this.focus + cam.offset(delta) * (1. - zoom / this.zoom))
+                        .clamp_length_max(if cam.large { 6. } else { 4. });
                     cx.notify();
                 }
             }))
@@ -680,7 +789,7 @@ impl Render for Table {
                 div()
                     .absolute()
                     .left(px(pt.x - 14.))
-                    .top(px(pt.y + 6.))
+                    .top(px(pt.y + 0.34 * cam.scale()))
                     .w(px(28.))
                     .h(px(18.))
                     .flex()
@@ -691,7 +800,12 @@ impl Render for Table {
                     .child(label(format!("P{}", seat + 1), COLORS[seat], 11.)),
             );
         }
-        if !self.setup && !self.privacy && self.request.is_none() && !self.game.finished {
+        if self.game.remaining > 0
+            && !self.setup
+            && !self.privacy
+            && self.request.is_none()
+            && !self.game.finished
+        {
             for (i, n) in self.game.nodes.iter().enumerate() {
                 let Some(m) = self.game.action(i) else {
                     continue;
@@ -703,7 +817,11 @@ impl Render for Table {
                     _ => "+",
                 };
                 let lit = self.selected == Some(i);
-                let y = if n.level > 0 { p.y - 28. } else { p.y };
+                let y = if n.level > 0 {
+                    p.y - 0.43 * cam.scale() - 7.
+                } else {
+                    p.y
+                };
                 board = board.child(
                     div()
                         .id(("junction", i))
@@ -728,13 +846,60 @@ impl Render for Table {
                 );
             }
         }
+        if !self.setup
+            && let Some((seat, p)) = board_game.players.iter().enumerate().find(|(_, p)| {
+                self.zoom > 1.5 && self.focus.distance(board_game.nodes[p.home].pos) < 0.28
+            })
+        {
+            let id = p.seat.faction
+                + if board_game.nodes[p.home].level == 2 {
+                    3
+                } else {
+                    0
+                };
+            let title = if self.models.meshes[id + 5].is_empty() {
+                "Base"
+            } else {
+                assets::UNIT[id]
+            };
+            board = board.child(
+                row()
+                    .absolute()
+                    .bottom(px(16.))
+                    .right(px(16.))
+                    .px(px(14.))
+                    .h(px(34.))
+                    .bg(rgba(0x081a28ee))
+                    .rounded_md()
+                    .child(label(
+                        format!("P{}  {}", seat + 1, p.seat.name()),
+                        COLORS[seat],
+                        13.,
+                    ))
+                    .child(label(title, WHITE, 13.)),
+            );
+        }
         let tools = row()
             .absolute()
             .bottom(px(16.))
             .left(px(16.))
             .w(px(258.))
-            .child(self.button(70, "↶", Action::Rotate(-0.524), false, true, cx))
-            .child(self.button(71, "↷", Action::Rotate(0.524), false, true, cx))
+            .child(self.button(
+                70,
+                "↺",
+                Action::Rotate(-std::f32::consts::FRAC_PI_6),
+                false,
+                true,
+                cx,
+            ))
+            .child(self.button(
+                71,
+                "↻",
+                Action::Rotate(std::f32::consts::FRAC_PI_6),
+                false,
+                true,
+                cx,
+            ))
             .child(self.button(72, "−", Action::Zoom(0.9), false, true, cx))
             .child(self.button(73, "+", Action::Zoom(1.1), false, true, cx))
             .child(self.button(74, "Fit", Action::Reset, false, true, cx));

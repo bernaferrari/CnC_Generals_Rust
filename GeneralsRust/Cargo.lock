@@ -3513,11 +3513,15 @@ dependencies = [
 name = "generals_frontier_isles"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
+ "game_engine",
  "generals_game_domain",
  "glam",
  "gpui-kit",
  "image",
- "ww3d-core",
+ "pollster 1.0.1",
+ "wgpu",
+ "ww3d-assets",
 ]
 
 [[package]]
