@@ -316,6 +316,7 @@ fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
     let id = shot.id;
     let initial = PresentationFrame::try_build_from_logic(&mut original, 0).unwrap();
     assert!(initial.projectile_render_inputs().iter().any(|row| row.id == id));
+    assert!(!initial.standalone_projectile_render_inputs().iter().any(|row| row.id == id));
     for _ in 0..300 {
         let _ = original.update_with_dt(1.0 / 30.0);
         if original.combat_system.projectiles_snapshot().iter()

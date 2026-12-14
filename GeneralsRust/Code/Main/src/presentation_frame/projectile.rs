@@ -96,18 +96,7 @@ impl PresentationProjectile {
             .get(&p.projectile_object_name)
             .and_then(|template| template.receiving_draw_models_ref())
             .map(|models| models.first_model_key(condition_bits));
-        let mut frozen = Self::from_combat_with_model(p, authored_model);
-        // build.rs retains missiles with a live motion owner in the normal
-        // drawable pass. Keep trail data but never draw a second bare mesh
-        // through the actor's animation, shroud or hidden state.
-        if p.missile_motion.is_some()
-            && p.projectile_actor_birth.is_some_and(|(generation, epoch)| {
-                logic.spawn_identity_matches(p.id, generation, epoch)
-            })
-        {
-            frozen.model_hidden = true;
-        }
-        frozen
+        Self::from_combat_with_model(p, authored_model)
     }
 
     fn from_combat_with_model(

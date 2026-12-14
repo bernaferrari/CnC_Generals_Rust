@@ -1292,7 +1292,7 @@ impl RenderPipeline {
             let proj_inputs = self
                 .presentation_frame
                 .as_ref()
-                .map(|p| p.projectile_render_inputs())
+                .map(|p| p.standalone_projectile_render_inputs())
                 .unwrap_or_default();
             for p in proj_inputs {
                 let model_name = p.model_key.as_str();

@@ -659,6 +659,25 @@ impl PresentationFrame {
         out
     }
 
+    /// A missile retained in the drawable roster already has a mesh owner.
+    /// Leave the public flight and visibility records intact for other clients.
+    pub(crate) fn standalone_projectile_render_inputs(&self) -> Vec<ProjectileRenderInput> {
+        let mut inputs = self.projectile_render_inputs();
+        if !inputs.is_empty() {
+            // Only index the few flying IDs, even in large battles.
+            let mut standalone: game_engine::common::fast_hash::FxHashSet<_> =
+                inputs.iter().map(|input| input.id).collect();
+            for object in &self.objects {
+                standalone.remove(&object.id);
+                if standalone.is_empty() {
+                    break;
+                }
+            }
+            inputs.retain(|input| standalone.contains(&input.id));
+        }
+        inputs
+    }
+
     /// Structures with a non-empty production queue (ControlBar residual feed).
     pub fn structures_with_production(&self) -> Vec<&RenderableObject> {
         // Wave 1101: fail-closed on sold/disabled production-queue residual feed.
