@@ -73,9 +73,12 @@ fn particle_priority_from_u8(value: u8) -> ParticlePriorityType {
     ParticlePriorityType::from_index(value as usize).unwrap_or(ParticlePriorityType::Critical)
 }
 
+pub(crate) use game_engine::common::ini::ini_particle_sys::FieldShader;
+
 /// Particle system template (matches C++ ParticleSystemTemplate)
 #[derive(Debug, Clone)]
 pub struct ParticleSystemTemplate {
+    pub(crate) field_shader: FieldShader,
     name: String,
     info: ParticleSystemInfo,
     slave_template: Option<Arc<ParticleSystemTemplate>>,
@@ -87,6 +90,7 @@ impl ParticleSystemTemplate {
         Self {
             name,
             info: ParticleSystemInfo::default(),
+            field_shader: FieldShader::Auto,
             slave_template: None,
         }
     }

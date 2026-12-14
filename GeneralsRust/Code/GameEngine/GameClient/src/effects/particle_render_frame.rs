@@ -3,10 +3,76 @@
 
 use super::*;
 
+fn ground_field_shader(system: &ParticleSystem) -> FieldShader {
+    let info = system.info();
+    if info.particle_type != ParticleType::Particle
+        || info.shader_type != ParticleShaderType::Additive
+        || !info.is_ground_aligned
+        || info.particle_type_name.is_empty()
+        || info.particle_type_name.eq_ignore_ascii_case("default")
+    {
+        return FieldShader::Classic;
+    }
+    // Cleanup and radiation share this texture. Match complete retail names
+    // here and verify the artwork on upload, after mod overrides resolve.
+    const MIST_FIELDS: &[&str] = &[
+        "AnthraxFieldLarge",
+        "AnthraxFieldMedium",
+        "AnthraxFieldSmall",
+        "AnthraxGammaPuddle",
+        "AnthraxGammaPuddleContinuous",
+        "AnthraxGammaPuddleLarge",
+        "AnthraxPuddle",
+        "AnthraxPuddleContinuous",
+        "AnthraxPuddleLarge",
+        "BombTruckAnthraxContamination",
+        "BombTruckBioContamination",
+        "GC_Chem_AnthraxFieldGammaLarge",
+        "GC_Chem_AnthraxFieldGammaMedium",
+        "GC_Chem_AnthraxGammaFieldLarge",
+        "GC_Chem_AnthraxGammaFieldMedium",
+        "GC_Chem_AnthraxGammaFieldSmall",
+        "GC_Chem_ToxinPuddle",
+        "GLAViralOutbreakClouds",
+        "PoisonFieldLarge",
+        "PoisonFieldMedium",
+        "PoisonFieldSmall",
+        "ScudMissleLauncherAnthraxContaminationShort",
+        "ToxinPuddle",
+        "ToxinPuddleContinuous",
+        "ToxinPuddleLarge",
+        "ToxinTankPuddle",
+    ];
+    const RADIANT_FIELDS: &[&str] = &[
+        "RadiationFieldSmall",
+        "RadiationFieldMedium",
+        "RadiationFieldLarge",
+        "NukeRadiationInitial",
+        "NukeCannonContamination",
+        "NukeGLAContamination",
+        "NukeGLAContaminationShort",
+    ];
+    let template = system.template();
+    if template.field_shader != FieldShader::Auto {
+        return template.field_shader;
+    }
+    let matches = |names: &[&str]| names.iter().any(|n| n.eq_ignore_ascii_case(template.name()));
+    if !info.particle_type_name.eq_ignore_ascii_case("EXPuddle.tga") {
+        FieldShader::Classic
+    } else if matches(RADIANT_FIELDS) {
+        FieldShader::Radiance { motion: 1., density: 1. }
+    } else if matches(MIST_FIELDS) {
+        FieldShader::Mist { motion: 1., density: 1. }
+    } else {
+        FieldShader::Classic
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     pub(super) shader_type: ParticleShaderType,
-    pub(super) field: bool,
+    pub(super) field: FieldShader,
+    pub(super) verify_artwork: bool,
     pub(super) texture_name: String,
     pub(super) vertices: Vec<ParticleVertex>,
 }
@@ -173,17 +239,12 @@ impl ParticleRenderFrame {
             return;
         }
 
-        // EXPuddle also serves cleanup and radiation. Opt in only the
-        // colored ground fields, never sprays or unrelated custom sprites.
-        let field = info.particle_type == ParticleType::Particle
-            && info.shader_type == ParticleShaderType::Additive
-            && info.is_ground_aligned
-            && info.particle_type_name.eq_ignore_ascii_case("EXPuddle.tga")
-            && {
-                let name = system.template().name();
-                ["Anthrax", "Toxin", "Poison", "BioContamination", "ViralOutbreak"]
-                    .iter().any(|tag| name.contains(tag))
-            };
+        let field = ground_field_shader(system);
+        let (motion, density) = match field {
+            FieldShader::Mist { motion, density }
+            | FieldShader::Radiance { motion, density } => (motion, density),
+            _ => (1., 1.),
+        };
         let texture_name = if info.particle_type_name.is_empty() {
             "default".to_string()
         } else {
@@ -225,7 +286,7 @@ impl ParticleRenderFrame {
                     continue;
                 }
                 match info.particle_type {
-                    ParticleType::Particle if field => {
+                    ParticleType::Particle if field != FieldShader::Classic => {
                         if batch.vertices.len() >= MAX_PARTICLES_PER_BATCH {
                             break;
                         }
@@ -239,8 +300,8 @@ impl ParticleRenderFrame {
                         vertex.uv_rect = [
                             (seed & 65535) as f32 / 65536.,
                             (seed >> 16) as f32 / 65536.,
-                            age as f32 / particle.lifetime.max(1) as f32,
-                            0.,
+                            motion * age as f32 / particle.lifetime.max(1) as f32,
+                            density,
                         ];
                         batch.vertices.push(vertex);
                     }
@@ -261,6 +322,8 @@ impl ParticleRenderFrame {
             self.batches.push(PreparedParticleBatch {
                 shader_type: batch.shader_type,
                 field,
+                verify_artwork: field != FieldShader::Classic
+                    && system.template().field_shader == FieldShader::Auto,
                 texture_name: batch.texture_name,
                 vertices: batch.vertices,
             });
@@ -274,11 +337,35 @@ mod owned_info_tests {
     use crate::system::particle_sys::ParticleInfo;
 
     #[test]
+    fn custom_mist_requires_an_additive_ground_sprite() {
+        let mut template = ParticleSystemTemplate::new("MapCloud".into());
+        let mist = FieldShader::Mist { motion: 0.6, density: 0.85 };
+        template.field_shader = mist;
+        let info = template.info_mut();
+        info.particle_type_name = "MapMask.tga".into();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Additive;
+        info.is_ground_aligned = true;
+        let resolve = |template: &ParticleSystemTemplate| {
+            let system = ParticleSystem::new_with_random(
+                Arc::new(template.clone()), 1, false, &mut |lo, _| lo,
+            );
+            ground_field_shader(&system)
+        };
+        assert_eq!(resolve(&template), mist);
+        template.info_mut().is_ground_aligned = false;
+        assert_eq!(resolve(&template), FieldShader::Classic);
+        template.info_mut().is_ground_aligned = true;
+        template.info_mut().shader_type = ParticleShaderType::Alpha;
+        assert_eq!(resolve(&template), FieldShader::Classic);
+    }
+
+    #[test]
     fn field_shader_preserves_positions_and_uses_particle_age_without_new_random_draws() {
         for (name, field) in [
             ("AnthraxFieldLarge", true), ("GC_Chem_AnthraxGammaFieldMedium", true),
             ("PoisonFieldSmall", true), ("ToxinPuddle", true),
-            ("RadiationFieldLarge", false), ("CleanupPuddle", false),
+            ("RadiationFieldLarge", true), ("CleanupPuddle", false), ("MyAnthraxCloud", false),
         ] {
             let mut template = ParticleSystemTemplate::new(name.into());
             let info = template.info_mut();
@@ -301,7 +388,13 @@ mod owned_info_tests {
             let frame = capture();
             assert_eq!(frame.batches, capture().batches);
             let batch = &frame.batches[0];
-            assert_eq!(batch.field, field);
+            assert_eq!(batch.verify_artwork, field);
+            let expected = match name {
+                "RadiationFieldLarge" => FieldShader::Radiance { motion: 1., density: 1. },
+                _ if field => FieldShader::Mist { motion: 1., density: 1. },
+                _ => FieldShader::Classic,
+            };
+            assert_eq!(batch.field, expected);
             assert_eq!(batch.vertices.len(), 2);
             let first = batch.vertices[0];
             assert_eq!(first.position, [3., 5., 7.]);
@@ -436,14 +529,33 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     });
     let color = target(format, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
     let depth = target(ww3d_gpu::SCENE_DEPTH_FORMAT, TextureUsages::RENDER_ATTACHMENT);
-    let mask = image::RgbaImage::from_fn(64, 64, |x, y| {
+    // Main mounts base Generals after Zero Hour. The client-only test host
+    // otherwise lacks Textures.big, which contains the original EXPuddle.
+    if let Some(base) = std::env::var_os("GENERALS_BASE_DIR") {
+        use game_engine::common::system::big_file_system::BigArchiveBackend;
+        use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+        {
+            let fs = get_file_system();
+            let mut files = fs.lock().unwrap();
+            let big = files.ensure_backend(BigArchiveBackend::new);
+            if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+                big.add_search_path(zh);
+            }
+            big.add_search_path(base);
+            big.init();
+        }
+        renderer.ensure_authored_texture_loaded("EXPuddle.tga");
+        assert!(renderer.retail_field_textures.contains("EXPuddle.tga"));
+    }
+    let mask = image::RgbaImage::from_fn(128, 128, |x, y| {
         let l = ((x * 3 + y) % 256) as u8;
         image::Rgba([l, l, l, 255])
     });
     let image = DynamicImage::ImageRgba8(mask);
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
-    let mut render = |remaining| {
+    let mut render = |remaining, style| {
         let mut template = ParticleSystemTemplate::new("AnthraxFieldLarge".into());
+        template.field_shader = style;
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = ParticleShaderType::Additive;
@@ -490,11 +602,24 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let pixels = buffer.slice(..).get_mapped_range().unwrap().to_vec();
         pixels
     };
-    let start = render(80);
-    assert_eq!(start, render(80));
-    let end = render(15);
+    // Same filename, different pixels. Auto must preserve the authored UVs.
+    let classic = render(80, FieldShader::Classic);
+    assert_eq!(classic, render(80, FieldShader::Auto));
+    let still = FieldShader::Mist { motion: 0., density: 1. };
+    assert_eq!(render(80, still), render(15, still));
+    let mist = FieldShader::Mist { motion: 1., density: 1. };
+    let start = render(80, mist);
+    assert_ne!(start, classic);
+    assert_ne!(start, render(80, FieldShader::Mist { motion: 1., density: 0.5 }));
+    assert_eq!(start, render(80, mist));
+    let end = render(15, mist);
     assert_ne!(start, end);
-    for pixels in [start, end] {
+    let radiance = FieldShader::Radiance { motion: 1., density: 1. };
+    let glow = render(80, radiance);
+    assert_ne!(glow, start);
+    assert_eq!(glow, render(80, radiance));
+    assert_ne!(glow, render(15, radiance));
+    for pixels in [start, end, glow] {
         let blue = |x: usize, y: usize| pixels[y * 1024 + 4 * x + 2];
         assert!(blue(128, 128) > 30);
         for i in 0..256 {

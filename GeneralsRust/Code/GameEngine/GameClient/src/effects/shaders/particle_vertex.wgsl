@@ -101,5 +101,6 @@ fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     output.tex_coord = vertex.tex_coord;
     // The field fragment uses this varying for phase and age instead of XYZ.
     output.world_position = particle.uv_rect.xyz;
+    output.color = vec4<f32>(particle.color.rgb * particle.uv_rect.w, particle.color.a);
     return output;
 }

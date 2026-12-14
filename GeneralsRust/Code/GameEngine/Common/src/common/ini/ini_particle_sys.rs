@@ -111,6 +111,7 @@ const CPP_PARTICLE_SYSTEM_FIELDS: &[&str] = &[
     "VolCylinderLength",
     "IsHollow",
     "IsGroundAligned",
+    "FieldShader", // Optional Rust renderer extension
     "IsEmitAboveGroundOnly",
     "IsParticleUpTowardsEmitter",
     "WindMotion",
@@ -124,6 +125,49 @@ const CPP_PARTICLE_SYSTEM_FIELDS: &[&str] = &[
 
 /// Result type for particle system parsing operations
 pub type ParticleSystemResult<T> = Result<T, ParticleSystemError>;
+
+/// Rust-only presentation option. Kept on the template, outside the
+/// serialized C++ particle payload. Both effects accept motion and density.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum FieldShader {
+    #[default]
+    Auto,
+    Classic,
+    Mist { motion: f32, density: f32 },
+    Radiance { motion: f32, density: f32 },
+}
+
+impl FieldShader {
+    pub fn parse(value: &str) -> ParticleSystemResult<Self> {
+        let mut parts = value.split_whitespace();
+        let invalid = || ParticleSystemError::ParsingError(format!(
+            "Invalid FieldShader '{value}'. Expected Auto, Classic or Mist/Radiance [motion 0..2] [density 0.25..2]"
+        ));
+        let mode = parts.next().ok_or_else(invalid)?;
+        let shader = if mode.eq_ignore_ascii_case("Auto") {
+            Self::Auto
+        } else if mode.eq_ignore_ascii_case("Classic") {
+            Self::Classic
+        } else if mode.eq_ignore_ascii_case("Mist") || mode.eq_ignore_ascii_case("Radiance") {
+            let mut factor = |minimum: f32| {
+                parts.next().unwrap_or("1").parse::<f32>().ok()
+                    .filter(|n| (minimum..=2.).contains(n))
+                    .ok_or_else(invalid)
+            };
+            let motion = factor(0.)?;
+            let density = factor(0.25)?;
+            if mode.eq_ignore_ascii_case("Mist") {
+                Self::Mist { motion, density }
+            } else {
+                Self::Radiance { motion, density }
+            }
+        } else {
+            return Err(invalid());
+        };
+        if parts.next().is_some() { return Err(invalid()); }
+        Ok(shader)
+    }
+}
 
 /// Errors that can occur during particle system parsing
 #[derive(Debug, Clone, PartialEq)]
@@ -220,6 +264,10 @@ impl ParticleSystemTemplate {
     ) -> ParticleSystemResult<()> {
         for (key, value) in properties {
             match key.as_str() {
+                "FieldShader" => {
+                    FieldShader::parse(value)?;
+                    self.properties.insert(key.clone(), value.clone());
+                }
                 "Priority" => {
                     self.priority = parse_enum_index(key, value, PARTICLE_PRIORITY_NAMES)? as i32;
                 }
@@ -230,6 +278,7 @@ impl ParticleSystemTemplate {
                 "Shader" => {
                     parse_enum_index(key, value, PARTICLE_SHADER_TYPE_NAMES)?;
                     self.shader_type = AsciiString::from(value);
+                    self.properties.insert(key.clone(), value.clone());
                 }
                 "Type" => {
                     parse_enum_index(key, value, PARTICLE_TYPE_NAMES)?;
@@ -237,6 +286,7 @@ impl ParticleSystemTemplate {
                 }
                 "ParticleName" => {
                     self.texture_name = AsciiString::from(value);
+                    self.properties.insert(key.clone(), value.clone());
                 }
                 "AngleZ"
                 | "AngularRateZ"
@@ -716,6 +766,29 @@ impl ParticleSystemTokenParser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_shader_validates_mod_settings_and_preserves_texture_overrides() {
+        assert_eq!(FieldShader::parse("mist").unwrap(), FieldShader::Mist { motion: 1., density: 1. });
+        assert_eq!(
+            FieldShader::parse("Radiance 0.5").unwrap(),
+            FieldShader::Radiance { motion: 0.5, density: 1. },
+        );
+        assert_eq!(FieldShader::parse("Classic").unwrap(), FieldShader::Classic);
+        assert_eq!(FieldShader::parse("AUTO").unwrap(), FieldShader::Auto);
+        for bad in ["", "Magic", "Classic 1", "Mist NaN", "Mist -1", "Mist 1 inf",
+                    "Mist 1 0", "Mist 1 3", "Mist 1 1 1"] {
+            assert!(FieldShader::parse(bad).is_err(), "{bad}");
+        }
+        let mut template = ParticleSystemTemplate::new(AsciiString::from("ModCloud"));
+        let properties = HashMap::from([
+            ("FieldShader".into(), "Mist 0 1.25".into()),
+            ("Shader".into(), "ADDITIVE".into()),
+            ("ParticleName".into(), "ModCloud.tga".into()),
+        ]);
+        template.update_from_properties(&properties).unwrap();
+        assert_eq!(template.properties, properties);
+    }
 
     #[test]
     fn test_particle_system_template_creation() {

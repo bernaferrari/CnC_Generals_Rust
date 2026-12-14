@@ -58,23 +58,16 @@ impl ParticleSystemINIParser {
             .get_next_value_token()
             .ok_or(INIError::UnexpectedEndOfFile)?;
 
-        // Find existing template or create new one (matches C++ behavior)
-        if manager.find_template(&name).is_none() {
-            manager.new_template(name.clone());
-        }
-
-        // Parse all fields for this particle system into a mutable info struct
-        let mut info = ParticleSystemInfo::default();
-        self.parse_info_from_ini(ini, &mut info)?;
-
-        // Apply parsed info to the template via mutable reference
-        // Clone-then-replace pattern to avoid simultaneous borrows on the HashMap
-        if let Some(arc_template) = manager.templates.get(&name).cloned() {
-            let mut new_template = (*arc_template).clone();
-            *new_template.info_mut() = info;
-            manager.templates.insert(name, Arc::new(new_template));
-        }
-
+        // INIParticleSys.cpp updates only the supplied fields. A map can
+        // change the look without replacing emission, colors or lifetime.
+        // Publish only after every property validates.
+        let mut template = manager.find_template(&name)
+            .map(|existing| (*existing).clone())
+            .unwrap_or_else(|| ParticleSystemTemplate::new(name.clone()));
+        let mut shader = template.field_shader;
+        self.parse_info_from_ini(ini, template.info_mut(), &mut shader)?;
+        template.field_shader = shader;
+        manager.register_template(Arc::new(template));
         Ok(())
     }
 
@@ -166,6 +159,7 @@ impl ParticleSystemINIParser {
         &self,
         ini: &mut INI,
         info: &mut ParticleSystemInfo,
+        shader: &mut FieldShader,
     ) -> Result<(), INIError> {
         // Parse each field in the INI section (matches C++ field table order)
         while let Some(field_name) = ini.get_next_field() {
@@ -513,6 +507,10 @@ impl ParticleSystemINIParser {
                     info.is_emission_volume_hollow = self.parse_bool(&value)?;
                 }
 
+                "FieldShader" => {
+                    let value = ini.get_field_value(&field_name)?;
+                    *shader = FieldShader::parse(&value).map_err(|_| INIError::InvalidValue)?;
+                }
                 "IsGroundAligned" => {
                     let value = ini.get_field_value(&field_name)?;
                     info.is_ground_aligned = self.parse_bool(&value)?;
@@ -890,6 +888,27 @@ impl ParticleSystemINIParser {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn field_shader_overlay_keeps_authored_sprite_and_rejects_invalid_edits() {
+        crate::test_support::ensure_ambient_host();
+        let parser = ParticleSystemINIParser::default();
+        let mut manager = ParticleSystemManager::new();
+        parser.overlay_mixed_source(
+            "ParticleSystem Cloud\n Shader = ADDITIVE\n Type = PARTICLE\n ParticleName = Cloud.tga\n IsGroundAligned = Yes\nEnd\n",
+            &mut manager,
+        ).unwrap();
+        let patch = |value: &str| format!("ParticleSystem Cloud\n FieldShader = {value}\nEnd\n");
+        parser.overlay_mixed_source(&patch("Mist 0.75 1.25"), &mut manager).unwrap();
+        let cloud = manager.find_template("Cloud").unwrap();
+        assert_eq!(cloud.field_shader, FieldShader::Mist { motion: 0.75, density: 1.25 });
+        assert_eq!(cloud.info().particle_type_name, "Cloud.tga");
+        assert!(cloud.info().is_ground_aligned);
+        assert!(parser.overlay_mixed_source(&patch("Mist NaN"), &mut manager).is_err());
+        assert!(Arc::ptr_eq(&cloud, &manager.find_template("Cloud").unwrap()));
+        parser.overlay_mixed_source(&patch("Classic"), &mut manager).unwrap();
+        assert_eq!(manager.find_template("Cloud").unwrap().field_shader, FieldShader::Classic);
+    }
 
     #[test]
     fn test_parser_creation() {

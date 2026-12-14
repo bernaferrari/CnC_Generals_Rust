@@ -42,12 +42,33 @@ fn fs_field(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
     let drift = (phase - 0.5) * (age - 0.5);
     let broad_uv = p * 0.54 + 0.5 + 0.24 * (phase - 0.5) + drift * 0.36;
-    let broad = textureSample(particle_texture, particle_sampler, broad_uv).r;
+    let broad_mask = textureSample(particle_texture, particle_sampler, broad_uv);
+    let broad = broad_mask.r * broad_mask.a;
     let curl = vec2<f32>(-p.y, p.x) * (0.36 * broad + 0.25 * age);
     let fine_uv = 0.5 + 0.81 * (p + curl) - drift * 0.27;
-    let fine = textureSample(particle_texture, particle_sampler, clamp(fine_uv, vec2<f32>(0.01), vec2<f32>(0.99))).r;
+    let fine_mask = textureSample(particle_texture, particle_sampler, clamp(fine_uv, vec2<f32>(0.01), vec2<f32>(0.99)));
+    let fine = fine_mask.r * fine_mask.a;
     let envelope = 1.0 - smoothstep(0.025, 0.25, dot(p, p));
-    let density = envelope * (0.09 + 0.5 * broad + 0.45 * fine);
+    let density = envelope * (0.09 * broad_mask.a + 0.5 * broad + 0.45 * fine);
     let opacity = input.color.a * input.alpha;
     return vec4<f32>(input.color.rgb * density * opacity, opacity);
+}
+
+// A low, steady afterglow with warmer, slowly shifting seams. Use one mask
+// lookup per fragment and vary the phase per particle to avoid pulsing in sync.
+@fragment
+fn fs_radiance(input: VertexOutput) -> @location(0) vec4<f32> {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position.xy - 0.5;
+    let age = input.world_position.z;
+    let offset = phase * 0.23 + vec2<f32>(-phase.y, phase.x) * (age - 0.5) * 0.12;
+    let mask = textureSample(particle_texture, particle_sampler, 0.5 + p * 0.66 + offset);
+    let heat = mask.r;
+    let radius2 = dot(p, p);
+    let falloff = 1.0 - smoothstep(0.012, 0.25, radius2);
+    let seam = 1.0 - smoothstep(0.0, 0.16, abs(heat - 0.45 - 0.13 * phase.x));
+    let glow = (0.11 + 0.55 * heat + 0.19 * seam) * falloff * mask.a;
+    let tint = input.color.rgb + vec3<f32>(0.0, 0.06, 0.04) * input.color.r * seam;
+    let opacity = input.color.a * input.alpha;
+    return vec4<f32>(tint * glow * opacity, opacity);
 }

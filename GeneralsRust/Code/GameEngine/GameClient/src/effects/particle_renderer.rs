@@ -650,7 +650,8 @@ impl ParticleViewBuffers {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         batches: &[prepared_frame::PreparedParticleBatch],
-    ) -> Vec<Option<std::ops::Range<u64>>> {
+        retail_fields: &HashSet<String>,
+    ) -> Vec<Option<(std::ops::Range<u64>, FieldShader)>> {
         let byte_len = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
         let total: u64 = batches
             .iter()
@@ -676,8 +677,19 @@ impl ParticleViewBuffers {
                     return None;
                 }
                 let start = byte_len(bytes.len());
-                bytes.extend_from_slice(bytemuck::cast_slice(&batch.vertices));
-                Some(start..byte_len(bytes.len()))
+                let fallback = batch.verify_artwork && !retail_fields.contains(&batch.texture_name);
+                let field = if fallback { FieldShader::Classic } else { batch.field };
+                if fallback {
+                    // Preparation precedes texture resolution. Restore full
+                    // sprite UVs when a mod supplied replacement artwork.
+                    for mut vertex in batch.vertices.iter().copied() {
+                        vertex.uv_rect = [0., 0., 1., 1.];
+                        bytes.extend_from_slice(bytemuck::bytes_of(&vertex));
+                    }
+                } else {
+                    bytes.extend_from_slice(bytemuck::cast_slice(&batch.vertices));
+                }
+                Some((start..byte_len(bytes.len()), field))
             })
             .collect();
         if let Some(buffer) = self.instance_buffer.as_ref() {
@@ -698,6 +710,7 @@ pub struct ParticleRenderer {
     /// Render pipelines for different shader modes
     additive_pipeline: wgpu::RenderPipeline,
     field_pipeline: wgpu::RenderPipeline,
+    radiance_pipeline: wgpu::RenderPipeline,
     alpha_pipeline: wgpu::RenderPipeline,
     alpha_test_pipeline: wgpu::RenderPipeline,
     multiply_pipeline: wgpu::RenderPipeline,
@@ -719,6 +732,7 @@ pub struct ParticleRenderer {
     /// fail-closed default texture, but do not re-query the archive every
     /// frame for an authored asset that is not installed.
     unavailable_textures: HashSet<String>,
+    retail_field_textures: HashSet<String>,
 
     /// Default texture for particles without specific texture
     default_texture: wgpu::Texture,
@@ -1041,6 +1055,7 @@ impl ParticleRenderer {
         });
 
         let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
+        let radiance_pipeline = additive("Ground radiance", "vs_field", "fs_radiance");
         let field_pipeline = additive("Ground field", "vs_field", "fs_field");
 
         // Create alpha blend pipeline
@@ -1379,6 +1394,7 @@ impl ParticleRenderer {
 
             additive_pipeline,
             field_pipeline,
+            radiance_pipeline,
             alpha_pipeline,
             alpha_test_pipeline,
             multiply_pipeline,
@@ -1394,6 +1410,7 @@ impl ParticleRenderer {
             texture_atlas: HashMap::new(),
             texture_bind_groups: HashMap::new(),
             unavailable_textures: HashSet::new(),
+            retail_field_textures: HashSet::new(),
 
 
             default_texture,
@@ -1511,7 +1528,9 @@ impl ParticleRenderer {
             0,
             bytemuck::cast_slice(&[prepared.uniforms]),
         );
-        let instance_ranges = view.upload_batch_instances(&self.device, &self.queue, &prepared.batches);
+        let instance_ranges = view.upload_batch_instances(
+            &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,
+        );
 
         // Render batches
         {
@@ -1525,7 +1544,7 @@ impl ParticleRenderer {
 
             // Render each batch
             for (batch, instances) in prepared.batches.iter().zip(&instance_ranges) {
-                let Some((instance_buffer, instances)) = view
+                let Some((instance_buffer, (instances, field))) = view
                     .instance_buffer
                     .as_ref()
                     .zip(instances.as_ref())
@@ -1537,7 +1556,11 @@ impl ParticleRenderer {
                 match batch.shader_type {
                     ParticleShaderType::Invalid => continue,
                     ParticleShaderType::Additive => {
-                        render_pass.set_pipeline(if batch.field { &self.field_pipeline } else { &self.additive_pipeline });
+                        render_pass.set_pipeline(match field {
+                            FieldShader::Mist { .. } => &self.field_pipeline,
+                            FieldShader::Radiance { .. } => &self.radiance_pipeline,
+                            _ => &self.additive_pipeline,
+                        });
                     }
                     ParticleShaderType::Alpha => {
                         render_pass.set_pipeline(&self.alpha_pipeline);
@@ -1993,6 +2016,14 @@ impl ParticleRenderer {
         // or AssetManager may upload the same texture later.  A successful
         // upload must reopen the exact-name path rather than preserve an old
         // miss forever.
+        // Fingerprint decoded pixels once per upload, independent of container.
+        if name.eq_ignore_ascii_case("EXPuddle.tga") {
+            if (width, height) == (128, 128) && crc32fast::hash(rgba.as_raw()) == 0xeebb_bb67 {
+                self.retail_field_textures.insert(name.to_owned());
+            } else {
+                self.retail_field_textures.remove(name);
+            }
+        }
         self.unavailable_textures.remove(name);
         self.stats.gpu_memory_used = self.stats.gpu_memory_used.saturating_add(
             (width as usize)
