@@ -33,8 +33,7 @@ impl SideHud {
         let scale = (width / 215.).clamp(0.9, 1.8).min(screen_h / 455.);
         let cash_h = (38. * scale).round();
         let power_w = (18. * scale).round();
-        // Two equal rows, a two-pixel gutter and three pixels of trim above and below.
-        let actions_h = 2. * (26. * scale).round() + 8.;
+        let actions_h = (26. * scale).round() + 6.;
         let free = screen_h - cash_h - actions_h;
         let grid_h = (width * 0.96).min(free * 0.45).round();
         let radar_h = (width - power_w)
@@ -62,7 +61,7 @@ impl SideHud {
     }
 
     pub(super) fn action_h(self) -> f32 {
-        (self.actions_h - 8.) / 2.
+        self.actions_h - 6.
     }
 
     pub(super) fn shows_quick_selection(self) -> bool {
@@ -345,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn side_hud_fits_both_control_rows_at_each_density() {
+    fn side_hud_fits_one_action_row_at_each_density() {
         for (w, h) in [(640., 480.), (960., 600.), (1280., 800.), (3840., 2160.)] {
             for density in [0.84, 1.] {
                 let width = ((h * 0.255_f32).clamp(176., 480.) * density)
@@ -354,8 +353,7 @@ mod tests {
                 let side = SideHud::layout(w, h, width, false);
                 assert!(side.action_h() >= 23.);
                 let first = side.cash_y + side.cash_h + 3.;
-                let second = first + side.action_h() + 2.;
-                assert_eq!(second + side.action_h() + 3., side.grid_y());
+                assert_eq!(first + side.action_h() + 3., side.grid_y());
                 assert!(side.deck_end() + side.detail_h <= h);
                 let quick = SideHud {
                     deck: Deck::QuickSelection,

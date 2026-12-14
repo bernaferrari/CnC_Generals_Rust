@@ -561,34 +561,32 @@ impl GeneralsGpuiHostView {
                     }
                 }))
         };
-        let mut left = div()
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(button(
-                "hud-menu",
-                "Menu",
-                None,
-                "Open the pause menu",
-                |e| {
-                    if let Err(err) = e.host_toggle_retail_quit_menu() {
-                        warn!("Cannot open pause menu: {err}");
-                    }
-                },
-            ))
-            .child(button(
-                "hud-briefing",
-                if frame.game_mode == crate::game_logic::GameMode::SinglePlayer {
-                    "Briefing"
-                } else {
-                    "Roster"
-                },
-                None,
-                "View mission and player information",
-                CnCGameEngine::toggle_diplomacy_panel_hotkey,
-            ));
+        let mut left = div().flex_1().min_w_0().flex().items_center().gap_1();
+        if side.is_none() {
+            left = left
+                .child(button(
+                    "hud-menu",
+                    "Menu",
+                    None,
+                    "Open the pause menu",
+                    |e| {
+                        if let Err(err) = e.host_toggle_retail_quit_menu() {
+                            warn!("Cannot open pause menu: {err}");
+                        }
+                    },
+                ))
+                .child(button(
+                    "hud-briefing",
+                    if frame.game_mode == crate::game_logic::GameMode::SinglePlayer {
+                        "Briefing"
+                    } else {
+                        "Roster"
+                    },
+                    None,
+                    "View mission and player information",
+                    CnCGameEngine::toggle_diplomacy_panel_hotkey,
+                ));
+        }
         let mut actions = div().flex().items_center().gap(px(2.));
         let mut right = div()
             .flex_1()
@@ -648,15 +646,10 @@ impl GeneralsGpuiHostView {
             } else {
                 left = left.child(idle_button);
             }
-            if modern || low {
+            if side.is_none() && (modern || low) {
                 left = left.child(button(
                     "hud-density",
-                    match (side.is_some(), low) {
-                        (true, true) => "Expand",
-                        (true, false) => "Shrink",
-                        (false, true) => "+",
-                        (false, false) => "−",
-                    },
+                    if low { "+" } else { "−" },
                     None,
                     if low {
                         "Expand the command bar"
@@ -726,19 +719,8 @@ impl GeneralsGpuiHostView {
                 "Spend available promotion points",
                 CnCGameEngine::try_purchase_next_generals_science,
             );
-            right = if let Some(s) = side {
-                let shortcuts = std::mem::replace(&mut left, div());
-                right.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .gap(px(2.))
-                        .w_full()
-                        .h(px(s.actions_h))
-                        .child(shortcuts.flex_none().w_full().gap(px(2.)))
-                        .child(actions.w_full().child(rank)),
-                )
+            right = if side.is_some() {
+                right.justify_center().child(actions.w_full().child(rank))
             } else {
                 right.child(rank)
             };
@@ -867,13 +849,33 @@ impl GeneralsGpuiHostView {
                         .path("icons/house.svg")
                         .size(px(font + 5.)),
                 )
+                .when(modern || low, |d| {
+                    d.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(|view, _, _, cx| {
+                            if let Some(engine) = view.engine.as_mut() {
+                                engine.control_bar.toggle_native_density(
+                                    &mut engine.game_logic.session_view.camera,
+                                );
+                            }
+                            cx.stop_propagation();
+                            cx.notify();
+                        }),
+                    )
+                })
                 .when(tips, |d| {
-                    d.tooltip(|_, cx| {
-                        cx.new(|_| {
+                    d.tooltip(move |_, cx| {
+                        cx.new(move |_| {
                             HudTip::new(
                                 "Home".into(),
                                 "Return to your base and keep the current selection.".into(),
-                                "",
+                                if low {
+                                    "Right-click to expand the HUD"
+                                } else if modern {
+                                    "Right-click for a compact HUD"
+                                } else {
+                                    ""
+                                },
                             )
                         })
                         .into()
