@@ -73,17 +73,14 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let gravel = vec3<f32>(0.47, 0.43, 0.37);
     let albedo = select(tex.rgb, gravel, tex_luma < 0.04);
     let lit = max(in.color, vec3<f32>(0.35));
-    // C++ detailAlphaShader (faction bibs, W3DBibBuffer.cpp:403) blends with
-    // the texture alpha; road_width stays the per-vertex coverage/alpha term
-    // so the bib stand-in keeps its translucent alpha when art is missing.
     let alpha = clamp(in.road_width, 0.0, 1.0) * tex.a;
     return vec4<f32>(lit * albedo, alpha);
 }
 
 @fragment
 fn fs_texture_diffuse(in: VertexOutput) -> @location(0) vec4<f32> {
-    // W3DShaderManager's road base pass and W3DTerrainTracks' SC_ALPHA
-    // both multiply the authored texture by vertex diffuse and coverage.
+    // Authored roads, scorches, bibs and tracks modulate texture by diffuse
+    // and coverage. Missing bib art keeps the stand-in tint and alpha.
     let tex = textureSample(road_texture, road_sampler, in.tex_coords);
     return tex * vec4<f32>(in.color, in.road_width);
 }

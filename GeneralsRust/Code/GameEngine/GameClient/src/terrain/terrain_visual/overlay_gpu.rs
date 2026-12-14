@@ -1338,8 +1338,8 @@ impl TerrainVisualImpl {
         if !self.enabled || self.bib_meshes.is_empty() {
             return;
         }
-        let (Some(road_pipeline), Some(camera_bg)) = (
-            self.road_pipeline.as_ref(),
+        let (Some(terrain_alpha_pipeline), Some(camera_bg)) = (
+            self.terrain_alpha_pipeline.as_ref(),
             self.terrain_camera_bind_group.as_ref(),
         ) else {
             return;
@@ -1348,7 +1348,7 @@ impl TerrainVisualImpl {
         // bibs draw under TBBib.tga, then highlight bibs under TBRedBib.tga.
         // Without resolved bib art the meshes fall back to the road bind
         // group and the baked stand-in tint/alpha.
-        pass.set_pipeline(road_pipeline);
+        pass.set_pipeline(terrain_alpha_pipeline);
         pass.set_bind_group(0, camera_bg, &[]);
         for mesh in &self.bib_meshes {
             let bib_bg = if mesh.bib_highlight {

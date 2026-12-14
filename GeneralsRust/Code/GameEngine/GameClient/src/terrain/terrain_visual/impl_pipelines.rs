@@ -587,8 +587,8 @@ impl TerrainVisualImpl {
             "fs_main",
             true,
         ));
-        self.authored_road_pipeline = Some(ground_overlay_pipeline(
-            "Authored Road Pipeline",
+        self.terrain_alpha_pipeline = Some(ground_overlay_pipeline(
+            "Terrain Alpha Pipeline",
             "vs_main",
             RoadVertex::desc(),
             "fs_texture_diffuse",

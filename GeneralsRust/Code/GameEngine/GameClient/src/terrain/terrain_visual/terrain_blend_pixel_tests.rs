@@ -1661,6 +1661,27 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
             "receiver at {column}, {row}: {value}"
         );
     }
+
+    // Beach cinematic: a scorch across just one cell of the shadow must
+    // leave its full footprint available, including transparent atlas edges.
+    visual.create_road_pipeline(&device).unwrap();
+    assert!(visual.add_scorch([15.0, 15.0, 0.0], 4.0, 0));
+    visual.update_scorch_meshes(&device);
+    assert!(!visual.scorch_meshes.is_empty());
+    let both = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
+    visual.admit_projected_unit_shadows(Vec::new(), |_| None);
+    let marked = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
+    assert_ne!(marked, bare, "scorch must cover the receiver");
+    for row in 2..7 {
+        for column in 10..23 {
+            let base = gray(&marked, column, row);
+            let shadowed = gray(&both, column, row);
+            assert!(
+                shadowed.abs_diff(base / 2) <= 2,
+                "scorch clipped shadow at {column}, {row}: {base} -> {shadowed}"
+            );
+        }
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

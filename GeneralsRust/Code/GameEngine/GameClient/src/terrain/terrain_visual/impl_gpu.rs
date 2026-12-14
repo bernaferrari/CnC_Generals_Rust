@@ -1417,7 +1417,7 @@ impl TerrainVisualImpl {
                     .get(mesh.texture_key.as_ref());
                 let pipeline = match (mesh.diffuse_mode, texture) {
                     (RoadDiffuseMode::AuthoredRoad, Some(_)) => self
-                        .authored_road_pipeline
+                        .terrain_alpha_pipeline
                         .as_ref()
                         .unwrap_or(road_pipeline),
                     _ => road_pipeline,
@@ -1438,11 +1438,14 @@ impl TerrainVisualImpl {
             }
         }
 
-        // C++ drawScorches: Set_Texture(0, m_scorchTexture) = EXScorch01.tga.
+        // BaseHeightMap.cpp drawScorches uses _PresetAlphaShader (SC_ALPHA).
+        // Even transparent atlas margins cover entire cells. Writing biased
+        // depth there would cut the later projected shadow at a cell boundary.
         if !self.scorch_meshes.is_empty()
             && let Some(scorch_bg) = self.scorch_texture_bind_group.as_ref()
+            && let Some(pipeline) = self.terrain_alpha_pipeline.as_ref()
         {
-            pass.set_pipeline(road_pipeline);
+            pass.set_pipeline(pipeline);
             pass.set_bind_group(0, camera_bg, &[]);
             pass.set_bind_group(1, scorch_bg, &[]);
             for mesh in &self.scorch_meshes {
