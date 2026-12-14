@@ -172,15 +172,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missile_phase_retains_legacy_bincode_discriminants() {
+    fn missile_phase_retains_discriminants_in_standard_save_codec() {
+        // The save codec uses bincode 2 standard varints. These four variant
+        // indices each occupy one byte regardless of Rust's enum layout.
         for (phase, encoded) in [
-            (HostMissilePhase::Launch, 0_u32),
-            (HostMissilePhase::Attack, 1_u32),
-            (HostMissilePhase::Kill, 2_u32),
-            (HostMissilePhase::Detonated, 3_u32),
+            (HostMissilePhase::Launch, 0_u8),
+            (HostMissilePhase::Attack, 1_u8),
+            (HostMissilePhase::Kill, 2_u8),
+            (HostMissilePhase::Detonated, 3_u8),
         ] {
             let bytes = generals_save::codec::encode(&phase).unwrap();
-            assert_eq!(bytes, encoded.to_le_bytes());
+            assert_eq!(bytes, [encoded]);
             assert_eq!(
                 generals_save::codec::decode_exact::<HostMissilePhase>(&bytes).unwrap(),
                 phase

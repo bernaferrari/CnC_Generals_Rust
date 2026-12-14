@@ -653,6 +653,19 @@ mod tests {
     fn map_then_solo_weapon_overrides_are_receiving_owned_and_reset_to_base() {
         let (mut owner, _, _) = world(0);
         let (mut peer, _, _) = world(0);
+        // Weapon.cpp:1546-1586,1686-1690 copies the master for each new
+        // override. Verify the explicit zero before Solo replaces the Map row.
+        owner
+            .apply_receiving_weapon_overrides(&[
+                "Weapon LocalProfileWeapon\n PrimaryDamage = 0\n End".into(),
+            ])
+            .unwrap();
+        let map_id = owner
+            .create_object_for_player("ProfileSource", 0, Vec3::ZERO)
+            .unwrap();
+        let map_object = owner.host_object(map_id).unwrap();
+        assert_eq!(map_object.selected_native_weapon_rule(0).unwrap().primary_damage, 0.0);
+        assert_eq!(map_object.weapon.as_ref().unwrap().damage, 0.0);
         owner
             .apply_receiving_weapon_overrides(&[
                 "Weapon LocalProfileWeapon\n PrimaryDamage = 0\n End".into(),
@@ -683,18 +696,14 @@ mod tests {
             .unwrap();
         let object = owner.host_object(id).unwrap();
         let rule = object.selected_native_weapon_rule(0).unwrap();
-        assert_eq!(rule.primary_damage, 0.0);
+        assert_eq!(rule.primary_damage, 20.0, "Solo inherits the master primary damage");
         assert_eq!(rule.secondary_damage, 9.0);
         assert_eq!(
             rule.weapon_speed,
             300.0_f32 * (1.0_f32 / 30.0),
             "overrides inherit the receiving base row"
         );
-        assert_eq!(
-            object.weapon.as_ref().unwrap().damage,
-            0.0,
-            "zero is an allocated native weapon, not absent content"
-        );
+        assert_eq!(object.weapon.as_ref().unwrap().damage, 20.0);
         let peer_id = peer
             .create_object_for_player("ProfileSource", 0, Vec3::ZERO)
             .unwrap();
