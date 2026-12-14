@@ -45,13 +45,15 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
         let valid = select(camera.fog_range.z > 0.,
             (u32(camera.grid_row.w) & (1u << u32(site))) != 0u, dragging);
         let footprint_tile = outside < 3.0 && camera.fog_range.z != 1.;
-        // Keep one continuous field around the footprint. The half-span
-        // follows the building size with a minimum two-cell context band.
+        // Four tiles of context even around small structures. Fade the
+        // outer ring before the edge of the 15 by 15 legality survey.
         let pitch = camera.grid_step * 0.707107;
         let extent = camera.grid_footprint.xy;
-        let surround = max(extent, vec2f(2. * pitch));
+        let surround = max(1.5 * extent, vec2f(4. * pitch));
         let band = max(margin.x - surround.x, margin.y - surround.y);
-        let fade = 1.0 - smoothstep(-0.9 * pitch, 0.65 * pitch, band);
+        let reach = max(abs(cell.x), abs(cell.y));
+        let edge_band = select((reach - 7.5) * pitch, band, dragging);
+        let fade = 1.0 - smoothstep(-1.4 * pitch, 0.5 * pitch, max(band, edge_band));
         let coord = vec2u(clamp(cell + vec2f(7.), vec2f(0.), vec2f(14.)));
         let bits = camera.grid_tiles[coord.y / 4u][coord.y % 4u];
         let surveyed = all(abs(cell) <= vec2f(7.)) && camera.fog_range.z != 1.;

@@ -238,9 +238,8 @@ impl CnCGameEngine {
                     continue;
                 }
                 let (x, y) = (u as i32 - MID, v as i32 - MID);
-                if x * x + y * y > 56 {
-                    continue;
-                }
+                // Include the corners of the wider preview. The per-frame
+                // time and query limits below still bound the work.
                 let mut loc = center + Vec3::new((x + y) as f32 * half, 0., (x - y) as f32 * half);
                 loc.y = self.sample_presentation_height_under(loc);
                 let value = if !self.game_logic.is_build_location_shroud_clear(player, loc) {

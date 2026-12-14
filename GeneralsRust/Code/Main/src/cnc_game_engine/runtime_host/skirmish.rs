@@ -39,6 +39,20 @@ fn set_host_skirmish_faction(
     Ok(())
 }
 
+// A windowless host may start before any human lobby slot exists. The
+// slot's template, not the outer launch label, selects the promotion tree.
+fn host_fallback_skirmish(map: &str, requested: Option<&str>) -> crate::skirmish_config::SkirmishMatchConfig {
+    let mut config = crate::skirmish_config::golden_skirmish_config(map);
+    if let Some(faction) = requested.map(str::trim).filter(|name| {
+        ["USA", "America", "China", "GLA"].iter().any(|base| name.eq_ignore_ascii_case(base))
+    }) {
+        let local = &mut config.slots[0];
+        local.player_template = crate::skirmish_config::SkirmishPlayerTemplateSelection::base_faction(faction);
+        local.faction = faction.to_owned();
+    }
+    config
+}
+
 impl CnCGameEngine {
     pub(super) fn runtime_host_cmd_open_skirmish_menu(
         &mut self,
@@ -656,11 +670,11 @@ impl CnCGameEngine {
                     self.game_logic.multiplayer_definitions.as_deref()
                         .ok_or("receiving world has no multiplayer settings")?,
                 )
-                .or_else(|| Some(crate::skirmish_config::golden_skirmish_config(map.as_str())))
+                .or_else(|| Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str))))
             }
             #[cfg(not(feature = "game_client"))]
             {
-                Some(crate::skirmish_config::golden_skirmish_config(map.as_str()))
+                Some(host_fallback_skirmish(&map, args.get("faction").map(String::as_str)))
             }
         } else {
             None
@@ -775,6 +789,15 @@ impl CnCGameEngine {
 #[cfg(all(test, feature = "game_client"))]
 mod faction_tests {
     use super::*;
+
+    #[test]
+    fn fallback_roster_uses_requested_promotion_template() {
+        use crate::skirmish_config::SkirmishPlayerTemplateSelection::Exact;
+        let config = host_fallback_skirmish("test", Some("China"));
+        assert_eq!(config.slots[0].faction, "China");
+        assert!(matches!(&config.slots[0].player_template, Exact { template_name, .. } if template_name == "FactionChina"));
+        assert_eq!(config.slots[1].faction, "GLA");
+    }
 
     #[test]
     fn explicit_faction_updates_receiving_gameinfo_not_peer() {

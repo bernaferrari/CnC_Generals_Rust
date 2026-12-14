@@ -1014,6 +1014,7 @@ fn tight_road_curve_preserves_max_cell_height_over_a_slope() {
 #[cfg(not(target_arch = "wasm32"))]
 enum RoadReceiverPass {
     Placement(f32),
+    OuterGrid,
     Lit,
     ProjectedShadow,
     Shroud,
@@ -1086,6 +1087,17 @@ fn render_named_road_pixel(
             .contains_key(&texture_path.to_str().unwrap().to_ascii_lowercase()),
         "the receiving road definition must bind its own authored palette"
     );
+
+    if matches!(receiver_pass, RoadReceiverPass::OuterGrid) {
+        // Four diamond steps from the anchor, outside the old two-tile band.
+        let mut tiles = [0; 16];
+        tiles[7] = 2 << (2 * 11);
+        visual.set_build_grid(
+            Some([-8., -38., 20., 2., 10., 10., 1., 0., 0.]),
+            tiles,
+            [0.; 4],
+        );
+    }
 
     if let RoadReceiverPass::Placement(style) = receiver_pass {
         visual.set_build_grid(
@@ -1173,6 +1185,16 @@ fn authored_road_uses_diffuse_below_the_old_lighting_floor() {
     assert_road_pixel(road, [20, 28, 36]);
     // The adjacent terrain is still shaded by the separate terrain pass.
     assert_eq!(terrain, [89, 89, 89, 255]);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn placement_grid_shows_blocked_sites_four_tiles_away() {
+    let (road, ground) = render_named_road_pixel([255; 4], 1., RoadReceiverPass::OuterGrid);
+    for pixel in [road, ground] {
+        assert!(pixel[2].saturating_sub(pixel[1]) > 40, "{pixel:?}");
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]

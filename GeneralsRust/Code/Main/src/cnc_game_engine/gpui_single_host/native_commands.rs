@@ -148,7 +148,7 @@ fn dock_tip(
 impl Render for HudTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
-            .max_w(px(302.))
+            .w(px(302.))
             .p_3()
             .bg(rgba(0x081828fa))
             .rounded_md()
@@ -161,11 +161,12 @@ impl Render for HudTip {
             .gap_1()
             .child(
                 div()
+                    .flex_none()
                     .flex()
                     .gap_3()
                     .justify_between()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.title.clone())
+                    .child(div().flex_1().min_w_0().child(self.title.clone()))
                     .children(
                         self.cost
                             .map(|n| div().text_color(rgba(0xffd186ff)).child(format!("$ {n}"))),
@@ -174,7 +175,9 @@ impl Render for HudTip {
             .when(!self.detail.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_xs()
+                        .flex_none()
+                        .w_full()
+                        .text_xs().line_height(px(17.))
                         .text_color(rgba(0xbccfe2ff))
                         .child(self.detail.clone()),
                 )
@@ -182,7 +185,9 @@ impl Render for HudTip {
             .when(!self.status.is_empty(), |d| {
                 d.child(
                     div()
-                        .text_xs()
+                        .flex_none()
+                        .w_full()
+                        .text_xs().line_height(px(17.))
                         .text_color(rgba(0xffcd89ff))
                         .child(self.status),
                 )
