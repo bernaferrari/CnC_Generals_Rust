@@ -544,3 +544,74 @@ mod tests {
         assert!(ldr.z >= 0.0 && ldr.z <= 1.0);
     }
 }
+
+/// One scratch image per receiving renderer. Rebuild only on target changes.
+pub(crate) struct SceneFinish {
+    snapshot: Texture,
+    pipeline: wgpu::RenderPipeline,
+    group: wgpu::BindGroup,
+}
+
+impl SceneFinish {
+    pub(crate) fn record(cache: &mut Option<Self>, frame: &mut ww3d_engine::RenderFrame) {
+        use wgpu::*;
+        let source = frame.color_texture();
+        if !source.usage().contains(TextureUsages::COPY_SRC) || source.sample_count() != 1 {
+            return;
+        }
+        let format = frame.color_format();
+        if !matches!(format, TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb
+            | TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba16Float)
+        {
+            return;
+        }
+        let size = source.size();
+        if cache.as_ref().is_none_or(|old| old.snapshot.size() != size || old.snapshot.format() != format) {
+            let device = frame.device();
+            let snapshot = device.create_texture(&TextureDescriptor {
+                label: Some("Pre-HUD scene"), size, format,
+                mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
+                usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING, view_formats: &[],
+            });
+            let shader = device.create_shader_module(include_wgsl!("shader_system/scene_finish.wgsl"));
+            let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some("Scene edge smoothing"), layout: None,
+                vertex: VertexState {
+                    module: &shader, entry_point: Some("triangle"), buffers: &[], compilation_options: Default::default(),
+                },
+                fragment: Some(FragmentState {
+                    module: &shader, entry_point: Some("finish"), compilation_options: Default::default(),
+                    targets: &[Some(format.into())],
+                }),
+                primitive: Default::default(), depth_stencil: None, multisample: Default::default(),
+                multiview_mask: None, cache: None,
+            });
+            let sampler = device.create_sampler(&SamplerDescriptor {
+                mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..Default::default()
+            });
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some("Scene edge inputs"), layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&snapshot.create_view(&Default::default())) },
+                    BindGroupEntry { binding: 1, resource: BindingResource::Sampler(&sampler) },
+                ],
+            });
+            *cache = Some(Self { snapshot, pipeline, group });
+        }
+        let pass = cache.as_ref().unwrap();
+        let target = frame.color_view_arc();
+        let (color, encoder) = frame.color_texture_and_encoder();
+        encoder.copy_texture_to_texture(color.as_image_copy(), pass.snapshot.as_image_copy(), size);
+        let mut render = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("Pre-HUD edge smoothing"),
+            color_attachments: &[Some(RenderPassColorAttachment {
+                view: &target, depth_slice: None, resolve_target: None,
+                ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        render.set_pipeline(&pass.pipeline);
+        render.set_bind_group(0, &pass.group, &[]);
+        render.draw(0..3, 0..1);
+    }
+}

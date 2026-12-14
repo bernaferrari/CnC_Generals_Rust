@@ -985,6 +985,11 @@ impl ForwardPass {
         }
 
         #[cfg(feature = "game_client")]
+        if !skip_scene && native_terrain.is_some_and(|terrain| terrain.ultra_surfaces()) {
+            self.renderer.request_scene_finish();
+        }
+
+        #[cfg(feature = "game_client")]
         let prepared_waypoints = if !skip_scene && native_terrain.is_some() {
             self.prepare_native_waypoint_overlay(
                 graphics_system,
@@ -1493,6 +1498,7 @@ impl ForwardPass {
                 ));
             }
         }
+        mesh.construction_front = if is_ghost { None } else { item.construction_front };
         mesh.set_presentation_opacity(item.presentation_opacity);
         // C++ `dx8renderer.cpp:1854-1886` Material_Override: HLOD ghosts force
         // LinearOffset to customUVOffset(0,0) for this draw only. The shared

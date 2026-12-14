@@ -209,7 +209,40 @@ struct TreeProjectedDecals {
     index_buffer: Option<Buffer>,
 }
 
+// Only visible posed infantry own trails. Never extrapolate through a fog
+// transition, transport, teleport or replay seek. The terrain clock freezes
+// on pause and keeps additional presentations from creating extra steps.
+#[derive(Default)]
+struct FootTrail {
+    anchor: Option<Vec2>,
+    last_time: Option<f32>,
+    steps: std::collections::VecDeque<(Vec3, Vec2, f32)>,
+}
+
+impl FootTrail {
+    fn observe(&mut self, center: Vec2, feet: [Vec3; 2], now: f32) {
+        if self.last_time == Some(now) { return; }
+        if self.last_time.is_some_and(|last| now < last || now - last > 1.0) {
+            self.steps.clear();
+            self.anchor = None;
+        }
+        self.last_time = Some(now);
+        self.steps.retain(|step| now - step.2 < 5.0);
+        let delta = center - *self.anchor.get_or_insert(center);
+        if delta.length_squared() > 144.0 {
+            self.steps.clear();
+            self.anchor = Some(center);
+        } else if delta.length_squared() >= 2.25 {
+            self.anchor = Some(center);
+            let foot = if feet[0].y <= feet[1].y { feet[0] } else { feet[1] };
+            if self.steps.len() == 6 { self.steps.pop_front(); }
+            self.steps.push_back((foot, delta.normalize(), now));
+        }
+    }
+}
+
 struct ProjectedShadowGpu {
+    trails: HashMap<(u32, Option<u32>), FootTrail>,
     tree_decals: TreeProjectedDecals,
     pipeline: wgpu::RenderPipeline,
     texture_layout: wgpu::BindGroupLayout,
@@ -327,6 +360,7 @@ impl ProjectedShadowGpu {
             sampler,
             textures: HashMap::new(),
             infantry_masks: HashSet::new(),
+            trails: HashMap::new(),
             contacts: HashMap::new(),
             previous_contacts: HashMap::new(),
             missing_texture: None,
@@ -458,6 +492,7 @@ impl TerrainVisualImpl {
         if inputs.is_empty() {
             if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
                 gpu.inputs.clear();
+                gpu.trails.clear();
                 gpu.contacts.clear();
                 gpu.pending_inputs = None;
                 gpu.geometry_draw_window = None;
@@ -630,6 +665,11 @@ impl TerrainVisualImpl {
             gpu.inputs = inputs;
             gpu.geometry_draw_window = None;
         }
+        let trails_enabled = self.surface_detail_flags & 32 != 0;
+        if !trails_enabled && !gpu.trails.is_empty() {
+            gpu.trails.clear();
+            gpu.geometry_draw_window = None;
+        }
         let draw_window = shadow_receiver_bounds(map);
         if gpu.geometry_draw_window == Some(draw_window) {
             return 0;
@@ -641,6 +681,8 @@ impl TerrainVisualImpl {
             map,
             classes: &self.source_tile_classes,
         };
+        gpu.trails.retain(|key, _| gpu.contacts.contains_key(key));
+        let mut remaining_steps = 128;
         for shadow in &gpu.inputs {
             let before = gpu.indices.len() as u32;
             let start = gpu.vertices.len();
@@ -660,6 +702,31 @@ impl TerrainVisualImpl {
             // Pose changes inside the same terrain cells still need fresh joints.
             for vertex in &mut gpu.vertices[start..] {
                 vertex.contacts = contacts;
+            }
+            let key = (shadow.object_id, shadow.module_index);
+            if trails_enabled && !shadow.contact_only && shadow.layer_height.is_none()
+                && contacts[1][3] < 0.25 && let Some(joints) = points
+            {
+                let center = shadow.transform.w_axis;
+                let trail = gpu.trails.entry(key).or_default();
+                trail.observe(Vec2::new(center.x, center.z), [joints[0], joints[1]], self.time);
+                for &(foot, dir, born) in trail.steps.iter().rev().take(remaining_steps) {
+                    let step = DecalProjection {
+                        transform: Mat4::from_translation(foot),
+                        size: Vec2::splat(2.8),
+                        offset: Vec2::ZERO,
+                        layer_height: None,
+                    };
+                    let Some(grid) = project_decal_grid(map, draw_window.0, draw_window.1, step) else { continue };
+                    let first = gpu.vertices.len();
+                    append_decal_grid(&ground, &grid, &mut gpu.vertices, &mut gpu.indices);
+                    for v in &mut gpu.vertices[first..] {
+                        v.contacts[0] = [dir.x, dir.y, born, -1.0];
+                    }
+                    remaining_steps -= 1;
+                }
+            } else {
+                gpu.trails.remove(&key);
             }
             let after = gpu.indices.len() as u32;
             if before == after {
@@ -978,6 +1045,26 @@ fn append_projected_shadow(
 #[cfg(test)]
 mod projected_unit_shadow_tests {
     use super::*;
+
+    #[test]
+    fn footprints_require_motion_and_never_bridge_discontinuities() {
+        let mut trail = FootTrail::default();
+        let feet = [Vec3::Y, Vec3::ZERO];
+        trail.observe(Vec2::ZERO, feet, 1.);
+        trail.observe(Vec2::X * 2., feet, 1.);
+        assert!(trail.steps.is_empty());
+        for i in 1..10 {
+            trail.observe(Vec2::X * (i as f32 * 2.), feet, 1. + i as f32 / 30.);
+        }
+        assert_eq!(trail.steps.len(), 6);
+        assert_eq!(trail.steps[0].0, Vec3::ZERO);
+        trail.observe(Vec2::X * 75., feet, 1.4);
+        assert!(trail.steps.is_empty());
+        trail.observe(Vec2::X * 77., feet, 1.5);
+        assert_eq!(trail.steps.len(), 1);
+        trail.observe(Vec2::X * 78., feet, 0.);
+        assert!(trail.steps.is_empty());
+    }
 
     #[test]
     fn prone_contacts_cover_the_entire_pose_without_an_authored_offset() {

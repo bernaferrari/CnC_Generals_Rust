@@ -7,6 +7,18 @@ impl TerrainVisualImpl {
         self.surface_detail_flags = if !enabled { 0 } else if reduce_motion { 4 } else { 12 };
     }
 
+    pub fn set_ultra_surfaces(&mut self, ultra: bool) {
+        if ultra && self.surface_detail_enabled() {
+            self.surface_detail_flags |= 32;
+        } else {
+            self.surface_detail_flags &= !32;
+        }
+    }
+
+    pub fn ultra_surfaces(&self) -> bool {
+        self.surface_detail_flags & 32 != 0
+    }
+
     pub fn surface_detail_enabled(&self) -> bool {
         self.surface_detail_flags != 0
     }

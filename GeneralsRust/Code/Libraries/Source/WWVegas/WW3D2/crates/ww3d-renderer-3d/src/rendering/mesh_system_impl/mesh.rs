@@ -34,6 +34,7 @@ impl MeshClass {
             is_animation_hidden: false,
             alpha_override: 1.0,
             presentation_opacity: 1.0,
+            construction_front: None,
             material_pass_alpha_override: 1.0,
             material_pass_emissive_override: 1.0,
             frozen_fow_visibility: FrozenFowVisibility::default(),
@@ -997,6 +998,7 @@ impl MeshClass {
         new_mesh.is_animation_hidden = self.is_animation_hidden;
         new_mesh.alpha_override = self.alpha_override;
         new_mesh.presentation_opacity = self.presentation_opacity;
+        new_mesh.construction_front = self.construction_front;
         new_mesh.material_pass_alpha_override = self.material_pass_alpha_override;
         new_mesh.material_pass_emissive_override = self.material_pass_emissive_override;
         new_mesh.frozen_fow_visibility = self.frozen_fow_visibility;

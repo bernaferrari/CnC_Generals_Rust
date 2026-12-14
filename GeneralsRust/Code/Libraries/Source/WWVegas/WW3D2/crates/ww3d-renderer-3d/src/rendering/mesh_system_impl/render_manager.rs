@@ -1028,6 +1028,7 @@ impl MeshRenderManager {
             0,
             0,
             0,
+            None,
             [
                 projection.uv_scale[0],
                 projection.uv_scale[1],
@@ -1336,6 +1337,7 @@ impl MeshRenderManager {
             stage_masks.hints,
             stage_masks.alpha_mask,
             stage_masks.uv_channels,
+            mesh.construction_front,
             material_diffuse,
             material_specular,
             material_emissive,

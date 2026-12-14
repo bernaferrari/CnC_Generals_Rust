@@ -899,17 +899,27 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
                 model.set_vertex_bone_links(vec![0; model.vertices.len()]);
                 Arc::get_mut(&mut mesh).unwrap().set_bone_palette_slice(&[glam::Mat4::IDENTITY]);
             }
-            let mut draw = |camera: &CameraClass| {
+            let mut draw = |camera: &CameraClass, item: &Arc<MeshClass>| {
                 renderer.renderer.lock().unwrap().set_camera(camera.clone());
                 renderer.begin_frame().unwrap();
-                renderer.renderer.lock().unwrap().queue_mesh(Arc::clone(&mesh)).unwrap();
+                renderer.renderer.lock().unwrap().queue_mesh(Arc::clone(item)).unwrap();
                 let readback = static_sort_pixel_readback(&mut renderer);
                 renderer.end_frame().unwrap();
                 assert_eq!(renderer.stats().draw_calls, 1);
                 mapped_static_sort_pixel(&renderer, &readback)
             };
-            let original = draw(&base);
-            let enhanced = draw(&detail);
+            let original = draw(&base, &mesh);
+            let enhanced = draw(&detail, &mesh);
+            if !alpha && !skinned && lit {
+                let mut rising = mesh.clone_mesh();
+                rising.construction_front = Some(0.);
+                let rising = Arc::new(rising);
+                assert_eq!(original, draw(&base, &rising));
+                let front = draw(&detail, &rising);
+                assert!(front[0] > enhanced[0] && front[1] > enhanced[1]);
+                assert_eq!(front[3], enhanced[3]);
+                assert_eq!(enhanced, draw(&detail, &mesh));
+            }
             if skinned && lit {
                 if wreck {
                     let (stock, clean): ([u8; 4], [u8; 4]) = intact.unwrap();
@@ -921,15 +931,15 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
             }
             let mut moon = detail.clone();
             moon.set_night_lighting(true);
-            let night = draw(&moon);
+            let night = draw(&moon, &mesh);
             assert_eq!(night[3], enhanced[3]);
             if lit {
                 assert!(night[2] > enhanced[2], "night sky: {enhanced:?} -> {night:?}");
             } else {
                 assert_eq!(night, original);
             }
-            assert_eq!(enhanced, draw(&detail));
-            assert_eq!(original, draw(&base));
+            assert_eq!(enhanced, draw(&detail, &mesh));
+            assert_eq!(original, draw(&base, &mesh));
             assert_eq!(original[3], enhanced[3]);
             assert!(original[0] > original[2], "paint must remain visible: {original:?}");
             if lit {
@@ -939,4 +949,37 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
             }
         }
     }
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn scene_finish_filters_before_overlay_and_expires_after_one_frame() {
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 16,
+        height: 16,
+        color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
+        ..Default::default()
+    }).unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let mut camera = CameraClass::new();
+    camera.set_clip_planes(0.1, 100.0);
+    camera.set_view_matrix(glam::Mat4::IDENTITY);
+    camera.set_projection_matrix(glam::Mat4::perspective_rh(1.0, 1.0, 0.1, 100.0));
+    renderer.renderer.lock().unwrap().set_camera(camera);
+    let mut panel = authored_static_mesh("diagonal", 0, glam::Vec3::ONE);
+    Arc::get_mut(&mut panel).unwrap().transform = glam::Mat4::from_translation(glam::Vec3::new(-0.45, 0., 0.));
+    let mut draw = |ultra| {
+        renderer.begin_frame().unwrap();
+        renderer.renderer.lock().unwrap().queue_mesh(panel.clone()).unwrap();
+        if ultra { renderer.request_scene_finish(); }
+        let buffer = static_sort_pixel_readback(&mut renderer);
+        renderer.end_frame().unwrap();
+        mapped_static_sort_pixel(&renderer, &buffer)
+    };
+    let stock = draw(false);
+    let filtered = draw(true);
+    assert_ne!(stock, filtered);
+    assert_eq!(stock[3], filtered[3]);
+    assert_eq!(filtered, draw(true));
+    assert_eq!(stock, draw(false));
 }

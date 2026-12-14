@@ -2696,12 +2696,12 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
             #[cfg(gpui_menu_native)]
-            let enhanced = self.gpui_menu.as_ref().is_some_and(|host| {
-                host.in_process_mode && host.play_value("SurfaceDetail") != 0
-            });
+            let detail = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+                .map_or(0, |host| host.play_value("SurfaceDetail"));
             #[cfg(not(gpui_menu_native))]
-            let enhanced = false;
-            terrain.set_surface_detail(enhanced, reduced_surface_motion);
+            let detail = 0;
+            terrain.set_surface_detail(detail != 0, reduced_surface_motion);
+            terrain.set_ultra_surfaces(detail == 2);
         }
         #[cfg(feature = "game_client")]
         let mut prepared_particles = self.render_pipeline.capture_native_particles(

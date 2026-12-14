@@ -118,6 +118,8 @@ pub struct WgpuMainRenderer {
     last_window_frame_output: Option<WindowFrameOutput>,
     /// Work queued for the next frame, recorded in [`FRAME_SCHEDULE`] order.
     schedule: FrameSchedule,
+    scene_finish: Option<crate::rendering::post_process::SceneFinish>,
+    finish_requested: bool,
     shadow_caster_submissions: Vec<ShadowCasterSubmission>,
     shadow_caster_count_hint: u32,
 }
@@ -228,6 +230,8 @@ impl WgpuMainRenderer {
             pending_frame: None,
             last_window_frame_output: None,
             schedule: FrameSchedule::default(),
+            scene_finish: None,
+            finish_requested: false,
             shadow_caster_submissions: Vec::new(),
             shadow_caster_count_hint: 0,
         })
@@ -299,6 +303,7 @@ impl WgpuMainRenderer {
             ));
         }
 
+        self.finish_requested = false;
         self.reset_surface_presented();
         self.frame_start = Instant::now();
         self.shadow_caster_submissions.clear();
@@ -336,6 +341,11 @@ impl WgpuMainRenderer {
             self.discard_queued_frame_callbacks();
         }
         result
+    }
+
+    /// Request the pre-overlay filter for this frame only.
+    pub fn request_scene_finish(&mut self) {
+        self.finish_requested = true;
     }
 
     /// Drop work queued for a frame that could not be started.
@@ -410,6 +420,9 @@ impl WgpuMainRenderer {
                 let mut foundation_failed = false;
                 let mut opaque_failed = false;
                 for phase in FRAME_SCHEDULE {
+                    if phase == FramePhase::Overlay2D && self.finish_requested && frame_work_result.is_ok() {
+                        crate::rendering::post_process::SceneFinish::record(&mut self.scene_finish, &mut frame);
+                    }
                     match phase {
                         FramePhase::Opaque => {
                             opaque_reached = true;

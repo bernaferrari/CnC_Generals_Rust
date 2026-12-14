@@ -369,6 +369,7 @@ pub struct MeshClass {
     /// Kept separate from FOW alpha so friendly stealth does not alter the
     /// frozen shroud channel.
     pub presentation_opacity: f32,
+    pub construction_front: Option<f32>,
     pub material_pass_alpha_override: f32,
     pub material_pass_emissive_override: f32,
     frozen_fow_visibility: FrozenFowVisibility,

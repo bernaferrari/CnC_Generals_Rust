@@ -592,6 +592,8 @@ pub struct RenderItem {
     /// Frozen Drawable StealthLook opacity, kept separate from FOW alpha.
     /// Values below one force the renderer onto its alpha-blended path.
     pub presentation_opacity: f32,
+    /// Render-space elevation shared by every piece of a building.
+    pub construction_front: Option<f32>,
 
     /// C++ direct-Drawing scene result for this item, if its full binding was
     /// accepted at the frozen Main boundary.  Objectless client drawables and
@@ -699,6 +701,7 @@ impl RenderItem {
             sorting_key,
             fow_visibility: ObjectVisibility::default(),
             presentation_opacity: 1.0,
+            construction_front: None,
             frozen_direct_scene_shroud: None,
             frozen_objectless_drawable_shroud: None,
             terrain_prop_projected_shroud: false,
@@ -992,6 +995,7 @@ impl RenderItem {
         self.apply_status_tint(parent.status_tint);
         self.scene_light_tint = parent.scene_light_tint;
         self.presentation_opacity = parent.presentation_opacity;
+        self.construction_front = parent.construction_front;
         self.frozen_objectless_drawable_shroud = parent.frozen_objectless_drawable_shroud;
         self.terrain_prop_projected_shroud = parent.terrain_prop_projected_shroud;
         // AdditionalModels are C++ render-object children of the same

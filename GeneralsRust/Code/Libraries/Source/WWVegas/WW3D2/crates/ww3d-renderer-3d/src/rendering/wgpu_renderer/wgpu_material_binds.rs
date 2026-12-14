@@ -420,6 +420,7 @@ impl WgpuMaterialBinds {
         texture_stage_hints: u32,
         texture_alpha_mask: u32,
         texture_stage_uv_bits: u32,
+        construction_front: Option<f32>,
         material_diffuse: [f32; 4],
         material_specular: [f32; 4],
         material_emissive: [f32; 4],
@@ -446,7 +447,12 @@ impl WgpuMaterialBinds {
             model: *model,
             normal_matrix,
             texture_stage_mask: stage_info,
-            texture_stage_uv_map: [texture_stage_uv_bits, 0, 0, 0],
+            // Reuse the spare lanes without changing the model uniform ABI.
+            texture_stage_uv_map: [
+                texture_stage_uv_bits,
+                construction_front.unwrap_or_default().to_bits(),
+                u32::from(construction_front.is_some()), 0,
+            ],
             material_diffuse,
             material_specular,
             material_emissive,

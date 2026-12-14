@@ -143,8 +143,8 @@ const SETTINGS: &[Choice] = &[
     Choice {
         key: "SurfaceDetail",
         title: "Surface detail",
-        values: &[1, 0],
-        labels: &["Enhanced", "Original"],
+        values: &[1, 0, 2],
+        labels: &["Enhanced", "Original", "Ultra"],
     },
     Choice {
         key: "HudPosition",
@@ -468,6 +468,8 @@ impl PlayOptions {
             if matches!(s.key, "ParticleEffects" | "SurfaceDetail" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
+                        ("SurfaceDetail", 0) => "Keep the original surfaces and lighting.",
+                        ("SurfaceDetail", 2) => "Add edge smoothing and highlight glow before drawing the HUD. Uses more GPU time.",
                         ("SurfaceDetail", _) => "Enhance vehicle and building lighting, terrain, foliage, water and contact shadows.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
                         (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
@@ -617,6 +619,9 @@ mod tests {
             let mut profile = UserPreferences::new();
             host.draft.save(&mut profile);
             assert_eq!(PlayOptions::read(&profile).value("SurfaceDetail"), 0);
+            assert!(host.select_option("GPUI:Play:SurfaceDetail", 2, &mut 60));
+            host.draft.save(&mut profile);
+            assert_eq!(PlayOptions::read(&profile).value("SurfaceDetail"), 2);
             let mut controls = Vec::new();
             let mut sections = vec![OptionsSection {
                 area: OptionsArea::Display, heading: "DISPLAY".into(), rows: vec![],

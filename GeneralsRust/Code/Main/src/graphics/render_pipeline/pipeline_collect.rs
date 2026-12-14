@@ -598,6 +598,13 @@ impl RenderPipeline {
                     model_missing += 1;
                     continue;
                 }
+                // Follow the existing synchronized construction fraction, even
+                // while the model itself rises out of the ground.
+                let construction_front = (u.under_construction
+                    && (0.0..1.0).contains(&u.construction_percent)
+                    && u.max_height_above_position > 0.0)
+                    .then(|| gameplay_to_render_transform(drawable_world_matrix).w_axis.y
+                        + u.construction_percent * u.max_height_above_position);
                 let mut draw_world_matrix = drawable_world_matrix;
                 draw_model.adjust_construction_height(
                     &mut draw_world_matrix,
@@ -1010,6 +1017,7 @@ impl RenderPipeline {
                                 );
 
                                 render_item.apply_status_tint(u.status_tint);
+                                render_item.construction_front = construction_front;
                                 render_item.scene_light_tint = scene_light_tint;
                                 render_item.set_presentation_opacity(u.presentation_opacity);
                                 render_item
@@ -1060,6 +1068,7 @@ impl RenderPipeline {
                                 );
 
                                 aggregate_parent_item.apply_status_tint(u.status_tint);
+                                aggregate_parent_item.construction_front = construction_front;
                                 aggregate_parent_item.scene_light_tint = scene_light_tint;
                                 aggregate_parent_item.apply_house_color_livery(
                                     w3d_model
@@ -1170,6 +1179,7 @@ impl RenderPipeline {
                                     );
 
                                     render_item.apply_status_tint(u.status_tint);
+                                    render_item.construction_front = construction_front;
                                     render_item.set_presentation_opacity(u.presentation_opacity);
                                     render_item.apply_heat_vision_second_pass(
                                         u.second_material_pass_opacity,
@@ -1238,6 +1248,7 @@ impl RenderPipeline {
                                     );
 
                                     render_item.apply_status_tint(u.status_tint);
+                                    render_item.construction_front = construction_front;
                                     render_item.set_presentation_opacity(u.presentation_opacity);
                                     render_item.apply_heat_vision_second_pass(
                                         u.second_material_pass_opacity,

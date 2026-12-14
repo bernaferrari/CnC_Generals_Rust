@@ -1,5 +1,5 @@
 struct Camera {
-    view_proj: mat4x4f, view: mat4x4f, projection: mat4x4f, position: vec4f,
+    view_proj: mat4x4f, view: mat4x4f, projection: mat4x4f, position: vec4f, time: f32,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 @group(1) @binding(0) var shadow: texture_2d<f32>;
@@ -61,6 +61,19 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let dy = dpdy(in.uv) * size;
     let enhanced = (u32(camera.position.w) & 4u) != 0u;
     let pixel = length(fwidth(in.receiver.xz));
+    if in.left.w < 0. {
+        // Same receiver triangles and depth bias as the shadow. Split the
+        // sole into a broad toe and heel, fading out below pixel resolution.
+        let p = (in.uv - 0.5) * 2.8;
+        let axis = in.left.xy;
+        let q = vec2f(dot(p,vec2f(-axis.y,axis.x)),dot(p,axis));
+        let toe = length((q-vec2f(0,0.24))*vec2f(1.5,1.0))-0.41;
+        let heel = length((q+vec2f(0,0.39))*vec2f(1.2,1.0))-0.25;
+        let coverage = 1.0-smoothstep(-0.08,0.08+pixel*0.45,min(toe,heel));
+        let fade = (1.0-smoothstep(1.0,5.0,camera.time-in.left.z))
+            * (1.0-smoothstep(0.32,1.25,pixel)) * (1.0-smoothstep(0.24,0.8,abs(in.lift)));
+        return vec4f(vec3f(1.0-0.25*coverage*fade),1.0);
+    }
     if in.left.w > 0. {
         let p = in.receiver;
         let spine = in.head.xyz - in.hip.xyz;

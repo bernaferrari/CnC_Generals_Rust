@@ -132,7 +132,14 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     let env_specular = specular_strength * fresnel_term;
     let env_contrib = environment_rgb * (specular_tint * env_specular);
 
-    let emissive = layers.emissive * emissive_scale;
+    var emissive = layers.emissive * emissive_scale;
+    if camera.eye_position.w > 1.5 && model.texture_stage_uv_map.z != 0u {
+        // A warm work light on the rising floor. Its height comes from the
+        // drawable, so all submeshes pause and resume together.
+        let dy = position.y - bitcast<f32>(model.texture_stage_uv_map.y);
+        let band = exp2(-dy*dy*0.72) + 0.26*exp2(-dy*dy*0.055);
+        emissive += band * vec3f(0.32,0.18,0.054) * (0.4 + 0.6*layers.diffuse);
+    }
     // VertexMaterialClass::UseLighting off means prelit vertex colors.
     if (model.texture_stage_mask.w & (1u << 10u)) == 0u {
         return layers.diffuse + env_contrib + emissive;
@@ -172,5 +179,10 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         // diffuse color so faction paint stays identifiable.
         reflected += layers.diffuse * ambient * (0.23*fresnel);
     }
-    return paint * (ambient + diffuse_sum * shadow) + specular * shadow + reflected + emissive;
+    var lit = paint * (ambient + diffuse_sum * shadow) + specular * shadow + reflected;
+    if enhanced && lighting.fog_params.z <= 0.0 {
+        let haze = 0.125 * smoothstep(360.0, 940.0, distance(camera.eye_position.xyz, position));
+        lit = mix(lit, lighting.ambient_color.xyz * vec3f(0.62,0.72,0.86), haze);
+    }
+    return lit + emissive;
 }

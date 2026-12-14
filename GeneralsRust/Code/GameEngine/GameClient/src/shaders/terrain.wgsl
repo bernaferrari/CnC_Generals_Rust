@@ -191,6 +191,11 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let fog_factor = in.fog_factor;
         lit_color = vec4<f32>(mix(lit_color.rgb, camera.fog_color.rgb, fog_factor), lit_color.a);
     }
+    if ((mode & 4) != 0 && fog_span <= 0.0) {
+        let haze = 0.125 * smoothstep(360.0, 940.0, distance(camera.position.xyz, in.world_position));
+        let sky = in.color.rgb * vec3f(0.38, 0.46, 0.57);
+        lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
+    }
     return apply_placement(lit_color, in.world_position.xz);
 }
 
