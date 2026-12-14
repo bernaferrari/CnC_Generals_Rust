@@ -83,7 +83,12 @@ fn road_detail(color: vec4f, p: vec2f) -> vec4f {
     if ((u32(camera.position.w) & 4u) == 0u) { return color; }
     let grit = surface_noise(p * 2.1) * (1.0 - smoothstep(0.18, 0.52, scale));
     let wear = surface_noise(p * 0.28) * (1.0 - smoothstep(0.6, 2.0, scale));
-    return vec4f(color.rgb * (1.0 + 0.17 * grit + 0.085 * wear), color.a);
+    var tint = vec3f(1.0);
+    if ((u32(camera.position.w) & 16u) != 0u) {
+        let dim = 1.0 - smoothstep(0.22, 0.72, max(color.r, color.g));
+        tint += vec3f(-0.035, 0.045, 0.13) * dim;
+    }
+    return vec4f(color.rgb * tint * (1.0 + 0.17 * grit + 0.085 * wear), color.a);
 }
 
 @fragment
@@ -101,7 +106,12 @@ fn fs_scorch(in: VertexOutput) -> @location(0) vec4f {
     let bowl = 1.0 - smoothstep(0.06, 0.32, r);
     let rim = 1.0 - smoothstep(0.012, 0.084, abs(r - 0.32));
     let light = dot(p, vec2f(-1.7, 2.2));
-    let relief = 1.0 - 0.24 * bowl + 0.21 * rim * light + 0.30 * ash;
+    // A charred core with an uneven ridge of pale ejecta. Keep the
+    // damaged footprint fixed in the world as the viewer zooms.
+    let cracks = (1.0 - smoothstep(0.01, 0.065, abs(fracture + ash * 0.23)))
+        * (1.0 - smoothstep(0.28, 1.2, scale));
+    let relief = 1.0 - bowl * (0.31 + 0.24 * cracks)
+        + rim * (0.21 * light + 0.16 * smoothstep(0.04, 0.36, ash)) + 0.30 * ash;
     let edge = smoothstep(0.22, 0.46, r);
     return vec4f(soot.rgb * relief, soot.a * (1.0 - edge * (0.24 + 0.42 * fracture)));
 }

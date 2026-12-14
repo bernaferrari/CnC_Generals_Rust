@@ -176,6 +176,13 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
 
     // Modulate by baked vb.diffuse (doTheDynamicLight). Do not fake-N·L again.
     var lit_color = vec4<f32>(final_color.rgb * in.color.rgb, final_color.a * in.color.a);
+    if ((mode & 16) != 0) {
+        // Cool the dim slopes without shifting warm pools of local light.
+        let moon = saturate(dot(in.normal, vec3f(-0.48, 0.80, 0.36)));
+        let dark = 1.0 - smoothstep(0.35, 0.95, max(in.color.r, in.color.g));
+        let fill = vec3f(-0.035, 0.045, 0.13) * (0.45 + moon) * dark;
+        lit_color = vec4f(lit_color.rgb * (1.0 + fill), lit_color.a);
+    }
     // SceneClass defaults FogEnabled=false. The receiving visual admits a
     // nonzero range explicitly; a color alone never enables terrain fog.
     // DX8 linear range fog: original color weight=(end-distance)/(end-start).

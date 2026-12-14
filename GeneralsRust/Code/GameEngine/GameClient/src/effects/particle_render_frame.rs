@@ -85,7 +85,16 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "RiverRippleHiLiteDelay398",
     ]) {
         FieldShader::Ripple { motion: 1., density: 1. }
-    } else if texture("EXexplo03.tga") && matches(&[
+    } else if texture("EXCloud01.tga") && matches(&[
+        "StructureCollapseInitialShockwave", "StructureCollapseDelayShockwave",
+        "StructureCollapseFinalShockwave", "StructureCollapseBurstShockwave",
+        "LargeStructureExplosionShockwave",
+    ]) {
+        FieldShader::Grit { motion: 0.85, density: 1. }
+    } else if (texture("EXFireball03.tga") && matches(&[
+        "StructureCollapseDelayExplosion", "StructureCollapseFinalExplosion",
+    ])) || (texture("EXFire01.tga") && matches(&["StructureCollapseBurstExplosion", "StructureDamagedFlash"]))
+        || (texture("EXexplo03.tga") && matches(&[
         "Explosion", "BuggyMissileExplosion", "SpectreHowitzerExplosion",
         "BattleMasterTransitionExplosion", "BattleMasterTransitionExplosionSmall",
         "DragonTransitionExplosion", "PatriotMissileDetonationExplosion",
@@ -94,7 +103,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "StructureTransitionSmallExplosion", "StructureTransitionMediumExplosion",
         "StructureTransitionLargeExplosion", "airCarrierJetExplosion1",
         "airCarrierJetExplosion2", "airCarrierJetExplosion3",
-    ]) {
+    ])) {
         FieldShader::Burst { motion: 1., density: 1. }
     } else if texture("EXFire01.tga") && matches(&[
         "FireLarge01", "GLATowerFlame", "AutoFireSmall01", "FireSmallContinuous",
@@ -690,6 +699,22 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn collapse_stages_keep_dust_separate_from_luminous_bursts() {
+        use ParticleShaderType::{Additive, Alpha};
+        for (name, image) in [
+            ("StructureCollapseDelayExplosion", "EXFireball03.tga"),
+            ("StructureCollapseFinalExplosion", "EXFireball03.tga"),
+            ("StructureCollapseBurstExplosion", "EXFire01.tga"),
+            ("StructureDamagedFlash", "EXFire01.tga"),
+        ] {
+            assert!(matches!(sprite_shader(&impact_sprite(name, image, Additive, false)), FieldShader::Burst { .. }));
+            assert_eq!(sprite_shader(&impact_sprite(name, image, Alpha, false)), FieldShader::Classic);
+        }
+        let cloud = impact_sprite("StructureCollapseFinalShockwave", "EXCloud01.tga", Alpha, false);
+        assert!(matches!(sprite_shader(&cloud), FieldShader::Grit { .. }));
+    }
+
+    #[test]
     fn beach_impacts_require_matching_retail_names_images_and_blends() {
         use ParticleShaderType::{Additive, Alpha};
         for (name, texture, expected) in [
@@ -1065,7 +1090,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             _ if name == "exfthrower05.tga" => ParticleShaderType::Multiply,
             _ if name == "exgenbit02.tga" => ParticleShaderType::AlphaTest,
             _ if matches!(name,"exwater01.tga" | "exavalanche02.tga" | "exoilslick.tga" | "exleaflets1.tga") => ParticleShaderType::Alpha,
-            _ if matches!(name, "SmokeSmall" | "AirCarrierBowWake") => ParticleShaderType::Alpha,
+            _ if matches!(name, "SmokeSmall" | "AirCarrierBowWake" | "StructureCollapseFinalShockwave") => ParticleShaderType::Alpha,
             FieldShader::Cutout { .. } => ParticleShaderType::AlphaTest,
             FieldShader::Soot { .. } => ParticleShaderType::Multiply,
             FieldShader::Puff { .. } |
@@ -1081,7 +1106,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             "FireLarge01" => "EXFire01.tga",
             "AirCarrierBowWake" => "EXWave01.tga",
             "Explosion" => "EXexplo03.tga",
-            "SmokeSmall" => "EXCloud01.tga",
+            "SmokeSmall" | "StructureCollapseFinalShockwave" => "EXCloud01.tga",
+            "StructureCollapseFinalExplosion" => "EXFireball03.tga",
+            "StructureCollapseBurstExplosion" => "EXFire01.tga",
             _ if name.ends_with(".tga") => name,
             _ => "EXPuddle.tga",
         }.into();
@@ -1095,6 +1122,8 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             "FireLarge01" => [1., 0.83, 0.57],
             "AirCarrierBowWake" => [0.86, 0.95, 1.],
             "Explosion" => [1., 0.68, 0.36],
+            "StructureCollapseFinalExplosion" | "StructureCollapseBurstExplosion" => [1.; 3],
+            "StructureCollapseFinalShockwave" => [233./255., 227./255., 224./255.],
             "SmokeSmall" => [0.9, 0.86, 0.8],
             "exfireball04.tga" => [1.,0.64,0.27],
             "exspark01.tga" => [1.,0.8,0.34],
@@ -1154,7 +1183,10 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             assert!(base != enhanced, "unchanged material {name}");
             assert_eq!(enhanced, draw(60, style, name), "unstable material {name}");
         }
-        for name in ["FireLarge01", "AirCarrierBowWake"] {
+        for name in [
+            "FireLarge01", "AirCarrierBowWake", "StructureCollapseFinalShockwave",
+            "StructureCollapseFinalExplosion", "StructureCollapseBurstExplosion",
+        ] {
             let original = draw(60, FieldShader::Classic, name);
             let enhanced = draw(60, FieldShader::Auto, name);
             assert!(enhanced.chunks_exact(4).any(|px| px[0] > 0), "empty {name}");

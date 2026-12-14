@@ -11,6 +11,15 @@ impl TerrainVisualImpl {
         self.surface_detail_flags != 0
     }
 
+    pub fn night_surface_detail(&self) -> bool {
+        self.surface_detail_enabled()
+            && self.water_rules.time_of_day == game_engine::common::global_data::TimeOfDay::Night as u8
+    }
+
+    fn terrain_detail_mode(&self) -> f32 {
+        f32::from(self.surface_detail_flags) + if self.night_surface_detail() { 16.0 } else { 0.0 }
+    }
+
     /// Admit the driving client's current lights at the presentation boundary.
     pub fn admit_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
         if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {

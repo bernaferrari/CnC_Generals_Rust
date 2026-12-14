@@ -817,9 +817,14 @@ impl ForwardPass {
             // authoritative (C++ CameraClass::Apply parity: the D3D
             // projection built from ViewPlane/clip planes is what renders).
             #[cfg(feature = "game_client")]
-            self.camera.set_surface_detail(
-                native_terrain.is_some_and(|terrain| terrain.surface_detail_enabled()),
-            );
+            {
+                self.camera.set_surface_detail(
+                    native_terrain.is_some_and(|terrain| terrain.surface_detail_enabled()),
+                );
+                self.camera.set_night_lighting(
+                    native_terrain.is_some_and(|terrain| terrain.night_surface_detail()),
+                );
+            }
             self.camera.set_position(camera_position);
             self.camera.set_view_matrix(*view_matrix);
             self.camera.set_projection_matrix(*projection_matrix);

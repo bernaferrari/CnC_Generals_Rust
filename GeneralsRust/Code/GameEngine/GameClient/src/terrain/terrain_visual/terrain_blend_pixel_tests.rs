@@ -331,7 +331,7 @@ fn render_live_terrain_visual_with_transform(
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
-        projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, f32::from(visual.surface_detail_flags)],
+        projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: 0.0,
         grid_center_step: visual.build_grid[..3].try_into().unwrap(),
         grid_footprint: visual.build_grid[4..8].try_into().unwrap(),
@@ -1519,7 +1519,18 @@ fn receiving_terrain_owners_render_their_own_live_lights_and_restore_static_colo
     assert_eq!(baseline, sample(render_live_terrain_visual(&device, &queue, &mut b)));
     let original = render_live_terrain_visual(&device, &queue, &mut a);
     a.set_surface_detail(true, false);
-    assert_ne!(original, render_live_terrain_visual(&device, &queue, &mut a));
+    let day = render_live_terrain_visual(&device, &queue, &mut a);
+    assert_ne!(original, day);
+    let saved = a.water_rules();
+    let mut night = saved;
+    night.time_of_day = game_engine::common::global_data::TimeOfDay::Night as u8;
+    a.admit_water_rules(night);
+    let moon = render_live_terrain_visual(&device, &queue, &mut a);
+    assert_ne!(day, moon);
+    assert_eq!(sample(day)[3], sample(moon)[3]);
+    a.set_surface_detail(false, false);
+    assert_eq!(original, render_live_terrain_visual(&device, &queue, &mut a));
+    a.admit_water_rules(saved);
     a.set_surface_detail(false, false);
     assert_eq!(original, render_live_terrain_visual(&device, &queue, &mut a));
     let pulse = |color| DisplayLightPulse {

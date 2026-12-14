@@ -862,7 +862,11 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
     let mut env = LightEnvironmentClass::new();
     env.set_ambient(glam::Vec3::splat(0.65));
     renderer.renderer.lock().unwrap().set_light_environment(Some(env));
-    for (alpha, skinned) in [(false, false), (true, false), (false, true)] {
+    let mut intact = None;
+    for (alpha, skinned, wreck) in [
+        (false, false, false), (true, false, false),
+        (false, true, false), (false, true, true),
+    ] {
         for lit in [true, false] {
             let mut mesh = frame_sort_mesh("painted-panel", false);
             let model = Arc::get_mut(Arc::get_mut(&mut mesh).unwrap().model.as_mut().unwrap()).unwrap();
@@ -879,7 +883,8 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
             material.opacity = if alpha { 0.65 } else { 1.0 };
             if skinned {
                 use ww3d_core::w3d_format::W3dTexCoordStruct;
-                let mut paint = crate::texture_system::TextureClass::new("panel-paint", 2, 2);
+                let name = if wreck { "panel-paint_R.dds" } else { "panel-paint.dds" };
+                let mut paint = crate::texture_system::TextureClass::new(name, 2, 2);
                 paint.replace_pixels(vec![
                     190, 190, 190, 255, 240, 240, 240, 255,
                     190, 190, 190, 255, 240, 240, 240, 255,
@@ -905,6 +910,25 @@ fn enhanced_mesh_light_is_camera_local_reversible_and_skips_prelit_materials() {
             };
             let original = draw(&base);
             let enhanced = draw(&detail);
+            if skinned && lit {
+                if wreck {
+                    let (stock, clean): ([u8; 4], [u8; 4]) = intact.unwrap();
+                    assert_eq!(original, stock);
+                    assert!(enhanced[0] < clean[0], "soot on paint: {clean:?} -> {enhanced:?}");
+                } else {
+                    intact = Some((original, enhanced));
+                }
+            }
+            let mut moon = detail.clone();
+            moon.set_night_lighting(true);
+            let night = draw(&moon);
+            assert_eq!(night[3], enhanced[3]);
+            if lit {
+                assert!(night[2] > enhanced[2], "night sky: {enhanced:?} -> {night:?}");
+            } else {
+                assert_eq!(night, original);
+            }
+            assert_eq!(enhanced, draw(&detail));
             assert_eq!(original, draw(&base));
             assert_eq!(original[3], enhanced[3]);
             assert!(original[0] > original[2], "paint must remain visible: {original:?}");

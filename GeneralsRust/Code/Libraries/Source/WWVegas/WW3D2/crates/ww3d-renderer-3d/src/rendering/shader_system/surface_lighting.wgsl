@@ -18,14 +18,16 @@ fn surface_normal(position: vec3f, normal: vec3f, albedo: vec3f) -> vec3f {
     let span = max(length(dx),length(dy));
     let resolve = 1.0 - smoothstep(0.28, 1.25, span);
     let relief = (tx*gradient.x + ty*gradient.y) * sign(det);
-    let amount = 0.095 * resolve / max(max(abs(det),length(relief)*0.62), 0.00001);
+    let damage = f32((model.texture_stage_mask.w >> 11u) & 3u) / 3.0;
+    let amount = (0.095 + 0.05 * damage) * resolve / max(max(abs(det),length(relief)*0.62), 0.00001);
     return safe_normalize(normal - amount*relief);
 }
 
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
                  layers: MaterialLayers, shadow: f32, emissive_scale: f32) -> vec3f {
     let enhanced = enhanced_surface();
-    let specular_tint = model.material_specular.xyz;
+    let damage = select(0.0, f32((model.texture_stage_mask.w >> 11u) & 3u) / 3.0, enhanced);
+    let specular_tint = model.material_specular.xyz * (1.0 - 0.72 * damage);
     let shininess = max(model.material_specular.w, 1.0);
 
     var shiny_factor = 1.0;
@@ -135,6 +137,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     if (model.texture_stage_mask.w & (1u << 10u)) == 0u {
         return layers.diffuse + env_contrib + emissive;
     }
+    var paint = layers.diffuse;
     var ambient = lighting.ambient_color.xyz;
     var reflected = env_contrib;
     if enhanced {
@@ -143,6 +146,22 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let sky = saturate(0.5 + 0.5*normal.y);
         let hemi = mix(vec3f(0.94,0.87,0.80), vec3f(1.05,1.11,1.18), sky);
         ambient *= hemi;
+        if camera.eye_position.w > 2.5 {
+            // Keep lamps and local fire warm. Only the indirect term and
+            // silhouettes borrow the night sky's cooler hue.
+            let moon = saturate(dot(normal, vec3f(-0.48, 0.80, 0.36)));
+            ambient *= mix(vec3f(0.91, 0.99, 1.06), vec3f(0.98, 1.11, 1.28), moon);
+            reflected += ambient * layers.diffuse * vec3f(0.12, 0.31, 0.55) * fresnel;
+        }
+        if damage > 0.0 {
+            // Use the authored burn pattern as a cavity mask. It follows
+            // falling debris and animated parts without world-space swimming.
+            let value = dot(paint, vec3f(0.25, 0.55, 0.20));
+            let soot = 1.0 - smoothstep(0.04, 0.52, value);
+            let ash = smoothstep(0.25, 0.77, value) * sky;
+            paint = mix(paint, vec3f(value), damage * (0.18 + 0.22 * soot));
+            paint *= 1.0 + damage * (0.13 * ash - 0.34 * soot);
+        }
         let sheen = specular_tint * specular_strength;
         reflected += sheen * clearcoat * (0.16 * shadow);
         let ray = reflect(-view_dir,normal);
@@ -153,5 +172,5 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         // diffuse color so faction paint stays identifiable.
         reflected += layers.diffuse * ambient * (0.23*fresnel);
     }
-    return layers.diffuse * (ambient + diffuse_sum * shadow) + specular * shadow + reflected + emissive;
+    return paint * (ambient + diffuse_sum * shadow) + specular * shadow + reflected + emissive;
 }

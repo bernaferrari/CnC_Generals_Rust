@@ -198,7 +198,11 @@ impl WgpuMaterialBinds {
             projection: camera.get_cached_projection_matrix(),
             // Mesh shaders read the eye from xyz only. Keep the classic
             // fourth lane at one and include detail in the camera cache key.
-            eye_position: [eye.x, eye.y, eye.z, if camera.surface_detail { 2.0 } else { 1.0 }],
+            eye_position: [eye.x, eye.y, eye.z, match (camera.surface_detail, camera.night_lighting) {
+                (false, _) => 1.0,
+                (true, false) => 2.0,
+                (true, true) => 3.0,
+            }],
         }
     }
 

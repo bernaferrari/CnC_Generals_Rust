@@ -18,6 +18,43 @@ pub(super) struct StageMasks {
     pub uv_channels: u32,
 }
 
+// Retail W3D base textures use D for damage, E for heavy damage and R
+// for rubble, optionally followed by snow/night variants. Never classify
+// environment masks, decals in later stages, or arbitrary substring matches.
+fn damage_grade(name: &str) -> u32 {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = file.rsplit_once('.').map_or(file, |(base, _)| base);
+    if ["cvcarhulk", "pmrubble1", "pmrubble2", "rubble", "rubble snow"]
+        .iter().any(|known| stem.eq_ignore_ascii_case(known))
+    {
+        return 3;
+    }
+    let Some((_, suffix)) = stem.rsplit_once('_') else { return 0 };
+    if suffix.eq_ignore_ascii_case("dm2") { return 2; }
+    if suffix.eq_ignore_ascii_case("dm3") { return 3; }
+    let Some((&stage, variant)) = suffix.as_bytes().split_first() else { return 0 };
+    if ![b"".as_slice(), b"s", b"n", b"sn", b"ns"].iter().any(|v| variant.eq_ignore_ascii_case(v)) {
+        return 0;
+    }
+    match stage.to_ascii_lowercase() {
+        b'd' => 1,
+        b'e' => 2,
+        b'r' => 3,
+        _ => 0,
+    }
+}
+
+#[test]
+fn damage_grade_recognizes_damage_and_seasonal_variants_only() {
+    for (name, grade) in [
+        (r"Art\Textures\ABPwrPlant_ES.dds", 2), ("CBTower02_R.tga", 3),
+        ("avhummer_d", 1), ("CVCarHulk.dds", 3), ("CBTemple_N.dds", 0),
+        ("EXDirtDebris.tga", 0), ("floor_detail.dds", 0), ("base_red.dds", 0),
+    ] {
+        assert_eq!(damage_grade(name), grade, "{name}");
+    }
+}
+
 pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
     let mut mask: u8 = 0;
     let mut cube_mask: u32 = 0;
@@ -32,6 +69,7 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
     //   bit  9    the pass carries an illumination vertex-color array (DIG)
     //   bit 10    dynamic lighting enabled (VertexMaterialClass::UseLighting);
     //             prelit meshes (lighting OFF, COLOR1 on) skip the light loop
+    //   bits 11-12  surface damage grade from the base texture
     const VERTEX_DIFFUSE_BIT: u32 = 1 << 8;
     const VERTEX_ILLUMINATION_BIT: u32 = 1 << 9;
     const USE_LIGHTING_BIT: u32 = 1 << 10;
@@ -62,6 +100,9 @@ pub(super) fn compute_stage_masks(pass: &MaterialPassClass) -> StageMasks {
 
     for stage in 0..MAX_TEXTURE_STAGES {
         if let Some(texture) = pass.get_texture(stage) {
+            if stage == 0 && use_lighting {
+                cube_mask |= damage_grade(texture.get_name()) << 11;
+            }
             mask |= 1 << stage;
             let hint_bits = texture.stage_settings.hint.to_bits() & 0x0F;
             hints |= hint_bits << (stage * 4);

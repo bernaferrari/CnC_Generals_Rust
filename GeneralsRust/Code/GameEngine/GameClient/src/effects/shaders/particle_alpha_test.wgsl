@@ -48,5 +48,8 @@ fn fs_cutout(input: VertexOutput) -> @location(0) vec4f {
     let slope = clamp(dpdx(tex.a) - dpdy(tex.a), -0.5, 0.5);
     let turn = cos(input.world_position.x*6.28 + input.world_position.z*6.0);
     if (tex.a * input.color.a * input.alpha < ALPHA_THRESHOLD) { discard; }
-    return vec4f(tex.rgb * input.color.rgb * (1.0 + 0.12*turn + 0.36*slope), 1.0);
+    // Sun-facing chips catch a brief glint as the sprite tumbles.
+    let facet = smoothstep(0.62, 1.0, turn) * max(slope, 0.0);
+    let light = vec3f(0.98 + 0.15*turn + 0.39*slope) + vec3f(0.54,0.42,0.29)*facet;
+    return vec4f(tex.rgb * input.color.rgb * light, 1.0);
 }

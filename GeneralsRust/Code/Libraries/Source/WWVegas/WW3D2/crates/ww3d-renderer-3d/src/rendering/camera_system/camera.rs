@@ -61,6 +61,7 @@ pub struct CameraClass {
     name: StringClass,
     /// Local display choice. Does not affect the view or culling matrices.
     pub(crate) surface_detail: bool,
+    pub(crate) night_lighting: bool,
     /// Transform matrix
     transform: Mat4,
     /// Whether transform is identity
@@ -112,6 +113,10 @@ pub struct CameraClass {
 }
 
 impl CameraClass {
+    pub fn set_night_lighting(&mut self, night: bool) {
+        self.night_lighting = night;
+    }
+
     pub fn set_surface_detail(&mut self, enabled: bool) {
         self.surface_detail = enabled;
     }
@@ -121,6 +126,7 @@ impl CameraClass {
         let mut camera = Self {
             name: StringClass::empty(),
             surface_detail: false,
+            night_lighting: false,
             transform: Mat4::IDENTITY,
             transform_identity: true,
             projection_type: ProjectionType::Perspective,
@@ -778,6 +784,7 @@ impl Clone for CameraClass {
         let cloned = Self {
             name: self.name.clone(),
             surface_detail: self.surface_detail,
+            night_lighting: self.night_lighting,
             transform: self.transform,
             transform_identity: self.transform_identity,
             projection_type: self.projection_type,

@@ -94,7 +94,11 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     let falloff = (1.0 - smoothstep(0.115, 0.255, contour)) * interior;
     let grains = wisp_noise(uv * 71.0 + phase.xy);
     let alpha = dirt.a * (1.0 + 0.66 * grains) * input.color.a * input.alpha * falloff * smoothstep(0.0, 1.0, input.clearance);
-    return vec4f(input.color.rgb * dirt.rgb, clamp(alpha, 0.0, 1.0));
+    // Dense dust casts into the lower folds while the leading edge catches light.
+    let roll = wisp_noise(uv * 9.0 + phase.xy - p * phase.z * 3.0);
+    let ridge = smoothstep(0.04, 0.16, contour);
+    let scattering = 0.89 + ridge * 0.20 + roll * 0.38 - 0.12 * p.y;
+    return vec4f(input.color.rgb * dirt.rgb * scattering, saturate(alpha * (1.0 + roll * 0.42)));
 }
 
 // Ripples shear only the interior, preserving the wake's orientation and ends.

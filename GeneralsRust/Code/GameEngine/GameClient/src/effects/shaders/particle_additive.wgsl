@@ -140,7 +140,16 @@ fn fs_burst(input: VertexOutput) -> @location(0) vec4<f32> {
     let tint = input.color.rgb;
     let hot = mix(tint, vec3f(max(tint.r, max(tint.g, tint.b))), 0.58);
     let halo = haze.rgb * haze.a * (0.29 - 0.17 * age);
-    let emission = tint * (light + halo) + hot * (flash * peak * 0.86);
+    // The flash outruns the cooling core. Break the front into lobes
+    // locked to this particle and widen subpixel rims at tactical zoom.
+    let fold = sin(dot(p, vec2f(21.0, 13.0)) + seed.x*6.28 + age*4.0)
+             * sin(dot(p, vec2f(-9.0, 17.0)) + seed.y*6.28 - age*5.0);
+    let radius = length(p) + fold * 0.035;
+    let front = 0.08 + 0.35 * (1.0 - (1.0-age)*(1.0-age));
+    let width = max(0.075, fwidth(radius));
+    let shell = (1.0 - smoothstep(0.0, width, abs(radius-front))) * (1.0-age);
+    let embers = light * (1.0 + fold * 0.18) * mix(vec3f(1.0), vec3f(1.0,0.72,0.52), age);
+    let emission = tint * (embers + halo) + hot * peak * (flash * 0.86 + shell * 0.45);
     let opacity = input.color.a * input.alpha;
     return vec4f(emission * (opacity * edge), opacity);
 }

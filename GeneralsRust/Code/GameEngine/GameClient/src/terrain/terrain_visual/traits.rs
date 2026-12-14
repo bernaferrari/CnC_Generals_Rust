@@ -333,7 +333,7 @@ impl TerrainVisualImpl {
                     let do_noise = global.use_light_map;
                     let mode =
                         (if do_cloud { 1.0 } else { 0.0 }) + (if do_noise { 2.0 } else { 0.0 })
-                        + f32::from(self.surface_detail_flags);
+                        + self.terrain_detail_mode();
                     [
                         camera_position.x,
                         camera_position.y,

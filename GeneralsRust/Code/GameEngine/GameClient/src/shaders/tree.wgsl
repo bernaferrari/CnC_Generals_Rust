@@ -72,6 +72,10 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
     }
     out.clip_position = camera.view_proj * vec4<f32>(position, 1.0);
     out.color = vertex.color * (vertex.darkening * leaf_light);
+    if ((mode & 16u) != 0u) {
+        let canopy = smoothstep(1.2, 10.0, height_above_base);
+        out.color *= mix(vec3f(0.94, 0.98, 1.03), vec3f(0.99, 1.10, 1.24), canopy);
+    }
     out.tex_coords = vertex.tex_coords;
     // Original Trees.vso uses the unswayed v0 for its stage-1 projection.
     out.world_xz = vertex.position.xz;
