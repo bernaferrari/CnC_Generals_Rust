@@ -7,7 +7,7 @@ use game_engine::common::system::{
 use glam::{Mat4, Vec2, Vec3};
 use std::{collections::HashMap, path::PathBuf};
 use ww3d_assets::w3d_loader::W3DLoader;
-pub const NAMES: [&str; 16] = [
+pub const NAMES: [&str; 34] = [
     "CBFARMSILO",
     "CBOilRefny",
     "CBTower01",
@@ -22,8 +22,26 @@ pub const NAMES: [&str; 16] = [
     "PTPine01",
     "PTPalm01",
     "PTSpruce01",
-    "PMRocks02",
-    "PMRocks01",
+    "AVRaptor",
+    "NVMig",
+    "AvCargoPln",
+    "CBTOilTnk1",
+    "PMBarrels02",
+    "PMOilStTk",
+    "ABWarFact",
+    "NBWarFact",
+    "UBArmDeal",
+    "AvHummer",
+    "NVLOutpost",
+    "UVTechTrck",
+    "ZBSupplyDk",
+    "ABBarracks",
+    "NBBarracks",
+    "UBBarracks",
+    "ABSupplyCt",
+    "NBSupCent",
+    "UBSupply",
+    "PMCrates",
 ];
 pub const UNIT: [&str; 6] = [
     "Construction Dozer",
@@ -89,7 +107,14 @@ impl Library {
                 dir.join("../Command and Conquer Generals"),
                 dir.join("../Command & Conquer Generals"),
             ] {
-                for file in ["W3DZH.big", "TexturesZH.big", "W3D.big", "Textures.big"] {
+                for file in [
+                    "W3DZH.big",
+                    "TexturesZH.big",
+                    "W3D.big",
+                    "Textures.big",
+                    "TerrainZH.big",
+                    "Terrain.big",
+                ] {
                     if mounted.contains(file) {
                         continue;
                     }
@@ -148,6 +173,35 @@ impl Models {
             256,
             image::Rgba([255; 4]),
         )];
+        // Layers 1..7 are ground materials, shared with island.wgsl. Terrain
+        // TGAs may use alpha for blend masks. The terrain itself is opaque.
+        for name in [
+            "TXGras01a",
+            "TMSand03a",
+            "TMRock01a",
+            "TMCrops01a",
+            "TMDirt05a",
+            "TMSnow02a",
+            "TLSand02a",
+        ] {
+            let mut layer = library
+                .read(&format!("{name}.tga"))
+                .and_then(|bytes| {
+                    image::load_from_memory_with_format(&bytes, image::ImageFormat::Tga).ok()
+                })
+                .map(|im| {
+                    im.resize_exact(256, 256, image::imageops::FilterType::Triangle)
+                        .to_rgba8()
+                })
+                .unwrap_or_else(|| {
+                    eprintln!("Missing terrain {name}");
+                    layers[0].clone()
+                });
+            for pixel in layer.pixels_mut() {
+                pixel[3] = 255;
+            }
+            layers.push(layer);
+        }
         let mut ids = HashMap::new();
         let meshes = NAMES.map(|name| {
             let mut faces = vec![];

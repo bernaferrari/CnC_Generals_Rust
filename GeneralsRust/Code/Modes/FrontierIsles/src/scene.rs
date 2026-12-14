@@ -24,15 +24,15 @@ pub struct Camera {
     pub focus: Vec2,
     pub yaw: f32,
     pub zoom: f32,
-    pub large: bool,
+    pub radius: i32,
 }
 impl Camera {
     pub fn scale(self) -> f32 {
         (self.w as f32 / 9.6).min(self.h as f32 / 7.55)
             * self.zoom
-            * if self.large { 0.72 } else { 1. }
+            * (2.5 / (self.radius as f32 + 0.5))
     }
-    fn project(self, p: Vec3) -> Vec3 {
+    pub fn project(self, p: Vec3) -> Vec3 {
         let q = Vec2::from_angle(self.yaw).rotate(p.truncate() - self.focus);
         Vec3::new(
             self.w as f32 * 0.5 + q.x * self.scale(),
@@ -178,16 +178,14 @@ impl Scene<'_> {
             self.face([p, q, u], col * 0.84);
             self.face([u, q, v], col * 0.84);
             if r2 > 0. {
-                if top == 0. && sides == 6 && self.depth.is_empty() {
-                    let tri = [u, v, tip];
-                    self.batch(tri, col, 1., tri.map(|p| p.truncate()), 0);
-                } else {
-                    self.face([u, v, tip], col);
-                }
+                self.face([u, v, tip], col);
             }
         }
     }
     fn miniature(&mut self, model: usize, center: Vec2, size: f32, paint: u32) {
+        self.oriented(model, center, size, paint, Vec2::X)
+    }
+    fn oriented(&mut self, model: usize, center: Vec2, size: f32, paint: u32, rotation: Vec2) {
         let faces = &self.models.meshes[model];
         if faces.is_empty() {
             self.column(
@@ -218,53 +216,122 @@ impl Scene<'_> {
                 Vec2::X
             };
             let pos = f.pos.map(|v| {
-                let q = angle.rotate(Vec2::new(v.x, -v.y));
+                let q = rotation.rotate(angle.rotate(Vec2::new(v.x, -v.y)));
                 (center + q * size).extend(
                     if (5..11).contains(&model) {
                         0.115
                     } else {
                         0.012
-                    } + v.z * size * if model >= 14 { 2.4 } else { 1. },
+                    } + v.z * size,
                 )
             });
             self.surface(pos, color, f.uv, f.layer);
         }
     }
-    fn terrain(&mut self, t: &Tile, seed: u32) {
+    fn highlands(&mut self, center: Vec2, seed: u32) {
+        let surface = super::relief::build(seed);
+        let [soil, rock, top] = [
+            [0x92916a, 0x75736d, 0xc4bba3],
+            [0xc68e58, 0x9e5936, 0xedb472],
+            [0x8595a3, 0x6d7888, 0xe9f7ff],
+        ][self.theme]
+            .map(rgb);
+        let light = Vec3::new(-0.46, -0.36, 0.81);
+        let colors: Vec<_> = surface
+            .vertices
+            .iter()
+            .zip(&surface.normals)
+            .map(|(p, n)| {
+                let exposed = ((1. - n.z) * 2. + p.z * 3.).clamp(0., 1.);
+                let high = ((p.z - 0.14) * 3.8).clamp(0., 1.) * n.z;
+                soil.lerp(rock, exposed).lerp(top, high) * (0.39 + 0.80 * light.dot(*n).max(0.))
+            })
+            .collect();
+        for ids in surface.faces {
+            let face = ids.map(|i| surface.vertices[i] + center.extend(0.));
+            if self.depth.is_empty() {
+                self.batch(face, Vec3::ONE, 1., face.map(|v| v.truncate()), 3);
+                let start = self.vertices.len() - 3;
+                for (v, id) in self.vertices[start..].iter_mut().zip(ids) {
+                    v[3..6].copy_from_slice(&(colors[id] / 255.).to_array());
+                    let q = surface.vertices[id].truncate().abs();
+                    v[6] = 1.
+                        + self.theme as f32 * 2.
+                        + (0.8660254 - q.x.max(q.x * 0.5 + q.y * 0.8660254)).max(0.);
+                }
+            } else {
+                self.raster(
+                    face,
+                    (colors[ids[0]] + colors[ids[1]] + colors[ids[2]]) / 3.,
+                    false,
+                );
+            }
+        }
+    }
+    fn terrain(&mut self, t: &Tile, seed: u32, depot: bool) {
         let p = t.center;
         let colors = [
             [0x76a34d, 0x909184, 0xb78f5c, 0xe1b348],
             [0x999449, 0xb28765, 0xd9ad70, 0xe0b04c],
             [0x709990, 0xb6cbd1, 0x939eaa, 0xd4b575],
         ];
-        self.column(p, [-0.32, -0.11], [0.993, 0.991], 6, 0x81563d);
-        self.column(p, [-0.11, -0.045], [0.991, 0.985], 6, 0xffda91);
-        self.column(
-            p,
-            [-0.045, 0.],
-            [0.985, 0.941],
-            6,
-            colors[self.theme][t.kind],
-        );
+        let material = [[1, 3, 5, 4], [7, 3, 2, 4], [6, 3, 6, 4]][self.theme][t.kind];
+        if t.kind == 1 && !depot {
+            self.highlands(p, seed);
+            return;
+        }
+        let col = rgb(colors[self.theme][t.kind]);
+        // Match the ridge tessellation along shared edges, even when one side
+        // is flat. There is no exposed wall between neighboring cells.
+        let edge = |j: usize| Vec2::from_angle((j as f32 + 0.5) * TAU / 6.);
+        for i in 0..6 {
+            let a = edge(i);
+            let b = edge(i + 1);
+            let point = |k| (p + a.lerp(b, k as f32 / 32.)).extend(0.);
+            for k in 0..32 {
+                let tri = [point(k), point(k + 1), p.extend(0.)];
+                if self.depth.is_empty() {
+                    self.batch(
+                        tri,
+                        col,
+                        1. + self.theme as f32 * 2.,
+                        tri.map(|v| v.truncate()),
+                        material,
+                    );
+                    if let Some(tip) = self.vertices.last_mut() {
+                        tip[6] += 0.8660254;
+                    }
+                } else {
+                    self.raster(tri, col, false)
+                }
+            }
+        }
+        if depot {
+            self.miniature(26, p, 0.83, 0xd1a759);
+            self.miniature(30, p + Vec2::new(-0.08, -0.12), 0.43, 0xd1a759);
+            for q in [
+                Vec2::new(-0.20, 0.19),
+                Vec2::new(0.02, 0.19),
+                Vec2::new(0.25, -0.13),
+            ] {
+                self.miniature(33, p + q, 0.17, 0xbf9856);
+            }
+            for j in 0..6 {
+                let q = Vec2::from_angle((j as f32 + 0.5) * TAU / 6.);
+                self.road(p + q * 0.42, p + q * 0.8, 0.028, 0.005, 0xbfa777);
+            }
+            return;
+        }
         let rand = |i: u32| hash(seed.wrapping_add(i)) as f32 / u32::MAX as f32;
         let turn = Vec2::from_angle((seed % 6) as f32 * TAU / 6.);
         let spot = |i: u32| p + Vec2::from_angle(rand(i) * TAU) * rand(i + 30).sqrt() * 0.68;
-        for i in 0..15 {
-            self.column(
-                spot(i + 80),
-                [0., 0.004],
-                [0.018 + rand(i + 130) * 0.052, 0.02],
-                5,
-                colors[self.theme][t.kind],
-            );
-        }
         match t.kind {
             0 => {
-                for i in 0..15 {
+                for i in 0..26 {
                     let q = spot(i);
                     let s = 0.28 + rand(i + 60) * 0.54;
                     if !self.models.meshes[11 + self.theme].is_empty() {
-                        self.miniature(11 + self.theme, q, s * 1.07, 0x327044);
+                        self.miniature(11 + self.theme, q, s * 0.54, 0x327044);
                         continue;
                     }
                     self.column(q, [0., s * 0.45], [0.036, 0.025], 5, 0x6e452d);
@@ -279,63 +346,38 @@ impl Scene<'_> {
                     );
                 }
             }
-            1 => {
-                for (delta, h, r) in [
-                    (Vec2::new(-0.32, 0.12), 0.67, 0.4),
-                    (Vec2::new(0.15, -0.15), 1.12, 0.53),
-                    (Vec2::new(0.33, 0.26), 0.5, 0.29),
-                ] {
-                    let q = p + turn.rotate(delta);
-                    let rock = if r > 0.5 { 14 } else { 15 };
-                    if !self.models.meshes[rock].is_empty() {
-                        self.miniature(rock, q + turn * 0.14, r * 1.55, 0x798891);
-                    }
-                    let h = h * (0.60 + 0.35 * rand(49));
-                    self.column(
-                        q,
-                        [0., h * 0.68],
-                        [r, r * 0.38],
-                        7,
-                        if self.theme == 1 { 0xba6540 } else { 0x72808c },
-                    );
-                    self.column(
-                        q,
-                        [h * 0.68, h],
-                        [r * 0.38, 0.],
-                        7,
-                        if self.theme == 1 { 0xf1b56d } else { 0xe6f4fa },
-                    );
-                }
-            }
             2 => {
-                self.miniature(
-                    1,
-                    p + turn.rotate(Vec2::new(-0.12, 0.12)),
-                    0.92 + rand(19) * 0.18,
-                    0xc2b69b,
-                );
-                if !self.models.meshes[4].is_empty() {
-                    self.miniature(4, p + turn.rotate(Vec2::new(0.29, -0.24)), 0.73, 0x756658);
+                let at = |x, y| p + turn.rotate(Vec2::new(x, y));
+                let mut path = |a, b, width| {
+                    self.road(a, b, width, 0.003, 0x95795c);
+                    let off = (b - a).normalize_or_zero().perp() * width * 0.58;
+                    for v in [-off, off] {
+                        self.road(a + v, b + v, width * 0.14, 0.005, 0xb49b75);
+                    }
+                };
+                path(at(-0.7, 0.04), at(0.70, 0.04), 0.038);
+                path(at(-0.03, -0.68), at(-0.03, 0.64), 0.031);
+                let spin = turn.rotate(Vec2::from_angle(if seed & 1 == 0 { 0. } else { TAU / 4. }));
+                self.oriented(1, at(-0.34, -0.28), 0.42, 0xc2b69b, spin);
+                self.oriented(4, at(0.31, 0.34), 0.32, 0x756658, turn);
+                self.oriented(4, at(0.33, -0.29), 0.36, 0x756658, -turn);
+                for (x, y) in [(-0.46, 0.25), (-0.20, 0.26), (-0.33, 0.47)] {
+                    self.oriented(
+                        if seed & 1 == 0 { 17 } else { 19 },
+                        at(x, y),
+                        0.165,
+                        0x9e9484,
+                        turn,
+                    );
                 }
-                for x in [-0.28, -0.05] {
-                    let q = p + turn.rotate(Vec2::new(x, -0.28));
-                    self.column(q, [0., 0.56], [0.075, 0.055], 8, 0x393b40);
-                    self.column(q, [0.56, 0.62], [0.06, 0.06], 8, 0xe18b4f);
-                }
+                self.oriented(18, at(0.16, 0.16), 0.11, 0x6c5648, turn);
             }
             _ => {
-                for j in -4i32..=4 {
-                    let a = p + turn.rotate(Vec2::new(j as f32 * 0.134, 0.));
-                    self.road(
-                        a - turn.perp() * 0.5,
-                        a + turn.perp() * 0.5,
-                        0.047,
-                        0.019,
-                        if j % 2 == 0 { 0xf4c655 } else { 0xdaa63c },
-                    );
-                }
-                self.miniature(0, p + turn.rotate(Vec2::new(0.26, -0.23)), 0.78, 0xffe5af);
-                self.miniature(3, p + turn.rotate(Vec2::new(-0.24, 0.18)), 0.6, 0xc7834c);
+                let at = |x, y| p + turn.rotate(Vec2::new(x, y));
+                self.road(at(-0.68, 0.11), at(0.68, 0.11), 0.018, 0.005, 0xa1825c);
+                self.oriented(0, at(0.32, 0.34), 0.31, 0xffe5af, turn);
+                self.oriented(3, at(-0.15, 0.37), 0.32, 0xc7834c, turn);
+                self.oriented(0, at(0.51, 0.32), 0.24, 0xffe5af, turn);
             }
         }
     }
@@ -380,7 +422,7 @@ fn render_with_backend(
             let world = cam.focus
                 + cam.offset(Vec2::new(
                     x * w as f32 * 0.5,
-                    (-y * 0.5 - 0.01) * h as f32 - 0.3 * cam.scale() * 0.626,
+                    (-y * 0.5 - 0.01) * h as f32 - 0.12 * cam.scale() * 0.626,
                 ));
             s.vertices.push([
                 x,
@@ -392,7 +434,7 @@ fn render_with_backend(
                 1.,
                 world.x,
                 world.y,
-                if cam.large { -3. } else { -2. },
+                -(cam.radius as f32),
             ]);
         }
     } else {
@@ -404,7 +446,7 @@ fn render_with_backend(
         let unrotate = Vec2::from_angle(-cam.yaw);
         let scale = cam.scale();
         for t in &game.tiles {
-            let center = cam.project(t.center.extend(-0.30)).truncate();
+            let center = cam.project(t.center.extend(-0.12)).truncate();
             let lo = (center - Vec2::splat(radius)).max(Vec2::ZERO) / 4.;
             let hi = (center + Vec2::splat(radius)) / 4.;
             for y in lo.y as usize..(hi.y as usize).min(h.div_ceil(4)) {
@@ -437,39 +479,73 @@ fn render_with_backend(
         }
     }
     for (i, t) in game.tiles.iter().enumerate() {
-        s.terrain(t, hash(i as u32 + game.seed));
+        for j in 0..6 {
+            let dir = Vec2::from_angle(j as f32 * TAU / 6.);
+            let neighbor = t.center + dir * 3f32.sqrt();
+            if game
+                .tiles
+                .iter()
+                .any(|cell| cell.center.distance_squared(neighbor) < 0.01)
+            {
+                continue;
+            }
+            let edge = |side: f32| t.center + dir * 0.8660254 + dir.perp() * side;
+            let [a, b] = [edge(-0.5), edge(0.5)];
+            let [u, v] = [a, b].map(|q| q.extend(0.));
+            let [x, y] = [a, b].map(|q| q.extend(-0.09));
+            s.face([x, y, u], rgb(0xa38360));
+            s.face([u, y, v], rgb(0xc2a576));
+        }
+        s.terrain(t, hash(i as u32 + game.seed), i == game.tiles.len() / 2);
     }
     for &(i, j, p) in &game.links {
         let a = game.nodes[i].pos;
         let b = game.nodes[j].pos;
-        s.road(a, b, 0.103, 0.038, 0x30251f);
-        s.road(a, b, 0.067, 0.046, COLORS[p]);
+        let shoulder = (b - a).perp() * 0.047;
+        s.road(a, b, 0.061, 0.014, 0x84745b);
+        s.road(a, b, 0.051, 0.016, 0x45433f);
+        for v in [-shoulder, shoulder] {
+            s.road(a + v, b + v, 0.009, 0.018, COLORS[p]);
+        }
+        for k in 1..9 {
+            let mid = a.lerp(b, k as f32 / 9.);
+            let dash = (b - a) * 0.027;
+            s.road(mid - dash, mid + dash, 0.005, 0.019, 0xe3d7ac);
+        }
     }
     for (index, n) in game.nodes.iter().enumerate() {
         let Some(p) = n.owner else { continue };
-        s.column(n.pos, [0., 0.1], [0.165, 0.15], 10, COLORS[p]);
+        let faction = game.players[p].seat.faction;
+        let radius = if n.level == 0 { 0.074 } else { 0.195 };
+        s.column(n.pos, [0., 0.024], [radius, radius], 24, COLORS[p]);
+        s.column(
+            n.pos,
+            [0.024, 0.026],
+            [radius - 0.021, radius - 0.021],
+            24,
+            0x384450,
+        );
         if n.level == 0 {
             continue;
         }
-        if game.players[p].home == index {
-            let unit = game.players[p].seat.faction + if n.level == 2 { 8 } else { 5 };
-            s.column(n.pos, [0.04, 0.084], [0.47, 0.46], 12, COLORS[p]);
-            s.column(n.pos, [0.084, 0.11], [0.42, 0.41], 12, 0x384450);
-            s.miniature(unit, n.pos, if unit == 8 { 1.55 } else { 1.08 }, COLORS[p]);
-            continue;
-        } else if n.level == 2 {
-            s.miniature(2, n.pos, 0.91, COLORS[p]);
+        if n.factory {
+            s.miniature(20 + faction, n.pos, 0.48, COLORS[p]);
+        } else if game.players[p].home == index {
+            let unit = faction + if n.level == 2 { 8 } else { 5 };
+            s.miniature(unit, n.pos, unit_length(unit), COLORS[p]);
         } else {
-            s.column(n.pos, [0.1, 0.32], [0.21, 0.21], 4, 0xffeed0);
-            s.column(n.pos, [0.32, 0.51], [0.26, 0.04], 4, COLORS[p]);
+            let (base, size) = if n.level == 2 { (30, 0.50) } else { (27, 0.38) };
+            s.miniature(base + faction, n.pos, size, COLORS[p]);
         }
-        let f = n.pos + Vec2::new(-0.15, -0.08);
-        s.column(f, [0., 0.8], [0.016, 0.016], 5, 0x372e28);
-        let d = Vec3::new(0.29, 0., -0.08);
-        s.face(
-            [f.extend(0.8), f.extend(0.59), f.extend(0.8) + d],
-            rgb(COLORS[p]),
-        );
+        if game.players[p].home != index {
+            let f = n.pos + Vec2::new(-0.16, 0.06);
+            s.column(f, [0., 0.36], [0.009, 0.009], 5, 0x372e28);
+            let d = Vec3::new(0.14, 0., -0.018);
+            let a = f.extend(0.36);
+            let b = f.extend(0.27);
+            s.face([a, b, a + d], rgb(COLORS[p]));
+            s.face([b, b + d, a + d], rgb(COLORS[p]));
+        }
     }
     // Blend after all tiles, including neighbors underneath overhanging trees.
     s.vertices.append(&mut s.shadows);
@@ -484,18 +560,36 @@ fn render_with_backend(
 }
 
 // Use the same bind pose and materials as the piece on the board.
+pub fn unit_length(model: usize) -> f32 {
+    // World units. A hex measures sqrt(3) between opposite sides.
+    match model {
+        8 => 0.46,
+        14 | 15 => 0.50,
+        16 => 0.61,
+        _ => 0.28,
+    }
+}
+pub const VIEW_SCALE: f32 = 7.1;
 pub fn portrait(models: &Models, unit: usize) -> Option<Arc<RenderImage>> {
+    miniature_view(models, 5 + unit, 0.22, true).map(|v| v.0)
+}
+pub fn miniature_view(
+    models: &Models,
+    index: usize,
+    yaw: f32,
+    portrait: bool,
+) -> Option<(Arc<RenderImage>, Arc<RenderImage>)> {
     let gpu = models.gpu.as_ref()?;
-    if models.meshes[5 + unit].is_empty() {
+    if models.meshes[index].is_empty() {
         return None;
     }
     let cam = Camera {
-        w: 144,
-        h: 100,
-        focus: Vec2::new(0., -0.22),
-        yaw: 0.22,
-        zoom: 8.15,
-        large: false,
+        w: if portrait { 144 } else { 256 },
+        h: if portrait { 100 } else { 256 },
+        focus: Vec2::new(0., if portrait { -0.22 } else { -0.11 }),
+        yaw,
+        zoom: if portrait { 8.15 } else { VIEW_SCALE },
+        radius: 2,
     };
     let mut scene = Scene {
         cam,
@@ -504,13 +598,18 @@ pub fn portrait(models: &Models, unit: usize) -> Option<Arc<RenderImage>> {
         vertices: vec![],
         shadows: vec![],
         depth: vec![],
-        pixels: image::RgbaImage::new(144, 100),
+        pixels: image::RgbaImage::new(cam.w as u32, cam.h as u32),
     };
-    scene.miniature(5 + unit, Vec2::ZERO, 1., 0xd2e2ee);
+    scene.miniature(index, Vec2::ZERO, 1., 0xd2e2ee);
     gpu.render(&scene.vertices, &mut scene.pixels)?;
-    Some(Arc::new(RenderImage::new([image::Frame::new(
-        scene.pixels,
-    )])))
+    let render = |pixels| Arc::new(RenderImage::new([image::Frame::new(pixels)]));
+    let model = render(scene.pixels);
+    if portrait {
+        return Some((model.clone(), model));
+    }
+    let mut shadow = image::RgbaImage::new(cam.w as u32, cam.h as u32);
+    gpu.render(&scene.shadows, &mut shadow)?;
+    Some((model, render(shadow)))
 }
 
 #[cfg(test)]
@@ -518,7 +617,7 @@ mod tests {
     use super::*;
     #[test]
     fn projected_controls_follow_panning_and_rotation() {
-        for large in [true, false] {
+        for radius in 2..=5 {
             for i in 0..12 {
                 let cam = Camera {
                     w: 817,
@@ -526,7 +625,7 @@ mod tests {
                     zoom: 2.5,
                     focus: Vec2::new(1.3, -0.91),
                     yaw: i as f32 * TAU / 12.,
-                    large,
+                    radius,
                 };
                 let point = Vec2::new(-0.61, 1.5);
                 let delta = cam.screen(point) - cam.screen(cam.focus);
