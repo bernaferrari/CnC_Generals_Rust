@@ -177,7 +177,8 @@ impl Render for HudTip {
                     div()
                         .flex_none()
                         .w_full()
-                        .text_xs().line_height(px(17.))
+                        .text_xs()
+                        .line_height(px(17.))
                         .text_color(rgba(0xbccfe2ff))
                         .child(self.detail.clone()),
                 )
@@ -187,7 +188,8 @@ impl Render for HudTip {
                     div()
                         .flex_none()
                         .w_full()
-                        .text_xs().line_height(px(17.))
+                        .text_xs()
+                        .line_height(px(17.))
                         .text_color(rgba(0xffcd89ff))
                         .child(self.status),
                 )
@@ -328,6 +330,67 @@ fn duplicates_grid_power(
     !power.is_empty() && count <= 1 && (!enabled || usable) && other.eq_ignore_ascii_case(power)
 }
 
+// Intersect the clock hand with the icon edge. A rectangle needs only
+// its remaining corners and the two rays to shade the unfinished sector.
+fn sweep_edge(progress: f32, half: glam::Vec2) -> glam::Vec2 {
+    let (sin, cos) = (progress * std::f32::consts::TAU).sin_cos();
+    let ray = glam::Vec2::new(sin, -cos);
+    ray / (ray.abs() / half).max_element()
+}
+
+fn production_sweep(progress: f32) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let center = bounds.center();
+            let half = glam::Vec2::new(bounds.size.width.into(), bounds.size.height.into()) * 0.5;
+            if half.min_element() <= 0. || progress >= 1. {
+                return;
+            }
+            let pos = |v: glam::Vec2| gpui::point(center.x + px(v.x), center.y + px(v.y));
+            let edge = pos(sweep_edge(progress, half));
+            let mut shade = gpui::PathBuilder::fill();
+            shade.move_to(center);
+            shade.line_to(edge);
+            let corner = half.x.atan2(half.y) / std::f32::consts::TAU;
+            for (turn, x, y) in [
+                (corner, 1., -1.),
+                (0.5 - corner, 1., 1.),
+                (0.5 + corner, -1., 1.),
+                (1. - corner, -1., -1.),
+            ] {
+                if turn > progress {
+                    shade.line_to(pos(half * glam::Vec2::new(x, y)));
+                }
+            }
+            shade.line_to(pos(glam::Vec2::new(0., -half.y)));
+            shade.close();
+            if let Ok(path) = shade.build() {
+                window.paint_path(path, rgba(0x031323ac));
+            }
+            let mut hand = gpui::PathBuilder::stroke(px(1.5));
+            hand.move_to(center);
+            hand.line_to(edge);
+            if let Ok(path) = hand.build() {
+                window.paint_path(path, rgba(0xffd17fff));
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+#[test]
+fn production_clock_tracks_the_rectangular_cameo_clockwise() {
+    let half = glam::Vec2::new(23., 17.);
+    for (i, (x, y)) in [(0., -17.), (23., 0.), (0., 17.), (-23., 0.), (0., -17.)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(sweep_edge(i as f32 * 0.25, half).distance(glam::Vec2::new(x, y)) < 0.001);
+    }
+}
+
 impl GeneralsGpuiHostView {
     pub(super) fn native_command_grid(
         &mut self,
@@ -439,7 +502,41 @@ impl GeneralsGpuiHostView {
             && !engine.game_client.diplomacy().is_active()
             && !engine.control_bar.get_science_state().is_visible;
         let mut tray_row = 0;
+        let mut production = std::collections::HashMap::new();
+        if let Some(frame) = engine.last_presentation_frame.as_ref() {
+            for &id in &frame.selected {
+                if let Some(producer) = engine
+                    .presentation_ro(id)
+                    .filter(|o| frame.is_owned_by_local(o))
+                {
+                    for (i, order) in producer.production_queue.iter().enumerate() {
+                        let (count, active) = production
+                            .entry((order.is_upgrade, order.template_name.as_str()))
+                            .or_insert((0usize, None::<f32>));
+                        *count += 1;
+                        if i == 0 {
+                            *active =
+                                Some(active.unwrap_or(0.).max(order.progress_ratio).clamp(0., 1.));
+                        }
+                    }
+                }
+            }
+        }
+        let mut by_slot = [None; 16];
+        for command in &commands {
+            if let NativeCommandSlot::Grid(i) = command.slot {
+                let b = &command.button;
+                by_slot[i] = production
+                    .get(&(false, b.object.as_str()))
+                    .or_else(|| production.get(&(true, b.upgrade.as_str())))
+                    .copied();
+            }
+        }
         for command in commands {
+            let queued = match command.slot {
+                NativeCommandSlot::Grid(i) => by_slot[i],
+                NativeCommandSlot::Shortcut(_) => None,
+            };
             let (index, key, rect) = match command.slot {
                 NativeCommandSlot::Grid(i) => (
                     i,
@@ -594,7 +691,35 @@ impl GeneralsGpuiHostView {
                         .child(key.to_string()),
                 );
             }
-            if command.count > 1 {
+            if let Some((quantity, progress)) = queued {
+                if let Some(fraction) = progress {
+                    item = item
+                        .child(production_sweep(fraction))
+                        .border_color(rgba(0xffce78ff));
+                }
+                item = item.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .right_0()
+                        .rounded_bl_sm()
+                        .px(px(4.))
+                        .text_size(px(11.))
+                        .line_height(px(15.))
+                        .font_weight(FontWeight::BOLD)
+                        .bg(rgba(if progress.is_some() {
+                            0xffd487ff
+                        } else {
+                            0x071727f5
+                        }))
+                        .text_color(rgba(if progress.is_some() {
+                            0x091725ff
+                        } else {
+                            0xe1f2ffff
+                        }))
+                        .child(quantity.to_string()),
+                );
+            } else if command.count > 1 {
                 item = item.child(
                     div()
                         .absolute()

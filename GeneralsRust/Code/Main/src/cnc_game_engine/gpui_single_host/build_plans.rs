@@ -27,6 +27,7 @@ pub(super) struct BuildPlans {
     last_tick: u32,
     library: Library,
     schedule: blueprint::Schedule,
+    show_schedule: bool,
     loaded: bool,
     naming: Option<String>,
     saved_index: usize,
@@ -59,6 +60,7 @@ fn available(engine: &CnCGameEngine) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
+    ShowSchedule,
     CancelJobs,
     Share,
     Save,
@@ -312,7 +314,9 @@ impl BuildPlans {
             )
         };
         match action {
+            Action::ShowSchedule => self.show_schedule = !self.show_schedule,
             Action::CancelJobs => {
+                self.show_schedule = false;
                 self.schedule = Default::default();
                 engine.host_push_info_message("Future blueprint purchases cancelled");
             }
@@ -591,6 +595,9 @@ impl GeneralsGpuiHostView {
         self.build_plans
             .observe(epoch, frame.local_player_id, frame.frame.0);
         self.build_plans.ensure_library(engine);
+        if self.build_plans.schedule.count() == 0 {
+            self.build_plans.show_schedule = false;
+        }
         let plans = &self.build_plans;
         let placing = engine.pending_structure_placement.is_some();
         let next = plans.staged.first().filter(|_| !placing);
@@ -627,10 +634,13 @@ impl GeneralsGpuiHostView {
             10.
         };
         let queue_only = !placing && !queued.is_empty() && pinned == 0 && pending_jobs == 0;
+        let schedule_visible = pending_jobs > 0 && next.is_none() && !placing;
         let width = (w * sx - 20.).min(if queue_only {
             212.
         } else if next.is_some() {
             510.
+        } else if schedule_visible {
+            410.
         } else {
             (124. * (pinned + usize::from(show_library) + usize::from(pending_jobs > 0)) as f32)
                 .min(420.)
@@ -640,7 +650,10 @@ impl GeneralsGpuiHostView {
             .top(px(top))
             .left(px((x + w * 0.5) * sx - width * 0.5))
             .w(px(width))
-            .h(px(if next.is_some() { 62. } else { 34. }))
+            .when(!schedule_visible, |d| {
+                d.h(px(if next.is_some() { 62. } else { 34. }))
+            })
+            .when(schedule_visible, |d| d.flex_col().py(px(4.)))
             .when(next.is_some(), |d| d.flex_col().justify_center())
             .px(px(4.))
             .flex()
@@ -774,7 +787,11 @@ impl GeneralsGpuiHostView {
                     "Ctrl + Z · Remove the last waiting building. Work in progress continues."
                         .into(),
                 ));
-            layer = layer.child(queue);
+            if schedule_visible {
+                strip = strip.child(queue.relative().top_0().left_0());
+            } else {
+                layer = layer.child(queue);
+            }
             if queue_only {
                 return Some(layer.into_any_element());
             }
@@ -788,7 +805,7 @@ impl GeneralsGpuiHostView {
                 .flat_map(|s| &s.jobs)
                 .map(|job| match job {
                     blueprint::Job::Unit(n) => engine.hud_template_label(n),
-                    blueprint::Job::Upgrade(n) => n.clone(),
+                    blueprint::Job::Upgrade(n) => engine.hud_template_label(n),
                 })
                 .collect();
             let primary = row()
@@ -1065,25 +1082,68 @@ impl GeneralsGpuiHostView {
                 }));
             return Some(layer.child(toggle).into_any_element());
         } else {
-            if pending_jobs > 0 {
-                strip = strip.child(button(
-                    19,
-                    if pending_jobs == 1 {
-                        "Cancel job".into()
-                    } else {
-                        format!("Cancel {pending_jobs} jobs")
-                    },
-                    Action::CancelJobs,
-                    "Cancel future purchases. Paid orders stay in the factory queue.".into(),
-                ));
+            if schedule_visible {
+                let rows = plans.schedule.rows(engine);
+                let title = rows
+                    .iter()
+                    .map(|(name, _)| name.as_str())
+                    .collect::<Vec<_>>()
+                    .join("  ·  ");
+                let open = plans.show_schedule;
+                strip = strip.child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .child(
+                            div()
+                                .w(px((width - 92.).max(0.)))
+                                .pl_1()
+                                .truncate()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba(0xffd48aff))
+                                .child(title),
+                        )
+                        .child(button(
+                            20,
+                            if open { "Hide" } else { "Details" }.into(),
+                            Action::ShowSchedule,
+                            "Review planned construction, production and research.".into(),
+                        )),
+                );
+                if open {
+                    let mut details = div()
+                        .id("blueprint-orders")
+                        .w_full()
+                        .max_h(px((h * sy * 0.4).min(220.)))
+                        .overflow_y_scroll();
+                    for (title, status) in rows {
+                        details = details.child(
+                            div()
+                                .w_full()
+                                .border_t_1()
+                                .border_color(rgba(0x294356ff))
+                                .px_1()
+                                .py_1()
+                                .child(div().child(title))
+                                .child(div().text_color(rgba(0xa3bed3ff)).child(status)),
+                        );
+                    }
+                    strip = strip.child(details).child(div().w_full().flex().child(button(
+                        19, "Cancel remaining orders".into(), Action::CancelJobs,
+                        "Remove unissued requests. Builders and factories finish accepted orders.".into()
+                    )));
+                }
             }
+            let mut shortcuts = div().w_full().flex().gap(px(4.));
             for (i, b) in plans.library.favorites.iter().enumerate() {
                 let n = i + 1;
                 if let Some(name) = plans.library.pinned_layouts[i]
                     .clone()
                     .or_else(|| b.as_ref().map(|b| engine.hud_template_label(&b.template)))
                 {
-                    strip = strip.child(button(
+                    shortcuts = shortcuts.child(button(
                         i,
                         format!("{n}  {name}"),
                         Action::Recall(i),
@@ -1092,13 +1152,16 @@ impl GeneralsGpuiHostView {
                 }
             }
             if show_library {
-                strip = strip.child(button(
+                shortcuts = shortcuts.child(button(
                     17,
                     "Library".into(),
                     Action::Library,
                     "Ctrl + Alt + L · Stage saved layouts. Ctrl + Alt + 1–4 pins a saved plan."
                         .into(),
                 ));
+            }
+            if pinned > 0 || show_library {
+                strip = strip.child(shortcuts);
             }
         }
         Some(layer.child(strip).into_any_element())

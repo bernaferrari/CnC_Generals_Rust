@@ -662,3 +662,83 @@ impl BuildPlans {
         }
     }
 }
+
+fn group_orders(jobs: &[Job], label: impl Fn(&str) -> String) -> String {
+    let mut groups = Vec::new();
+    let mut rest = jobs;
+    while let Some(job) = rest.first() {
+        let count = rest.iter().take_while(|next| *next == job).count();
+        let name = match job {
+            Job::Unit(n) => label(n),
+            Job::Upgrade(n) => format!("Research {}", label(n)),
+        };
+        groups.push(if count > 1 {
+            format!("{name} ×{count}")
+        } else {
+            name
+        });
+        rest = &rest[count..];
+    }
+    groups.join(" · ")
+}
+
+impl Schedule {
+    pub(super) fn rows(&self, engine: &CnCGameEngine) -> Vec<(String, String)> {
+        let mut rows = Vec::new();
+        let label = |n: &str| engine.hud_template_label(n);
+        for (site, _) in &self.waiting {
+            let name = &site.building.template;
+            let title = if site.jobs.is_empty() {
+                label(name)
+            } else {
+                format!("{} → {}", label(name), group_orders(&site.jobs, label))
+            };
+            let status = if engine
+                .game_logic
+                .player_satisfies_build_prerequisites(engine.current_player_id, name)
+            {
+                "Awaiting builder or funds"
+            } else {
+                "Needs prerequisites"
+            };
+            rows.push((title, status.to_owned()));
+        }
+        for plan in &self.factories {
+            let factory = label(&plan.site.building.template);
+            let status = match plan.producer.and_then(|id| engine.presentation_ro(id)) {
+                None => format!("Waiting for {factory}"),
+                Some(o) if o.under_construction => format!("Building {factory}"),
+                Some(o) => {
+                    let source = engine.game_logic.host_object(o.id);
+                    if source.is_some_and(|s| s.is_disabled()) {
+                        format!("{factory} disabled")
+                    } else if source
+                        .and_then(|s| s.building_data.as_ref())
+                        .is_some_and(|b| b.production_paused || !b.production_queue.is_empty())
+                    {
+                        format!("{factory} busy")
+                    } else {
+                        format!("Next at {factory}")
+                    }
+                }
+            };
+            rows.push((group_orders(&plan.site.jobs, label), status));
+        }
+        rows
+    }
+}
+
+#[test]
+fn blueprint_groups_repeats_without_reordering_research() {
+    let unit = Job::Unit("Raptor".into());
+    let jobs = [
+        unit.clone(),
+        unit.clone(),
+        Job::Upgrade("Armor".into()),
+        unit,
+    ];
+    assert_eq!(
+        group_orders(&jobs, str::to_owned),
+        "Raptor ×2 · Research Armor · Raptor"
+    );
+}

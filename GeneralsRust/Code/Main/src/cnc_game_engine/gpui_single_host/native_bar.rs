@@ -1376,11 +1376,15 @@ impl GeneralsGpuiHostView {
                         )
                     })
                     .collect::<Vec<_>>();
-                let (cols, cell_w, cell_h) = queue_cell(
+                let (cols, mut cell_w, mut cell_h) = queue_cell(
                     detail_width - 2. * padding - 2.,
                     queue_space(height, padding, font, compact_queue),
                     cards.len(),
                 );
+                if side.is_some() {
+                    cell_w = cell_w.min(((detail_width - 2. * padding - 10.) / 5.).floor());
+                    cell_h = cell_h.min(cell_w * 0.9);
+                }
                 let heading = div()
                     .flex()
                     .w_full()
