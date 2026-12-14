@@ -108,74 +108,182 @@ def blank():
     return np.full((H, W, 3), ink, np.uint8)
 
 
-# Orthographic globe. Rotate the geographic texture beneath a fixed light.
-land = cv.imread("inputs/land.png", 0)
-assert land.shape == (1800, 3600)
-yy, xx = np.mgrid[-600:600, -600:600].astype("f") / 595
-rr = xx * xx + yy * yy
-zz = np.sqrt(np.maximum(0, 1 - rr))
-theta = np.radians(30.0)
-lat = np.degrees(
-    np.arcsin(np.clip(zz * np.sin(theta) - yy * np.cos(theta), -1, 1))
-).astype("f")
-lon = np.degrees(np.arctan2(xx, zz * np.cos(theta) + yy * np.sin(theta))).astype("f")
-ty = (lat + 90) * 10
-tx = (lon + 180) * 10
-light = np.clip(0.32 + 0.52 * zz - 0.26 * xx - 0.24 * yy, 0.14, 1)
+# Camera and labels use inverse and forward orthographic projections respectively.
+terrain = cv.imread("inputs/relief.webp", 0)
+assert terrain.shape == (3600, 7200)
 paper = (184, 208, 223)
 black = (26, 29, 30)
-red = (33, 51, 189)
+red = (29, 47, 180)
 canvas = np.full((H, W, 3), paper, np.uint8)
 night = blank()
 grain = rng.integers(0, 11, (H + 100, W + 100), dtype=np.uint8)
+cx, cy = 1400, 524
+y_grid, x_grid = np.mgrid[:720, :840].astype("f")
+y_grid = y_grid * 1.5 - cy
+x_grid = x_grid * 1.5 + 660 - cx
+edge = np.clip((x_grid + cx - 808) / 310, 0, 1)
+edge *= edge * (3 - 2 * edge)
 
 
-def globe(a, angle, old, zoom):
-    dx = tx + angle * 10
-    landmass = cv.remap(land, dx, ty, cv.INTER_LINEAR, borderMode=cv.BORDER_WRAP)
-    field = (landmass * 0.63 + 57) * light
-    field[(np.abs(ty % 150 - 75) < 1.2) | (np.abs(dx % 150 - 75) < 1.2)] += 31
-    field[::4, :] *= 0.73
-    field[rr > 1] = 0
-    g = np.uint8(np.minimum(field, 255))
-    color = np.array(paper if old else ink)
-    dest = np.array([12, 20, 21] if old else [211, 192, 137])
-    lut = np.uint8(color + (dest - color) * np.arange(256)[:, None] / 255)
-    sphere = cv.LUT(cv.cvtColor(g, cv.COLOR_GRAY2BGR), lut.reshape(256, 1, 3))
-    radius = int(595 * zoom)
-    cx, cy = 1620, 568
-    mat = np.float32([[zoom, 0, cx - 600 * zoom], [0, zoom, cy - 600 * zoom]])
-    cv.warpAffine(sphere, mat, (W, H), dst=a, borderMode=cv.BORDER_TRANSPARENT)
-    for d in [0, 16, 65]:
-        cv.circle(
-            a,
-            (cx, cy),
-            radius + d,
-            (135, 153, 170) if old else (62, 57, 46),
-            1,
-            cv.LINE_AA,
+def smooth(x):
+    u = sat(x)
+    return u * u * (3 - 2 * u)
+
+
+def palette(bg, fg):
+    return np.uint8(
+        np.array(bg) + (np.array(fg) - bg) * np.arange(256)[:, None] / 255
+    ).reshape(256, 1, 3)
+
+
+palettes = [palette(ink, [236, 202, 151]), palette(paper, [18, 20, 23])]
+
+
+def atlas(a, cam, old):
+    yaw, pitch, radius = map(float, cam)
+    s, c = map(float, (np.sin(np.radians(pitch)), np.cos(np.radians(pitch))))
+    x, y = x_grid / radius, y_grid / radius
+    z = cv.sqrt(np.maximum(0, 1 - x * x - y * y))
+    east = z * c + y * s
+    north = z * s - y * c
+    longitude = cv.phase(east, x, angleInDegrees=True)
+    latitude = cv.phase(cv.magnitude(east, x), north, angleInDegrees=True)
+    latitude[latitude > 180] -= 360
+    dx = (longitude + yaw + 180) * 20
+    dy = (90 - latitude) * 20
+    shade = cv.remap(terrain, dx, dy, cv.INTER_LINEAR, borderMode=cv.BORDER_WRAP)
+    light = np.clip(0.52 + 0.48 * z - 0.28 * y - 0.17 * x, 0.24, 1.1)
+    field = shade * light
+    # Graduated meridians and parallels keep their spacing as the camera dives.
+    for axis in (dx, dy):
+        dist = cv.absdiff(axis, np.rint(axis / 300) * 300)
+        field += np.maximum(0, 1 - dist * (radius / 1500)) * 26
+    field[z == 0] = 0
+    sphere = cv.LUT(
+        cv.cvtColor(np.uint8(np.minimum(field * edge, 255)), cv.COLOR_GRAY2BGR),
+        palettes[int(old)],
+    )
+    a[:, 660:] = cv.resize(sphere, (1260, H))
+    if radius < 920:
+        for d in [1, 12]:
+            cv.ellipse(
+                a,
+                (cx, cy),
+                (int(radius + d), int(radius + d)),
+                0,
+                -120,
+                120,
+                (108, 126, 141) if old else (109, 96, 76),
+                1,
+                cv.LINE_AA,
+            )
+
+
+def project(cam, longitude, latitude):
+    yaw, pitch, radius = map(float, cam)
+    dl, lat, phi = np.radians([longitude - yaw, latitude, pitch])
+    x = np.cos(lat) * np.sin(dl)
+    y = np.cos(phi) * np.sin(lat) - np.sin(phi) * np.cos(lat) * np.cos(dl)
+    return (round(cx + x * radius), round(cy - y * radius))
+
+
+# Place names refer to entire regions. Capitals represent diplomatic parties.
+sites = [
+    [("ISRAEL", 35, 31.6)],
+    [("BEIJING", 116.4, 39.9), ("WASHINGTON", -77.04, 38.9)],
+    [("IRAQ", 43.7, 33)],
+    [("IRAN", 53.7, 32.4)],
+    [("GAZA", 34.4, 31.45)],
+    [("BEIJING", 116.4, 39.9), ("WASHINGTON", -77.04, 38.9)],
+]
+views = np.array(
+    [
+        (34, 31, 2130),
+        (199, 76, 528),
+        (44, 32, 1980),
+        (54, 32, 1590),
+        (34, 31, 2520),
+        (199, 76, 528),
+    ]
+)
+
+
+def camera(t, first, last):
+    # Pull out ahead of a cut, turn through it and settle on the next beat.
+    cam = (
+        np.array([-32 + 8 * t, 20, 550 + 15 * t])
+        if first == 0
+        else np.array([-7, 32, 590])
+    )
+    for j in range(first, last):
+        p = t - stories[j][0]
+        if p < -0.74:
+            break
+        goal = views[j].copy()
+        goal[0] += 360 * round((cam[0] - goal[0]) / 360)
+        goal[0] += 1.4 * (sat(p / 4) - 0.5)
+        goal[2] *= 1 + 0.065 * sat(p / 4)
+        mix = smooth((p + 0.74) / 1.52)
+        near = 1340 if j == 4 else 495
+        departure = cam[2]
+        cam = cam * (1 - mix) + goal * mix
+        cam[2] = (
+            near
+            + (departure - near) * (1 - smooth((p + 0.74) / 0.78))
+            + (goal[2] - near) * smooth((p - 0.04) / 0.74)
         )
-    for i in range(0, 360, 2):
-        angle = np.radians(i)
-        c, s = np.cos(angle), np.sin(angle)
-        r = radius + 26
-        length = 20 if i % 10 == 0 else 7
-        line(
-            a,
-            cx + r * c,
-            cy + r * s,
-            cx + (r + length) * c,
-            cy + (r + length) * s,
-            black if old else white,
-            1,
-        )
+    return cam
+
+
+def locator(a, j, cam, p, old):
+    accent = red if old else orange
+    spots = sites[j]
+    e = ease((p - 0.59) / 0.37) * (1 - smooth((p - 3.15) / 0.18))
+    if e <= 0:
+        return
+    layer = a.copy()
+    coords = [project(cam, x, y) for _, x, y in spots]
+    if len(coords) == 2:
+        left, right = coords
+        path = []
+        for u in np.linspace(0, ease((p - 0.6) / 1.4), 96):
+            path.append(
+                (
+                    int(left[0] * (1 - u) + right[0] * u),
+                    int(left[1] * (1 - u) + right[1] * u - 170 * 4 * u * (1 - u)),
+                )
+            )
+        cv.polylines(layer, [np.int32(path)], False, accent, 6, cv.LINE_AA)
+    for m, ((name, _, _), pt) in enumerate(zip(spots, coords)):
+        x, y = pt
+        for n in range(2):
+            q = ((p - 0.52) * 0.72 + n * 0.5) % 1
+            r = round(22 + q * 105)
+            tone = tuple(int(v) for v in np.array(accent) * (1 - q) + layer[y, x] * q)
+            cv.circle(layer, pt, r, tone, 4 if q < 0.5 else 2, cv.LINE_AA)
+        cv.circle(layer, pt, 19, ink, -1, cv.LINE_AA)
+        cv.circle(layer, pt, 14, white, -1, cv.LINE_AA)
+        cv.circle(layer, pt, 10, accent, -1, cv.LINE_AA)
+        sign = -1 if m else 1
+        vertical = 1 if len(coords) > 1 else -1
+        width = glyph(name, 34, 3, True).shape[1] + 46
+        bx = x + sign * 88
+        by = y + vertical * (126 + 28 * (1 - e))
+        line(layer, x + sign * 13, y + vertical * 16, bx, by, ink, 7)
+        line(layer, x + sign * 13, y + vertical * 16, bx, by, accent, 4)
+        bx = int(bx - width if m else bx)
+        by = int(by)
+        cv.rectangle(layer, (bx, by - 37), (bx + width, by + 37), ink, -1)
+        line(layer, bx, by - 37, bx + width, by - 37, orange, 5)
+        title(layer, name, 34, bx + 23, by - 13, white, 3, True)
+    cv.addWeighted(layer, e, a, 1 - e, 0, dst=a)
 
 
 stories = [
     (
         4,
         "2002",
-        "JANUARY  /  TERRORISM",
+        "JANUARY  /  MIDDLE EAST",
         ["Hamas claims", "responsibility for", "attack in Israel"],
         35,
     ),
@@ -186,46 +294,71 @@ stories = [
         ["U.S. and China", "meet amid", "tensions"],
         110,
     ),
-    (12, "2003", "MARCH  /  IRAQ", ["U.S.-led forces", "invade Iraq"], 44),
-    (24, "2026", "UKRAINE", ["Power cuts", "spread across", "Ukraine"], 32),
-    (28, "2026", "GAZA", ["Israel–Hamas", "ceasefire under", "strain"], 35),
+    (12, "2003", "MARCH  /  MIDDLE EAST", ["U.S.-led forces", "invade Iraq"], 44),
+    (24, "2026", "FEBRUARY  /  MIDDLE EAST", ["U.S. and Israel", "strike Iran"], 54),
+    (
+        28,
+        "2026",
+        "GAZA  /  MIDDLE EAST",
+        ["Israel–Hamas", "ceasefire under", "strain"],
+        35,
+    ),
     (32, "2026", "DIPLOMACY", ["U.S. and China", "meet amid", "tensions"], 110),
 ]
 
 
 def news(t):
     j = max(i for i, row in enumerate(stories) if t >= row[0])
-    start, year, slug, lines, angle = stories[j]
+    start, year, slug, lines, _ = stories[j]
     p = t - start
-    old = year == "2002" or year == "2003"
+    old = j < 3
     a = canvas.copy() if old else night.copy()
+    cam = camera(t, 0, 3) if old else camera(t, 3, 6)
+    atlas(a, cam, old)
+    locator(a, j, cam, p, old)
     fg, accent = (black, red) if old else (white, orange)
-    prev = stories[j - 1][-1] if j not in (0, 3) else angle - 45
-    globe(
-        a, angle + (prev - angle) * (1 - ease(p / 1.22)) + p * 4, old, 0.95 + 0.027 * p
-    )
+    leave = smooth((p - 3.42) / 0.58)
+    arrive = ease(p / 0.47)
     line(a, 98, 99, 870, 99, fg, 3)
-    tag(a, slug, 100, 132, fg)
-    title(a, year, 252, 92, 208, accent, 3)
-    line(a, 98, 460, 98 + 770 * ease(p / 0.65), 460, accent, 8)
+    # Keep the year anchored between stories that share a date.
+    title(
+        a,
+        slug,
+        27,
+        100,
+        132 + 30 * (1 - arrive - leave),
+        fg,
+        4,
+        True,
+        alpha=arrive * (1 - leave),
+    )
+    year_opacity = (arrive if j in (0, 2, 3) else 1) * (
+        1 - leave if j in (1, 2, 5) else 1
+    )
+    title(a, year, 252, 92, 208, accent, 3, alpha=year_opacity)
+    line(a, 98, 460, 870, 460, fg, 2)
+    line(a, 98, 460, 98 + 772 * sat(p / 4), 460, accent, 9)
     font = "press" if old else False
     words = lines if old else [s.upper() for s in lines]
     h = 98 if old else 134
     k = min(1, 776 / max(glyph(s, h, 0, font).shape[1] for s in words))
     for n, s in enumerate(words):
-        e = ease((p - 0.09 * n + 0.03) / 0.39)
-        title(a, s, h, 98, 524 + n * 133 + 44 * (1 - e), fg, 0, font, k=k, alpha=e)
-    for n in range(74):
-        x = 100 + n * 10
-        line(
+        e = ease((p - 0.065 * n) / 0.5)
+        out = smooth((p - 3.42 - 0.055 * n) / 0.45)
+        title(
             a,
-            x,
-            954,
-            x,
-            954 - (22 if n % 10 == 0 else 9),
-            accent if n < p * 18.5 else fg,
-            2,
+            s,
+            h,
+            98,
+            524 + n * 133 + 84 * (1 - e) - 75 * out,
+            fg,
+            0,
+            font,
+            k=k,
+            alpha=e * (1 - out),
         )
+    for n in range(3):
+        line(a, 100 + n * 83, 948, 165 + n * 83, 948, accent if n == j % 3 else fg, 7)
     return a
 
 
@@ -259,11 +392,11 @@ def cloud(p):
     return cv.dilate(a, np.ones((2, 2), np.uint8))
 
 
-def frame(i):
+def scene(i):
     t = i / 30
     if t < 4:
         a = canvas.copy()
-        globe(a, -35 + 9 * t, True, 1.11 - 0.03 * t)
+        atlas(a, camera(t, 0, 3), True)
         a = blend(a, canvas, 0.52 * (1 - ease(t / 3)))
         for j, word in enumerate(["REMEMBER", "THESE", "HEADLINES?"]):
             e = ease((t - 0.38 * j) / 0.62)
@@ -275,9 +408,17 @@ def frame(i):
                 289 + j * 157 + 42 * (1 - e),
                 red if j == 2 else black,
                 1,
-                alpha=e,
+                alpha=e * (1 - smooth((t - 3.35) / 0.5)),
             )
-        line(a, 94, 223, 94 + 735 * ease(t / 0.85), 223, red, 6)
+        line(
+            a,
+            94,
+            223,
+            94 + 735 * ease(t / 0.85) * (1 - smooth((t - 3.4) / 0.6)),
+            223,
+            red,
+            6,
+        )
     elif t < 16 or 24 <= t < 36:
         a = news(t)
     elif t < 20:
@@ -315,20 +456,22 @@ def frame(i):
             x = 480 + 960 * j
             e = ease((p - 0.23) / 0.45)
             title(a, year, 222, x, 185, accent, 3, center=True, alpha=e)
-            for n, phrase in enumerate(stories[1][3]):
+            for n, phrase in enumerate(
+                ["Middle East", "instability", "U.S.–China tensions"]
+            ):
                 title(
                     a,
                     phrase.upper() if j else phrase,
-                    114 if j else 91,
+                    75 if n == 2 else (114 if j else 91),
                     x,
-                    433 + 114 * n,
+                    411 + 114 * n + (53 if n == 2 else 0),
                     fg,
                     0,
                     False if j else "press",
                     True,
-                    alpha=e,
+                    alpha=ease((p - 0.3 - 0.23 * n) / 0.42),
                 )
-        e = ease((p - 0.68) / 0.4)
+        e = ease((p - 1.25) / 0.4)
         cv.rectangle(
             a, (int(960 - 428 * e), 826), (int(960 + 428 * e), 955), orange, -1
         )
@@ -367,7 +510,14 @@ def frame(i):
         if p > 1.25:
             x = int(W * sat(p - 1.25))
             b = cv.multiply(
-                crop(base, 642, 358, 1150 - 62 * (p - 1.25)), vign, scale=1 / 255
+                crop(
+                    base,
+                    642,
+                    358 + 28 * smooth((p - 1.25) / 2.75),
+                    1150 - 167 * smooth((p - 1.25) / 2.75),
+                ),
+                vign,
+                scale=1 / 255,
             )
             a[:, :x] = b[:, :x]
             if x < W:
@@ -387,7 +537,7 @@ def frame(i):
         a = crop(menu, 925, 815, 1600 + p * 30)
         a = cv.addWeighted(cv.multiply(a, vign, scale=1 / 255), 0.26, night, 0.82, 0)
         e = ease(p / 0.5)
-        k = 1 + 0.14 * (1 - e) + 0.007 * p
+        k = 1 + 0.30 * (1 - e) + 0.007 * p
         title(a, "COMMAND & CONQUER", 54, 960, 148, white, 14, center=True)
         title(a, "GENERALS", 325, 960, 394 - 136 * k, white, 5, center=True, k=k)
         title(a, "ZERO HOUR", 112, 960, 565, white, 16, center=True)
@@ -402,7 +552,7 @@ def frame(i):
             orange,
             8,
             center=True,
-            alpha=ease((p - 0.45) / 0.38),
+            alpha=ease((p - 0.9) / 0.38),
         )
         title(
             a,
@@ -414,8 +564,35 @@ def frame(i):
             1,
             True,
             True,
-            alpha=ease((p - 0.8) / 0.4),
+            alpha=ease((p - 1.38) / 0.4),
         )
+    return a
+
+
+def frame(i):
+    t = i / 30
+    a = scene(i)
+    # Carry the outgoing shot across the edit in a feathered, angled wipe.
+    for cut in (16, 20, 24, 36, 50):
+        if cut - 0.25 < t < cut + 0.25:
+            progress = smooth((t - cut + 0.25) / 0.5)
+            prev = a if t < cut else scene(cut * 30 - 1)
+            nxt = a if t >= cut else scene(cut * 30)
+            ramp = np.clip((progress * 2260 - X - 0.22 * Y) / 96, 0, 1)
+            weight = cv.cvtColor(np.uint8(255 * ramp), cv.COLOR_GRAY2BGR)
+            a = cv.add(
+                cv.multiply(prev, cv.bitwise_not(weight), scale=1 / 255),
+                cv.multiply(nxt, weight, scale=1 / 255),
+            )
+            break
+    if 45.46 < t < 46:
+        a = blend(a, night, smooth((t - 45.46) / 0.54))
+    if 46 <= t < 46.4:
+        a = blend(night, a, ease((t - 46) / 0.4))
+    if 53.55 < t < 54:
+        a = blend(a, night, smooth((t - 53.55) / 0.45))
+    if 54 <= t < 54.35:
+        a = blend(night, a, ease((t - 54) / 0.35))
     g = grain[i * 17 % 100 : i * 17 % 100 + H, i * 31 % 100 : i * 31 % 100 + W]
     a = cv.addWeighted(a, 1, cv.cvtColor(g, cv.COLOR_GRAY2BGR), 0.65, -3.25)
     return cv.convertScaleAbs(
