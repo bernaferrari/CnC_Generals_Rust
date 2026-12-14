@@ -86,18 +86,20 @@ impl ForwardPass {
         if paths.is_empty() {
             return None;
         }
-        let mut ambient = LightEnvironmentClass::new();
-        ambient.reset(Vec3::ZERO, Vec3::ONE);
-        let ambient = Arc::new(ambient);
-        let node_model = graphics.get_model(NODE_MODEL);
-        let mut vertices = Vec::new();
-        let mut draws = Vec::with_capacity(paths.len());
+        let node_assets = paths.iter().any(|p| needs_nodes(p.style))
+            .then(|| graphics.get_model(NODE_MODEL)).flatten().map(|model| {
+                let mut ambient = LightEnvironmentClass::new();
+                ambient.reset(Vec3::ZERO, Vec3::ONE);
+                (model, Arc::new(ambient))
+            });
+        let mut vertices = Vec::with_capacity(paths.len() * 6);
+        let mut draws: Vec<WaypointPathDraw> = Vec::new();
         for path in paths {
             let ribbon_start = vertices.len() as u32;
             append_ribbon(&path, eye, &mut vertices);
             let mut nodes = Vec::new();
             // The factory already owns the flag at this endpoint.
-            if let Some(model) = node_model
+            if let Some((model, ambient)) = &node_assets
                 && needs_nodes(path.style)
             {
                 for &goal in path.goals.iter().filter(|goal| goal.is_finite()) {
@@ -117,13 +119,19 @@ impl ForwardPass {
                         {
                             // prepare_mesh_instance returns a new, unshared instance.
                             if let Some(mesh) = Arc::get_mut(&mut mesh) {
-                                mesh.set_lighting_environment(Some(Arc::clone(&ambient)));
+                                mesh.set_lighting_environment(Some(Arc::clone(ambient)));
                                 mesh.set_projected_shroud_eligible(false);
                             }
                             nodes.push(mesh);
                         }
                     }
                 }
+            }
+            // Adjacent ribbons share a pipeline and per-vertex style. Only
+            // a node mesh between them requires a new draw in submission order.
+            if nodes.is_empty() && let Some(previous) = draws.last_mut() {
+                previous.ribbon.end = vertices.len() as u32;
+                continue;
             }
             draws.push(WaypointPathDraw {
                 nodes,
@@ -175,7 +183,20 @@ struct RibbonVertex {
 }
 
 fn append_ribbon(path: &WaypointOverlayPath, eye: Vec3, vertices: &mut Vec<RibbonVertex>) {
-    let points: Vec<_> = path.ribbon_points().collect();
+    // A normal movement order has one leg. Keep that case on the stack.
+    let single;
+    let route;
+    let points: &[Vec3] = match path.goals.as_slice() {
+        [] => return,
+        [goal] => {
+            single = [path.origin, *goal];
+            &single
+        }
+        _ => {
+            route = path.ribbon_points().collect::<Vec<_>>();
+            &route
+        }
+    };
     if points.len() < 2 || points.iter().any(|point| !point.is_finite()) {
         return;
     }
