@@ -50,7 +50,7 @@ fn check_power_plant_save() {
         |world: &HeadlessSkirmish| world.logic.get_player(human).unwrap().power_produced;
     let saved_power = production(&game);
     let saved_frame = game.frame();
-    let saved_observation = game.observe();
+    let saved_observation = continuation(&game);
     let neutral = game
         .logic
         .get_players()
@@ -106,7 +106,15 @@ fn check_power_plant_save() {
         receiving.logic.snapshot_pathfinding_passability() == saved_passability,
         "map reclassification must restore the saved structures' pathfinding footprints"
     );
-    assert_eq!(receiving.observe(), saved_observation);
+    assert!(
+        receiving.logic.objects.ordered_ids().iter().eq(game
+            .logic
+            .objects
+            .ordered_ids()
+            .iter()
+            .rev())
+    );
+    assert_eq!(continuation(&receiving), saved_observation);
 
     let restored_builder = receiving.logic.host_object(dozer).unwrap();
     let restored_action = &restored_builder.dozer_tasks.primary.actions[DozerTask::Build as usize];
@@ -139,8 +147,8 @@ fn check_power_plant_save() {
         next_health
     );
     assert_eq!(
-        receiving.observe(),
-        game.observe(),
+        continuation(&receiving),
+        continuation(&game),
         "first resumed logic tick"
     );
 
@@ -173,9 +181,18 @@ fn check_power_plant_save() {
     assert_eq!(production(&receiving), saved_power + plant_output);
 }
 
+// GameLogic::registerObject prepends restored records. Keep the runtime
+// checksum order-sensitive, but compare identical fields in a common order.
+fn continuation(game: &HeadlessSkirmish) -> super::SkirmishObservation {
+    super::SkirmishObservation {
+        logic_crc: game.logic.continuation_crc(),
+        ..game.observe()
+    }
+}
+
 fn compare_tick(source: &HeadlessSkirmish, receiving: &HeadlessSkirmish) {
-    let expected = source.observe();
-    let actual = receiving.observe();
+    let expected = continuation(source);
+    let actual = continuation(receiving);
     if actual != expected {
         let actors = |world: &HeadlessSkirmish| {
             world

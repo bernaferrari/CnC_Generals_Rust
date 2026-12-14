@@ -23,10 +23,23 @@ use generals_sim::weapon::{Weapon, WeaponInstanceState};
 impl GameLogic {
     /// Read only this match. No callbacks, draws, or ambient simulation lookup.
     pub(crate) fn logic_crc(&self) -> u32 {
+        self.logic_crc_in_order(self.objects.ordered_ids())
+    }
+
+    // Save/load prepends each admitted object (GameLogic.cpp:3867).
+    // Compare the same fields in ID order only in differential tests.
+    #[cfg(test)]
+    pub(crate) fn continuation_crc(&self) -> u32 {
+        let mut ids = self.objects.ordered_ids().to_vec();
+        ids.sort_unstable_by_key(|id| id.0);
+        self.logic_crc_in_order(&ids)
+    }
+
+    fn logic_crc_in_order(&self, ids: &[ObjectId]) -> u32 {
         let mut crc = WordCrc::new();
 
         crc.write_ascii("MARKER:Objects");
-        for &id in self.objects.ordered_ids() {
+        for &id in ids {
             let object = &self.objects[&id];
             write_object_crc(&mut crc, object);
         }

@@ -1249,7 +1249,7 @@ if let Ok(mut list) = __arc_bind.write() {
         self.change_object_path_footprint(object_id, true);
     }
 
-    pub(in crate::game_logic) fn unclassify_object_path(&mut self, object_id: ObjectId) {
+    pub(crate) fn unclassify_object_path(&mut self, object_id: ObjectId) {
         self.change_object_path_footprint(object_id, false);
     }
 

@@ -1376,7 +1376,7 @@ fn skirmish_new_map_uses_aidata_side_build_list() {
             .create_object(
                 "AmericaCommandCenter",
                 Team::USA,
-                Vec3::new(-40.0, 0.0, -40.0),
+                Vec3::new(105.0, 0.0, 105.0),
             )
             .expect("map CC");
         if let Some(obj) = logic.host_object_mut(start_cc) {
@@ -1384,7 +1384,10 @@ fn skirmish_new_map_uses_aidata_side_build_list() {
         }
 
         let mut ai = AIPlayer::new(1, Team::USA, AIDifficulty::Medium);
-        ai.initialize(Vec3::new(-40.0, 0.0, -40.0));
+        ai.initialize(Vec3::new(105.0, 0.0, 105.0));
+        let center = logic.pathfinding_system.grid.world_to_grid(ai.base_center);
+        assert!(logic.pathfinding_system.grid.is_valid_pos(center));
+        assert!(logic.pathfinding_system.grid.is_static_blocked(center));
         assert!(ai.apply_skirmish_new_map(&mut logic));
         assert!(
             logic.host_object(start_cc).unwrap().status.destroyed,
@@ -1407,6 +1410,11 @@ fn skirmish_new_map_uses_aidata_side_build_list() {
         assert!(
             cc_pad.is_built,
             "list CC is InitiallyBuilt / buildStructureNow"
+        );
+        assert_eq!(cc_pad.position, Vec3::new(105.0, 0.0, 105.0));
+        assert!(
+            logic.pathfinding_system.grid.is_static_blocked(center),
+            "retiring the original center must preserve the replacement footprint"
         );
         let wf_pad = ai
             .building_queue

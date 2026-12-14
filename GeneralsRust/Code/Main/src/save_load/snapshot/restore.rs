@@ -576,6 +576,16 @@ impl SnapshotBuilder {
         if let Some(layer) = snapshot.lifecycle.current_layer {
             object.pathfind_layer = layer;
         }
+        // The first physics pass tests height above ground before it samples
+        // terrain. A zero constructor cache would wake stationary map props on
+        // elevated terrain as falling wreckage immediately after a load.
+        let position = object.get_position();
+        if let Some(height) = game_logic.terrain_ground_height_at(position) {
+            let ground = game_logic.pathfinding_system.grid.layer_height_clipped(
+                position, object.pathfind_layer, height,
+            );
+            object.set_ground_height_residual(ground, true);
+        }
         object.set_geometry_bounds_min(snapshot.geometry.bounds_min);
         object.set_geometry_bounds_max(snapshot.geometry.bounds_max);
         object.set_geometry_radius(snapshot.geometry.radius);

@@ -4,6 +4,25 @@ use super::*;
 use gamelogic::scripting::engine::ScriptEngine;
 
 impl GameLogic {
+    /// AISkirmishPlayer::adjustBuildList (957–959). Release the footprint
+    /// before building the replacement. Cells accept only one owner, and
+    /// end-of-frame deletion can only clear cells still owned by the old ID.
+    pub(super) fn retire_skirmish_command_center(
+        &mut self,
+        player: u32,
+        ui: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Option<Vec3> {
+        let (id, position) = self.host_objects().registered().find_map(|(&id, object)| {
+            (object.is_alive()
+                && object.is_kind_of(KindOf::CommandCenter)
+                && self.object_owned_by_player(object, player))
+            .then_some((id, object.get_position()))
+        })?;
+        self.unclassify_object_path(id);
+        let _ = self.destroy_object_with_effects(id, ui);
+        Some(position)
+    }
+
     /// Resolve `Player::getCurrentEnemy` against this world's skirmish controllers.
     ///
     /// This is the C++ query site, not a passive cache read: at the receiving
@@ -118,20 +137,7 @@ impl GameLogic {
         else {
             return;
         };
-        let center = self.host_objects().registered().find_map(|(&id, object)| {
-            (object.is_alive()
-                && object.is_kind_of(KindOf::CommandCenter)
-                && self.object_owned_by_player(object, player))
-            .then_some((id, object.get_position()))
-        });
-        let start = if let Some((id, pos)) = center {
-            let _ = self.destroy_object_with_effects(id, ui);
-            // AISkirmishPlayer::adjustBuildList queues physical deletion;
-            // the original end-of-frame phase retires this installed Object.
-            pos
-        } else {
-            fallback
-        };
+        let start = self.retire_skirmish_command_center(player, ui).unwrap_or(fallback);
         let Some(mut ai) = self.ai_manager.ai_players.remove(&player) else {
             return;
         };

@@ -670,8 +670,8 @@ impl AIPlayer {
         let Some(entries) = self.authored_skirmish_build_pads(game_logic, ai_data) else {
             return false;
         };
-        let start_pos = self
-            .destroy_owned_command_center(game_logic)
+        let start_pos = game_logic
+            .retire_skirmish_command_center(self.player_id, &mut Default::default())
             .unwrap_or(self.base_center);
         let Some(pads) = self.prepare_skirmish_new_map(game_logic, ai_data, start_pos, entries)
         else {
@@ -825,29 +825,6 @@ impl AIPlayer {
         self.base_center_set = set;
         self.base_center = Vec3::new(cx, 0.0, cz);
         self.base_radius = radius;
-    }
-
-    pub(super) fn destroy_owned_command_center(
-        &mut self,
-        game_logic: &mut GameLogic,
-    ) -> Option<Vec3> {
-        let mut found = None;
-        for (&id, object) in game_logic.host_objects().registered() {
-            if !object.is_alive() {
-                continue;
-            }
-            let ours = game_logic.object_owned_by_player(object, self.player_id);
-            if !ours || !object.is_kind_of(KindOf::CommandCenter) {
-                continue;
-            }
-            found = Some((id, object.get_position()));
-            break;
-        }
-        let (id, pos) = found?;
-        let _ = game_logic.destroy_object(id);
-        // C++ adjustBuildList959 queues deletion; onDelete runs now, while
-        // physical removal belongs to GameLogic's end-of-frame phase.
-        Some(pos)
     }
 
     pub(super) fn template_is_command_center(
