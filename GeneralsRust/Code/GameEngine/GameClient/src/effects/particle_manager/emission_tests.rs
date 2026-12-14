@@ -574,3 +574,55 @@ fn prepared_internal_destroy_flag_cascades_before_natural_master_detach() {
     manager.update(0, 2);
     assert_eq!(manager.active_system_count(), 0);
 }
+
+#[test]
+fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetime() {
+    use crate::effects::particle_system::{Particle, ParticleInfo};
+    crate::test_support::ensure_ambient_host();
+    let mut manager = ParticleSystemManager::new();
+    let mut template = ParticleSystemTemplate::new("MortarDebris".into());
+    let info = template.info_mut();
+    info.priority = ParticlePriorityType::AlwaysRender;
+    info.shader_type = ParticleShaderType::Alpha;
+    info.particle_type_name = "EXDrtExp01.tga".into();
+    info.gravity = -0.15;
+    let id = manager
+        .create_particle_system_with_random(&Arc::new(template), false, &mut |lo, _| lo)
+        .unwrap();
+    manager.find_particle_system_mut(id).unwrap().stop();
+    let mut seed = ParticleInfo::default();
+    seed.position = Vec3::new(0.0, 0.0, 20.0);
+    seed.velocity = Vec3::new(1.0, 0.0, 2.0);
+    seed.size = 1.5;
+    seed.size_rate = 0.7;
+    seed.size_rate_damping = 0.98;
+    seed.vel_damping = 1.0;
+    seed.lifetime = 100;
+    seed.alpha_keys[0].value = 1.0;
+    manager.admit_particle(id, Particle::new(&seed, 0, 0)).unwrap();
+    let ground = |point: Vec3| 20.0 + point.x * 0.1;
+    let mut lifecycle = NativeParticleObjectLifecycle {
+        object_is_live: &|_| true,
+        object_pose: &|_| None,
+        ground_height: &|p| Some(ground(p)),
+        attached_object_lost: &mut |_, _, _| {},
+    };
+    let mut rebound = false;
+    for tick in 1..100 {
+        manager.update_with_object_lifecycle(0, tick, tick, &mut lifecycle);
+        let p = &manager.find_particle_system(id).unwrap().particles()[0];
+        assert!(p.position.z >= ground(p.position) - 0.001, "frame {tick}: {:?}", p.position);
+        if tick == 8 {
+            assert!(p.position.z > 29.0);
+        }
+        rebound |= tick > 18 && p.velocity.z > 0.1;
+        if tick == 60 {
+            assert!(p.velocity.length() < 0.01);
+            assert!(p.size < 0.05);
+            assert_eq!(p.alpha, 1.0, "visual fade must preserve lifetime keys");
+        }
+    }
+    assert!(rebound);
+    manager.update_with_object_lifecycle(0, 100, 100, &mut lifecycle);
+    assert_eq!(manager.particle_count(), 0);
+}

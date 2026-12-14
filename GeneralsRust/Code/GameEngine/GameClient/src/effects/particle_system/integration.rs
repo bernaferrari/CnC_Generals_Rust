@@ -20,11 +20,30 @@ pub(crate) enum ParticleIntegrationStep {
 }
 
 impl ParticleSystem {
+    // The dirt atlas is also used by gas, waves and leaflets. Only these
+    // impact emitters describe clumps that should come to rest.
+    pub(in crate::effects) fn is_impact_grit(&self) -> bool {
+        let info = self.info();
+        info.particle_type == super::ParticleType::Particle
+            && info.shader_type == ParticleShaderType::Alpha
+            && !info.is_ground_aligned
+            && info.particle_type_name.eq_ignore_ascii_case("EXDrtExp01.tga")
+            && [
+                "MortarDebris",
+                "InfantryMortarDebris",
+                "ArtilleryBarrageDebris",
+                "StrategyCenterBarrageDebris",
+                "SpectreHowitzerDebris",
+            ]
+            .iter()
+            .any(|name| self.template().name().eq_ignore_ascii_case(name))
+    }
+
     /// C++ particle loop + lifetime tick after createParticle.
     pub(crate) fn finish_frame_integrate(&mut self, current_frame: u32) {
         let mut cursor = self.begin_particle_integration(current_frame);
         while !matches!(
-            self.step_particle_integration(&mut cursor),
+            self.step_particle_integration(&mut cursor, None),
             ParticleIntegrationStep::Complete
         ) {}
         self.finish_system_lifetime();
@@ -60,6 +79,7 @@ impl ParticleSystem {
     pub(in crate::effects) fn step_particle_integration(
         &mut self,
         cursor: &mut ParticleIntegrationCursor,
+        ground: Option<&dyn Fn(Vec3) -> Option<f32>>,
     ) -> ParticleIntegrationStep {
         let Some(particle) = self.particles.get_mut(cursor.index) else {
             return ParticleIntegrationStep::Complete;
@@ -83,8 +103,72 @@ impl ParticleSystem {
                     .expect("updated particle exists"),
             );
         }
+        if let Some(sample) = ground {
+            particle.resolve_grit_contact(cursor.drift_velocity, sample);
+        }
         cursor.index += 1;
         ParticleIntegrationStep::Alive
+    }
+}
+
+impl Particle {
+    // Source particle coordinates are Z-up. Resolve after gravity, drift and
+    // wind, before the manager publishes the new position to child emitters.
+    fn resolve_grit_contact(&mut self, drift: Vec3, sample: &dyn Fn(Vec3) -> Option<f32>) {
+        let start = self.last_position;
+        let travel = self.position - start;
+        // Subdivide long horizontal moves so a fast clump cannot skip a crest.
+        let steps = (travel.truncate().length() / 2.5).ceil().clamp(1.0, 32.0) as usize;
+        let height = |p| sample(p).filter(|h| h.is_finite());
+        let mut low = start;
+        for step in 1..=steps {
+            let mut hit = start + travel * (step as f32 / steps as f32);
+            let Some(mut z) = height(hit) else { return };
+            if hit.z > z {
+                low = hit;
+                continue;
+            }
+            // A burst can be born fractionally below an uneven surface.
+            // Lift rising dirt clear without reversing its launch velocity.
+            if travel.z > 0.0 && height(start).is_some_and(|h| start.z < h) {
+                self.position.z = self.position.z.max(z);
+                return;
+            }
+            // A resting clump only needs the single height lookup above.
+            // Settling also removes drift from the next step.
+            if travel.truncate().length_squared() < 1e-6 {
+                self.land_grit(hit.with_z(z), travel, drift);
+                return;
+            }
+            for _ in 0..5 {
+                let mid = low.lerp(hit, 0.5);
+                let Some(h) = height(mid) else { return };
+                if mid.z > h {
+                    low = mid;
+                } else {
+                    hit = mid;
+                    z = h;
+                }
+            }
+            self.land_grit(hit.with_z(z), travel, drift);
+            return;
+        }
+    }
+
+    fn land_grit(&mut self, hit: Vec3, travel: Vec3, drift: Vec3) {
+        self.position = hit;
+        self.size_rate = 0.0;
+        self.angular_rate_z *= 0.35;
+        // Shrink the visible spray into the soil. Editing simulation alpha
+        // would trigger Particle::is_invisible and release its budget early.
+        let rebound = -travel.z * 0.22;
+        if rebound > 0.25 {
+            self.velocity = (travel * 0.32).with_z(rebound) - drift;
+            self.size *= 0.85;
+        } else {
+            self.velocity = -drift;
+            self.size *= 0.8;
+        }
     }
 }
 

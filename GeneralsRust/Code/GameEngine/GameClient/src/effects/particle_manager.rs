@@ -1228,7 +1228,8 @@ impl ParticleSystemManager {
                     .finish_emission_burst(cursor, &mut frame_random);
             }
 
-            self.integrate_particle_system(id, client_frame)
+            let ground = lifecycle.as_deref().map(|owner| owner.ground_height);
+            self.integrate_on_terrain(id, client_frame, ground)
                 .expect("current system remains admitted through integration");
             self.refresh_controlled_particle_origins(id);
             if self

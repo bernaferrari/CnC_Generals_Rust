@@ -10,18 +10,28 @@ impl ParticleSystemManager {
         id: ParticleSystemId,
         frame: u32,
     ) -> Result<(), ParticleSystemError> {
+        self.integrate_on_terrain(id, frame, None)
+    }
+
+    pub(super) fn integrate_on_terrain(
+        &mut self,
+        id: ParticleSystemId,
+        frame: u32,
+        ground: Option<&dyn Fn(Vec3) -> Option<f32>>,
+    ) -> Result<(), ParticleSystemError> {
         use crate::effects::particle_system::ParticleIntegrationStep;
-        let mut cursor = self
+        let system = self
             .active_systems
             .get(&id)
-            .ok_or(ParticleSystemError::InvalidSystemId(id))?
-            .begin_particle_integration(frame);
+            .ok_or(ParticleSystemError::InvalidSystemId(id))?;
+        let ground = ground.filter(|_| system.info().gravity < 0.0 && system.is_impact_grit());
+        let mut cursor = system.begin_particle_integration(frame);
         loop {
             let step = self
                 .active_systems
                 .get_mut(&id)
                 .expect("integrating system remains admitted")
-                .step_particle_integration(&mut cursor);
+                .step_particle_integration(&mut cursor, ground);
             match step {
                 ParticleIntegrationStep::Alive => {}
                 ParticleIntegrationStep::Removed(particle) => {

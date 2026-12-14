@@ -98,3 +98,16 @@ fn particle_admission_wrap_binds_new_identity_not_repeated_personality() {
         );
     }
 }
+
+#[test]
+fn grit_intercepts_a_crest_between_clear_endpoints_but_leaves_mapless_motion_alone() {
+    let mut particle = Particle::new(&ParticleInfo::default(), 0, 0);
+    particle.last_position = Vec3::new(0.0, 0.0, 3.0);
+    particle.position = Vec3::new(20.0, 0.0, 2.0);
+    particle.resolve_grit_contact(Vec3::ZERO, &|_| None);
+    assert_eq!(particle.position.x, 20.0);
+    let ridge = |p: Vec3| Some(6.0 - (p.x - 10.0).abs());
+    particle.resolve_grit_contact(Vec3::ZERO, &ridge);
+    assert!((6.6..6.8).contains(&particle.position.x));
+    assert_eq!(Some(particle.position.z), ridge(particle.position));
+}

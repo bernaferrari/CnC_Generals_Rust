@@ -76,7 +76,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     // spray of dirt. Keep each emitter's color, trajectory and timing.
     } else if texture("EXSmokePuff.tga") && matches(&["MortarDust"]) {
         FieldShader::Plume { motion: 0.7, density: 0.94 }
-    } else if texture("EXDrtExp01.tga") && matches(&["MortarDebris"]) {
+    } else if system.is_impact_grit() {
         FieldShader::Grit { motion: 0.8, density: 0.9 }
     } else if texture("EXShockWav.tga") && matches(&[
         "airCarrierDeathRipple", "DrainPipeWaterRipples", "AirCarrierWaterRipples",
@@ -487,6 +487,7 @@ impl ParticleRenderFrame {
         }
 
         let field = sprite_shader(system);
+        let grit = matches!(field, FieldShader::Grit { .. }) && system.is_impact_grit();
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
             | FieldShader::Plume { motion, density }
@@ -558,6 +559,11 @@ impl ParticleRenderFrame {
                             break;
                         }
                         let mut vertex = particle_billboard_vertex(particle, system);
+                        // Let settled dirt fade as its spray contracts, without
+                        // disturbing the alpha keys that own particle lifetime.
+                        if grit && particle.size_rate == 0.0 {
+                            vertex.alpha *= (particle.size / 8.0).clamp(0.0, 1.0);
+                        }
                         // The field shader uses full UVs. Reuse the atlas
                         // attribute for stable phase and normalized simulation
                         // age. Pauses, save/load and extra presents stay still.
@@ -742,6 +748,8 @@ mod owned_info_tests {
         for (name, texture, expected) in [
             ("MortarDust", "EXSmokePuff.tga", FieldShader::Plume { motion: 0.7, density: 0.94 }),
             ("MortarDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
+            ("ArtilleryBarrageDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
+            ("StrategyCenterBarrageDebris", "EXDrtExp01.tga", FieldShader::Grit { motion: 0.8, density: 0.9 }),
         ] {
             let system = impact_sprite(name, texture, Alpha, false);
             let mut frame = ParticleRenderFrame::prepare_owned(
