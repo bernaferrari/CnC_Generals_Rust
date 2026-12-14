@@ -2013,40 +2013,39 @@ impl ParticleRenderer {
         let rgba = image.to_rgba8();
         let (width, height) = image.dimensions();
 
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("Particle Texture"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-
-        self.queue.write_texture(
-            wgpu::TexelCopyTextureInfo {
-                texture: &texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            &rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(4 * width),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
+        // Retain the original texels for close-ups. The trilinear sprite
+        // sampler needs the smaller levels when the camera pulls back.
+        // Clamped decals intentionally retain their single authored level.
+        let texture = if clamp {
+            self.device.create_texture_with_data(
+                &self.queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("Decal Texture"),
+                    size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &rgba,
+            )
+        } else {
+            ww3d_gpu::mips::create_rgba8_texture_with_mips(
+                &self.device, &self.queue, "Particle Texture",
+                wgpu::TextureFormat::Rgba8Unorm, width, height, &rgba,
+            )
+        };
+        let texture_bytes = |texture: &wgpu::Texture| -> usize {
+            (0..texture.mip_level_count()).map(|level| {
+                let w = (texture.width() >> level).max(1) as usize;
+                let h = (texture.height() >> level).max(1) as usize;
+                w * h * 4
+            }).sum()
+        };
+        let uploaded = texture_bytes(&texture);
 
         let bind_group = Self::create_texture_bind_group(
             &self.device,
@@ -2055,7 +2054,10 @@ impl ParticleRenderer {
             clamp,
         );
 
-        self.texture_atlas.insert(name.to_string(), texture);
+        let replaced = self.texture_atlas.insert(name.to_string(), texture);
+        self.stats.gpu_memory_used = self.stats.gpu_memory_used
+            .saturating_sub(replaced.as_ref().map_or(0, texture_bytes))
+            .saturating_add(uploaded);
         self.texture_bind_groups
             .insert(name.to_string(), bind_group);
         // An archive may become available after an early presentation frame,
@@ -2086,12 +2088,6 @@ impl ParticleRenderer {
             }
         }
         self.unavailable_textures.remove(name);
-        self.stats.gpu_memory_used = self.stats.gpu_memory_used.saturating_add(
-            (width as usize)
-                .saturating_mul(height as usize)
-                .saturating_mul(4),
-        );
-
         Ok(())
     }
 

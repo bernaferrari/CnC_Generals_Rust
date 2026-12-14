@@ -789,26 +789,41 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         image::Rgba([l, l, l, 255])
     });
     let image = DynamicImage::ImageRgba8(mask);
+    let before = renderer.stats.gpu_memory_used;
+    renderer.load_texture_image("decal-test", &image, true).unwrap();
+    assert_eq!(renderer.texture_atlas["decal-test"].mip_level_count(), 1);
+    renderer.load_texture_image("decal-test", &image, false).unwrap();
+    assert_eq!(renderer.texture_atlas["decal-test"].mip_level_count(), 8);
+    let chain_bytes = (0..8).map(|i| 4usize << (2 * i)).sum::<usize>();
+    assert_eq!(renderer.stats.gpu_memory_used - before, chain_bytes);
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
-    let mut draw = |remaining, style, impact: bool| {
-        let name = if impact { "Explosion" } else { "AnthraxFieldLarge" };
+    let mut draw = |remaining, style, name: &str| {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.field_shader = style;
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = match style {
+            _ if name == "SmokeSmall" => ParticleShaderType::Alpha,
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
         info.is_ground_aligned = true;
-        info.particle_type_name = if impact { "EXexplo03.tga" } else { "EXPuddle.tga" }.into();
+        info.particle_type_name = match name {
+            "Explosion" => "EXexplo03.tga",
+            "SmokeSmall" => "EXCloud01.tga",
+            _ => "EXPuddle.tga",
+        }.into();
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
         let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
         particle.lifetime = 90;
         particle.lifetime_left = remaining;
         particle.position = Vec3::new(0., 0., 0.5);
         particle.size = 2.;
-        particle.color = if impact { [1., 0.68, 0.36] } else { [0.32, 0.52, 1.] };
+        particle.color = match name {
+            "Explosion" => [1., 0.68, 0.36],
+            "SmokeSmall" => [0.9, 0.86, 0.8],
+            _ => [0.32, 0.52, 1.],
+        };
         particle.alpha = 1.;
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
@@ -844,9 +859,14 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         pixels
     };
     if std::env::var_os("GENERALS_BASE_DIR").is_some() {
-        let original = draw(80, FieldShader::Classic, true);
-        let impact = draw(80, FieldShader::Auto, true);
-        let cooling = draw(15, FieldShader::Auto, true);
+        let cloud = draw(60, FieldShader::Auto, "SmokeSmall");
+        let stock = draw(60, FieldShader::Classic, "SmokeSmall");
+        assert_ne!(cloud, stock);
+        assert_eq!(cloud, draw(60, FieldShader::Auto, "SmokeSmall"));
+        assert_ne!(cloud, draw(20, FieldShader::Auto, "SmokeSmall"));
+        let original = draw(80, FieldShader::Classic, "Explosion");
+        let impact = draw(80, FieldShader::Auto, "Explosion");
+        let cooling = draw(15, FieldShader::Auto, "Explosion");
         let core_light = |pixels: &[u8]| -> u32 {
             pixels.chunks_exact(4).enumerate()
                 .filter(|(i, _)| (96..160).contains(&(i % 256)) && (96..160).contains(&(i / 256)))
@@ -855,9 +875,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         };
         assert!(core_light(&impact) > core_light(&original));
         assert!(core_light(&impact) > core_light(&cooling));
-        assert_eq!(impact, draw(80, FieldShader::Auto, true));
+        assert_eq!(impact, draw(80, FieldShader::Auto, "Explosion"));
     }
-    let mut render = |remaining, style| draw(remaining, style, false);
+    let mut render = |remaining, style| draw(remaining, style, "AnthraxFieldLarge");
     // Same filename, different pixels. Auto must preserve the authored UVs.
     let classic = render(80, FieldShader::Classic);
     assert_eq!(classic, render(80, FieldShader::Auto));

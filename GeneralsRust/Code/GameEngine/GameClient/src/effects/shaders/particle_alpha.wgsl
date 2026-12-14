@@ -35,6 +35,22 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     return final_color;
 }
 
+// Smooth value noise in moving sprite coordinates. A cell smaller than
+// two screen pixels fades to its mean, including in oblique views.
+fn wisp_noise(p: vec2f) -> f32 {
+    let cell = floor(p);
+    let f = fract(p);
+    let t = f * f * (3.0 - 2.0 * f);
+    let corners = dot(cell, vec2f(1.0, 113.0)) + vec4f(0.0, 1.0, 113.0, 114.0);
+    var h = fract(corners * 0.1031);
+    h = h * (h + 33.33);
+    h = fract(h * (h + h));
+    let rows = mix(h.xz, h.yw, t.x);
+    let footprint = fwidth(p);
+    let visible = 1.0 - smoothstep(0.22, 0.5, max(footprint.x, footprint.y));
+    return (mix(rows.x, rows.y, t.y) - 0.5) * visible;
+}
+
 // Roll the interior of a smoke or dust puff, keeping the outside stationary.
 @fragment
 fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
@@ -50,8 +66,14 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let detail = textureSample(particle_texture, particle_sampler, clamp(detail_uv, vec2f(0.01), vec2f(0.99)));
     let fade = 1.0 - smoothstep(0.15, 0.25, dot(p, p));
     let coverage = puff.a * (0.73 + 0.33 * detail.a) + 0.11 * detail.a * (1.0 - puff.a);
-    let alpha = clamp(coverage * input.color.a * input.alpha * fade * smoothstep(0.0, 1.0, input.clearance), 0.0, 1.0);
-    return vec4f(input.color.rgb * puff.rgb, alpha);
+    // Keep the stock silhouette. Increase contrast in thin filaments,
+    // with less modulation where dense smoke already blocks the background.
+    let flow = uv + phase.xy + vec2f(0.04, -0.12) * phase.z;
+    let billow = wisp_noise(flow * 15.0);
+    let fine = wisp_noise(vec2f(flow.x + flow.y, flow.y - flow.x) * 36.0 - phase.xy);
+    let density = coverage * (1.0 + (0.52 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
+    let alpha = clamp(density * input.color.a * input.alpha * fade * smoothstep(0.0, 1.0, input.clearance), 0.0, 1.0);
+    return vec4f(input.color.rgb * puff.rgb * (1.0 + 0.10 * fine), alpha);
 }
 
 // A sparse mask of individual grains. Warp its spacing in sprite space,
@@ -70,7 +92,8 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     // Break up the outline without adding light or filling gaps in the mask.
     let contour = radius2 + 0.044 * dot(lobes, vec2f(0.6, 0.4));
     let falloff = (1.0 - smoothstep(0.115, 0.255, contour)) * interior;
-    let alpha = dirt.a * input.color.a * input.alpha * falloff * smoothstep(0.0, 1.0, input.clearance);
+    let grains = wisp_noise(uv * 71.0 + phase.xy);
+    let alpha = dirt.a * (1.0 + 0.66 * grains) * input.color.a * input.alpha * falloff * smoothstep(0.0, 1.0, input.clearance);
     return vec4f(input.color.rgb * dirt.rgb, clamp(alpha, 0.0, 1.0));
 }
 
