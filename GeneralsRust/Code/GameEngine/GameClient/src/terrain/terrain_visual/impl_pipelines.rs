@@ -617,7 +617,7 @@ impl TerrainVisualImpl {
             "Tank Track Pipeline",
             "vs_tank_track",
             TerrainTrackVertex::gpu_layout(),
-            "fs_texture_diffuse",
+            "fs_track",
             false,
         ));
         self.snow_pipeline = Some(
@@ -632,7 +632,7 @@ impl TerrainVisualImpl {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_texture_diffuse"),
+                    entry_point: Some("fs_snow"),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: wgpu::TextureFormat::Bgra8Unorm,

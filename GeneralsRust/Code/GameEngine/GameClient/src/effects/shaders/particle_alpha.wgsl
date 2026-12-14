@@ -120,3 +120,76 @@ fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
     let spray = mix(foam.rgb, vec3f(1.0), 0.32 * crest + 0.43 * specks);
     return vec4f(input.color.rgb * spray, clamp(coverage * (1.0 + 0.42 * specks), 0.0, 1.0));
 }
+
+fn soft_surface(input: VertexOutput, tex: vec4f, gain: vec3f, coverage: f32) -> vec4f {
+    let a = tex.a * input.color.a * input.alpha * smoothstep(0.0,1.0,input.clearance);
+    return vec4f(input.color.rgb * tex.rgb * gain, saturate(a * coverage));
+}
+
+@fragment
+fn fs_spray(input: VertexOutput) -> @location(0) vec4f {
+    let uv = input.tex_coord;
+    let phase = input.world_position;
+    let flow = uv + phase.xy - vec2f(0.04,0.41)*phase.z;
+    let ribbon = wisp_noise(flow*vec2f(17.0,4.0));
+    let drop = wisp_noise(flow*vec2f(47.0,30.0) + ribbon);
+    let edge = 1.0 - smoothstep(0.32,0.5,abs(uv.x-0.5));
+    let tex = textureSample(particle_texture, particle_sampler, uv + vec2f(0.037*ribbon*edge,0.0));
+    let scatter = smoothstep(0.12,0.42,drop);
+    return soft_surface(input,tex,vec3f(1.0 + 0.19*scatter),1.0 + 0.43*ribbon + 0.39*scatter);
+}
+
+@fragment
+fn fs_frost(input: VertexOutput) -> @location(0) vec4f {
+    let uv = input.tex_coord;
+    let phase = input.world_position;
+    let tex = textureSample(particle_texture, particle_sampler, uv);
+    let drift = wisp_noise(uv*12.0 + phase.xy + vec2f(0.0,phase.z));
+    let ice = wisp_noise(uv*41.0 + phase.yx*12.0);
+    let glitter = smoothstep(0.25,0.45,ice) * (0.5+0.5*cos(phase.z*9.0 + drift*6.28));
+    return soft_surface(input,tex,vec3f(1.0+0.13*drift) + vec3f(0.22,0.26,0.3)*glitter,
+                        1.0 + 0.28*ice + 0.16*drift);
+}
+
+@fragment
+fn fs_oil(input: VertexOutput) -> @location(0) vec4f {
+    let uv = input.tex_coord;
+    let phase = input.world_position;
+    let tex = textureSample(particle_texture, particle_sampler, uv);
+    let pool = wisp_noise(uv*5.0 + phase.xy + phase.z*0.25);
+    let film = pool*16.0 + length(uv-0.5)*21.0 - phase.z*3.0;
+    let resolve = 1.0 - smoothstep(0.85,3.0,fwidth(film));
+    let tint = cos(vec3f(film) + vec3f(0.0,2.09,4.19));
+    return soft_surface(input,tex,vec3f(1.0) + 0.23*tint*resolve,1.0+0.09*pool);
+}
+
+@fragment
+fn fs_fragment(input: VertexOutput) -> @location(0) vec4f {
+    let tex = textureSample(particle_texture, particle_sampler, input.tex_coord);
+    let phase = input.world_position;
+    let facing = cos(phase.x*6.28 + phase.z*7.0);
+    let grain = wisp_noise(input.tex_coord*32.0 + phase.xy);
+    let relief = clamp(dpdx(tex.a)*facing + dpdy(tex.a),-0.35,0.35);
+    return soft_surface(input,tex,vec3f(1.0 + 0.11*facing + 0.12*grain + 0.28*relief),1.0);
+}
+
+@fragment
+fn fs_puff(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let flow = p + phase.xy - vec2f(0.08,0.28)*phase.z;
+    let wind = wisp_noise(flow*6.0);
+    let folds = wisp_noise(flow*16.0 + wind);
+    let density = 1.0-smoothstep(0.04,0.48,length(p) + 0.11*wind);
+    let edge = 1.0-smoothstep(0.37,0.5,length(p));
+    return soft_surface(input,vec4f(1.0),vec3f(0.93+0.2*wind),density*edge*(0.8+0.37*folds));
+}
+
+@fragment
+fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.world_position;
+    let curl = wisp_noise(p.xy*0.21 + p.z*vec2f(0.09,-0.17));
+    let weight = 1.0 - smoothstep(0.0,0.5,abs(input.tex_coord.y-0.5));
+    let tex = textureSample(particle_texture,particle_sampler,input.tex_coord+vec2f(0.0,0.12*curl*weight));
+    return soft_surface(input,tex,vec3f(1.0 + 0.09*curl),1.0 + 0.31*curl);
+}

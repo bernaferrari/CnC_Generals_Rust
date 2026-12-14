@@ -125,3 +125,34 @@ fn fs_texture_diffuse(in: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_texture_diffuse_placement(in: VertexOutput) -> @location(0) vec4<f32> {
     return apply_placement(road_detail(fs_texture_diffuse_color(in), in.world_xz), in.world_xz);
 }
+
+// Preserve the original track sequence, UV direction and clock-driven fade.
+// Vary contact in world space so the tread stays planted as the camera pans.
+@fragment
+fn fs_track(in: VertexOutput) -> @location(0) vec4f {
+    let mark = fs_texture_diffuse_color(in);
+    if ((u32(camera.position.w) & 4u) == 0u) { return mark; }
+    let span = length(fwidth(in.world_xz));
+    let soil = surface_noise(in.world_xz*1.7) * (1.0 - smoothstep(0.24,0.82,span));
+    let across = abs(fract(in.tex_coords.x) - 0.5);
+    let shoulder = smoothstep(0.27,0.5,across);
+    let pressure = (1.0 - 0.16*shoulder) * (1.0 + soil*0.36);
+    return vec4f(mark.rgb*(0.96 + 0.13*soil), saturate(mark.a*pressure));
+}
+
+// Resolve individual crystal arms only when the projected flake is large
+// enough. Preserve the image's total coverage at normal camera distances.
+@fragment
+fn fs_snow(in: VertexOutput) -> @location(0) vec4f {
+    let flake = fs_texture_diffuse_color(in);
+    if ((u32(camera.position.w) & 4u) == 0u) { return flake; }
+    let p = in.tex_coords - 0.5;
+    let pixel = max(0.001,length(fwidth(p)));
+    let resolve = 1.0 - smoothstep(0.064,0.24,pixel);
+    let q = abs(p);
+    let arm = min(q.y,abs(dot(q,vec2f(0.8660254,-0.5))));
+    let crystal = 1.0 - smoothstep(0.015,0.025 + pixel,arm);
+    let edge = smoothstep(0.17,0.50,length(p));
+    let detail = (1.0 - crystal)*edge*resolve;
+    return vec4f(flake.rgb*(1.0 + 0.12*crystal*resolve),flake.a*(1.0 - 0.58*detail));
+}

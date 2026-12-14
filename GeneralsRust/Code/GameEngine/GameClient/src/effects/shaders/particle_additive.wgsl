@@ -144,3 +144,116 @@ fn fs_burst(input: VertexOutput) -> @location(0) vec4<f32> {
     let opacity = input.color.a * input.alpha;
     return vec4f(emission * (opacity * edge), opacity);
 }
+
+// Keep all new emission inside the authored mask. Phase is emitter age and
+// a stable seed, so replay pauses and additional presents cannot advance it.
+fn luminous(input: VertexOutput, tex: vec4f, gain: vec3f) -> vec4f {
+    let a = tex.a * input.color.a * input.alpha;
+    return vec4f(tex.rgb * input.color.rgb * gain * a, a);
+}
+
+@fragment
+fn fs_glow(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let tex = textureSample(particle_texture, particle_sampler, input.tex_coord);
+    let r2 = dot(p,p);
+    let width = max(0.009, fwidth(p.y));
+    let streak = exp2(-34.0*p.x*p.x - abs(p.y)/width) * (0.009/width);
+    let pulse = 0.94 + 0.06*cos(phase.x*6.28 + phase.z*8.0);
+    let core = exp2(-95.0*r2);
+    return luminous(input, tex, vec3f(0.98 + pulse*(0.34*core + 0.26*streak)));
+}
+
+@fragment
+fn fs_spark(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let tex = textureSample(particle_texture, particle_sampler, input.tex_coord);
+    let flash = 0.5 + 0.5*sin(phase.y*6.28 + phase.z*13.0);
+    let core = exp2(-dot(p,p)*62.0);
+    let hot = (0.3 + 0.42*flash) * core;
+    return luminous(input, tex, vec3f(0.93 + 0.11*flash) + vec3f(0.9,1.0,1.12)*hot);
+}
+
+@fragment
+fn fs_wave(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let r = length(p);
+    let crest = r*58.0 - phase.z*11.0 + phase.x*6.28;
+    let resolve = 1.0 - smoothstep(0.75, 3.0, fwidth(crest));
+    let wave = sin(crest)*resolve;
+    // Leave the actual radius intact. Compress only the trailing band.
+    let edge = 1.0 - smoothstep(0.37,0.5,r);
+    let tex = textureSample(particle_texture, particle_sampler, input.tex_coord + p*(0.022*edge*wave));
+    let highlight = smoothstep(0.55,1.0,wave);
+    return luminous(input, tex, vec3f(1.0 + 0.12*wave + 0.26*highlight));
+}
+
+@fragment
+fn fs_combustion(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let r2 = dot(p,p);
+    let falloff = 1.0 - smoothstep(0.0,0.22,r2);
+    let fold = sin(p.x*17.0 + phase.x*6.28 + phase.z*5.0)
+             * cos(p.y*13.0 + phase.y*6.28 - phase.z*3.0);
+    let uv = input.tex_coord + vec2f(-p.y,p.x)*(0.24*fold*falloff);
+    let tex = textureSample(particle_texture, particle_sampler, uv);
+    let heat = falloff*(0.18 + 0.24*fold)*(1.0 - 0.7*saturate(phase.z));
+    return luminous(input, tex, vec3f(1.0) + heat*vec3f(0.85,1.05,1.23));
+}
+
+// Thin glyphs, shells and confetti keep their silhouettes and UVs.
+@fragment
+fn fs_signal(input: VertexOutput) -> @location(0) vec4f {
+    let tex = textureSample(particle_texture, particle_sampler, input.tex_coord);
+    let phase = input.world_position;
+    let line = input.tex_coord.y*7.0 - phase.z*6.0 + phase.y*6.28;
+    let glint = smoothstep(0.34,0.98,cos(line))*(1.0-smoothstep(0.6,2.0,fwidth(line)));
+    return luminous(input, tex, vec3f(0.98 + 0.22*glint));
+}
+
+@fragment
+fn fs_point(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let r2 = dot(p,p);
+    let intensity = exp2(-86.0*r2) + 0.23*exp2(-24.0*r2);
+    let flicker = 0.85 + 0.15*cos(input.world_position.z*12.0 + input.world_position.y*6.28);
+    return luminous(input,vec4f(1.0),vec3f(intensity*flicker*(1.0-smoothstep(0.16,0.25,r2))));
+}
+
+@fragment
+fn fs_beacon(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let radius = length(p);
+    let width = max(0.003, fwidth(radius));
+    let phase = input.world_position.z*6.28 + input.world_position.x*6.28;
+    let sweep = dot(p,vec2f(cos(phase),sin(phase)));
+    let ring = 1.0 - smoothstep(0.008,0.013+width,abs(radius-0.44));
+    let trailing = exp2(-max(0.0,0.44-radius)*21.0)*(1.0-smoothstep(0.43,0.45,radius));
+    let glow = (0.84*ring+0.33*trailing)*(0.66+0.34*smoothstep(-0.1,0.42,sweep));
+    return luminous(input,vec4f(1.0),vec3f(glow*(1.0-smoothstep(0.46,0.50,radius))));
+}
+
+// Segment X is its length. Keep the ends open to meet adjacent segments.
+@fragment
+fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
+    let tex = textureSample(particle_texture,particle_sampler,input.tex_coord);
+    let cross_section = abs(input.tex_coord.y - 0.5);
+    let width = max(fwidth(cross_section),0.025);
+    let core = exp2(-44.0*cross_section*cross_section);
+    let taper = 1.0 - smoothstep(max(0.18,0.49-width),0.5,cross_section);
+    return luminous(input,tex,vec3f(taper*(0.89+0.37*core)));
+}
+
+@fragment
+fn fs_volume_glow(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord-0.5;
+    let tex = textureSample(particle_texture,particle_sampler,input.tex_coord);
+    let radius = dot(p,p);
+    let core = exp2(-65.0*radius);
+    let rolloff = 1.0 - smoothstep(0.12,0.25,radius);
+    return luminous(input,tex,vec3f((0.90+0.24*core)*rolloff));
+}

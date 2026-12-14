@@ -467,6 +467,7 @@ impl ForwardPass {
             radius_items: native_radius_items,
             particles: prepared_particles,
         } = data;
+        let enhanced_heat = prepared_particles.as_ref().is_some_and(|frame| frame.enhance_scene);
         let prepared_particles = prepared_particles.map(|frame| frame.scene);
 
         if frame.depth_view().is_none() {
@@ -507,7 +508,9 @@ impl ForwardPass {
             .unwrap_or_default();
         if !smudges.is_empty() {
             // The scene copy ends the scene pass; the smudges open the next.
-            renderer.render_heat_haze(frame, Some(&color_texture), &smudges, &uniforms);
+            renderer.render_heat_haze_with_detail(
+                frame, Some(&color_texture), smudges, &uniforms, enhanced_heat,
+            );
         }
 
         Ok(())

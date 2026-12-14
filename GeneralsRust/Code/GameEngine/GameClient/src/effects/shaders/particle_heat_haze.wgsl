@@ -27,14 +27,18 @@ struct VsOut {
     @builtin(position) position: vec4<f32>,
     @location(0) uv: vec2<f32>,
     @location(1) opacity: f32,
+    @location(2) local: vec2f,
 };
 
 @vertex
-fn vs_main(input: VsIn) -> VsOut {
+fn vs_main(input: VsIn, @builtin(vertex_index) index: u32) -> VsOut {
     var out: VsOut;
     out.position = uniforms.projection_matrix * vec4<f32>(input.view_pos, 1.0);
     out.uv = input.uv;
     out.opacity = input.opacity;
+    // W3DSmudge submits a fan of four corners followed by its displaced center.
+    let offsets = array<vec2f,5>(vec2f(-1.,1.),vec2f(-1.,-1.),vec2f(1.,-1.),vec2f(1.,1.),vec2f(0.));
+    out.local = offsets[index % 5u];
     return out;
 }
 
@@ -42,4 +46,21 @@ fn vs_main(input: VsIn) -> VsOut {
 fn fs_main(input: VsOut) -> @location(0) vec4<f32> {
     let color = textureSample(scene_texture, scene_sampler, input.uv);
     return vec4<f32>(color.rgb, input.opacity);
+}
+
+// Smooth the diagonal seams in the original four-triangle distortion.
+// Use the existing animated displacement as the phase, keeping pauses still.
+@fragment
+fn fs_detail(input: VsOut) -> @location(0) vec4f {
+    let size = vec2f(textureDimensions(scene_texture));
+    let center = input.position.xy/size;
+    let delta = (input.uv - center)*size;
+    let p = input.local;
+    let resolve = 1.0 - smoothstep(0.14,0.65,length(fwidth(p)));
+    let curl = sin(p.y*8.0 + 0.41*delta.x)*cos(p.x*5.0 - 0.28*delta.y);
+    let falloff = 1.0 - smoothstep(0.0,1.0,dot(p,p));
+    let eddy = vec2f(-delta.y,delta.x) * (0.26*curl*resolve);
+    let uv = center + (delta + eddy) * (falloff/size);
+    let color = textureSample(scene_texture,scene_sampler,uv);
+    return vec4f(color.rgb,input.opacity*falloff);
 }

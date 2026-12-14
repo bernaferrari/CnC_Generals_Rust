@@ -65,6 +65,14 @@ impl ParticleSystemINIParser {
             .map(|existing| (*existing).clone())
             .unwrap_or_else(|| ParticleSystemTemplate::new(name.clone()));
         self.parse_info_from_ini(ini, template.info_mut())?;
+        template.artwork_shader = sprite_material(&template.info().particle_type_name)
+            .map_or(FieldShader::Classic, |(_, _, _, style)| style);
+        // Cleanup uses the same mask as contamination, but must remain distinct.
+        if name.eq_ignore_ascii_case("CleanupPuddle")
+            && template.info().particle_type_name.eq_ignore_ascii_case("EXPuddle.tga")
+        {
+            template.artwork_shader = FieldShader::Wave { motion: 0.6, density: 0.9 };
+        }
         manager.register_template(Arc::new(template));
         Ok(())
     }

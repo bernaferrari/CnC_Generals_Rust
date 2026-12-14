@@ -37,3 +37,15 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     return final_color;
 }
+
+@fragment
+fn fs_soot(input: VertexOutput) -> @location(0) vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let curl = sin(p.y*17.0 + phase.z*7.0 + phase.x*6.28);
+    let interior = 1.0 - smoothstep(0.02,0.24,dot(p,p));
+    let uv = input.tex_coord + vec2f(-p.y,p.x)*(0.18*interior*curl);
+    let tex = textureSample(particle_texture,particle_sampler,uv);
+    let coverage = saturate(input.alpha*tex.a*input.color.a*(1.0 + 0.13*interior*curl));
+    return vec4f(mix(vec3f(1.0),tex.rgb*input.color.rgb,coverage),1.0);
+}

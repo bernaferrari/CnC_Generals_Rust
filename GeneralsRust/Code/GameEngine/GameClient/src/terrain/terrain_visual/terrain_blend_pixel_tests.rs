@@ -2160,6 +2160,10 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
     let initial = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
     // C++ bind inserts at the head of the used list. Blue blends first.
     assert_pixel(&initial, [113, 50, 178, 255]);
+    visual.set_surface_detail(true, false);
+    let detailed = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
+    assert_ne!(&detailed[sample..sample + 3], &initial[sample..sample + 3]);
+    visual.set_surface_detail(false, false);
     let uploaded = visual.tank_track_draws.uploaded_vertices.as_ptr();
     visual.prepare_tank_track_draws(|_| panic!("resident track art was opened again"));
     assert_eq!(visual.tank_track_draws.uploaded_vertices.as_ptr(), uploaded);

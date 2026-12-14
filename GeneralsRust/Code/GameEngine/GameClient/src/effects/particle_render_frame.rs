@@ -5,6 +5,20 @@ use super::*;
 
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let info = system.info();
+    let template = system.template();
+    // Streaks and six-layer volumes retain their original vertex data. Their
+    // shaders use the existing UVs and never consume the sprite phase lanes.
+    if template.field_shader == FieldShader::Auto
+        && info.particle_type_name.eq_ignore_ascii_case(&template.info().particle_type_name)
+    {
+        match (info.particle_type, info.shader_type, template.artwork_shader) {
+            (ParticleType::Streak, ParticleShaderType::Additive | ParticleShaderType::Alpha,
+                FieldShader::Trail | FieldShader::Spray { .. }) => return FieldShader::Trail,
+            (ParticleType::VolumeParticle, ParticleShaderType::Additive, FieldShader::Glow { .. }) =>
+                return FieldShader::VolumeGlow,
+            _ => {}
+        }
+    }
     if info.particle_type != ParticleType::Particle
         || info.particle_type_name.is_empty()
         || info.particle_type_name.eq_ignore_ascii_case("default")
@@ -35,6 +49,8 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "PoisonFieldMedium",
         "PoisonFieldSmall",
         "ScudMissleLauncherAnthraxContaminationShort",
+        "ScudMissleContamination",
+        "ScudMissleContaminationShort",
         "ToxinPuddle",
         "ToxinPuddleContinuous",
         "ToxinPuddleLarge",
@@ -49,7 +65,6 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "NukeGLAContamination",
         "NukeGLAContaminationShort",
     ];
-    let template = system.template();
     let matches = |names: &[&str]| names.iter().any(|n| n.eq_ignore_ascii_case(template.name()));
     let texture = |file: &str| info.particle_type_name.eq_ignore_ascii_case(file);
     let style = if template.field_shader != FieldShader::Auto {
@@ -115,13 +130,50 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "TreeBounceDust", "TechnicalDust", "QuadCannonDust", "AircraftCarrierCatapultSteam",
     ])) {
         FieldShader::Plume { motion: 1., density: 1. }
+    // A few stock definitions have no corresponding image in either BIG.
+    // These analytic masks are admitted only on a real texture miss. A mod
+    // supplying the image automatically gets the full, unmodified sprite.
+    } else if (texture("EXSateliteHack1.tga") && matches(&["SatelliteHackI", "SatelliteHackII"]))
+        || (texture("EXthunderRadar.tga") && matches(&["ThunderBoltRadarRange"]))
+        || (texture("EXthunderWave.tga") && matches(&["ThunderBoltMicroRange"])) {
+        FieldShader::Beacon { motion: 1., density: 1. }
+    } else if texture("EXDots.tga") && matches(&["JetExplosionTrail"]) {
+        FieldShader::Point { motion: 1., density: 1. }
+    } else if texture("EXRedSmokePuff.tga") && matches(&["LandingZoneSmoke"]) {
+        FieldShader::Puff { motion: 1., density: 1. }
+    } else if info.particle_type_name.eq_ignore_ascii_case(&template.info().particle_type_name) {
+        // Named presets above take precedence over the shared material. Some
+        // retail images are also used with the opposite blend mode.
+        match (template.artwork_shader, info.shader_type) {
+            (FieldShader::Classic | FieldShader::Trail, _) => FieldShader::Classic,
+            (_, ParticleShaderType::AlphaTest) => FieldShader::Cutout { motion: 1., density: 1. },
+            (_, ParticleShaderType::Multiply) => FieldShader::Soot { motion: 1., density: 1. },
+            (FieldShader::Plume { .. }, ParticleShaderType::Additive) =>
+                FieldShader::Combustion { motion: 0.6, density: 1. },
+            (FieldShader::Combustion { .. }, ParticleShaderType::Alpha) =>
+                FieldShader::Plume { motion: 0.7, density: 1. },
+            (style, _) => style,
+        }
     } else {
         FieldShader::Classic
     };
     // Never change blend state or geometry to force a preset onto a sprite.
     let compatible = match style {
+        FieldShader::Cutout { .. } => info.shader_type == ParticleShaderType::AlphaTest,
+        FieldShader::Soot { .. } => info.shader_type == ParticleShaderType::Multiply,
+        FieldShader::Puff { .. } |
+        FieldShader::Spray { .. } |
+        FieldShader::Frost { .. } |
+        FieldShader::Oil { .. } |
+        FieldShader::Fragment { .. } |
         FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } =>
             info.shader_type == ParticleShaderType::Alpha,
+        FieldShader::Beacon { .. } | FieldShader::Point { .. } |
+        FieldShader::Glow { .. } |
+        FieldShader::Spark { .. } |
+        FieldShader::Wave { .. } |
+        FieldShader::Combustion { .. } |
+        FieldShader::Signal { .. } |
         FieldShader::Flame { .. } | FieldShader::Burst { .. } => info.shader_type == ParticleShaderType::Additive,
         _ => info.shader_type == ParticleShaderType::Additive && info.is_ground_aligned,
     };
@@ -417,6 +469,20 @@ impl ParticleRenderFrame {
             | FieldShader::Plume { motion, density }
             | FieldShader::Grit { motion, density }
             | FieldShader::Ripple { motion, density }
+            | FieldShader::Cutout { motion, density }
+            | FieldShader::Soot { motion, density }
+            | FieldShader::Beacon { motion, density }
+            | FieldShader::Point { motion, density }
+            | FieldShader::Puff { motion, density }
+            | FieldShader::Glow { motion, density }
+            | FieldShader::Spark { motion, density }
+            | FieldShader::Wave { motion, density }
+            | FieldShader::Combustion { motion, density }
+            | FieldShader::Signal { motion, density }
+            | FieldShader::Spray { motion, density }
+            | FieldShader::Frost { motion, density }
+            | FieldShader::Oil { motion, density }
+            | FieldShader::Fragment { motion, density }
             | FieldShader::Foam { motion, density }
             | FieldShader::Burst { motion, density }
             | FieldShader::Flame { motion, density }
@@ -845,7 +911,7 @@ impl ParticleRenderFrame {
                 for vertex in &mut batch.vertices {
                     vertex.uv_rect = [0., 0., 1., 1.];
                 }
-            } else {
+            } else if !matches!(batch.field, FieldShader::Trail | FieldShader::VolumeGlow) {
                 for vertex in &mut batch.vertices {
                     if matches!(batch.field, FieldShader::Burst { .. }) {
                         // Gentle effects attenuate the flash without prolonging it.
@@ -928,6 +994,47 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             big.add_search_path(base);
             big.init();
         }
+        if let Some(source) = std::env::var_os("GENERALS_PARTICLE_INI") {
+            let mut catalog = ParticleSystemManager::new();
+            let parser = crate::effects::particle_ini_loader::ParticleSystemINIParser::default();
+            let count = parser.load_particle_system_definitions(source, &mut catalog).unwrap();
+            let mut selected = 0;
+            let mut procedural = 0;
+            let mut heat = 0;
+            let mut materials = HashSet::new();
+            let mut fallback = Vec::new();
+            for template in catalog.templates.values() {
+
+                let system = ParticleSystem::new_with_random(template.clone(), 1, false, &mut |lo, _| lo);
+                let name = &system.info().particle_type_name;
+                if system_is_heat_smudge(&system) {
+                    heat += 1;
+                    continue;
+                }
+                let style = sprite_shader(&system);
+                if style.is_analytic() {
+                    renderer.ensure_authored_texture_loaded(name);
+                    assert!(renderer.unavailable_textures.contains(name), "{name}");
+                    procedural += 1;
+                    continue;
+                }
+                if style == FieldShader::Classic {
+                    fallback.push(template.name());
+                    continue;
+                }
+                if materials.insert(name.to_ascii_lowercase()) {
+                    renderer.ensure_authored_texture_loaded(name);
+                    assert!(renderer.retail_field_textures.contains(name), "{name}");
+                }
+                selected += 1;
+            }
+            fallback.sort_unstable();
+            eprintln!("Retail coverage: {selected} textured, {procedural} analytic, {heat} heat, {} textures, {count} total definitions. Fallbacks: {fallback:?}", materials.len());
+            assert_eq!(materials.len(), 74);
+            assert_eq!((selected,heat), (1078,2));
+            assert_eq!(procedural, 6);
+            assert_eq!(fallback, ["CarCrushGlassDebris"]);
+        }
         for name in [
             "EXLnzFlar2.tga", "EXexplo03.tga", "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
             "EXSmokePuff.tga", "EXDrtExp01.tga", "EXSmokePuf07.tga", "EXFire01.tga", "EXShockWav.tga", "EXWave01.tga", "EXWater04.tga",
@@ -955,7 +1062,17 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = match style {
+            _ if name == "exfthrower05.tga" => ParticleShaderType::Multiply,
+            _ if name == "exgenbit02.tga" => ParticleShaderType::AlphaTest,
+            _ if matches!(name,"exwater01.tga" | "exavalanche02.tga" | "exoilslick.tga" | "exleaflets1.tga") => ParticleShaderType::Alpha,
             _ if matches!(name, "SmokeSmall" | "AirCarrierBowWake") => ParticleShaderType::Alpha,
+            FieldShader::Cutout { .. } => ParticleShaderType::AlphaTest,
+            FieldShader::Soot { .. } => ParticleShaderType::Multiply,
+            FieldShader::Puff { .. } |
+            FieldShader::Spray { .. } |
+            FieldShader::Frost { .. } |
+            FieldShader::Oil { .. } |
+            FieldShader::Fragment { .. } |
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
@@ -965,6 +1082,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             "AirCarrierBowWake" => "EXWave01.tga",
             "Explosion" => "EXexplo03.tga",
             "SmokeSmall" => "EXCloud01.tga",
+            _ if name.ends_with(".tga") => name,
             _ => "EXPuddle.tga",
         }.into();
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
@@ -978,6 +1096,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             "AirCarrierBowWake" => [0.86, 0.95, 1.],
             "Explosion" => [1., 0.68, 0.36],
             "SmokeSmall" => [0.9, 0.86, 0.8],
+            "exfireball04.tga" => [1.,0.64,0.27],
+            "exspark01.tga" => [1.,0.8,0.34],
+            _ if name.ends_with(".tga") => [0.72,0.87,1.],
             _ => [0.32, 0.52, 1.],
         };
         particle.alpha = if name == "FireLarge01" && style == FieldShader::Auto { 0. } else { 1. };
@@ -990,7 +1111,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
                 label: None,
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &color.create_view(&Default::default()), depth_slice: None, resolve_target: None,
-                    ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
+                    ops: Operations { load: LoadOp::Clear(if name=="exfthrower05.tga" || name=="exoilslick.tga" { Color::WHITE } else { Color::BLACK }), store: StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &depth.create_view(&Default::default()),
@@ -1015,6 +1136,24 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         pixels
     };
     if std::env::var_os("GENERALS_BASE_DIR").is_some() {
+        for (name,style) in [
+            ("exlnzflar2.tga", FieldShader::Glow { motion: 1., density: 1. }),
+            ("exspark01.tga", FieldShader::Spark { motion: 1., density: 1. }),
+            ("exshockwav.tga", FieldShader::Wave { motion: 1., density: 1. }),
+            ("exfireball04.tga", FieldShader::Combustion { motion: 1., density: 1. }),
+            ("exhack0.tga", FieldShader::Signal { motion: 1., density: 1. }),
+            ("exwater01.tga", FieldShader::Spray { motion: 1., density: 1. }),
+            ("exavalanche02.tga", FieldShader::Frost { motion: 1., density: 1. }),
+            ("exoilslick.tga", FieldShader::Oil { motion: 1., density: 1. }),
+            ("exleaflets1.tga", FieldShader::Fragment { motion: 1., density: 1. }),
+            ("exgenbit02.tga", FieldShader::Cutout { motion: 1., density: 1. }),
+            ("exfthrower05.tga", FieldShader::Soot { motion: 1., density: 1. }),
+        ] {
+            let base = draw(60, FieldShader::Classic, name);
+            let enhanced = draw(60, style, name);
+            assert!(base != enhanced, "unchanged material {name}");
+            assert_eq!(enhanced, draw(60, style, name), "unstable material {name}");
+        }
         for name in ["FireLarge01", "AirCarrierBowWake"] {
             let original = draw(60, FieldShader::Classic, name);
             let enhanced = draw(60, FieldShader::Auto, name);
@@ -1065,6 +1204,19 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         FieldShader::Burst { motion: 1., density: 1. },
         FieldShader::Flame { motion: 1., density: 1. },
         FieldShader::Ripple { motion: 1., density: 1. },
+        FieldShader::Cutout { motion: 1., density: 1. },
+        FieldShader::Point { motion: 1., density: 1. },
+        FieldShader::Puff { motion: 1., density: 1. },
+        FieldShader::Beacon { motion: 1., density: 1. },
+        FieldShader::Glow { motion: 1., density: 1. },
+        FieldShader::Spark { motion: 1., density: 1. },
+        FieldShader::Wave { motion: 1., density: 1. },
+        FieldShader::Combustion { motion: 1., density: 1. },
+        FieldShader::Signal { motion: 1., density: 1. },
+        FieldShader::Spray { motion: 1., density: 1. },
+        FieldShader::Frost { motion: 1., density: 1. },
+        FieldShader::Oil { motion: 1., density: 1. },
+        FieldShader::Fragment { motion: 1., density: 1. },
         FieldShader::Foam { motion: 1., density: 1. },
     ] {
         let first = render(80, style);

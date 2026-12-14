@@ -80,6 +80,8 @@ pub(crate) enum FieldShader {
     #[default]
     Auto,
     Classic,
+    Trail,
+    VolumeGlow,
     Mist { motion: f32, density: f32 },
     Radiance { motion: f32, density: f32 },
     Plume { motion: f32, density: f32 },
@@ -88,13 +90,31 @@ pub(crate) enum FieldShader {
     Burst { motion: f32, density: f32 },
     Ripple { motion: f32, density: f32 },
     Foam { motion: f32, density: f32 },
+    Glow { motion: f32, density: f32 },
+    Spark { motion: f32, density: f32 },
+    Wave { motion: f32, density: f32 },
+    Combustion { motion: f32, density: f32 },
+    Signal { motion: f32, density: f32 },
+    Spray { motion: f32, density: f32 },
+    Frost { motion: f32, density: f32 },
+    Oil { motion: f32, density: f32 },
+    Fragment { motion: f32, density: f32 },
+    Cutout { motion: f32, density: f32 },
+    Soot { motion: f32, density: f32 },
+    Beacon { motion: f32, density: f32 },
+    Point { motion: f32, density: f32 },
+    Puff { motion: f32, density: f32 },
 }
 
 impl FieldShader {
+    pub(super) fn is_analytic(self) -> bool {
+        matches!(self, Self::Point { .. } | Self::Puff { .. } | Self::Beacon { .. })
+    }
+
     fn parse(value: &str) -> Result<Self, String> {
         let mut parts = value.split_whitespace();
         let invalid = || format!(
-            "Invalid FieldShader '{value}'. Expected Auto, Classic or Mist/Radiance/Plume/Grit/Flame/Burst/Ripple/Foam [motion 0..2] [density 0.25..2]"
+            "Invalid FieldShader '{value}'. Expected Auto, Classic or Mist/Radiance/Plume/Grit/Flame/Burst/Ripple/Foam/Glow/Spark/Wave/Combustion/Signal/Spray/Frost/Oil/Fragment/Cutout/Soot/Beacon/Point/Puff [motion 0..2] [density 0.25..2]"
         );
         let mode = parts.next().ok_or_else(invalid)?;
         let shader = if mode.eq_ignore_ascii_case("Auto") {
@@ -118,6 +138,20 @@ impl FieldShader {
                 "flame" => Self::Flame { motion, density },
                 "ripple" => Self::Ripple { motion, density },
                 "foam" => Self::Foam { motion, density },
+                "glow" => Self::Glow { motion, density },
+                "spark" => Self::Spark { motion, density },
+                "wave" => Self::Wave { motion, density },
+                "combustion" => Self::Combustion { motion, density },
+                "signal" => Self::Signal { motion, density },
+                "spray" => Self::Spray { motion, density },
+                "frost" => Self::Frost { motion, density },
+                "oil" => Self::Oil { motion, density },
+                "fragment" => Self::Fragment { motion, density },
+                "cutout" => Self::Cutout { motion, density },
+                "soot" => Self::Soot { motion, density },
+                "beacon" => Self::Beacon { motion, density },
+                "point" => Self::Point { motion, density },
+                "puff" => Self::Puff { motion, density },
                 _ => return Err(invalid()),
             }
         };
@@ -126,10 +160,97 @@ impl FieldShader {
     }
 }
 
+/// Texture dimensions and CRC of decoded RGBA, independent of DDS/TGA packaging.
+/// Resolve once per parsed template and once per upload, never per particle.
+pub(super) fn sprite_material(name: &str) -> Option<(u32, u32, u32, FieldShader)> {
+    let motion = 1.;
+    let density = 1.;
+    use FieldShader::*;
+    Some(match name.to_ascii_lowercase().as_str() {
+        "exavalanche02.tga" => (128, 128, 0x1674_86ee, Frost { motion, density }),
+        "exavalanchecloud1.tga" => (128, 128, 0x0a06_1d3b, Plume { motion, density }),
+        "excloud01.tga" => (64, 64, 0x5604_9036, Plume { motion, density }),
+        "excloud02.tga" => (64, 64, 0xbda5_c9f0, Plume { motion, density }),
+        "excontrail.tga" => (16, 64, 0xb69d_0515, Trail),
+        "exjetsmoke.tga" => (16, 64, 0x1283_9245, Trail),
+        "exlaser.tga" => (16, 16, 0x2853_8569, Trail),
+        "excountermeasureflare3.tga" => (256, 256, 0x3f86_b029, Glow { motion, density }),
+        "exdirtdebris.tga" => (32, 32, 0x32fc_ddac, Grit { motion, density }),
+        "exdirtdebrisbig.tga" => (64, 64, 0x2ca5_70d5, Grit { motion, density }),
+        "exdirtdebrisbigsnow.tga" => (64, 64, 0xe502_1cb2, Frost { motion, density }),
+        "exdirtdebrissnow.tga" => (32, 32, 0x50d7_cdd5, Frost { motion, density }),
+        "exdrtexp01.tga" => (64, 64, 0x59be_2c9e, Grit { motion, density }),
+        "exempring.tga" => (256, 256, 0x06ef_2289, Wave { motion, density }),
+        "exexplo01.tga" => (256, 256, 0x0ee1_5f2c, Combustion { motion, density }),
+        "exexplo03.tga" => (256, 256, 0xc9de_e47b, Combustion { motion, density }),
+        "exexplo05.tga" => (64, 64, 0x792c_4dd1, Glow { motion, density }),
+        "exexplosionsparks.tga" => (64, 64, 0xa14c_2d00, Spark { motion, density }),
+        "exfire01.tga" => (256, 256, 0xccc4_8a55, Flame { motion, density }),
+        "exfireball03.tga" => (128, 128, 0x950d_5967, Combustion { motion, density }),
+        "exfireball04.tga" => (128, 128, 0x0a83_6894, Combustion { motion, density }),
+        "exfireembr.tga" => (128, 128, 0x39a0_2e4b, Spark { motion, density }),
+        "exfirering.tga" => (256, 256, 0x76a0_0231, Wave { motion, density }),
+        "exfthrower01.tga" => (32, 32, 0x3821_3248, Flame { motion, density }),
+        "exfthrower02.tga" => (256, 256, 0xde59_5691, Flame { motion, density }),
+        "exfthrower05.tga" => (128, 128, 0xf0c9_58ca, Fragment { motion, density }),
+        "exfthrower06.tga" => (128, 128, 0x4142_bf70, Flame { motion, density }),
+        "exfthrowersmoke01.tga" => (128, 128, 0x7e69_7714, Plume { motion, density }),
+        "exfuzzydot.tga" => (32, 32, 0xd3c3_741b, Spark { motion, density }),
+        "exgenbit02.tga" => (32, 32, 0x7f6a_a389, Fragment { motion, density }),
+        "exgrid.tga" => (256, 256, 0x170f_dc4d, Signal { motion, density }),
+        "exhack0.tga" => (32, 32, 0xf68a_159f, Signal { motion, density }),
+        "exhack1.tga" => (32, 32, 0x4d13_2d53, Signal { motion, density }),
+        "exheat.tga" => (256, 256, 0xed4e_6201, Signal { motion, density }),
+        "exhydrant.tga" => (32, 32, 0x89f9_6dfa, Spray { motion, density }),
+        "exleaffall.tga" => (64, 64, 0x80e1_8877, Signal { motion, density }),
+        "exleaflets1.tga" => (64, 64, 0x812d_2a0b, Fragment { motion, density }),
+        "exlnzflar1.tga" => (128, 128, 0x28ff_87cd, Glow { motion, density }),
+        "exlnzflar2.tga" => (256, 256, 0x6392_7298, Glow { motion, density }),
+        "exlnzflar3.tga" => (256, 256, 0x6660_702b, Glow { motion, density }),
+        "exlnzflar4.tga" => (256, 256, 0xafc8_0845, Glow { motion, density }),
+        "exlnzflar5.tga" => (256, 256, 0xc284_22e6, Glow { motion, density }),
+        "exlnzflar6.tga" => (256, 256, 0xfd6d_9aca, Glow { motion, density }),
+        "exlnzflar7.tga" => (256, 256, 0x76cf_7e82, Glow { motion, density }),
+        "exoilslick.tga" => (128, 128, 0xea55_b113, Oil { motion, density }),
+        "expuddle.tga" => (128, 128, 0xeebb_bb67, Classic),
+        "exscorch01.tga" => (256, 256, 0x4115_c47a, Fragment { motion, density }),
+        "exshell.tga" => (32, 32, 0x709f_117e, Signal { motion, density }),
+        "exshockwav.tga" => (256, 256, 0x6216_1e5d, Wave { motion, density }),
+        "exsmalldirtdebris.tga" => (64, 64, 0x0bc3_78d7, Grit { motion, density }),
+        "exsmokepuf01.tga" => (128, 128, 0xbd04_2112, Plume { motion, density }),
+        "exsmokepuf02.tga" => (128, 128, 0x1100_4f56, Combustion { motion, density }),
+        "exsmokepuf07.tga" => (128, 128, 0x66fa_b272, Plume { motion, density }),
+        "exsmokepuff.tga" => (256, 256, 0x1475_d5f1, Plume { motion, density }),
+        "exsmoknew1.tga" => (256, 256, 0x2df9_7a30, Plume { motion, density }),
+        "exsmoknew2.tga" => (128, 128, 0x6130_1a80, Plume { motion, density }),
+        "exsmolderingfire.tga" => (64, 64, 0xcde0_b592, Fragment { motion, density }),
+        "exsnowchunks.tga" => (64, 64, 0xc1d8_b29b, Frost { motion, density }),
+        "exsnowdebris.tga" => (64, 64, 0x7766_45a6, Signal { motion, density }),
+        "exsnowdebris1.tga" => (128, 128, 0x1178_38b4, Frost { motion, density }),
+        "exsonar.tga" => (256, 256, 0xb637_e893, Wave { motion, density }),
+        "exsonic.tga" => (128, 128, 0xe3b9_a8e2, Wave { motion, density }),
+        "exsonic2.tga" => (128, 128, 0x1d8b_3dd0, Wave { motion, density }),
+        "exspark01.tga" => (128, 128, 0x33b9_5ed6, Spark { motion, density }),
+        "exspark02.tga" => (128, 128, 0x9cb1_9c14, Spark { motion, density }),
+        "exspark03.tga" => (128, 128, 0x63f6_5f07, Spark { motion, density }),
+        "exstarburst.tga" => (128, 128, 0xc1fc_aacb, Glow { motion, density }),
+        "exwater01.tga" => (128, 128, 0xc75c_e0c9, Spray { motion, density }),
+        "exwater02.tga" => (128, 128, 0x19b7_7143, Spray { motion, density }),
+        "exwater04.tga" => (128, 128, 0xa94d_fabc, Spray { motion, density }),
+        "exwater05.tga" => (64, 64, 0xe587_a66c, Spray { motion, density }),
+        "exwaterfall.tga" => (128, 128, 0x8a89_acf8, Spray { motion, density }),
+        "exwave01.tga" => (256, 128, 0x2e63_206a, Foam { motion, density }),
+        "exwave256.tga" => (256, 128, 0x682c_1cf6, Spray { motion, density }),
+        _ => return None,
+    })
+}
+
 /// Particle system template (matches C++ ParticleSystemTemplate)
 #[derive(Debug, Clone)]
 pub struct ParticleSystemTemplate {
     pub(crate) field_shader: FieldShader,
+    // Derived once at INI admission. Uploaded pixels still have to match.
+    pub(crate) artwork_shader: FieldShader,
     name: String,
     info: ParticleSystemInfo,
     slave_template: Option<Arc<ParticleSystemTemplate>>,
@@ -142,6 +263,7 @@ impl ParticleSystemTemplate {
             name,
             info: ParticleSystemInfo::default(),
             field_shader: FieldShader::Auto,
+            artwork_shader: FieldShader::Classic,
             slave_template: None,
         }
     }
@@ -1420,7 +1542,7 @@ mod tests {
             FieldShader::parse("Radiance 0.5").unwrap(),
             FieldShader::Radiance { motion: 0.5, density: 1. },
         );
-        for mode in ["Plume", "Grit", "Flame", "Burst", "Ripple", "Foam"] {
+        for mode in ["Plume", "Grit", "Flame", "Burst", "Ripple", "Foam", "Glow", "Spark", "Wave", "Combustion", "Signal", "Spray", "Frost", "Oil", "Fragment", "Cutout", "Soot", "Beacon", "Point", "Puff"] {
             assert!(FieldShader::parse(&format!("{mode} 0.8 1.25")).is_ok());
             assert!(FieldShader::parse(&format!("{mode} 3")).is_err());
         }

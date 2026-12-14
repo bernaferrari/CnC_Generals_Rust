@@ -39,3 +39,14 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     return final_color;
 }
+
+// Keep the binary coverage test and depth writes intact. Directional relief
+// follows the sprite's own alpha contours rather than a screen-space outline.
+@fragment
+fn fs_cutout(input: VertexOutput) -> @location(0) vec4f {
+    let tex = textureSample(particle_texture, particle_sampler, input.tex_coord);
+    let slope = clamp(dpdx(tex.a) - dpdy(tex.a), -0.5, 0.5);
+    let turn = cos(input.world_position.x*6.28 + input.world_position.z*6.0);
+    if (tex.a * input.color.a * input.alpha < ALPHA_THRESHOLD) { discard; }
+    return vec4f(tex.rgb * input.color.rgb * (1.0 + 0.12*turn + 0.36*slope), 1.0);
+}

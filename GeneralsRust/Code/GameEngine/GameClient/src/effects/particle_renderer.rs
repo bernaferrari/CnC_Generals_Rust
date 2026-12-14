@@ -660,6 +660,7 @@ impl ParticleViewBuffers {
         queue: &wgpu::Queue,
         batches: &[prepared_frame::PreparedParticleBatch],
         retail_fields: &HashSet<String>,
+        unavailable: &HashSet<String>,
     ) {
         self.instance_ranges.clear();
         self.upload_bytes.clear();
@@ -689,10 +690,15 @@ impl ParticleViewBuffers {
                     return None;
                 }
                 let start = byte_len(bytes.len());
-                let fallback = batch.verify_artwork && !retail_fields.contains(&batch.texture_name);
+                let fallback = batch.verify_artwork && if batch.field.is_analytic() {
+                    !unavailable.contains(&batch.texture_name)
+                } else {
+                    !retail_fields.contains(&batch.texture_name)
+                };
                 let field = if fallback { FieldShader::Classic } else { batch.field };
-                let additive_rgb = batch.verify_artwork && matches!(field,
-                    FieldShader::Flame { .. } | FieldShader::Burst { .. });
+                let additive_rgb = batch.verify_artwork && !fallback
+                    && batch.shader_type == ParticleShaderType::Additive
+                    && !matches!(field, FieldShader::Mist { .. } | FieldShader::Radiance { .. } | FieldShader::Ripple { .. });
                 if fallback || additive_rgb {
                     for mut vertex in batch.vertices.iter().copied() {
                         if fallback {
@@ -732,6 +738,23 @@ pub struct ParticleRenderer {
     ripple_pipeline: wgpu::RenderPipeline,
     plume_pipeline: wgpu::RenderPipeline,
     grit_pipeline: wgpu::RenderPipeline,
+    glow_pipeline: wgpu::RenderPipeline,
+    spark_pipeline: wgpu::RenderPipeline,
+    wave_pipeline: wgpu::RenderPipeline,
+    combustion_pipeline: wgpu::RenderPipeline,
+    signal_pipeline: wgpu::RenderPipeline,
+    spray_pipeline: wgpu::RenderPipeline,
+    frost_pipeline: wgpu::RenderPipeline,
+    oil_pipeline: wgpu::RenderPipeline,
+    fragment_pipeline: wgpu::RenderPipeline,
+    cutout_pipeline: wgpu::RenderPipeline,
+    soot_pipeline: wgpu::RenderPipeline,
+    beacon_pipeline: wgpu::RenderPipeline,
+    point_pipeline: wgpu::RenderPipeline,
+    puff_pipeline: wgpu::RenderPipeline,
+    trail_additive_pipeline: wgpu::RenderPipeline,
+    trail_alpha_pipeline: wgpu::RenderPipeline,
+    volume_glow_pipeline: wgpu::RenderPipeline,
     foam_pipeline: wgpu::RenderPipeline,
     radiance_pipeline: wgpu::RenderPipeline,
     alpha_pipeline: wgpu::RenderPipeline,
@@ -741,6 +764,7 @@ pub struct ParticleRenderer {
     decal_modulate_pipeline: wgpu::RenderPipeline,
     decal_additive_pipeline: wgpu::RenderPipeline,
     heat_haze_pipeline: wgpu::RenderPipeline,
+    heat_detail_pipeline: wgpu::RenderPipeline,
 
     // Both passes are encoded before queue submission. Queue writes to a
     // shared buffer would make the mirror draw read the main camera's data.
@@ -1131,15 +1155,30 @@ impl ParticleRenderer {
         let alpha_pipeline = alpha("Particle Alpha Pipeline", "vs_main", "fs_main");
         let plume_pipeline = alpha("Plume", "vs_soft", "fs_plume");
         let grit_pipeline = alpha("Grit", "vs_soft", "fs_grit");
+        let glow_pipeline = additive("Glow", "vs_field", "fs_glow");
+        let spark_pipeline = additive("Spark", "vs_field", "fs_spark");
+        let wave_pipeline = additive("Wave", "vs_field", "fs_wave");
+        let combustion_pipeline = additive("Combustion", "vs_field", "fs_combustion");
+        let signal_pipeline = additive("Signal", "vs_field", "fs_signal");
+        let spray_pipeline = alpha("Spray", "vs_soft", "fs_spray");
+        let frost_pipeline = alpha("Frost", "vs_soft", "fs_frost");
+        let oil_pipeline = alpha("Oil", "vs_soft", "fs_oil");
+        let fragment_pipeline = alpha("Fragment", "vs_soft", "fs_fragment");
+        let point_pipeline = additive("Point", "vs_field", "fs_point");
+        let beacon_pipeline = additive("Beacon", "vs_field", "fs_beacon");
+        let puff_pipeline = alpha("Puff", "vs_soft", "fs_puff");
+        let trail_additive_pipeline = additive("Emissive trail", "vs_main", "fs_trail");
+        let trail_alpha_pipeline = alpha("Smoke trail", "vs_main", "fs_trail");
+        let volume_glow_pipeline = additive("Volume glow", "vs_main", "fs_volume_glow");
         let foam_pipeline = alpha("Foam", "vs_soft", "fs_foam");
 
         // Create alpha test pipeline
-        let alpha_test_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let alpha_test = |vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Particle Alpha Test Pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &vertex_shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vs),
                 buffers: &[
                     Some(billboard_layout.clone()),
                     Some(vertex_buffer_layout.clone()),
@@ -1148,7 +1187,7 @@ impl ParticleRenderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &alpha_test_fragment_shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fs),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
                     blend: None, // No blending for alpha test
@@ -1171,14 +1210,16 @@ impl ParticleRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let alpha_test_pipeline = alpha_test("vs_main", "fs_main");
+        let cutout_pipeline = alpha_test("vs_soft", "fs_cutout");
 
         // Create multiply pipeline
-        let multiply_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let multiply = |vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Particle Multiply Pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &vertex_shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vs),
                 buffers: &[
                     Some(billboard_layout.clone()),
                     Some(vertex_buffer_layout.clone()),
@@ -1187,7 +1228,7 @@ impl ParticleRenderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &multiply_fragment_shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fs),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
                     blend: Some(wgpu::BlendState {
@@ -1213,6 +1254,8 @@ impl ParticleRenderer {
             multiview_mask: None,
             cache: None,
         });
+        let multiply_pipeline = multiply("vs_main", "fs_main");
+        let soot_pipeline = multiply("vs_soft", "fs_soot");
 
         let heat_haze_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Heat Haze Shader"),
@@ -1242,18 +1285,18 @@ impl ParticleRenderer {
                 },
             ],
         };
-        let heat_haze_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let heat = |fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Heat Haze Pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &heat_haze_shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(heat_haze_layout)],
+                buffers: &[Some(heat_haze_layout.clone())],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
             fragment: Some(wgpu::FragmentState {
                 module: &heat_haze_shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fs),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1276,6 +1319,9 @@ impl ParticleRenderer {
             multiview_mask: None,
             cache: None,
         });
+
+        let heat_haze_pipeline = heat("fs_main");
+        let heat_detail_pipeline = heat("fs_detail");
 
         let decal_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Decal Pipeline"),
@@ -1435,6 +1481,23 @@ impl ParticleRenderer {
             ripple_pipeline,
             plume_pipeline,
             grit_pipeline,
+            glow_pipeline,
+            spark_pipeline,
+            wave_pipeline,
+            combustion_pipeline,
+            signal_pipeline,
+            spray_pipeline,
+            frost_pipeline,
+            oil_pipeline,
+            fragment_pipeline,
+            cutout_pipeline,
+            soot_pipeline,
+            beacon_pipeline,
+            point_pipeline,
+            puff_pipeline,
+            trail_additive_pipeline,
+            trail_alpha_pipeline,
+            volume_glow_pipeline,
             foam_pipeline,
             radiance_pipeline,
             alpha_pipeline,
@@ -1444,6 +1507,7 @@ impl ParticleRenderer {
             decal_modulate_pipeline,
             decal_additive_pipeline,
             heat_haze_pipeline,
+            heat_detail_pipeline,
 
             scene_view,
             sea_view: None,
@@ -1572,6 +1636,7 @@ impl ParticleRenderer {
         );
         view.upload_batch_instances(
             &self.device, &self.queue, &prepared.batches, &self.retail_field_textures,
+            &self.unavailable_textures,
         );
 
         // Render batches
@@ -1599,6 +1664,15 @@ impl ParticleRenderer {
                     ParticleShaderType::Invalid => continue,
                     ParticleShaderType::Additive => {
                         render_pass.set_pipeline(match field {
+                            FieldShader::Point { .. } => &self.point_pipeline,
+                            FieldShader::Beacon { .. } => &self.beacon_pipeline,
+                            FieldShader::Trail => &self.trail_additive_pipeline,
+                            FieldShader::VolumeGlow => &self.volume_glow_pipeline,
+                            FieldShader::Glow { .. } => &self.glow_pipeline,
+                            FieldShader::Spark { .. } => &self.spark_pipeline,
+                            FieldShader::Wave { .. } => &self.wave_pipeline,
+                            FieldShader::Combustion { .. } => &self.combustion_pipeline,
+                            FieldShader::Signal { .. } => &self.signal_pipeline,
                             FieldShader::Burst { .. } => &self.burst_pipeline,
                             FieldShader::Flame { .. } => &self.flame_pipeline,
                             FieldShader::Ripple { .. } => &self.ripple_pipeline,
@@ -1609,17 +1683,29 @@ impl ParticleRenderer {
                     }
                     ParticleShaderType::Alpha => {
                         render_pass.set_pipeline(match field {
+                            FieldShader::Trail => &self.trail_alpha_pipeline,
                             FieldShader::Plume { .. } => &self.plume_pipeline,
                             FieldShader::Grit { .. } => &self.grit_pipeline,
+                            FieldShader::Puff { .. } => &self.puff_pipeline,
+                            FieldShader::Spray { .. } => &self.spray_pipeline,
+                            FieldShader::Frost { .. } => &self.frost_pipeline,
+                            FieldShader::Oil { .. } => &self.oil_pipeline,
+                            FieldShader::Fragment { .. } => &self.fragment_pipeline,
                             FieldShader::Foam { .. } => &self.foam_pipeline,
                             _ => &self.alpha_pipeline,
                         });
                     }
                     ParticleShaderType::AlphaTest => {
-                        render_pass.set_pipeline(&self.alpha_test_pipeline);
+                        render_pass.set_pipeline(match field {
+                            FieldShader::Cutout { .. } => &self.cutout_pipeline,
+                            _ => &self.alpha_test_pipeline,
+                        });
                     }
                     ParticleShaderType::Multiply => {
-                        render_pass.set_pipeline(&self.multiply_pipeline);
+                        render_pass.set_pipeline(match field {
+                            FieldShader::Soot { .. } => &self.soot_pipeline,
+                            _ => &self.multiply_pipeline,
+                        });
                     }
                 }
 
@@ -1852,6 +1938,17 @@ impl ParticleRenderer {
         smudges: &[crate::effects::heat_haze::HeatHazeSmudge],
         uniforms: &ParticleUniforms,
     ) {
+        self.render_heat_haze_with_detail(scene, scene_source, smudges, uniforms, false);
+    }
+
+    pub fn render_heat_haze_with_detail(
+        &mut self,
+        scene: &mut dyn ww3d_gpu::scene_pass::SceneRecorder,
+        scene_source: Option<&wgpu::Texture>,
+        smudges: &[crate::effects::heat_haze::HeatHazeSmudge],
+        uniforms: &ParticleUniforms,
+        enhanced: bool,
+    ) {
         let (vertices, indices) = crate::effects::heat_haze::heat_haze_gpu_mesh(
             smudges,
             &uniforms.view_matrix,
@@ -1874,7 +1971,11 @@ impl ParticleRenderer {
         let index_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&indices));
         {
             let render_pass = scene.scene_pass();
-            render_pass.set_pipeline(&self.heat_haze_pipeline);
+            render_pass.set_pipeline(if enhanced {
+                &self.heat_detail_pipeline
+            } else {
+                &self.heat_haze_pipeline
+            });
             render_pass.set_bind_group(0, &self.scene_view.uniform_bind_group, &[]);
             let scene_bind_group = self
                 .scene_copy_bind_group
@@ -2072,23 +2173,7 @@ impl ParticleRenderer {
         // upload must reopen the exact-name path rather than preserve an old
         // miss forever.
         // Fingerprint decoded pixels once per upload, independent of container.
-        let retail = match name.to_ascii_lowercase().as_str() {
-            "expuddle.tga" => Some((128, 128, 0xeebb_bb67)),
-            "excloud01.tga" => Some((64, 64, 0x5604_9036)),
-            "excloud02.tga" => Some((64, 64, 0xbda5_c9f0)),
-            "exsmoknew1.tga" => Some((256, 256, 0x2df9_7a30)),
-            "exsmokepuf07.tga" => Some((128, 128, 0x66fa_b272)),
-            "exsmokepuff.tga" => Some((256, 256, 0x1475_d5f1)),
-            "exdrtexp01.tga" => Some((64, 64, 0x59be_2c9e)),
-            "exexplo03.tga" => Some((256, 256, 0xc9de_e47b)),
-            "exlnzflar2.tga" => Some((256, 256, 0x6392_7298)),
-            "exfire01.tga" => Some((256, 256, 0xccc4_8a55)),
-            "exshockwav.tga" => Some((256, 256, 0x6216_1e5d)),
-            "exwave01.tga" => Some((256, 128, 0x2e63_206a)),
-            "exwater04.tga" => Some((128, 128, 0xa94d_fabc)),
-            _ => None,
-        };
-        if let Some((w, h, hash)) = retail {
+        if let Some((w, h, hash, _)) = sprite_material(name) {
             if (width, height) == (w, h) && crc32fast::hash(rgba.as_raw()) == hash {
                 self.retail_field_textures.insert(name.to_owned());
             } else {
