@@ -3510,6 +3510,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "generals_frontier_isles"
+version = "0.1.0"
+dependencies = [
+ "generals_game_domain",
+ "glam",
+ "gpui-kit",
+ "image",
+ "ww3d-core",
+]
+
+[[package]]
 name = "generals_fx"
 version = "0.1.0"
 

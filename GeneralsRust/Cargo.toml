@@ -16,6 +16,7 @@ members = [
 
     # Standalone modes (never dependencies of Main)
     "Code/Modes/SupplyLines",
+    "Code/Modes/FrontierIsles",
 
     # Repo-level tests / validation
     "tests",
