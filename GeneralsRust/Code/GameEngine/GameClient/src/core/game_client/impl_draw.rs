@@ -828,11 +828,14 @@ client_random: &mut self.client_random,
             .collect()
     }
 
-    /// Wave 978: host presentation selection health bars (InGameUI residual).
-    ///
-    /// Full InGameUI::draw is not on the presentation shell path; stamp residual
-    /// selection HUD here so empty dual-world still shows selection health.
+    /// Standalone selection fallback for units without a drawable overlay.
     fn draw_presentation_selection_residual(&mut self) {
+        // Main projects health bars with the current tactical camera. A missing
+        // icon there can mean the unit left the frustum. Reprojecting it through
+        // the standalone view leaves a second bar behind after a camera jump.
+        if self.input_authority == ClientInputAuthority::NativeHosted {
+            return;
+        }
         let Some(ui) = self.subsystem_manager.in_game_ui.as_mut() else {
             return;
         };
