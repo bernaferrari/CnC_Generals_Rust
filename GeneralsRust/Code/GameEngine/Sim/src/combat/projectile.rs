@@ -34,6 +34,11 @@ pub trait ProjectileFlightWorld {
     fn missile_max_speed(&self) -> f32;
     fn missile_close_enough_distance(&self) -> f32;
     fn set_missile_position(&mut self, position: Vec3, frame: u32);
+    /// Explosive shells can use the missile locomotor without its terrain
+    /// recovery behavior. Return the first surface crossed during this tick.
+    fn shell_ground_hit(&self, _start: Vec3, _end: Vec3) -> Option<Vec3> {
+        None
+    }
     fn advance_missile(
         &mut self,
         motion: &mut MissileMotion,
@@ -904,6 +909,7 @@ impl Projectile {
             motion.set_machine_goal(self.flight_runtime.path_end);
             // C++ MissileAIUpdate.cpp:628-636: no-turn distance decrements only
             // when m_state >= IGNITION at update entry (not on the LAUNCH->IGNITION frame).
+            let start = self.position;
             let ground_contact = world.advance_missile(
                 motion,
                 goal,
@@ -917,6 +923,13 @@ impl Projectile {
                 .expect("missile motion requires its world Object");
             if let Some(pose) = impact_pose {
                 return self.detonation_step(Some(pose));
+            }
+            if self.flight_runtime.missile_armed
+                && let Some(hit) = world.shell_ground_hit(start, self.position)
+            {
+                world.set_missile_position(hit, physics_frame);
+                self.position = hit;
+                return self.detonation_step(None);
             }
             if ground_contact {
                 // MissileAIUpdate::projectileHandleCollision ignores a

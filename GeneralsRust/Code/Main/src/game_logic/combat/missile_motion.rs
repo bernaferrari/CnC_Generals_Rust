@@ -19,6 +19,45 @@ pub(in crate::game_logic) struct LaunchedMissileMotion {
     pub(in crate::game_logic) velocity: Vec3,
 }
 
+// The retail artillery platform fires an explosive shell with MissileAIUpdate.
+// Ordinary guided units can recover from contact high above their goal.
+pub(super) fn is_artillery_locomotor(name: &str) -> bool {
+    name.eq_ignore_ascii_case("NuclearCannonShellLocomotor")
+}
+
+pub(super) fn first_shell_contact(
+    start: Vec3,
+    end: Vec3,
+    ground: impl Fn(Vec3) -> f32,
+) -> Option<Vec3> {
+    // Sample inside a terrain cell even when both ends clear a narrow crest.
+    // Allow a shot born at grade to lift away before accepting a crossing.
+    let steps = (start.distance(end) / 2.5).ceil().clamp(1.0, 64.0) as usize;
+    let at_grade = start.y <= ground(start);
+    let mut low = start;
+    for i in 1..=steps {
+        let mut high = start.lerp(end, i as f32 / steps as f32);
+        let clear = high.y > ground(high);
+        if i == 1 && at_grade && !clear {
+            return Some(Vec3::new(low.x, ground(low), low.z));
+        }
+        if !clear {
+            for _ in 0..8 {
+                let mid = low.lerp(high, 0.5);
+                if mid.y > ground(mid) {
+                    low = mid;
+                } else {
+                    high = mid;
+                }
+            }
+            high.y = ground(high);
+            return Some(high);
+        }
+        low = high;
+    }
+    None
+}
+
 pub(crate) fn launch(
     actor: &mut Object,
     profile: &crate::game_logic::projectile_definitions::ProjectileProfile,
@@ -55,6 +94,23 @@ pub(crate) fn launch(
     actor.lateral_friction = physics.lateral_friction;
     actor.z_friction = physics.z_friction;
     actor.aerodynamic_friction = physics.aerodynamic_friction;
+
+    // A missing barrel pose falls back to the platform's chassis. That
+    // points across the ground for the entire initial no-turn distance.
+    // Preserve the muzzle origin and a valid raised barrel, but restore a
+    // rising tangent toward the aim point for a flat or reversed launch.
+    let mut transform = transform;
+    if is_artillery_locomotor(locomotor_name) {
+        let origin = transform.w_axis.truncate();
+        let delta = target - origin;
+        let forward = transform.x_axis.truncate();
+        if let Some(horizontal) = Vec3::new(delta.x, 0.0, delta.z).try_normalize()
+            && (forward.y <= 0.0 || forward.dot(horizontal) <= 0.0)
+        {
+            let direction = (horizontal + Vec3::Y * 0.75).normalize();
+            transform = projectile_forward_transform(origin, direction);
+        }
+    }
 
     // Weapon.cpp:952 and MissileAIUpdate.cpp:213-245 consume the raw
     // projectileDestination. The caller deliberately supplies
@@ -593,6 +649,28 @@ mod tests {
             Vec3::new(0.0, -15.0, 0.0)
         );
         assert_eq!(projectile.target_position, Vec3::new(0.0, -15.0, 0.0));
+    }
+
+    #[test]
+    fn artillery_stops_at_first_crest_and_can_leave_ground() {
+        let ridge = |p: Vec3| 6.0 - (p.x - 10.0).abs();
+        let hit = first_shell_contact(Vec3::Y * 3.0, Vec3::new(30.0, 3.0, 0.0), ridge).unwrap();
+        assert!((hit.x - 7.0).abs() < 0.02);
+        assert_eq!(hit.y, ridge(hit));
+        assert!(first_shell_contact(Vec3::ZERO, Vec3::Y, |_| 0.0).is_none());
+        assert_eq!(first_shell_contact(Vec3::ZERO, Vec3::X * 10.0, |_| 0.0), Some(Vec3::ZERO));
+    }
+
+    #[test]
+    fn artillery_contact_detonates_even_when_goal_is_far_downhill() {
+        let (mut shot, mut actor) = falling_projectile(Vec3::Y, Vec3::new(200.0, -60.0, 0.0));
+        actor.cur_locomotor_name = Some("NuclearCannonShellLocomotor".into());
+        let result = advance_projectile_flight(
+            &mut shot, 1.0 / 30.0, true, None, None, Some(&mut actor), None, None, &mut (),
+        );
+        assert!(matches!(result, ProjectileStep::Detonate { .. }));
+        assert_eq!(shot.position, actor.get_position());
+        assert_eq!(shot.position.y, 0.0);
     }
 
     #[test]

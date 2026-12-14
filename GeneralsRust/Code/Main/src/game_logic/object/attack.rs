@@ -94,7 +94,11 @@ impl Object {
         if draws.is_empty() {
             return identity_attachment();
         }
-        let assets = assets?;
+        // Without a drawable, Weapon.cpp still applies the turret rotation.
+        // Returning None here would fall back to the unpitched chassis pose.
+        let Some(assets) = assets else {
+            return identity_attachment();
+        };
         for draw in &draws {
             if !draw.weapon_bone_bindings.source_fields_valid {
                 return None;

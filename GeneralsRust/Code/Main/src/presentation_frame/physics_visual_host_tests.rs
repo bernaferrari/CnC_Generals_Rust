@@ -958,10 +958,25 @@ fn retail_shell_beach_motion() {
     let mut previous = HashMap::new();
     let mut turns = HashMap::<ObjectId, f32>::new();
     let mut flight_samples = 0;
+    let mut shell_peak = 0.0_f32;
+    let mut shell_approached_goal = false;
     for tick in 0..1350 {
         world.with_own_services_mut(GameLogic::update);
         for (id, obj) in world.host_objects().registered() {
             let name = obj.get_template().name.as_str();
+            if name == "StrategyCenterArtilleryShell" && obj.is_alive()
+                && let Some(shot) = world.combat_system.get_projectiles().get(id)
+            {
+                let pos = obj.get_position();
+                let clearance = pos.y - world.terrain_height_at(pos).unwrap();
+                let goal = shot.flight_runtime.original_target_pos;
+                let distance = pos.distance(goal);
+                if distance > 10.0 {
+                    assert!(clearance > 0.0, "shell skated along terrain at {tick}");
+                }
+                shell_peak = shell_peak.max(clearance);
+                shell_approached_goal |= distance < 10.0 && obj.movement.velocity.y < 0.0;
+            }
             if !obj.is_alive() || !matches!(name, "ChinaJetMIG" | "AmericaVehicleTomahawk") {
                 continue;
             }
@@ -987,6 +1002,8 @@ fn retail_shell_beach_motion() {
             }
         }
     }
+    assert!(shell_peak > 20.0, "missing artillery arc");
+    assert!(shell_approached_goal, "no descending shell reached its aim point");
     assert!(flight_samples > 300);
     assert_eq!(turns.len(), 2);
     for (id, radians) in turns {

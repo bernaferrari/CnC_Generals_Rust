@@ -87,6 +87,16 @@ impl ProjectileFlightWorld for ProjectileWorld<'_, '_> {
         }
     }
 
+    fn shell_ground_hit(&self, start: Vec3, end: Vec3) -> Option<Vec3> {
+        let actor = self.actor();
+        if !missile_motion::is_artillery_locomotor(actor.cur_locomotor_name.as_deref()?) {
+            return None;
+        }
+        missile_motion::first_shell_contact(start, end, |point| {
+            self.terrain_height_at(point.x, point.z).unwrap_or(actor.ground_height)
+        })
+    }
+
     fn advance_missile(
         &mut self,
         motion: &mut MissileMotion,
