@@ -277,7 +277,28 @@ pub(super) struct Schedule {
 struct ProductionPlan {
     site: Site,
     producer: Option<ObjectId>,
+    missing_since: Option<u64>,
     deadline: u64,
+}
+
+// Foundations are created on admission, before the builder travels.
+// A waiting Shift order has not reached the simulation yet.
+fn missing_foundation(since: &mut Option<u64>, waiting: bool, now: u64) -> bool {
+    if waiting {
+        *since = None;
+        return false;
+    }
+    now.saturating_sub(*since.get_or_insert(now)) >= 90
+}
+
+#[test]
+fn blueprint_waits_for_dispatch_before_timing_out_missing_foundations() {
+    let mut since = None;
+    assert!(!missing_foundation(&mut since, false, 10));
+    assert!(!missing_foundation(&mut since, true, 300));
+    assert!(!missing_foundation(&mut since, false, 400));
+    assert!(!missing_foundation(&mut since, false, 489));
+    assert!(missing_foundation(&mut since, false, 490));
 }
 
 enum Decision {
@@ -491,6 +512,7 @@ impl Schedule {
         self.factories.push(ProductionPlan {
             site: site.clone(),
             producer: None,
+            missing_since: None,
             deadline: now + 30 * 600,
         });
     }
@@ -590,6 +612,7 @@ impl BuildPlans {
         }
         let mut order = None;
         let mut skipped = 0;
+        let mut unstarted = Vec::new();
         self.schedule.factories.retain_mut(|plan| {
             if now > plan.deadline {
                 skipped += plan.site.jobs.len();
@@ -615,7 +638,18 @@ impl BuildPlans {
                     )
             });
             let Some(target) = target else {
-                return plan.producer.is_none();
+                if plan.producer.is_some() {
+                    return false;
+                }
+                if missing_foundation(
+                    &mut plan.missing_since,
+                    engine.planned_orders.site_waiting_at(plan.site.position),
+                    now,
+                ) {
+                    unstarted.push(plan.site.clone());
+                    return false;
+                }
+                return true;
             };
             plan.producer = Some(target.id);
             if target.under_construction {
@@ -639,6 +673,11 @@ impl BuildPlans {
             plan.site.jobs.remove(0);
             !plan.site.jobs.is_empty()
         });
+        if !unstarted.is_empty() {
+            self.remember();
+            self.staged.extend(unstarted);
+            engine.host_push_info_message("Construction did not start · Returned to plan");
+        }
         if skipped > 0 {
             engine.host_push_info_message(&format!("Blueprint · {skipped} unavailable or expired"));
         }
