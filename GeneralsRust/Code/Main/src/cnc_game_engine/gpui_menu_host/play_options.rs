@@ -204,8 +204,8 @@ const SETTINGS: &[Choice] = &[
     Choice {
         key: "ModernDamage",
         title: "Offscreen damage alerts",
-        values: &[1, 0],
-        labels: &["On", "Off"],
+        values: &[1, 2, 0],
+        labels: &["Radar preview", "Arrow only", "Off"],
     },
     Choice {
         key: "ModernHealth",

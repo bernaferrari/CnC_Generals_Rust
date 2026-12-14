@@ -351,13 +351,13 @@ impl GeneralsGpuiHostView {
         let panel_w = side.map_or(width * 0.52, |s| s.width);
         let panel_h = side.map_or_else(
             || engine.control_bar.native_panel_height(width),
-            |s| s.grid_h,
+            |s| s.visible_grid_h(),
         );
         let mut grid = div()
             .id("native-command-grid")
             .absolute()
             .left(px(side.map_or(width * 0.24, |s| s.x)))
-            .bottom(px(side.map_or(0., |s| height - s.grid_y() - s.grid_h)))
+            .bottom(px(side.map_or(0., |s| height - s.deck_end())))
             .w(px(panel_w))
             .h(px(panel_h))
             .occlude();
@@ -373,10 +373,8 @@ impl GeneralsGpuiHostView {
             }
         } else if let Some(side) = side
             && commands.len() == shortcuts
-            && engine.modern_production_enabled()
+            && side.shows_quick_selection()
             && let Some(frame) = engine.last_presentation_frame.as_ref()
-            && frame.local_is_alive
-            && frame.selected.is_empty()
         {
             grid =
                 grid.child(side.quick_selection(frame, engine.host_direct_visual_world_epoch, cx));
@@ -403,10 +401,11 @@ impl GeneralsGpuiHostView {
                     .p(px(4.))
                     .gap(px(4.))
                     .flex_col_reverse();
+                let offset = (s.portrait_w - 1.).max(0.);
                 if s.left {
-                    rack.left(px(s.width - 1.)).rounded_r_md()
+                    rack.left(px(offset)).rounded_r_md()
                 } else {
-                    rack.right(px(s.width - 1.)).rounded_l_md()
+                    rack.right(px(offset)).rounded_l_md()
                 }
             })
             .bottom(px(tray_bottom))
@@ -447,7 +446,7 @@ impl GeneralsGpuiHostView {
                         let pitch = shortcut_h + 4.;
                         (
                             height - tray_bottom - 1. - (index - 13) as f32 * pitch,
-                            shortcut_w + 9.,
+                            shortcut_w + 9. + s.portrait_w - s.width,
                         )
                     };
                     preview = Some(dock_tip(data, seconds, key, s, y, inset));

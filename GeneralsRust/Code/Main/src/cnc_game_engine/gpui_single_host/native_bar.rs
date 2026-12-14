@@ -105,6 +105,96 @@ pub(super) fn formatted_supplies(value: u64) -> String {
     output
 }
 
+// Both levels share a scale. Leave headroom for new supply, but keep
+// the demand marker visible even during a complete outage.
+fn power_levels(supply: i32, demand: i32) -> (f32, f32) {
+    let range = (supply.max(demand).max(8) as f32 * 1.15).ceil();
+    (supply.max(0) as f32 / range, demand.max(0) as f32 / range)
+}
+
+fn power_rail(
+    side: super::native_side::SideHud,
+    supply: i32,
+    demand: i32,
+    tips: bool,
+) -> impl IntoElement {
+    let (capacity, load) = power_levels(supply, demand);
+    let deficit = demand > supply;
+    let tint = if deficit {
+        0xff644dff
+    } else if demand == supply && demand > 0 {
+        0xffce58ff
+    } else {
+        0x4de1a3ff
+    };
+    let w = side.power_w - 2.;
+    let h = side.cash_y - 18.;
+    let bar_h = h - w - 6.;
+    let segments = (bar_h / 5.).round().clamp(12., 48.) as usize;
+    let hint = HudTip::new(
+        "Power".into(),
+        format!("{demand} used · {supply} produced"),
+        if deficit { "Low power" } else { "" },
+    );
+    div()
+        .id("side-power")
+        .absolute()
+        .top(px(9.))
+        .left(px(if side.left { side.width - 9. - w } else { 9. }))
+        .w(px(w))
+        .h(px(h))
+        .bg(rgba(0x030d13ff))
+        .border_1()
+        .border_color(rgba(0x456379ff))
+        .rounded(px(2.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_between()
+        .py(px(2.))
+        .child(
+            div()
+                .relative()
+                .w(px(w - 7.))
+                .h(px(bar_h))
+                .flex()
+                .flex_col_reverse()
+                .gap(px(1.))
+                .children((0..segments).map(|i| {
+                    let filled = (capacity * segments as f32).ceil() as usize;
+                    let used = (load * segments as f32).ceil() as usize;
+                    let color = if i < filled {
+                        tint
+                    } else if i < used {
+                        0xa83226ff
+                    } else {
+                        0x1e3944ff
+                    };
+                    div().w_full().flex_1().bg(rgba(color))
+                }))
+                .when(demand > 0, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .bottom(px((bar_h * load).round()))
+                            .left(px(-3.))
+                            .w(px(w - 1.))
+                            .h(px(2.))
+                            .bg(rgba(0xffe6a1ff)),
+                    )
+                }),
+        )
+        .child(
+            gpui_kit::component::Icon::default()
+                .path("icons/zap.svg")
+                .size(px(w - 3.))
+                .text_color(rgba(if deficit { tint } else { 0xffd374ff })),
+        )
+        .when(tips, |d| {
+            d.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
+        })
+}
+
 fn health_label(current: f32, maximum: f32) -> String {
     let current = current.max(0.).ceil();
     if current >= maximum.ceil() {
@@ -160,23 +250,6 @@ pub(super) fn meter(fraction: f32, color: u32) -> gpui::Div {
         )
 }
 
-fn segmented_meter(ratio: f32, color: u32) -> gpui::Div {
-    div().w_full().flex().gap(px(2.)).children((0..8).map(|i| {
-        div()
-            .flex_1()
-            .h(px(5.))
-            .rounded(px(1.))
-            .overflow_hidden()
-            .bg(rgba(0x314960ff))
-            .child(
-                div()
-                    .h_full()
-                    .w(relative((ratio * 8. - i as f32).clamp(0., 1.)))
-                    .bg(rgba(color)),
-            )
-    }))
-}
-
 impl GeneralsGpuiHostView {
     pub(super) fn native_damage(
         &self,
@@ -196,31 +269,81 @@ impl GeneralsGpuiHostView {
                 screen_h - engine.control_bar.native_panel_height(width) - 34.,
             )
         };
-        let (x, y, glyph, opacity, position) = engine.native_damage_button(usable, height)?;
-        let x = left + x;
+        let (x, y, glyph, opacity, position, target) =
+            engine.native_damage_button(usable, height)?;
         let epoch = engine.host_direct_visual_world_epoch;
+        let preview =
+            if engine.modern_setting("ModernDamage", 1) == 1 && usable >= 360. && height >= 240. {
+                self.radar.damage_preview(position, 146., 60.)
+            } else {
+                None
+            };
         let mut alert = div()
             .id("hud-damage-alert")
             .absolute()
-            .left(px(x - 15.))
-            .top(px(y - 15.))
-            .size(px(30.))
             .occlude()
             .flex()
             .items_center()
             .justify_center()
             .cursor_pointer()
             .rounded_md()
-            .bg(rgba(0x341d14f2))
+            .overflow_hidden()
+            .bg(rgba(0x241916f7))
             .border_1()
             .border_color(rgba(0xff9551ff))
-            .text_size(px(24.))
-            .line_height(px(24.))
             .font_weight(FontWeight::BOLD)
             .text_color(rgba(0xffbc79ff))
             .opacity(opacity)
-            .hover(|s| s.bg(rgba(0x703719ff)))
-            .child(glyph);
+            .hover(|s| s.bg(rgba(0x703719ff)));
+        alert = if let Some(map) = preview {
+            let victim = engine.presentation_ro(target);
+            let name = victim
+                .map(|o| engine.hud_template_label(&o.template_name))
+                .unwrap_or_else(|| "Last position".to_string());
+            let hp = victim.map_or(0., |o| {
+                (o.health_current / o.health_max.max(1.)).clamp(0., 1.)
+            });
+            alert
+                .left(px(left + (x - 74.).clamp(8., usable - 156.)))
+                .top(px((y - 55.).clamp(8., height - 118.)))
+                .w(px(148.))
+                .h(px(110.))
+                .flex_col()
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(22.))
+                        .px(px(8.))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .text_size(px(12.))
+                        .child("Under attack")
+                        .child(div().text_size(px(18.)).child(glyph)),
+                )
+                .child(map)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(8.))
+                        .w_full()
+                        .h(px(22.))
+                        .text_size(px(11.))
+                        .text_color(rgba(0xf1f7ffff))
+                        .child(div().truncate().child(name)),
+                )
+                .child(meter(hp, health_tone(hp)))
+        } else {
+            alert
+                .left(px(left + x - 15.))
+                .top(px(y - 15.))
+                .size(px(30.))
+                .text_size(px(24.))
+                .line_height(px(24.))
+                .child(glyph)
+        };
         if !engine.receiving_tooltips_disabled() {
             alert = alert.tooltip(|_, cx| {
                 cx.new(|_| {
@@ -305,23 +428,14 @@ impl GeneralsGpuiHostView {
             .when_some(side, |d, s| {
                 // Only the two opaque islands own pointer events. Terrain in
                 // between remains available to orders, selection and zoom.
-                d.child(self.housing.backing(s, window))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .w_full()
-                            .h(px(s.deck_end()))
-                            .occlude(),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .bottom_0()
-                            .w_full()
-                            .h(px(s.detail_h))
-                            .occlude(),
-                    )
+                d.child(self.housing.backing(s, window)).child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .w_full()
+                        .h(px(s.deck_end()))
+                        .occlude(),
+                )
             })
             .border_color(rgba(0x6588a6ff))
             .text_size(px(font))
@@ -340,15 +454,13 @@ impl GeneralsGpuiHostView {
                       action: fn(&mut CnCGameEngine)| {
             let accent = count.is_some_and(|n| n > 0);
             let tip = HudTip::new(label.into(), help.into(), "");
+            // The primary action is always written out. Only add a symbol
+            // alongside it when it leaves room for the count.
             let icon = match id {
-                "hud-menu" => Some("icons/pause.svg"),
-                "hud-briefing" if label == "Briefing" => Some("icons/file-text.svg"),
-                "hud-briefing" => Some("icons/users.svg"),
-                "hud-rank" => Some("icons/star.svg"),
-                "hud-idle" => Some("icons/clock.svg"),
+                "hud-rank" if side.is_some_and(|s| s.width >= 208.) => Some("icons/star.svg"),
+                "hud-idle" if side.is_some() => Some("icons/hard-hat.svg"),
                 _ => None,
             };
-            let icon = icon.filter(|_| side.is_some());
             let pressed = steel(0x061420ff, 0x16394eff);
             let idle = if accent {
                 steel(0x936327ff, 0x382214ff)
@@ -358,10 +470,12 @@ impl GeneralsGpuiHostView {
             let highlighted = steel(0x416f85ff, 0x133548ff);
             div()
                 .id(id)
-                .h(px(side.map_or(25., |s| (s.actions_h - 7.).max(21.))))
-                .when(side.is_some(), |d| d.flex_1().justify_center())
-                .when(side.is_some() && id == "hud-density", |d| {
-                    d.flex_none().w(px(font * 2.))
+                .h(px(side.map_or(25., |s| s.action_h())))
+                .when_some(side, |d, s| {
+                    d.flex_1()
+                        .justify_center()
+                        .text_size(px(if s.width < 170. { 10. } else { font }))
+                        .whitespace_nowrap()
                 })
                 .rounded(px(4.))
                 .flex()
@@ -422,7 +536,7 @@ impl GeneralsGpuiHostView {
                             .size(px(font + 3.)),
                     )
                 })
-                .when(icon.is_none(), |d| d.child(label))
+                .child(label)
                 .children(count.map(|value| {
                     div()
                         .min_w(px(15.))
@@ -488,7 +602,7 @@ impl GeneralsGpuiHostView {
                     .left_0()
                     .top(px(s.cash_y + s.cash_h))
                     .w_full()
-                    .h(px(s.power_h + s.actions_h))
+                    .h(px(s.actions_h))
                     .flex_col()
                     .gap_0()
                     .px(px(6.))
@@ -516,7 +630,11 @@ impl GeneralsGpuiHostView {
             }
             let idle_button = button(
                 "hud-idle",
-                if compact { "Idle" } else { "Idle builders" },
+                if compact || side.is_some() {
+                    "Idle"
+                } else {
+                    "Idle builders"
+                },
                 Some(idle as u32),
                 if modern {
                     "Select the next idle builder (.) or the previous one (,)"
@@ -533,7 +651,12 @@ impl GeneralsGpuiHostView {
             if modern || low {
                 left = left.child(button(
                     "hud-density",
-                    if low { "+" } else { "−" },
+                    match (side.is_some(), low) {
+                        (true, true) => "Expand",
+                        (true, false) => "Shrink",
+                        (false, true) => "+",
+                        (false, false) => "−",
+                    },
                     None,
                     if low {
                         "Expand the command bar"
@@ -546,7 +669,8 @@ impl GeneralsGpuiHostView {
                     },
                 ));
             }
-            if frame.local_power_consumed > 0 || frame.local_power_produced > 0 {
+            if side.is_none() && (frame.local_power_consumed > 0 || frame.local_power_produced > 0)
+            {
                 let used = frame.local_power_consumed;
                 let supplied = frame.local_power_produced;
                 let margin = i64::from(supplied) - i64::from(used);
@@ -577,7 +701,6 @@ impl GeneralsGpuiHostView {
                 right = right.child(
                     div()
                         .id("hud-energy")
-                        .when_some(side, |d, s| d.w_full().h(px(s.power_h)))
                         .flex()
                         .flex_col()
                         .justify_center()
@@ -608,12 +731,13 @@ impl GeneralsGpuiHostView {
                 right.child(
                     div()
                         .flex()
-                        .items_center()
+                        .flex_col()
+                        .justify_center()
                         .gap(px(2.))
                         .w_full()
                         .h(px(s.actions_h))
-                        .child(shortcuts.gap(px(2.)))
-                        .child(actions.w(px((s.width - 14.) * 0.51)).child(rank)),
+                        .child(shortcuts.flex_none().w_full().gap(px(2.)))
+                        .child(actions.w_full().child(rank)),
                 )
             } else {
                 right.child(rank)
@@ -762,7 +886,18 @@ impl GeneralsGpuiHostView {
                     }
                     cx.notify();
                 }));
-            strip.child(home).children(side_cash).child(right)
+            strip
+                .child(home)
+                .children(side_cash)
+                .child(right)
+                .when(s.power_w > 0., |d| {
+                    d.child(power_rail(
+                        s,
+                        frame.local_power_produced,
+                        frame.local_power_consumed,
+                        tips,
+                    ))
+                })
         } else {
             strip.child(tools.child(right))
         };
@@ -863,13 +998,17 @@ impl GeneralsGpuiHostView {
         }
         let mut detail = div()
             .absolute()
-            .bottom(px(if side.is_some() { 6. } else { 0. }))
+            .bottom_0()
             .right_0()
             .w(px(detail_width))
             .h(px(height))
             .when(side.is_none(), |d| d.border_l_1())
             .when(side.is_some(), |d| {
-                d.right(px(6.)).bg(steel(0x07121cff, 0x142a38ff))
+                d.right_0()
+                    .w(px(detail_width + 12.))
+                    .occlude()
+                    .border_1()
+                    .bg(steel(0x07121cff, 0x142a38ff))
             })
             .border_color(rgba(0x304761ff))
             .p(px(padding))
@@ -944,6 +1083,14 @@ impl GeneralsGpuiHostView {
                     );
                 }
                 detail = detail
+                    .when_some(side, |d, s| {
+                        let w = s.portrait_w;
+                        d.w(px(w))
+                            .h(px((w * 0.61).round()))
+                            .right(px(if s.left { s.width - w } else { 0. }))
+                            .border_color(rgba(0x66899aff))
+                            .text_size(px((font - 1.).max(10.)))
+                    })
                     .p_0()
                     .gap_0()
                     .when_some(image, |d, art| {
@@ -1274,70 +1421,18 @@ impl GeneralsGpuiHostView {
                 );
             }
         } else if side.is_some() {
-            let progress = frame.local_rank_progress_percent().clamp(0, 100);
-            let clock = crate::gpui_menu::match_clock(frame.total_play_time_seconds as u32);
-            detail = detail
-                .px(px(font))
-                .gap(px(font * 0.65))
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .items_center()
-                        .child(
-                            div()
-                                .font_weight(FontWeight::BOLD)
-                                .text_size(px(font + 2.))
-                                .text_color(rgba(0xffce80ff))
-                                .child(format!("Rank {}", frame.local_rank_level)),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap_1()
-                                .child(
-                                    gpui_kit::component::Icon::default()
-                                        .path("icons/clock.svg")
-                                        .size(px(font + 2.)),
-                                )
-                                .child(clock),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .flex()
-                                .justify_between()
-                                .text_color(rgba(0xa7bfd3ff))
-                                .child("Experience")
-                                .child(format!("{progress}%")),
-                        )
-                        .child(segmented_meter(progress as f32 / 100., 0xffce80ff)),
-                );
+            return Some(strip.into_any_element());
         } else {
-            let seconds = frame.total_play_time_seconds as u32;
             detail = detail
                 .child(
                     div()
                         .text_color(rgba(0xffce80ff))
-                        .child(format!("Rank  {}", frame.local_rank_level)),
+                        .child(format!("Rank {}", frame.local_rank_level)),
                 )
                 .child(meter(
                     frame.local_rank_progress_percent() as f32 / 100.,
                     0xffce80ff,
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .justify_between()
-                        .child(div().text_color(rgba(0xa3bbceff)).child("Match time"))
-                        .child(crate::gpui_menu::match_clock(seconds)),
-                );
+                ));
         }
         Some(strip.child(detail).into_any_element())
     }
@@ -1347,6 +1442,16 @@ impl GeneralsGpuiHostView {
 mod tests {
     use super::*;
     use game_client::gui::control_bar::ControlBar;
+
+    #[test]
+    fn side_power_keeps_supply_and_demand_comparable() {
+        assert_eq!(power_levels(0, 0), (0., 0.));
+        for (supply, demand) in [(5, 0), (0, 5), (12, 7), (7, 12), (31, 31)] {
+            let (fill, mark) = power_levels(supply, demand);
+            assert_eq!(fill.total_cmp(&mark), supply.cmp(&demand));
+            assert!(fill < 1. && mark < 1.);
+        }
+    }
 
     #[test]
     fn health_displays_one_number_at_full_strength() {

@@ -63,7 +63,7 @@ Group jumps preserve zoom and favor the main squad when a scout splits off. Comm
 
 ### HUD and settings
 
-**Options → Display → HUD position** moves the native GPUI radar and commands to the **Bottom**, **Right** or **Left**. Bottom is the default. Press **Accept** to apply the change to this profile. On either side, the radar and commands sit at the top and the selection panel sits at the bottom. The battlefield between them accepts orders and selection. Use the minus button to shrink the panels. The house beside the balance returns the camera to your base while preserving selection. Hover a command to see its description on the battlefield side of the panel. Click the balance to open production even when the queue is empty. Replay playback uses the bottom layout for its observer controls. The original WND HUD has no docking setting.
+**Options → Display → HUD position** moves the native GPUI radar and commands to the **Bottom**, **Right** or **Left**. Bottom is the default. Press **Accept** to apply the change to this profile. On either side, the radar and commands sit at the top and the selection panel sits at the bottom. The battlefield between them accepts orders and selection. Use **Shrink** or **Expand** to change the panel size. The vertical gauge beside the radar shows generated power and marks consumption. Hover it for exact values. The house beside the balance returns the camera to your base while preserving selection. Hover a command to see its description on the battlefield side of the panel. Click the balance to open production even when the queue is empty. Replay playback uses the bottom layout for its observer controls. The original WND HUD has no docking setting.
 
 Use **Ctrl+F** or **Command+F** in Options to find settings across tabs. **Escape** clears a search first. The shortcut guide follows the pending bindings so you can review them before accepting.
 
@@ -78,6 +78,8 @@ The main menu’s **Options → Mods** page shows the current profile’s Mods f
 **Key bindings** swaps letter shortcuts in Classic shortcuts mode. The same swap applies to modified letter shortcuts. Grid follows the two visible command rows from left to right with QWERTYU and ASDFGHJ. WASD swaps those four letters with the arrow keys for camera movement. The original actions remain accessible on the arrows. Text entry retains the normal keyboard layout.
 
 **Accessibility** offers health bar visibility, team contrast, offscreen damage alerts, reduced motion, pointer highlights and separate battlefield text and cinematic caption sizes.
+
+With modern controls, **Offscreen damage alerts** defaults to **Radar preview**. When a local unit or building takes damage outside the view, the screen edge shows a magnified section of the live radar for up to four simulation seconds after the latest hit. Click it to focus the location and keep your selection. The preview respects fog of war and falls back to a direction arrow when radar is offline or space is limited. Choose **Arrow only** or **Off** for fewer interruptions.
 
 The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
 

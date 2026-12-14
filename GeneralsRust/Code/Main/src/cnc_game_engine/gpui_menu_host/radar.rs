@@ -305,6 +305,46 @@ impl Radar {
         !self.is_empty() && x >= mx && x < mx + mw && y >= my && y < my + mh
     }
 
+    // Reuse the radar textures, including shroud. The preview has no independent
+    // access to world objects and cannot reveal contacts through fog.
+    fn detail_rect(&self, position: glam::Vec3, w: f32, h: f32) -> Option<Rect> {
+        let lo = self.extent.lo;
+        let hi = self.extent.hi;
+        let (dx, dz) = (hi.x - lo.x, hi.y - lo.y);
+        if self.is_empty() || dx <= 0. || dz <= 0. || !position.is_finite() {
+            return None;
+        }
+        let scale = w / (dx.max(dz) * 0.26).clamp(180., 800.);
+        Some(Rect(
+            (w * 0.5 - (position.x - lo.x) * scale).round() as i32,
+            (h * 0.5 - (hi.y - position.z) * scale).round() as i32,
+            (dx * scale).round() as i32,
+            (dz * scale).round() as i32,
+        ))
+    }
+
+    pub(in crate::cnc_game_engine) fn damage_preview(
+        &self, position: glam::Vec3, w: f32, h: f32,
+    ) -> Option<Div> {
+        let rect = self.detail_rect(position, w, h)?;
+        let mut map = rect.layer(1., 1.);
+        for image in &self.layers {
+            map = map.child(img(image.as_ref()?.clone()).absolute().inset_0()
+                .size_full().aspect_ratio(rect.2 as f32 / rect.3 as f32)
+                .object_fit(ObjectFit::Fill));
+        }
+        Some(div().relative().w(px(w)).h(px(h)).overflow_hidden()
+            .bg(rgb(0x071321)).child(map)
+            .children((-3..=3).map(|i| div().absolute().top_0().h_full()
+                .left(px(w * 0.5 + i as f32 * 20.)).w(px(1.)).bg(rgba(0x99def933))))
+            .children((-1..=1).map(|i| div().absolute().left_0().w_full()
+                .top(px(h * 0.5 + i as f32 * 20.)).h(px(1.)).bg(rgba(0x99def933))))
+            .child(div().absolute().left(px(w * 0.5 - 10.)).top(px(h * 0.5 - 10.))
+                .size(px(20.)).rounded_full().border_2().border_color(rgb(0xff9859)))
+            .child(div().absolute().left(px(w * 0.5 - 2.)).top(px(h * 0.5 - 2.))
+                .size(px(4.)).rounded_full().bg(rgb(0xffefe4))))
+    }
+
     pub(crate) fn paint(&self, mut layer: Div, sx: f32, sy: f32) -> Div {
         if self.is_empty() {
             return layer;
@@ -398,6 +438,11 @@ mod tests {
         let frame = NativeRadarFrame::capture(camera, &owner, Some(&ui));
         let mut radar = Radar::default();
         radar.capture_rect(&frame, Rect(0, 0, 130, 130)).unwrap();
+        // North is up. Ground coordinates use X/Z, altitude has no influence.
+        let pos = glam::Vec3::new(64., 91., 96.);
+        let Rect(x, y, w, h) = radar.detail_rect(pos, 180., 80.).unwrap();
+        assert_eq!((x + w / 4, y + h / 4), (90, 40));
+        assert!(Radar::default().detail_rect(pos, 180., 80.).is_none());
         assert!(radar.native_hit(65, 65));
         assert!(!radar.native_hit(65, 8));
         assert!(!radar.native_hit(130, 65));

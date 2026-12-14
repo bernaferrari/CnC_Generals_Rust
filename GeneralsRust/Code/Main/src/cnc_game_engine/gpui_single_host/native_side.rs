@@ -5,6 +5,13 @@ use crate::game_logic::KindOf;
 use crate::presentation_frame::{PresentationFrame, RenderableObject};
 use gpui::FontWeight;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Deck {
+    Commands,
+    QuickSelection,
+    Empty,
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct SideHud {
     pub(super) left: bool,
@@ -13,21 +20,26 @@ pub(super) struct SideHud {
     pub(super) screen_h: f32,
     pub(super) cash_y: f32,
     pub(super) cash_h: f32,
-    pub(super) power_h: f32,
+    pub(super) power_w: f32,
     pub(super) actions_h: f32,
     pub(super) detail_h: f32,
     pub(super) grid_h: f32,
+    deck: Deck,
+    pub(super) portrait_w: f32,
 }
 
 impl SideHud {
     fn layout(screen_w: f32, screen_h: f32, width: f32, left: bool) -> Self {
         let scale = (width / 215.).clamp(0.9, 1.8).min(screen_h / 455.);
         let cash_h = (38. * scale).round();
-        let power_h = (24. * scale).round();
-        let actions_h = (34. * scale).round();
-        let free = screen_h - cash_h - power_h - actions_h;
+        let power_w = (18. * scale).round();
+        // Two equal rows, a two-pixel gutter and three pixels of trim above and below.
+        let actions_h = 2. * (26. * scale).round() + 8.;
+        let free = screen_h - cash_h - actions_h;
         let grid_h = (width * 0.96).min(free * 0.45).round();
-        let radar_h = width.min(free - grid_h - (108. * scale).round()).max(0.);
+        let radar_h = (width - power_w)
+            .min(free - grid_h - (108. * scale).round())
+            .max(0.);
         let detail_h = (free - grid_h - radar_h).min((width * 0.68).round());
         Self {
             left,
@@ -36,23 +48,46 @@ impl SideHud {
             screen_h,
             cash_y: radar_h,
             cash_h,
-            power_h,
+            power_w,
             actions_h,
             detail_h,
             grid_h,
+            deck: Deck::Commands,
+            portrait_w: width,
         }
     }
 
     pub(super) fn grid_y(self) -> f32 {
-        self.cash_y + self.cash_h + self.power_h + self.actions_h
+        self.cash_y + self.cash_h + self.actions_h
+    }
+
+    pub(super) fn action_h(self) -> f32 {
+        (self.actions_h - 8.) / 2.
+    }
+
+    pub(super) fn shows_quick_selection(self) -> bool {
+        self.deck == Deck::QuickSelection
+    }
+
+    pub(super) fn visible_grid_h(self) -> f32 {
+        match self.deck {
+            Deck::Commands => self.grid_h,
+            Deck::QuickSelection => (self.width * 0.36).clamp(58., 100.).round(),
+            Deck::Empty => 6.,
+        }
     }
 
     pub(super) fn deck_end(self) -> f32 {
-        self.grid_y() + self.grid_h
+        self.grid_y() + self.visible_grid_h()
     }
 
     pub(super) fn radar(self) -> [f32; 4] {
-        [self.x + 9., 9., self.width - 18., self.cash_y - 18.]
+        [
+            self.x + 9. + if self.left { 0. } else { self.power_w },
+            9.,
+            self.width - 18. - self.power_w,
+            self.cash_y - 18.,
+        ]
     }
 
     pub(super) fn command(self, slot: usize) -> [f32; 4] {
@@ -114,33 +149,51 @@ impl SideHud {
         }
         let font = (self.width / 18.).clamp(11., 20.);
         let labels = ["Builders", "Infantry", "Vehicles", "Aircraft"];
+        let icons = [
+            "icons/hard-hat.svg",
+            "icons/user.svg",
+            "icons/truck.svg",
+            "icons/plane.svg",
+        ];
         let cell = |index: usize| {
             let enabled = counts[index] > 0;
             div()
                 .id(("hud-quick-select", index))
                 .flex_1()
                 .h_full()
-                .rounded_sm()
+                .rounded(px(3.))
                 .border_1()
-                .border_color(rgba(if enabled { 0x375978ff } else { 0x1f354bff }))
-                .bg(rgba(if enabled { 0x122b44ff } else { 0x0b1b2cff }))
+                .border_color(rgba(if enabled { 0x518397ff } else { 0x273945ff }))
+                .bg(rgba(if enabled { 0x123346ff } else { 0x08141eff }))
+                .text_color(rgba(if enabled { 0xb4ecffff } else { 0x546d7cff }))
                 .flex()
-                .flex_col()
                 .items_center()
                 .justify_center()
+                .gap(px(2.))
                 .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_size(px(font + 4.))
-                        .text_color(rgba(if enabled { 0xffd58aff } else { 0x8097acff }))
-                        .child(counts[index].to_string()),
+                    gpui_kit::component::Icon::default()
+                        .path(icons[index])
+                        .size(px(font + 3.)),
                 )
-                .child(
-                    div()
-                        .text_size(px(font))
-                        .text_color(rgba(if enabled { 0xd8e6f6ff } else { 0x8ca1b6ff }))
-                        .child(labels[index]),
-                )
+                .when(enabled, |d| {
+                    d.child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_size(px(font))
+                            .text_color(rgba(0xffd58aff))
+                            .child(counts[index].to_string()),
+                    )
+                })
+                .tooltip(move |_, cx| {
+                    cx.new(|_| {
+                        super::native_commands::HudTip::new(
+                            labels[index].into(),
+                            format!("{} available", counts[index]),
+                            "",
+                        )
+                    })
+                    .into()
+                })
                 .when(enabled, |d| {
                     d.cursor_pointer()
                         .hover(|d| d.bg(rgba(0x21425eff)).border_color(rgba(0x96c0dcff)))
@@ -173,22 +226,35 @@ impl SideHud {
                         }))
                 })
         };
+        let progress = frame.local_rank_progress_percent().clamp(0, 100);
         div()
             .flex()
             .flex_col()
-            .gap_1()
             .size_full()
-            .p(px(8.))
+            .px(px(7.))
+            .pb(px(6.))
+            .gap(px(3.))
+            .child(div().flex().flex_1().gap(px(3.)).children((0..4).map(cell)))
             .child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
                     .text_size(px(font))
-                    .line_height(px(font + 4.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(rgba(0xb3c9deff))
-                    .child("Quick selection"),
+                    .line_height(px(font + 3.))
+                    .text_color(rgba(0xffd28aff))
+                    .child(
+                        gpui_kit::component::Icon::default()
+                            .path("icons/chevrons-up.svg")
+                            .size(px(font + 2.)),
+                    )
+                    .child(frame.local_rank_level.to_string())
+                    .child(
+                        div()
+                            .flex_1()
+                            .child(super::native_bar::meter(progress as f32 / 100., 0xffc562ff)),
+                    ),
             )
-            .child(div().flex().flex_1().gap_1().child(cell(0)).child(cell(1)))
-            .child(div().flex().flex_1().gap_1().child(cell(2)).child(cell(3)))
             .into_any_element()
     }
 }
@@ -207,13 +273,34 @@ impl CnCGameEngine {
             self.control_bar.native_side_width(w, h),
             self.left_hud(),
         );
-        if self
-            .last_presentation_frame
-            .as_ref()
-            .is_some_and(|frame| frame.local_power_consumed == 0 && frame.local_power_produced == 0)
-        {
+        if self.last_presentation_frame.as_ref().is_some_and(|frame| {
+            frame.local_team() == crate::game_logic::Team::GLA
+                && frame.local_power_consumed == 0
+                && frame.local_power_produced == 0
+        }) {
             // Omit the gauge when there is no grid.
-            side.power_h = 0.;
+            side.cash_y += side
+                .power_w
+                .min((h - side.deck_end() - side.detail_h).max(0.));
+            side.power_w = 0.;
+        }
+        if let Some(frame) = self.last_presentation_frame.as_ref() {
+            if frame.selected.is_empty() {
+                if self.control_bar.get_context().available_commands.is_empty() {
+                    side.deck = if self.modern_production_enabled() && frame.local_is_alive {
+                        Deck::QuickSelection
+                    } else {
+                        Deck::Empty
+                    };
+                }
+                side.portrait_w = 0.;
+            } else if frame.selected.len() == 1
+                && self
+                    .presentation_ro(frame.selected[0])
+                    .is_some_and(|o| !frame.is_owned_by_local(o) || o.production_queue.is_empty())
+            {
+                side.portrait_w = (side.width * 0.82).max(144.).min(side.width).round();
+            }
         }
         Some(side)
     }
@@ -244,14 +331,42 @@ mod tests {
             let side = SideHud::layout(1280., 800., 204., false);
             let image = housing_pixels(side, scale);
             let top = (side.deck_end() * scale) as u32;
-            let bottom = ((side.screen_h - side.detail_h) * scale) as u32;
-            assert!(bottom > top + 40);
+            assert_eq!(image.height(), top);
+            assert!(side.screen_h - side.detail_h > side.deck_end() + 40.);
+            let idle = SideHud {
+                deck: Deck::QuickSelection,
+                ..side
+            };
+            assert!(idle.deck_end() < side.deck_end());
             for x in 0..image.width() {
                 assert_eq!(image.get_pixel(x, top - 1)[3], 255);
-                assert_eq!(image.get_pixel(x, bottom)[3], 255);
-                for y in top..bottom {
-                    assert_eq!(image.get_pixel(x, y)[3], 0);
-                }
+            }
+        }
+    }
+
+    #[test]
+    fn side_hud_fits_both_control_rows_at_each_density() {
+        for (w, h) in [(640., 480.), (960., 600.), (1280., 800.), (3840., 2160.)] {
+            for density in [0.84, 1.] {
+                let width = ((h * 0.255_f32).clamp(176., 480.) * density)
+                    .max(156.)
+                    .round();
+                let side = SideHud::layout(w, h, width, false);
+                assert!(side.action_h() >= 23.);
+                let first = side.cash_y + side.cash_h + 3.;
+                let second = first + side.action_h() + 2.;
+                assert_eq!(second + side.action_h() + 3., side.grid_y());
+                assert!(side.deck_end() + side.detail_h <= h);
+                let quick = SideHud {
+                    deck: Deck::QuickSelection,
+                    ..side
+                };
+                let empty = SideHud {
+                    deck: Deck::Empty,
+                    ..side
+                };
+                assert!(empty.deck_end() < quick.deck_end() && quick.deck_end() < side.deck_end());
+                assert_eq!(empty.radar(), side.radar());
             }
         }
     }
@@ -288,10 +403,8 @@ mod tests {
                 let [x, y, rw, rh] = side.radar();
                 assert!(rh > 80. && x >= 0. && x + rw <= w && y + rh < side.cash_y);
                 assert_eq!(if left { x } else { w - x - rw }, 9.);
-                assert_eq!(
-                    side.grid_y(),
-                    side.cash_y + side.cash_h + side.power_h + side.actions_h
-                );
+                assert_eq!(rw + side.power_w + 18., width);
+                assert_eq!(side.grid_y(), side.cash_y + side.cash_h + side.actions_h);
                 assert!(side.detail_h - 12. >= 83.);
                 assert!(side.grid_y() + side.grid_h <= h - side.detail_h);
                 for slot in 0..16 {
@@ -312,7 +425,7 @@ mod tests {
 /// The image is regenerated on a size or DPI change, never on a logic tick.
 #[derive(Default)]
 pub(super) struct Housing {
-    image: Option<([u32; 7], Arc<gpui::RenderImage>)>,
+    image: Option<([u32; 5], Arc<gpui::RenderImage>)>,
 }
 
 impl Housing {
@@ -322,15 +435,7 @@ impl Housing {
         window: &mut Window,
     ) -> impl IntoElement + use<> {
         let scale = window.scale_factor();
-        let dimensions = [
-            side.width,
-            side.screen_h,
-            side.cash_y,
-            side.grid_y(),
-            side.grid_h,
-            side.detail_h,
-            scale,
-        ];
+        let dimensions = [side.width, side.cash_y, side.grid_y(), side.grid_h, scale];
         let key = dimensions.map(f32::to_bits);
         if self.image.as_ref().is_none_or(|(old, _)| *old != key) {
             if let Some((_, old)) = self.image.take() {
@@ -342,28 +447,35 @@ impl Housing {
                 Arc::new(gpui::RenderImage::new([image::Frame::new(pixels)])),
             ));
         }
-        gpui::img(self.image.as_ref().unwrap().1.clone())
+        div()
             .absolute()
-            .inset_0()
-            .size_full()
-            .object_fit(gpui::ObjectFit::Fill)
+            .top_0()
+            .w_full()
+            .h(px(side.deck_end()))
+            .overflow_hidden()
+            .border_b_1()
+            .border_color(rgba(0x57778bff))
+            .child(
+                gpui::img(self.image.as_ref().unwrap().1.clone())
+                    .absolute()
+                    .top_0()
+                    .w_full()
+                    .h(px(side.grid_y() + side.grid_h))
+                    .object_fit(gpui::ObjectFit::Fill),
+            )
     }
 }
 
 fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
     let w = (s.width * scale).round() as u32;
-    let h = (s.screen_h * scale).round() as u32;
+    let h = ((s.grid_y() + s.grid_h) * scale).round() as u32;
     let top = 0.;
     let bottom = s.cash_y;
     let deck = s.grid_y();
-    let seam = s.deck_end();
-    let foot = s.screen_h - s.detail_h;
+    let seam = deck + s.grid_h;
     image::RgbaImage::from_fn(w, h, |i, j| {
         let x = (i as f32 + 0.5) / scale;
         let y = (j as f32 + 0.5) / scale;
-        if y >= seam && y < foot {
-            return image::Rgba([0; 4]);
-        }
         let edge = x.min(s.width - x);
         let mut noise = (i / 6).wrapping_mul(0x27d4eb2d) ^ j.wrapping_mul(0x9e3779b9);
         noise ^= noise >> 16;
@@ -382,11 +494,7 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
             .abs()
             .min((y - deck - 2.).abs())
             .min((y - top - 1.).abs());
-        let bevel = edge
-            .min(y)
-            .min(s.screen_h - y)
-            .min((seam - y).abs())
-            .min((foot - y).abs());
+        let bevel = edge.min(y).min((seam - y).abs());
         if bevel < 5.5 {
             let v = [5., 72., 171., 106., 66., 35., 48., 80., 44., 15., 4.][(bevel * 2.) as usize];
             let light = 0.84 + 0.16 * (y * 0.049).cos();
@@ -412,13 +520,6 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
         }
         if y > top + 12. && y < bottom - 12. && edge < 10. {
             return steel(28.);
-        }
-        if y >= foot {
-            return steel(if y < foot + 2. {
-                156.
-            } else {
-                49. + 23. * (y * 0.043).cos()
-            });
         }
         if y > deck {
             // Inset perforated tray visible between the command sockets.

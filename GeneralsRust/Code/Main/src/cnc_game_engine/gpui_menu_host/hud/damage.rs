@@ -7,6 +7,8 @@ pub(in crate::cnc_game_engine::gpui_menu_host) struct Alert {
     epoch: u64,
     tick: u32,
     position: Vec3,
+    target: crate::game_logic::ObjectId,
+    lifetime: u32,
 }
 
 #[derive(PartialEq)]
@@ -24,7 +26,14 @@ impl CnCGameEngine {
         &self,
         width: f32,
         height: f32,
-    ) -> Option<(f32, f32, &'static str, f32, Vec3)> {
+    ) -> Option<(
+        f32,
+        f32,
+        &'static str,
+        f32,
+        Vec3,
+        crate::game_logic::ObjectId,
+    )> {
         let alert = self.gpui_menu.as_ref()?.damage.as_ref()?;
         let frame = self.last_presentation_frame.as_ref()?;
         if !self.modern_production_enabled()
@@ -39,7 +48,14 @@ impl CnCGameEngine {
         let camera = &self.game_logic.session_view.camera;
         let marker = alert.marker(self.host_direct_visual_world_epoch, frame.frame.0, camera)?;
         let (x, y) = marker.anchor(camera.viewport.pixel_rect(), width, height)?;
-        Some((x, y, marker.glyph, marker.opacity, alert.position))
+        Some((
+            x,
+            y,
+            marker.glyph,
+            marker.opacity,
+            alert.position,
+            alert.target,
+        ))
     }
 
     pub(in crate::cnc_game_engine) fn observe_modern_damage(&mut self, frame: &PresentationFrame) {
@@ -53,9 +69,22 @@ impl CnCGameEngine {
             }
             return;
         }
+        let preview = self.modern_setting("ModernDamage", 1) == 1;
         let Some(host) = self.gpui_menu.as_mut() else {
             return;
         };
+        let camera = &self.game_logic.session_view.camera;
+        let epoch = self.host_direct_visual_world_epoch;
+        let tick = frame.frame.0;
+        // A visit acknowledges the warning. Panning away again shouldn't
+        // resurrect it, and damage already in view can't replace a distant hit.
+        if host
+            .damage
+            .as_ref()
+            .is_some_and(|a| a.marker(epoch, tick, camera).is_none())
+        {
+            host.damage = None;
+        }
         for event in frame.events.iter().rev() {
             let PresentationEvent::DamageApplied { target, amount, .. } = event else {
                 continue;
@@ -67,12 +96,17 @@ impl CnCGameEngine {
                 && frame.is_owned_by_local(victim)
                 && (victim.is_structure || victim.is_unit)
             {
-                host.damage = Some(Alert {
-                    epoch: self.host_direct_visual_world_epoch,
-                    tick: frame.frame.0,
+                let alert = Alert {
+                    epoch,
+                    tick,
                     position: victim.position,
-                });
-                break;
+                    target: victim.id,
+                    lifetime: if preview { 120 } else { 45 },
+                };
+                if alert.marker(epoch, tick, camera).is_some() {
+                    host.damage = Some(alert);
+                    break;
+                }
             }
         }
     }
@@ -86,14 +120,14 @@ impl Alert {
         camera: &crate::presentation_frame::camera::SessionCamera,
     ) -> Option<Marker> {
         let age = tick.checked_sub(self.tick)?;
-        if self.epoch != epoch || age >= 45 {
+        if self.epoch != epoch || age >= self.lifetime {
             return None;
         }
         let clip = camera.projection_matrix * camera.view_matrix * self.position.extend(1.);
         edge(
             clip,
             camera.viewport.pixel_rect(),
-            ((45 - age) as f32 / 15.).min(1.),
+            ((self.lifetime - age) as f32 / 15.).min(1.),
         )
     }
 }
@@ -193,6 +227,25 @@ impl Hud {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn modern_damage_preview_expires_and_cannot_follow_a_world_change() {
+        let mut camera = crate::presentation_frame::camera::SessionCamera::default();
+        camera.view_matrix = glam::Mat4::IDENTITY;
+        camera.projection_matrix = glam::Mat4::IDENTITY;
+        let alert = Alert {
+            epoch: 7,
+            tick: 200,
+            position: Vec3::X * 2.,
+            target: crate::game_logic::ObjectId(1),
+            lifetime: 120,
+        };
+        assert_eq!(alert.marker(7, 200, &camera).unwrap().opacity, 1.);
+        assert!(alert.marker(7, 319, &camera).unwrap().opacity < 0.1);
+        assert!(alert.marker(7, 320, &camera).is_none());
+        assert!(alert.marker(7, 199, &camera).is_none());
+        assert!(alert.marker(8, 202, &camera).is_none());
+    }
+
     #[test]
     fn native_damage_marker_accounts_for_view_origin_and_retina_scale() {
         let source = (20., 40., 1920., 960.);
