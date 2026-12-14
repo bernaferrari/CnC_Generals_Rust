@@ -11,7 +11,6 @@ pub(super) struct SideHud {
     pub(super) x: f32,
     pub(super) width: f32,
     pub(super) screen_h: f32,
-    pub(super) header_h: f32,
     pub(super) cash_y: f32,
     pub(super) cash_h: f32,
     pub(super) power_h: f32,
@@ -23,21 +22,19 @@ pub(super) struct SideHud {
 impl SideHud {
     fn layout(screen_w: f32, screen_h: f32, width: f32, left: bool) -> Self {
         let scale = (width / 215.).clamp(0.9, 1.8).min(screen_h / 455.);
-        let header_h = (34. * scale).round();
         let cash_h = (38. * scale).round();
         let power_h = (24. * scale).round();
         let actions_h = (34. * scale).round();
-        let free = screen_h - header_h - cash_h - power_h - actions_h;
-        let grid_h = (width * 0.85).min(free * 0.45).round();
-        let radar_h = width.min(free - grid_h - (88. * scale).round()).max(0.);
-        let detail_h = free - grid_h - radar_h;
+        let free = screen_h - cash_h - power_h - actions_h;
+        let grid_h = (width * 0.96).min(free * 0.45).round();
+        let radar_h = width.min(free - grid_h - (108. * scale).round()).max(0.);
+        let detail_h = (free - grid_h - radar_h).min((width * 0.68).round());
         Self {
             left,
             x: if left { 0. } else { screen_w - width },
             width,
             screen_h,
-            header_h,
-            cash_y: header_h + radar_h,
+            cash_y: radar_h,
             cash_h,
             power_h,
             actions_h,
@@ -46,13 +43,16 @@ impl SideHud {
         }
     }
 
+    pub(super) fn grid_y(self) -> f32 {
+        self.cash_y + self.cash_h + self.power_h + self.actions_h
+    }
+
+    pub(super) fn deck_end(self) -> f32 {
+        self.grid_y() + self.grid_h
+    }
+
     pub(super) fn radar(self) -> [f32; 4] {
-        [
-            self.x + 9.,
-            self.header_h + 9.,
-            self.width - 18.,
-            self.cash_y - self.header_h - 18.,
-        ]
+        [self.x + 9., 9., self.width - 18., self.cash_y - 18.]
     }
 
     pub(super) fn command(self, slot: usize) -> [f32; 4] {
@@ -212,8 +212,7 @@ impl CnCGameEngine {
             .as_ref()
             .is_some_and(|frame| frame.local_power_consumed == 0 && frame.local_power_produced == 0)
         {
-            // Factions without a power grid use this space for the portrait.
-            side.detail_h += side.power_h;
+            // Omit the gauge when there is no grid.
             side.power_h = 0.;
         }
         Some(side)
@@ -238,6 +237,24 @@ impl CnCGameEngine {
 mod tests {
     use super::*;
     use game_client::gui::control_bar::ControlBar;
+
+    #[test]
+    fn side_hud_leaves_an_open_strip_across_both_rails() {
+        for scale in [1., 2.] {
+            let side = SideHud::layout(1280., 800., 204., false);
+            let image = housing_pixels(side, scale);
+            let top = (side.deck_end() * scale) as u32;
+            let bottom = ((side.screen_h - side.detail_h) * scale) as u32;
+            assert!(bottom > top + 40);
+            for x in 0..image.width() {
+                assert_eq!(image.get_pixel(x, top - 1)[3], 255);
+                assert_eq!(image.get_pixel(x, bottom)[3], 255);
+                for y in top..bottom {
+                    assert_eq!(image.get_pixel(x, y)[3], 0);
+                }
+            }
+        }
+    }
 
     #[test]
     fn side_hud_quick_selection_keeps_workers_and_aircraft_distinct() {
@@ -272,15 +289,11 @@ mod tests {
                 assert!(rh > 80. && x >= 0. && x + rw <= w && y + rh < side.cash_y);
                 assert_eq!(if left { x } else { w - x - rw }, 9.);
                 assert_eq!(
-                    side.cash_y
-                        + side.cash_h
-                        + side.power_h
-                        + side.actions_h
-                        + side.detail_h
-                        + side.grid_h,
-                    h
+                    side.grid_y(),
+                    side.cash_y + side.cash_h + side.power_h + side.actions_h
                 );
-                assert!(side.detail_h >= 83.);
+                assert!(side.detail_h - 12. >= 83.);
+                assert!(side.grid_y() + side.grid_h <= h - side.detail_h);
                 for slot in 0..16 {
                     let [x, y, cw, ch] = side.command(slot);
                     assert!(cw >= 32. && ch >= 30. && x >= 5. && x + cw <= width - 5.);
@@ -299,7 +312,7 @@ mod tests {
 /// The image is regenerated on a size or DPI change, never on a logic tick.
 #[derive(Default)]
 pub(super) struct Housing {
-    image: Option<([u32; 6], Arc<gpui::RenderImage>)>,
+    image: Option<([u32; 7], Arc<gpui::RenderImage>)>,
 }
 
 impl Housing {
@@ -312,9 +325,10 @@ impl Housing {
         let dimensions = [
             side.width,
             side.screen_h,
-            side.header_h,
             side.cash_y,
-            side.screen_h - side.grid_h,
+            side.grid_y(),
+            side.grid_h,
+            side.detail_h,
             scale,
         ];
         let key = dimensions.map(f32::to_bits);
@@ -339,12 +353,17 @@ impl Housing {
 fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
     let w = (s.width * scale).round() as u32;
     let h = (s.screen_h * scale).round() as u32;
-    let top = s.header_h;
+    let top = 0.;
     let bottom = s.cash_y;
-    let deck = s.screen_h - s.grid_h;
+    let deck = s.grid_y();
+    let seam = s.deck_end();
+    let foot = s.screen_h - s.detail_h;
     image::RgbaImage::from_fn(w, h, |i, j| {
         let x = (i as f32 + 0.5) / scale;
         let y = (j as f32 + 0.5) / scale;
+        if y >= seam && y < foot {
+            return image::Rgba([0; 4]);
+        }
         let edge = x.min(s.width - x);
         let mut noise = (i / 6).wrapping_mul(0x27d4eb2d) ^ j.wrapping_mul(0x9e3779b9);
         noise ^= noise >> 16;
@@ -363,7 +382,11 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
             .abs()
             .min((y - deck - 2.).abs())
             .min((y - top - 1.).abs());
-        let bevel = edge.min(y).min(s.screen_h - y);
+        let bevel = edge
+            .min(y)
+            .min(s.screen_h - y)
+            .min((seam - y).abs())
+            .min((foot - y).abs());
         if bevel < 5.5 {
             let v = [5., 72., 171., 106., 66., 35., 48., 80., 44., 15., 4.][(bevel * 2.) as usize];
             let light = 0.84 + 0.16 * (y * 0.049).cos();
@@ -389,6 +412,13 @@ fn housing_pixels(s: SideHud, scale: f32) -> image::RgbaImage {
         }
         if y > top + 12. && y < bottom - 12. && edge < 10. {
             return steel(28.);
+        }
+        if y >= foot {
+            return steel(if y < foot + 2. {
+                156.
+            } else {
+                49. + 23. * (y * 0.043).cos()
+            });
         }
         if y > deck {
             // Inset perforated tray visible between the command sockets.

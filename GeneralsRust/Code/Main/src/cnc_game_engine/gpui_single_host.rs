@@ -203,6 +203,18 @@ fn inside_game_window(position: gpui::Point<gpui::Pixels>, size: gpui::Size<gpui
         && position.x < size.width && position.y < size.height
 }
 
+#[cfg(debug_assertions)]
+fn probe_pointer(args: &str, size: gpui::Size<gpui::Pixels>) -> Option<(gpui::Point<gpui::Pixels>, bool)> {
+    let mut fields = args.split('|');
+    let click = match fields.next()? {
+        "move" => false,
+        "click" => true,
+        _ => return None,
+    };
+    let point = gpui::point(px(fields.next()?.parse().ok()?), px(fields.next()?.parse().ok()?));
+    (fields.next().is_none() && inside_game_window(point, size)).then_some((point, click))
+}
+
 fn side_scroll_edge((x, y): (f32, f32), (width, height): (u32, u32), left: bool) -> bool {
     let edge = super::mouse::EDGE_SCROLL_SIZE;
     (0.0..height as f32).contains(&y)
@@ -280,6 +292,7 @@ struct GeneralsGpuiHostView {
     held_buttons: Vec<winit::event::MouseButton>,
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
+    hovered_order: Option<usize>,
     economy: native_economy::Economy,
     hand: HandTool,
     // Hold the translated identity until key-up, including across modifier changes.
@@ -420,6 +433,7 @@ impl GeneralsGpuiHostView {
             held_buttons: Vec::new(),
             radar: Default::default(),
             housing: Default::default(),
+            hovered_order: None,
             economy: Default::default(),
             hand: HandTool::default(),
             translated: Default::default(),
@@ -701,6 +715,30 @@ impl GeneralsGpuiHostView {
             // A normal GPUI session neither polls files nor builds snapshots.
             if let Some(bridge) = self.runtime_bridge.as_mut() {
                 for command in bridge.drain_commands() {
+                    // Debug playtests can target this window without moving
+                    // the system pointer or sending input to other apps.
+                    #[cfg(debug_assertions)]
+                    if let Some(args) = command.strip_prefix("gpui_pointer|") {
+                        if let Some((position, click)) = probe_pointer(args, window.viewport_size()) {
+                            window.defer(cx, move |window, cx| {
+                                use gpui::{MouseButton, PlatformInput};
+                                window.dispatch_event(PlatformInput::MouseMove(gpui::MouseMoveEvent {
+                                    position, pressed_button: None, modifiers: Default::default(),
+                                }), cx);
+                                if click {
+                                    window.dispatch_event(PlatformInput::MouseDown(gpui::MouseDownEvent {
+                                        position, button: MouseButton::Left, click_count: 1,
+                                        first_mouse: false, modifiers: Default::default(),
+                                    }), cx);
+                                    window.dispatch_event(PlatformInput::MouseUp(gpui::MouseUpEvent {
+                                        position, button: MouseButton::Left, click_count: 1,
+                                        modifiers: Default::default(),
+                                    }), cx);
+                                }
+                            });
+                        }
+                        continue;
+                    }
                     if let Err(error) = engine.apply_runtime_host_command(&command) {
                         warn!("GPUI runtime command failed: {error}");
                     }
@@ -1101,6 +1139,7 @@ impl GeneralsGpuiHostView {
     // Losing capture must stop scrolling and selection without issuing
     // an order at the last in-bounds cursor position (LookAt/SelectionXlat).
     fn cancel_mouse_capture(&mut self) {
+        self.hovered_order = None;
         self.hand = HandTool::default();
         self.radar.pan_button = None;
         // Reset the translator before draining individual latches. Otherwise
@@ -1621,6 +1660,7 @@ impl GeneralsGpuiHostView {
             .track_focus(&self.game_focus)
             .child(pointer)
             .on_mouse_exit(cx.listener(|view, _: &gpui::MouseExitEvent, _, _| {
+                view.hovered_order = None;
                 if let Some(engine) = view.engine.as_mut() {
                     engine.mouse_cursor_seen = false;
                 }
@@ -1985,6 +2025,7 @@ pub fn run_cnc_game_in_gpui(
                                     held_buttons: Vec::new(),
                                     radar: Default::default(),
                                     housing: Default::default(),
+                                    hovered_order: None,
                                     economy: Default::default(),
                                     hand: HandTool::default(),
                                     translated: Default::default(),
@@ -2066,6 +2107,18 @@ pub fn run_cnc_game_in_gpui(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn probe_pointer_stays_inside_the_receiving_window() {
+        let size = gpui::size(px(960.), px(600.));
+        assert_eq!(probe_pointer("move|0|0", size), Some((gpui::point(px(0.), px(0.)), false)));
+        assert!(probe_pointer("click|870|442", size).unwrap().1);
+        for bad in ["click|960|2", "click|0|600", "click|-1|0", "move|NaN|1",
+                    "move|1|inf", "move|2|3|4", "other|1|1"] {
+            assert_eq!(probe_pointer(bad, size), None);
+        }
+    }
 
     #[test]
     fn side_scroll_edge_uses_only_the_outer_three_logical_points() {

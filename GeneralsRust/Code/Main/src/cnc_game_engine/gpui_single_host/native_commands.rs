@@ -26,6 +26,125 @@ impl HudTip {
     }
 }
 
+// Position the card from the socket, never from the moving pointer. Keep
+// the entire palette exposed while the player compares adjacent orders.
+fn dock_tip(
+    data: HudTip,
+    seconds: Option<f32>,
+    key: Option<char>,
+    side: super::native_side::SideHud,
+    y: f32,
+    inset: f32,
+) -> gpui::AnyElement {
+    let x = if side.left {
+        side.width + inset
+    } else {
+        side.x - inset
+    };
+    let anchor = if side.left {
+        gpui::Anchor::TopLeft
+    } else {
+        gpui::Anchor::TopRight
+    };
+    let mut card = div()
+        .min_w(px(148.))
+        .max_w(px(256.))
+        .bg(rgba(0x06121bee))
+        .border_1()
+        .border_color(rgba(0x83b2bcff))
+        .rounded(px(4.))
+        .overflow_hidden()
+        .shadow_md()
+        .text_size(px(13.))
+        .line_height(px(17.))
+        .text_color(rgba(0xe3f0f5ff))
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px(px(10.))
+                .py(px(5.))
+                .bg(linear_gradient(
+                    180.,
+                    linear_color_stop(rgba(0x23627bff), 0.),
+                    linear_color_stop(rgba(0x0e3246ff), 1.),
+                ))
+                .font_weight(FontWeight::BOLD)
+                .child(div().min_w_0().child(data.title))
+                .when_some(key, |d, key| {
+                    d.child(
+                        div()
+                            .px_1()
+                            .rounded_sm()
+                            .bg(rgba(0x04131fc0))
+                            .child(key.to_string()),
+                    )
+                }),
+        );
+    if data.cost.is_some() || seconds.is_some() {
+        card = card.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .px(px(10.))
+                .pt(px(6.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when_some(data.cost, |d, cost| {
+                    d.child(
+                        div()
+                            .text_color(rgba(0xffd280ff))
+                            .child(super::native_bar::formatted_supplies(u64::from(cost))),
+                    )
+                })
+                .when_some(seconds, |d, seconds| {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .child(
+                                gpui_kit::component::Icon::default()
+                                    .path("icons/clock.svg")
+                                    .size(px(13.)),
+                            )
+                            .child(format!("{}s", seconds.ceil() as u32)),
+                    )
+                }),
+        );
+    }
+    if !data.detail.is_empty() {
+        let detail = data
+            .detail
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n");
+        card = card.child(div().px(px(10.)).pt(px(5.)).child(detail));
+    }
+    if !data.status.is_empty() {
+        card = card.child(
+            div()
+                .px(px(10.))
+                .pt(px(5.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(rgba(0xffc47aff))
+                .child(data.status),
+        );
+    }
+    gpui::anchored()
+        .anchor(anchor)
+        .position(gpui::point(px(x), px(y)))
+        .snap_to_window_with_margin(px(6.))
+        .child(card.pb(px(8.)))
+        .into_any_element()
+}
+
 impl Render for HudTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         div()
@@ -238,7 +357,7 @@ impl GeneralsGpuiHostView {
             .id("native-command-grid")
             .absolute()
             .left(px(side.map_or(width * 0.24, |s| s.x)))
-            .bottom_0()
+            .bottom(px(side.map_or(0., |s| height - s.grid_y() - s.grid_h)))
             .w(px(panel_w))
             .h(px(panel_h))
             .occlude();
@@ -297,6 +416,12 @@ impl GeneralsGpuiHostView {
             engine.modern_production_enabled() && engine.modern_setting("ModernKeys", 0) == 1;
         let tips = !engine.receiving_tooltips_disabled();
         let mut can_decode = true;
+        let mut preview = None;
+        let inspect = !self.menu_visible
+            && !self.economy.open
+            && self.held_buttons.is_empty()
+            && !engine.game_client.diplomacy().is_active()
+            && !engine.control_bar.get_science_state().is_visible;
         for command in commands {
             let (index, key, rect) = match command.slot {
                 NativeCommandSlot::Grid(i) => (
@@ -306,12 +431,46 @@ impl GeneralsGpuiHostView {
                 ),
                 NativeCommandSlot::Shortcut(i) => (i + 14, None, None),
             };
-            let tip = tip(engine, &command);
+            let focused = if let Some(s) = side {
+                let over = inspect && self.hovered_order == Some(index);
+                if over && tips {
+                    let data = tip(engine, &command);
+                    let seconds = engine
+                        .game_logic
+                        .get_templates()
+                        .get(&command.button.object)
+                        .map(|t| t.build_time)
+                        .filter(|n| n.is_finite() && *n > 0.);
+                    let (y, inset) = if let Some([_, y, _, _]) = rect {
+                        (s.grid_y() + y, 0.)
+                    } else {
+                        let pitch = shortcut_h + 4.;
+                        (
+                            height - tray_bottom - 1. - (index - 13) as f32 * pitch,
+                            shortcut_w + 9.,
+                        )
+                    };
+                    preview = Some(dock_tip(data, seconds, key, s, y, inset));
+                }
+                over
+            } else {
+                false
+            };
             let image = engine.promotion_artwork(&command.button.button_image, &mut can_decode);
             let active = command.availability == CommandAvailability::Active;
             let flashing = command.button.flash_count > 0 && command.button.flash_count % 2 == 1;
             let mut item = div()
                 .id(("native-command", index))
+                .when(side.is_some(), |d| {
+                    d.on_hover(cx.listener(move |view, over: &bool, _, cx| {
+                        if *over {
+                            view.hovered_order = Some(index);
+                        } else if view.hovered_order == Some(index) {
+                            view.hovered_order = None;
+                        }
+                        cx.notify();
+                    }))
+                })
                 .group(COMMAND_FACE)
                 .occlude()
                 .rounded(px(4.))
@@ -331,9 +490,7 @@ impl GeneralsGpuiHostView {
             item = if let Some([x, y, w, h]) = rect {
                 item.absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h))
             } else {
-                item.relative()
-                    .w(px(shortcut_w))
-                    .h(px(shortcut_h))
+                item.relative().w(px(shortcut_w)).h(px(shortcut_h))
             };
             item = if let Some(art) = image {
                 item.child(
@@ -356,7 +513,7 @@ impl GeneralsGpuiHostView {
                         .truncate()
                         .text_size(px((width / 80.).clamp(10., 14.)))
                         .text_color(rgba(0xd2e2f2ff))
-                        .child(tip.title.clone()),
+                        .child(tip(engine, &command).title),
                 )
             };
             if let Some(overlay) = command
@@ -430,8 +587,28 @@ impl GeneralsGpuiHostView {
                         .child(command.count.to_string()),
                 );
             }
-            if tips {
-                let mut tip = tip;
+            if focused {
+                let tint = if command.enabled {
+                    0xffd36aff
+                } else {
+                    0xa4c6d6ff
+                };
+                item = item.border_color(rgba(tint)).child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(3.))
+                        .border_1()
+                        .border_color(rgba(tint))
+                        .bg(rgba(if command.enabled {
+                            0xffce452e
+                        } else {
+                            0x93b6d116
+                        })),
+                );
+            }
+            if tips && side.is_none() {
+                let mut tip = tip(engine, &command);
                 if let Some(key) = key {
                     tip.title.push_str(&format!("  [{key}]"));
                 }
@@ -461,6 +638,7 @@ impl GeneralsGpuiHostView {
                 .inset_0()
                 .child(grid)
                 .when(shortcuts > 0 && !self.economy.open, |d| d.child(tray))
+                .children(preview)
                 .into_any_element(),
         )
     }

@@ -36,7 +36,7 @@ impl ControlBar {
     /// window width preserves battlefield space in narrow or tall windows.
     pub fn native_side_width(&self, width: f32, height: f32) -> f32 {
         let density = if self.control_bar_stage == ControlBarStage::Low { 0.84 } else { 1. };
-        (width * 0.32).min((height * 0.33).clamp(204., 540.) * density).round()
+        (width * 0.32).min(((height * 0.255).clamp(176., 480.) * density).max(156.)).round()
     }
 
     /// Compact GPUI layout keeps every command, including the two queue rows.
@@ -65,20 +65,16 @@ impl ControlBar {
         }
         let (width, height) = viewport.display_size();
         let visible = self.control_bar_stage != ControlBarStage::Hidden;
-        let side = if visible && self.native_side() {
-            (self.native_side_width(width as f32, height as f32).round() as i32)
-                .min(width.saturating_sub(1) as i32)
-        } else {
-            0
-        };
+        // GPUI side panels float over the world. The gap between the
+        // command deck and the portrait needs a real camera ray.
         let bottom = if visible && !self.native_side() {
             self.native_panel_height(width as f32) as i32 + 34
         } else {
             0
         };
         viewport.set_native_rect(
-            if self.native_left() { side } else { 0 },
-            (width as i32 - side).max(1),
+            0,
+            (width as i32).max(1),
             (height as i32 - bottom).max(1),
         );
     }
@@ -346,6 +342,27 @@ mod native_grid_tests {
                 assert_eq!(manager.window_count(), 1);
             });
         });
+    }
+
+    #[test]
+    fn native_grid_side_panels_preserve_the_whole_playable_viewport() {
+        struct View;
+        impl crate::gui::callbacks::control_bar_callbacks::ControlBarViewport for View {
+            fn display_size(&self) -> (u32, u32) { (1280, 800) }
+            fn set_height_px(&mut self, _: i32) { panic!("missing viewport origin"); }
+            fn set_native_rect(&mut self, x: i32, width: i32, height: i32) {
+                assert_eq!((x, width, height), (0, 1280, 800));
+            }
+        }
+        crate::test_support::ensure_ambient_host();
+        let mut bar = ControlBar::new();
+        bar.set_native_hud(true);
+        for side in [NativeHudPosition::Left, NativeHudPosition::Right] {
+            bar.set_native_position(side);
+            bar.set_native_bar_visible(true, &mut View);
+            bar.sync_native_viewport(&mut View);
+            bar.toggle_native_density(&mut View);
+        }
     }
 
     #[test]

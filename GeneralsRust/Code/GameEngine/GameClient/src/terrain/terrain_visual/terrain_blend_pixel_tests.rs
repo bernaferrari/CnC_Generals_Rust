@@ -1798,6 +1798,14 @@ fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
             assert!(prone[4 * 256 + x * 4] < 160, "missing contact at {x}");
         }
         assert_eq!(posed(&mut visual, 0.5), 0, "unchanged skeleton uploaded twice");
+        assert!(posed(&mut visual, -0.35) > 0);
+        let settling = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        for x in 7..25 {
+            assert!(settling[4 * 256 + x * 4] < 160, "pivot crossing opened a gap at {x}");
+        }
+        assert!(posed(&mut visual, -5.) > 0);
+        let buried = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
+        assert!(buried[4 * 256 + 16 * 4] > 180);
         assert!(posed(&mut visual, 16.) > 0);
         let lifted = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, transform);
         assert!(lifted[4 * 256 + 16 * 4] > 180);

@@ -105,6 +105,15 @@ pub(super) fn formatted_supplies(value: u64) -> String {
     output
 }
 
+fn health_label(current: f32, maximum: f32) -> String {
+    let current = current.max(0.).ceil();
+    if current >= maximum.ceil() {
+        format!("{current:.0}")
+    } else {
+        format!("{current:.0} / {:.0}", maximum.ceil())
+    }
+}
+
 fn health_tone(health: f32) -> u32 {
     if health < 0.25 {
         0xf28262ff
@@ -246,12 +255,12 @@ impl GeneralsGpuiHostView {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let engine = self.engine.as_mut()?;
-        let frame = engine.last_presentation_frame.as_ref()?;
         let width = f32::from(window.viewport_size().width);
         let side = engine.side_layout(window);
+        let frame = engine.last_presentation_frame.as_ref()?;
         let height = side.map_or_else(
             || engine.control_bar.native_panel_height(width),
-            |s| s.detail_h,
+            |s| s.detail_h - 12.,
         );
         let detail_width = side.map_or(width * 0.235, |s| s.width - 12.);
         let compact = side.map_or(width < 820., |s| s.width < 285.);
@@ -290,10 +299,30 @@ impl GeneralsGpuiHostView {
             .left(px(side.map_or(0., |s| s.x)))
             .w(px(side.map_or(width, |s| s.width)))
             .h(px(side.map_or(height + 34., |s| s.screen_h)))
-            .occlude()
-            .bg(rgba(0x091727fb))
-            .when(side.is_none(), |d| d.border_t_1())
-            .when_some(side, |d, s| d.child(self.housing.backing(s, window)))
+            .when(side.is_none(), |d| {
+                d.occlude().bg(rgba(0x091727fb)).border_t_1()
+            })
+            .when_some(side, |d, s| {
+                // Only the two opaque islands own pointer events. Terrain in
+                // between remains available to orders, selection and zoom.
+                d.child(self.housing.backing(s, window))
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .w_full()
+                            .h(px(s.deck_end()))
+                            .occlude(),
+                    )
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom_0()
+                            .w_full()
+                            .h(px(s.detail_h))
+                            .occlude(),
+                    )
+            })
             .border_color(rgba(0x6588a6ff))
             .text_size(px(font))
             .text_color(rgba(0xe4f0fbff));
@@ -315,15 +344,16 @@ impl GeneralsGpuiHostView {
                 "hud-menu" => Some("icons/pause.svg"),
                 "hud-briefing" if label == "Briefing" => Some("icons/file-text.svg"),
                 "hud-briefing" => Some("icons/users.svg"),
-                "hud-rank" if side.is_some_and(|s| s.width >= 225.) => Some("icons/star.svg"),
+                "hud-rank" => Some("icons/star.svg"),
+                "hud-idle" => Some("icons/clock.svg"),
                 _ => None,
             };
-            let icon = icon.filter(|_| side.is_some_and(|s| s.width >= 198.));
+            let icon = icon.filter(|_| side.is_some());
             let pressed = steel(0x061420ff, 0x16394eff);
             let idle = if accent {
-                steel(0x4b4a3aff, 0x1b2630ff)
+                steel(0x936327ff, 0x382214ff)
             } else {
-                steel(0x365364ff, 0x0c1b28ff)
+                steel(0x246381ff, 0x041624ff)
             };
             let highlighted = steel(0x416f85ff, 0x133548ff);
             div()
@@ -338,7 +368,7 @@ impl GeneralsGpuiHostView {
                 .items_center()
                 .gap_1()
                 .px(px(if side.is_some() {
-                    3.
+                    1.
                 } else if compact {
                     5.
                 } else {
@@ -389,10 +419,10 @@ impl GeneralsGpuiHostView {
                     d.child(
                         gpui_kit::component::Icon::default()
                             .path(path)
-                            .size(px(font + 1.)),
+                            .size(px(font + 3.)),
                     )
                 })
-                .child(label)
+                .when(icon.is_none(), |d| d.child(label))
                 .children(count.map(|value| {
                     div()
                         .min_w(px(15.))
@@ -445,7 +475,7 @@ impl GeneralsGpuiHostView {
                 "View mission and player information",
                 CnCGameEngine::toggle_diplomacy_panel_hotkey,
             ));
-        let mut actions = div().flex().items_center().gap_1();
+        let mut actions = div().flex().items_center().gap(px(2.));
         let mut right = div()
             .flex_1()
             .min_w_0()
@@ -470,15 +500,9 @@ impl GeneralsGpuiHostView {
             .items_center()
             .justify_between()
             .bg(rgba(0x102438ff))
-            .when(side.is_none(), |d| d.border_b_1())
+            .border_b_1()
             .border_color(rgba(0x304b65ff))
-            .px(px(padding))
-            .when_some(side, |d, s| {
-                d.h(px(s.header_h))
-                    .px(px(6.))
-                    .pt(px(3.))
-                    .bg(rgba(0x00000000))
-            });
+            .px(px(padding));
         let mut queued = 0;
         if !replay {
             let mut idle = 0;
@@ -580,12 +604,24 @@ impl GeneralsGpuiHostView {
                 CnCGameEngine::try_purchase_next_generals_science,
             );
             right = if let Some(s) = side {
-                right.child(actions.w_full().h(px(s.actions_h)).child(rank))
+                let shortcuts = std::mem::replace(&mut left, div());
+                right.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(2.))
+                        .w_full()
+                        .h(px(s.actions_h))
+                        .child(shortcuts.gap(px(2.)))
+                        .child(actions.w(px((s.width - 14.) * 0.51)).child(rank)),
+                )
             } else {
                 right.child(rank)
             };
         }
-        tools = tools.child(left);
+        if side.is_none() {
+            tools = tools.child(left);
+        }
         let mut side_cash = None;
         if !replay {
             let money = formatted_supplies(frame.local_supplies as u64);
@@ -629,8 +665,10 @@ impl GeneralsGpuiHostView {
                 .when_some(side, |d, s| {
                     d.absolute()
                         .top(px(s.cash_y))
-                        .left(px(6.))
-                        .w(px(s.width - 12.))
+                        .left(px(8. + s.cash_h))
+                        .w(px(s.width - 14. - s.cash_h))
+                        .px(px(3.))
+                        .gap(px(4.))
                         .h(px(s.cash_h))
                         .rounded(px(3.))
                         .border_1()
@@ -647,15 +685,21 @@ impl GeneralsGpuiHostView {
                 cash.id("production-overview")
                     .cursor_pointer()
                     .hover(|d| d.bg(rgba(0x25465fff)))
-                    .child(
-                        div()
-                            .border_l_1()
-                            .border_color(rgba(0x416077ff))
-                            .pl_2()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(rgba(if queued == 0 { 0x9ab4caff } else { 0xabe1f3ff }))
-                            .child(format!("Queue  {queued}")),
-                    )
+                    .when(queued > 0, |d| {
+                        d.child(
+                            div()
+                                .border_l_1()
+                                .border_color(rgba(0x416077ff))
+                                .pl_1()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgba(0xabe1f3ff))
+                                .child(if side.is_some_and(|s| s.width < 190.) {
+                                    format!("×{queued}")
+                                } else {
+                                    format!("{queued} queued")
+                                }),
+                        )
+                    })
                     .when(tips, |b| {
                         b.tooltip(move |_, cx| cx.new(|_| hint.clone()).into())
                     })
@@ -673,8 +717,52 @@ impl GeneralsGpuiHostView {
                 tools = tools.child(cash);
             }
         }
-        strip = if side.is_some() {
-            strip.child(tools).children(side_cash).child(right)
+        strip = if let Some(s) = side {
+            let home = div()
+                .id("hud-home")
+                .absolute()
+                .top(px(s.cash_y))
+                .left(px(6.))
+                .size(px(s.cash_h))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(3.))
+                .border_1()
+                .border_color(rgba(0x638da2ff))
+                .bg(steel(0x285871ff, 0x081926ff))
+                .text_color(rgba(0xb5ecffff))
+                .cursor_pointer()
+                .hover(|d| {
+                    d.border_color(rgba(0xffdf8aff))
+                        .text_color(rgba(0xffdf8aff))
+                })
+                .active(|d| d.bg(rgba(0x081826ff)))
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path("icons/house.svg")
+                        .size(px(font + 5.)),
+                )
+                .when(tips, |d| {
+                    d.tooltip(|_, cx| {
+                        cx.new(|_| {
+                            HudTip::new(
+                                "Home".into(),
+                                "Return to your base and keep the current selection.".into(),
+                                "",
+                            )
+                        })
+                        .into()
+                    })
+                })
+                .on_click(cx.listener(|view, _, _, cx| {
+                    view.economy.open = false;
+                    if let Some(engine) = view.engine.as_mut() {
+                        engine.issue_view_command_center_from_ui();
+                    }
+                    cx.notify();
+                }));
+            strip.child(home).children(side_cash).child(right)
         } else {
             strip.child(tools.child(right))
         };
@@ -775,16 +863,13 @@ impl GeneralsGpuiHostView {
         }
         let mut detail = div()
             .absolute()
-            .bottom(px(side.map_or(0., |s| s.grid_h)))
+            .bottom(px(if side.is_some() { 6. } else { 0. }))
             .right_0()
             .w(px(detail_width))
             .h(px(height))
             .when(side.is_none(), |d| d.border_l_1())
             .when(side.is_some(), |d| {
-                d.right(px(6.))
-                    .rounded(px(4.))
-                    .border_1()
-                    .bg(steel(0x07121cff, 0x142a38ff))
+                d.right(px(6.)).bg(steel(0x07121cff, 0x142a38ff))
             })
             .border_color(rgba(0x304761ff))
             .p(px(padding))
@@ -813,8 +898,6 @@ impl GeneralsGpuiHostView {
             let show_queue =
                 frame.is_owned_by_local(object) && !replay && !object.production_queue.is_empty();
             if side.is_some() && !show_queue && frame.selected.len() == 1 {
-                // Keep the full name above the portrait so long translated unit
-                // names get the entire dock width even in compact mode.
                 let hp = object.health_current.max(0.);
                 let max_hp = object.health_max;
                 let condition = if object.under_construction {
@@ -831,67 +914,91 @@ impl GeneralsGpuiHostView {
                     None
                 };
                 let image = portrait.and_then(|n| engine.promotion_artwork(&n, &mut true));
-                let gap = (font * 0.65).round();
-                let art_h = (height - 2. * padding - font - 6. - gap)
-                    .min(detail_width * 0.34)
-                    .max(1.);
-                let mut row = div().w_full().flex().items_center().gap(px(gap));
-                if let Some(image) = image {
-                    row = row.child(
+                // Use the whole selection bay for the authored portrait.
+                // A bottom scrim keeps the caption readable over bright artwork.
+                let caption_h = (font + 13.).round();
+                let ratio = if max_hp > 0. {
+                    (hp / max_hp).clamp(0., 1.)
+                } else {
+                    0.
+                };
+                let mut caption = div()
+                    .absolute()
+                    .bottom(px(3.))
+                    .left_0()
+                    .w_full()
+                    .h(px(caption_h))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .text_color(rgba(0xf3f8fbff))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(div().flex_1().min_w_0().truncate().child(name));
+                if max_hp > 0. {
+                    caption = caption.child(
                         div()
                             .flex_none()
-                            .w(px(art_h * 1.25))
-                            .h(px(art_h))
-                            .rounded_md()
-                            .overflow_hidden()
-                            .border_1()
-                            .border_color(rgba(0x52718aff))
-                            .child(img(image).size_full().object_fit(ObjectFit::Cover)),
-                    );
-                }
-                let mut stats = div().flex_1().min_w_0().flex().flex_col().gap(px(4.));
-                if max_hp > 0. {
-                    let ratio = (hp / max_hp).clamp(0., 1.);
-                    stats = stats
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .child(div().text_color(rgba(0xa7bfd3ff)).child("Health"))
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(rgba(health_tone(ratio)))
-                                        .child(format!("{:.0}%", ratio * 100.)),
-                                ),
-                        )
-                        .child(segmented_meter(ratio, health_tone(ratio)))
-                        .child(
-                            div()
-                                .truncate()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("{:.0} / {:.0}", hp.ceil(), max_hp.ceil())),
-                        );
-                }
-                if let Some(condition) = condition.filter(|_| art_h >= 3. * (font + 3.) + 17.) {
-                    stats = stats.child(
-                        div()
-                            .truncate()
-                            .text_color(rgba(0xa7bfd3ff))
-                            .child(condition),
+                            .text_color(rgba(health_tone(ratio)))
+                            .child(health_label(hp, max_hp)),
                     );
                 }
                 detail = detail
-                    .px(px(gap))
-                    .gap(px(gap))
+                    .p_0()
+                    .gap_0()
+                    .when_some(image, |d, art| {
+                        d.child(
+                            img(art)
+                                .absolute()
+                                .inset_0()
+                                .size_full()
+                                .object_fit(ObjectFit::Cover),
+                        )
+                    })
                     .child(
                         div()
-                            .truncate()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(name),
+                            .absolute()
+                            .bottom_0()
+                            .left_0()
+                            .w_full()
+                            .h(px(caption_h * 1.8))
+                            .bg(gpui::linear_gradient(
+                                180.,
+                                gpui::linear_color_stop(rgba(0x030b1000), 0.),
+                                gpui::linear_color_stop(rgba(0x030b10fa), 0.67),
+                            )),
                     )
-                    .child(row.child(stats));
+                    .when_some(condition, |d, status| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .px_1()
+                                .py(px(2.))
+                                .bg(rgba(0x03101cd9))
+                                .text_color(rgba(0xffda8bff))
+                                .child(status),
+                        )
+                    })
+                    .child(caption)
+                    .when(max_hp > 0., |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .w_full()
+                                .h(px(3.))
+                                .bg(rgba(0x273842ff))
+                                .child(
+                                    div()
+                                        .h_full()
+                                        .w(relative(ratio))
+                                        .bg(rgba(health_tone(ratio))),
+                                ),
+                        )
+                    });
                 return Some(strip.child(detail).into_any_element());
             }
             let compact_queue = show_queue && height < 104. && object.production_queue.len() > 4;
@@ -918,6 +1025,7 @@ impl GeneralsGpuiHostView {
                 && !compact_queue
                 && frame.selected.len() == 1
                 && object.health_max > 0.
+                && object.health_current < object.health_max
             {
                 let hp = object.health_current / object.health_max;
                 title = title.child(
@@ -1239,6 +1347,13 @@ impl GeneralsGpuiHostView {
 mod tests {
     use super::*;
     use game_client::gui::control_bar::ControlBar;
+
+    #[test]
+    fn health_displays_one_number_at_full_strength() {
+        assert_eq!(health_label(250., 250.), "250");
+        assert_eq!(health_label(119.4, 250.), "120 / 250");
+        assert_eq!(health_label(-1., 250.), "0 / 250");
+    }
 
     #[test]
     fn queue_cameos_fit_at_every_length_from_small_window_to_4k() {

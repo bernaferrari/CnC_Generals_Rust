@@ -29,10 +29,12 @@ fn contact(p: vec3f, a: vec3f, b: vec3f, radius: f32) -> f32 {
     let t = clamp(dot(p.xz - a.xz, axis) / max(dot(axis, axis), 0.0001), 0., 1.);
     let closest = mix(a, b, t);
     let signed_height = (closest.y - p.y) / radius;
-    let h = max(0., signed_height);
-    let exposed = smoothstep(-0.95, -0.05, signed_height);
+    // Pivots are inside the mesh. The underside reaches the ground
+    // before the bone does and remains visible as the pivot sinks.
+    let h = max(0., signed_height - 0.72);
+    let exposed = smoothstep(-1.10, -0.32, signed_height);
     let delta = (p.xz - closest.xz) / (radius * (1. + 0.23 * h));
-    return exposed * exp2(-1.18 * dot(delta, delta) - 0.43 * h);
+    return exposed * exp2(-1.18 * dot(delta, delta) - 0.43 * h - 0.40 * max(h - 1.5, 0.));
 }
 
 @fragment
@@ -56,12 +58,19 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let level = min(3.0, 0.5 * log2(max(footprint, radius * radius)));
     let sample_color = textureSampleLevel(shadow, shadow_sampler, in.uv, level);
     if in.left.w > 0. {
-        let r = in.left.w;
         let p = in.receiver;
+        let spine = in.head.xyz - in.hip.xyz;
+        let prone = 1. - smoothstep(0.22, 0.78, abs(spine.y) / max(length(spine), 0.001));
+        // A prone figure casts a broad connected silhouette. Scale from
+        // the displayed skeleton so a small footprint cannot pinch the chest.
+        let r = mix(in.left.w, max(in.left.w * 1.16, length(spine) * 0.18), prone);
         let legs = max(contact(p, in.left.xyz, in.hip.xyz, r),
                        contact(p, in.right.xyz, in.hip.xyz, r));
-        let body = contact(p, in.hip.xyz, in.head.xyz, 1.65 * r);
-        let opacity = 0.48 * max(legs, body) + 0.08 * min(legs, body);
+        let shoulders = in.hip.xyz + spine * 0.76;
+        let body = contact(p, in.hip.xyz, shoulders, (1.65 + 0.52 * prone) * r);
+        let head = contact(p, shoulders, in.head.xyz + spine * 0.16, 1.37 * r);
+        let silhouette = max(max(legs, body), head);
+        let opacity = (0.48 + 0.14 * prone) * silhouette + 0.06 * min(legs, body);
         return vec4f(vec3f(1. - opacity), 1.);
     }
     if all(dimensions == vec2<u32>(1u)) {

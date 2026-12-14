@@ -63,7 +63,7 @@ Group jumps preserve zoom and favor the main squad when a scout splits off. Comm
 
 ### HUD and settings
 
-**Options → Display → HUD position** moves the native GPUI radar and commands to the **Bottom**, **Right** or **Left**. Bottom is the default. Press **Accept** to apply the change to this profile. Replay playback uses the bottom layout for its observer controls. The original WND HUD has no docking setting.
+**Options → Display → HUD position** moves the native GPUI radar and commands to the **Bottom**, **Right** or **Left**. Bottom is the default. Press **Accept** to apply the change to this profile. On either side, the radar and commands sit at the top and the selection panel sits at the bottom. The battlefield between them accepts orders and selection. Use the minus button to shrink the panels. The house beside the balance returns the camera to your base while preserving selection. Hover a command to see its description on the battlefield side of the panel. Click the balance to open production even when the queue is empty. Replay playback uses the bottom layout for its observer controls. The original WND HUD has no docking setting.
 
 Use **Ctrl+F** or **Command+F** in Options to find settings across tabs. **Escape** clears a search first. The shortcut guide follows the pending bindings so you can review them before accepting.
 
@@ -283,3 +283,8 @@ Capture successive frames entering and leaving pause. Check for a frame of color
 Save after receiving an objective, return to the shell, then Continue. Compare the selected side, cash, radar, fog, view and briefing history. The campaign's map chooses the local human when there is no saved skirmish slot. The gallery and Continue card look up the retail mission title in the receiving game text catalog.
 
 With the campaign briefing open, close it with the mouse. Pause and load a skirmish quicksave captured with Ctrl+S. Press Tab immediately after the load. The roster should appear on the first press, without a trip through pause to clear the saved modifiers. Close it, load the campaign again and verify that Tab shows only the campaign's own entries. Raw camera continuations retain their recorded keys for deterministic checks. A successful interactive restore clears the old keyboard state.
+
+
+### Window-local HUD checks
+
+In debug builds with the GPUI runtime host enabled, send `gpui_pointer|move|806|265` or `gpui_pointer|click|870|442` to the session control file. Coordinates are logical pixels from the content area’s upper left. The host dispatches these events to its own GPUI window without moving the system pointer. For the right HUD at 960 × 600, select the USA builder and check that the first position shows the command description to the left of the grid. The second position should clear the selection on empty terrain between the two panels.
