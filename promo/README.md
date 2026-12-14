@@ -1,10 +1,10 @@
 # Zero Hour in Rust
 
-[Watch the 36-second trailer](Zero-Hour-Rust-share.mp4) · [Cover](Cover.jpg)
+[Watch the one-minute trailer](Zero-Hour-Rust-60s.mp4) · [36-second cut](Zero-Hour-Rust-share.mp4) · [Cover](Cover.jpg)
 
 The game was fiction. Why does it still feel so real?
 
-The trailer pairs events from 2002 and 2003 with headlines from 2026. The headlines are editorial summaries written for this cut. The repeated U.S.–China line is intentional. The globe uses [Natural Earth land polygons](https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/). The game scenes use still captures of the Rust menu and Lone Eagle. The score is original.
+The trailer pairs events from 2002 and 2003 with headlines from 2026. The headlines are editorial summaries written for this cut. The repeated U.S.–China line is intentional. The globe uses [Natural Earth land polygons](https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-land/). The one-minute edit adds a split-screen comparison, an animated point cloud and a longer score. The game scenes use still captures of the Rust menu and Lone Eagle. The score is original.
 
 ## Editorial sources
 
@@ -23,7 +23,7 @@ source /tmp/zero-hour-promo/bin/activate
 python -m pip install numpy scipy pillow opencv-python-headless
 python score.py
 python render.py
-ffmpeg -y -i Zero-Hour-Rust.mp4 -c:v libx264 -preset fast -crf 21 -pix_fmt yuv420p -c:a copy -movflags +faststart Zero-Hour-Rust-share.mp4
+ffmpeg -y -i Zero-Hour-Rust-60s-master.mp4 -c:v libx264 -preset fast -crf 21 -pix_fmt yuv420p -c:a copy -movflags +faststart Zero-Hour-Rust-60s.mp4
 ```
 
-The local master is 1920 × 1080 at 30 fps. Run `python render.py proof` for a contact sheet at `/tmp/cncproof2.jpg`.
+The scripts render the one-minute cut. The local master is 1920 × 1080 at 30 fps. Run `python render.py proof` for a contact sheet at `/tmp/cncproof2.jpg`.

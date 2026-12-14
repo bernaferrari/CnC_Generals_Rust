@@ -173,23 +173,23 @@ def globe(a, angle, old, zoom):
 
 stories = [
     (
-        0,
+        4,
         "2002",
         "JANUARY  /  TERRORISM",
         ["Hamas claims", "responsibility for", "attack in Israel"],
         35,
     ),
     (
-        3,
+        8,
         "2002",
         "OCTOBER  /  DIPLOMACY",
         ["U.S. and China", "meet amid", "tensions"],
         110,
     ),
-    (6, "2003", "MARCH  /  IRAQ", ["U.S.-led forces", "invade Iraq"], 44),
-    (14, "2026", "UKRAINE", ["Power cuts", "spread across", "Ukraine"], 32),
-    (17, "2026", "GAZA", ["Israel–Hamas", "ceasefire under", "strain"], 35),
-    (20, "2026", "DIPLOMACY", ["U.S. and China", "meet amid", "tensions"], 110),
+    (12, "2003", "MARCH  /  IRAQ", ["U.S.-led forces", "invade Iraq"], 44),
+    (24, "2026", "UKRAINE", ["Power cuts", "spread across", "Ukraine"], 32),
+    (28, "2026", "GAZA", ["Israel–Hamas", "ceasefire under", "strain"], 35),
+    (32, "2026", "DIPLOMACY", ["U.S. and China", "meet amid", "tensions"], 110),
 ]
 
 
@@ -197,12 +197,12 @@ def news(t):
     j = max(i for i, row in enumerate(stories) if t >= row[0])
     start, year, slug, lines, angle = stories[j]
     p = t - start
-    old = t < 9
+    old = year == "2002" or year == "2003"
     a = canvas.copy() if old else night.copy()
     fg, accent = (black, red) if old else (white, orange)
     prev = stories[j - 1][-1] if j not in (0, 3) else angle - 45
     globe(
-        a, angle + (prev - angle) * (1 - ease(p / 1.22)) + p * 4, old, 0.95 + 0.038 * p
+        a, angle + (prev - angle) * (1 - ease(p / 1.22)) + p * 4, old, 0.95 + 0.027 * p
     )
     line(a, 98, 99, 870, 99, fg, 3)
     tag(a, slug, 100, 132, fg)
@@ -223,7 +223,7 @@ def news(t):
             954,
             x,
             954 - (22 if n % 10 == 0 else 9),
-            accent if n < p * 24 else fg,
+            accent if n < p * 18.5 else fg,
             2,
         )
     return a
@@ -237,20 +237,59 @@ low = cv.cvtColor(
 )
 
 
+# Project the capture as a cloud. At zero rotation every point lands on its source pixel.
+ref = crop(base, 642, 358, 1150)
+u, v = X[::4, ::4].ravel() - 960, Y[::4, ::4].ravel() - 540
+luma = cv.cvtColor(ref, cv.COLOR_BGR2GRAY)[::4, ::4].ravel() / 255.0
+z = (luma - 0.6) * 460 + rng.normal(0, 38, len(u))
+dots = np.uint8(np.array([76, 163, 255])[None, :] * (1 - 0.7 * luma[:, None]))
+
+
+def cloud(p):
+    a = blank()
+    grid(a, p)
+    theta = 1.25 * (1 - p) ** 2
+    cos, sin = np.cos(theta), np.sin(theta)
+    depth = 1900 + z * cos - u * sin
+    scale = (1900 + z) / depth
+    x = np.int32(960 + (u * cos + z * sin) * scale)
+    y = np.int32(540 + v * scale)
+    ok = (x >= 0) & (x < W) & (y >= 0) & (y < H)
+    a[y[ok], x[ok]] = dots[ok]
+    return cv.dilate(a, np.ones((2, 2), np.uint8))
+
+
 def frame(i):
     t = i / 30
-    if t < 9 or 14 <= t < 23:
+    if t < 4:
+        a = canvas.copy()
+        globe(a, -35 + 9 * t, True, 1.11 - 0.03 * t)
+        a = blend(a, canvas, 0.52 * (1 - ease(t / 3)))
+        for j, word in enumerate(["REMEMBER", "THESE", "HEADLINES?"]):
+            e = ease((t - 0.38 * j) / 0.62)
+            title(
+                a,
+                word,
+                169,
+                91,
+                289 + j * 157 + 42 * (1 - e),
+                red if j == 2 else black,
+                1,
+                alpha=e,
+            )
+        line(a, 94, 223, 94 + 735 * ease(t / 0.85), 223, red, 6)
+    elif t < 16 or 24 <= t < 36:
         a = news(t)
-    elif t < 12:
-        p = t - 9
+    elif t < 20:
+        p = t - 16
         a = cv.multiply(crop(base, 635, 350, 1140 - 65 * p), low, scale=1 / 255)
         title(a, "SEPTEMBER 2003", 36, 109, 620, white, 6, True)
         title(a, "ZERO HOUR", 218, 102, 690, white, 3)
         title(
             a, "HITS SHELVES.", 102, 106, 889, orange, 2, alpha=ease((p - 0.36) / 0.35)
         )
-    elif t < 14:
-        p = (t - 12) / 2
+    elif t < 24:
+        p = sat((t - 20) / 3.65)
         a = night.copy()
         grid(a, t)
         title(a, str(2003 + int(23 * p**1.58)), 556, 960, 305, white, 8, center=True)
@@ -265,10 +304,39 @@ def frame(i):
                 orange if n <= 23 * p**1.58 else white,
                 5,
             )
-    elif t < 27:
-        p = t - 23
+    elif t < 40:
+        p = t - 36
         a = night.copy()
-        if p < 1.55:
+        split = int(960 * ease(p / 0.56))
+        a[:, :split] = canvas[:, :split]
+        for j, (year, fg, accent) in enumerate(
+            [("2002", black, red), ("2026", white, orange)]
+        ):
+            x = 480 + 960 * j
+            e = ease((p - 0.23) / 0.45)
+            title(a, year, 222, x, 185, accent, 3, center=True, alpha=e)
+            for n, phrase in enumerate(stories[1][3]):
+                title(
+                    a,
+                    phrase.upper() if j else phrase,
+                    114 if j else 91,
+                    x,
+                    433 + 114 * n,
+                    fg,
+                    0,
+                    False if j else "press",
+                    True,
+                    alpha=e,
+                )
+        e = ease((p - 0.68) / 0.4)
+        cv.rectangle(
+            a, (int(960 - 428 * e), 826), (int(960 + 428 * e), 955), orange, -1
+        )
+        title(a, "24 YEARS APART", 88, 960, 854, ink, 3, center=True, alpha=e)
+    elif t < 46:
+        p = t - 40
+        a = night.copy()
+        if p < 2.5:
             title(
                 a,
                 "THE GAME WAS FICTION.",
@@ -278,7 +346,7 @@ def frame(i):
                 white,
                 1,
                 center=True,
-                k=0.96 + 0.04 * p,
+                k=0.96 + 0.028 * p,
             )
         else:
             title(a, "WHY DOES IT STILL", 165, 960, 355, white, 1, center=True)
@@ -291,16 +359,31 @@ def frame(i):
                 orange,
                 1,
                 center=True,
-                alpha=ease((p - 1.84) / 0.36),
+                alpha=ease((p - 3.1) / 0.36),
             )
-    elif t < 30:
-        p = t - 27
-        w = 1210 + 165 * p
-        a = cv.multiply(crop(menu, 750 + 48 * p, w * 9 / 32 + 6, w), low, scale=1 / 255)
+    elif t < 50:
+        p = t - 46
+        a = cloud(min(1, p / 1.8)) if p < 2.25 else night.copy()
+        if p > 1.25:
+            x = int(W * sat(p - 1.25))
+            b = cv.multiply(
+                crop(base, 642, 358, 1150 - 62 * (p - 1.25)), vign, scale=1 / 255
+            )
+            a[:, :x] = b[:, :x]
+            if x < W:
+                line(a, x, 0, x, H, orange, 5)
+        if p > 1.8:
+            cv.rectangle(a, (100, 872), (485, 958), ink, -1)
+            tag(a, "LONE EAGLE", 140, 902)
+            line(a, 100, 872, 100, 958, orange, 7)
+    elif t < 54:
+        p = t - 50
+        w = 1210 + 120 * p
+        a = cv.multiply(crop(menu, 750 + 34 * p, w * 9 / 32 + 6, w), low, scale=1 / 255)
         title(a, "WELCOME BACK,", 133, 120, 587, white, 3)
         title(a, "GENERAL.", 246, 115, 724, orange, 1, alpha=ease((p - 0.35) / 0.4))
     else:
-        p = t - 30
+        p = t - 54
         a = crop(menu, 925, 815, 1600 + p * 30)
         a = cv.addWeighted(cv.multiply(a, vign, scale=1 / 255), 0.26, night, 0.82, 0)
         e = ease(p / 0.5)
@@ -336,27 +419,27 @@ def frame(i):
     g = grain[i * 17 % 100 : i * 17 % 100 + H, i * 31 % 100 : i * 31 % 100 + W]
     a = cv.addWeighted(a, 1, cv.cvtColor(g, cv.COLOR_GRAY2BGR), 0.65, -3.25)
     return cv.convertScaleAbs(
-        a, alpha=min(sat((t + 0.04) / 0.18), sat((36 - t) / 0.75))
+        a, alpha=min(sat((t + 0.04) / 0.18), sat((60 - t) / 0.75))
     )
 
 
 if "proof" in sys.argv:
     frames = [
         cv.resize(frame(i * 30), (480, 270), interpolation=cv.INTER_AREA)
-        for i in (1, 4, 7, 10, 13, 15, 18, 21, 24, 26, 28, 33)
+        for i in (2, 6, 10, 14, 18, 22, 26, 30, 34, 38, 41, 44, 47, 49, 52, 57)
     ]
     cv.imwrite(
         "/tmp/cncproof2.jpg",
-        np.vstack([np.hstack(frames[i : i + 3]) for i in range(0, 12, 3)]),
+        np.vstack([np.hstack(frames[i : i + 4]) for i in range(0, 16, 4)]),
     )
 else:
     proc = subprocess.Popen(
-        "ffmpeg -y -loglevel error -f rawvideo -pix_fmt bgr24 -s 1920x1080 -r 30 -i - -i score.wav -c:v libx264 -preset veryfast -crf 15 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart Zero-Hour-Rust.mp4".split(),
+        "ffmpeg -y -loglevel error -f rawvideo -pix_fmt bgr24 -s 1920x1080 -r 30 -i - -i score.wav -c:v libx264 -preset veryfast -crf 15 -pix_fmt yuv420p -c:a aac -b:a 256k -movflags +faststart Zero-Hour-Rust-60s-master.mp4".split(),
         stdin=subprocess.PIPE,
     )
-    for i in range(1080):
+    for i in range(1800):
         f = frame(i)
-        if i == 990:
+        if i == 1710:
             cv.imwrite("Cover.jpg", f, [cv.IMWRITE_JPEG_QUALITY, 96])
         proc.stdin.write(f.tobytes())
     proc.stdin.close()

@@ -3,7 +3,7 @@ from scipy.signal import butter, sosfilt
 from scipy.io.wavfile import write
 
 sr = 48000
-mix = np.zeros((sr * 36, 2))
+mix = np.zeros((sr * 60, 2))
 rng = np.random.default_rng(37)
 pi = np.pi
 
@@ -55,61 +55,61 @@ def note(start, length, hz, kind, vol, pan=0):
     mix[i : i + n] += s[:n, None] * np.sqrt([1 - pan, 1 + pan])
 
 
-# The newsreel runs at 80 BPM. Double the subdivision for the present day.
-for j in range(12):
-    b = j * 3
-    root = [
-        36.71,
-        32.7,
-        30.87,
-        36.71,
-        36.71,
-        30.87,
-        32.7,
-        36.71,
-        30.87,
-        36.71,
-        43.65,
-        36.71,
-    ][j]
-    for k, p in [(1, 0), (2, -0.65), (3, 0.65), (4, 0.25)]:
-        note(b, 4.4, root * k, "pad", 0.084, p)
-    if j not in [4, 8]:
-        note(b, 2.3, root, "hit", 0.43)
-    for n in range(8):
-        t = b + n * 0.375
-        if 11.8 < t < 14 or 22.8 < t < 26.9 or t >= 31:
+# Eight beats per scene at 120 BPM, dropping to half time for the archive.
+roots = [
+    36.71,
+    36.71,
+    32.7,
+    30.87,
+    36.71,
+    36.71,
+    30.87,
+    32.7,
+    36.71,
+    30.87,
+    36.71,
+    36.71,
+    43.65,
+    32.7,
+    36.71,
+]
+for j, root in enumerate(roots):
+    b = j * 4
+    for k, pan in [(1, 0), (2, -0.65), (3, 0.65), (4, 0.25)]:
+        note(b, 5.6, root * k, "pad", 0.082, pan)
+    if b in (0, 16, 24, 36, 40, 48, 56):
+        note(b, 2.4, root, "hit", 0.36)
+    for n in range(16):
+        t = b + n * 0.25
+        if t < 4 or 20 <= t < 24 or 36 <= t < 46 or t >= 54:
             continue
-        note(t, 0.19, 0, "tick", 0.06 if n % 2 == 0 else 0.023, (-1) ** n * 0.44)
+        if t < 20 and n % 2:
+            continue
+        note(t, 0.19, 0, "tick", 0.056 if n % 2 == 0 else 0.021, (-1) ** n * 0.45)
         note(
             t,
-            0.65,
-            root * [2, 2, 3, 4, 2, 3, 2, 4][n],
+            0.62,
+            root * [2, 2, 3, 4, 2, 3, 2, 4][n % 8],
             "pulse",
-            (0.09 if b < 12 else 0.19) * [1, 0.35, 0.75, 0.5][n % 4],
+            (0.12 if b < 20 else 0.19) * [1, 0.38, 0.72, 0.52][n % 4],
         )
-        if n in (0, 4, 7):
-            note(t, 0.6, 49, "kick", 0.44)
-        if b >= 12 and n in (2, 6):
-            note(t, 0.6, 145, "snare", 0.22)
-    if j in [0, 3, 5, 7, 9, 10]:
+        if n % 8 in (0, 3, 6):
+            note(t, 0.55, 49, "kick", 0.45)
+        if t >= 24 and n % 8 in (2, 6):
+            note(t, 0.6, 145, "snare", 0.21)
+    if j in [0, 2, 4, 6, 8, 9, 11, 12, 13]:
         for n, f in enumerate([293.66, 440, 329.63, 293.66]):
             for r in range(3):
-                note(
-                    b + n * 0.75 + r * 0.34,
-                    1.6,
-                    f,
-                    "bell",
-                    0.108 * 0.5**r,
-                    (-1) ** r * 0.46,
-                )
-for b in [3, 6, 9, 14, 17, 20, 23, 27, 30]:
-    note(b - 0.85, 0.85, 0, "rush", 0.32)
-    note(b, 1.7, 36.71, "hit", 0.38)
+                note(b + n + 0.34 * r, 1.8, f, "bell", 0.104 * 0.5**r, (-1) ** r * 0.46)
+for b in [4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 43.1, 46, 50, 54]:
+    note(b - 0.86, 0.86, 0, "rush", 0.29)
+    note(b, 1.7, 36.71, "hit", 0.41)
 for n in range(23):
-    note(12 + 2 * (n / 23) ** 0.63, 0.085, 945, "tick", 0.12)
+    note(20 + 3.65 * ((n + 1) / 23) ** (1 / 1.58), 0.1, 945, "tick", 0.13)
+for n, f in enumerate([293.66, 440, 587.33]):
+    note(54.45 + n * 0.33, 3, f, "bell", 0.17)
 for dt in [0.071, 0.117, 0.177]:
     i = round(sr * dt)
     mix[i:] += mix[:-i, ::-1] * 0.105
-mix *= np.clip((36 - np.arange(len(mix)) / sr) / 2, 0, 1)[:, None]
+mix *= np.clip((60 - np.arange(len(mix)) / sr) / 2, 0, 1)[:, None]
 write("score.wav", sr, (np.tanh(mix * 1.3) * 28100).astype("int16"))
