@@ -799,7 +799,17 @@ impl GeneralsGpuiHostView {
                 );
             }
         } else if placing {
-            // Dock inside the tactical viewport, clear of either side HUD.
+            // GPUI panels can overlay a full-window tactical viewport.
+            let screen_w = f32::from(window.viewport_size().width);
+            let screen_h = f32::from(window.viewport_size().height);
+            let (right, bottom) = match engine.side_layout(window) {
+                Some(side) if !side.left => (side.x, screen_h),
+                Some(_) => (screen_w, screen_h),
+                None => (
+                    screen_w,
+                    screen_h - engine.control_bar.native_panel_height(screen_w) - 34.,
+                ),
+            };
             let scale = (w * sx / 1280.).min(h * sy / 800.).sqrt().clamp(1., 1.5);
             let mode = engine.build_grid_mode();
             let (title, help, ink) = match mode {
@@ -841,8 +851,8 @@ impl GeneralsGpuiHostView {
             let toggle = div()
                 .id("placement-grid")
                 .absolute()
-                .left(px((x + w) * sx - 46. * scale))
-                .top(px((y + h) * sy - 46. * scale))
+                .left(px(right.min((x + w) * sx) - 46. * scale))
+                .top(px(bottom.min((y + h) * sy) - 46. * scale))
                 .size(px(34. * scale))
                 .rounded_md()
                 .border_1()
