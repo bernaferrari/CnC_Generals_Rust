@@ -28,12 +28,13 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
         let aa = clamp(fwidth(grid), vec2f(0.001), vec2f(0.16));
         // Signed distance to a softly clipped tile. A narrow shared seam
         // scales in screen pixels, so the corners stay legible when zoomed out.
-        let corner = uv - vec2f(0.29);
-        let inset = 0.21 - length(max(corner, vec2f(0.))) - min(max(corner.x, corner.y), 0.);
+        let corner_radius = 0.245;
+        let corner = uv - vec2f(0.5 - corner_radius);
+        let inset = corner_radius - length(max(corner, vec2f(0.))) - min(max(corner.x, corner.y), 0.);
         let pixel = max(aa.x, aa.y);
         // Clip the rim too, leaving untouched terrain at four-way junctions.
         let coverage = smoothstep(-0.5 * pixel, 0.5 * pixel, inset);
-        let face = smoothstep(0., 0.017 + pixel, inset);
+        let face = smoothstep(0., 0.014 + pixel, inset);
         let freehand = camera.fog_range.z == 0. && camera.grid_row.z > 1.;
         let tile_center = vec2f(cell.x + cell.y, cell.x - cell.y) * (0.5 * camera.grid_step);
         let local = select(tile_center, delta, freehand);
@@ -50,18 +51,15 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
         let valid = select(camera.fog_range.z > 0.,
             (u32(camera.grid_row.w) & (1u << u32(site))) != 0u, dragging);
         let footprint_tile = outside < 3.0 && camera.fog_range.z != 1.;
-        // Four tiles of context even around small structures. Fade the
-        // outer ring before the edge of the 15 by 15 legality survey.
+        // Keep whole tiles at uniform opacity. The radius is in tile steps,
+        // capped inside the 15 by 15 survey. A dragged row forms a capsule.
         let pitch = camera.grid_step * 0.707107;
         let extent = camera.grid_footprint.xy;
-        // A circle around a single site becomes a capsule along a drag.
-        // Quantize coverage per tile so the fringe never slices a diamond.
         let nearest = clamp(dot(local, stride) / max(dot(stride, stride), 1.0),
                             0., max(0., camera.grid_row.z - 1.));
-        let distance_tiles = length(local - nearest * stride) / pitch;
-        let radius = min(7.6, max(extent.x, extent.y) / pitch + 4.5);
-        let fade = select(1. - smoothstep(radius - 1.65, radius, distance_tiles),
-                          1., footprint_tile);
+        let radial = local - nearest * stride;
+        let radius = min(7.5 * pitch, max(extent.x, extent.y) + 4. * pitch);
+        let in_survey = footprint_tile || dot(radial, radial) <= radius * radius;
         let coord = vec2u(clamp(cell + vec2f(7.), vec2f(0.), vec2f(14.)));
         let bits = camera.grid_tiles[coord.y / 4u][coord.y % 4u];
         let surveyed = all(abs(cell) <= vec2f(7.)) && camera.fog_range.z != 1.;
@@ -71,10 +69,10 @@ fn apply_placement(lit_color: vec4f, world_xz: vec2f) -> vec4f {
         let blocked = select(state == 2u, !valid, footprint_tile);
         let color = select(vec3f(0.015, 0.67, 0.085), vec3f(0.61, 0.035, 0.027), blocked);
         let guide = select(stone, color, blocked || footprint_tile);
-        let opacity = select(select(0.28, 0.54, state == 1u), 0.72, blocked);
+        let opacity = select(0.54, 0.72, blocked);
         let fill = mix(lit_color.rgb, guide, select(opacity, 0.8, footprint_tile));
         let inked = mix(lit_color.rgb * 0.28, fill, face);
-        var tinted = mix(lit_color.rgb, inked, fade * coverage);
+        var tinted = mix(lit_color.rgb, inked, select(0., coverage, in_survey));
         if freehand {
             // Preserve sub-cell spacing and facing without a tiled surround.
             let feather = max(length(aa) * pitch, 0.5);
