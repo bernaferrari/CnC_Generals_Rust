@@ -2,3 +2,4 @@
 /Zero-Hour-Rust.mp4
 /inputs/*.png
 /__pycache__/
+!/inputs/land.png
