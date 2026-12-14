@@ -1762,6 +1762,7 @@ impl GameLogic {
                     .with_object(id)
                     .with_position(pos)
                     .with_priority(100)
+                    .with_unit_response(crate::game_logic::audio_dispatch_impl::UnitVoiceSlot::Move)
                     .with_variation_memory(&template_name, WORKER_VOICE_MOVE_UPGRADED),
             );
         }
@@ -1808,6 +1809,7 @@ impl GameLogic {
                     AudioEventRequest::new(&event)
                         .with_object(id)
                         .with_position(pos)
+                        .with_unit_response(slot)
                         .with_priority(100)
                         // C++ CommandXlat.cpp:687-688 — the template-owned voice
                         // keeps the played variation index across responses.
@@ -1824,6 +1826,7 @@ impl GameLogic {
                         AudioEventRequest::new(&extra)
                             .with_object(id)
                             .with_position(pos)
+                            .with_unit_response(slot)
                             .with_priority(100),
                     );
                 }

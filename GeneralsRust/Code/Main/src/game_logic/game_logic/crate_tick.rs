@@ -154,6 +154,8 @@ pub struct AudioEventRequest {
     /// The drain seeds the fresh playback copy from this memory and writes the
     /// chosen index back, so consecutive plays avoid immediate repeats.
     pub(crate) variation_memory_key: Option<String>,
+    /// Local selection/order response. Production and scripted voices bypass pacing.
+    pub(crate) unit_response: bool,
 }
 
 impl AudioEventRequest {
@@ -171,7 +173,17 @@ impl AudioEventRequest {
             object_loop_stop_only: false,
             player_index: None,
             variation_memory_key: None,
+            unit_response: false,
         }
+    }
+
+    pub(crate) fn with_unit_response(mut self, slot: crate::game_logic::audio_dispatch_impl::UnitVoiceSlot) -> Self {
+        use crate::game_logic::audio_dispatch_impl::UnitVoiceSlot;
+        self.unit_response = !matches!(
+            slot,
+            UnitVoiceSlot::Create | UnitVoiceSlot::Created | UnitVoiceSlot::TaskComplete
+        );
+        self
     }
 
     pub fn with_object(mut self, object_id: ObjectId) -> Self {

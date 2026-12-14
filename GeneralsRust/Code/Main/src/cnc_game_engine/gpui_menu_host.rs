@@ -321,6 +321,7 @@ pub(super) struct GpuiMenuHost {
     pub(super) deployment: Option<(crate::gpui_menu::lan::LanMap, Vec<(u8, String)>)>,
     play: PlayOptions,
     draft: PlayOptions,
+    last_response: Option<(u64, std::time::Instant, String)>,
     pub(super) requested_window_size: Option<(i32, i32)>,
     pub(super) prepared_map: Option<super::start_game::PreparedMap>,
     /// True while an in-process GPUI menu overlay is currently visible.

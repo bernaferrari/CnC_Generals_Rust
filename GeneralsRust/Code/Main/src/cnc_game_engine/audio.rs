@@ -24,6 +24,17 @@ impl CnCGameEngine {
             .get_mut::<crate::subsystem_manager::AudioManagerSubsystem>()
         {
             for event in events {
+                #[cfg(gpui_menu_native)]
+                if event.unit_response
+                    && let Some(host) = self.gpui_menu.as_mut()
+                    && !host.allow_unit_response(
+                        self.host_direct_visual_world_epoch,
+                        &event.event_type,
+                        std::time::Instant::now(),
+                    )
+                {
+                    continue;
+                }
                 audio.queue_admitted_event(event);
             }
         }

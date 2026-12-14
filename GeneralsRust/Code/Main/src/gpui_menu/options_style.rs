@@ -309,7 +309,7 @@ pub(super) fn render(
             panel.gap_3().py_3()
         })
         .when(section.is_some_and(|s| s.area == OptionsArea::Audio), |panel| {
-            panel.gap_8().py_8()
+            panel.gap_4().py_4()
         })
         .overflow_y_scrollbar()
         .id((

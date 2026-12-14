@@ -9,6 +9,31 @@ use game_engine::common::user_preferences::UserPreferences;
 const PLAY_PREFIX: &str = "GPUI:Play:";
 
 impl GpuiMenuHost {
+    /// Pace accepted replies on wall time so fast-forward and high refresh
+    /// rates cannot make them chatter. Suppressed clicks never extend the gap.
+    pub(in crate::cnc_game_engine) fn allow_unit_response(
+        &mut self,
+        epoch: u64,
+        event: &str,
+        now: std::time::Instant,
+    ) -> bool {
+        let seconds = self.play.value("UnitChatter") as u64;
+        if seconds == 0 || !self.in_process_mode {
+            self.last_response = None;
+            return true;
+        }
+        if let Some((world, last, line)) = &self.last_response
+            && *world == epoch
+        {
+            let repeat = if line.eq_ignore_ascii_case(event) { 2 } else { 1 };
+            if now.saturating_duration_since(*last).as_secs() < seconds * repeat {
+                return false;
+            }
+        }
+        self.last_response = Some((epoch, now, event.to_owned()));
+        true
+    }
+
     pub(in crate::cnc_game_engine) fn planning_key(&self) -> char {
         self.play.assigned(b'p')
     }
@@ -43,7 +68,7 @@ impl GpuiMenuHost {
         };
         // A change of control style or key layout can hide subsequent
         // requests already queued by the previous frame.
-        if !self.pending_modern_camera && !key.starts_with("Autosave")
+        if !self.pending_modern_camera && key != "UnitChatter" && !key.starts_with("Autosave")
             || key.starts_with("Letter") && self.draft.value("ModernKeys") != 0
         {
             return false;
@@ -62,6 +87,12 @@ struct Choice {
 const SPEED: &[i32] = &[100, 50, 75, 125, 150, 200];
 const PERCENT: &[&str] = &["100%", "50%", "75%", "125%", "150%", "200%"];
 const SETTINGS: &[Choice] = &[
+    Choice {
+        key: "UnitChatter",
+        title: "Unit chatter",
+        values: &[3, 8, 0],
+        labels: &["Balanced", "Quiet", "Classic"],
+    },
     Choice {
         key: "AutosaveMinutes",
         title: "Autosave interval",
@@ -332,6 +363,20 @@ impl PlayOptions {
             if !modern && s.key.starts_with("Modern") {
                 continue;
             }
+            if s.key == "UnitChatter" {
+                if let Some(audio) = sections.iter_mut().find(|section| section.area == OptionsArea::Audio) {
+                    let hint = match self.value(s.key) {
+                        0 => "Units respond at the original frequency.",
+                        8 => "At least 8 seconds between replies. Alerts are unchanged.",
+                        _ => "At least 3 seconds between replies. Alerts are unchanged.",
+                    };
+                    let mut choice = row(s.key, s.title.into(),
+                        s.labels.iter().map(|x| x.to_string()).collect(), self.indices[i], Some(hint.into()));
+                    choice.compact = false;
+                    audio.rows.push(choice);
+                }
+                continue;
+            }
             let destination = if matches!(
                 s.key,
                 "ModernDamage"
@@ -436,6 +481,53 @@ mod tests {
         assert_eq!(host.draft.value("ModernText"), 2);
         assert_eq!(host.draft.value("AutosaveMinutes"), 5);
         assert_eq!(host.play, PlayOptions::default());
+    }
+
+    #[test]
+    fn chatter_is_in_audio_with_either_control_style() {
+        use crate::game_logic::{AudioEventRequest, audio_dispatch_impl::UnitVoiceSlot};
+        for modern in [true, false] {
+            let mut controls = Vec::new();
+            let mut sections = vec![OptionsSection {
+                area: OptionsArea::Audio,
+                heading: "AUDIO".into(),
+                rows: vec![],
+            }];
+            PlayOptions::default().project(&mut controls, &mut sections, modern);
+            assert_eq!(sections[0].rows.len(), 1);
+            let row = &sections[0].rows[0];
+            assert_eq!(row.caption.as_deref(), Some("Unit chatter"));
+            let MenuControl::Choices(choices) = &controls[row.index] else { panic!("missing picker") };
+            assert_eq!(choices.current_text, "Balanced");
+            assert_eq!(choices.items.len(), 3);
+        }
+        let paced = |slot| AudioEventRequest::new("Voice").with_unit_response(slot).unit_response;
+        assert!(paced(UnitVoiceSlot::Select) && paced(UnitVoiceSlot::Move));
+        assert!(!paced(UnitVoiceSlot::Created) && !paced(UnitVoiceSlot::TaskComplete));
+        assert!(!AudioEventRequest::new("MissionDialogue").unit_response);
+    }
+
+    #[test]
+    fn unit_replies_are_paced_per_match_without_starving_rapid_clicks() {
+        use std::time::{Duration, Instant};
+        let mut host = GpuiMenuHost::new_in_process(None, None);
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        assert!(host.allow_unit_response(1, "select", at(0)));
+        assert!(!host.allow_unit_response(1, "move", at(2)));
+        assert!(host.allow_unit_response(1, "move", at(3)));
+        assert!(!host.allow_unit_response(1, "MOVE", at(6)));
+        assert!(host.allow_unit_response(1, "move", at(9)));
+        assert!(host.allow_unit_response(2, "move", at(9)));
+        assert!(host.select_option("GPUI:Play:UnitChatter", 1, &mut 60));
+        assert_eq!(host.play.value("UnitChatter"), 3);
+        let mut prefs = UserPreferences::new();
+        host.draft.save(&mut prefs);
+        host.read_play_options(&prefs);
+        assert!(!host.allow_unit_response(2, "select", at(16)));
+        assert!(host.allow_unit_response(2, "select", at(17)));
+        assert!(host.play.select("UnitChatter", 2));
+        assert!(host.allow_unit_response(2, "select", at(17)));
     }
 
     #[test]
