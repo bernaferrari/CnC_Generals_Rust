@@ -79,23 +79,24 @@ impl GameLogic {
                 )
             })
             .unwrap_or((0.0, false));
-        let dock = self.find_good_build_or_repair_position(
+        let dock = self.find_dozer_task_position(
             position,
             repair_target_pos,
             repair_target_selection_radius,
             airborne,
             airborne.then_some(repair_target_id),
             Some(object_id),
+            Some(repair_target_id),
         );
         let at_dock =
-            crate::game_logic::host_repair::dozer_within_action_dock(position, dozer_radius, dock);
+            self.at_clear_dozer_dock(object_id, position, dozer_radius, dock);
         if !at_dock {
             let has_valid_active_approach_path = self.objects.get(&object_id).is_some_and(|obj| {
                 obj.status.moving
                     && obj.movement.path_cursor.current().is_some()
                     && obj.movement.path.last().is_some_and(|endpoint| {
-                        crate::game_logic::host_repair::dozer_within_action_dock(
-                            *endpoint,
+                        self.at_clear_dozer_dock(
+                            object_id, *endpoint,
                             dozer_radius,
                             dock,
                         )

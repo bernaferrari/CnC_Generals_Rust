@@ -12,6 +12,46 @@ use generals_sim::object_death::{
     ObjectDeathReconstructionHost, ObjectDeathReconstructionOutcome,
 };
 
+/// A builder may turn at the dock. Reserve the entire turning circle even
+/// when the blade happens to point away from the nearest wall on arrival.
+fn vehicle_overlaps_wall(
+    point: Vec3,
+    vehicle: &crate::game_logic::HostGeometryInfo,
+    center: Vec3,
+    yaw: f32,
+    wall: &crate::game_logic::HostGeometryInfo,
+) -> bool {
+    let delta = point - center;
+    let clearance = vehicle.bounding_circle_radius() + 2.;
+    if delta.y > wall.max_height_above_position() + vehicle.max_height_below_position()
+        || -delta.y > vehicle.max_height_above_position() + wall.max_height_below_position()
+        || delta.x * delta.x + delta.z * delta.z >= (wall.bounding_circle_radius() + clearance).powi(2)
+    {
+        return false;
+    }
+    if wall.geom_type != crate::game_logic::HostGeometryType::Box {
+        return true;
+    }
+    let (s, c) = yaw.sin_cos();
+    let dx = ((delta.x * c - delta.z * s).abs() - wall.major_radius).max(0.);
+    let dz = ((delta.x * s + delta.z * c).abs() - wall.minor_radius).max(0.);
+    dx * dx + dz * dz < clearance * clearance
+}
+
+/// Preserve the five-cell END retreat in open ground. In a narrow lane
+/// stop before the first obstructed cell, even if the far endpoint is clear.
+fn clear_retreat(dock: Vec3, end: Vec3, clear: impl Fn(Vec3) -> bool) -> Vec3 {
+    let mut best = dock;
+    for step in 1..=5 {
+        let candidate = if step == 5 { end } else { dock.lerp(end, step as f32 / 5.) };
+        if !clear(candidate) {
+            break;
+        }
+        best = candidate;
+    }
+    best
+}
+
 /// Prefer a reachable working position on the nearest face of the scaffold.
 /// The original five-unit probe can clear the fence while the blade and
 /// tracks still overlap it. Reserve the vehicle's turning circle as well.
@@ -176,6 +216,48 @@ impl GameLogic {
         self.unmanned_reclaims
     }
 
+    // The usual action tolerance can be wider than the vehicle. Do not
+    // stop early inside a wall when the chosen work point is clear.
+    pub(crate) fn at_clear_dozer_dock(
+        &self, builder: ObjectId, position: Vec3, radius: f32, dock: Vec3,
+    ) -> bool {
+        crate::game_logic::host_repair::dozer_within_action_dock(position, radius, dock)
+            && (self.vehicle_dock_clear(builder, position) || !self.vehicle_dock_clear(builder, dock))
+    }
+
+    pub(crate) fn vehicle_dock_clear(&self, builder: ObjectId, position: Vec3) -> bool {
+        let Some(actor) = self.host_object(builder) else { return false; };
+        if actor.worker_ai_update || actor.status.airborne_target || actor.is_kind_of(KindOf::Aircraft)
+            || actor.status.no_collisions || actor.is_kind_of(KindOf::NoCollide)
+            || !actor.geometry_info().authored || !actor.is_kind_of(KindOf::Vehicle)
+        {
+            return true;
+        }
+        self.vehicle_placement_clear(actor.geometry_info(), position, Some(builder))
+    }
+
+    pub(crate) fn vehicle_placement_clear(
+        &self,
+        geometry: &crate::game_logic::HostGeometryInfo,
+        position: Vec3,
+        ignore: Option<ObjectId>,
+    ) -> bool {
+        !self.objects.registered_values().any(|wall| {
+            Some(wall.id) != ignore && wall.is_kind_of(KindOf::Structure)
+                && wall.is_alive() && !wall.status.no_collisions
+                && wall.contained_by.is_none() && !wall.is_kind_of(KindOf::NoCollide)
+                && wall.geometry_info().authored
+                && vehicle_overlaps_wall(
+                    position, geometry, wall.get_position(),
+                    wall.get_orientation(), wall.geometry_info(),
+                )
+        })
+    }
+
+    pub(crate) fn vehicle_end_dock(&self, builder: ObjectId, dock: Vec3, end: Vec3) -> Vec3 {
+        clear_retreat(dock, end, |point| self.vehicle_dock_clear(builder, point))
+    }
+
     /// C++ `DozerAIUpdate::findGoodBuildOrRepairPosition` (cpp:1855-1894).
     /// Half-radius seed, then `findPositionAround` (0–100, maxZDelta 10,
     /// `sourceToPathToDest`, ignore target when airborne). Failure keeps seed.
@@ -261,18 +343,39 @@ impl GameLogic {
             && let Some(actor) = source_id.and_then(|id| self.host_object(id))
             && !actor.worker_ai_update
             && let Some(site) = build_site.and_then(|id| self.host_object(id))
-            && site.status.under_construction
             && site.geometry_info().authored
-            && let Some(dock) = scaffold_vehicle_dock(
-                source,
-                target,
-                site.get_orientation(),
-                *site.geometry_info(),
-                actor.geometry_info().bounding_circle_radius(),
-                &query,
-            )
+            && (site.status.under_construction
+                || (actor.geometry_info().authored && actor.is_kind_of(KindOf::Vehicle)))
         {
-            return dock;
+            let blocked = |p| !self.vehicle_dock_clear(actor.id, p) || overlaps_object(p);
+            let vehicle_query = DozerFindPositionQuery {
+                overlaps_object: Some(&blocked),
+                ..query
+            };
+            // Start near the facing wall for both construction and repair.
+            // Searching outward from deep inside a large footprint repeats
+            // hundreds of guaranteed misses on every repair tick.
+            if let Some(dock) = scaffold_vehicle_dock(
+                    source,
+                    target,
+                    site.get_orientation(),
+                    *site.geometry_info(),
+                    actor.geometry_info().bounding_circle_radius(),
+                    &vehicle_query,
+                )
+            {
+                return dock;
+            }
+            // A close approach can still fit between the preferred outer
+            // ring and the fence, or on the opposite side of a large site.
+            let seed = crate::game_logic::host_repair::dozer_repair_approach_position(
+                source, target, target_selection_radius,
+            );
+            if let Some(dock) = crate::game_logic::host_repair::find_position_around_dozer(
+                seed, &vehicle_query,
+            ) {
+                return dock;
+            }
         }
         // A cramped site must remain buildable if only the original
         // five-unit probe can fit. Workers and flyers keep the C++ search.
@@ -2470,6 +2573,30 @@ mod scaffold_dock_tests {
     use super::*;
     use crate::game_logic::host_repair::DozerFindPositionQuery;
     use crate::game_logic::{HostGeometryInfo, HostGeometryType};
+
+    #[test]
+    fn vehicle_dock_and_retreat_clear_adjacent_rotated_walls() {
+        let vehicle = HostGeometryInfo {
+            geom_type: HostGeometryType::Box,
+            major_radius: 8., minor_radius: 6., height: 8., authored: true,
+            ..Default::default()
+        };
+        let wall = HostGeometryInfo { major_radius: 40., minor_radius: 12., ..vehicle };
+        let center = Vec3::new(480., 7., 325.);
+        for yaw in [-0.63_f32, 0., 1.13] {
+            let local = |x, z| center + glam::Quat::from_rotation_y(yaw) * Vec3::new(x, 0., z);
+            let clear = |point| !vehicle_overlaps_wall(point, &vehicle, center, yaw, &wall);
+            assert!(!clear(local(0., 23.9)));
+            assert!(clear(local(0., 24.1)));
+            assert!(!clear(local(48., 20.)));
+            assert!(clear(local(49., 21.)));
+            assert!(clear(local(0., 10.) + Vec3::Y * 30.));
+            let dock = local(0., 45.);
+            let end = clear_retreat(dock, local(0., -5.), clear);
+            assert!(end.distance(local(0., 25.)) < 0.001);
+            assert_eq!(clear_retreat(dock, local(0., 95.), clear), local(0., 95.));
+        }
+    }
 
     #[test]
     fn rotated_scaffold_clears_the_entire_vehicle_on_the_nearest_side() {

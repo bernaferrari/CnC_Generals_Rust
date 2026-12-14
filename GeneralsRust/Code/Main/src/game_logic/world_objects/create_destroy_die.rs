@@ -2867,11 +2867,32 @@ impl GameLogic {
                     }
                 }
             }
+            // GameLogic.cpp:510-517, placeObjectAtPosition. The partition
+            // search uses a five-unit probe. Only after registration can the
+            // pathfinder fit the actual mover and reserve its ground goal.
+            // A failed adjustment leaves the original placement intact.
+            if matches!(creation_purpose, FactoryCreationPurpose::SkirmishStarter { .. })
+                && self.objects.get(&id).is_some_and(|object| {
+                    object.has_ai_update_interface() && !object.is_kind_of(KindOf::Immobile)
+                })
+                && let Some(adjusted) = self.adjust_starter_destination(id, position)
+            {
+                self.register_path_goal_on_layer(
+                    id,
+                    adjusted,
+                    generals_sim::pathfinding::PathfindLayerEnum::Ground as u8,
+                );
+                if !self.set_owned_object_position_with_effects(id, adjusted, self.frame, ui) {
+                    return Err(generals_sim::GameLogicError::Configuration(format!(
+                        "Object {id} disappeared during starting position adjustment"
+                    )));
+                }
+            }
             log::debug!(
                 "Created object {} ({}) at {:?}",
                 id,
                 template_name,
-                position
+                self.objects.get(&id).map_or(position, |object| object.get_position())
             );
             // Drawable constructor/binding effects have already run at the
             // semantic birth boundary; never queue a second host ambient start.

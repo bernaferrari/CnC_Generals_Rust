@@ -1151,6 +1151,68 @@ impl GameLogic {
         Ok(())
     }
 
+    /// DefaultProductionExitUpdate::getNaturalRallyPoint adds two cells
+    /// radially. At an off-center door that can leave less than a vehicle's
+    /// turning radius perpendicular to the wall. Only extend the final stop,
+    /// in model space before the producer's rotation is applied.
+    fn clear_vehicle_exit_wall(producer: &Object, unit: &Object, point: [f32; 3]) -> [f32; 3] {
+        use crate::game_logic::HostGeometryType;
+        use glam::Vec2;
+
+        let wall = producer.geometry_info();
+        let vehicle = unit.geometry_info();
+        if !wall.authored
+            || !vehicle.authored
+            || !producer.is_kind_of(KindOf::Structure)
+            || !unit.is_kind_of(KindOf::Vehicle)
+            || unit.is_kind_of(KindOf::Infantry)
+            || unit.is_kind_of(KindOf::Worker)
+            || unit.is_kind_of(KindOf::Aircraft)
+            || unit.locomotor_surfaces & crate::game_logic::object::LOCO_SURFACE_AIR != 0
+        {
+            return point;
+        }
+
+        let p = Vec2::new(point[0], point[1]);
+        let radius = vehicle.bounding_circle_radius();
+        if !p.is_finite() || p == Vec2::ZERO || !radius.is_finite() || radius <= 0. {
+            return point;
+        }
+        let clearance = radius + 2.;
+        let stop = if wall.geom_type == HostGeometryType::Box {
+            let half = Vec2::new(wall.major_radius, wall.minor_radius);
+            if !half.is_finite() || half.min_element() <= 0. {
+                return point;
+            }
+            let closest = p.clamp(-half, half);
+            let gap = p - closest;
+            if gap.length_squared() >= clearance * clearance {
+                return point;
+            }
+            if gap == Vec2::ZERO {
+                // A point on or inside the footprint has no outward normal.
+                // Leave through the face intersected by its authored bearing.
+                if p.x.abs() * half.y >= p.y.abs() * half.x {
+                    Vec2::new((half.x + clearance).copysign(p.x), p.y)
+                } else {
+                    Vec2::new(p.x, (half.y + clearance).copysign(p.y))
+                }
+            } else {
+                closest + gap.normalize() * clearance
+            }
+        } else {
+            let distance = wall.major_radius + clearance;
+            if !distance.is_finite()
+                || wall.major_radius <= 0.
+                || p.length_squared() >= distance * distance
+            {
+                return point;
+            }
+            p.normalize() * distance
+        };
+        [stop.x, stop.y, point[2]]
+    }
+
     /// C++ `Pathfinder::adjustCoordToCell` on the host XZ ground plane.
     fn factory_exit_coord_to_cell(
         &self,
@@ -1565,7 +1627,15 @@ impl GameLogic {
                                 generals_sim::pathfinding::PATHFIND_CELL_SIZE_F,
                             )
                         };
-                        let [x, y, z] = point;
+                        let [x, y, z] = if exit.is_default()
+                            && rally.is_none()
+                            && ground_move
+                            && let Some(unit) = self.objects.get(&new_id)
+                        {
+                            Self::clear_vehicle_exit_wall(prod, unit, point)
+                        } else {
+                            point
+                        };
                         prod.thing().transform_point(Vec3::new(x, z, y))
                     } else {
                         prod.get_position()
@@ -1858,7 +1928,7 @@ impl GameLogic {
                     break;
                 };
                 let center = rally_pos.unwrap_or(base_pos + Vec3::new(0.0, 0.0, -radius / 2.0));
-                let Some(mut unit_pos) = self.find_owned_starting_unit_position(center, radius)
+                let Some(mut unit_pos) = self.find_owned_starting_unit_position(center, radius, unit_name)
                 else {
                     continue;
                 };

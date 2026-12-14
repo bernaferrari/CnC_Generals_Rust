@@ -88,7 +88,11 @@ impl GameLogic {
         let mut end = actor.dozer_tasks.docks[0][2]
             .point()
             .unwrap_or_else(|| actor.get_position());
+        // Grid snapping and completion callbacks can change a previously
+        // safe retreat. Check the final segment against the current walls.
+        let start = actor.get_position();
         self.adjust_to_possible_destination(builder, &mut end);
+        end = self.vehicle_end_dock(builder, start, end);
         self.dozer_clear_actively_constructing_on_command(builder);
         let _ = self.unit_command_ai_move_to(builder, end); // original void command may refuse
         if !stable(self) {

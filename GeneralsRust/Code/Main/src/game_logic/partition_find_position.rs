@@ -67,14 +67,51 @@ impl GameLogic {
         &self,
         center: Vec3,
         building_radius: f32,
+        unit_name: &str,
     ) -> Option<Vec3> {
+        // Retain C++ ring order and its single random draw. The original
+        // five-unit probe alone can leave the back of a dozer inside a wall
+        // if the final grid adjustment cannot find a reachable cell.
+        let vehicle = self.templates.get(unit_name).filter(|template| {
+            template.is_kind_of(KindOf::Vehicle)
+                && !template.is_kind_of(KindOf::Aircraft)
+                && !template.is_kind_of(KindOf::NoCollide)
+                && template.geometry_info.authored
+        });
         let start = std::f32::consts::TAU * (self.logic_random.next_u32() as f32 / u32::MAX as f32);
         find_position_around(
             center,
             building_radius * 0.7,
             building_radius * 1.3,
             start,
-            |candidate, angle| self.try_owned_ground_position(candidate, center.y, angle, None, None, None),
+            |candidate, angle| {
+                let point = self.try_owned_ground_position(candidate, center.y, angle, None, None, None)?;
+                vehicle.is_none_or(|t| self.vehicle_placement_clear(&t.geometry_info, point, None))
+                    .then_some(point)
+            },
+        )
+    }
+
+    /// Check the actual newborn again after snapping. Rounded cells near a
+    /// diagonal fence can be closer to the structure than the original point.
+    pub(in crate::game_logic) fn adjust_starter_destination(
+        &self,
+        id: ObjectId,
+        position: Vec3,
+    ) -> Option<Vec3> {
+        let mover = self.objects.get(&id)?;
+        let owner = self.world_services.terrain();
+        let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
+        let grid = &self.pathfinding_system.grid;
+        let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            terrain.geometry(), self.map_loaded, self.terrain.as_ref(), grid,
+        );
+        grid.adjust_destination_where(
+            mover,
+            self.objects.read().with_players(&self.players).with_team_factory(&self.team_factory),
+            position,
+            &ground,
+            |point| self.vehicle_dock_clear(id, point),
         )
     }
 

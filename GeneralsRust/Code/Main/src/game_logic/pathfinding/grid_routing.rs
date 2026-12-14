@@ -1573,6 +1573,19 @@ impl PathfindingGrid {
         dest: Vec3,
         ground: &PathfindingGround<'_>,
     ) -> Option<Vec3> {
+        self.adjust_destination_where(mover, objects, dest, ground, |_| true)
+    }
+
+    // A final parked pose can have stricter clearance than a transit cell.
+    // Reject such cells inside the same spiral, before reserving any goal.
+    pub(in crate::game_logic) fn adjust_destination_where(
+        &self,
+        mover: &Object,
+        objects: HostObjectRead<'_>,
+        dest: Vec3,
+        ground: &PathfindingGround<'_>,
+        accepts: impl Fn(Vec3) -> bool,
+    ) -> Option<Vec3> {
         let (radius, centered) =
             Self::radius_and_center(mover.geometry_info().bounding_circle_radius(), self.grid_size);
         let layer = self.layer_for_destination(dest, ground);
@@ -1600,6 +1613,9 @@ impl PathfindingGrid {
                 return None;
             }
             let adjusted = self.adjust_coord_to_cell_on_layer(cell, centered, actual_layer, ground);
+            if !accepts(adjusted) {
+                return None;
+            }
             // When the requested point itself is inaccessible, keep candidates
             // reachable from that point as well (a factory can start in an obstacle).
             (aircraft || reachable(origin, adjusted)

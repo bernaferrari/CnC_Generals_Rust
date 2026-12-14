@@ -141,9 +141,10 @@ impl CnCGameEngine {
         };
         pad.parking(
             builder.position,
-            builder.move_destination,
+            builder.move_destination.filter(|p| self.game_logic.vehicle_dock_clear(id, *p)),
             builder.selection_radius,
-            |dest| self.game_logic.adjust_to_possible_destination(id, dest),
+            |dest| self.game_logic.adjust_to_possible_destination(id, dest)
+                && self.game_logic.vehicle_dock_clear(id, *dest),
         )
         .map(|dest| (id, dest))
     }

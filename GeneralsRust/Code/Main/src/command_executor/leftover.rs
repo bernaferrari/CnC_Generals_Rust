@@ -101,13 +101,14 @@ impl<'a> CommandExecutor<'a> {
                     )
                 })
                 .unwrap_or((0.0, false));
-            let dock = self.game_logic.find_good_build_or_repair_position(
+            let dock = self.game_logic.find_dozer_task_position(
                 source_pos,
                 target_pos,
                 target_selection_radius,
                 airborne,
                 airborne.then_some(target_id),
                 Some(unit_id),
+                Some(target_id),
             );
             if !self
                 .game_logic
@@ -115,8 +116,8 @@ impl<'a> CommandExecutor<'a> {
             {
                 return Ok(false);
             }
-            if crate::game_logic::host_repair::dozer_within_action_dock(
-                source_pos,
+            if self.game_logic.at_clear_dozer_dock(
+                unit_id, source_pos,
                 dozer_radius,
                 dock,
             ) {
@@ -1682,21 +1683,22 @@ impl GameLogic {
             (dpos, spos, srad, airborne, stored)
         };
         if is_repair {
-            let approach = self.find_good_build_or_repair_position(
+            let approach = self.find_dozer_task_position(
                 dozer_pos,
                 st_pos,
                 st_radius,
                 airborne,
                 airborne.then_some(tid),
                 Some(dozer_id),
+                Some(tid),
             );
             let dozer_radius = self
                 .objects
                 .get(&dozer_id)
                 .map(|dozer| dozer.selection_radius)
                 .unwrap_or(0.0);
-            let at_dock = crate::game_logic::host_repair::dozer_within_action_dock(
-                dozer_pos,
+            let at_dock = self.at_clear_dozer_dock(
+                dozer_id, dozer_pos,
                 dozer_radius,
                 approach,
             );
@@ -1727,26 +1729,29 @@ impl GameLogic {
             return true;
         }
         let snapped = stored_dock.unwrap_or_else(|| {
-            self.find_good_build_or_repair_position(
+            self.find_dozer_task_position(
                 dozer_pos,
                 st_pos,
                 st_radius,
                 airborne,
                 airborne.then_some(tid),
                 Some(dozer_id),
+                Some(tid),
             )
         });
+        let dozer_radius = self
+            .objects
+            .get(&dozer_id)
+            .map(|dozer| dozer.selection_radius)
+            .unwrap_or(0.0);
+        let at_dock = self.at_clear_dozer_dock(dozer_id, dozer_pos, dozer_radius, snapped);
         if let Some(dozer) = self.objects.get_mut(&dozer_id) {
             dozer.target = Some(tid);
             dozer.idle_since_frame = 0;
             if dozer.dozer_dock_action().is_none() {
                 dozer.set_dozer_dock_action(Some(snapped));
             }
-            if crate::game_logic::host_repair::dozer_within_action_dock(
-                dozer_pos,
-                dozer.selection_radius,
-                snapped,
-            ) {
+            if at_dock {
                 dozer.movement.clear_path();
                 dozer.movement.target_position = None;
                 dozer.waiting_for_path = false;
@@ -1760,16 +1765,7 @@ impl GameLogic {
             &mut crate::game_logic::ScriptPresentationEffects::default(),
         );
 
-        let dozer_radius = self
-            .objects
-            .get(&dozer_id)
-            .map(|dozer| dozer.selection_radius)
-            .unwrap_or(0.0);
-        if !crate::game_logic::host_repair::dozer_within_action_dock(
-            dozer_pos,
-            dozer_radius,
-            snapped,
-        ) {
+        if !at_dock {
             self.path_approach_with_state_ignoring(
                 dozer_id,
                 snapped,
@@ -2025,7 +2021,7 @@ impl GameLogic {
             airborne,
             airborne.then_some(target),
             Some(id),
-            (!repair).then_some(target),
+            Some(target),
         );
         // CPP1973-1998: START and ACTION share the selected point; END is
         // five pathfind cells along its horizontal direction away from target.
@@ -2035,7 +2031,8 @@ impl GameLogic {
         let end = if worker {
             dock
         } else {
-            dock + offset * (5.0 * crate::game_logic::host_repair::PATHFIND_CELL_SIZE_F)
+            let end = dock + offset * (5.0 * crate::game_logic::host_repair::PATHFIND_CELL_SIZE_F);
+            self.vehicle_end_dock(id, dock, end)
         };
         let slot = usize::from(repair);
         let frame = self.frame;

@@ -137,31 +137,21 @@ fn publishing_a_construction_site_does_not_advance_it() {
 
 #[test]
 fn evacuation_clears_the_published_roster_before_bunker_retirement() {
-    let mut logic = GameLogic::new();
-    let cfg = golden_skirmish_config("P5Cont");
-    crate::fixture_content::admit_fixture_objects(
-        &mut logic,
-        &[
-            crate::fixture_content::FixtureObject::new("P5Bunker")
-                .kind_of("SELECTABLE STRUCTURE")
-                .health(200.0),
-            crate::fixture_content::FixtureObject::new("P5Inf")
-                .kind_of("SELECTABLE STRUCTURE")
-                .health(200.0),
-        ],
-    );
+    use crate::fixture_content::FixtureObject;
+    use crate::skirmish_config::lobby_definition_tests::{slot_config, slot_world_with_objects};
+
+    let mut logic = slot_world_with_objects(&[
+        FixtureObject::new("P5Bunker")
+            .kind_of("SELECTABLE STRUCTURE")
+            .health(200.0)
+            .module("Behavior = GarrisonContain FixtureContain\n ContainMax = 5\n EnterSound = None\nEnd"),
+        FixtureObject::new("P5Inf")
+            .kind_of("INFANTRY SELECTABLE")
+            .health(200.0)
+            .walker(),
+    ]);
+    let cfg = slot_config(&logic, &golden_skirmish_config("P5Cont"));
     apply_skirmish_config(&mut logic, &cfg).expect("cfg");
-    for name in ["P5Bunker", "P5Inf"] {
-        {
-            let mut t = ThingTemplate::new(name);
-            t.set_health(200.0);
-            t.add_kind_of(KindOf::Selectable);
-            if name == "P5Bunker" {
-                t.add_kind_of(KindOf::Structure);
-            }
-            logic.templates.insert(name.into(), t);
-        }
-    }
     let bunker = logic
         .create_object("P5Bunker", Team::USA, Vec3::ZERO)
         .expect("b");
@@ -170,7 +160,6 @@ fn evacuation_clears_the_published_roster_before_bunker_retirement() {
         .expect("i");
     {
         let o = logic.host_object_mut(bunker).expect("b");
-        o.building_data = Some(BuildingData::new(BuildingType::Bunker));
         assert!(o.add_occupant(inf));
     }
     {
@@ -188,6 +177,10 @@ fn evacuation_clears_the_published_roster_before_bunker_retirement() {
 
     let frame = logic.get_frame();
     assert!(logic.evacuate_container_now(bunker, false).unwrap());
+    // Evacuate orders AI_EXIT. Only the passenger's next update releases
+    // capacity and publishes a visible infantry object outside the bunker.
+    assert_eq!(logic.host_object(inf).unwrap().contained_by, Some(bunker));
+    logic.update_ai(&[inf], 1.0 / 30.0).unwrap();
     assert_eq!(logic.host_object(inf).unwrap().contained_by, None);
     let evacuated = PresentationFrame::try_build_from_logic(&mut logic, 0).unwrap();
     let empty = evacuated
@@ -476,4 +469,99 @@ fn rebuild_frame_keeps_receiving_actor_links_and_deadline() {
     let next = refreshed.objects.iter().find(|row| row.id == hole).unwrap();
     assert_eq!(next.rebuild_ready_frame, 101);
     assert_eq!(rebuild.rebuild_ready_frame, 100);
+}
+
+#[test]
+fn rotated_default_exit_leaves_turning_room_only_for_unrallied_vehicles() {
+    use crate::game_logic::{
+        HostGeometryInfo, HostGeometryType, ProductionExitMetadata, ProductionExitStyle,
+    };
+
+    // Retail China command center and dozer geometry, with a non-axis-aligned
+    // producer. Check the installed path after the real production handoff.
+    for (kind, rally, door_x) in [
+        (KindOf::Vehicle, None, 60.0),
+        (KindOf::Vehicle, Some([460., 0., 440.]), 60.0),
+        (KindOf::Infantry, None, 60.0),
+        (KindOf::Vehicle, None, 95.0),
+    ] {
+        let mut logic = GameLogic::new();
+        super::helpers::ensure_test_player_for_team(&mut logic, Team::China);
+        let mut yard = ThingTemplate::new("ExitYard");
+        yard.add_kind_of(KindOf::Structure).set_health(1000.);
+        let shape = HostGeometryInfo {
+            geom_type: HostGeometryType::Box,
+            major_radius: 60.,
+            minor_radius: 63.,
+            height: 36.,
+            is_small: false,
+            authored: true,
+        };
+        yard.geometry_info = shape;
+        let exit = ProductionExitMetadata {
+            style: ProductionExitStyle::Default,
+            unit_create_point: [-18., 40., 0.],
+            natural_rally_point: [door_x, 40., 0.],
+            exit_delay_frames: 0,
+            allow_airborne_creation: false,
+            initial_burst: 0,
+            use_spawn_rally_point: false,
+            grant_temporary_stealth_frames: 0,
+        };
+        yard.production_exit_metadata = Some(exit);
+        logic.templates.insert("ExitYard".into(), yard);
+        let mut builder = ThingTemplate::new("ExitBuilder");
+        builder
+            .add_kind_of(kind)
+            .add_kind_of(KindOf::Dozer)
+            .set_health(100.);
+        builder.geometry_info = HostGeometryInfo {
+            major_radius: 17.,
+            minor_radius: 10.,
+            height: 15.,
+            ..shape
+        };
+        logic.templates.insert("ExitBuilder".into(), builder);
+        let center = Vec3::new(300., 0., 300.);
+        let producer = logic
+            .create_object("ExitYard", Team::China, center)
+            .unwrap();
+        let yaw = -135_f32.to_radians();
+        let (yard, partition) = logic.host_object_and_partition_mut(producer).unwrap();
+        yard.set_orientation_with_partition_owner(yaw, partition);
+        let rotation = glam::Mat4::from_rotation_y(yaw);
+        let spawn = center + rotation.transform_vector3(Vec3::new(-18., 0., 40.));
+        let unit = logic
+            .create_object("ExitBuilder", Team::China, spawn)
+            .unwrap();
+        logic.force_map_loaded_for_path_test(true);
+        logic.record_production_spawn_completion(
+            unit,
+            producer,
+            "ExitBuilder".into(),
+            spawn.to_array(),
+            rally,
+        );
+        assert_eq!(
+            logic
+                .host_apply_production_spawn_ready_completions()
+                .unwrap(),
+            1
+        );
+        let born = logic.host_object(unit).unwrap();
+        assert_eq!(born.get_position(), spawn);
+        let target = born.movement.target_position.unwrap();
+        let local = rotation.transpose().transform_vector3(target - center);
+        let [x, y, _] = exit.natural_rally_point_with_path_offset(10.);
+        let expected_x = if kind == KindOf::Vehicle && rally.is_none() {
+            x.max(60. + 17_f32.hypot(10.) + 2.)
+        } else {
+            x
+        };
+        assert!(
+            (local.x - expected_x).abs() < 0.001,
+            "{kind:?} {rally:?} {local:?}"
+        );
+        assert!((local.z - y).abs() < 0.001);
+    }
 }

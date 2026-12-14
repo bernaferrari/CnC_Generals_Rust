@@ -65,6 +65,144 @@ fn install_fixture_start_waypoints(logic: &mut GameLogic, starts: &[(u32, f32, f
 }
 
 #[test]
+fn skirmish_starter_adjusts_dozer_footprint_and_reserves_ground_goal() {
+    use crate::fixture_content::{FixtureObject, admit_fixture_objects};
+    use generals_sim::pathfinding::PathfindLayerEnum;
+
+    let mut world = GameLogic::new();
+    admit_fixture_objects(
+        &mut world,
+        &[
+            FixtureObject::new("ChinaCommandCenter")
+                .kind_of("STRUCTURE IMMOBILE COMMANDCENTER SELECTABLE")
+                .field("Geometry = BOX")
+                .field("GeometryMajorRadius = 40")
+                .field("GeometryMinorRadius = 40")
+                .field("GeometryHeight = 30")
+                .field("GeometryIsSmall = No")
+                .field("PlacementViewAngle = 0")
+                .health(2000.0),
+            FixtureObject::new("ChinaVehicleDozer")
+                .kind_of("VEHICLE DOZER SELECTABLE")
+                .field("Geometry = CYLINDER")
+                .field("GeometryMajorRadius = 14")
+                .field("GeometryHeight = 10")
+                .field("GeometryIsSmall = Yes")
+                .health(350.0)
+                .walker()
+                .dozer(),
+        ],
+    );
+    world.add_player(Player::new(0, Team::China, "Human", true));
+    // Align the yard walls with grid edges away from the fixture map boundary.
+    let base = world.pathfinding_system.grid.origin() + glam::Vec3::new(260.0, 0.0, 260.0);
+    let yard = world
+        .create_skirmish_starter("ChinaCommandCenter", 0, base, true, &mut Default::default())
+        .unwrap()
+        .unwrap();
+    // Six units from the wall clears PartitionManager's five-unit probe,
+    // but the actual dozer would start inside the command center.
+    let requested = base + glam::Vec3::X * 46.0;
+    let id = world
+        .create_skirmish_starter(
+            "ChinaVehicleDozer",
+            0,
+            requested,
+            false,
+            &mut Default::default(),
+        )
+        .unwrap()
+        .unwrap();
+    let center = world.host_object(yard).unwrap();
+    let dozer = world.host_object(id).unwrap();
+    let overlaps = |position| {
+        crate::game_logic::partition_geometry::object_would_collide_2d(
+            position,
+            dozer.geometry_info(),
+            dozer.get_orientation(),
+            center.get_position(),
+            center.geometry_info(),
+            center.get_orientation(),
+        )
+    };
+    assert_eq!(center.get_position(), base);
+    assert!(overlaps(requested));
+    assert!(!overlaps(dozer.get_position()));
+    assert!(world.vehicle_dock_clear(id, dozer.get_position()));
+    assert!(!world.at_clear_dozer_dock(id, requested, 14., dozer.get_position()));
+    assert_eq!(dozer.pathfind_goal_layer, PathfindLayerEnum::Ground as u8);
+    assert!(dozer.pathfind_goal_on_ground);
+    let placed = dozer.get_position();
+    let cell = world.pathfinding_system.grid.world_to_grid(placed);
+    assert_eq!(dozer.pathfind_goal_cell, (cell.x, cell.y));
+    assert_eq!(world.pathfinding_ground_goal(cell), Some(id));
+
+    // The first render snapshot must expose the adjusted pose immediately,
+    // before AI or locomotion gets a chance to correct an overlapping start.
+    let frame =
+        crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+    assert_eq!(
+        frame.objects.iter().find(|o| o.id == id).unwrap().position,
+        placed
+    );
+}
+
+#[test]
+fn skirmish_starter_keeps_the_dozer_clear_of_a_rotated_yard_across_spawn_angles() {
+    use crate::game_logic::{HostGeometryInfo, HostGeometryType};
+    let mut world = GameLogic::new();
+    let center = world.pathfinding_system.grid.origin() + glam::Vec3::new(260., 0., 260.);
+    let shape = HostGeometryInfo {
+        geom_type: HostGeometryType::Box,
+        major_radius: 60.,
+        minor_radius: 63.,
+        height: 36.,
+        is_small: false,
+        authored: true,
+    };
+    let mut yard = ThingTemplate::new("Yard");
+    yard.add_kind_of(KindOf::Structure).set_health(1000.);
+    yard.geometry_info = shape;
+    world.templates.insert("Yard".into(), yard);
+    let mut unit = ThingTemplate::new("Builder");
+    unit.add_kind_of(KindOf::Vehicle).set_health(350.);
+    unit.geometry_info = HostGeometryInfo {
+        major_radius: 17.,
+        minor_radius: 10.,
+        height: 15.,
+        ..shape
+    };
+    world.templates.insert("Builder".into(), unit);
+    let id = world.create_object("Yard", Team::China, center).unwrap();
+    let yaw = -135_f32.to_radians();
+    let (object, partition) = world.host_object_and_partition_mut(id).unwrap();
+    object.set_orientation_with_partition_owner(yaw, partition);
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    let radius = shape.bounding_sphere_radius();
+    let origin = center - glam::Vec3::Z * (radius * 0.5);
+    let undo = glam::Quat::from_rotation_y(-yaw);
+    for _ in 0..128 {
+        let point = world.find_owned_starting_unit_position(origin, radius, "Builder").unwrap();
+        let delta = undo * (point - center);
+        let x = (delta.x.abs() - 60.).max(0.);
+        let z = (delta.z.abs() - 63.).max(0.);
+        assert!(x.hypot(z) >= 17_f32.hypot(10.) + 1.999, "{point:?}");
+    }
+}
+
+#[test]
+fn ordinary_dozer_creation_preserves_off_grid_position() {
+    let mut world = GameLogic::new();
+    crate::fixture_content::admit_fixture_objects(&mut world, &starting_unit_fixtures());
+    world.add_player(Player::new(0, Team::China, "Human", true));
+    let requested = glam::Vec3::new(37.25, 0.0, 58.75);
+    let id = world
+        .create_object("ChinaVehicleDozer", Team::China, requested)
+        .unwrap();
+    assert_eq!(world.host_object(id).unwrap().get_position(), requested);
+}
+
+#[test]
 fn skirmish_starter_scores_once_in_the_receiving_world() {
     let make_world = || {
         let mut world = GameLogic::new();
