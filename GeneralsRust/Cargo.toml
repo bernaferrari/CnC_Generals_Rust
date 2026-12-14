@@ -14,6 +14,9 @@ members = [
     # Main executable
     "Code/Main",
 
+    # Standalone modes (never dependencies of Main)
+    "Code/Modes/SupplyLines",
+
     # Repo-level tests / validation
     "tests",
     "validation",

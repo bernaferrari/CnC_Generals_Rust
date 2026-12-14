@@ -3617,6 +3617,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "generals_supply_lines"
+version = "0.1.0"
+dependencies = [
+ "eac_compression",
+ "generals_game_domain",
+ "generals_map",
+ "gpui-kit",
+]
+
+[[package]]
 name = "generals_ui"
 version = "0.1.0"
 dependencies = [
