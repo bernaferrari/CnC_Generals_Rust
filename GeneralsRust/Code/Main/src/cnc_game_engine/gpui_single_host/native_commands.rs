@@ -338,6 +338,23 @@ fn sweep_edge(progress: f32, half: glam::Vec2) -> glam::Vec2 {
     ray / (ray.abs() / half).max_element()
 }
 
+pub(super) fn quantity_badge(quantity: usize, active: bool) -> gpui::Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .rounded_br_sm()
+        .min_w(px(16.))
+        .text_center()
+        .px(px(2.))
+        .text_size(px(11.))
+        .line_height(px(16.))
+        .font_weight(FontWeight::BOLD)
+        .bg(rgba(if active { 0xffd487ff } else { 0x071727f5 }))
+        .text_color(rgba(if active { 0x091725ff } else { 0xe1f2ffff }))
+        .child(quantity.to_string())
+}
+
 fn production_sweep(progress: f32) -> impl IntoElement {
     gpui::canvas(
         |_, _, _| (),
@@ -681,30 +698,7 @@ impl GeneralsGpuiHostView {
                         .child(production_sweep(fraction))
                         .border_color(rgba(0xffce78ff));
                 }
-                item = item.child(
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .rounded_br_sm()
-                        .min_w(px(16.))
-                        .text_center()
-                        .px(px(2.))
-                        .text_size(px(11.))
-                        .line_height(px(16.))
-                        .font_weight(FontWeight::BOLD)
-                        .bg(rgba(if progress.is_some() {
-                            0xffd487ff
-                        } else {
-                            0x071727f5
-                        }))
-                        .text_color(rgba(if progress.is_some() {
-                            0x091725ff
-                        } else {
-                            0xe1f2ffff
-                        }))
-                        .child(quantity.to_string()),
-                );
+                item = item.child(quantity_badge(quantity, progress.is_some()));
             } else if command.count > 1 {
                 item = item.child(
                     div()

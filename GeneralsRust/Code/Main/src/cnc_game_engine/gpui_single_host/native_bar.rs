@@ -1,6 +1,6 @@
 //! The match HUD reads the same frozen selection and economy as the command
 //! bridge. Layout and pointer ownership are entirely local to the GPUI view.
-use super::native_commands::HudTip;
+use super::native_commands::{HudTip, quantity_badge};
 use super::native_economy::{QueueSlot, active_producer};
 use super::*;
 use crate::presentation_frame::PresentationProductionItem;
@@ -297,6 +297,20 @@ fn health_tone(health: f32) -> u32 {
     } else {
         0x5ad3aeff
     }
+}
+
+// Keep the original queue indices. A click takes the last copy in the
+// chosen run so it never discards progress while another copy is waiting.
+fn production_runs(
+    items: &[PresentationProductionItem],
+) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
+    items
+        .chunk_by(|a, b| a.is_upgrade == b.is_upgrade && a.template_name == b.template_name)
+        .scan(0, |offset, group| {
+            let start = *offset;
+            *offset += group.len();
+            Some(start..*offset)
+        })
 }
 
 fn queue_space(height: f32, padding: f32, font: f32, compact: bool) -> f32 {
@@ -1305,7 +1319,9 @@ impl GeneralsGpuiHostView {
                     });
                 return Some(strip.child(detail).into_any_element());
             }
-            let compact_queue = show_queue && height < 104. && object.production_queue.len() > 4;
+            let compact_queue = show_queue
+                && height < 104.
+                && production_runs(&object.production_queue).nth(4).is_some();
             let mut title = div().flex().items_center().gap_1().justify_between().child(
                 div()
                     .min_w_0()
@@ -1347,17 +1363,20 @@ impl GeneralsGpuiHostView {
             if show_queue {
                 let pending = object.production_queue.len();
                 let progress = object.production_queue[0].progress_ratio.clamp(0., 1.);
-                let cards = object
-                    .production_queue
-                    .iter()
+                let cards = production_runs(&object.production_queue)
                     .take(MAX_BUILD_QUEUE_BUTTONS)
-                    .enumerate()
-                    .map(|(index, item)| {
+                    .map(|run| {
+                        let item = &object.production_queue[run.start];
                         (
-                            QueueSlot::read(engine.host_direct_visual_world_epoch, object, index),
+                            QueueSlot::read(
+                                engine.host_direct_visual_world_epoch,
+                                object,
+                                run.end - 1,
+                            ),
                             item.is_upgrade,
                             engine.hud_template_label(&item.template_name),
                             engine.production_cameo(item),
+                            run,
                         )
                     })
                     .collect::<Vec<_>>();
@@ -1371,7 +1390,9 @@ impl GeneralsGpuiHostView {
                     let rows = cards.len().div_ceil(cols);
                     let room = queue_space(height, padding, font, compact_queue) + 4.;
                     cell_w = ((detail_width - 2. * padding - 18.) / 5.).floor();
-                    cell_h = ((room - 4. * (rows - 1) as f32) / rows as f32).floor().clamp(1., cell_w * 0.9);
+                    cell_h = ((room - 4. * (rows - 1) as f32) / rows as f32)
+                        .floor()
+                        .clamp(1., cell_w * 0.9);
                 }
                 let heading = div()
                     .flex()
@@ -1402,7 +1423,7 @@ impl GeneralsGpuiHostView {
                 let mut row = div().flex().gap(px(gap));
                 let mut decode = true;
                 let count = cards.len();
-                for (index, (slot, upgrade, title, art)) in cards.into_iter().enumerate() {
+                for (index, (slot, upgrade, title, art, run)) in cards.into_iter().enumerate() {
                     let image = art.and_then(|key| engine.promotion_artwork(&key, &mut decode));
                     let status = if index == 0 {
                         if upgrade {
@@ -1415,8 +1436,14 @@ impl GeneralsGpuiHostView {
                     };
                     let hint = HudTip::new(
                         title.clone(),
-                        format!("{status} · {} of {pending}", index + 1),
-                        if upgrade {
+                        if run.len() > 1 {
+                            format!("{status} · {}–{} of {pending}", run.start + 1, run.end)
+                        } else {
+                            format!("{status} · {} of {pending}", run.start + 1)
+                        },
+                        if run.len() > 1 {
+                            "Click to cancel one waiting order"
+                        } else if upgrade {
                             "Click to cancel research"
                         } else {
                             "Click to cancel production"
@@ -1463,6 +1490,9 @@ impl GeneralsGpuiHostView {
                             .group_hover("production-item", |s| s.opacity(1.))
                             .child("×"),
                     );
+                    if run.len() > 1 {
+                        card = card.child(quantity_badge(run.len(), index == 0));
+                    }
                     if tips {
                         card = card.tooltip(move |_, cx| cx.new(|_| hint.clone()).into());
                     }
@@ -1680,6 +1710,38 @@ mod tests {
         assert_eq!(health_label(250., 250.), "250");
         assert_eq!(health_label(119.4, 250.), "120 / 250");
         assert_eq!(health_label(-1., 250.), "0 / 250");
+    }
+
+    #[test]
+    fn production_runs_preserve_each_batch_and_cancel_from_its_tail() {
+        let dozer = PresentationProductionItem {
+            runtime_entry_identity: 0,
+            template_name: "Dozer".into(),
+            progress: 0.,
+            total_time: 10.,
+            cost_supplies: 1000,
+            is_upgrade: false,
+            progress_ratio: 0.,
+        };
+        let mut queue = vec![dozer; 11];
+        for (i, order) in queue.iter_mut().enumerate() {
+            order.runtime_entry_identity = i as u64 + 1;
+        }
+        queue[0].progress_ratio = 0.6;
+        queue[5].template_name = "Scout".into();
+        assert_eq!(
+            production_runs(&queue).collect::<Vec<_>>(),
+            [0..5, 5..6, 6..11]
+        );
+        let first = production_runs(&queue).next().unwrap();
+        assert_eq!(queue.remove(first.end - 1).runtime_entry_identity, 5);
+        assert_eq!(queue[0].progress_ratio, 0.6);
+        queue[4].template_name = "Dozer".into();
+        queue[4].is_upgrade = true;
+        assert_eq!(production_runs(&queue).count(), 3);
+        queue.remove(4);
+        assert_eq!(production_runs(&queue).collect::<Vec<_>>(), [0..9]);
+        assert_eq!(production_runs(&[]).count(), 0);
     }
 
     #[test]
