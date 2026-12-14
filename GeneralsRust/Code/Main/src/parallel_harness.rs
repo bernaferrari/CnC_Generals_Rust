@@ -858,7 +858,8 @@ impl HeadlessSkirmish {
         self.issue(player, 2, vec![dozer], CommandType::DozerConstruct {
             template_name: HumanOrders::STRUCTURE.into(),
             location: site,
-            orientation: 0.0,
+            // Match the authored angle used by legal_build_code_at_for_builder.
+            orientation: self.logic.placement_preview_facts(HumanOrders::STRUCTURE).0,
         });
         Ok(())
     }
