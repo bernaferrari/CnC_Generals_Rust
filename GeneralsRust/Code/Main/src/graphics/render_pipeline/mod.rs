@@ -941,6 +941,8 @@ pub struct ForwardPass {
     pub(super) occlusion_color_bindings:
         crate::graphics::occlusion_bridge::OcclusionColorBindGroupCache,
     tactical_viewport: crate::presentation_frame::camera::viewport::TacticalViewport,
+    scene_effects: ww3d_renderer_3d::rendering::post_process::SceneEffects,
+    temporal_sample: u32,
     /// Live SegLine vertex buffer (created on first laser upload).
     laser_vertex_buffer: Option<Arc<wgpu::Buffer>>,
     laser_vertex_capacity: usize,

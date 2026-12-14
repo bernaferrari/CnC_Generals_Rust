@@ -49,6 +49,28 @@ fn mesh_cache_key(key: &mut String, item: &RenderItem) {
 }
 
 impl RenderPipeline {
+    /// Only the rendering projection is jittered. Picking and simulation
+    /// continue to use the original view, including during replay.
+    pub(crate) fn scene_projection(
+        &mut self,
+        effects: ww3d_renderer_3d::rendering::post_process::SceneEffects,
+        projection: Mat4,
+    ) -> Mat4 {
+        let pass = &mut self.forward_pass;
+        if effects != pass.scene_effects {
+            pass.temporal_sample = 0;
+        }
+        pass.scene_effects = effects;
+        if effects.aa != ww3d_renderer_3d::rendering::post_process::EdgeFilter::Temporal {
+            return projection;
+        }
+        let size = pass.renderer.engine.lock().surface_size();
+        let (_, _, w, h) = self.tactical_viewport.attachment_rect(size);
+        let sample = pass.temporal_sample;
+        pass.temporal_sample = sample.wrapping_add(1);
+        effects.jitter(sample, (w, h), projection)
+    }
+
     /// W3DView::pickDrawable casts against visible geometry. Resolve the
     /// empty space around towers and rooflines using the last submitted
     /// rigid meshes, without loading assets or reading back GPU data.
@@ -269,6 +291,8 @@ impl ForwardPass {
             ghost_lighting_environment: None,
             object_scene_lights: Default::default(),
             tactical_viewport: Default::default(),
+            scene_effects: Default::default(),
+            temporal_sample: 0,
             native_radar_frame: None,
             pending_occlusion: None,
             occlusion_color_bindings: Default::default(),
@@ -985,8 +1009,11 @@ impl ForwardPass {
         }
 
         #[cfg(feature = "game_client")]
-        if !skip_scene && native_terrain.is_some_and(|terrain| terrain.ultra_surfaces()) {
-            self.renderer.request_scene_finish();
+        if !skip_scene && native_terrain.is_some() {
+            let (min, max) = self.tactical_viewport.normalized_bounds();
+            self.renderer.request_scene_effects(
+                self.scene_effects, *projection_matrix, *view_matrix, [min.x, min.y, max.x, max.y],
+            );
         }
 
         #[cfg(feature = "game_client")]

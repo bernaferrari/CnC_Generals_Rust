@@ -147,6 +147,24 @@ const SETTINGS: &[Choice] = &[
         labels: &["Enhanced", "Original", "Ultra"],
     },
     Choice {
+        key: "SceneAA",
+        title: "Anti-aliasing",
+        values: &[-1, 0, 1, 2],
+        labels: &["Preset", "Off", "FXAA", "Temporal"],
+    },
+    Choice {
+        key: "SceneOcclusion",
+        title: "Ambient occlusion",
+        values: &[-1, 0, 1, 2, 3],
+        labels: &["Preset", "Off", "Low", "Medium", "High"],
+    },
+    Choice {
+        key: "SceneBloom",
+        title: "Bloom",
+        values: &[-1, 0, 1, 2, 3],
+        labels: &["Preset", "Off", "Low", "Medium", "High"],
+    },
+    Choice {
         key: "HudPosition",
         title: "HUD position",
         values: &[0, 1, 2],
@@ -465,11 +483,17 @@ impl PlayOptions {
             if matches!(s.key, "HudPosition" | "ModernBuildGrid" | "ModernPlanReserve") && !native_hud {
                 continue;
             }
-            if matches!(s.key, "ParticleEffects" | "SurfaceDetail" | "HudPosition") {
+            if matches!(s.key, "ParticleEffects" | "SurfaceDetail" | "SceneAA" | "SceneOcclusion" | "SceneBloom" | "HudPosition") {
                 if let Some(display) = sections.iter_mut().find(|section| section.area == OptionsArea::Display) {
                     let hint = match (s.key, self.value(s.key)) {
                         ("SurfaceDetail", 0) => "Keep the original surfaces and lighting.",
-                        ("SurfaceDetail", 2) => "Add edge smoothing and highlight glow before drawing the HUD. Uses more GPU time.",
+                        ("SurfaceDetail", 2) => "Enable footprints, temporal anti-aliasing, ambient occlusion and bloom. Individual settings override this preset.",
+                        ("SceneAA", -1) => "Ultra uses temporal smoothing. Other presets leave edges unfiltered.",
+                        ("SceneAA", _) => "FXAA smooths one frame. Temporal combines frames to reduce shimmer in motion.",
+                        ("SceneOcclusion", -1) => "Ultra adds medium shading where surfaces meet. Other presets leave it off.",
+                        ("SceneOcclusion", _) => "Darken corners and contact points using scene depth.",
+                        ("SceneBloom", -1) => "Ultra adds medium bloom. Other presets leave it off.",
+                        ("SceneBloom", _) => "Spread light from bright highlights at the full display resolution.",
                         ("SurfaceDetail", _) => "Enhance vehicle and building lighting, terrain, foliage, water and contact shadows.",
                         ("HudPosition", _) => "Dock the radar and commands along the bottom or either side of the battlefield.",
                         (_, 0) => "Use the original images for smoke, fire, spray and ground effects.",
@@ -622,6 +646,15 @@ mod tests {
             assert!(host.select_option("GPUI:Play:SurfaceDetail", 2, &mut 60));
             host.draft.save(&mut profile);
             assert_eq!(PlayOptions::read(&profile).value("SurfaceDetail"), 2);
+            for (key, index) in [("SceneAA", 3), ("SceneOcclusion", 1), ("SceneBloom", 4)] {
+                assert_eq!(host.play.value(key), -1);
+                assert!(host.select_option(&format!("GPUI:Play:{key}"), index, &mut 60));
+            }
+            host.draft.save(&mut profile);
+            let loaded = PlayOptions::read(&profile);
+            assert_eq!(loaded.value("SceneAA"), 2);
+            assert_eq!(loaded.value("SceneOcclusion"), 0);
+            assert_eq!(loaded.value("SceneBloom"), 3);
             let mut controls = Vec::new();
             let mut sections = vec![OptionsSection {
                 area: OptionsArea::Display, heading: "DISPLAY".into(), rows: vec![],

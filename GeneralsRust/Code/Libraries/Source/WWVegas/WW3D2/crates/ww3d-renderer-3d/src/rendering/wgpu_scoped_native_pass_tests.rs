@@ -983,3 +983,131 @@ fn scene_finish_filters_before_overlay_and_expires_after_one_frame() {
     assert_eq!(filtered, draw(true));
     assert_eq!(stock, draw(false));
 }
+
+#[test]
+fn scene_choices_and_jitter_are_independent() {
+    use crate::rendering::post_process::{EdgeFilter, SceneEffects};
+    let aa = SceneEffects::from_options(false, 2, 0, 0);
+    assert_eq!(aa.aa, EdgeFilter::Temporal);
+    assert_eq!(aa.bloom + aa.occlusion, 0.);
+    assert_eq!(
+        SceneEffects::from_options(true, 0, 0, 0),
+        SceneEffects::default()
+    );
+    let preset = SceneEffects::from_options(true, -1, -1, -1);
+    assert!(preset.bloom > 0. && preset.occlusion > 0.);
+    let mut total = glam::Vec2::ZERO;
+    for i in 0..8 {
+        let p = aa.jitter(i, (3840., 2160.), glam::Mat4::IDENTITY);
+        let offset = glam::Vec2::new(p.w_axis.x * 1920., p.w_axis.y * 1080.);
+        assert!(offset.abs().max_element() < 0.5);
+        total += offset;
+    }
+    assert!(total.length() < 1e-5);
+}
+
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn scene_depth_bloom_and_history_affect_only_the_requested_frames() {
+    use crate::rendering::post_process::SceneEffects;
+    use crate::rendering::shader_system::ShaderClass;
+    let engine = ww3d_engine::init_headless_blocking(ww3d_engine::EngineConfig {
+        width: 64,
+        height: 64,
+        color_format: Some(wgpu::TextureFormat::Rgba8Unorm),
+        ..Default::default()
+    })
+    .unwrap();
+    let mut renderer = WgpuMainRenderer::from_engine(engine, Default::default()).unwrap();
+    let panel = |name, color, shift| {
+        let mut object = frame_sort_mesh(name, false);
+        let item = Arc::get_mut(&mut object).unwrap();
+        item.transform = glam::Mat4::from_translation(shift);
+        let model = Arc::get_mut(item.model.as_mut().unwrap()).unwrap();
+        let pass = &mut model.material_passes[0];
+        pass.shader = ShaderClass::get_opaque_shader();
+        let mat = Arc::get_mut(pass.vertex_material.as_mut().unwrap()).unwrap();
+        mat.use_lighting = false;
+        mat.diffuse = glam::Vec3::splat(color);
+        object
+    };
+    let wall = panel("wall", 0.44, glam::Vec3::ZERO);
+    let ledge = panel("ledge", 1., glam::Vec3::new(0.33, 0.0, 0.22));
+    let mut render = |aa, ao, bloom, sample| {
+        let effects = SceneEffects::from_options(false, aa, ao, bloom);
+        let mut camera = CameraClass::new();
+        camera.set_clip_planes(0.1, 100.);
+        camera.set_view_matrix(glam::Mat4::IDENTITY);
+        let projection = effects.jitter(
+            sample,
+            (64., 64.),
+            glam::Mat4::perspective_rh(1., 1., 0.1, 100.),
+        );
+        camera.set_projection_matrix(projection);
+        renderer.renderer.lock().unwrap().set_camera(camera);
+        renderer.begin_frame().unwrap();
+        for mesh in [&wall, &ledge] {
+            renderer
+                .renderer
+                .lock()
+                .unwrap()
+                .queue_mesh(mesh.clone())
+                .unwrap();
+        }
+        renderer.request_scene_effects(effects, projection, glam::Mat4::IDENTITY, [0., 0., 1., 1.]);
+        let buffer = renderer.device().create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: 64 * 256,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let output = buffer.clone();
+        renderer.enqueue_frame_work(FramePhase::Overlay2D, move |frame| {
+            let (texture, encoder) = frame.color_texture_and_encoder();
+            encoder.copy_texture_to_buffer(
+                texture.as_image_copy(),
+                wgpu::TexelCopyBufferInfo {
+                    buffer: &output,
+                    layout: wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(256),
+                        rows_per_image: None,
+                    },
+                },
+                texture.size(),
+            );
+            Ok(())
+        });
+        renderer.end_frame().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+        renderer
+            .device()
+            .poll(wgpu::PollType::wait_indefinitely())
+            .unwrap();
+        rx.recv().unwrap().unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        bytes
+    };
+    let stock = render(0, 0, 0, 0);
+    let ao = render(0, 3, 0, 0);
+    let bloom = render(0, 0, 3, 0);
+    assert!(stock.iter().zip(&ao).any(|(a, b)| a > b));
+    assert!(stock.iter().zip(&bloom).any(|(a, b)| a < b));
+    let first = render(2, 2, 2, 0);
+    let _ = render(2, 2, 2, 1);
+    let accumulated = render(2, 2, 2, 0);
+    assert!(first != accumulated, "temporal history was not sampled");
+    assert!(stock == render(0, 0, 0, 0));
+    assert!(first == render(2, 2, 2, 0), "stale history after disabling");
+    for pass in [&ao, &bloom, &accumulated] {
+        assert!(
+            stock
+                .chunks_exact(4)
+                .zip(pass.chunks_exact(4))
+                .all(|(a, b)| a[3] == b[3])
+        );
+    }
+}

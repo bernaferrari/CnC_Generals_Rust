@@ -2694,15 +2694,27 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         let reduced_surface_motion = self.modern_setting("ModernMotion", 0) != 0;
         #[cfg(feature = "game_client")]
-        if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
+        let projection_matrix = {
+            use ww3d_renderer_3d::rendering::post_process::SceneEffects;
             #[cfg(gpui_menu_native)]
-            let detail = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
-                .map_or(0, |host| host.play_value("SurfaceDetail"));
+            let (detail, effects) = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+                .map_or((0, SceneEffects::default()), |host| {
+                    let detail = host.play_value("SurfaceDetail");
+                    (detail, SceneEffects::from_options(
+                        detail == 2, host.play_value("SceneAA"),
+                        host.play_value("SceneOcclusion"), host.play_value("SceneBloom"),
+                    ))
+                });
             #[cfg(not(gpui_menu_native))]
-            let detail = 0;
-            terrain.set_surface_detail(detail != 0, reduced_surface_motion);
-            terrain.set_ultra_surfaces(detail == 2);
-        }
+            let (detail, effects) = (0, SceneEffects::default());
+            if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
+                terrain.set_surface_detail(detail != 0, reduced_surface_motion);
+                terrain.set_ultra_surfaces(detail == 2);
+                self.render_pipeline.scene_projection(effects, projection_matrix)
+            } else {
+                self.render_pipeline.scene_projection(SceneEffects::default(), projection_matrix)
+            }
+        };
         #[cfg(feature = "game_client")]
         let mut prepared_particles = self.render_pipeline.capture_native_particles(
             self.game_client.particle_systems_mut(),

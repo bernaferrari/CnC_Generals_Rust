@@ -545,73 +545,352 @@ mod tests {
     }
 }
 
-/// One scratch image per receiving renderer. Rebuild only on target changes.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum EdgeFilter {
+    #[default]
+    Off,
+    Fxaa,
+    Temporal,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SceneEffects {
+    pub aa: EdgeFilter,
+    pub occlusion: f32,
+    pub bloom: f32,
+}
+
+impl SceneEffects {
+    /// -1 follows the preset. Each explicit override works with any surface style.
+    pub fn from_options(ultra: bool, aa: i32, occlusion: i32, bloom: i32) -> Self {
+        let value = |v| {
+            if v == -1 {
+                if ultra { 2 } else { 0 }
+            } else {
+                v
+            }
+        };
+        Self {
+            aa: match value(aa) {
+                1 => EdgeFilter::Fxaa,
+                2 => EdgeFilter::Temporal,
+                _ => EdgeFilter::Off,
+            },
+            occlusion: match value(occlusion) {
+                1 => 0.65,
+                2 => 1.15,
+                3 => 1.65,
+                _ => 0.0,
+            },
+            bloom: match value(bloom) {
+                1 => 0.13,
+                2 => 0.26,
+                3 => 0.42,
+                _ => 0.0,
+            },
+        }
+    }
+    pub fn jitter(self, sample: u32, size: (f32, f32), projection: glam::Mat4) -> glam::Mat4 {
+        if self.aa != EdgeFilter::Temporal || size.0 < 1. || size.1 < 1. {
+            return projection;
+        }
+        // Centered eight-sample sequence. Never change the simulation camera.
+        let (x, y) = [
+            (0.0625, -1.5),
+            (-0.1875, 1.5),
+            (0.3125, -7. / 3.),
+            (-0.3125, 2. / 3.),
+            (0.1875, 11. / 3.),
+            (-0.0625, -11. / 3.),
+            (0.4375, -2. / 3.),
+            (-0.4375, 7. / 3.),
+        ][sample as usize % 8];
+        glam::Mat4::from_translation(Vec3::new(2. * x / size.0, 2. * y / (9. * size.1), 0.))
+            * projection
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SceneRequest {
+    pub settings: SceneEffects,
+    pub projection: glam::Mat4,
+    pub view_projection: glam::Mat4,
+    pub viewport: [f32; 4],
+}
+
 pub(crate) struct SceneFinish {
     snapshot: Texture,
     pipeline: wgpu::RenderPipeline,
-    group: wgpu::BindGroup,
+    bloom: Option<(wgpu::RenderPipeline, wgpu::BindGroup)>,
+    horizontal: TextureView,
+    history: Vec<TextureView>,
+    write: usize,
+    sampler: wgpu::Sampler,
+    params: wgpu::Buffer,
+    previous: Option<(u64, SceneRequest)>,
 }
 
 impl SceneFinish {
-    pub(crate) fn record(cache: &mut Option<Self>, frame: &mut ww3d_engine::RenderFrame) {
+    fn new(
+        device: &Device,
+        size: wgpu::Extent3d,
+        format: wgpu::TextureFormat,
+        settings: SceneEffects,
+    ) -> Self {
         use wgpu::*;
-        let source = frame.color_texture();
-        if !source.usage().contains(TextureUsages::COPY_SRC) || source.sample_count() != 1 {
-            return;
+        let temporal = settings.aa == EdgeFilter::Temporal;
+        let make = |name, size, format, usage| {
+            device.create_texture(&TextureDescriptor {
+                label: Some(name),
+                size,
+                format,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                usage: TextureUsages::TEXTURE_BINDING | usage,
+                view_formats: &[],
+            })
+        };
+        let snapshot = make("Scene color", size, format, TextureUsages::COPY_DST);
+        let shader = device.create_shader_module(include_wgsl!("shader_system/scene_finish.wgsl"));
+        let pipeline_for = |entry, targets: &[Option<ColorTargetState>]| {
+            device.create_render_pipeline(&RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: None,
+                vertex: VertexState {
+                    module: &shader,
+                    entry_point: Some("triangle"),
+                    buffers: &[],
+                    compilation_options: Default::default(),
+                },
+                fragment: Some(FragmentState {
+                    module: &shader,
+                    entry_point: Some(entry),
+                    targets,
+                    compilation_options: Default::default(),
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let sampler = device.create_sampler(&SamplerDescriptor {
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..Default::default()
+        });
+        let params = device.create_buffer(&BufferDescriptor {
+            label: Some("Scene reprojection"),
+            size: 160,
+            usage: BufferUsages::UNIFORM | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let tiny = Extent3d {
+            width: 1,
+            height: 1,
+            depth_or_array_layers: 1,
+        };
+        let horizontal = make(
+            "Bloom horizontal",
+            if settings.bloom > 0. { size } else { tiny },
+            TextureFormat::Rgba8Unorm,
+            TextureUsages::RENDER_ATTACHMENT,
+        )
+        .create_view(&Default::default());
+        let bloom = (settings.bloom > 0.).then(|| {
+            let pipeline = pipeline_for("bloom_x", &[Some(TextureFormat::Rgba8Unorm.into())]);
+            let group = device.create_bind_group(&BindGroupDescriptor {
+                label: Some("Extract bright pixels"),
+                layout: &pipeline.get_bind_group_layout(0),
+                entries: &[
+                    BindGroupEntry {
+                        binding: 0,
+                        resource: BindingResource::TextureView(
+                            &snapshot.create_view(&Default::default()),
+                        ),
+                    },
+                    BindGroupEntry {
+                        binding: 1,
+                        resource: BindingResource::Sampler(&sampler),
+                    },
+                    BindGroupEntry {
+                        binding: 2,
+                        resource: params.as_entire_binding(),
+                    },
+                ],
+            });
+            (pipeline, group)
+        });
+        let history_format = TextureFormat::Rgba16Float;
+        let mut targets = vec![Some(format.into())];
+        if temporal {
+            targets.push(Some(history_format.into()));
         }
+        let pipeline = pipeline_for(if temporal { "temporal" } else { "finish" }, &targets);
+        let history = (0..if temporal { 2 } else { 1 })
+            .map(|_| {
+                make(
+                    "Temporal RGB and clip W",
+                    if temporal { size } else { tiny },
+                    history_format,
+                    TextureUsages::RENDER_ATTACHMENT,
+                )
+                .create_view(&Default::default())
+            })
+            .collect();
+        Self {
+            snapshot,
+            pipeline,
+            bloom,
+            horizontal,
+            history,
+            write: 0,
+            sampler,
+            params,
+            previous: None,
+        }
+    }
+
+    pub(crate) fn record(
+        cache: &mut Option<Self>,
+        frame: &mut ww3d_engine::RenderFrame,
+        request: SceneRequest,
+    ) {
+        use wgpu::*;
+        let Some(view) = frame.depth_view() else {
+            return;
+        };
+        let source = frame.color_texture();
         let format = frame.color_format();
-        if !matches!(format, TextureFormat::Rgba8Unorm | TextureFormat::Rgba8UnormSrgb
-            | TextureFormat::Bgra8Unorm | TextureFormat::Bgra8UnormSrgb | TextureFormat::Rgba16Float)
+        let size = source.size();
+        let settings = request.settings;
+        let temporal = settings.aa == EdgeFilter::Temporal;
+        if !source.usage().contains(TextureUsages::COPY_SRC)
+            || source.sample_count() != 1
+            || !view
+                .texture()
+                .usage()
+                .contains(TextureUsages::TEXTURE_BINDING)
+            || !matches!(
+                format,
+                TextureFormat::Rgba8Unorm
+                    | TextureFormat::Rgba8UnormSrgb
+                    | TextureFormat::Bgra8Unorm
+                    | TextureFormat::Bgra8UnormSrgb
+                    | TextureFormat::Rgba16Float
+            )
+            || !request.view_projection.inverse().is_finite()
         {
             return;
         }
-        let size = source.size();
-        if cache.as_ref().is_none_or(|old| old.snapshot.size() != size || old.snapshot.format() != format) {
-            let device = frame.device();
-            let snapshot = device.create_texture(&TextureDescriptor {
-                label: Some("Pre-HUD scene"), size, format,
-                mip_level_count: 1, sample_count: 1, dimension: TextureDimension::D2,
-                usage: TextureUsages::COPY_DST | TextureUsages::TEXTURE_BINDING, view_formats: &[],
-            });
-            let shader = device.create_shader_module(include_wgsl!("shader_system/scene_finish.wgsl"));
-            let pipeline = device.create_render_pipeline(&RenderPipelineDescriptor {
-                label: Some("Scene edge smoothing"), layout: None,
-                vertex: VertexState {
-                    module: &shader, entry_point: Some("triangle"), buffers: &[], compilation_options: Default::default(),
-                },
-                fragment: Some(FragmentState {
-                    module: &shader, entry_point: Some("finish"), compilation_options: Default::default(),
-                    targets: &[Some(format.into())],
-                }),
-                primitive: Default::default(), depth_stencil: None, multisample: Default::default(),
-                multiview_mask: None, cache: None,
-            });
-            let sampler = device.create_sampler(&SamplerDescriptor {
-                mag_filter: FilterMode::Linear, min_filter: FilterMode::Linear, ..Default::default()
-            });
-            let group = device.create_bind_group(&BindGroupDescriptor {
-                label: Some("Scene edge inputs"), layout: &pipeline.get_bind_group_layout(0),
-                entries: &[
-                    BindGroupEntry { binding: 0, resource: BindingResource::TextureView(&snapshot.create_view(&Default::default())) },
-                    BindGroupEntry { binding: 1, resource: BindingResource::Sampler(&sampler) },
-                ],
-            });
-            *cache = Some(Self { snapshot, pipeline, group });
+        if cache.as_ref().is_none_or(|old| {
+            old.snapshot.size() != size
+                || old.snapshot.format() != format
+                || (old.history.len() == 2) != temporal
+                || old.bloom.is_some() != (settings.bloom > 0.)
+        }) {
+            *cache = Some(Self::new(frame.device(), size, format, settings));
         }
-        let pass = cache.as_ref().unwrap();
-        let target = frame.color_view_arc();
-        let (color, encoder) = frame.color_texture_and_encoder();
-        encoder.copy_texture_to_texture(color.as_image_copy(), pass.snapshot.as_image_copy(), size);
-        let mut render = encoder.begin_render_pass(&RenderPassDescriptor {
-            label: Some("Pre-HUD edge smoothing"),
-            color_attachments: &[Some(RenderPassColorAttachment {
-                view: &target, depth_slice: None, resolve_target: None,
-                ops: Operations { load: LoadOp::Clear(Color::BLACK), store: StoreOp::Store },
-            })],
+        let state = cache.as_mut().unwrap();
+        let index = frame.frame_index();
+        let previous = state.previous.filter(|(i, old)| {
+            i.wrapping_add(1) == index
+                && old.viewport == request.viewport
+                && old.settings == settings
+        });
+        let transform = previous.map_or(glam::Mat4::IDENTITY, |(_, old)| {
+            old.view_projection * request.view_projection.inverse()
+        });
+        let mut data = [0f32; 40];
+        data[..16].copy_from_slice(&request.projection.inverse().to_cols_array());
+        data[16..32].copy_from_slice(&transform.to_cols_array());
+        data[32..36].copy_from_slice(&request.viewport);
+        data[36..].copy_from_slice(&[
+            settings.occlusion,
+            settings.bloom,
+            settings.aa as u8 as f32,
+            if previous.is_some() { 1. } else { 0. },
+        ]);
+        frame
+            .queue()
+            .write_buffer(&state.params, 0, bytemuck::cast_slice(&data));
+        let depth = view.texture().create_view(&TextureViewDescriptor {
+            aspect: TextureAspect::DepthOnly,
             ..Default::default()
         });
-        render.set_pipeline(&pass.pipeline);
-        render.set_bind_group(0, &pass.group, &[]);
-        render.draw(0..3, 0..1);
+        let prev = if temporal { 1 - state.write } else { 0 };
+        let group = frame.device().create_bind_group(&BindGroupDescriptor {
+            label: Some("Scene finish inputs"),
+            layout: &state.pipeline.get_bind_group_layout(0),
+            entries: &[
+                BindGroupEntry {
+                    binding: 0,
+                    resource: BindingResource::TextureView(
+                        &state.snapshot.create_view(&Default::default()),
+                    ),
+                },
+                BindGroupEntry {
+                    binding: 1,
+                    resource: BindingResource::Sampler(&state.sampler),
+                },
+                BindGroupEntry {
+                    binding: 2,
+                    resource: state.params.as_entire_binding(),
+                },
+                BindGroupEntry {
+                    binding: 3,
+                    resource: BindingResource::TextureView(&depth),
+                },
+                BindGroupEntry {
+                    binding: 4,
+                    resource: BindingResource::TextureView(&state.horizontal),
+                },
+                BindGroupEntry {
+                    binding: 5,
+                    resource: BindingResource::TextureView(&state.history[prev]),
+                },
+            ],
+        });
+        let target = frame.color_view_arc();
+        let (color, encoder) = frame.color_texture_and_encoder();
+        encoder.copy_texture_to_texture(
+            color.as_image_copy(),
+            state.snapshot.as_image_copy(),
+            size,
+        );
+        fn attachment(view: &TextureView) -> Option<RenderPassColorAttachment<'_>> {
+            Some(RenderPassColorAttachment {
+                view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: Operations {
+                    load: LoadOp::Clear(Color::BLACK),
+                    store: StoreOp::Store,
+                },
+            })
+        }
+        if let Some((pipeline, bindings)) = &state.bloom {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: Some("Full-resolution bloom"),
+                color_attachments: &[attachment(&state.horizontal)],
+                ..Default::default()
+            });
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, bindings, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let targets = [attachment(&target), attachment(&state.history[state.write])];
+        let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+            label: Some("Scene resolve before HUD"),
+            color_attachments: &targets[..if temporal { 2 } else { 1 }],
+            ..Default::default()
+        });
+        pass.set_pipeline(&state.pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+        state.write = prev;
+        state.previous = Some((index, request));
     }
 }

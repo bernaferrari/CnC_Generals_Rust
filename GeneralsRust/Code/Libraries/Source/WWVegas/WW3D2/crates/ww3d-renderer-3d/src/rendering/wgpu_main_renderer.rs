@@ -119,7 +119,7 @@ pub struct WgpuMainRenderer {
     /// Work queued for the next frame, recorded in [`FRAME_SCHEDULE`] order.
     schedule: FrameSchedule,
     scene_finish: Option<crate::rendering::post_process::SceneFinish>,
-    finish_requested: bool,
+    finish_requested: Option<super::post_process::SceneRequest>,
     shadow_caster_submissions: Vec<ShadowCasterSubmission>,
     shadow_caster_count_hint: u32,
 }
@@ -231,7 +231,7 @@ impl WgpuMainRenderer {
             last_window_frame_output: None,
             schedule: FrameSchedule::default(),
             scene_finish: None,
-            finish_requested: false,
+            finish_requested: None,
             shadow_caster_submissions: Vec::new(),
             shadow_caster_count_hint: 0,
         })
@@ -303,7 +303,7 @@ impl WgpuMainRenderer {
             ));
         }
 
-        self.finish_requested = false;
+        self.finish_requested = None;
         self.reset_surface_presented();
         self.frame_start = Instant::now();
         self.shadow_caster_submissions.clear();
@@ -345,7 +345,16 @@ impl WgpuMainRenderer {
 
     /// Request the pre-overlay filter for this frame only.
     pub fn request_scene_finish(&mut self) {
-        self.finish_requested = true;
+        use super::post_process::{EdgeFilter, SceneEffects};
+        self.request_scene_effects(SceneEffects { aa: EdgeFilter::Fxaa, ..Default::default() },
+            glam::Mat4::IDENTITY, glam::Mat4::IDENTITY, [0., 0., 1., 1.]);
+    }
+
+    pub fn request_scene_effects(&mut self, settings: super::post_process::SceneEffects,
+        projection: glam::Mat4, view: glam::Mat4, viewport: [f32; 4]) {
+        self.finish_requested = (settings != Default::default()).then_some(super::post_process::SceneRequest {
+            settings, projection, view_projection: projection * view, viewport,
+        });
     }
 
     /// Drop work queued for a frame that could not be started.
@@ -420,8 +429,12 @@ impl WgpuMainRenderer {
                 let mut foundation_failed = false;
                 let mut opaque_failed = false;
                 for phase in FRAME_SCHEDULE {
-                    if phase == FramePhase::Overlay2D && self.finish_requested && frame_work_result.is_ok() {
-                        crate::rendering::post_process::SceneFinish::record(&mut self.scene_finish, &mut frame);
+                    if phase == FramePhase::Overlay2D && frame_work_result.is_ok() {
+                        if let Some(request) = self.finish_requested {
+                            super::post_process::SceneFinish::record(&mut self.scene_finish, &mut frame, request);
+                        } else {
+                            self.scene_finish = None;
+                        }
                     }
                     match phase {
                         FramePhase::Opaque => {
