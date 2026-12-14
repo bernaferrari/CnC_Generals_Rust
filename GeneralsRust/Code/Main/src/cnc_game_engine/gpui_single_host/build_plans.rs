@@ -499,7 +499,7 @@ impl GeneralsGpuiHostView {
         } else if next.is_some() {
             510.
         } else if placing {
-            322. + 72. * pinned as f32
+            104.
         } else {
             (124. * pinned as f32).min(420.)
         });
@@ -527,10 +527,6 @@ impl GeneralsGpuiHostView {
             div()
                 .id(("build-plan", id))
                 .flex_1()
-                .when(action == Action::Grid, |d| d.flex_none().w(px(91.)))
-                .when(matches!(action, Action::Pin(_)), |d| {
-                    d.flex_none().w(px(if pinned == 0 { 31. } else { 45. }))
-                })
                 .min_w_0()
                 .h(px(24.))
                 .flex()
@@ -806,35 +802,26 @@ impl GeneralsGpuiHostView {
                         .child((i + 1).to_string()),
                 );
             }
+        } else if placing {
+            let mode = match engine.build_grid_mode() {
+                2 if engine
+                    .pending_structure_placement
+                    .as_ref()
+                    .is_some_and(|p| p.grid_sites[0].is_some()) =>
+                {
+                    "Row snap"
+                }
+                2 => "Snap on",
+                1 => "Guides only",
+                _ => "Grid off",
+            };
+            strip = strip.child(button(
+                9,
+                mode.into(),
+                Action::Grid,
+                "G · Snap, guides or free placement. Shift-click to line up a row.".into(),
+            ));
         } else {
-            if placing {
-                let mode = match engine.build_grid_mode() {
-                    2 if engine
-                        .pending_structure_placement
-                        .as_ref()
-                        .is_some_and(|p| p.grid_sites[0].is_some()) =>
-                    {
-                        "Row snap"
-                    }
-                    2 => "Snap on",
-                    1 => "Guides only",
-                    _ => "Grid off",
-                };
-                strip = strip.child(button(
-                    9,
-                    mode.into(),
-                    Action::Grid,
-                    "G · Snap, guides or free placement. Shift-click to line up a row.".into(),
-                ));
-            }
-            if placing && pinned == 0 {
-                strip = strip.child(
-                    div()
-                        .px_1()
-                        .text_color(rgba(0xb8cedaff))
-                        .child("Pin favorite"),
-                );
-            }
             for (i, b) in plans.favorites.iter().enumerate() {
                 let n = i + 1;
                 if let Some(b) = b {
@@ -844,17 +831,6 @@ impl GeneralsGpuiHostView {
                         format!("{n}  {name}"),
                         Action::Recall(i),
                         format!("Alt + Shift + {n} to place · Ctrl + Alt + {n} to replace · Right-click to unpin"),
-                    ));
-                } else if placing {
-                    strip = strip.child(button(
-                        i,
-                        if pinned == 0 {
-                            n.to_string()
-                        } else {
-                            format!("Pin {n}")
-                        },
-                        Action::Pin(i),
-                        format!("Ctrl + Alt + {n} to pin · Alt + Shift + {n} to place"),
                     ));
                 }
             }

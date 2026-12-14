@@ -99,7 +99,7 @@ In offline matches with Modern controls and the native GPUI HUD, these tools use
 
 | Action | Control |
 | --- | --- |
-| Pin a building and its facing | During placement click a numbered slot, or use Ctrl + Alt + 1–4 while placing or hovering your building |
+| Pin a building and its facing | Ctrl + Alt + 1–4 while placing or hovering your building |
 | Recall a favorite | Choose its slot with a builder selected, or press Alt + Shift + 1–4 |
 | Copy a layout | Select buildings and press Ctrl + Alt + C. With no buildings selected, point at one of your buildings |
 | Place or reposition a plan at the pointer | Ctrl + Alt + V |
