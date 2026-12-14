@@ -6,6 +6,7 @@ use super::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PathRequestKind {
     Move,
+    PlayerRedirect,
     Approach,
 }
 
@@ -221,6 +222,28 @@ impl GameLogic {
         self.assign_unit_path_ignoring(unit_id, destination, waypoints, ignore)
     }
 
+    /// A fresh ground order can interrupt an ordinary move. Keep internal
+    /// retries, work states and authored waypoint sequences on their own paths.
+    pub(in crate::game_logic) fn assign_player_move_path(
+        &mut self,
+        id: ObjectId,
+        destination: Vec3,
+        waypoints: &[Vec3],
+    ) -> bool {
+        let Some(unit) = self.objects.lookup(&id) else { return false };
+        let redirect = waypoints.is_empty()
+            && self.map_loaded
+            && matches!(unit.ai_state(), AIState::Moving)
+            && unit.requested_destination.is_some()
+            && !unit.is_attack_path && !unit.is_approach_path && !unit.is_safe_path
+            && !unit.is_blocked_and_stuck
+            && !unit.movement.path.is_empty()
+            && unit.movement.target_position.is_some()
+            && crate::game_logic::PathfindingGrid::is_doing_ground_movement_full(unit);
+        let kind = if redirect { PathRequestKind::PlayerRedirect } else { PathRequestKind::Move };
+        self.assign_unit_path_ignoring_kind(id, destination, waypoints, unit.ignored_obstacle_id, kind)
+    }
+
     /// C++ `ignoreObstacle(goalObject)` then `aiMoveToPosition` (DozerAIUpdate.cpp:210-211).
     pub fn assign_unit_path_ignoring(
         &mut self,
@@ -406,7 +429,11 @@ impl GameLogic {
                     !unit.begin_request_approach_path(destination, self.frame)
                 } else {
                     let keep_final = unit.is_final_goal;
-                    let delayed = !unit.begin_request_move_path(destination, self.frame);
+                    // AIUpdate.cpp throttles rapid automatic repaths for a second.
+                    // A new player destination supersedes that retry immediately.
+                    let redirected = kind == PathRequestKind::PlayerRedirect
+                        && unit.requested_destination != Some(destination);
+                    let delayed = !unit.begin_request_move_path(destination, self.frame) && !redirected;
                     unit.is_final_goal = keep_final;
                     delayed
                 }
@@ -501,8 +528,19 @@ impl GameLogic {
             if let Some(unit) = self.objects.get_mut(&unit_id) {
                 unit.waiting_for_path = true;
                 unit.pending_quick_path_goal = false;
-                unit.movement.target_position = None;
-                unit.movement.velocity = glam::Vec3::ZERO;
+                // Keep steering along the last solved segment until the new
+                // route arrives. Never accelerate directly at an untested click.
+                let velocity = unit.movement.velocity;
+                let delta = destination - unit.get_position();
+                let rolling = kind == PathRequestKind::PlayerRedirect
+                    && velocity.x * delta.x + velocity.z * delta.z > 0.;
+                if kind == PathRequestKind::PlayerRedirect {
+                    unit.queue_for_path_frame = 0;
+                }
+                if !rolling {
+                    unit.movement.target_position = None;
+                    unit.movement.velocity = glam::Vec3::ZERO;
+                }
                 unit.start_move_at_frame(frame);
                 entered_move = !matches!(
                     unit.ai_state(),

@@ -1818,3 +1818,50 @@ fn close_arrival_plants_the_goal_cell_not_the_raw_point() {
         "the raw waypoint is not the cell point"
     );
 }
+
+#[test]
+fn rolling_ground_move_redirects_without_stopping_or_waiting_for_retry() {
+    use crate::game_logic::{KindOf, Player, ThingTemplate};
+    let mut logic = GameLogic::new();
+    logic.add_player(Player::new(0, Team::USA, "P0", true));
+    let mut template = ThingTemplate::new("RollingBuilder");
+    template.add_kind_of(KindOf::Vehicle).set_health(100.);
+    logic.templates.insert("RollingBuilder".into(), template);
+    let start = Vec3::new(100., 0., 100.);
+    let old = Vec3::new(250., 0., 100.);
+    let id = logic.create_object_for_player("RollingBuilder", 0, start).unwrap();
+    logic.frame = 30;
+    logic.force_map_loaded_for_path_test(true);
+    let path = logic.route_for_points(vec![start, old]);
+    {
+        let unit = logic.host_object_mut(id).unwrap();
+        unit.cur_locomotor_name = Some("ConstructionDozerLocomotor".into());
+        unit.set_ai_state(
+            AIState::Moving,
+            30,
+            &mut crate::game_logic::ObjectAudio::record(&mut Vec::new()),
+        );
+        unit.movement.path = path;
+        unit.movement.target_position = Some(old);
+        unit.requested_destination = Some(old);
+        unit.movement.velocity = Vec3::X * 3.;
+        unit.path_timestamp = 29;
+    }
+    for goal in [Vec3::new(240., 0., 130.), Vec3::new(225., 0., 155.)] {
+        assert!(logic.assign_player_move_path(id, goal, &[]));
+        let unit = logic.host_object(id).unwrap();
+        assert_eq!(unit.requested_destination, Some(goal));
+        assert_eq!(unit.queue_for_path_frame, 0);
+        assert_eq!(unit.movement.velocity, Vec3::X * 3.);
+        assert_eq!(unit.movement.target_position, Some(old));
+        assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
+    }
+    assert!(logic.assign_player_move_path(id, Vec3::new(30., 0., 100.), &[]));
+    assert_eq!(logic.host_object(id).unwrap().movement.velocity, Vec3::ZERO);
+    assert_eq!(logic.pathfinding_system.pending_path_count(), 1);
+    assert!(logic.unit_command_stop(id).unwrap());
+    logic.process_pathfind_queue().unwrap();
+    let unit = logic.host_object(id).unwrap();
+    assert!(!unit.waiting_for_path);
+    assert!(unit.movement.target_position.is_none());
+}

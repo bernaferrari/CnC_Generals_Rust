@@ -1053,7 +1053,7 @@ impl GameLogic {
         let goal = self.adjust_group_member_goal(id, goal, click_destination);
         let goal = self.clip_player_goal(id, goal);
         let _ = self.note_move_to_request_path(id);
-        if !self.assign_unit_path(id, goal, &[]) {
+        if !self.assign_player_move_path(id, goal, &[]) {
             return false;
         }
 

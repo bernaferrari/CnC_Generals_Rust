@@ -97,7 +97,11 @@ impl GameLogic {
             unit.unit_ai_runtime.set_machine_goal_position(destination);
             unit.unit_ai_runtime.enter_normal_move_body(destination);
         }
-        let ok = self.assign_unit_path(id, destination, &[]);
+        let ok = if from_player {
+            self.assign_player_move_path(id, destination, &[])
+        } else {
+            self.assign_unit_path(id, destination, &[])
+        };
         if ok {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.unit_ai_runtime.cancel_tighten_path_check();
@@ -165,7 +169,7 @@ impl GameLogic {
         }
         let _ = self.note_move_to_request_path(id);
         let destination = self.clip_player_goal(id, destination);
-        let ok = self.assign_unit_path(id, destination, waypoints);
+        let ok = self.assign_player_move_path(id, destination, waypoints);
         if ok {
             if let Some(unit) = self.objects.get_mut(&id) {
                 unit.unit_ai_runtime.cancel_tighten_path_check();
