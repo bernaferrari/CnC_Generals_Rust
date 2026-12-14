@@ -841,7 +841,9 @@ impl GameLogic {
                 AttackMachineResult::Continue
             }
             AttackSubState::ApproachTarget => {
-                if in_range {
+                // AIStates.cpp:2670-2686. Entering aim behind cover would
+                // reject the same shot next tick and restart the turn.
+                if in_range && !out_of_wr {
                     if let Some(u) = self.objects.get_mut(&unit_id) {
                         u.set_attack_substate(AttackSubState::AimAtTarget);
                         u.set_status_moving(false);

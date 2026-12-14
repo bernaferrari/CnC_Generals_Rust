@@ -1508,6 +1508,7 @@ fn moving_pursuit_fixture() -> (GameLogic, crate::game_logic::ObjectId, crate::g
     let vid = ObjectId(1814);
     let mut template = ThingTemplate::new("Pursuer");
     template.add_kind_of(KindOf::Vehicle);
+    template.add_kind_of(KindOf::AttackNeedsLineOfSight);
     let mut attacker = Object::new(template, aid, Team::USA);
     attacker.set_position(Vec3::ZERO);
     attacker.cur_locomotor_name = Some("GattlingTankLocomotor".into());
@@ -1626,6 +1627,31 @@ fn attack_chase_retarget_and_stealth_bypass_recompute_delay() {
     // pursuit state itself must leave without waiting for another path check.
     assert!(result == AttackMachineResult::Failure
         || logic.objects[&aid].attack_substate() != AttackSubState::ChaseTarget);
+}
+
+#[test]
+fn attack_view_respects_vehicle_sight_requirement() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate};
+    use glam::Vec3;
+
+    let (mut logic, direct, victim, _) = moving_pursuit_fixture();
+    let indirect = ObjectId(1815);
+    let mut template = ThingTemplate::new("IndirectVehicle");
+    template.add_kind_of(KindOf::Vehicle);
+    let mut unit = Object::new(template, indirect, Team::USA);
+    unit.set_position(logic.objects[&direct].get_position());
+    logic.objects.insert(indirect, unit);
+    let wall = logic.pathfinding_system.grid.world_to_grid(Vec3::X * 40.0);
+    logic.set_pathfinding_static_block(wall.x, wall.y, true);
+    let target = logic.objects[&victim].get_position();
+    assert!(logic.attack_view_blocked(direct, Some(victim), target));
+    assert!(!logic.attack_view_blocked(indirect, Some(victim), target));
+
+    use crate::game_logic::AttackSubState;
+    let unit = logic.objects.get_mut(&direct).unwrap();
+    unit.set_attack_substate(AttackSubState::ApproachTarget);
+    logic.tick_attack_state_machine(direct, victim, 10.0, 1, 1.0);
+    assert_ne!(logic.objects[&direct].attack_substate(), AttackSubState::AimAtTarget);
 }
 
 #[test]

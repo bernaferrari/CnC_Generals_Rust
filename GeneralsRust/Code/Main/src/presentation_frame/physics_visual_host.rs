@@ -447,11 +447,16 @@ pub(super) fn body_for_object(
     mut definition: impl FnMut(&Object) -> ObjectVisualIni,
 ) -> PhysicsVisualBody {
     let pos = obj.get_position();
-    // The host integrates velocity in world units per second. Drawable.cpp
-    // consumes units per logic frame and a delta in that same velocity.
+    // Drawable.cpp:1580-1606 consumes per-frame vectors. Wing locomotion
+    // marches XZ in units/sec, but the lift and contact owners already use
+    // per-frame Y. Scaling that component again hides climbs and dives.
     let seconds_per_logic_frame = generals_sim::time::LOGIC_FRAME_TIMESTEP;
-    let vel = obj.movement.velocity * seconds_per_logic_frame;
-    let accel = obj.previous_acceleration() * seconds_per_logic_frame;
+    let mut step = glam::Vec3::splat(seconds_per_logic_frame);
+    if obj.loco_appearance == LocomotorAppearance::Wings {
+        step.y = 1.0;
+    }
+    let vel = obj.movement.velocity * step;
+    let accel = obj.previous_acceleration() * step;
     let dir = obj.unit_direction_vector_2d();
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =

@@ -1552,6 +1552,9 @@ impl GameLogic {
             let mut position = object.get_position();
             position.x += object.movement.velocity.x * dt;
             position.z += object.movement.velocity.z * dt;
+            // Wings clear their temporary steering point below. The contact
+            // phase must still know we already integrated XZ this frame.
+            object.horizontal_stepped_frame = Some(frame);
             let _ = object;
             if !self.set_owned_object_position_with_effects(id, position, frame, effects) {
                 return false;

@@ -1971,3 +1971,42 @@ fn team_relationship_override_reaches_occupancy_checks_per_world() {
         "the same-ID peer world keeps its relationship"
     );
 }
+
+#[test]
+fn attack_path_backs_out_of_minimum_range_instead_of_turning_back() {
+    use crate::game_logic::{KindOf, Object, ObjectId, Team, ThingTemplate, Weapon};
+
+    let mut system = PathfindingSystem::new(400.0, 400.0);
+    let mut objects = HostObjectStore::new();
+    let start = Vec3::new(155.0, 0.0, 155.0);
+    let target = Vec3::new(195.0, 0.0, 155.0);
+    let mut template = ThingTemplate::new("GuardVehicle");
+    template.add_kind_of(KindOf::Vehicle);
+    let mut unit = Object::new(template, ObjectId(1), Team::USA);
+    unit.set_position(start);
+    unit.locomotor_surfaces = SURFACE_GROUND;
+    unit.weapon = Some(Weapon {
+        range: 175.0,
+        min_range: 70.0,
+        ..Weapon::default()
+    });
+    let mut other = Object::new(ThingTemplate::new("MovingTarget"), ObjectId(2), Team::GLA);
+    other.set_position(target);
+    let radius = unit.geometry_info().bounding_circle_radius()
+        + other.geometry_info().bounding_circle_radius();
+    objects.admit(unit.id, unit);
+    objects.admit(other.id, other);
+    let path = system.find_attack_firing_position_for_target(
+        start,
+        target,
+        Some(ObjectId(2)),
+        175.0,
+        objects.read(),
+        false,
+        Some(ObjectId(1)),
+        &PathfindingGround::Flat(0.0),
+    ).expect("valid space to back up");
+    let end = *path.last().unwrap();
+    assert!(end.distance(target) >= 70.0 + radius, "bad approach {end:?}");
+    assert!(end.distance(target) <= 175.0 + radius);
+}

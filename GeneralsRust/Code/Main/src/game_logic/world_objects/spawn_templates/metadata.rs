@@ -29,6 +29,11 @@ impl GameLogic {
                 template.add_kind_of(kind);
             }
         }
+        // AIPathfind.cpp:9368-9380 reads the authored bit. The host's
+        // from_ini_token subset does not include this KindOf.h entry.
+        if has_kind("attack_needs_line_of_sight") {
+            template.add_kind_of(KindOf::AttackNeedsLineOfSight);
+        }
         // C++ KINDOF_HERO (KindOf.h): hero rules and the presentation bit read
         // the authored token.
         if has_kind("hero") {

@@ -16,6 +16,22 @@ impl PathfindingSystem {
         mover: Option<ObjectId>,
         ground_source: &PathfindingGround<'_>,
     ) -> Option<PathRoute> {
+        self.find_attack_firing_position_for_target(
+            from, victim, None, weapon_range, objects, is_crusher, mover, ground_source,
+        )
+    }
+
+    pub(in crate::game_logic) fn find_attack_firing_position_for_target(
+        &mut self,
+        from: Vec3,
+        victim: Vec3,
+        victim_id: Option<ObjectId>,
+        weapon_range: f32,
+        objects: HostObjectRead<'_>,
+        is_crusher: bool,
+        mover: Option<ObjectId>,
+        ground_source: &PathfindingGround<'_>,
+    ) -> Option<PathRoute> {
         // Leftover find_attack_path(obj_id, surfaces, is_human): bind seeker from the attacker.
         self.bind_seeker_from_mover(objects, mover);
         self.apply_seeker_human_flag(objects);
@@ -52,30 +68,34 @@ impl PathfindingSystem {
         let is_human = self.seeker_is_human;
         let layer = PathfindLayerEnum::Ground;
         let attacker_id = self.seeker_id;
-        let victim_id = objects
-            .registered_values()
-            .filter(|o| {
-                let p = o.get_position();
-                let dx = p.x - victim.x;
-                let dz = p.z - victim.z;
-                dx * dx + dz * dz <= (cell_size * 2.0).powi(2)
-            })
-            .min_by(|a, b| {
-                let da = {
-                    let p = a.get_position();
-                    let dx = p.x - victim.x;
-                    let dz = p.z - victim.z;
-                    dx * dx + dz * dz
-                };
-                let db = {
-                    let p = b.get_position();
-                    let dx = p.x - victim.x;
-                    let dz = p.z - victim.z;
-                    dx * dx + dz * dz
-                };
-                da.partial_cmp(&db).unwrap_or(std::cmp::Ordering::Equal)
-            })
-            .map(|o| o.id);
+        // AIPathfind.cpp:10530-10765 checks the same goal window during
+        // quick steps and A*. A max-only check sends minimum-range vehicles
+        // toward a nearby target, reversing course on the next path request.
+        let target = victim_id.and_then(|id| objects.lookup(&id));
+        let goal_window = attacker.and_then(|unit| {
+            let weapon = unit.weapon_slot(unit.selected_weapon_slot()?)?;
+            Some((
+                weapon.min_range,
+                unit.geometry_info().bounding_circle_radius(),
+                target.map_or(0.0, |obj| obj.geometry_info().bounding_circle_radius()),
+            ))
+        });
+        let in_range = |point: Vec3| {
+            if let Some((minimum, source_radius, target_radius)) = goal_window {
+                crate::game_logic::weapon_bootstrap::is_goal_pos_within_attack_range(
+                    point,
+                    victim,
+                    weapon_range,
+                    minimum,
+                    source_radius,
+                    target_radius,
+                )
+            } else {
+                let dx = point.x - victim.x;
+                let dz = point.z - victim.z;
+                dx * dx + dz * dz <= range * range
+            }
+        };
         let is_vehicle = attacker_id
             .and_then(|id| objects.lookup(&id))
             .is_some_and(|o| o.is_kind_of(KindOf::Vehicle));
@@ -129,17 +149,12 @@ impl PathfindingSystem {
                     if !self.grid.human_extent_allows(cell, is_human) {
                         break;
                     }
-                    let dist = {
-                        let dx = test.x - victim.x;
-                        let dz = test.z - victim.z;
-                        (dx * dx + dz * dz).sqrt()
-                    };
-                    if dist <= range
+                    if in_range(test)
                         && !self.is_attack_view_blocked_for(
                             test,
                             victim,
-                            attacker_id.and_then(|id| objects.lookup(&id)),
-                            victim_id.and_then(|id| objects.lookup(&id)),
+                            attacker,
+                            target,
                             ground_source,
                         )
                     {
@@ -233,10 +248,7 @@ impl PathfindingSystem {
                 )
             };
             if dest_ok {
-                let dx = world.x - victim.x;
-                let dz = world.z - victim.z;
-                let in_range = dx * dx + dz * dz <= range * range;
-                if in_range {
+                if in_range(world) {
                     let mut blocked = cell == start;
                     if !blocked {
                         let sdx = world.x - from.x;
@@ -249,8 +261,8 @@ impl PathfindingSystem {
                         && self.is_attack_view_blocked_for(
                             world,
                             victim,
-                            attacker_id.and_then(|id| objects.lookup(&id)),
-                            victim_id.and_then(|id| objects.lookup(&id)),
+                            attacker,
+                            target,
                             ground_source,
                         )
                     {

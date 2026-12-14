@@ -2145,7 +2145,7 @@ impl GameLogic {
             .and_then(|pid| self.get_player(pid))
             .map(|player| player.is_human)
             .unwrap_or(true);
-        let mut path = if contact {
+        let path = if contact {
             ({
                 let ground_owner = self.world_services.terrain();
                 let ground_loan = ground_owner
@@ -2184,9 +2184,10 @@ impl GameLogic {
                     self.terrain.as_ref(),
                     &self.pathfinding_system.grid,
                 );
-                self.pathfinding_system.find_attack_firing_position(
+                self.pathfinding_system.find_attack_firing_position_for_target(
                     from,
                     target_pos,
+                    target_id,
                     path_range,
                     self.objects
                         .read()
@@ -2201,29 +2202,6 @@ impl GameLogic {
         if contact {
             self.pathfinding_system.set_ignore_obstacle(None);
         }
-        // LOS_TERRAIN residual: reject firing cell if terrain occludes eye-line.
-        // Contact paths go to the victim, not a firing cell.
-        if !contact {
-            if let Some(ref full_path) = path {
-                if let Some(&goal) = full_path.last() {
-                    let eye_r = self
-                        .objects
-                        .lookup(&unit_id)
-                        .map(|o| o.selection_radius.max(5.0) * 0.5)
-                        .unwrap_or(5.0);
-                    let eye_to = target_id
-                        .and_then(|tid| self.objects.lookup(&tid))
-                        .map(|o| o.selection_radius.max(5.0) * 0.5)
-                        .unwrap_or(5.0);
-                    let a_eye = Vec3::new(goal.x, goal.y + eye_r, goal.z);
-                    let b_eye = Vec3::new(target_pos.x, target_pos.y + eye_to, target_pos.z);
-                    if !self.is_clear_line_of_sight_terrain(a_eye, b_eye) {
-                        path = None;
-                    }
-                }
-            }
-        }
-
         if let Some(mut full_path) = path {
             if full_path.len() >= 2 {
                 if contact {
@@ -2410,67 +2388,26 @@ impl GameLogic {
         let Some(attacker) = self.objects.lookup(&attacker_id) else {
             return false;
         };
-        // C++ KINDOF_ATTACK_NEEDS_LINE_OF_SIGHT gate.
-        // Host residual: Infantry/Vehicle default-need LOS unless Immobile structure.
-        let needs_los = attacker.is_kind_of(KindOf::AttackNeedsLineOfSight)
-            || ((attacker.is_kind_of(KindOf::Infantry) || attacker.is_kind_of(KindOf::Vehicle))
-                && !attacker.is_kind_of(KindOf::Structure /* immobile residual */)
-                && !attacker.is_kind_of(KindOf::Structure)
-                && !attacker.is_kind_of(KindOf::Aircraft));
-        if !needs_los {
-            return false;
-        }
-        // C++ computeAttackPath: no obstacle LOS when the victim is
-        // significantly above terrain. KindOf::Aircraft alone is not that.
-        if let Some(tid) = target_id {
-            if let Some(t) = self.objects.lookup(&tid) {
-                if t.is_significantly_above_terrain() {
-                    return false;
-                }
-            }
-        }
-        let from = attacker.get_position();
-        // Tiny range residual (C++ AIStates close-range skip).
-        let dx = from.x - target_pos.x;
-        let dz = from.z - target_pos.z;
-        if (dx * dx + dz * dz).sqrt() < 15.0 {
-            return false;
-        }
-        // LOS_TERRAIN residual (C++ Weapon::isClearGoalFiringLineOfSightTerrain):
-        // immobile attackers skip terrain LOS (cannot path around).
-        let immobile = attacker.is_kind_of(KindOf::Structure /* immobile residual */)
-            || attacker.is_kind_of(KindOf::Structure);
-        if !immobile {
-            // Eye-line: lift by geometry height residual (selection_radius as proxy).
-            let eye_from = from.y + attacker.selection_radius.max(5.0) * 0.5;
-            let eye_to = {
-                let th = target_id
-                    .and_then(|tid| self.objects.lookup(&tid))
-                    .map(|t| t.selection_radius.max(5.0) * 0.5)
-                    .unwrap_or(5.0);
-                target_pos.y + th
-            };
-            let from_eye = Vec3::new(from.x, eye_from, from.z);
-            let to_eye = Vec3::new(target_pos.x, eye_to, target_pos.z);
-            if !self.is_clear_line_of_sight_terrain(from_eye, to_eye) {
-                return true;
-            }
-        }
-        // Structure/static obstacle Bresenham residual.
-        ({
-            let ground_owner = self.world_services.terrain();
-            let ground_loan = ground_owner
-                .read()
-                .unwrap_or_else(|error| error.into_inner());
-            let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
-                ground_loan.geometry(),
-                self.map_loaded,
-                self.terrain.as_ref(),
-                &self.pathfinding_system.grid,
-            );
-            self.pathfinding_system
-                .is_attack_view_blocked(from, target_pos, &ground_source)
-        })
+        // Use the same authored sight rules as the firing-cell search. Otherwise
+        // indirect units keep rejecting the very position the pathfinder chose.
+        let victim = target_id.and_then(|id| self.objects.lookup(&id));
+        let ground_owner = self.world_services.terrain();
+        let ground_loan = ground_owner
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        let ground_source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+            ground_loan.geometry(),
+            self.map_loaded,
+            self.terrain.as_ref(),
+            &self.pathfinding_system.grid,
+        );
+        self.pathfinding_system.is_attack_view_blocked_for(
+            attacker.get_position(),
+            target_pos,
+            Some(attacker),
+            victim,
+            &ground_source,
+        )
     }
 
     pub(crate) fn path_approach_with_state(

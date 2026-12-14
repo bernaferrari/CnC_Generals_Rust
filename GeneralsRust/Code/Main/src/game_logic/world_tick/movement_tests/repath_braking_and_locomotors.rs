@@ -1137,6 +1137,10 @@ fn wings_idle_hold_circles_at_min_speed() {
         obj.movement.target_position.is_none(),
         "hold must not keep a grounded move order"
     );
+    let held = obj.get_position();
+    logic.tick_physics_collisions_all();
+    let after = logic.objects.get(&id).unwrap().get_position();
+    assert_eq!((after.x, after.z), (held.x, held.z), "contact must not fly another horizontal step");
 }
 
 /// hq-66eos: SET_NORMAL cliff member activates on CELL_CLIFF.

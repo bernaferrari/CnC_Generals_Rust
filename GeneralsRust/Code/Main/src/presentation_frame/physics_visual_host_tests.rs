@@ -71,6 +71,18 @@ fn frozen_test_frame(
 }
 
 #[test]
+fn wings_draw_preserves_per_frame_climb_for_pitch() {
+    let mut jet = test_object(1, "CirclingAircraft");
+    jet.loco_appearance = crate::game_logic::LocomotorAppearance::Wings;
+    jet.movement.velocity = Vec3::new(90.0, 1.0, 15.0);
+    let objects = registered_physics_objects([(jet.id, jet.clone())]);
+    let body = body_for_object(&jet, objects.read(), 1, |_| None, |_| ObjectVisualIni::default());
+    let velocity = Vec3::new(body.vel_x, body.vel_y, body.vel_z);
+    assert!(velocity.abs_diff_eq(Vec3::new(3.0, 0.5, 1.0), 1e-5));
+    assert!((body.velocity_magnitude - velocity.length()).abs() < 1e-5);
+}
+
+#[test]
 fn hover_draw_uses_cpp_per_frame_velocity() {
     use game_client::physics_visual::{
         ScriptedClientRng, calc_physics_visual_xform, glam_yup_physics_visual_local,
@@ -929,4 +941,56 @@ fn both_creation_paths_admit_fresh_visual_identity_and_live_reinsertion_retains_
         world.host_object(first).unwrap().visual_object_generation,
         first_generation
     );
+}
+
+#[test]
+#[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+fn retail_shell_beach_motion() {
+    use crate::game_logic::{GameLogic, GameMode};
+    use crate::parallel_harness::RetailWorldDefinitions;
+
+    let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+    let mut world = definitions.boot_skirmish_world().expect("retail world");
+    world.with_own_services_mut(|world| {
+        world.start_new_game(GameMode::Shell).expect("start shell");
+        assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+    });
+    let mut previous = HashMap::new();
+    let mut turns = HashMap::<ObjectId, f32>::new();
+    let mut flight_samples = 0;
+    for tick in 0..1350 {
+        world.with_own_services_mut(GameLogic::update);
+        for (id, obj) in world.host_objects().registered() {
+            let name = obj.get_template().name.as_str();
+            if !obj.is_alive() || !matches!(name, "ChinaJetMIG" | "AmericaVehicleTomahawk") {
+                continue;
+            }
+            let pos = obj.get_position();
+            let yaw = obj.get_orientation();
+            let Some((last, last_yaw)) = previous.insert(*id, (pos, yaw)) else {
+                continue;
+            };
+            if name == "ChinaJetMIG" {
+                if tick > 180 && obj.movement.target_position.is_none() {
+                    let ground = world.terrain_height_at(pos).unwrap();
+                    assert!(pos.y > ground + 5.0, "patrol touched terrain at {tick}");
+                    let delta = pos - last;
+                    let horizontal = delta.x.hypot(delta.z);
+                    let speed = obj.movement.velocity.x.hypot(obj.movement.velocity.z);
+                    assert!(horizontal <= speed / 30.0 + 0.25,
+                        "jet advanced twice at {tick}: {horizontal}, speed {speed}");
+                    flight_samples += 1;
+                }
+            } else {
+                let delta = yaw - last_yaw;
+                *turns.entry(*id).or_default() += delta.sin().atan2(delta.cos()).abs();
+            }
+        }
+    }
+    assert!(flight_samples > 300);
+    assert_eq!(turns.len(), 2);
+    for (id, radians) in turns {
+        let revolutions = radians / std::f32::consts::TAU;
+        assert!(revolutions < 2.0, "launcher {id:?} spun {revolutions:.2} turns");
+    }
 }
