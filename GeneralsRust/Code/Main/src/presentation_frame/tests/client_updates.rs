@@ -1550,6 +1550,15 @@ fn projectile_render_input_from_tank_shell() {
     let t = m.w_axis.truncate();
     assert!((t - p.position).length() < 1e-3);
 
+    for tangent in [Vec3::X, Vec3::Y, -Vec3::Y, Vec3::new(-1., 2., 3.), Vec3::ZERO] {
+        p.velocity = tangent;
+        let pose = ProjectileRenderInput::from_presentation(&p).unwrap().world_matrix();
+        let expected = tangent.try_normalize().unwrap_or(Vec3::X);
+        assert!(pose.x_axis.truncate().abs_diff_eq(expected, 1e-5));
+        assert!(pose.w_axis.truncate().abs_diff_eq(p.position, 1e-5));
+        assert!((pose.determinant() - 1.0).abs() < 1e-5);
+    }
+
     p.model_hidden = true;
     assert!(ProjectileRenderInput::from_presentation(&p).is_none());
 }

@@ -42,12 +42,15 @@ impl LaserSegmentVertex {
 #[derive(Debug, Clone, PartialEq)]
 pub struct LaserSegmentUpload {
     pub vertex_bytes: Vec<u8>,
+    /// Consecutive instance ranges in submission order, excluding stream holes.
+    pub(super) materials: Vec<(std::ops::Range<u32>, String)>,
 }
 
 impl LaserSegmentUpload {
     pub fn empty() -> Self {
         Self {
             vertex_bytes: Vec::new(),
+            materials: Vec::new(),
         }
     }
 
@@ -95,6 +98,18 @@ impl LaserSegmentUpload {
             return Self::empty();
         }
         let mut floats = Vec::new();
+        let mut materials: Vec<(std::ops::Range<u32>, String)> = Vec::new();
+        let mut push = |host: &HostLaserLine3DSegment, color, texture: &str| {
+            let index = (floats.len() / (LASER_VERTEX_FLOATS * LASER_VERTS_PER_SEGMENT)) as u32;
+            if let Some((range, _)) = materials.last_mut().filter(|(_, name)| name == texture) {
+                range.end += 1;
+            } else {
+                materials.push((index..index + 1, texture.to_owned()));
+            }
+            for v in segment_to_vertices(host, color) {
+                floats.extend_from_slice(&v.to_floats());
+            }
+        };
         for beam in beams {
             for seg in &beam.segments {
                 let host = HostLaserLine3DSegment {
@@ -104,11 +119,8 @@ impl LaserSegmentUpload {
                     tile_factor: seg.tile_factor,
                     scroll_offset: seg.scroll_offset,
                 };
-                let color = beam.inner_color;
-                let verts = segment_to_vertices(&host, color);
-                for v in verts {
-                    floats.extend_from_slice(&v.to_floats());
-                }
+
+                push(&host, beam.inner_color, "");
             }
         }
         for stream in streams {
@@ -144,10 +156,7 @@ impl LaserSegmentUpload {
                     tile_factor,
                     scroll_offset: authored_scroll.unwrap_or_else(|| (i as f32) * 0.05),
                 };
-                let verts = segment_to_vertices(&host, color);
-                for v in verts {
-                    floats.extend_from_slice(&v.to_floats());
-                }
+                push(&host, color, &stream.texture_name);
             }
         }
         for line in scene_lines {
@@ -158,13 +167,11 @@ impl LaserSegmentUpload {
                 tile_factor: line.tile_factor.max(0.001),
                 scroll_offset: scroll_uv_offset(line.scroll_rate, time_seconds),
             };
-            let verts = segment_to_vertices(&host, line.color);
-            for v in verts {
-                floats.extend_from_slice(&v.to_floats());
-            }
+            push(&host, line.color, &line.texture_name);
         }
         Self {
             vertex_bytes: f32_slice_to_bytes(&floats),
+            materials,
         }
     }
 }
@@ -357,7 +364,10 @@ mod tests {
         let v2 = read_vertex_float(&t2.vertex_bytes, 0, 4);
         assert!((v0 - 0.0).abs() < 1e-5);
         assert!((v1 - 0.4).abs() < 1e-5);
-        assert!((v2 - 0.4).abs() < 1e-5, "2.0 * 0.7 = 1.4 wraps to 0.4 in [0, 1)");
+        assert!(
+            (v2 - 0.4).abs() < 1e-5,
+            "2.0 * 0.7 = 1.4 wraps to 0.4 in [0, 1)"
+        );
     }
 
     #[test]
@@ -373,12 +383,8 @@ mod tests {
             tile_factor: Some(3.5),
             scroll_rate: Some(-1.5),
         }];
-        let pack = LaserSegmentUpload::pack_beams_streams_and_scene_lines_at_time(
-            &[],
-            &streams,
-            &[],
-            0.5,
-        );
+        let pack =
+            LaserSegmentUpload::pack_beams_streams_and_scene_lines_at_time(&[], &streams, &[], 0.5);
         assert_eq!(pack.vertex_count(), 2);
         assert_eq!(read_vertex_float(&pack.vertex_bytes, 0, 9), 4.5);
         // End vertex U = authored tile_factor (3.5), not hardcoded 1.0.
@@ -395,9 +401,9 @@ mod tests {
 
     #[test]
     fn debris_draw_state_shadow_type_reaches_presentation_renderable_object() {
-        use crate::game_logic::{GameLogic, Object, Team, ThingTemplate};
         use crate::game_logic::host_enum_table_residual::SHADOW_DECAL;
         use crate::game_logic::object::visual::DebrisDrawState;
+        use crate::game_logic::{GameLogic, Object, Team, ThingTemplate};
         use crate::presentation_frame::PresentationFrame;
 
         let mut world = GameLogic::new();

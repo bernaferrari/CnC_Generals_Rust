@@ -44,30 +44,17 @@ impl ProjectileRenderInput {
 
     /// Orient projectile mesh along velocity (fallback toward target).
     pub fn world_matrix(&self) -> glam::Mat4 {
-        let dir = if self.velocity.length_squared() > 1e-6 {
-            self.velocity.normalize()
-        } else {
-            let d = self.target_position - self.position;
-            if d.length_squared() > 1e-6 {
-                d.normalize()
-            } else {
-                glam::Vec3::Z
-            }
-        };
-        // Y-up world: yaw from XZ, pitch from Y.
-        let yaw = dir.x.atan2(dir.z);
-        let pitch = -dir
-            .y
-            .asin()
-            .clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
+        // W3D's nose is local +X. Use the same basis as the flight pose,
+        // including when the tangent is vertical or the projectile has stopped.
+        let dir = self.velocity.try_normalize()
+            .or_else(|| (self.target_position - self.position).try_normalize())
+            .unwrap_or(Vec3::X);
         let scale = if self.mesh_scale.is_finite() && self.mesh_scale > 0.0 {
             self.mesh_scale
         } else {
             1.0
         };
-        glam::Mat4::from_translation(self.position)
-            * glam::Mat4::from_rotation_y(yaw)
-            * glam::Mat4::from_rotation_x(pitch)
+        generals_sim::combat::projectile_flight::projectile_forward_transform(self.position, dir)
             * glam::Mat4::from_scale(glam::Vec3::splat(scale))
     }
 }
@@ -109,7 +96,18 @@ impl PresentationProjectile {
             .get(&p.projectile_object_name)
             .and_then(|template| template.receiving_draw_models_ref())
             .map(|models| models.first_model_key(condition_bits));
-        Self::from_combat_with_model(p, authored_model)
+        let mut frozen = Self::from_combat_with_model(p, authored_model);
+        // build.rs retains missiles with a live motion owner in the normal
+        // drawable pass. Keep trail data but never draw a second bare mesh
+        // through the actor's animation, shroud or hidden state.
+        if p.missile_motion.is_some()
+            && p.projectile_actor_birth.is_some_and(|(generation, epoch)| {
+                logic.spawn_identity_matches(p.id, generation, epoch)
+            })
+        {
+            frozen.model_hidden = true;
+        }
+        frozen
     }
 
     fn from_combat_with_model(

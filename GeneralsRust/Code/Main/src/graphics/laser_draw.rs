@@ -10,7 +10,10 @@ struct CameraUniform {
 
 @group(0) @binding(0) var<uniform> camera: CameraUniform;
 
+@group(1) @binding(0) var ribbon: texture_2d<f32>;
+@group(1) @binding(1) var ribbon_sampler: sampler;
 struct VsIn {
+    @location(4) tile_scroll: vec2f,
     @location(0) start: vec3f,
     @location(1) end: vec3f,
     @location(2) color: vec4f,
@@ -21,6 +24,7 @@ struct VsOut {
     @builtin(position) clip_position: vec4f,
     @location(0) @interpolate(linear) cross_section: vec2f,
     @location(1) color: vec4f,
+    @location(2) along: f32,
 };
 
 @vertex
@@ -40,6 +44,7 @@ fn vs_main(in: VsIn, @builtin(vertex_index) corner: u32) -> VsOut {
     out.clip_position = point + vec4f(normal * offset * 2.0 * point.w / camera.viewport, 0.0, 0.0);
     out.cross_section = vec2f(offset, radius);
     out.color = in.color;
+    out.along = in.tile_scroll.y + select(0.0, in.tile_scroll.x, corner >= 2u);
     return out;
 }
 
@@ -51,6 +56,14 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
     let radius = in.cross_section.y;
     let coverage = saturate(radius - d + 0.5) - saturate(0.5 - radius - d);
     let r = d / max(radius, 1.0);
+    // Retail SegLine textures use U across the ribbon and V along it.
+    // The 1x1 sentinel keeps the analytic profile for missing/untextured lines.
+    let across = 0.5 + 0.5 * in.cross_section.x / max(radius, 1.0);
+    let texel = textureSample(ribbon, ribbon_sampler, vec2f(across, in.along));
+    if (textureDimensions(ribbon).x > 1u) {
+        let alpha = in.color.a * coverage * texel.a;
+        return vec4f(in.color.rgb * texel.rgb * alpha, alpha);
+    }
     let core = exp2(-5.0 * r * r);
     let profile = mix(1.0, 0.25 + 0.95 * core, smoothstep(0.5, 2.0, radius));
     let opacity = in.color.a * coverage;
@@ -61,6 +74,10 @@ fn fs_main(in: VsOut) -> @location(0) vec4f {
 /// GPU state for the live additive laser line draw.
 #[derive(Clone)]
 pub struct LaserDrawGpu {
+    texture_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    fallback: wgpu::BindGroup,
+    batches: Vec<(std::ops::Range<u32>, wgpu::BindGroup)>,
     pub pipeline: Arc<wgpu::RenderPipeline>,
     pub camera_bgl: wgpu::BindGroupLayout,
     pub camera_buffer: Arc<wgpu::Buffer>,
@@ -100,9 +117,56 @@ impl LaserDrawGpu {
                 resource: camera_buffer.as_entire_binding(),
             }],
         });
+        let texture_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("SegLine material"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let blank = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("SegLine analytic fallback"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let fallback = Self::material(
+            device,
+            &texture_layout,
+            &sampler,
+            &blank.create_view(&Default::default()),
+        );
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("laser_additive_layout"),
-            bind_group_layouts: &[Some(&camera_bgl)],
+            bind_group_layouts: &[Some(&camera_bgl), Some(&texture_layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -116,6 +180,11 @@ impl LaserDrawGpu {
                     array_stride: super::laser_segment_upload::LASER_BYTES_PER_SEGMENT as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &[
+                        wgpu::VertexAttribute {
+                            offset: 52,
+                            shader_location: 4,
+                            format: wgpu::VertexFormat::Float32x2,
+                        },
                         wgpu::VertexAttribute {
                             offset: 0,
                             shader_location: 0,
@@ -179,6 +248,10 @@ impl LaserDrawGpu {
             cache: None,
         });
         Self {
+            texture_layout,
+            sampler,
+            fallback,
+            batches: Vec::new(),
             pipeline: Arc::new(pipeline),
             camera_bgl,
             camera_buffer: Arc::new(camera_buffer),
@@ -195,6 +268,49 @@ impl LaserDrawGpu {
         queue.write_buffer(&self.camera_buffer, 0, bytemuck::cast_slice(&data));
     }
 
+    fn material(
+        device: &wgpu::Device,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        view: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("SegLine texture"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        upload: &super::laser_segment_upload::LaserSegmentUpload,
+        mut resolve: impl FnMut(&str) -> Option<wgpu::TextureView>,
+    ) {
+        self.batches.clear();
+        let mut materials = std::collections::HashMap::new();
+        for (range, name) in &upload.materials {
+            let group = materials.entry(name.as_str()).or_insert_with(|| {
+                if name.is_empty() {
+                    return self.fallback.clone();
+                }
+                resolve(name)
+                    .map(|view| Self::material(device, &self.texture_layout, &self.sampler, &view))
+                    .unwrap_or_else(|| self.fallback.clone())
+            });
+            self.batches.push((range.clone(), group.clone()));
+        }
+    }
+
     /// Each instance consumes a pair of endpoints and draws a four-corner strip.
     pub fn draw(
         &self,
@@ -208,7 +324,14 @@ impl LaserDrawGpu {
         render_pass.set_pipeline(self.pipeline.as_ref());
         render_pass.set_bind_group(0, Some(self.camera_bind_group.as_ref()), &[]);
         render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
-        render_pass.draw(0..4, 0..vertex_count / 2);
+        if self.batches.is_empty() {
+            render_pass.set_bind_group(1, &self.fallback, &[]);
+            render_pass.draw(0..4, 0..vertex_count / 2);
+        }
+        for (range, group) in &self.batches {
+            render_pass.set_bind_group(1, group, &[]);
+            render_pass.draw(0..4, range.clone());
+        }
     }
 }
 
@@ -229,7 +352,7 @@ mod tests {
         let (device, queue) =
             pollster::block_on(adapter.request_device(&Default::default())).unwrap();
         let format = TextureFormat::Rgba8Unorm;
-        let gpu = LaserDrawGpu::new(&device, format);
+        let mut gpu = LaserDrawGpu::new(&device, format);
         let line = |y, width, z| PresentationSceneLine {
             start: (-0.75, y, z),
             end: (0.75, y, z),
@@ -246,8 +369,36 @@ mod tests {
                 line(0.5, 0.25, 0.3),
                 line(-0.5, 1.0 / 64.0, 0.3),
                 line(0., 0.25, 0.9),
+                PresentationSceneLine {
+                    texture_name: "mask".into(),
+                    ..line(-0.75, 0.125, 0.3)
+                },
             ],
         );
+        // A green-only texture must mask the red channel in its own range.
+        let mask = device.create_texture_with_data(
+            &queue,
+            &TextureDescriptor {
+                label: None,
+                size: Extent3d {
+                    width: 2,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format,
+                usage: TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::default(),
+            &[0, 255, 0, 255, 0, 255, 0, 255],
+        );
+        gpu.prepare(&device, &upload, |name| {
+            assert_eq!(name, "mask");
+            Some(mask.create_view(&Default::default()))
+        });
         let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: None,
             contents: &upload.vertex_bytes,
@@ -336,5 +487,7 @@ mod tests {
         assert_eq!(red(47), red(48));
         assert!((36..=40).contains(&red(47)), "quarter coverage in each row");
         assert_eq!(red(46), 0);
+        assert_eq!(red(56), 0);
+        assert!(pixels[56 * 256 + 32 * 4 + 1] > 40);
     }
 }

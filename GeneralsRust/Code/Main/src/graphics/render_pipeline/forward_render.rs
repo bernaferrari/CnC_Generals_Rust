@@ -343,6 +343,21 @@ impl ForwardPass {
             return false;
         }
 
+        if self.laser_draw_gpu.is_none() {
+            let color_format = self.renderer.engine.lock().color_format();
+            self.laser_draw_gpu = Some(crate::graphics::laser_draw::LaserDrawGpu::new(
+                self.device.as_ref(),
+                color_format,
+            ));
+        }
+        if let Some(gpu) = self.laser_draw_gpu.as_mut() {
+            gpu.prepare(&self.device, upload, |name| {
+                let mut assets = self.application_assets.as_ref()?.lock().ok()?;
+                assets.prime_texture_raw_blocking(name);
+                let texture = assets.gpu_texture_for_cached_raw(&self.device, &self.queue, name).ok()?;
+                Some(texture.view.clone())
+            });
+        }
         let needed = upload.vertex_bytes.len().max(16);
         if self.laser_vertex_buffer.is_none() || needed > self.laser_vertex_capacity {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -380,13 +395,6 @@ impl ForwardPass {
         };
         if vertex_count < 2 {
             return false;
-        }
-        if self.laser_draw_gpu.is_none() {
-            let color_format = self.renderer.engine.lock().color_format();
-            self.laser_draw_gpu = Some(crate::graphics::laser_draw::LaserDrawGpu::new(
-                self.device.as_ref(),
-                color_format,
-            ));
         }
         let view_proj = *projection_matrix * *view_matrix;
         let Some(gpu) = self.laser_draw_gpu.as_ref() else {
