@@ -510,24 +510,6 @@ impl GeneralsGpuiHostView {
                                 .border_color(rgba(0x304a5aff))
                                 .text_color(rgba(0x83bfd6ff))
                         })
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(2.))
-                                .right(px(2.))
-                                .top_0()
-                                .h(px(1.))
-                                .bg(rgba(0xf1ffff4a)),
-                        )
-                        .child(
-                            div()
-                                .absolute()
-                                .left(px(2.))
-                                .right(px(2.))
-                                .bottom_0()
-                                .h(px(2.))
-                                .bg(rgba(0x030912b0)),
-                        )
                 })
                 .when_some(icon, |d, path| {
                     d.child(
@@ -1498,97 +1480,5 @@ mod tests {
         assert_eq!(formatted_supplies(900), "$900");
         assert_eq!(formatted_supplies(12000), "$12,000");
         assert_eq!(formatted_supplies(1234567), "$1,234,567");
-    }
-}
-
-// Project a local patch of a world-anchored grid. The overlay owns no hit
-// targets and reuses the ghost's terrain sampler, including on slopes.
-impl GeneralsGpuiHostView {
-    pub(super) fn build_grid(&self, window: &Window) -> Option<gpui::AnyElement> {
-        use gpui::{PathBuilder, canvas, point};
-        let engine = self.engine.as_ref()?;
-        let pending = engine.pending_structure_placement.as_ref()?;
-        let mode = engine.build_grid_mode();
-        if mode == 0 || !engine.lookat_input_enabled() {
-            return None;
-        }
-        let center = CnCGameEngine::nearest_grid_point(engine.placement_origin(pending.anchor));
-        let camera = &engine.game_logic.session_view.camera;
-        let transform = camera.projection_matrix * camera.view_matrix;
-        let (dw, dh) = camera.viewport.display_size();
-        let (x, y, w, h) = camera.viewport.pixel_rect();
-        let sx = f32::from(window.viewport_size().width) / dw as f32;
-        let sy = f32::from(window.viewport_size().height) / dh as f32;
-        let (min, max) = engine.presentation_world_bounds();
-        let project = |i: i32, j: i32| {
-            let mut p =
-                center + glam::Vec3::new(i as f32, 0., j as f32) * CnCGameEngine::BUILD_GRID_STEP;
-            if p.x < min.x || p.x > max.x || p.z < min.z || p.z > max.z {
-                return None;
-            }
-            p.y = engine.sample_presentation_height_under(p);
-            let q = transform * p.extend(1.);
-            if q.w <= 0. || !q.is_finite() {
-                return None;
-            }
-            Some(point(
-                px((x + w * 0.5 * (1. + q.x / q.w)) * sx),
-                px((y + h * 0.5 * (1. - q.y / q.w)) * sy),
-            ))
-        };
-        const R: i32 = 5;
-        let points: [[_; 11]; 11] =
-            std::array::from_fn(|i| std::array::from_fn(|j| project(i as i32 - R, j as i32 - R)));
-        let accent = if mode == 1 {
-            0x98e0ffaf
-        } else if pending.preview_code
-            == crate::game_logic::host_production_buildable_command_residual::LBC_OK
-        {
-            0x6effb5e0
-        } else {
-            0xff795be0
-        };
-        Some(
-            canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
-                    for (kind, color) in [0xdaf3ff36, 0xdaf3ff77, accent].into_iter().enumerate() {
-                        let mut path = PathBuilder::stroke(px(if kind == 2 { 1.5 } else { 1. }));
-                        for i in 0..11 {
-                            for j in 0..10 {
-                                let distance = (i as i32 - R).abs();
-                                let outer = distance
-                                    .max((j as i32 - R).abs().max((j as i32 + 1 - R).abs()));
-                                let layer = if outer >= 5 {
-                                    0
-                                } else if distance == 0 {
-                                    2
-                                } else {
-                                    1
-                                };
-                                if layer != kind {
-                                    continue;
-                                }
-                                for (a, b) in [
-                                    (points[i][j], points[i][j + 1]),
-                                    (points[j][i], points[j + 1][i]),
-                                ] {
-                                    if let (Some(a), Some(b)) = (a, b) {
-                                        path.move_to(a);
-                                        path.line_to(b);
-                                    }
-                                }
-                            }
-                        }
-                        if let Ok(path) = path.build() {
-                            window.paint_path(path, rgba(color));
-                        }
-                    }
-                },
-            )
-            .absolute()
-            .inset_0()
-            .into_any_element(),
-        )
     }
 }

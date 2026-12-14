@@ -10,7 +10,7 @@ use game_client::gui::control_bar::control_bar::NativeHudPosition;
 
 impl GpuiMenuHost {
     pub(in crate::cnc_game_engine) fn cycle_build_grid(&mut self) {
-        let index = (self.play.value("ModernBuildGrid") as usize + 1) % 3;
+        let index = match self.play.value("ModernBuildGrid") { 0 => 2, 2 => 1, _ => 0 };
         self.play.select("ModernBuildGrid", index);
         self.draft.select("ModernBuildGrid", index);
     }
@@ -714,7 +714,7 @@ mod tests {
         let mut host = GpuiMenuHost::default();
         let mut prefs = UserPreferences::new();
         assert_eq!(host.play.value("ModernBuildGrid"), 0);
-        for next in [1, 2, 0, 1, 2] {
+        for next in [2, 1, 0, 2] {
             host.cycle_build_grid();
             assert_eq!(host.play.value("ModernBuildGrid"), next);
             assert_eq!(host.draft.value("ModernBuildGrid"), next);

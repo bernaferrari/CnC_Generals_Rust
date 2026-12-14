@@ -293,6 +293,7 @@ pub(super) struct GpuiMenuHost {
     hud_art: hud::HudArt,
     hud_scratch: hud::Hud,
     damage: Option<hud::damage::Alert>,
+    pub(super) alert_history: hud::damage::AlertHistory,
     pub(super) portrait_page: usize,
     squad_pressed: bool,
     roster_layout: Option<hud::RosterLayout>,

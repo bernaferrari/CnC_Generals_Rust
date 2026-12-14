@@ -52,6 +52,8 @@ pub(super) struct RuntimeHostSnapshot {
     pub(super) under_construction: u32,
     /// One friendly scaffold's template and frozen construction fraction.
     pub(super) construction_sample: String,
+    pub(super) build_preview: String,
+    pub(super) build_position: String,
     pub(super) construction: Option<crate::executable_smoke::ConstructionStatus>,
     /// Match damage applied residual (host combat honesty).
     pub(super) match_damage_applied: f32,
@@ -408,6 +410,8 @@ impl RuntimeHostBridge {
             logic_steps: 0,
             under_construction: 0,
             construction_sample: "-".to_string(),
+            build_preview: "-".into(),
+            build_position: "-".into(),
             construction: None,
             match_damage_applied: 0.0,
             match_kills: 0,
@@ -538,8 +542,8 @@ impl RuntimeHostBridge {
             snapshot.under_construction
         ));
         payload.push_str(&format!(
-            "construction_sample={}\n",
-            snapshot.construction_sample
+            "construction_sample={}\nbuild_preview={}\nbuild_position={}\n",
+            snapshot.construction_sample, snapshot.build_preview, snapshot.build_position
         ));
         if let Some(construction) = snapshot.construction {
             payload.push_str(&format!("construction={}\n", construction.encode()));

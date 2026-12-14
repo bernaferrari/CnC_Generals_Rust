@@ -82,7 +82,25 @@ The main menu’s **Options → Mods** page shows the current profile’s Mods f
 
 With modern controls, **Offscreen damage alerts** defaults to **Radar preview**. When a local unit or building takes damage outside the view, the screen edge shows a magnified section of the live radar for up to four simulation seconds after the latest hit. Click it to focus the location and keep your selection. The preview respects fog of war and falls back to a direction arrow when radar is offline or space is limited. Choose **Arrow only** or **Off** for fewer interruptions.
 
-**Options → Gameplay → Building grid** is available with Modern controls and the native GPUI HUD. **Off** is the default. **Guides** shows a local grid while preserving free placement. **Snap** aligns building centers to the nearest grid intersection, spaced two pathfinding cells apart. Press **G** before dragging to cycle modes. Dragging still rotates freely. The usual placement rules and costs apply.
+**Options → Gameplay → Building grid** is available with Modern controls and the native GPUI HUD. **Off** is the default. **Guides** shows a local grid while preserving free placement. **Snap** aligns building centers to the nearest diamond tile center. Press **G** before dragging or click the grid button to cycle from Off to Snap, Guides, then Off. Dragging still rotates freely. The usual placement rules and costs apply.
+
+### Planning and recovery
+
+In offline matches with Modern controls and the native GPUI HUD, these tools use the local player's current match. Favorites and copied layouts reset when you leave the match.
+
+| Action | Control |
+| --- | --- |
+| Pin a building and its facing | During placement click a numbered slot, or use Ctrl + Alt + 1–4 while placing or hovering your building |
+| Recall a favorite | Choose its slot with a builder selected, or press Alt + Shift + 1–4 |
+| Copy a layout | Select buildings and press Ctrl + Alt + C. With no buildings selected, point at one of your buildings |
+| Plan the layout at the pointer | Ctrl + Alt + V |
+| Remove the last unissued site | Ctrl + Z or Undo |
+| Copy a factory's rally point and active repeat preference | Select one completed factory and press Ctrl + Shift + C |
+| Apply factory settings | Select the destination factories and press Ctrl + Shift + V. Repeat requires a compatible unit already queued |
+| Inspect idle, paused, disabled and underpowered buildings | Hold Alt |
+| Review recent damage | Ctrl + H. Select an entry to focus its location or choose Rebuild for a lost structure |
+
+**Build next** uses an eligible idle builder and the normal placement checks. **Skip** removes the first planned site. **Clear** discards the remaining plan. None of these controls undo orders already sent to the simulation. **Rebuild** opens a placement preview with the original facing. Confirm it like any other building.
 
 The building picker uses the nearest idle local builder authorized to build the sampled structure. It preserves the orientation, leaves the camera alone and uses normal cost and placement checks. Press the picker again to cancel. Shift keeps the placement tool active. A queued follow-up that has not yet entered the simulation is local input and is dropped on load. Already-issued orders use the normal game archive and recorder.
 

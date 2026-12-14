@@ -2,6 +2,9 @@
 //! a dedicated Metal subview behind the UI. The portable compositor uses
 //! the engine's offscreen target and GPUI's own native swapchain.
 
+mod alert_history;
+mod build_plans;
+mod factory_tools;
 mod native_bar;
 mod native_briefing;
 mod native_commands;
@@ -293,6 +296,8 @@ struct GeneralsGpuiHostView {
     radar: super::gpui_menu_host::radar::Radar,
     housing: native_side::Housing,
     hovered_order: Option<usize>,
+    build_plans: build_plans::BuildPlans,
+    factory_tools: factory_tools::FactoryTools,
     economy: native_economy::Economy,
     hand: HandTool,
     // Hold the translated identity until key-up, including across modifier changes.
@@ -434,6 +439,8 @@ impl GeneralsGpuiHostView {
             radar: Default::default(),
             housing: Default::default(),
             hovered_order: None,
+            build_plans: Default::default(),
+            factory_tools: Default::default(),
             economy: Default::default(),
             hand: HandTool::default(),
             translated: Default::default(),
@@ -1362,6 +1369,19 @@ impl GeneralsGpuiHostView {
             if let Some(replacement) = replacement {
                 translated.key = replacement.into();
             }
+            if self.held_buttons.is_empty() && self.hand.anchor.is_none()
+                && (self.build_plans.key(engine, keystroke)
+                    || (mods.control && mods.shift && !mods.alt && self.factory_tools.shortcut(engine, key)))
+            {
+                self.translated.insert(keystroke.key.clone(), None);
+                return;
+            }
+            if mods.control && !mods.alt && !mods.shift && key == "h" && self.held_buttons.is_empty() {
+                self.economy.open = false;
+                engine.toggle_alert_history();
+                self.translated.insert(keystroke.key.clone(), None);
+                return;
+            }
             if translated.key == "p"
                 && !mods.alt
                 && !mods.shift
@@ -1782,21 +1802,24 @@ impl GeneralsGpuiHostView {
             .on_key_up(cx.listener(|view, ev: &gpui::KeyUpEvent, _, _| {
                 view.forward_key(&ev.keystroke, false, false);
             }))
-            .on_modifiers_changed(cx.listener(|view, ev: &gpui::ModifiersChangedEvent, _, _| {
+            .on_modifiers_changed(cx.listener(|view, ev: &gpui::ModifiersChangedEvent, _, cx| {
                 view.forward_modifiers(ev.modifiers);
+                cx.notify();
             }));
         div()
             .relative()
             .size_full()
             .child(viewport)
             .when(self.engine.as_ref().is_some_and(|e| e.native_bar_visible()), |view| {
-                view.children(self.build_grid(window))
+                view.children(self.factory_tools.overlay(self.engine.as_deref(), window, self.last_modifiers.alt))
                     .children(self.native_damage(window, cx))
                     .children(self.native_bar(window, cx))
                     .children(self.native_radar(window, cx))
                     .children(self.native_command_grid(window, cx))
+                    .children(self.build_plan_overlay(window, cx))
                     .children(self.native_observer(window, cx))
                     .children(self.production_browser(window, cx))
+                    .children(self.alert_history(window, cx))
             })
             .children(self.transport(window, cx))
             .children(self.native_briefing(window, cx))
@@ -2037,6 +2060,8 @@ pub fn run_cnc_game_in_gpui(
                                     radar: Default::default(),
                                     housing: Default::default(),
                                     hovered_order: None,
+                                    build_plans: Default::default(),
+                                    factory_tools: Default::default(),
                                     economy: Default::default(),
                                     hand: HandTool::default(),
                                     translated: Default::default(),

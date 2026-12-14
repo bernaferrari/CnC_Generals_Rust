@@ -1,7 +1,109 @@
 //! Offscreen damage points to the local casualty, never its attacker.
 use super::*;
+use crate::game_logic::ObjectId;
 use crate::presentation_frame::{PresentationEvent, PresentationFrame};
+use game_engine::common::game_common::LOGICFRAMES_PER_SECOND;
 use glam::{Vec3, Vec4};
+use std::collections::VecDeque;
+
+const HISTORY_LIMIT: usize = 12;
+const HISTORY_AGE: u32 = 180 * LOGICFRAMES_PER_SECOND;
+
+pub(in crate::cnc_game_engine) struct RecentAlert {
+    pub(in crate::cnc_game_engine) target: ObjectId,
+    pub(in crate::cnc_game_engine) tick: u32,
+    pub(in crate::cnc_game_engine) template: String,
+    pub(in crate::cnc_game_engine) position: Vec3,
+    pub(in crate::cnc_game_engine) facing: f32,
+    pub(in crate::cnc_game_engine) lost: bool,
+    pub(in crate::cnc_game_engine) building: bool,
+}
+
+#[derive(Default)]
+pub(in crate::cnc_game_engine) struct AlertHistory {
+    session: Option<(u64, u32)>,
+    tick: u32,
+    pub(in crate::cnc_game_engine) open: bool,
+    pub(in crate::cnc_game_engine) rebuilding: Option<ObjectId>,
+    pub(in crate::cnc_game_engine) entries: VecDeque<RecentAlert>,
+}
+
+impl AlertHistory {
+    pub(in crate::cnc_game_engine) fn current(
+        &self,
+        epoch: u64,
+        frame: &PresentationFrame,
+    ) -> bool {
+        self.session == Some((epoch, frame.local_player_id)) && self.tick <= frame.frame.0
+    }
+
+    fn observe(
+        &mut self,
+        epoch: u64,
+        frame: &PresentationFrame,
+        previous: Option<&PresentationFrame>,
+    ) {
+        // Fatal hits can remove the victim before this tick's snapshot. Only
+        // consult the last frame if it belongs to this exact viewing player.
+        let previous = if self.current(epoch, frame) {
+            previous
+                .filter(|p| p.local_player_id == frame.local_player_id && p.frame.0 == self.tick)
+        } else {
+            *self = Self {
+                session: Some((epoch, frame.local_player_id)),
+                ..Self::default()
+            };
+            None
+        };
+        self.tick = frame.frame.0;
+        self.entries.retain(|a| self.tick - a.tick < HISTORY_AGE);
+        for event in &frame.events {
+            let (target, lost) = match event {
+                PresentationEvent::DamageApplied {
+                    target,
+                    amount,
+                    destroyed,
+                    ..
+                } if *amount > 0. => (*target, *destroyed),
+                PresentationEvent::ObjectDestroyed { id, .. } => (*id, true),
+                _ => continue,
+            };
+            let current = frame.objects.iter().find(|o| o.id == target);
+            let Some(victim) =
+                current.or_else(|| previous?.objects.iter().find(|o| o.id == target))
+            else {
+                continue;
+            };
+            if !frame.is_owned_by_local(victim)
+                || victim.sold
+                || !(victim.is_unit || victim.is_structure)
+                || !victim.position.is_finite()
+                || !victim.orientation.is_finite()
+            {
+                continue;
+            }
+            let lost = lost || victim.destroyed;
+            // Keep one entry per victim. A nonfatal damage event in the
+            // destruction frame must not overwrite the rebuilding option.
+            if let Some(index) = self.entries.iter().position(|a| a.target == target) {
+                if self.entries[index].lost && !lost {
+                    continue;
+                }
+                self.entries.remove(index);
+            }
+            self.entries.push_front(RecentAlert {
+                target,
+                tick: self.tick,
+                template: victim.template_name.clone(),
+                position: victim.position,
+                facing: victim.orientation,
+                building: victim.is_structure,
+                lost,
+            });
+            self.entries.truncate(HISTORY_LIMIT);
+        }
+    }
+}
 
 pub(in crate::cnc_game_engine::gpui_menu_host) struct Alert {
     epoch: u64,
@@ -59,23 +161,30 @@ impl CnCGameEngine {
     }
 
     pub(in crate::cnc_game_engine) fn observe_modern_damage(&mut self, frame: &PresentationFrame) {
-        if !self.modern_production_enabled()
-            || self.modern_setting("ModernDamage", 1) == 0
-            || frame.cinematic_letterbox
-            || !frame.local_is_alive
-        {
+        if !self.modern_production_enabled() || frame.cinematic_letterbox || !frame.local_is_alive {
             if let Some(host) = self.gpui_menu.as_mut() {
                 host.damage = None;
+                host.alert_history = AlertHistory::default();
             }
             return;
         }
-        let preview = self.modern_setting("ModernDamage", 1) == 1;
+        let mode = self.modern_setting("ModernDamage", 1);
+        let preview = mode == 1;
         let Some(host) = self.gpui_menu.as_mut() else {
             return;
         };
         let camera = &self.game_logic.session_view.camera;
         let epoch = self.host_direct_visual_world_epoch;
         let tick = frame.frame.0;
+        host.alert_history
+            .observe(epoch, frame, self.last_presentation_frame.as_deref());
+        if self.pending_structure_placement.is_none() {
+            host.alert_history.rebuilding = None;
+        }
+        if mode == 0 {
+            host.damage = None;
+            return;
+        }
         // A visit acknowledges the warning. Panning away again shouldn't
         // resurrect it, and damage already in view can't replace a distant hit.
         if host
@@ -227,6 +336,53 @@ impl Hud {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn modern_alert_history_resolves_fatal_hits_from_previous_local_frame_only() {
+        use crate::game_logic::{GameLogic, KindOf, Object, Player, Team, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.add_player(Player::new(0, Team::USA, "Local", true));
+        let mut template = ThingTemplate::new("TestPlant");
+        template.set_health(100.);
+        template.add_kind_of(KindOf::Structure);
+        let id = ObjectId(13);
+        let mut plant = Object::new(template, id, Team::USA);
+        plant.owner_player_id = Some(0);
+        world.add_object(plant);
+        let mut before = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        before.events.clear();
+        let mut after = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        after.objects.clear();
+        after.events = vec![
+            PresentationEvent::ObjectDestroyed {
+                id,
+                team: Team::USA,
+            },
+            PresentationEvent::DamageApplied {
+                target: id,
+                amount: 4.,
+                source: None,
+                destroyed: false,
+            },
+        ];
+        let mut history = AlertHistory::default();
+        history.observe(1, &before, None);
+        history.observe(1, &after, Some(&before));
+        assert_eq!(history.entries.len(), 1);
+        assert!(history.entries[0].building && history.entries[0].lost);
+        history.open = true;
+        history.observe(2, &after, Some(&before));
+        assert!(history.entries.is_empty() && !history.open);
+        before
+            .objects
+            .iter_mut()
+            .find(|o| o.id == id)
+            .unwrap()
+            .owner_player_id = Some(1);
+        history.observe(2, &before, None);
+        history.observe(2, &after, Some(&before));
+        assert!(history.entries.is_empty());
+    }
+
     #[test]
     fn modern_damage_preview_expires_and_cannot_follow_a_world_change() {
         let mut camera = crate::presentation_frame::camera::SessionCamera::default();

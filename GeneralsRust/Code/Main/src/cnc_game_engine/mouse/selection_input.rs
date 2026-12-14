@@ -288,8 +288,12 @@ impl CnCGameEngine {
     pub(in crate::cnc_game_engine) const BUILD_GRID_STEP: f32 = 2. * PATHFIND_CELL_SIZE_F;
 
     pub(in crate::cnc_game_engine) fn nearest_grid_point(point: Vec3) -> Vec3 {
-        let round = |v: f32| (v / Self::BUILD_GRID_STEP).round() * Self::BUILD_GRID_STEP;
-        Vec3::new(round(point.x), point.y, round(point.z))
+        // Diagonal tile axes. Integer half-steps put every snapped center
+        // exactly on the simulation lattice, without accumulating yaw error.
+        let u = ((point.x + point.z) / Self::BUILD_GRID_STEP).round();
+        let v = ((point.x - point.z) / Self::BUILD_GRID_STEP).round();
+        let half = Self::BUILD_GRID_STEP * 0.5;
+        Vec3::new((u + v) * half, point.y, (u - v) * half)
     }
 
     /// InGameUI.cpp:1395 uses the press point for both the ghost and its
@@ -923,7 +927,7 @@ impl CnCGameEngine {
             );
             let line_build = self.is_wall_structure_template(&template);
             if line_build && is_point_click_drag(drag_dx, drag_dy) {
-                self.place_structure_from_ui(&template, end);
+                self.place_structure_from_ui(&template, self.align_build_point(end));
                 return;
             }
             let start_world = self.placement_origin(Some(anchor));
@@ -1468,7 +1472,9 @@ fn placement_drag_rotates_at_press_and_releases_back_to_hover() {
 fn modern_build_grid_is_stable_across_ground_quadrants_and_drag() {
     let p = Vec3::new(29.8, 7., -31.);
     let snapped = CnCGameEngine::nearest_grid_point(p);
-    assert_eq!(snapped, Vec3::new(20., 7., -40.));
+    assert_eq!(snapped, Vec3::new(30., 7., -30.));
+    assert_eq!(snapped, CnCGameEngine::nearest_grid_point(p + Vec3::new(3., 0., 2.)));
+    assert_eq!(CnCGameEngine::nearest_grid_point(p + Vec3::new(10., 0., 10.)), Vec3::new(40., 7., -20.));
     assert_eq!(CnCGameEngine::nearest_grid_point(snapped), snapped);
     let press = StructurePlacementAnchor { screen: (50., 90.), world: p };
     let origin = placement_ground_point(Some(press), Vec3::ZERO, true, |_| None);

@@ -128,14 +128,29 @@ impl CnCGameEngine {
         };
         let template = building.template_name.clone();
         let facing = building.orientation;
+        self.arm_planned_build(template, facing, self.mouse_world_position);
+        true
+    }
+
+    pub(super) fn arm_planned_build(
+        &mut self,
+        template: String,
+        facing: f32,
+        position: glam::Vec3,
+    ) -> bool {
+        if !self.modern_camera_enabled() || self.live_multiplayer.is_some() || !position.is_finite() || !facing.is_finite() {
+            return false;
+        }
+        let Some(frame) = self.last_presentation_frame.as_ref() else {
+            return false;
+        };
         if self
             .game_logic
             .human_control_bar_buildable_hidden(&template)
         {
             self.host_push_info_message("This structure is unavailable in this mission.");
-            return true;
+            return false;
         }
-        let position = self.mouse_world_position;
         let mut workers = frame
             .objects
             .iter()
@@ -158,18 +173,18 @@ impl CnCGameEngine {
             })
         }) else {
             self.host_push_info_message("No idle builder can construct this building.");
-            return true;
+            return false;
         };
         let builder = worker.id;
         let player = frame.local_player_id;
         let can_make = self.game_logic.can_make_unit_for_place(builder, &template);
         if self.report_placement_can_make_failure(can_make) {
-            return true;
+            return false;
         }
         self.host_set_selection(player, vec![builder]);
         self.begin_structure_placement_from_ui_for_source(&template, builder);
         self.apply_structure_placement_angle(facing);
         self.sync_pending_structure_placement_cursor();
-        true
+        self.pending_structure_placement.is_some()
     }
 }

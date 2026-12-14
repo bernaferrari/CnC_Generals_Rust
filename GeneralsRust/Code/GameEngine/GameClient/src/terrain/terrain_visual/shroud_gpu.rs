@@ -68,7 +68,7 @@ impl TerrainVisualImpl {
                 operation: wgpu::BlendOperation::Add,
             },
         });
-        let make = |label: &str, stride: u64, z_compare: wgpu::CompareFunction| {
+        let make = |label: &str, stride: u64, z_compare: wgpu::CompareFunction, fragment: &str| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -88,7 +88,7 @@ impl TerrainVisualImpl {
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &shader,
-                    entry_point: Some("fs_main"),
+                    entry_point: Some(fragment),
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                     targets: &[Some(wgpu::ColorTargetState {
                         format: wgpu::TextureFormat::Bgra8Unorm,
@@ -121,12 +121,14 @@ impl TerrainVisualImpl {
             "ST_SHROUD terrain",
             std::mem::size_of::<TerrainVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
+            "fs_ground",
         ));
         // Water does not write Z — C++ forces LESSEQUAL on the extra shroud pass.
         self.shroud_gpu.water_pipeline = Some(make(
             "ST_SHROUD water",
             std::mem::size_of::<WaterGpuVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
+            "fs_main",
         ));
         // W3DWaterTracks.cpp:869-896 uses _PresetAlphaShader with the
         // projected shroud as a second source texture, even on additive maps.
@@ -156,6 +158,7 @@ impl TerrainVisualImpl {
             "ST_SHROUD bridges",
             std::mem::size_of::<OverlayGpuVertex>() as u64,
             wgpu::CompareFunction::LessEqual,
+            "fs_main",
         ));
         self.shroud_gpu.params = Some(device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ST_SHROUD params"),
@@ -446,7 +449,7 @@ impl TerrainVisualImpl {
                     || !self.road_named_bind_groups.contains_key(mesh.texture_key.as_ref())
             })
             .chain(self.bridge_meshes.iter())
-            .chain(self.scorch_meshes.iter())
+            // Scorches now use the same non-depth-writing path as authored roads.
             .chain(self.prop_meshes.iter())
             .chain(self.flat_lod_meshes.iter())
             .chain(self.smudge_mesh.iter());

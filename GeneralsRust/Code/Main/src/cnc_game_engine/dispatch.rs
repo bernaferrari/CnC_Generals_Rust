@@ -1291,6 +1291,14 @@ impl CnCGameEngine {
         // Use the same frozen frame and friendly/liveness filter as the count.
         // The diagnostic can distinguish a slowly building scaffold from one
         // whose builder never reaches its BUILD action.
+        let build_position = self.last_presentation_frame.as_ref().and_then(|frame| {
+            frame.objects.iter().find(|o| o.under_construction && !o.destroyed && !o.sold && frame.is_owned_by_local(o))
+                .map(|o| format!("{:.2},{:.2}", o.position.x, o.position.z))
+        }).unwrap_or_else(|| "-".into());
+        let preview = self.game_hud().construction_panel.placement_preview();
+        let build_preview = if preview.is_active() {
+            format!("{:.2},{:.2}", preview.world_pos.0, preview.world_pos.1)
+        } else { "-".into() };
         let construction_sample = self
             .last_presentation_frame
             .as_ref()
@@ -1385,6 +1393,8 @@ impl CnCGameEngine {
             logic_steps: self.presentation_or_boot_logic_steps(),
             under_construction,
             construction_sample,
+            build_preview,
+            build_position,
             construction: self.runtime_host_construction_status(),
             match_damage_applied: self.match_damage_applied,
             match_kills: self.match_kills,

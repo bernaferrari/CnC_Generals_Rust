@@ -2274,7 +2274,7 @@ impl CnCGameEngine {
     pub(super) fn collect_ground_marker_circles(
         &mut self,
     ) -> Vec<crate::graphics::selection_renderer::GroundCircle> {
-        use crate::graphics::selection_renderer::GroundCircle;
+        use crate::graphics::selection_renderer::{GroundCircle, GroundEffect};
         let mut out = Vec::new();
 
         // C++ InGameUI::placeBuildAvailable / handleBuildPlacements: translucent
@@ -2290,6 +2290,7 @@ impl CnCGameEngine {
                     [1.0, 0.1, 0.1, 0.5]
                 };
                 out.push(GroundCircle {
+                    effect: GroundEffect::Radius,
                     position: glam::Vec3::new(ov.centre.0, 0.0, ov.centre.1),
                     radius: ov.radius.max(1.0),
                     color,
@@ -2308,6 +2309,7 @@ impl CnCGameEngine {
                     continue;
                 };
                 out.push(GroundCircle {
+                    effect: GroundEffect::Radius,
                     position: glam::Vec3::new(gp.x, 0.0, gp.z),
                     radius: GUARD_AREA_RADIUS,
                     color: [0.35, 0.75, 1.0, 0.35],
@@ -2322,6 +2324,25 @@ impl CnCGameEngine {
     /// spawn the building model at `placementOpacity` 0.45, red-tint when
     /// `isLegalBuildLocation` fails, and add/remove faction bibs.
     fn submit_structure_placement_model_ghost(&mut self) {
+        #[cfg(gpui_menu_native)]
+        {
+            let grid = self.pending_structure_placement.as_ref().and_then(|pending| {
+                let mode = self.build_grid_mode();
+                if mode == 0 || !self.native_bar_visible() || !self.lookat_input_enabled() {
+                    return None;
+                }
+                let center = Self::nearest_grid_point(self.placement_origin(pending.anchor));
+                let legal = pending.preview_code == crate::game_logic::host_production_buildable_command_residual::LBC_OK;
+                let style = if mode == 1 { 1. } else if legal { 2. } else { -2. };
+                let preview = self.game_hud().construction_panel.placement_preview();
+                let (rx, rz) = preview.footprint_half_extents;
+                let (sin, cos) = pending.facing.sin_cos();
+                Some([center.x, center.z, Self::BUILD_GRID_STEP, style, rx, rz, cos, sin])
+            });
+            if let Some(visual) = self.render_pipeline.native_terrain_mut() {
+                visual.set_build_grid(grid);
+            }
+        }
         let placement = self.game_hud().construction_panel.placement_preview();
         if !placement.is_active() {
             self.sync_structure_placement_faction_bibs(None);

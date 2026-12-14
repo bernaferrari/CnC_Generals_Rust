@@ -36,3 +36,31 @@ fn vs_main(@location(0) position: vec3<f32>) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(sample_projected_shroud(shroud_texture, shroud_sampler, shroud, in.world_position.xz), 1.0);
 }
+
+// Terrain presentation only. Object visibility and targeting read the original
+// shroud. Keep the contour in world space so camera motion cannot move it.
+@fragment
+fn fs_ground(in: VertexOutput) -> @location(0) vec4f {
+    let p = in.world_position;
+    let normal = cross(dpdx(p), dpdy(p));
+    let up = abs(normal.y) * inverseSqrt(max(dot(normal, normal), 1e-14));
+    let cliff = 1.0 - smoothstep(0.52, 0.96, up);
+    let center = sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz);
+    let step = shroud.cell_size * mix(0.88, 0.30, cliff);
+    let dx = vec2f(step, 0.);
+    let dz = dx.yx;
+    let sides = (sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz + dx)
+        + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz - dx)
+        + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz + dz)
+        + sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz - dz)) * 0.25;
+    let filtered = mix(center, sides, 0.62);
+    let edge = min(1., length(sides - center) * 3.5);
+    // Tighten only the transition at steep faces. Flat clear and explored
+    // plateaus keep their authored brightness, including custom map tints.
+    let phase = dot(p, vec3f(0.046, 0.075, 0.033));
+    let detail = sin(phase) * sin(dot(p.xz, vec2f(0.021, -0.061)));
+    let visibility = filtered * (1.0 - edge * (0.16 + 0.50 * cliff + 0.12 * detail));
+    // A trace of cool reflected light lets the ground read in deep shadow.
+    let floor = vec3f(0.043, 0.060, 0.082) * (1.0 - 0.32 * cliff + 0.09 * detail);
+    return vec4f(max(visibility, floor), 1.);
+}

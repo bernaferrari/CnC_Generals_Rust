@@ -28,7 +28,8 @@ const RMB_SCROLL_ANCHOR_HALF_SIZE_PX: f32 = 2.0;
 const RMB_SCROLL_ANCHOR_RATIO: f32 = 4.0;
 
 const TERRAIN_Y_OFFSET: f32 = 0.5;
-const CIRCLE_SEGMENTS: u32 = 24;
+const GROUND_FLOATS: usize = 10; // world xyz, rgba, local uv, effect
+const LINE_EFFECT: f32 = 2.0;
 
 // ---------------------------------------------------------------------------
 // Selection render data
@@ -226,9 +227,16 @@ fn rmb_scroll_anchor_screen_vertices(anchor: &RmbScrollAnchorOverlay) -> Vec<f32
     vertices
 }
 
-/// A filled ground effect, such as a fallback shadow or targeting radius.
+/// Per-primitive mode for the ground shader, independent of custom cursor colors.
+#[derive(Debug, Clone, Copy)]
+pub enum GroundEffect {
+    Shadow = 0,
+    Radius = 1,
+}
+
 #[derive(Debug, Clone)]
 pub struct GroundCircle {
+    pub effect: GroundEffect,
     pub position: Vec3,
     pub radius: f32,
     pub color: [f32; 4],
@@ -244,11 +252,13 @@ const SELECTION_SHADER: &str = r"
 struct VertexInput {
     @location(0) position: vec3<f32>,
     @location(1) color: vec4<f32>,
+    @location(2) local: vec3<f32>,
 };
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) vertex_color: vec4<f32>,
+    @location(1) local: vec3<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view_proj: mat4x4<f32>;
@@ -258,12 +268,38 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     var output: VertexOutput;
     output.clip_position = view_proj * vec4<f32>(input.position, 1.0);
     output.vertex_color = input.color;
+    output.local = input.local;
     return output;
 }
 
 @fragment
-fn fs_main(@location(0) vertex_color: vec4<f32>) -> @location(0) vec4<f32> {
-    return vertex_color;
+fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
+    let color = input.vertex_color;
+    let uv = input.local.xy;
+    let radius = length(uv);
+    // Use the signed coordinate for line derivatives so the two sides of a
+    // subpixel stroke cannot cancel each other at its center.
+    let stroke = clamp(fwidth(uv.y) * 0.5, 0.015, 0.5);
+    let pixel = clamp(length(vec2<f32>(dpdx(radius), dpdy(radius))), 0.001, 0.16);
+    var alpha = color.a;
+    if input.local.z > 1.5 {
+        // Move and attack paths. The quad is twice the authored stroke width.
+        alpha *= 1.0 - smoothstep(0.5 - stroke, 0.5 + stroke, abs(uv.y));
+    } else if input.local.z > 0.5 {
+        // Keep the interior readable and the entire rim inside the legal radius.
+        let inset = 1.0 - radius;
+        let rim = 1.0 - smoothstep(1.5 * pixel, 2.75 * pixel, inset);
+        // Large scan areas can cover the whole viewport. Concentrate color
+        // in a narrow inner band so the map and fog retain their contrast.
+        let band = 1.0 - smoothstep(0.0, min(0.24, 24.0 * pixel), inset);
+        alpha = mix(alpha * (0.105 + 0.28 * band), min(1.0, alpha * 2.0), rim)
+            * smoothstep(0.0, pixel, inset);
+    } else {
+        // Fallback contact shadows only. Preserve the center opacity and
+        // feather continuously to transparent at the authored extent.
+        alpha *= 1.0 - smoothstep(0.18, 1.0, radius);
+    }
+    return vec4<f32>(color.rgb, alpha);
 }
 ";
 
@@ -440,9 +476,9 @@ impl SelectionRenderer {
                 module: &shader,
                 entry_point: Some("vs_main"),
                 buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 28,
+                    array_stride: (GROUND_FLOATS * size_of::<f32>()) as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4, 2 => Float32x3],
                 })],
                 compilation_options: wgpu::PipelineCompilationOptions::default(),
             },
@@ -478,7 +514,8 @@ impl SelectionRenderer {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: ww3d_gpu::SCENE_DEPTH_FORMAT,
-                depth_write_enabled: Some(true),
+                // Even fully transparent corners of a decal must leave scene depth intact.
+                depth_write_enabled: Some(false),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
@@ -566,9 +603,9 @@ impl SelectionRenderer {
         order_line_vertices: &[f32],
     ) {
         // Shadows, ground markers and orders share the same depth and blend state.
-        let mut vertices =
-            Vec::with_capacity(ground_circles.len() * (CIRCLE_SEGMENTS as usize + 2) * 7);
-        let mut indices = Vec::with_capacity(ground_circles.len() * CIRCLE_SEGMENTS as usize * 3);
+        let quads = ground_circles.len() + order_line_vertices.len() / 14;
+        let mut vertices = Vec::with_capacity(quads * 4 * GROUND_FLOATS);
+        let mut indices = Vec::with_capacity(quads * 6);
         for circle in ground_circles {
             Self::append_ground_circle(&mut vertices, &mut indices, circle);
         }
@@ -675,30 +712,20 @@ impl SelectionRenderer {
         let center = circle.position;
         let [r, g, b, a] = circle.color;
         let y = center.y + TERRAIN_Y_OFFSET;
-        let base = (vertices.len() / 7) as u32;
-
-        vertices.extend_from_slice(&[center.x, y, center.z, r, g, b, a]);
-        for i in 0..=CIRCLE_SEGMENTS {
-            let angle = (i as f32 / CIRCLE_SEGMENTS as f32) * std::f32::consts::TAU;
+        let base = (vertices.len() / GROUND_FLOATS) as u32;
+        for (u, v) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             vertices.extend_from_slice(&[
-                center.x + radius * angle.cos(),
-                y,
-                center.z + radius * angle.sin(),
-                r,
-                g,
-                b,
-                a,
+                center.x + radius * u, y, center.z + radius * v,
+                r, g, b, a, u, v, circle.effect as u32 as f32,
             ]);
         }
-        for i in 1..=CIRCLE_SEGMENTS {
-            indices.extend_from_slice(&[base, base + i, base + i + 1]);
-        }
+        indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
     /// Thin ground-plane quads for move/attack order line residual.
     fn append_order_line_segments(vertices: &mut Vec<f32>, indices: &mut Vec<u32>, packed: &[f32]) {
         const FPV: usize = 7; // x y z r g b a
-        let half_width = 0.55f32;
+        let half_width = 0.55f32 * 2.0; // include the antialiasing margin
         let y_lift = TERRAIN_Y_OFFSET + 0.2;
         let segments = packed.len() / (FPV * 2);
         for s in 0..segments {
@@ -723,14 +750,14 @@ impl SelectionRenderer {
             }
             let px = -dz / len * half_width;
             let pz = dx / len * half_width;
-            let i0 = (vertices.len() / FPV) as u32;
-            for (x, z, r, g, b, a) in [
-                (ax + px, az + pz, ar, ag, ab, aa),
-                (ax - px, az - pz, ar, ag, ab, aa),
-                (bx - px, bz - pz, br, bg, bb, ba),
-                (bx + px, bz + pz, br, bg, bb, ba),
+            let i0 = (vertices.len() / GROUND_FLOATS) as u32;
+            for (x, y, z, r, g, b, a, side) in [
+                (ax + px, packed[base + 1], az + pz, ar, ag, ab, aa, 1.0),
+                (ax - px, packed[base + 1], az - pz, ar, ag, ab, aa, -1.0),
+                (bx - px, packed[base + FPV + 1], bz - pz, br, bg, bb, ba, -1.0),
+                (bx + px, packed[base + FPV + 1], bz + pz, br, bg, bb, ba, 1.0),
             ] {
-                vertices.extend_from_slice(&[x, y_lift, z, r, g, b, a]);
+                vertices.extend_from_slice(&[x, y + y_lift, z, r, g, b, a, 0.0, side, LINE_EFFECT]);
             }
             indices.extend_from_slice(&[i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3]);
         }
@@ -853,6 +880,7 @@ fn collect_remaining_blob_shadows(
             // `-interpolate`: the disc anchor rides the blended root pose.
             let anchor = interp(u.id, u.position);
             GroundCircle {
+                effect: GroundEffect::Shadow,
                 // C++ ShadowOffsetX/Y are world X/Y; live Y is height so offset Y maps to Z.
                 // Disc Y is frozen terrain height, never unit altitude (jets/Comanches).
                 position: glam::Vec3::new(
@@ -994,7 +1022,12 @@ fn pack_health_bar_quads(
         .drawable_objects()
         .filter(|o| {
             use crate::presentation_frame::HealthBars;
-            if o.destroyed {
+            // A cursor hint can survive a camera jump or loss of vision by
+            // one frame. Never draw a floating bar for a hidden object.
+            if o.destroyed || o.sold || o.masked || o.contained_by.is_some()
+                || o.fow_visibility.fully_obscures_drawable()
+                || frame.local_viewer_hides_stealthed(o)
+            {
                 return false;
             }
             if hovered_id == Some(o.id.0) {
@@ -1005,10 +1038,7 @@ fn pack_health_bar_quads(
                 HealthBars::Hover => false,
                 _ if o.selected => true,
                 _ => (o.is_unit || o.is_structure)
-                    && !o.sold && !o.masked && !o.disguised
-                    && o.contained_by.is_none()
-                    && !o.fow_visibility.fully_obscures_drawable()
-                    && !frame.local_viewer_hides_stealthed(o)
+                    && !o.disguised
                     && (frame.health_bars == HealthBars::Always || o.health_current < o.health_max),
             }
         })
@@ -1173,7 +1203,13 @@ pub fn enqueue_selection_render(
     let mut ground_circles = presentation
         .map(|frame| collect_remaining_blob_shadows(frame, projected_shadow_ids, &interp))
         .unwrap_or_default();
-    ground_circles.extend(ground_markers);
+    ground_circles.extend(ground_markers.into_iter().map(|mut marker| {
+        let p = &mut marker.position;
+        if let Some(y) = presentation.and_then(|frame| frame.world_env.sample_height(p.x, p.z)) {
+            p.y = y;
+        }
+        marker
+    }));
 
     // C++ Drawable::drawIconUI health bars for the selected set (Drawable.cpp
     // 2738-2754 / 3825-3937), packed for the 2D overlay pass.
@@ -1201,6 +1237,10 @@ pub fn enqueue_selection_render(
             &interp,
         );
         order_line_vertices.extend(pack_rally_point_lines(frame));
+        // Ground overlays used to sit at sea level even on raised terrain.
+        for vertex in order_line_vertices.chunks_exact_mut(7) {
+            vertex[1] = frame.world_env.sample_height(vertex[0], vertex[2]).unwrap_or(0.0);
+        }
     }
     pipeline.debug_last_selection_indicators = selected_bars;
 
@@ -1226,7 +1266,7 @@ pub fn enqueue_selection_render(
         let world_renderer = Arc::clone(&renderer);
         // C++ dx8wrapper Set_Viewport parity: this world-space overlay renders
         // through the SAME tactical viewport as the terrain and mesh lanes, so
-        // its depth reads/writes line up row-for-row with theirs.
+        // its depth reads line up row-for-row with theirs.
         let viewport = pipeline.tactical_viewport();
         pipeline.enqueue_frame_work(ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase::DecalShadows, move |frame| {
             // Ground decals share the frame's scene pass (plan R12).
@@ -1293,6 +1333,40 @@ pub fn enqueue_selection_render(
 #[cfg(test)]
 mod selection_renderer_cache_tests {
     use super::*;
+
+    #[test]
+    fn ground_effects_share_one_indexed_quad_layout() {
+        let mut vertices = Vec::new();
+        let mut indices = Vec::new();
+        for effect in [GroundEffect::Shadow, GroundEffect::Radius] {
+            SelectionRenderer::append_ground_circle(&mut vertices, &mut indices, &GroundCircle {
+                effect,
+                position: Vec3::new(10.0, 8.0, 14.0),
+                radius: 5.0,
+                color: [0.0, 0.0, 0.0, 0.4],
+            });
+        }
+        let line = [
+            1., 2., 3., 1., 1., 1., 1.,
+            9., 4., 3., 1., 1., 1., 1.,
+        ];
+        SelectionRenderer::append_order_line_segments(&mut vertices, &mut indices, &line);
+        assert_eq!(vertices.len(), 12 * GROUND_FLOATS);
+        assert_eq!(indices.len(), 18);
+        for (i, vertex) in vertices.chunks_exact(GROUND_FLOATS).enumerate() {
+            assert_eq!(vertex[9], (i / 4) as f32);
+            assert_eq!(vertex[8].abs(), 1.0);
+            if i < 8 {
+                assert_eq!(vertex[0], 10.0 + 5.0 * vertex[7]);
+                assert_eq!(vertex[2], 14.0 + 5.0 * vertex[8]);
+            } else {
+                assert_eq!(vertex[1], if i < 10 { 2.7 } else { 4.7 });
+            }
+        }
+        for (i, quad) in indices.chunks_exact(6).enumerate() {
+            assert!(quad.iter().all(|&index| index as usize / 4 == i));
+        }
+    }
 
     #[test]
     fn gpu_resources_reuse_one_device_and_rebuild_for_another() {
@@ -1983,6 +2057,8 @@ mod presentation_selection_tests {
         modern.objects.iter_mut().find(|o| o.id == hover_id).unwrap().fow_visibility =
             crate::fow_rendering::ObjectVisibility::FOGGED;
         assert_eq!(pack(&modern, None).0.len(), 180);
+
+        assert_eq!(pack(&modern, Some(hover_id.0)).0.len(), 180, "stale hover cannot reveal fogged objects");
 
         // Retail default: an install whose boot lacks the GameData block
         // falls open to the shipped `ShowObjectHealth = Yes`

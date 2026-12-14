@@ -309,24 +309,18 @@ fn command_glass(enabled: bool, active: bool) -> gpui::Div {
                 d.bg(rgba(0xffdc871f)).border_color(rgba(0xffe8b6ff))
             })
         })
-        .child(
-            div()
-                .absolute()
-                .left(px(2.))
-                .right(px(2.))
-                .top_0()
-                .h(px(1.))
-                .bg(rgba(if active { 0xffedb4ff } else { 0xd9f7ff77 })),
-        )
-        .child(
-            div()
-                .absolute()
-                .bottom_0()
-                .left(px(2.))
-                .right(px(2.))
-                .h(px(2.))
-                .bg(rgba(if active { 0xffbc43ff } else { 0x03091285 })),
-        )
+}
+
+// Retail defines separate grid and player shortcuts for one power. Keep
+// the authored grid position, but never hide a usable alternate source.
+fn duplicates_grid_power(
+    power: &str,
+    enabled: bool,
+    count: i32,
+    other: &str,
+    usable: bool,
+) -> bool {
+    !power.is_empty() && count <= 1 && (!enabled || usable) && other.eq_ignore_ascii_case(power)
 }
 
 impl GeneralsGpuiHostView {
@@ -361,7 +355,25 @@ impl GeneralsGpuiHostView {
             .w(px(panel_w))
             .h(px(panel_h))
             .occlude();
-        let commands: Vec<_> = engine.control_bar.native_commands().collect();
+        let mut commands: Vec<_> = engine.control_bar.native_commands().collect();
+        // native_commands yields the 14 authored slots first. Preserve each
+        // remaining shortcut's original ID for dispatch and keyboard input.
+        let start = commands.partition_point(|c| matches!(c.slot, NativeCommandSlot::Grid(_)));
+        if start > 0 && start < commands.len() {
+            let mut tray = commands.split_off(start);
+            tray.retain(|c| {
+                !commands.iter().any(|g| {
+                    duplicates_grid_power(
+                        &c.button.special_power,
+                        c.enabled,
+                        c.count,
+                        &g.button.special_power,
+                        g.enabled,
+                    )
+                })
+            });
+            commands.append(&mut tray);
+        }
         let (occupied, shortcuts) = command_slots(commands.iter().map(|c| c.slot));
         if let Some(side) = side
             && commands.len() > shortcuts
@@ -421,6 +433,7 @@ impl GeneralsGpuiHostView {
             && self.held_buttons.is_empty()
             && !engine.game_client.diplomacy().is_active()
             && !engine.control_bar.get_science_state().is_visible;
+        let mut tray_row = 0;
         for command in commands {
             let (index, key, rect) = match command.slot {
                 NativeCommandSlot::Grid(i) => (
@@ -428,7 +441,10 @@ impl GeneralsGpuiHostView {
                     grid_keys.then(|| (GRID_KEYS[i] as char).to_ascii_uppercase()),
                     Some(side.map_or_else(|| grid_rect(panel_w, panel_h, i), |s| s.command(i))),
                 ),
-                NativeCommandSlot::Shortcut(i) => (i + 14, None, None),
+                NativeCommandSlot::Shortcut(i) => {
+                    tray_row += 1;
+                    (i + 14, None, None)
+                }
             };
             let focused = if let Some(s) = side {
                 let over = inspect && self.hovered_order == Some(index);
@@ -445,7 +461,7 @@ impl GeneralsGpuiHostView {
                     } else {
                         let pitch = shortcut_h + 4.;
                         (
-                            height - tray_bottom - 1. - (index - 13) as f32 * pitch,
+                            height - tray_bottom - 1. - tray_row as f32 * pitch,
                             shortcut_w + 9. + s.portrait_w - s.width,
                         )
                     };
@@ -671,4 +687,20 @@ fn all_command_slots_stay_in_bounds_in_authored_column_order() {
             }
         }
     }
+}
+
+#[test]
+fn native_grid_power_shortcut_only_collapses_equivalent_actions() {
+    let power = "SpecialPowerSpySatellite";
+    assert!(duplicates_grid_power(
+        power,
+        true,
+        1,
+        "specialpowerspysatellite",
+        true
+    ));
+    assert!(!duplicates_grid_power(power, true, 1, power, false));
+    assert!(!duplicates_grid_power(power, true, 2, power, true));
+    assert!(!duplicates_grid_power(power, true, 1, "AnotherPower", true));
+    assert!(!duplicates_grid_power("", true, 1, "", true));
 }

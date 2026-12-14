@@ -107,6 +107,7 @@ pub struct TerrainVisualImpl {
     dynamic_lights: Arc<[DisplayDynamicLight]>,
     dynamic_light_revision: u64,
     /// Fog color
+    build_grid: [f32; 8],
     fog_color: [f32; 3],
     /// Fog start distance
     fog_start: f32,

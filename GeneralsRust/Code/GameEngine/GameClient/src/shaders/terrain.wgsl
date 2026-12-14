@@ -7,11 +7,12 @@ struct Camera {
     proj: mat4x4<f32>,
     position: vec4<f32>,
     time: f32,
-    _time_padding_0: f32,
-    _time_padding_1: f32,
-    _time_padding_2: f32,
+    grid_x: f32,
+    grid_z: f32,
+    grid_step: f32,
     fog_color: vec4<f32>,
     fog_range: vec4<f32>,
+    grid_footprint: vec4<f32>,
 }
 struct TerrainVertex {
     @location(0) position: vec3<f32>,
@@ -174,6 +175,39 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     if (fog_span > 0.0) {
         let fog_factor = in.fog_factor;
         lit_color = vec4<f32>(mix(lit_color.rgb, camera.fog_color.rgb, fog_factor), lit_color.a);
+    }
+    // Terrain only. Roads, buildings, units and the ghost draw over this
+    // material. Derivatives keep strokes stable as the camera tilts or zooms.
+    if (camera.grid_step > 0.0) {
+        let delta = in.world_position.xz - vec2f(camera.grid_x, camera.grid_z);
+        let grid = vec2f(delta.x + delta.y, delta.x - delta.y) / camera.grid_step;
+        let cell = round(grid);
+        let uv = abs(grid - cell);
+        let aa = clamp(fwidth(grid), vec2f(0.001), vec2f(0.16));
+        // Individual cut-corner tiles. Subpixel coverage keeps the gap
+        // open on steep terrain without drawing a dark lattice over the snow.
+        let side = min((0.476 - uv.x) / aa.x, (0.476 - uv.y) / aa.y);
+        let bevel = (0.859 - uv.x - uv.y) / length(aa);
+        let edge = min(side, bevel);
+        let tile = smoothstep(-0.4, 0.7, edge);
+        let lip = 1.0 - smoothstep(0.2, 1.6, edge);
+        let local = vec2f(cell.x + cell.y, cell.x - cell.y) * (0.5 * camera.grid_step);
+        let basis = camera.grid_footprint.zw;
+        let offset = abs(vec2f(dot(local, vec2f(basis.x, -basis.y)), dot(local, basis.yx)));
+        let margin = offset - camera.grid_footprint.xy;
+        let outside = max(margin.x, margin.y);
+        let mode = camera.fog_range.z;
+        let footprint_tile = outside < 3.0 && mode != 1.0;
+        let clearance = length(max(margin, vec2f(0.)));
+        let fade = 1.0 - smoothstep(3., 33., clearance);
+        let bright = smoothstep(0.33, 0.67, dot(lit_color.rgb, vec3f(0.24, 0.62, 0.14)));
+        let stone = mix(vec3f(0.89, 0.93, 0.95), vec3f(0.15, 0.23, 0.29), bright);
+        let status = select(vec3f(0.08, 0.73, 0.32), vec3f(0.94, 0.19, 0.10), mode < 0.);
+        let rim = select(vec3f(0.48, 1.0, 0.67), vec3f(1.0, 0.63, 0.38), mode < 0.);
+        let paint = select(stone, mix(status, rim, 0.54 * lip), footprint_tile);
+        let perimeter = smoothstep(-17., 0., outside);
+        let strength = select(0.27 + 0.13 * lip, 0.42 + 0.23 * perimeter + 0.16 * lip, footprint_tile);
+        lit_color = vec4f(mix(lit_color.rgb, paint, tile * fade * strength), lit_color.a);
     }
     return lit_color;
 }

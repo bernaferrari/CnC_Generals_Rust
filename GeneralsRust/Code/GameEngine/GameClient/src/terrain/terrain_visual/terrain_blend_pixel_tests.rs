@@ -102,7 +102,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
         let uniforms = TerrainUniforms {
             view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
-            time: 0.0, _time_padding: [0.0; 3], fog_color: [0.0; 4], fog_range: [0.0; 4],
+            time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
         };
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("terrain blend camera"), contents: bytemuck::bytes_of(&uniforms),
@@ -332,7 +332,7 @@ fn render_live_terrain_visual_with_transform(
     let uniforms = TerrainUniforms {
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
-        time: 0.0, _time_padding: [0.0; 3], fog_color: [0.0; 4], fog_range: [0.0; 4],
+        time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
     };
     let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("live terrain test camera"), contents: bytemuck::bytes_of(&uniforms),
@@ -1010,6 +1010,7 @@ enum RoadReceiverPass {
     Lit,
     ProjectedShadow,
     Shroud,
+    Unexplored,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1103,10 +1104,11 @@ fn render_named_road_pixel(
         assert!(visual.update_projected_unit_shadow_meshes() > 0);
     }
 
-    let shrouded = matches!(receiver_pass, RoadReceiverPass::Shroud);
+    let shrouded = matches!(receiver_pass, RoadReceiverPass::Shroud | RoadReceiverPass::Unexplored);
     if shrouded {
         visual.create_shroud_overlay_pipelines(&device).unwrap();
-        visual.set_shroud_overlay_r8(64, 64, 1.0, [0.0; 2], &[132; 64 * 64]);
+        let level = if matches!(receiver_pass, RoadReceiverPass::Unexplored) { 0 } else { 132 };
+        visual.set_shroud_overlay_r8(64, 64, 1.0, [0.0; 2], &[level; 64 * 64]);
         assert!(visual.sync_shroud_dest_texture() > 0);
     }
 
@@ -1175,6 +1177,17 @@ fn transparent_authored_road_receives_shroud_exactly_once() {
     let (road, ground) = render_named_road_pixel([0, 0, 0, 0], 1.0, RoadReceiverPass::Shroud);
     assert_eq!(ground, [132, 132, 132, 255]);
     assert_eq!(road, ground);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn transparent_authored_road_and_unexplored_ground_keep_dim_relief() {
+    let (road, ground) = render_named_road_pixel([0, 0, 0, 0], 1.0, RoadReceiverPass::Unexplored);
+    for pixel in [ground, road] {
+        assert!(pixel[..3].iter().all(|c| (5..=26).contains(c)), "{pixel:?}");
+        assert!(pixel[0] > pixel[2], "expected cool BGRA shadow: {pixel:?}");
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
