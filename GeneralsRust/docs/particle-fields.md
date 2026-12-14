@@ -1,35 +1,45 @@
-# Ground mist and radiation glow for mods
+# Particle shaders for mods
 
-The Rust renderer accepts an optional `FieldShader` line inside a `ParticleSystem`.
-For example, put this override in a map’s `map.ini` for slower, lighter mist.
+Use the **same ParticleSystem.ini, map.ini and images** in both games.
+The Rust renderer already ships six styles. It selects them for specific
+retail effects only when their decoded artwork matches the original.
+Replacement artwork, new system names and unrelated effects sharing a
+texture retain their original sprite rendering by default.
+
+To customize the look, copy [ParticleShaders.ini](ParticleShaders.ini)
+to `Data/ParticleShaders.ini` in the mod. Keep it outside `Data/INI`.
+The file is optional and uses one line per existing particle system.
 
 ```ini
-ParticleSystem AnthraxFieldLarge
-  FieldShader = Mist 0.6 0.85
-End
+; Name from ParticleSystem.ini = style [motion] [density]
+AnthraxFieldLarge = Mist 0.6 0.85
+RadiationFieldMedium = Radiance 0.5 0.8
+ChimneySmoke = Plume
+FireSmall = Image
 ```
 
-The map inherits the existing particle definition. The change affects the image
-only. Particle timing, placement, color animation and gameplay stay the same.
+Use the exact system name. Style names ignore case. Restart the match to
+reload styles. A later valid line replaces an earlier choice for the same
+system. Unknown systems are skipped, so maps can share one preset file.
 
-| Setting | Result |
-| --- | --- |
-| `Auto` (default) | Uses mist for known retail poison fields and Radiance for radiation fields with the original decoded EXPuddle pixels. New system names and replacement artwork use the classic sprite. |
-| `Classic` | Always uses the original sprite, even with retail artwork. |
-| `Mist` | Opts a compatible effect into mist with normal motion and density. |
-| `Radiance` | A low glow with slowly moving highlights. Uses one mask sample per pixel. |
-| `Radiance 0.5 0.8` | Half-speed movement with a softer glow. |
-| `Mist 0 1.2` | Freezes internal drift and increases brightness by 20%. The particle can still move, rotate and fade. |
+| Style | Compatible sprites | Appearance |
+| --- | --- | --- |
+| Auto | Any | Restores automatic selection |
+| Image (or Classic) | Any | Displays the authored image unchanged |
+| Mist | Ground, additive | Two layers of drifting mist |
+| Radiance | Ground, additive | Steady glow with moving highlights |
+| Ripple | Ground, additive | Uneven crest and a trailing ring |
+| Flame | Additive | Flame tips sway while the base stays anchored |
+| Plume | Alpha | Rolling smoke, dust and steam with soft edges |
+| Foam | Alpha | Moving detail in water spray and wakes |
 
-Both Mist and Radiance accept two optional numbers. The first number controls motion from 0 to 2. The second controls density
-from 0.25 to 2. Each defaults to 1 when omitted. Density scales the additive
-light contribution, so bright overlapping fields can saturate.
+Motion ranges from 0 to 2. Density ranges from 0.25 to 2. Both default
+to 1. Setting motion to 0 freezes the internal animation. The emitter can
+still move, rotate and fade. Density changes brightness for additive
+sprites and opacity for alpha sprites.
 
-For a custom effect, use `Type = PARTICLE`, `Shader = ADDITIVE`,
-`IsGroundAligned = Yes` and a `ParticleName` pointing to a grayscale mask.
-Both shaders read red and alpha for the pattern and take their tint from
-the particle colors. Other particle types and blend modes keep their normal
-renderer. Use Classic for multicolor sprites.
-
-Keep this line in Rust-specific overrides. The original C++ parser does
-not recognize the extension.
+The shader uses the image already named by `ParticleName`. Mist and
+Radiance read the red and alpha channels as a mask. The other styles
+keep the image colors. An explicit style works with custom artwork.
+An incompatible blend mode or particle type keeps the ordinary renderer.
+These choices do not change particle lifetime, gameplay or saved state.

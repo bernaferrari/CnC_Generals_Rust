@@ -104,3 +104,25 @@ fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     output.color = vec4<f32>(particle.color.rgb * particle.uv_rect.w, particle.color.a);
     return output;
 }
+
+// Straight-alpha sprites scale coverage instead of tint.
+@vertex
+fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var output = expand_particle(vertex, particle);
+    output.tex_coord = vertex.tex_coord;
+    output.world_position = particle.uv_rect.xyz;
+    output.alpha = particle.alpha * particle.uv_rect.w;
+    return output;
+}
+
+// Fire sprites start at arbitrary angles. Rotate the flow into sprite space
+// once per corner so the tips always rise, even as the artwork turns.
+@vertex
+fn vs_flame(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var output = expand_particle(vertex, particle);
+    output.tex_coord = vertex.tex_coord;
+    output.world_position = vec3f(cos(particle.rotation), sin(particle.rotation),
+        particle.uv_rect.x * 6.283185 + particle.uv_rect.z * 5.0);
+    output.color = vec4f(particle.color.rgb * particle.uv_rect.w, particle.color.a);
+    return output;
+}

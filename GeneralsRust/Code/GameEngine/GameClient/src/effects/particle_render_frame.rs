@@ -3,11 +3,9 @@
 
 use super::*;
 
-fn ground_field_shader(system: &ParticleSystem) -> FieldShader {
+fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let info = system.info();
     if info.particle_type != ParticleType::Particle
-        || info.shader_type != ParticleShaderType::Additive
-        || !info.is_ground_aligned
         || info.particle_type_name.is_empty()
         || info.particle_type_name.eq_ignore_ascii_case("default")
     {
@@ -19,7 +17,6 @@ fn ground_field_shader(system: &ParticleSystem) -> FieldShader {
         "AnthraxFieldLarge",
         "AnthraxFieldMedium",
         "AnthraxFieldSmall",
-        "AnthraxGammaPuddle",
         "AnthraxGammaPuddleContinuous",
         "AnthraxGammaPuddleLarge",
         "AnthraxPuddle",
@@ -53,19 +50,65 @@ fn ground_field_shader(system: &ParticleSystem) -> FieldShader {
         "NukeGLAContaminationShort",
     ];
     let template = system.template();
-    if template.field_shader != FieldShader::Auto {
-        return template.field_shader;
-    }
     let matches = |names: &[&str]| names.iter().any(|n| n.eq_ignore_ascii_case(template.name()));
-    if !info.particle_type_name.eq_ignore_ascii_case("EXPuddle.tga") {
-        FieldShader::Classic
-    } else if matches(RADIANT_FIELDS) {
+    let texture = |file: &str| info.particle_type_name.eq_ignore_ascii_case(file);
+    let style = if template.field_shader != FieldShader::Auto {
+        template.field_shader
+    } else if texture("EXPuddle.tga") && matches(RADIANT_FIELDS) {
         FieldShader::Radiance { motion: 1., density: 1. }
-    } else if matches(MIST_FIELDS) {
+    } else if texture("EXPuddle.tga") && matches(MIST_FIELDS) {
         FieldShader::Mist { motion: 1., density: 1. }
+    } else if texture("EXShockWav.tga") && matches(&[
+        "airCarrierDeathRipple", "DrainPipeWaterRipples", "AirCarrierWaterRipples",
+        "HelixRotorWashRing", "RiverRippleHiLite", "BattleShipWaterRipples",
+        "RiverRippleHiLiteDelay398",
+    ]) {
+        FieldShader::Ripple { motion: 1., density: 1. }
+    } else if texture("EXFire01.tga") && matches(&[
+        "FireLarge01", "GLATowerFlame", "AutoFireSmall01", "FireSmallContinuous",
+        "FireTankSmall", "AutoFireLarge01", "FireBuildingSmall", "AutoFireMedium01",
+        "GLAPowerPlantFlame", "FireSmall",
+    ]) {
+        FieldShader::Flame { motion: 1., density: 1. }
+    } else if (texture("EXWave01.tga") && matches(&[
+        "AirCarrierBowWake", "AirCarrierPropWake", "AirCarrierSideWake",
+        "TrainWreckSplashWave", "TsingMaSplashWave",
+    ])) || (texture("EXWater04.tga") && matches(&[
+        "WaveSplashRight01", "WaveSplashLeft01", "RiverSplashLarge", "DrainPipeSplash",
+        "RiverSplashLargeDelay398", "RiverSplashBroadDelay440", "airCarrierMidShipSplash",
+    ])) {
+        FieldShader::Foam { motion: 1., density: 1. }
+    } else if (texture("EXCloud01.tga") && matches(&[
+        "InfantryDustTrails", "ChimneySmokeSmall", "ChimneySmoke", "SmokeSmall",
+        "SmokeFactionLarge", "SmokeFactionMedium", "SmokeFactionSmall", "SmokeLarge01",
+        "DozerSmokeLight", "DozerSmokeHeavy", "GLAPowerPlantDamagedSmoke", "GLAPowerPlantSmoke",
+        "StructureDamagedSmoke", "CoolingTowerSteam", "SteamVentTower", "SteamVent",
+        "CombatBikeSmokeLight", "CombatBikeSmokeHeavy", "CombatBikeDust", "RocketBuggyDust",
+        "GLATowerSmoke", "SmokeRubble01", "SmallLightSmokeColumn", "SmoulderSmoke",
+    ])) || (texture("EXCloud02.tga") && matches(&[
+        "BuildingDustChina", "BuildingDust", "BuildUpSmoke", "BuildUpSmokeChina",
+        "BuildUpSmokeRed", "SteamLarge", "SteamMedium", "SteamSmall",
+        "LocomotiveSteamRight", "LocomotiveSteamLeft", "BuildingSnowDust",
+    ])) || (texture("EXSmokNew1.tga") && matches(&[
+        "AutoSmokeSmall01", "AutoSmokeMedium01", "AutoSmokeLarge01", "SmokeDamaged",
+        "SmokeBuildingSmall", "SmokeSmallContinuous01", "SmokeSmallContinuousBlack",
+        "SmokeBurningBarricade01", "SmokeBurningBarricade02", "airCarrierSmoke", "airCarrierDeckSmoke",
+    ])) || (texture("EXSmokePuf07.tga") && matches(&[
+        "SootySmokeColumn", "SootySmokeColumn02", "SootySmokeColumn03", "LocomotiveSteam",
+        "TreeBounceDust", "TechnicalDust", "QuadCannonDust", "AircraftCarrierCatapultSteam",
+    ])) {
+        FieldShader::Plume { motion: 1., density: 1. }
     } else {
         FieldShader::Classic
-    }
+    };
+    // Never change blend state or geometry to force a preset onto a sprite.
+    let compatible = match style {
+        FieldShader::Plume { .. } | FieldShader::Foam { .. } =>
+            info.shader_type == ParticleShaderType::Alpha,
+        FieldShader::Flame { .. } => info.shader_type == ParticleShaderType::Additive,
+        _ => info.shader_type == ParticleShaderType::Additive && info.is_ground_aligned,
+    };
+    if compatible { style } else { FieldShader::Classic }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -239,9 +282,13 @@ impl ParticleRenderFrame {
             return;
         }
 
-        let field = ground_field_shader(system);
+        let field = sprite_shader(system);
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
+            | FieldShader::Plume { motion, density }
+            | FieldShader::Ripple { motion, density }
+            | FieldShader::Foam { motion, density }
+            | FieldShader::Flame { motion, density }
             | FieldShader::Radiance { motion, density } => (motion, density),
             _ => (1., 1.),
         };
@@ -350,7 +397,7 @@ mod owned_info_tests {
             let system = ParticleSystem::new_with_random(
                 Arc::new(template.clone()), 1, false, &mut |lo, _| lo,
             );
-            ground_field_shader(&system)
+            sprite_shader(&system)
         };
         assert_eq!(resolve(&template), mist);
         template.info_mut().is_ground_aligned = false;
@@ -544,8 +591,13 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             big.add_search_path(base);
             big.init();
         }
-        renderer.ensure_authored_texture_loaded("EXPuddle.tga");
-        assert!(renderer.retail_field_textures.contains("EXPuddle.tga"));
+        for name in [
+            "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
+            "EXSmokePuf07.tga", "EXFire01.tga", "EXShockWav.tga", "EXWave01.tga", "EXWater04.tga",
+        ] {
+            renderer.ensure_authored_texture_loaded(name);
+            assert!(renderer.retail_field_textures.contains(name), "{name}");
+        }
     }
     let mask = image::RgbaImage::from_fn(128, 128, |x, y| {
         let l = ((x * 3 + y) % 256) as u8;
@@ -558,7 +610,10 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         template.field_shader = style;
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
-        info.shader_type = ParticleShaderType::Additive;
+        info.shader_type = match style {
+            FieldShader::Plume { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
+            _ => ParticleShaderType::Additive,
+        };
         info.is_ground_aligned = true;
         info.particle_type_name = "EXPuddle.tga".into();
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
@@ -619,6 +674,17 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     assert_ne!(glow, start);
     assert_eq!(glow, render(80, radiance));
     assert_ne!(glow, render(15, radiance));
+    for style in [
+        FieldShader::Plume { motion: 1., density: 1. },
+        FieldShader::Flame { motion: 1., density: 1. },
+        FieldShader::Ripple { motion: 1., density: 1. },
+        FieldShader::Foam { motion: 1., density: 1. },
+    ] {
+        let first = render(80, style);
+        assert_eq!(first, render(80, style), "{style:?}");
+        assert_ne!(first, render(15, style), "{style:?}");
+        assert!(first.chunks_exact(4).any(|rgba| rgba[2] > 30));
+    }
     for pixels in [start, end, glow] {
         let blue = |x: usize, y: usize| pixels[y * 1024 + 4 * x + 2];
         assert!(blue(128, 128) > 30);

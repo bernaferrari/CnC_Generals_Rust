@@ -710,6 +710,10 @@ pub struct ParticleRenderer {
     /// Render pipelines for different shader modes
     additive_pipeline: wgpu::RenderPipeline,
     field_pipeline: wgpu::RenderPipeline,
+    flame_pipeline: wgpu::RenderPipeline,
+    ripple_pipeline: wgpu::RenderPipeline,
+    plume_pipeline: wgpu::RenderPipeline,
+    foam_pipeline: wgpu::RenderPipeline,
     radiance_pipeline: wgpu::RenderPipeline,
     alpha_pipeline: wgpu::RenderPipeline,
     alpha_test_pipeline: wgpu::RenderPipeline,
@@ -1055,16 +1059,18 @@ impl ParticleRenderer {
         });
 
         let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
+        let flame_pipeline = additive("Flame", "vs_flame", "fs_flame");
+        let ripple_pipeline = additive("Ripple", "vs_field", "fs_ripple");
         let radiance_pipeline = additive("Ground radiance", "vs_field", "fs_radiance");
         let field_pipeline = additive("Ground field", "vs_field", "fs_field");
 
         // Create alpha blend pipeline
-        let alpha_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Particle Alpha Pipeline"),
+        let alpha = |label, vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some(label),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &vertex_shader,
-                entry_point: Some("vs_main"),
+                entry_point: Some(vs),
                 buffers: &[
                     Some(billboard_layout.clone()),
                     Some(vertex_buffer_layout.clone()),
@@ -1073,7 +1079,7 @@ impl ParticleRenderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &alpha_fragment_shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fs),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
                     blend: Some(wgpu::BlendState::ALPHA_BLENDING),
@@ -1096,6 +1102,10 @@ impl ParticleRenderer {
             multiview_mask: None,
             cache: None,
         });
+
+        let alpha_pipeline = alpha("Particle Alpha Pipeline", "vs_main", "fs_main");
+        let plume_pipeline = alpha("Plume", "vs_soft", "fs_plume");
+        let foam_pipeline = alpha("Foam", "vs_soft", "fs_foam");
 
         // Create alpha test pipeline
         let alpha_test_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1394,6 +1404,10 @@ impl ParticleRenderer {
 
             additive_pipeline,
             field_pipeline,
+            flame_pipeline,
+            ripple_pipeline,
+            plume_pipeline,
+            foam_pipeline,
             radiance_pipeline,
             alpha_pipeline,
             alpha_test_pipeline,
@@ -1557,13 +1571,19 @@ impl ParticleRenderer {
                     ParticleShaderType::Invalid => continue,
                     ParticleShaderType::Additive => {
                         render_pass.set_pipeline(match field {
+                            FieldShader::Flame { .. } => &self.flame_pipeline,
+                            FieldShader::Ripple { .. } => &self.ripple_pipeline,
                             FieldShader::Mist { .. } => &self.field_pipeline,
                             FieldShader::Radiance { .. } => &self.radiance_pipeline,
                             _ => &self.additive_pipeline,
                         });
                     }
                     ParticleShaderType::Alpha => {
-                        render_pass.set_pipeline(&self.alpha_pipeline);
+                        render_pass.set_pipeline(match field {
+                            FieldShader::Plume { .. } => &self.plume_pipeline,
+                            FieldShader::Foam { .. } => &self.foam_pipeline,
+                            _ => &self.alpha_pipeline,
+                        });
                     }
                     ParticleShaderType::AlphaTest => {
                         render_pass.set_pipeline(&self.alpha_test_pipeline);
@@ -2017,8 +2037,20 @@ impl ParticleRenderer {
         // upload must reopen the exact-name path rather than preserve an old
         // miss forever.
         // Fingerprint decoded pixels once per upload, independent of container.
-        if name.eq_ignore_ascii_case("EXPuddle.tga") {
-            if (width, height) == (128, 128) && crc32fast::hash(rgba.as_raw()) == 0xeebb_bb67 {
+        let retail = match name.to_ascii_lowercase().as_str() {
+            "expuddle.tga" => Some((128, 128, 0xeebb_bb67)),
+            "excloud01.tga" => Some((64, 64, 0x5604_9036)),
+            "excloud02.tga" => Some((64, 64, 0xbda5_c9f0)),
+            "exsmoknew1.tga" => Some((256, 256, 0x2df9_7a30)),
+            "exsmokepuf07.tga" => Some((128, 128, 0x66fa_b272)),
+            "exfire01.tga" => Some((256, 256, 0xccc4_8a55)),
+            "exshockwav.tga" => Some((256, 256, 0x6216_1e5d)),
+            "exwave01.tga" => Some((256, 128, 0x2e63_206a)),
+            "exwater04.tga" => Some((128, 128, 0xa94d_fabc)),
+            _ => None,
+        };
+        if let Some((w, h, hash)) = retail {
+            if (width, height) == (w, h) && crc32fast::hash(rgba.as_raw()) == hash {
                 self.retail_field_textures.insert(name.to_owned());
             } else {
                 self.retail_field_textures.remove(name);

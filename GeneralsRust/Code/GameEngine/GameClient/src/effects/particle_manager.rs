@@ -73,7 +73,54 @@ fn particle_priority_from_u8(value: u8) -> ParticlePriorityType {
     ParticlePriorityType::from_index(value as usize).unwrap_or(ParticlePriorityType::Critical)
 }
 
-pub(crate) use game_engine::common::ini::ini_particle_sys::FieldShader;
+/// Rust-only presentation option. Kept on the template, outside the
+/// serialized C++ particle payload. Styles accept motion and density.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum FieldShader {
+    #[default]
+    Auto,
+    Classic,
+    Mist { motion: f32, density: f32 },
+    Radiance { motion: f32, density: f32 },
+    Plume { motion: f32, density: f32 },
+    Flame { motion: f32, density: f32 },
+    Ripple { motion: f32, density: f32 },
+    Foam { motion: f32, density: f32 },
+}
+
+impl FieldShader {
+    fn parse(value: &str) -> Result<Self, String> {
+        let mut parts = value.split_whitespace();
+        let invalid = || format!(
+            "Invalid FieldShader '{value}'. Expected Auto, Classic or Mist/Radiance/Plume/Flame/Ripple/Foam [motion 0..2] [density 0.25..2]"
+        );
+        let mode = parts.next().ok_or_else(invalid)?;
+        let shader = if mode.eq_ignore_ascii_case("Auto") {
+            Self::Auto
+        } else if mode.eq_ignore_ascii_case("Classic") || mode.eq_ignore_ascii_case("Image") {
+            Self::Classic
+        } else {
+            let mut factor = |minimum: f32| {
+                parts.next().unwrap_or("1").parse::<f32>().ok()
+                    .filter(|n| (minimum..=2.).contains(n))
+                    .ok_or_else(invalid)
+            };
+            let motion = factor(0.)?;
+            let density = factor(0.25)?;
+            match mode.to_ascii_lowercase().as_str() {
+                "mist" => Self::Mist { motion, density },
+                "radiance" => Self::Radiance { motion, density },
+                "plume" => Self::Plume { motion, density },
+                "flame" => Self::Flame { motion, density },
+                "ripple" => Self::Ripple { motion, density },
+                "foam" => Self::Foam { motion, density },
+                _ => return Err(invalid()),
+            }
+        };
+        if parts.next().is_some() { return Err(invalid()); }
+        Ok(shader)
+    }
+}
 
 /// Particle system template (matches C++ ParticleSystemTemplate)
 #[derive(Debug, Clone)]
@@ -380,6 +427,7 @@ impl ParticleSystemManager {
                 .overlay_from_property_map(&name, &properties, self)
                 .map_err(|error| ParticleSystemError::ResourceLoadFailed(error.to_string()))?;
         }
+        self.load_sprite_styles();
         self.definitions_admitted = true;
         Ok(())
     }
@@ -406,8 +454,50 @@ impl ParticleSystemManager {
                 .overlay_mixed_source(source, self)
                 .map_err(|error| error.to_string())?;
         }
+        self.load_sprite_styles();
         self.definitions_admitted = true;
         Ok(())
+    }
+
+    // Renderer preferences are deliberately outside Data/INI. The C++ block
+    // grammar, particle snapshots and game INI checksums remain unchanged.
+    fn load_sprite_styles(&mut self) {
+        use game_engine::common::ini::{INI, INIError, INILoadType};
+        let path = "Data/ParticleShaders.ini";
+        let result = INI::new().with_file_source(path, INILoadType::Overwrite, |ini| {
+            self.read_sprite_styles(ini)
+        });
+        if let Err(error) = result {
+            if !matches!(error, INIError::CantOpenFile) {
+                log::warn!("{path}: {error}");
+            }
+        }
+    }
+
+    pub(super) fn read_sprite_styles(
+        &mut self,
+        ini: &mut game_engine::common::ini::INI,
+    ) -> Result<(), game_engine::common::ini::INIError> {
+        loop {
+            ini.read_line()?;
+            if ini.is_end_of_file() {
+                return Ok(());
+            }
+            let line = ini.get_buffer().trim();
+            if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            let Some((name, value)) = line.split_once('=') else {
+                log::warn!("ParticleShaders.ini line {}: expected name = style", ini.get_line_num());
+                continue;
+            };
+            // A shared preset may list systems provided by other maps or mods.
+            let Some(template) = self.templates.get_mut(name.trim()) else { continue };
+            match FieldShader::parse(value.trim()) {
+                Ok(style) => Arc::make_mut(template).field_shader = style,
+                Err(error) => log::warn!("ParticleShaders.ini line {}: {error}", ini.get_line_num()),
+            }
+        }
     }
 
     /// Find a template by name
@@ -1269,6 +1359,7 @@ impl SubsystemInterface for ParticleSystemManager {
             eprintln!("Warning: Failed to load Data/INI/ParticleSystem.ini: {}", e);
         }
 
+        self.load_sprite_styles();
         Ok(())
     }
 
@@ -1306,6 +1397,7 @@ pub fn initialize_particle_system_manager(slot: &mut Option<ParticleSystemManage
         // retry once the virtual file system has mounted the retail archives.
         log::warn!("Failed to load retail ParticleSystem.ini: {error}");
     }
+    manager.load_sprite_styles();
     *slot = Some(manager);
 }
 
@@ -1316,6 +1408,27 @@ pub use state::ParticleSystemRestoreReceipt;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_shader_validates_mod_settings_and_preserves_texture_overrides() {
+        assert_eq!(FieldShader::parse("mist").unwrap(), FieldShader::Mist { motion: 1., density: 1. });
+        assert_eq!(
+            FieldShader::parse("Radiance 0.5").unwrap(),
+            FieldShader::Radiance { motion: 0.5, density: 1. },
+        );
+        for mode in ["Plume", "Flame", "Ripple", "Foam"] {
+            assert!(FieldShader::parse(&format!("{mode} 0.8 1.25")).is_ok());
+            assert!(FieldShader::parse(&format!("{mode} 3")).is_err());
+        }
+        assert_eq!(FieldShader::parse("Classic").unwrap(), FieldShader::Classic);
+        assert_eq!(FieldShader::parse("AUTO").unwrap(), FieldShader::Auto);
+        for bad in ["", "Magic", "Classic 1", "Mist NaN", "Mist -1", "Mist 1 inf",
+                    "Mist 1 0", "Mist 1 3", "Mist 1 1 1"] {
+            assert!(FieldShader::parse(bad).is_err(), "{bad}");
+        }
+    }
+
+
 
     #[test]
     fn initializing_one_particle_owner_does_not_replace_another() {

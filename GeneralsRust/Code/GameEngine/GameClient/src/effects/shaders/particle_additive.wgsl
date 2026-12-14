@@ -72,3 +72,40 @@ fn fs_radiance(input: VertexOutput) -> @location(0) vec4<f32> {
     let opacity = input.color.a * input.alpha;
     return vec4<f32>(tint * glow * opacity, opacity);
 }
+
+// Lift tongues of flame independently while keeping the base anchored.
+@fragment
+fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
+    let uv = input.tex_coord;
+    let phase = input.world_position;
+    let right = phase.xy;
+    let down = vec2f(-right.y, right.x);
+    let p = uv - 0.5;
+    let x = dot(p, right);
+    let y = dot(p, down);
+    let lift = 1.0 - smoothstep(-0.42, 0.25, y);
+    let sway = sin(y * 8.0 + phase.z);
+    let tongue = sin(x * 32.0 + sway * 1.7 + phase.z);
+    let warped = uv + right * (lift * (0.047 * sway + 0.33 * x))
+                    + down * (lift * (0.053 * tongue + 0.07));
+    let fire = textureSample(particle_texture, particle_sampler, clamp(warped, vec2f(0.005), vec2f(0.995)));
+    let edge = 1.0 - smoothstep(0.37, 0.5, length(p));
+    let opacity = input.color.a * input.alpha * fire.a;
+    return vec4f(input.color.rgb * fire.rgb * (edge * opacity), opacity);
+}
+
+// Let the authored ring expand with its emitter. Give the crest an uneven
+// outline and a faint trailing wave without spawning another particle.
+@fragment
+fn fs_ripple(input: VertexOutput) -> @location(0) vec4<f32> {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let wave = sin(dot(p, vec2f(21.0, 13.0)) + 6.28 * phase.x + phase.z * 4.0);
+    let crest = p * (1.047 + 0.023 * wave) + (phase.xy - 0.5) * 0.022;
+    let outer = textureSample(particle_texture, particle_sampler, clamp(crest + 0.5, vec2f(0.005), vec2f(0.995)));
+    let inner = textureSample(particle_texture, particle_sampler, clamp(crest * 1.16 + 0.5, vec2f(0.005), vec2f(0.995)));
+    let light = outer.rgb * outer.a * (0.92 + 0.14 * wave) + inner.rgb * inner.a * 0.25;
+    let opacity = input.alpha * input.color.a;
+    let edge = 1.0 - smoothstep(0.205, 0.25, dot(p, p));
+    return vec4f(light * input.color.rgb * (opacity * edge), opacity);
+}

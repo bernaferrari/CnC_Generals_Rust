@@ -64,9 +64,7 @@ impl ParticleSystemINIParser {
         let mut template = manager.find_template(&name)
             .map(|existing| (*existing).clone())
             .unwrap_or_else(|| ParticleSystemTemplate::new(name.clone()));
-        let mut shader = template.field_shader;
-        self.parse_info_from_ini(ini, template.info_mut(), &mut shader)?;
-        template.field_shader = shader;
+        self.parse_info_from_ini(ini, template.info_mut())?;
         manager.register_template(Arc::new(template));
         Ok(())
     }
@@ -159,7 +157,6 @@ impl ParticleSystemINIParser {
         &self,
         ini: &mut INI,
         info: &mut ParticleSystemInfo,
-        shader: &mut FieldShader,
     ) -> Result<(), INIError> {
         // Parse each field in the INI section (matches C++ field table order)
         while let Some(field_name) = ini.get_next_field() {
@@ -507,10 +504,6 @@ impl ParticleSystemINIParser {
                     info.is_emission_volume_hollow = self.parse_bool(&value)?;
                 }
 
-                "FieldShader" => {
-                    let value = ini.get_field_value(&field_name)?;
-                    *shader = FieldShader::parse(&value).map_err(|_| INIError::InvalidValue)?;
-                }
                 "IsGroundAligned" => {
                     let value = ini.get_field_value(&field_name)?;
                     info.is_ground_aligned = self.parse_bool(&value)?;
@@ -890,6 +883,45 @@ mod tests {
     use std::path::PathBuf;
 
     #[test]
+    fn mod_shader_file_styles_map_sprites_without_changing_authored_definitions() {
+        use game_engine::common::common_services::{CommonServices, with_common_services};
+        use game_engine::common::system::file_system::get_file_system;
+        use game_engine::common::system::local_file_system::LocalFileSystem;
+
+        let common = Arc::new(CommonServices::new());
+        with_common_services(&common, || {
+            let root = tempfile::tempdir().unwrap();
+            std::fs::create_dir_all(root.path().join("Data/INI")).unwrap();
+            std::fs::write(
+                root.path().join("Data/INI/ParticleSystem.ini"),
+                "ParticleSystem BaseCloud\n  ParticleName = Base.tga\n  SystemLifetime = 41\nEnd\n",
+            ).unwrap();
+            std::fs::write(
+                root.path().join("Data/ParticleShaders.ini"),
+                "; Renderer only\nBaseCloud = Image\nMapCloud = Plume 0.7 1.2 ; softer motion\n",
+            ).unwrap();
+            {
+                let fs = get_file_system();
+                let mut files = fs.lock().unwrap();
+                files.ensure_backend(LocalFileSystem::new).add_search_path(root.path());
+                files.clear_cache();
+            }
+            let mut manager = ParticleSystemManager::new();
+            manager.admit_map_definition_overlays(&[
+                "ParticleSystem MapCloud\n ParticleName = MyCloud.tga\n Shader = ALPHA\nEnd\n".into(),
+                "ParticleSystem MapCloud\n SystemLifetime = 19\nEnd\n".into(),
+            ]).unwrap();
+            let base = manager.find_template("BaseCloud").unwrap();
+            let map = manager.find_template("MapCloud").unwrap();
+            assert_eq!(base.field_shader, FieldShader::Classic);
+            assert_eq!(base.info().particle_type_name, "Base.tga");
+            assert_eq!(map.field_shader, FieldShader::Plume { motion: 0.7, density: 1.2 });
+            assert_eq!(map.info().particle_type_name, "MyCloud.tga");
+            assert_eq!(map.info().shader_type, ParticleShaderType::Alpha);
+        });
+    }
+
+    #[test]
     fn field_shader_overlay_keeps_authored_sprite_and_rejects_invalid_edits() {
         crate::test_support::ensure_ambient_host();
         let parser = ParticleSystemINIParser::default();
@@ -898,15 +930,19 @@ mod tests {
             "ParticleSystem Cloud\n Shader = ADDITIVE\n Type = PARTICLE\n ParticleName = Cloud.tga\n IsGroundAligned = Yes\nEnd\n",
             &mut manager,
         ).unwrap();
-        let patch = |value: &str| format!("ParticleSystem Cloud\n FieldShader = {value}\nEnd\n");
-        parser.overlay_mixed_source(&patch("Mist 0.75 1.25"), &mut manager).unwrap();
+        let patch = |manager: &mut ParticleSystemManager, value: &str| {
+            INI::new().with_inline_source(&format!("Cloud = {value}\n"), |ini| {
+                manager.read_sprite_styles(ini)
+            }).unwrap();
+        };
+        patch(&mut manager, "Mist 0.75 1.25");
         let cloud = manager.find_template("Cloud").unwrap();
         assert_eq!(cloud.field_shader, FieldShader::Mist { motion: 0.75, density: 1.25 });
         assert_eq!(cloud.info().particle_type_name, "Cloud.tga");
         assert!(cloud.info().is_ground_aligned);
-        assert!(parser.overlay_mixed_source(&patch("Mist NaN"), &mut manager).is_err());
+        patch(&mut manager, "Mist NaN");
         assert!(Arc::ptr_eq(&cloud, &manager.find_template("Cloud").unwrap()));
-        parser.overlay_mixed_source(&patch("Classic"), &mut manager).unwrap();
+        patch(&mut manager, "Image");
         assert_eq!(manager.find_template("Cloud").unwrap().field_shader, FieldShader::Classic);
     }
 

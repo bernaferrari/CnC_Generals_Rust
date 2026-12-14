@@ -33,3 +33,38 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
     return final_color;
 }
+
+// Roll the interior of a smoke or dust puff, keeping the outside stationary.
+@fragment
+fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let weight = 1.0 - smoothstep(0.0, 0.25, dot(p, p));
+    let turn = (phase.x - 0.5) * (phase.z * 1.6 - 0.6);
+    let curl = vec2f(-p.y, p.x) * turn + (phase.xy - 0.5) * 0.12;
+    let uv = input.tex_coord + curl * weight;
+    let puff = textureSample(particle_texture, particle_sampler, uv);
+    // A second, slower eddy lifts detail out of flat cloud masks.
+    let detail_uv = 0.5 + vec2f(p.y, -p.x) * 0.84 - curl * (0.5 * weight);
+    let detail = textureSample(particle_texture, particle_sampler, clamp(detail_uv, vec2f(0.01), vec2f(0.99)));
+    let fade = 1.0 - smoothstep(0.15, 0.25, dot(p, p));
+    let coverage = puff.a * (0.73 + 0.33 * detail.a) + 0.11 * detail.a * (1.0 - puff.a);
+    let alpha = clamp(coverage * input.color.a * input.alpha * fade, 0.0, 1.0);
+    return vec4f(input.color.rgb * puff.rgb, alpha);
+}
+
+// Ripples shear only the interior, preserving the wake's orientation and ends.
+@fragment
+fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
+    let uv = input.tex_coord;
+    let phase = input.world_position;
+    let edge = smoothstep(0.0, 0.08, min(0.5 - abs(uv.x - 0.5), 0.5 - abs(uv.y - 0.5)));
+    let surge = sin(uv.x * 18.0 + phase.x * 6.28 + phase.z * 5.0);
+    let flow = vec2f((phase.y - 0.5) * 0.05, 0.027 * surge);
+    let foam = textureSample(particle_texture, particle_sampler, uv + flow * edge);
+    let trail_uv = uv - 0.62 * flow * edge + vec2f(0.0, 0.045 * edge);
+    let trail = textureSample(particle_texture, particle_sampler, trail_uv);
+    let froth = foam.a * (0.86 + 0.13 * surge) + 0.21 * trail.a * (1.0 - foam.a);
+    let coverage = froth * input.color.a * input.alpha * edge;
+    return vec4f(input.color.rgb * foam.rgb, clamp(coverage, 0.0, 1.0));
+}
