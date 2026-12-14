@@ -721,6 +721,7 @@ pub struct ParticleRenderer {
     additive_pipeline: wgpu::RenderPipeline,
     field_pipeline: wgpu::RenderPipeline,
     flame_pipeline: wgpu::RenderPipeline,
+    burst_pipeline: wgpu::RenderPipeline,
     ripple_pipeline: wgpu::RenderPipeline,
     plume_pipeline: wgpu::RenderPipeline,
     grit_pipeline: wgpu::RenderPipeline,
@@ -1075,6 +1076,7 @@ impl ParticleRenderer {
         });
 
         let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
+        let burst_pipeline = additive("Impact burst", "vs_field", "fs_burst");
         let flame_pipeline = additive("Flame", "vs_flame", "fs_flame");
         let ripple_pipeline = additive("Ripple", "vs_field", "fs_ripple");
         let radiance_pipeline = additive("Ground radiance", "vs_field", "fs_radiance");
@@ -1422,6 +1424,7 @@ impl ParticleRenderer {
             additive_pipeline,
             field_pipeline,
             flame_pipeline,
+            burst_pipeline,
             ripple_pipeline,
             plume_pipeline,
             grit_pipeline,
@@ -1589,6 +1592,7 @@ impl ParticleRenderer {
                     ParticleShaderType::Invalid => continue,
                     ParticleShaderType::Additive => {
                         render_pass.set_pipeline(match field {
+                            FieldShader::Burst { .. } => &self.burst_pipeline,
                             FieldShader::Flame { .. } => &self.flame_pipeline,
                             FieldShader::Ripple { .. } => &self.ripple_pipeline,
                             FieldShader::Mist { .. } => &self.field_pipeline,
@@ -2067,6 +2071,7 @@ impl ParticleRenderer {
             "exsmokepuf07.tga" => Some((128, 128, 0x66fa_b272)),
             "exsmokepuff.tga" => Some((256, 256, 0x1475_d5f1)),
             "exdrtexp01.tga" => Some((64, 64, 0x59be_2c9e)),
+            "exexplo03.tga" => Some((256, 256, 0xc9de_e47b)),
             "exfire01.tga" => Some((256, 256, 0xccc4_8a55)),
             "exshockwav.tga" => Some((256, 256, 0x6216_1e5d)),
             "exwave01.tga" => Some((256, 128, 0x2e63_206a)),

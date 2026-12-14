@@ -85,7 +85,13 @@ fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
     let foam = textureSample(particle_texture, particle_sampler, uv + flow * edge);
     let trail_uv = uv - 0.62 * flow * edge + vec2f(0.0, 0.045 * edge);
     let trail = textureSample(particle_texture, particle_sampler, trail_uv);
-    let froth = foam.a * (0.86 + 0.13 * surge) + 0.21 * trail.a * (1.0 - foam.a);
+    // Resolve the leading whitecap from the two existing samples. Widen
+    // the transition at distance so thin foam breaks up without shimmering.
+    let slope = foam.a - trail.a;
+    let width = max(0.045, fwidth(slope));
+    let crest = smoothstep(0.12 - width, 0.12 + width, slope);
+    let froth = foam.a * (0.86 + 0.13 * surge + 0.12 * crest) + 0.21 * trail.a * (1.0 - foam.a);
     let coverage = froth * input.color.a * input.alpha * edge * smoothstep(0.0, 1.0, input.clearance);
-    return vec4f(input.color.rgb * foam.rgb, clamp(coverage, 0.0, 1.0));
+    let spray = mix(foam.rgb, vec3f(1.0), 0.32 * crest);
+    return vec4f(input.color.rgb * spray, clamp(coverage, 0.0, 1.0));
 }

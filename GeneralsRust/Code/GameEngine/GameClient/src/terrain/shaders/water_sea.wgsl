@@ -130,11 +130,21 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let fresnel = mix(0.28, 0.78, pow(1.0 - ndotv, 3.0));
     let sun_dir = normalize(vec3<f32>(0.45, 0.78, 0.42));
     let half_vec = normalize(sun_dir + view_dir);
-    let spec = pow(clamp(dot(wave_normal, half_vec), 0.0, 1.0), 48.0) * 0.22;
+    // Break the broad reflection into small glints where crossing waves
+    // steepen. Fade the narrow lobe once a pixel spans several bump texels.
+    let crossing = bump_a.rg - bump_b.rg;
+    let facet = normalize(wave_normal + vec3f(crossing.x, 0.0, crossing.y) * 0.24);
+    let footprint = fwidth(bump_uv_a) * vec2f(textureDimensions(bump_texture));
+    let detail = 1.0 - smoothstep(1.0, 4.0, max(footprint.x, footprint.y));
+    let broad = pow(saturate(dot(wave_normal, half_vec)), 48.0);
+    let glint = pow(saturate(dot(facet, half_vec)), 180.0);
+    let spec = 0.18 * broad + 0.38 * glint * detail;
+    let crest = smoothstep(0.12, 0.48, dot(crossing, crossing)) * detail;
 
     let refl_blend = clamp(sea.reflection_strength * (0.65 + fresnel), 0.0, 0.85);
     var rgb = mix(stage0, mix(stage0 * refl.rgb * 1.35, refl.rgb, 0.42), refl_blend)
-        + refl.rgb * spec;
+        + refl.rgb * spec
+        + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
 
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {

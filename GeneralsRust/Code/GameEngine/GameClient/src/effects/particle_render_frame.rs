@@ -70,6 +70,17 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "RiverRippleHiLiteDelay398",
     ]) {
         FieldShader::Ripple { motion: 1., density: 1. }
+    } else if texture("EXexplo03.tga") && matches(&[
+        "Explosion", "BuggyMissileExplosion", "SpectreHowitzerExplosion",
+        "BattleMasterTransitionExplosion", "BattleMasterTransitionExplosionSmall",
+        "DragonTransitionExplosion", "PatriotMissileDetonationExplosion",
+        "JetExplosion", "JetBigExplosionInitial", "JetExplosionGround",
+        "ScoutDroneExplosion", "BattleDroneExplosion", "ScudMissleExplosion",
+        "StructureTransitionSmallExplosion", "StructureTransitionMediumExplosion",
+        "StructureTransitionLargeExplosion", "airCarrierJetExplosion1",
+        "airCarrierJetExplosion2", "airCarrierJetExplosion3",
+    ]) {
+        FieldShader::Burst { motion: 1., density: 1. }
     } else if texture("EXFire01.tga") && matches(&[
         "FireLarge01", "GLATowerFlame", "AutoFireSmall01", "FireSmallContinuous",
         "FireTankSmall", "AutoFireLarge01", "FireBuildingSmall", "AutoFireMedium01",
@@ -111,7 +122,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let compatible = match style {
         FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } =>
             info.shader_type == ParticleShaderType::Alpha,
-        FieldShader::Flame { .. } => info.shader_type == ParticleShaderType::Additive,
+        FieldShader::Flame { .. } | FieldShader::Burst { .. } => info.shader_type == ParticleShaderType::Additive,
         _ => info.shader_type == ParticleShaderType::Additive && info.is_ground_aligned,
     };
     if compatible { style } else { FieldShader::Classic }
@@ -295,6 +306,7 @@ impl ParticleRenderFrame {
             | FieldShader::Grit { motion, density }
             | FieldShader::Ripple { motion, density }
             | FieldShader::Foam { motion, density }
+            | FieldShader::Burst { motion, density }
             | FieldShader::Flame { motion, density }
             | FieldShader::Radiance { motion, density } => (motion, density),
             _ => (1., 1.),
@@ -434,6 +446,29 @@ mod owned_info_tests {
         particle.position = Vec3::new(3., 5., 7.);
         system.push_particle(particle);
         system
+    }
+
+    #[test]
+    fn impact_burst_respects_sprite_artwork_blend_and_preferences() {
+        use ParticleShaderType::{Additive, Alpha};
+        let burst = impact_sprite("Explosion", "EXexplo03.tga", Additive, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&burst], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
+        );
+        assert!(matches!(frame.batches[0].field, FieldShader::Burst { .. }));
+        assert!(frame.batches[0].verify_artwork);
+        frame.apply_sprite_preferences(false, true);
+        assert_eq!(frame.batches[0].vertices[0].uv_rect[2..], [0.25, 0.65]);
+        frame.apply_sprite_preferences(true, false);
+        assert_eq!(frame.batches[0].field, FieldShader::Classic);
+        assert_eq!(frame.batches[0].vertices[0].uv_rect, [0., 0., 1., 1.]);
+        for other in [
+            impact_sprite("Custom", "EXexplo03.tga", Additive, false),
+            impact_sprite("Explosion", "Custom.tga", Additive, false),
+            impact_sprite("Explosion", "EXexplo03.tga", Alpha, false),
+        ] {
+            assert_eq!(sprite_shader(&other), FieldShader::Classic);
+        }
     }
 
     #[test]
@@ -660,7 +695,12 @@ impl ParticleRenderFrame {
                 }
             } else {
                 for vertex in &mut batch.vertices {
-                    vertex.uv_rect[2] *= 0.25;
+                    if matches!(batch.field, FieldShader::Burst { .. }) {
+                        // Gentle effects attenuate the flash without prolonging it.
+                        vertex.uv_rect[3] *= 0.65;
+                    } else {
+                        vertex.uv_rect[2] *= 0.25;
+                    }
                 }
             }
         }
@@ -737,7 +777,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             big.init();
         }
         for name in [
-            "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
+            "EXexplo03.tga", "EXPuddle.tga", "EXCloud01.tga", "EXCloud02.tga", "EXSmokNew1.tga",
             "EXSmokePuff.tga", "EXDrtExp01.tga", "EXSmokePuf07.tga", "EXFire01.tga", "EXShockWav.tga", "EXWave01.tga", "EXWater04.tga",
         ] {
             renderer.ensure_authored_texture_loaded(name);
@@ -750,8 +790,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     });
     let image = DynamicImage::ImageRgba8(mask);
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
-    let mut render = |remaining, style| {
-        let mut template = ParticleSystemTemplate::new("AnthraxFieldLarge".into());
+    let mut draw = |remaining, style, impact: bool| {
+        let name = if impact { "Explosion" } else { "AnthraxFieldLarge" };
+        let mut template = ParticleSystemTemplate::new(name.into());
         template.field_shader = style;
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
@@ -760,14 +801,14 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             _ => ParticleShaderType::Additive,
         };
         info.is_ground_aligned = true;
-        info.particle_type_name = "EXPuddle.tga".into();
+        info.particle_type_name = if impact { "EXexplo03.tga" } else { "EXPuddle.tga" }.into();
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
         let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
         particle.lifetime = 90;
         particle.lifetime_left = remaining;
         particle.position = Vec3::new(0., 0., 0.5);
         particle.size = 2.;
-        particle.color = [0.32, 0.52, 1.];
+        particle.color = if impact { [1., 0.68, 0.36] } else { [0.32, 0.52, 1.] };
         particle.alpha = 1.;
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
@@ -802,6 +843,21 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let pixels = buffer.slice(..).get_mapped_range().unwrap().to_vec();
         pixels
     };
+    if std::env::var_os("GENERALS_BASE_DIR").is_some() {
+        let original = draw(80, FieldShader::Classic, true);
+        let impact = draw(80, FieldShader::Auto, true);
+        let cooling = draw(15, FieldShader::Auto, true);
+        let core_light = |pixels: &[u8]| -> u32 {
+            pixels.chunks_exact(4).enumerate()
+                .filter(|(i, _)| (96..160).contains(&(i % 256)) && (96..160).contains(&(i / 256)))
+                .map(|(_, rgba)| u32::from(rgba[0]) + u32::from(rgba[1]) + u32::from(rgba[2]))
+                .sum()
+        };
+        assert!(core_light(&impact) > core_light(&original));
+        assert!(core_light(&impact) > core_light(&cooling));
+        assert_eq!(impact, draw(80, FieldShader::Auto, true));
+    }
+    let mut render = |remaining, style| draw(remaining, style, false);
     // Same filename, different pixels. Auto must preserve the authored UVs.
     let classic = render(80, FieldShader::Classic);
     assert_eq!(classic, render(80, FieldShader::Auto));
@@ -822,6 +878,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     for style in [
         FieldShader::Plume { motion: 1., density: 1. },
         FieldShader::Grit { motion: 1., density: 1. },
+        FieldShader::Burst { motion: 1., density: 1. },
         FieldShader::Flame { motion: 1., density: 1. },
         FieldShader::Ripple { motion: 1., density: 1. },
         FieldShader::Foam { motion: 1., density: 1. },
