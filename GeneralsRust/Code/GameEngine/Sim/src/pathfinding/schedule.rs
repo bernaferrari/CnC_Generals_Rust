@@ -2,7 +2,7 @@
 
 use generals_game_domain::ObjectId;
 use glam::Vec3;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// Original Pathfinder ring size (AIPathfind.h).
 pub const PATHFIND_QUEUE_LEN: usize = 512;
@@ -11,6 +11,8 @@ pub const MAX_PENDING_PATH_REQUESTS: usize = PATHFIND_QUEUE_LEN - 1;
 /// Original per-frame search budget (AIPathfind.cpp).
 pub const PATHFIND_CELLS_PER_FRAME: usize = 5000;
 const ZONE_UPDATE_FREQUENCY: u64 = 300;
+// Scans beat building a hash index for ordinary selections on the host.
+const LINEAR_QUEUE_LIMIT: usize = 64;
 
 /// Detached path request view used at admission, dispatch, and save/load.
 /// The live queue retains only its ID and transitional route continuation.
@@ -56,6 +58,10 @@ impl From<PathRequest> for QueuedPath {
 #[derive(Debug)]
 pub struct PathSchedule {
     requests: VecDeque<QueuedPath>,
+    // Absolute ordinals keep replacements O(1) even as the front advances.
+    // Only the deque dictates execution and serialization order.
+    positions: HashMap<ObjectId, usize>,
+    head: usize,
     logic_frame: u64,
     next_zone_rebuild: u64,
     cells_allocated: i32,
@@ -66,6 +72,8 @@ impl Default for PathSchedule {
     fn default() -> Self {
         Self {
             requests: VecDeque::new(),
+            positions: HashMap::new(),
+            head: 0,
             logic_frame: 0,
             next_zone_rebuild: u64::MAX,
             cells_allocated: 0,
@@ -130,31 +138,52 @@ impl PathSchedule {
     /// A new order replaces the stored continuation in place. AI request
     /// inputs are observed on dispatch, as in Pathfinder::queueForPath.
     pub fn queue(&mut self, request: PathRequest) -> bool {
-        if let Some(existing) = self
-            .requests
-            .iter_mut()
-            .find(|entry| entry.unit_id == request.unit_id)
-        {
-            *existing = request.into();
+        self.admit(request, true)
+    }
+
+    /// A retry preserves any continuation already queued for this actor.
+    pub fn queue_retry(&mut self, request: PathRequest) -> bool {
+        self.admit(request, false)
+    }
+
+    fn admit(&mut self, request: PathRequest, replace: bool) -> bool {
+        // Avoid hashing ordinary selections. Build the index only
+        // for a burst, then keep it until the last request is dispatched.
+        if let Some(existing) = self.pending_mut(request.unit_id) {
+            if replace {
+                *existing = request.into();
+            }
             return true;
         }
         if self.requests.len() >= MAX_PENDING_PATH_REQUESTS {
             return false;
         }
+        if self.positions.is_empty() && self.requests.len() == LINEAR_QUEUE_LIMIT {
+            self.positions.extend(
+                self.requests
+                    .iter()
+                    .enumerate()
+                    .map(|(i, r)| (r.unit_id, self.head.wrapping_add(i))),
+            );
+        }
+        if !self.positions.is_empty() {
+            self.positions
+                .insert(request.unit_id, self.head.wrapping_add(self.requests.len()));
+        }
         self.requests.push_back(request.into());
         true
     }
 
-    /// A retry preserves any continuation already queued for this actor.
-    pub fn queue_retry(&mut self, request: PathRequest) -> bool {
-        self.requests
-            .iter()
-            .any(|entry| entry.unit_id == request.unit_id)
-            || self.queue(request)
+    fn pending_mut(&mut self, unit: ObjectId) -> Option<&mut QueuedPath> {
+        if self.positions.is_empty() {
+            return self.requests.iter_mut().find(|entry| entry.unit_id == unit);
+        }
+        let index = self.positions.get(&unit)?.wrapping_sub(self.head);
+        self.requests.get_mut(index)
     }
 
     pub fn append_follow_path(&mut self, unit: ObjectId, goal: Vec3) -> bool {
-        let Some(request) = self.requests.iter_mut().find(|entry| entry.unit_id == unit) else {
+        let Some(request) = self.pending_mut(unit) else {
             return false;
         };
         request.follow_path_appends.push(goal);
@@ -162,14 +191,21 @@ impl PathSchedule {
     }
 
     pub fn pop(&mut self) -> Option<QueuedPath> {
-        self.requests.pop_front()
+        let request = self.requests.pop_front()?;
+        if !self.positions.is_empty() {
+            self.positions.remove(&request.unit_id);
+            self.head = self.head.wrapping_add(1);
+        }
+        Some(request)
     }
 
     pub fn drain(&mut self) -> impl Iterator<Item = QueuedPath> + '_ {
+        self.positions.clear();
         self.requests.drain(..)
     }
 
     pub fn clear_requests(&mut self) {
+        self.positions.clear();
         self.requests.clear();
     }
 
@@ -179,5 +215,57 @@ impl PathSchedule {
 
     pub fn iter(&self) -> impl Iterator<Item = &QueuedPath> {
         self.requests.iter()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(id: u32) -> PathRequest {
+        PathRequest {
+            unit_id: ObjectId(id),
+            start: Vec3::ZERO,
+            destination: Vec3::X,
+            waypoints: vec![],
+            follow_path_appends: vec![],
+            aircraft: false,
+            surfaces: 1,
+            is_crusher: false,
+            ignore_obstacle: None,
+            adjust_destinations: true,
+        }
+    }
+
+    #[test]
+    fn burst_replacements_preserve_fifo_retries_and_appends() {
+        let mut q = PathSchedule {
+            head: usize::MAX - 3,
+            ..Default::default()
+        };
+        for id in 1..=MAX_PENDING_PATH_REQUESTS as u32 {
+            assert!(q.queue(request(id)));
+        }
+        assert!(!q.queue(request(999)));
+        assert!(q.queue(request(21)));
+        for id in 1..20 {
+            assert_eq!(q.pop().unwrap().unit_id, ObjectId(id));
+        }
+        assert!(q.queue(request(1)));
+        assert!(q.append_follow_path(ObjectId(20), Vec3::Z));
+        assert!(q.queue_retry(request(20)));
+        assert_eq!(q.pop().unwrap().follow_path_appends, [Vec3::Z]);
+        assert!(q.append_follow_path(ObjectId(21), Vec3::Z));
+        assert!(q.queue(request(21)));
+        assert!(q.pop().unwrap().follow_path_appends.is_empty());
+        assert_eq!(q.drain().last().unwrap().unit_id, ObjectId(1));
+        assert!(q.positions.is_empty());
+        for id in 1..=LINEAR_QUEUE_LIMIT as u32 + 1 {
+            assert!(q.queue(request(id)));
+        }
+        q.clear_requests();
+        assert!(!q.append_follow_path(ObjectId(1), Vec3::X));
+        assert!(q.queue(request(1)));
+        assert_eq!(q.pop().unwrap().unit_id, ObjectId(1));
     }
 }
