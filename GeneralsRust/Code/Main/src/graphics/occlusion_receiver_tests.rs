@@ -97,7 +97,18 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         &[[0, 1, 2]],
     );
 
-    let mut paint = |markers: bool| {
+    // Left half is visible against the ground. Right half is behind terrain.
+    let selected = mesh(
+        "selected vehicle",
+        &[
+            [-0.5, 0.75, 0.5],
+            [0.5, 0.75, 0.5],
+            [0.5, 0.9375, 0.5],
+            [-0.5, 0.9375, 0.5],
+        ],
+        &primitive,
+    );
+    let mut paint = |markers: bool, outline: bool| {
         renderer.begin_frame().unwrap();
         let handle = renderer.renderer_handle();
         {
@@ -106,7 +117,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             camera.set_view_matrix(Mat4::IDENTITY);
             camera.set_projection_matrix(Mat4::IDENTITY);
             renderer.set_camera(camera);
-            for mesh in [&terrain_back, &terrain_near, &building, &unit] {
+            for mesh in [&terrain_back, &terrain_near, &building, &unit, &selected] {
                 renderer.queue_mesh(Arc::clone(mesh)).unwrap();
             }
         }
@@ -114,6 +125,7 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
             OcclusionFrame {
                 roles: HashMap::new(),
                 buildings: vec![Arc::clone(&building)],
+                selection: Vec::new(),
                 units: vec![Unit {
                     id: ObjectId(2),
                     distance: 1.0,
@@ -149,11 +161,23 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
                 OcclusionFrame {
                     roles: HashMap::new(),
                     buildings,
+                    selection: Vec::new(),
                     units,
                     gpu: Arc::clone(&gpu),
                 }
                 .enqueue(&mut renderer, &mut color_bindings);
             }
+        }
+
+        if outline {
+            OcclusionFrame {
+                roles: HashMap::new(),
+                buildings: Vec::new(),
+                units: Vec::new(),
+                selection: vec![Arc::clone(&selected)],
+                gpu: Arc::clone(&gpu),
+            }
+            .enqueue(&mut renderer, &mut color_bindings);
         }
 
         let readback = device.create_buffer(&wgpu::BufferDescriptor {
@@ -203,14 +227,14 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         readback.unmap();
         (pixels, color_bindings.creation_count())
     };
-    let (baseline, creations_after_baseline) = paint(false);
+    let (baseline, creations_after_baseline) = paint(false, false);
     assert_eq!(
         creations_after_baseline, 0,
         "empty marker frames allocate no color bindings"
     );
-    let (marked, creations_after_first_marked_frame) = paint(true);
+    let (marked, creations_after_first_marked_frame) = paint(true, false);
     assert_eq!(creations_after_first_marked_frame, 1);
-    let (marked_again, creations_after_second_marked_frame) = paint(true);
+    let (marked_again, creations_after_second_marked_frame) = paint(true, false);
     assert_eq!(
         creations_after_second_marked_frame, 1,
         "same typed player color reuses its cached uniform binding"
@@ -219,6 +243,9 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         marked, marked_again,
         "cached binding preserves exact pixels"
     );
+    let (outlined, _) = paint(true, true);
+    let (deselected, _) = paint(true, false);
+    assert_eq!(marked, deselected, "deselecting clears the stroke");
     for index in 0..=MAX_CACHED_OCCLUSION_COLORS {
         color_bindings.get_or_create(
             &gpu.device,
@@ -235,6 +262,13 @@ fn native_building_marker_tints_only_the_occluded_unit_mesh() {
         let offset = y * ROW as usize + x * 4;
         pixels[offset..offset + 4].try_into().unwrap()
     };
+    assert_ne!(at(&outlined, 15, 5), at(&marked, 15, 5), "outer edge");
+    for (x, y) in [(14, 5), (16, 5), (22, 5), (48, 5), (21, 39)] {
+        assert_eq!(
+            at(&outlined, x, y), at(&marked, x, y),
+            "stroke must spare interiors, distant pixels, terrain and building tint at {x},{y}"
+        );
+    }
     assert_ne!(
         at(&baseline, 21, 39),
         at(&marked, 21, 39),

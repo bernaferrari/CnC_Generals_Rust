@@ -23,7 +23,7 @@ const MAX_CACHED_OCCLUSION_COLORS: usize = 16;
 
 enum Role {
     Building,
-    Unit(usize),
+    Unit { marker: Option<usize>, selected: bool },
 }
 
 struct Unit {
@@ -37,6 +37,7 @@ pub(in crate::graphics) struct OcclusionFrame {
     roles: HashMap<ObjectId, Role>,
     buildings: Vec<Arc<MeshClass>>,
     units: Vec<Unit>,
+    selection: Vec<Arc<MeshClass>>,
     gpu: Arc<OcclusionOverlayPipeline>,
 }
 
@@ -45,38 +46,53 @@ pub(crate) fn stage_occluded_player_color_pass(
     frame: Option<&PresentationFrame>,
     camera: Vec3,
     luminance: Option<f32>,
+    outline_units: bool,
 ) {
     pipeline.forward_pass.pending_occlusion = None;
-    let Some((frame, luminance)) = frame.zip(luminance) else {
+    let Some(frame) = frame.filter(|_| luminance.is_some() || outline_units) else {
         return;
     };
     let mut units = Vec::new();
     let mut roles = HashMap::new();
+    let mut any_selected = false;
     for object in frame.drawable_objects() {
         if object.destroyed {
             continue;
         }
         if object.is_structure {
-            roles.insert(object.id, Role::Building);
-        } else if is_potential_occludee(object, frame.frame.0) {
-            let [r, g, b, _] = object.team_color;
-            // W3DScene.cpp scales HSV value, which scales each RGB component.
-            let color = [
-                r * luminance,
-                g * luminance,
-                b * luminance,
-                OCCLUDED_COLOR_ALPHA,
-            ];
-            roles.insert(object.id, Role::Unit(units.len()));
-            units.push(Unit {
-                id: object.id,
-                distance: camera.distance_squared(object.position),
-                color,
-                meshes: Vec::new(),
+            if luminance.is_some() {
+                roles.insert(object.id, Role::Building);
+            }
+            continue;
+        }
+        let selected = outline_units
+            && object.selected
+            && object.is_unit
+            && !object.sold
+            && !object.masked
+            && object.contained_by.is_none()
+            && !object.fow_visibility.fully_obscures_drawable()
+            && !frame.local_viewer_hides_stealthed(object);
+        let marker = luminance
+            .filter(|_| is_potential_occludee(object, frame.frame.0))
+            .map(|luminance| {
+                let [r, g, b, _] = object.team_color;
+                // W3DScene.cpp scales HSV value, which scales each RGB component.
+                let index = units.len();
+                units.push(Unit {
+                    id: object.id,
+                    distance: camera.distance_squared(object.position),
+                    color: [r * luminance, g * luminance, b * luminance, OCCLUDED_COLOR_ALPHA],
+                    meshes: Vec::new(),
+                });
+                index
             });
+        if selected || marker.is_some() {
+            any_selected |= selected;
+            roles.insert(object.id, Role::Unit { marker, selected });
         }
     }
-    if units.is_empty() || units.len() == roles.len() {
+    if !any_selected && (units.is_empty() || units.len() == roles.len()) {
         return;
     }
     let (device, color, depth) = {
@@ -99,6 +115,7 @@ pub(crate) fn stage_occluded_player_color_pass(
     pipeline.forward_pass.pending_occlusion = Some(OcclusionFrame {
         roles,
         buildings: Vec::new(),
+        selection: Vec::new(),
         units,
         gpu,
     });
@@ -129,12 +146,48 @@ impl OcclusionFrame {
     pub(in crate::graphics) fn push(&mut self, id: ObjectId, mesh: Arc<MeshClass>) {
         match self.roles.get(&id) {
             Some(Role::Building) => self.buildings.push(mesh),
-            Some(Role::Unit(index)) => self.units[*index].meshes.push(mesh),
+            Some(Role::Unit { marker, selected }) => {
+                if *selected {
+                    self.selection.push(Arc::clone(&mesh));
+                }
+                if let Some(index) = marker {
+                    self.units[*index].meshes.push(mesh);
+                }
+            }
             None => {}
         }
     }
 
     pub(in crate::graphics) fn enqueue(
+        mut self,
+        renderer: &mut WgpuMainRenderer,
+        color_bindings: &mut OcclusionColorBindGroupCache,
+    ) {
+        let selection = std::mem::take(&mut self.selection);
+        let gpu = Arc::clone(&self.gpu);
+        self.enqueue_markers(renderer, color_bindings);
+        if selection.is_empty() {
+            return;
+        }
+        let gold = color_bindings.get_or_create(
+            &gpu.device, &gpu.color_layout, [1.0, 0.80, 0.12, 0.94],
+        );
+        let handle = renderer.renderer_handle();
+        renderer.enqueue_frame_work(FramePhase::OccludedStencil, move |frame| {
+            let mut renderer = handle.lock().map_err(|_| {
+                ww3d_renderer_3d::Error::InvalidOperation("mesh owner lock poisoned".into())
+            })?;
+            gpu.clear(frame.scene_pass());
+            let result = renderer.render_selection_edge(frame, &selection);
+            if result.is_ok() {
+                gpu.fill(frame.scene_pass(), &gold.bind_group);
+            }
+            gpu.clear(frame.scene_pass());
+            result
+        });
+    }
+
+    fn enqueue_markers(
         mut self,
         renderer: &mut WgpuMainRenderer,
         color_bindings: &mut OcclusionColorBindGroupCache,

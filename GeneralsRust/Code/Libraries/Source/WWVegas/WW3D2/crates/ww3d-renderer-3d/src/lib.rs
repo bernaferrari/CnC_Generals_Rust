@@ -697,6 +697,41 @@ impl Renderer {
         Ok(())
     }
 
+    /// Mark a narrow exterior stroke around the union of the selected meshes.
+    /// Offset clip coordinates after projection so zoom never changes its width.
+    pub fn render_selection_edge(
+        &mut self,
+        frame: &mut ww3d_engine::RenderFrame,
+        meshes: &[Arc<rendering::mesh_system::MeshClass>],
+    ) -> RendererResult<()> {
+        use rendering::wgpu_renderer::wgpu_pipeline_manager::OcclusionMaskLayer;
+        if meshes.is_empty() || !self.mesh_render_manager.stencil_available() {
+            return Ok(());
+        }
+        let mut info = self.build_render_info()?;
+        info.time = frame.timing.total_seconds();
+        let (width, height) = frame.size();
+        let viewport = info.viewport.max - info.viewport.min;
+        let radius = (height as f32 / 780.0).clamp(1.0, 2.5);
+        let dx = 2.0 * radius / (viewport.x * width as f32).max(1.0);
+        let dy = 2.0 * radius / (viewport.y * height as f32).max(1.0);
+        let projection = info.camera.get_cached_projection_matrix();
+        let arena = &mut self.frame_uniform_arenas[self.frame_uniform_index];
+        // Reuse the depth-equal mask after the behind-building pass has cleared it.
+        self.mesh_render_manager.record_occlusion_meshes(
+            frame.scene_pass(), meshes, &info, arena, OcclusionMaskLayer::Building,
+        )?;
+        for (x, y) in [(dx, 0.0), (-dx, 0.0), (0.0, dy), (0.0, -dy)] {
+            let shift = glam::Mat4::from_translation(glam::Vec3::new(x, y, 0.0));
+            Arc::make_mut(&mut info.camera).set_projection_matrix(shift * projection);
+            self.mesh_render_manager.record_occlusion_meshes(
+                frame.scene_pass(), meshes, &info, arena, OcclusionMaskLayer::SelectionEdge,
+            )?;
+        }
+        arena.flush(self.gpu_device.as_ref());
+        Ok(())
+    }
+
     /// Render the queued meshes using the engine frame lifecycle.
     pub fn render_frame(
         &mut self,

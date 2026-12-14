@@ -2635,11 +2635,13 @@ impl CnCGameEngine {
                 self.game_logic.session_view.camera.camera_zoom,
                 hovered_drawable,
             );
+            let outline_units = self.modern_camera_enabled();
             crate::graphics::occlusion_bridge::stage_occluded_player_color_pass(
                 &mut self.render_pipeline,
                 self.last_presentation_frame.as_deref(),
                 self.game_logic.session_view.camera.camera_position,
                 occluded_luminance,
+                outline_units,
             );
         }
         // C++ only refreshes Drawable::m_shroudClearFrame after the current
