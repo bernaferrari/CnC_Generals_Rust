@@ -361,6 +361,7 @@ impl SnapshotBuilder {
             .snapshot_partition_pending_undo_reveals()
             .iter()
             .map(|entry| generals_sim::shroud::ShroudPendingUndoRevealSnapshot {
+                object_look: false,
                 where_pos: [entry.x, entry.y, 0.0],
                 how_far: entry.radius,
                 for_whom: entry.player_mask,

@@ -173,11 +173,47 @@ impl Default for ShroudCellSnapshot {
 
 /// Persistent `PartitionManager::SightingInfo` queue record.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "WireReveal", into = "WireReveal")]
 pub struct ShroudPendingUndoRevealSnapshot {
     pub where_pos: [f32; 3],
     pub how_far: f32,
     pub for_whom: PlayerMask,
+    pub object_look: bool,
     pub expiration_frame: u32,
+}
+
+// Preserve the original four-field bincode record. Old saves only have
+// nonnegative radii. Reserve the sign bit on disk for terrain-shaped undo.
+// Radius validation and grid math always see the positive magnitude.
+#[derive(Serialize, Deserialize)]
+struct WireReveal {
+    where_pos: [f32; 3],
+    how_far: f32,
+    for_whom: PlayerMask,
+    expiration_frame: u32,
+}
+
+impl From<WireReveal> for ShroudPendingUndoRevealSnapshot {
+    fn from(raw: WireReveal) -> Self {
+        Self {
+            where_pos: raw.where_pos,
+            object_look: raw.how_far.is_sign_negative(),
+            how_far: raw.how_far.abs(),
+            for_whom: raw.for_whom,
+            expiration_frame: raw.expiration_frame,
+        }
+    }
+}
+
+impl From<ShroudPendingUndoRevealSnapshot> for WireReveal {
+    fn from(entry: ShroudPendingUndoRevealSnapshot) -> Self {
+        Self {
+            where_pos: entry.where_pos,
+            how_far: if entry.object_look { -entry.how_far } else { entry.how_far },
+            for_whom: entry.for_whom,
+            expiration_frame: entry.expiration_frame,
+        }
+    }
 }
 
 impl Default for ShroudPendingUndoRevealSnapshot {
@@ -186,6 +222,7 @@ impl Default for ShroudPendingUndoRevealSnapshot {
             where_pos: [0.0; 3],
             how_far: 0.0,
             for_whom: 0,
+            object_look: false,
             expiration_frame: 0,
         }
     }
@@ -522,6 +559,7 @@ struct ShroudGrid {
     /// Cell size in world units
     cell_size: f32,
     /// Grid of partition cells
+    sight_terrain: Option<Arc<[(f32, bool)]>>,
     cells: Vec<PartitionCell>,
     // Tokens are created when a radar first reads a player's statuses and
     // dropped when those statuses change. Clones can then diverge independently.
@@ -603,6 +641,7 @@ impl ShroudGrid {
             height,
             cell_size,
             cells,
+            sight_terrain: None,
             radar_sources: Default::default(),
             presentation_cells: None,
             presentation_clear_cells: None,
@@ -1197,6 +1236,7 @@ fn is_player_in_mask(player_id: u32, mask: PlayerMask) -> bool {
 /// Matches C++ SightingInfo from PartitionManager.cpp
 #[derive(Debug, Clone)]
 struct SightingInfo {
+    object_look: bool,
     /// World position of the reveal center
     where_pos: Coord3D,
     /// Reveal radius in world units
@@ -1935,6 +1975,7 @@ impl ShroudManager {
                     where_pos: sighting.where_pos.to_array(),
                     how_far: sighting.how_far,
                     for_whom: sighting.for_whom,
+                    object_look: sighting.object_look,
                     expiration_frame: sighting.expiration_frame,
                 })
                 .collect(),
@@ -2042,6 +2083,9 @@ impl ShroudManager {
                 height,
                 cell_size: grid.cell_size,
                 cells,
+                sight_terrain: self.shroud_grid.as_ref()
+                    .filter(|g| g.width == width && g.height == height && g.cell_size == grid.cell_size)
+                    .and_then(|g| g.sight_terrain.clone()),
                 radar_sources: Default::default(),
                 presentation_cells: None,
                 presentation_clear_cells: None,
@@ -2064,6 +2108,7 @@ impl ShroudManager {
                 return Err("shroud snapshot contains an invalid pending reveal".to_string());
             }
             pending_undo_shroud_reveals.push_back(SightingInfo {
+                object_look: sighting.object_look,
                 where_pos: Coord3D::from_array(sighting.where_pos),
                 how_far: sighting.how_far,
                 for_whom: sighting.for_whom,
@@ -2145,6 +2190,123 @@ impl ShroudManager {
     /// Should be called after map is loaded with actual map dimensions
     pub fn init_shroud_grid(&mut self, map_width: f32, map_height: f32) {
         self.init_shroud_grid_at_origin([0.0, 0.0], map_width, map_height);
+    }
+
+    /// Read the map once per grid. Terrain is immutable for the lifetime
+    /// of a stamp so a delayed unlook traverses exactly the cells it added.
+    pub fn needs_sight_terrain(&self) -> bool {
+        self.shroud_grid
+            .as_ref()
+            .is_some_and(|g| g.sight_terrain.is_none())
+    }
+
+    pub fn sample_sight_terrain(&mut self, sample: impl Fn(f32, f32) -> (f32, bool)) {
+        let Some(grid) = self.shroud_grid.as_mut() else {
+            return;
+        };
+        grid.sight_terrain.get_or_insert_with(|| {
+            let mut data = Vec::with_capacity(grid.width * grid.height);
+            for y in 0..grid.height {
+                for x in 0..grid.width {
+                    data.push(sample(
+                        grid.world_origin_xy[0] + (x as f32 + 0.5) * grid.cell_size,
+                        grid.world_origin_xy[1] + (y as f32 + 0.5) * grid.cell_size,
+                    ));
+                }
+            }
+            data.into()
+        });
+    }
+
+    pub fn object_look(&mut self, center: &Coord3D, radius: f32, mask: PlayerMask) {
+        self.stamp_object_sight(center, radius, mask, true);
+    }
+
+    fn stamp_object_sight(&mut self, center: &Coord3D, radius: f32, mask: PlayerMask, add: bool) {
+        let Some(grid) = self.shroud_grid.as_mut() else {
+            return;
+        };
+        let (x, y) = grid.world_to_signed_cell(center);
+        let Some(data) = grid
+            .sight_terrain
+            .as_ref()
+            .filter(|_| x >= 0 && y >= 0 && x < grid.width as i32 && y < grid.height as i32)
+        else {
+            if add {
+                self.do_shroud_reveal(center, radius, mask)
+            } else {
+                self.undo_shroud_reveal(center, radius, mask)
+            }
+            return;
+        };
+        let (w, h) = (grid.width, grid.height);
+        let mut changed = [false; MAX_PLAYER_COUNT];
+        let cell_size = grid.cell_size;
+        let range = grid.world_to_cell_dist(radius);
+        let origin = data[y as usize * w + x as usize].0;
+        let eye = center.z.max(origin) + 4.;
+        // Elevated aircraft see over the lip. The terrain below a scout
+        // never gives it vision through a higher ridge on the far side.
+        DiscreteCircle::draw_circle_at(x, y, range, |left, right, row| {
+            if row < 0 || row >= h as i32 {
+                return;
+            }
+            for col in left.max(0)..=right.min(w as i32 - 1) {
+                let dx = col - x;
+                let dy = row - y;
+                let steps = dx.abs().max(dy.abs());
+                let mut prev = origin;
+                let mut cliff = data[y as usize * w + x as usize].1;
+                let mut seen = true;
+                for i in 1..=steps {
+                    let u = x + (dx * i + dx.signum() * (steps / 2)) / steps;
+                    let v = y + (dy * i + dy.signum() * (steps / 2)) / steps;
+                    let (z, rock) = data[v as usize * w + u as usize];
+                    if z > eye && (z - prev > cell_size * 0.55 || ((cliff || rock) && z - prev > 1.)) {
+                        seen = false;
+                        break;
+                    }
+                    cliff = rock;
+                    prev = z;
+                }
+                if !seen {
+                    continue;
+                }
+                let cell = &mut grid.cells[row as usize * w + col as usize];
+                let mut players = mask;
+                while players != 0 {
+                    let p = players.trailing_zeros() as usize;
+                    players &= players - 1;
+                    if p < MAX_PLAYER_COUNT {
+                        changed[p] |= if add {
+                            cell.add_looker(p)
+                        } else {
+                            cell.remove_looker(p)
+                        };
+                    }
+                }
+            }
+        });
+        for (p, dirty) in changed.into_iter().enumerate() {
+            grid.invalidate_cell_status_views(p, dirty);
+        }
+    }
+
+    pub fn queue_object_unlook(
+        &mut self,
+        center: &Coord3D,
+        radius: f32,
+        mask: PlayerMask,
+        duration: u32,
+        frame: u32,
+    ) {
+        self.pending_undo_shroud_reveals.push_back(SightingInfo {
+            where_pos: *center,
+            how_far: radius,
+            for_whom: mask,
+            expiration_frame: frame.wrapping_add(duration),
+            object_look: true,
+        });
     }
 
     /// Initialize from this map's admitted C++ XY extent (Rust XZ).
@@ -3262,6 +3424,7 @@ impl ShroudManager {
         current_frame: u32,
     ) {
         let sighting = SightingInfo {
+            object_look: false,
             where_pos: *center,
             how_far: radius,
             for_whom: player_mask,
@@ -3306,7 +3469,11 @@ impl ShroudManager {
                     .pending_undo_shroud_reveals
                     .pop_front()
                     .expect("front checked");
-                self.undo_shroud_reveal(&sighting.where_pos, sighting.how_far, sighting.for_whom);
+                if sighting.object_look {
+                    self.stamp_object_sight(&sighting.where_pos, sighting.how_far, sighting.for_whom, false);
+                } else {
+                    self.undo_shroud_reveal(&sighting.where_pos, sighting.how_far, sighting.for_whom);
+                }
             } else {
                 break;
             }
@@ -3488,4 +3655,38 @@ mod receiving_prop_shroud_tests {
             .add_shrouder(0);
         assert_ne!(digest(&b), after_looker);
     }
+}
+
+#[test]
+fn hillside_scout_ramp_aircraft_and_delayed_unlook_are_independent() {
+    let mut m = ShroudManager::new();
+    m.init_shroud_grid_at_origin_with_cell_size([0., 0.], 100., 60., 10.)
+        .unwrap();
+    m.sample_sight_terrain(|x, y| {
+        if y < 20. {
+            (if x < 40. { 0. } else { 24. }, (40.0..50.).contains(&x))
+        } else {
+            (((x - 15.) * 0.4).clamp(0., 24.), false)
+        }
+    });
+    let low = Coord3D::new(15., 5., 0.);
+    let high = Coord3D::new(65., 5., 24.);
+    m.object_look(&low, 70., 1);
+    assert!(m.is_position_visible(0, &low));
+    assert!(!m.is_position_visible(0, &high));
+    m.object_look(&high, 70., 2);
+    assert!(m.is_position_visible(1, &low));
+    m.object_look(&Coord3D::new(15., 45., 0.), 70., 4);
+    assert!(m.is_position_visible(2, &Coord3D::new(65., 45., 20.)));
+    m.object_look(&Coord3D::new(15., 5., 50.), 70., 8);
+    assert!(m.is_position_visible(3, &high));
+    m.do_shroud_reveal(&high, 10., 1);
+    m.queue_object_unlook(&low, 70., 1, 3, 0);
+    let snap = m.snapshot_state();
+    m.replace_state_owned(&snap, 0).unwrap();
+    m.process_pending_undo_shroud_reveals(4);
+    assert!(!m.is_position_visible(0, &low));
+    assert!(m.is_position_visible(0, &high));
+    m.undo_shroud_reveal(&high, 10., 1);
+    assert!(!m.is_position_visible(0, &high));
 }

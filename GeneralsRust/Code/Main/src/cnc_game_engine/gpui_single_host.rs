@@ -718,12 +718,28 @@ impl GeneralsGpuiHostView {
         let started = Instant::now();
         let mut update_ms = 0.;
         let projection = if let Some(engine) = self.engine.as_mut() {
+            self.build_plans.run_schedule(engine);
             // The same opt-in, per-process test channel as the Winit host.
             // A normal GPUI session neither polls files nor builds snapshots.
             if let Some(bridge) = self.runtime_bridge.as_mut() {
                 for command in bridge.drain_commands() {
                     // Debug playtests can target this window without moving
                     // the system pointer or sending input to other apps.
+                    #[cfg(debug_assertions)]
+                    if let Some(code) = command.strip_prefix("gpui_blueprint|") {
+                        let (anchor, code) = code.split_once('|').and_then(|(coords, code)| {
+                            let (x, z) = coords.split_once(',')?;
+                            let point = glam::Vec3::new(x.parse().ok()?, 0., z.parse().ok()?);
+                            point.is_finite().then_some((Some(point), code))
+                        }).unwrap_or((None, code));
+                        self.build_plans.import_code(engine, code, anchor);
+                        continue;
+                    }
+                    #[cfg(debug_assertions)]
+                    if command == "gpui_queue_blueprint" {
+                        self.build_plans.probe_queue(engine);
+                        continue;
+                    }
                     #[cfg(debug_assertions)]
                     if let Some(args) = command.strip_prefix("gpui_pointer|") {
                         if let Some((position, click)) = probe_pointer(args, window.viewport_size()) {
@@ -1807,7 +1823,19 @@ impl GeneralsGpuiHostView {
                 window.prevent_default();
                 cx.stop_propagation();
             }))
-            .on_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, _, _| {
+            .on_key_down(cx.listener(|view, ev: &gpui::KeyDownEvent, window, cx| {
+                if !ev.is_held
+                    && !view.menu_visible
+                    && view.held_buttons.is_empty()
+                    && let Some(engine) = view.engine.as_mut()
+                    && view.build_plans.clipboard_key(engine, &ev.keystroke, cx)
+                {
+                    view.translated.insert(ev.keystroke.key.clone(), None);
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    cx.notify();
+                    return;
+                }
                 view.forward_key(&ev.keystroke, true, ev.is_held);
             }))
             .on_key_up(cx.listener(|view, ev: &gpui::KeyUpEvent, _, _| {

@@ -77,7 +77,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
                 crate::game_logic::host_gamedata_lobby_residual::UNLOOK_PERSIST_DURATION_FRAMES_RESIDUAL
                     .max(0) as u32;
             let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
-            shroud.queue_undo_shroud_reveal(
+            shroud.queue_object_unlook(
                 &prev.center,
                 prev.range,
                 prev.mask,
@@ -99,7 +99,7 @@ impl OwnedObjectDeathPartitionHost<'_> {
         Self::unlook(shroud, frame, receipts, id);
         let center = Self::shroud_center(position);
         let mut shroud = shroud.lock().unwrap_or_else(|error| error.into_inner());
-        shroud.do_shroud_reveal(&center, range, mask);
+        shroud.object_look(&center, range, mask);
         receipts.record(id, Sighting { center, range, mask });
     }
 

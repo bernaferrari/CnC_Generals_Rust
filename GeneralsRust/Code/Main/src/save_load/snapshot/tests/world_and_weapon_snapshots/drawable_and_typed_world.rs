@@ -498,6 +498,7 @@ fn typed_world_round_trips_exact_shroud_tail() {
             ],
         }),
         pending_undo_shroud_reveals: vec![ShroudPendingUndoRevealSnapshot {
+            object_look: false,
             where_pos: [12.0, 0.0, -8.0],
             how_far: 75.0,
             for_whom: 5,

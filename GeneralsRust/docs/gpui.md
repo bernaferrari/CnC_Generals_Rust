@@ -95,12 +95,18 @@ In Snap mode the faint outer tiles show **candidate centers** for the selected b
 
 **Shift-drag** from the first site to preview up to 12 buildings. Release the mouse while holding Shift to queue the green sites in order. Red sites are skipped without moving the rest. Spacing follows the rotated footprint and any required factory exit clearance. Press R or Shift + R before starting to choose the facing. This works with or without snapping in Modern GPUI single-player and skirmish games. Walls keep their own line tool. Normal placement checks and costs still apply when each order runs. Queued sites do not reserve resources.
 
+### High ground and sight
+
+In offline games a steep uphill step or a rising cliff blocks a ground scout’s view across the ridge. A gradual ramp can carry sight uphill along its length. High ground can see downhill, and aircraft can see over terrain below them. Radar and satellite reveals retain their circular coverage. Previously explored terrain keeps its normal fog history.
+
 ### Planning and recovery
 
 Use Modern controls and the native GPUI HUD in offline matches. The clipboard and staged orders reset each match. Named layouts and the four shortcut slots are stored in your profile in `BuildLibrary.json`.
 
 | Action | Control |
 | --- | --- |
+| Share selected buildings or a preview | Ctrl + C, Cmd + C or Share |
+| Preview a [blueprint code](blueprints/README.md) | Ctrl + V or Cmd + V over the map |
 | Pin a building or saved layout | Ctrl + Alt + 1–4 while placing or hovering your building or previewing a saved layout |
 | Save a staged layout | Save or Ctrl + Alt + S, then type a name and press Enter. Esc cancels |
 | Cycle saved layouts | Library or Ctrl + Alt + L. This replaces the staged preview |
@@ -340,3 +346,5 @@ With the campaign briefing open, close it with the mouse. Pause and load a skirm
 ### Window-local HUD checks
 
 In debug builds with the GPUI runtime host enabled, send `gpui_pointer|move|806|265` or `gpui_pointer|click|870|442` to the session control file. Coordinates are logical pixels from the content area’s upper left. The host dispatches these events to its own GPUI window without moving the system pointer. For the right HUD at 960 × 600, select the USA builder and check that the first position shows the command description to the left of the grid. The second position should clear the selection on empty terrain between the two panels.
+
+For an offline debug playtest, send `gpui_blueprint|GEN1:…` to preview a code at the pointer. Use `gpui_blueprint|1290,1840|GEN1:…` to anchor it at world X and Z when testing without pointer input. Send `gpui_queue_blueprint` separately to exercise the Queue button. The log reports staged sites, unissued sites and deferred requests.

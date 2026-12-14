@@ -293,6 +293,26 @@ impl GameLogic {
         self.install_receiving_partition_grid(prepared, true)
     }
 
+    pub(in crate::game_logic) fn ensure_sight_terrain(
+        &self,
+        shroud: &mut generals_sim::shroud::ShroudManager,
+    ) {
+        if shroud.needs_sight_terrain()
+            && matches!(
+                self.game_mode(),
+                GameMode::Skirmish | GameMode::SinglePlayer | GameMode::Replay
+            )
+        {
+            let terrain = self.world_services.terrain().read().unwrap_or_else(|e| e.into_inner());
+            let map = terrain.height_map();
+            if map.has_height_map() {
+                shroud.sample_sight_terrain(|x, z| {
+                    (map.get_ground_height(x, z, None), map.is_cliff_cell(x, z))
+                });
+            }
+        }
+    }
+
     fn install_receiving_partition_grid(
         &mut self,
         prepared: generals_sim::shroud::PreparedShroudGrid,
@@ -306,6 +326,7 @@ impl GameLogic {
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned".to_string())?;
         shroud.install_prepared_shroud_grid(prepared);
+        self.ensure_sight_terrain(&mut shroud);
         self.partition_manager.configure_grid_from_shroud(&shroud);
         drop(shroud);
         {
@@ -342,6 +363,7 @@ impl GameLogic {
             .lock()
             .map_err(|_| "receiving shroud owner is poisoned".to_string())?;
         shroud.replace_state_owned(snapshot, frame)?;
+        self.ensure_sight_terrain(&mut shroud);
         // The saved grid already includes these writes. Install their receipts
         // without applying them again, so later movement can undo them exactly.
         self.sightings = object_sightings.restore();

@@ -165,6 +165,7 @@ impl GameLogic {
             Err(_) => return,
         };
 
+        self.ensure_sight_terrain(&mut shroud_mgr);
         let persist = host_unlook_persist_frames();
         let frame = self.frame;
         shroud_mgr.process_pending_undo_shroud_reveals(frame);
@@ -333,7 +334,7 @@ impl GameLogic {
             for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
                 layer.retire_unseen(|old| {
                     shroud_mgr
-                        .queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                        .queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
                 });
             }
             self.sightings.cover.retire_unseen(|old| {
@@ -658,7 +659,7 @@ impl GameLogic {
         if object.blocked {
             for layer in [&mut self.sightings.look, &mut self.sightings.reveal_all] {
                 layer.remove_incremental(&object.id, |old| {
-                    shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                    shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
                 });
             }
             return;
@@ -683,7 +684,7 @@ impl GameLogic {
             );
         } else {
             self.sightings.look.remove_incremental(&object.id, |old| {
-                shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
             });
         }
         if object.reveal_all_range > 0.0
@@ -705,7 +706,7 @@ impl GameLogic {
             self.sightings
                 .reveal_all
                 .remove_incremental(&object.id, |old| {
-                    shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+                    shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
                 });
         }
     }

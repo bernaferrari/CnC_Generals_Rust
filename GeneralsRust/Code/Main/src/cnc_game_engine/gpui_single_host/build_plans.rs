@@ -1,6 +1,7 @@
 //! Modern GPUI planning is local to one view and match. Copying, staging and
 //! undoing plans never enqueue simulation commands. Only explicit confirmation
 //! goes through the same builder picker and placement checks as ordinary play.
+mod blueprint;
 use super::native_commands::HudTip;
 use super::*;
 use glam::Vec3;
@@ -14,6 +15,8 @@ struct Building {
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Site {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    jobs: Vec<blueprint::Job>,
     building: Building,
     position: Vec3,
 }
@@ -23,6 +26,7 @@ pub(super) struct BuildPlans {
     session: Option<(u64, u32)>,
     last_tick: u32,
     library: Library,
+    schedule: blueprint::Schedule,
     loaded: bool,
     naming: Option<String>,
     saved_index: usize,
@@ -55,6 +59,8 @@ fn available(engine: &CnCGameEngine) -> bool {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Action {
+    CancelJobs,
+    Share,
     Save,
     Library,
     Pin(usize),
@@ -258,6 +264,17 @@ impl BuildPlans {
         self.apply_at(engine, action, None)
     }
 
+    #[cfg(debug_assertions)]
+    pub(super) fn probe_queue(&mut self, engine: &mut CnCGameEngine) {
+        let staged = self.staged.len();
+        self.apply(engine, Action::Queue);
+        log::info!(
+            "Blueprint probe: staged={staged} remaining={} deferred={}",
+            self.staged.len(),
+            self.schedule.count()
+        );
+    }
+
     fn apply(&mut self, engine: &mut CnCGameEngine, action: Action) -> bool {
         // A toolbar click is over the HUD. Put the preview in the usable viewport.
         let (x, y, w, h) = engine.game_logic.session_view.camera.viewport.pixel_rect();
@@ -285,6 +302,7 @@ impl BuildPlans {
             let obj = engine.presentation_ro(id)?;
             (obj.is_structure && !obj.destroyed && !obj.sold && frame.is_owned_by_local(obj)).then(
                 || Site {
+                    jobs: blueprint::copy_jobs(&engine.game_logic, id),
                     building: Building {
                         template: obj.template_name.clone(),
                         facing: obj.orientation,
@@ -294,6 +312,11 @@ impl BuildPlans {
             )
         };
         match action {
+            Action::CancelJobs => {
+                self.schedule = Default::default();
+                engine.host_push_info_message("Future blueprint purchases cancelled");
+            }
+            Action::Share => return false,
             Action::Save => {
                 if self.staged.is_empty() {
                     return false;
@@ -439,12 +462,39 @@ impl BuildPlans {
                 if engine.pending_structure_placement.is_some() || self.staged.is_empty() {
                     return false;
                 }
-                let sites = self
-                    .staged
-                    .iter()
-                    .map(|s| (s.building.template.clone(), s.building.facing, s.position))
-                    .collect::<Vec<_>>();
-                self.remove_issued(&engine.queue_layout_sites(&sites));
+                let mut accepted = vec![false; self.staged.len()];
+                let mut sites = Vec::new();
+                let mut indices = Vec::new();
+                for (i, site) in self.staged.iter().enumerate() {
+                    if self.schedule.wait_for_unlock(engine, site) {
+                        accepted[i] = true;
+                    } else {
+                        indices.push(i);
+                        sites.push((
+                            site.building.template.clone(),
+                            site.building.facing,
+                            site.position,
+                        ));
+                    }
+                }
+                let waiting = self.staged.len() - sites.len();
+                if !sites.is_empty() {
+                    for (i, ok) in indices.into_iter().zip(engine.queue_layout_sites(&sites)) {
+                        if ok {
+                            self.schedule
+                                .add(&self.staged[i], engine.game_logic.get_current_frame());
+                        }
+                        accepted[i] = ok;
+                    }
+                }
+                if waiting == 1 {
+                    engine.host_push_info_message("Waiting for prerequisites");
+                } else if waiting > 1 {
+                    engine.host_push_info_message(&format!(
+                        "Waiting for prerequisites · {waiting} sites"
+                    ));
+                }
+                self.remove_issued(&accepted);
             }
             Action::Rotate(_)
             | Action::Flip(_)
@@ -551,7 +601,9 @@ impl GeneralsGpuiHostView {
         let pinned = plans.library.favorites.iter().flatten().count()
             + plans.library.pinned_layouts.iter().flatten().count();
         let show_library = !plans.library.layouts.is_empty();
-        if next.is_none()
+        let pending_jobs = plans.schedule.count();
+        if pending_jobs == 0
+            && next.is_none()
             && queued.is_empty()
             && !placing
             && !((pinned > 0 || show_library)
@@ -574,13 +626,14 @@ impl GeneralsGpuiHostView {
         } else {
             10.
         };
-        let queue_only = !placing && !queued.is_empty() && pinned == 0;
+        let queue_only = !placing && !queued.is_empty() && pinned == 0 && pending_jobs == 0;
         let width = (w * sx - 20.).min(if queue_only {
             212.
         } else if next.is_some() {
             510.
         } else {
-            (124. * (pinned + usize::from(show_library)) as f32).min(420.)
+            (124. * (pinned + usize::from(show_library) + usize::from(pending_jobs > 0)) as f32)
+                .min(420.)
         });
         let mut strip = div()
             .absolute()
@@ -644,7 +697,11 @@ impl GeneralsGpuiHostView {
                     if let Some(engine) = view.engine.as_mut()
                         && engine.host_direct_visual_world_epoch == epoch
                     {
-                        view.build_plans.apply(engine, action);
+                        if action == Action::Share {
+                            view.build_plans.share(engine, cx);
+                        } else {
+                            view.build_plans.apply(engine, action);
+                        }
                         cx.notify();
                     }
                 }))
@@ -725,6 +782,15 @@ impl GeneralsGpuiHostView {
         if let Some(site) = next {
             let name = engine.hud_template_label(&site.building.template);
             let row = || div().w_full().flex().items_center().gap(px(4.)).h(px(24.));
+            let jobs: Vec<_> = plans
+                .staged
+                .iter()
+                .flat_map(|s| &s.jobs)
+                .map(|job| match job {
+                    blueprint::Job::Unit(n) => engine.hud_template_label(n),
+                    blueprint::Job::Upgrade(n) => n.clone(),
+                })
+                .collect();
             let primary = row()
                 .child(
                     div()
@@ -741,9 +807,9 @@ impl GeneralsGpuiHostView {
                 ))
                 .child(button(
                     11,
-                    "Queue layout".into(),
+                    if jobs.is_empty(){"Queue layout".into()}else{format!("Queue + {}",jobs.len())},
                     Action::Queue,
-                    "Schedule sites in numbered order. Unavailable sites stay in the plan.".into(),
+                    if jobs.is_empty(){"Schedule nearby builders. Unavailable sites stay in the plan.".into()}else{format!("Also buy {} and required upgrades when ready. Build next places only the building.",jobs.join(", "))},
                 ))
                 .child(button(
                     7,
@@ -803,6 +869,12 @@ impl GeneralsGpuiHostView {
                         .into(),
                 ));
             }
+            edits = edits.child(button(
+                18,
+                "Share".into(),
+                Action::Share,
+                "Copy a blueprint code · Ctrl or Cmd + C. Paste codes with Ctrl or Cmd + V.".into(),
+            ));
             if let Some(name) = &plans.naming {
                 strip = strip
                     .child(
@@ -993,6 +1065,18 @@ impl GeneralsGpuiHostView {
                 }));
             return Some(layer.child(toggle).into_any_element());
         } else {
+            if pending_jobs > 0 {
+                strip = strip.child(button(
+                    19,
+                    if pending_jobs == 1 {
+                        "Cancel job".into()
+                    } else {
+                        format!("Cancel {pending_jobs} jobs")
+                    },
+                    Action::CancelJobs,
+                    "Cancel future purchases. Paid orders stay in the factory queue.".into(),
+                ));
+            }
             for (i, b) in plans.library.favorites.iter().enumerate() {
                 let n = i + 1;
                 if let Some(name) = plans.library.pinned_layouts[i]
@@ -1157,6 +1241,7 @@ mod tests {
         let mut plans = BuildPlans::default();
         plans.observe(3, 1, 40);
         let site = |position| Site {
+            jobs: vec![],
             building: Building {
                 template: "Power".into(),
                 facing: 1.4,
@@ -1176,10 +1261,11 @@ mod tests {
         assert!(plans.staged.is_empty() && plans.layouts.is_empty());
     }
 
-    fn layout(span: f32) -> Vec<Site> {
+    pub(super) fn layout(span: f32) -> Vec<Site> {
         [Vec3::ZERO, Vec3::new(span, 0., 5.), Vec3::new(0., 0., 40.)]
             .into_iter()
             .map(|position| Site {
+                jobs: vec![],
                 building: Building {
                     template: "Power".into(),
                     facing: 0.,

@@ -46,6 +46,11 @@ fn fs_ground(in: VertexOutput) -> @location(0) vec4f {
     let up = abs(normal.y) * inverseSqrt(max(dot(normal, normal), 1e-14));
     let cliff = 1.0 - smoothstep(0.52, 0.96, up);
     let center = sample_projected_shroud(shroud_texture, shroud_sampler, shroud, p.xz);
+    // Explicit map tints already encode the desired ground lighting. Keep
+    // their authored border, clear cells and interpolation identical to objects.
+    if any(shroud.tint.rgb != vec3f(1.0)) {
+        return vec4f(center, 1.);
+    }
     let step = shroud.cell_size * mix(0.88, 0.30, cliff);
     let dx = vec2f(step, 0.);
     let dz = dx.yx;

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generals • Blueprint editor</title>
+<style>
+*{box-sizing:border-box}
+body{background:#091520;color:#e5edf3;font:16px/1.5 system-ui;margin:6vh auto;padding:0 5%;max-width:1160px}
+small{color:#ffcf82;font-weight:700;letter-spacing:.15em}
+h1{margin:.15em 0 1em;font-size:clamp(28px,4vw,42px)}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:28px}
+label,h2{display:block;font-size:17px;font-weight:650;margin:0 0 10px}
+textarea{display:block;width:100%;padding:16px;background:#0e2030;color:#d5e4ee;border:1px solid #456279;border-radius:6px;font:14px/1.5 ui-monospace,monospace;resize:vertical}
+button{cursor:pointer;background:#ffcf82;color:#101b27;border:none;border-radius:5px;padding:10px 16px;margin:12px 6px 20px 0;font:600 15px system-ui}
+.secondary{background:#234159;color:#e7f0f6}
+ol{padding-left:1.5em}li{margin:8px 0;overflow-wrap:anywhere}li::marker,output{color:#ffcf82}
+span,p{color:#afc5d6}span{display:block;font-size:14px}
+</style>
+<small>GENERALS &nbsp; / &nbsp; GEN1</small>
+<h1>Blueprint editor</h1>
+<main>
+<section>
+<label for="code">Share code</label>
+<textarea id="code" rows="5" spellcheck="false" placeholder="Paste a GEN1 code"></textarea>
+<button id="preview">Preview code</button>
+<button id="copy" class="secondary">Copy code</button>
+<h2>Planned structures</h2>
+<ol></ol>
+<output aria-live="polite"></output>
+<p>Paste the code over the battlefield with Ctrl+V or Cmd+V. The game checks your commander, available builders and terrain before construction.</p>
+</section>
+<section>
+<label for="plan">Layout and production orders</label>
+<textarea id="plan" rows="24" spellcheck="false"></textarea>
+<button id="generate">Generate code</button>
+<button id="example" class="secondary">Load USA example</button>
+</section>
+</main>
+<script type="module">
+import {encodeBlueprint,decodeBlueprint} from "./codec.mjs"
+const get = selector => document.querySelector(selector)
+const code = get("#code"), plan = get("#plan"), list = get("ol"), status = get("output")
+function show(sites) {
+  list.replaceChildren()
+  for (const {building, position, jobs = []} of sites) {
+    const item = document.createElement("li")
+    item.textContent = building.template
+    const detail = document.createElement("span")
+    detail.textContent = [`X ${position[0]} · Z ${position[2]}`, ...jobs.map(j=>j.unit ?? j.upgrade)].join(" → ")
+    item.append(detail)
+    list.append(item)
+  }
+  status.textContent = ""
+}
+async function generate() {
+  try {
+    const sites = JSON.parse(plan.value)
+    code.value = await encodeBlueprint(sites)
+    show(sites)
+  } catch { status.textContent = "Check the layout and limits. No code generated." }
+}
+get("#preview").onclick = async () => {
+  try {
+    const sites = await decodeBlueprint(code.value)
+    plan.value = JSON.stringify(sites,null,2)
+    show(sites)
+  } catch { status.textContent = "Invalid code. Check that you copied the entire string." }
+}
+get("#copy").onclick = async () => {
+  try {
+    await decodeBlueprint(code.value)
+    try { await navigator.clipboard.writeText(code.value.trim()); status.textContent = "Code copied." }
+    catch { code.select(); status.textContent = "Press Ctrl+C or Cmd+C to copy." }
+  } catch { status.textContent = "Enter or generate a valid code first." }
+}
+plan.oninput = () => { code.value = ""; list.replaceChildren(); status.textContent = "Generate a new code to apply edits." }
+code.oninput = () => { list.replaceChildren(); status.textContent = "Preview the code to load it into the editor." }
+get("#generate").onclick = generate
+get("#example").onclick = async () => {
+  plan.value = await (await fetch("./air-base.json")).text()
+  await generate()
+}
+await get("#example").onclick()
+</script>
+</html>

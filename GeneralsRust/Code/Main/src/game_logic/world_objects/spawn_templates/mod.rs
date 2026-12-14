@@ -227,9 +227,9 @@ fn restamp_host_partition_look(
 ) {
     layer.visit(id, generals_sim::shroud::Sighting { center, range, mask }, |previous| {
         if let Some(old) = previous {
-            shroud.queue_undo_shroud_reveal(&old.center, old.range, old.mask, persist, frame);
+            shroud.queue_object_unlook(&old.center, old.range, old.mask, persist, frame);
         }
-        shroud.do_shroud_reveal(&center, range, mask);
+        shroud.object_look(&center, range, mask);
     });
 }
 

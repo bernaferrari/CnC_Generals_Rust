@@ -64,6 +64,7 @@ hot-reload = []
 compressed-assets = []
 
 [dependencies]
+base64.workspace = true
 tempfile = { workspace = true }
 flate2 = { workspace = true }
 generals_map = { path = "../GameEngine/Map" }
@@ -288,7 +289,6 @@ web-time = "1.1"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"
 wasm-bindgen = "0.2"
-base64.workspace = true
 web-sys = { version = "0.3", features = ["DomException", "Navigator", "Response", "Storage", "UserActivation", "Window", "console"] }
 
 [target.'cfg(windows)'.build-dependencies]
