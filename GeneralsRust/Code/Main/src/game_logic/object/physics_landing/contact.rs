@@ -53,6 +53,7 @@ pub(in crate::game_logic) struct LandingTail {
 }
 pub(in crate::game_logic) enum MotionContact {
     Start(f32),
+    Swept(f32, glam::Vec3),
     AfterBounce(LandingTail),
     AfterPosition {
         ground_y: f32,
@@ -404,6 +405,68 @@ impl Object {
         self.stamp_airborne_target_from_locomotor();
         ContactStep::Complete(())
     }
+    // Only locomotor travel uses units/second. Wrecks inherit that
+    // speed once, then keep their velocity in physics units per tick.
+    fn wreck_velocity(&self, frame: u32) -> Option<glam::Vec3> {
+        if self.is_alive() || self.horizontal_stepped_frame? == frame {
+            return None;
+        }
+        let v = self.movement.velocity;
+        Some(glam::Vec3::new(v.x / 30., v.y, v.z / 30.))
+    }
+
+    pub(in crate::game_logic) fn motion_destination(&self, frame: u32) -> glam::Vec3 {
+        let old_pos = self.get_position();
+        let already_stepped_horiz = self.horizontal_stepped_frame == Some(frame);
+        let v = self.wreck_velocity(frame).unwrap_or(self.movement.velocity);
+        let marching = match self
+            .artillery_barrage_transport
+            .as_ref()
+            .filter(|_| self.is_alive())
+        {
+            // Delivery owns steering. Physics integrates horizontal
+            // movement for carriers with an authored wing locomotor.
+            Some(flight) => !flight.uses_wing_physics(),
+            None => {
+                self.is_alive()
+                    && (self.movement.target_position.is_some()
+                        || !self.movement.path.is_empty()
+                        || (self.locomotor_goal_type == LocoGoalType::Angle
+                            && self.min_speed > 0.0))
+            }
+        };
+        let vertical = if self.loco_appearance == LocomotorAppearance::Thrust {
+            v.y / 30.
+        } else {
+            v.y
+        };
+        if self.is_braking && self.is_kind_of(KindOf::Projectile) {
+            old_pos
+        } else if self.is_braking {
+            old_pos + glam::Vec3::new(0., vertical, 0.)
+        } else if self.loco_appearance == LocomotorAppearance::Thrust {
+            old_pos + v / 30.
+        } else if marching || already_stepped_horiz {
+            old_pos + glam::Vec3::new(0., vertical, 0.)
+        } else if matches!(
+            self.loco_appearance,
+            LocomotorAppearance::Hover | LocomotorAppearance::Wings
+        ) && self.selected_locomotor_definition.is_some()
+            && self.horizontal_stepped_frame.is_some()
+            && self.is_alive()
+            && self.artillery_barrage_transport.is_none()
+            && self.shock.stun_frames == 0
+        {
+            // C++ Hover / Wings maintain horizontal velocity in host
+            // units/second while coasting after waypoint arrival;
+            // integrate at 1/30s per logic frame so ships and aircraft
+            // glide smoothly instead of jumping 30x in one tick.
+            old_pos + glam::Vec3::new(v.x / 30., vertical, v.z / 30.)
+        } else {
+            old_pos + v
+        }
+    }
+
     pub(in crate::game_logic) fn step_motion_contact(
         &mut self,
         state: MotionContact,
@@ -431,7 +494,7 @@ impl Object {
         audio: &mut crate::game_logic::ObjectAudio<'_>,
     ) -> ContactStep<MotionContact, bool> {
         match state {
-            MotionContact::Start(ground_y) => {
+            MotionContact::Start(ground_y) | MotionContact::Swept(ground_y, _) => {
                 self.apply_leftover_taxiing_locomotor_set(locomotors);
 
                 self.ground_height = ground_y;
@@ -470,57 +533,17 @@ impl Object {
                 // Applying `old_pos + v` here treats per-second velocity as per-frame
                 // and ~25x retail speed. Only integrate leftover Y / shock here when
                 // the unit is not already path-marching this frame.
-                let already_stepped_horiz = self.horizontal_stepped_frame == Some(frame);
-                if !self.is_alive() && !already_stepped_horiz && self.horizontal_stepped_frame.take().is_some() {
-                    self.movement.velocity.x /= 30.0;
-                    self.movement.velocity.z /= 30.0;
+                if let Some(v) = self.wreck_velocity(frame) {
+                    self.horizontal_stepped_frame = None;
+                    self.movement.velocity = v;
                     self.movement.clear_path();
                     self.movement.target_position = None;
                     self.invalidate_velocity_magnitude();
                 }
                 let v = self.movement.velocity;
-                let marching = match self
-                    .artillery_barrage_transport
-                    .as_ref()
-                    .filter(|_| self.is_alive())
-                {
-                    // Delivery owns steering. Physics integrates horizontal
-                    // movement for carriers with an authored wing locomotor.
-                    Some(flight) => !flight.uses_wing_physics(),
-                    None => {
-                        self.is_alive()
-                            && (self.movement.target_position.is_some()
-                                || !self.movement.path.is_empty()
-                                || (self.locomotor_goal_type == LocoGoalType::Angle
-                                    && self.min_speed > 0.0))
-                    }
-                };
-                let vertical = if self.loco_appearance == LocomotorAppearance::Thrust {
-                    v.y / 30.
-                } else {
-                    v.y
-                };
-                let mut new_pos = if self.is_braking && self.is_kind_of(KindOf::Projectile) {
-                    old_pos
-                } else if self.is_braking {
-                    old_pos + glam::Vec3::new(0., vertical, 0.)
-                } else if self.loco_appearance == LocomotorAppearance::Thrust {
-                    old_pos + v / 30.
-                } else if marching || already_stepped_horiz {
-                    old_pos + glam::Vec3::new(0., vertical, 0.)
-                } else if matches!(
-                    self.loco_appearance,
-                    LocomotorAppearance::Hover | LocomotorAppearance::Wings
-                ) && self.selected_locomotor_definition.is_some()
-                    && self.shock.stun_frames == 0
-                {
-                    // C++ Hover / Wings maintain horizontal velocity in host
-                    // units/second while coasting after waypoint arrival;
-                    // integrate at 1/30s per logic frame so ships and aircraft
-                    // glide smoothly instead of jumping 30x in one tick.
-                    old_pos + glam::Vec3::new(v.x / 30., vertical, v.z / 30.)
-                } else {
-                    old_pos + v
+                let mut new_pos = match state {
+                    MotionContact::Swept(_, position) => position,
+                    _ => self.motion_destination(frame),
                 };
 
                 // YPR: stun tick already integrates while stunned (avoid double apply).

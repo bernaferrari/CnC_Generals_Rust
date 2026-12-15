@@ -559,7 +559,7 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
             }
             if obj.native_die_runtime.slow_death.is_some_and(|sd| sd.flight.is_airborne()) {
                 let first = *airborne_since.entry(obj.id).or_insert(tick);
-                assert!(tick - first < 120, "infantry {:?} stuck airborne at {:?}", obj.id, obj.get_position());
+                assert!(tick - first < 120, "infantry {:?} stuck airborne at {:?}, velocity {:?}, support {}, terrain {:?}, held {}", obj.id, obj.get_position(), obj.movement.velocity, obj.ground_height, world.terrain_height_at(obj.get_position()), obj.is_physics_held());
             } else if airborne_since.remove(&obj.id).is_some() {
                 landed += 1;
             }

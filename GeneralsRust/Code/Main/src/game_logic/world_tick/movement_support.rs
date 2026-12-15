@@ -2670,6 +2670,10 @@ impl GameLogic {
                                 let posed = obj.get_position();
                                 let entry_target = posed + (target_pos - current_pos);
                                 let cheated = obj.braking_cheat_step(posed, entry_target, dt);
+                                let _ = obj;
+                                let _ = flight_terrain;
+                                let cheated = self.sweep_locomotor_step(id, cheated, true);
+                                obj = self.objects.get_mut(&id).expect("swept mover");
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
                                     .object_integer_position(id.0);
@@ -2680,7 +2684,6 @@ impl GameLogic {
                                     trigger_position,
                                 );
                                 let _ = obj;
-                                let _ = flight_terrain;
                                 if !self.complete_owned_position_reaction(id, reaction, effects) {
                                     break 'unit;
                                 }
@@ -2741,6 +2744,10 @@ impl GameLogic {
                                         }
                                     }
                                 }
+                                let _ = obj;
+                                let _ = flight_terrain;
+                                stepped = self.sweep_locomotor_step(id, stepped, false);
+                                obj = self.objects.get_mut(&id).expect("swept mover");
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
                                     .object_integer_position(id.0);
@@ -2751,7 +2758,6 @@ impl GameLogic {
                                     trigger_position,
                                 );
                                 let _ = obj;
-                                let _ = flight_terrain;
                                 if !self.complete_owned_position_reaction(id, reaction, effects) {
                                     break 'unit;
                                 }
@@ -3111,6 +3117,10 @@ impl GameLogic {
                             flight_terrain.raw_ground(position, ground_height)
                         });
                         if let Some(position) = settled {
+                            let _ = obj;
+                            let _ = flight_terrain;
+                            let position = self.sweep_locomotor_step(id, position, true);
+                            obj = self.objects.get_mut(&id).expect("swept mover");
                             let trigger_position = self.host_trigger_world.lock()
                                 .unwrap_or_else(|error| error.into_inner())
                                 .object_integer_position(id.0);
@@ -3121,7 +3131,6 @@ impl GameLogic {
                                 trigger_position,
                             );
                             let _ = obj;
-                            let _ = flight_terrain;
                             if !self.complete_owned_position_reaction(id, reaction, effects) {
                                 break 'unit;
                             }

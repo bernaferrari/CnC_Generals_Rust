@@ -231,9 +231,10 @@ impl GameLogic {
             }) {
                 continue;
             }
+            let motion = self.swept_motion_start(id, ground_y);
             if let Err(err) = self.drive_owned_contact_with_effects(
                 id,
-                crate::game_logic::object::MotionContact::Start(ground_y),
+                motion,
                 Object::step_motion_contact_with_effects,
                 effects,
             ) {
@@ -329,14 +330,19 @@ impl GameLogic {
                 if let Some(first) = self.partition_manager.receiving_contact_object(object) {
                     let partition = &self.partition_manager;
                     let objects = &self.objects;
+                    let bounds = super::motion_sweep::ContactBounds::of(object);
                     partition.for_each_neighbor_id_in_coi_order(id.0, |other| {
+                        let Some(other_object) = objects.get(&ObjectId(other)) else {
+                            return;
+                        };
+                        // Reject disjoint bodies before storing pair keys and birth handles.
+                        if !bounds.may_touch(other_object) {
+                            return;
+                        }
                         let pair = (id.0.min(other), id.0.max(other));
                         if !seen.insert(pair) {
                             return;
                         }
-                        let Some(other_object) = objects.get(&ObjectId(other)) else {
-                            return;
-                        };
                         if let Some(second) = partition.receiving_contact_object(other_object) {
                             contacts.push(crate::game_logic::partition_manager::PartitionContact {
                                 first: first.clone(),

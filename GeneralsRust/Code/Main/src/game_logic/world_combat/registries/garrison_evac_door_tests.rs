@@ -171,6 +171,9 @@ fn firebase_exit_snaps_station_height_to_ground() {
         );
     }
     assert!(logic.evacuate_container_now(fb, false).unwrap());
+    // The exit order reserves the door on the passenger's next AI tick.
+    assert_eq!(logic.host_object(pax2).unwrap().ai_state(), AIState::Exiting);
+    logic.update_ai(&[pax2], 1.0 / 30.0).unwrap();
     let p2 = logic.host_object(pax2).unwrap();
     assert!(
         (p2.get_position().y - origin.y).abs() < 0.01,

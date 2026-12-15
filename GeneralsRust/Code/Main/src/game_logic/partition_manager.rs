@@ -512,6 +512,26 @@ impl PartitionManager {
         result
     }
 
+    /// Sweeps reduce to a minimum time of impact, independent of visit order.
+    /// Bound sparse diagonal queries by occupied cells, even far off the map.
+    pub(in crate::game_logic) fn visit_sweep_candidates(
+        &self, lo: glam::Vec3, hi: glam::Vec3, mut visit: impl FnMut(u32),
+    ) {
+        let (x0, z0) = self.receiving_cell_coords(lo.x, lo.z);
+        let (x1, z1) = self.receiving_cell_coords(hi.x, hi.z);
+        let area = (i64::from(x1) - i64::from(x0) + 1)
+            .saturating_mul(i64::from(z1) - i64::from(z0) + 1);
+        if area <= self.cells.len() as i64 {
+            self.for_each_in_xz_aabb(lo.x, hi.x, lo.z, hi.z, visit);
+        } else {
+            for (&(x, z), occupants) in &self.cells {
+                if (x0..=x1).contains(&x) && (z0..=z1).contains(&z) {
+                    for &id in occupants { visit(id); }
+                }
+            }
+        }
+    }
+
     /// Zero-allocation broadphase visitor for all objects in partition cells
     /// overlapping `[min_x..=max_x] x [min_z..=max_z]`. Objects spanning
     /// multiple cells may be visited more than once; callers selecting the

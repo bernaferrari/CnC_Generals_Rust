@@ -325,7 +325,7 @@ impl GameLogic {
         // animation and suspend all death deadlines indefinitely.
         let support = self.terrain_height_at(position)
             .unwrap_or_else(|| self.raw_terrain_ground_height_at(position));
-        let landed = position.y <= support + 0.05;
+        let landed = position.y <= self.contact_floor(&self.objects[&id], position, support) + 0.05;
         if landed {
             self.set_authored_slow_death_flight(
                 id,

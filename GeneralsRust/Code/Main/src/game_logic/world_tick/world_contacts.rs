@@ -330,7 +330,7 @@ impl GameLogic {
             return;
         }
         let grid = &self.pathfinding_system.grid;
-        let mut to = p + correction;
+        let (mut to, _) = self.sweep_travel(o, p + correction, Vec3::ZERO);
         let ground = if matches!(body, Body::Flying) {
             if !grid.is_valid_pos(grid.world_to_grid(to))
                 || self.authored_paradrop_owns_motion(id, o)

@@ -148,6 +148,9 @@ fn tunnel_network_residual_cross_exit_enter_a_evacuate_b() {
     });
     game_logic.process_commands();
 
+    // The exit order reserves the door on the passenger's next AI tick.
+    assert_eq!(game_logic.host_object(infantry_id).unwrap().ai_state(), AIState::Exiting);
+    game_logic.update_ai(&[infantry_id], 1.0 / 30.0).unwrap();
     let infantry = game_logic.host_object(infantry_id).expect("exited");
     assert_eq!(
         infantry.ai_state(),

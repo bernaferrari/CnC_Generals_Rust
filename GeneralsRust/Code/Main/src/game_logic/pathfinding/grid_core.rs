@@ -1402,9 +1402,9 @@ impl PathfindingGrid {
     pub(crate) fn solid_contact(&self, from: Vec3, to: Vec3, crush_fences: bool) -> Option<Vec3> {
         let mut cell = self.world_to_grid(from);
         let end = self.world_to_grid(to);
-        let solid = |c| self.cell_type(c) == PathfindCellType::Obstacle
+        let solid = |c| self.is_static_blocked(c)
             && !(crush_fences && self.is_obstacle_fence(c));
-        if cell == end || !self.is_valid_pos(cell) || !self.is_valid_pos(end) {
+        if cell == end || !self.is_valid_pos(cell) {
             return None;
         }
         let mut inside = solid(cell);
@@ -1423,9 +1423,13 @@ impl PathfindingGrid {
             };
             let tx = crossing(cell.x != end.x, from.x, d.x, corner.x);
             let ty = crossing(cell.y != end.y, from.z, d.z, corner.y);
+            // A diagonal move cannot squeeze through two touching wall corners.
+            let pinched = tx == ty && solid(GridPos {x:cell.x+sx,y:cell.y})
+                && solid(GridPos {x:cell.x,y:cell.y+sy});
             if tx <= ty { cell.x += sx; }
             if ty <= tx { cell.y += sy; }
-            let blocked = solid(cell);
+            if !self.is_valid_pos(cell) { return None; }
+            let blocked = pinched || solid(cell);
             if blocked && !inside {
                 let skin = 0.01 / d.x.abs().max(d.z.abs());
                 return Some(from + d * (tx.min(ty) - skin).clamp(0.0, 1.0));

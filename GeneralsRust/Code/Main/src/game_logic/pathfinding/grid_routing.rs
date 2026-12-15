@@ -628,7 +628,10 @@ impl PathfindingGrid {
             {
                 let (x, y) = object.pathfind_cur_cell;
                 let cell = GridPos::new(x, y);
-                if self.is_valid_pos(cell) {
+                // Object::xfer may already have claimed this cell before
+                // restoring the saved layer. Replaying that pose on the
+                // bridge would block two independent routes with one actor.
+                if self.is_valid_pos(cell) && self.ground_position_unit(cell) != object.id.0 {
                     let footprint = self.path_position_footprint(object);
                     self.stamp_path_position_cell(&footprint, cell);
                 }
