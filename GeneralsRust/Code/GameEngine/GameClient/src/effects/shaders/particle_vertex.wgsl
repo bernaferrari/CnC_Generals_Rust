@@ -46,6 +46,13 @@ fn expand_particle(
         right = vec3<f32>(1.0, 0.0, 0.0);
         if uniforms.source_z_up != 0u {
             up = vec3<f32>(0.0, 1.0, 0.0);
+            // A settled deposit supplies its supporting normal. Existing
+            // ground decals have a neutral plane and retain their XY axes.
+            if particle.contact_plane.z > 0.1 {
+                let n = normalize(particle.contact_plane.xyz);
+                right = normalize(vec3f(n.z, 0., -n.x));
+                up = cross(n, right);
+            }
         } else {
             up = vec3<f32>(0.0, 0.0, 1.0);
         }

@@ -604,7 +604,11 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
     let mut lifecycle = NativeParticleObjectLifecycle {
         object_is_live: &|_| true,
         object_pose: &|_| None,
-        ground_height: &|p| Some(ground(p)),
+        surface: &|p| Some(ParticleSurface {
+            height: ground(p),
+            normal: Vec3::new(-0.1, 0., 1.).normalize(),
+            water: None,
+        }),
         attached_object_lost: &mut |_, _, _| {},
     };
     let mut rebound = false;
@@ -618,7 +622,7 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
         rebound |= tick > 18 && p.velocity.z > 0.1;
         if tick == 60 {
             assert!(p.velocity.length() < 0.01);
-            assert!(p.size < 0.05);
+            assert!(p.deposited);
             assert_eq!(p.alpha, 1.0, "visual fade must preserve lifetime keys");
         }
     }

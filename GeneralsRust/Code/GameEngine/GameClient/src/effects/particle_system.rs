@@ -45,6 +45,8 @@ pub struct Particle {
     // Runtime state
     pub acceleration: Vec3,
     pub last_position: Vec3,
+    // Derived each tick from contact, never part of the native save payload.
+    pub(super) deposited: bool,
     pub lifetime_left: u32,
     pub create_timestamp: u32,
 
@@ -103,6 +105,7 @@ impl Particle {
             // Initialize runtime state
             acceleration: Vec3::ZERO,
             last_position: info.position,
+            deposited: false,
             lifetime_left: info.lifetime,
             create_timestamp,
 
@@ -167,6 +170,7 @@ impl Particle {
 
         // Interpolation history remains on the same particle owner.
         self.last_position = self.position;
+        self.deposited = false;
         generals_particles::integrate_translation(
             &mut self.position,
             &mut self.velocity,

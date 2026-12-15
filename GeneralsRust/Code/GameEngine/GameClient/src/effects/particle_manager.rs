@@ -13,13 +13,23 @@ use crate::core::DrawableId;
 use crate::effects::particle_ini_loader::ParticleSystemINIParser;
 use crate::system::SubsystemInterface;
 
+/// Z-up terrain sample from the same world that owns the particle.
+#[derive(Clone, Copy, Debug)]
+pub struct ParticleSurface {
+    pub height: f32,
+    pub normal: Vec3,
+    pub water: Option<f32>,
+}
+
+pub type ParticleSurfaceQuery<'a> = dyn Fn(Vec3) -> Option<ParticleSurface> + 'a;
+
 /// Borrowed capabilities for one receiving ParticleSystem update; never stored.
 /// Object existence belongs to the driving world, retirement receipts to its
 /// existing host registry. The actual manager retains destruction/drain clocks.
 pub struct NativeParticleObjectLifecycle<'a> {
     pub object_is_live: &'a dyn Fn(u32) -> bool,
     pub object_pose: &'a dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>,
-    pub ground_height: &'a dyn Fn(Vec3) -> Option<f32>,
+    pub surface: &'a ParticleSurfaceQuery<'a>,
     pub attached_object_lost: &'a mut dyn FnMut(&ParticleSystemOwner, u32, u32),
 }
 
@@ -1141,7 +1151,7 @@ impl ParticleSystemManager {
                     };
                     if emit_above_ground {
                         let ground = if let Some(owner) = lifecycle.as_deref() {
-                            (owner.ground_height)(info.position).unwrap_or(0.0)
+                            (owner.surface)(info.position).map_or(0., |s| s.height)
                         } else {
                             gamelogic::helpers::TheTerrainLogic::get()
                                 .map(|terrain| {
@@ -1233,7 +1243,7 @@ impl ParticleSystemManager {
                     .finish_emission_burst(cursor, &mut frame_random);
             }
 
-            let ground = lifecycle.as_deref().map(|owner| owner.ground_height);
+            let ground = lifecycle.as_deref().map(|owner| owner.surface);
             self.integrate_on_terrain(id, client_frame, ground)
                 .expect("current system remains admitted through integration");
             self.refresh_controlled_particle_origins(id);

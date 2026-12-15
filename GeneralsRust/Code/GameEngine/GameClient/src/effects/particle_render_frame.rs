@@ -231,6 +231,8 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
     impact_origin: Option<[f32; 2]>,
+    // Sorted indices of dry, physically settled grains in this draw batch.
+    deposits: Vec<usize>,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
@@ -590,6 +592,7 @@ impl ParticleRenderFrame {
         // immediately in `m_allParticleSystemList` order.  Keep a separate
         // submission even when adjacent systems share a texture/shader.
         let mut batch = ParticleBatch::new(info.shader_type, texture_name);
+        let mut deposits = Vec::new();
 
         if info.particle_type == ParticleType::Streak {
             let before = batch.vertices.len();
@@ -657,15 +660,16 @@ impl ParticleRenderFrame {
                             // the visible tail without changing lifetime or RNG.
                             if particle.lifetime > 1 {
                                 let remaining = particle.lifetime_left.saturating_sub(1) as f32;
-                                let tail = particle.lifetime as f32 * (0.24 + 0.32 * vertex.uv_rect[0]);
+                                let tail = particle.lifetime as f32 * if particle.deposited {
+                                    0.22 + 0.20 * vertex.uv_rect[0]
+                                } else {
+                                    0.06 + 0.08 * vertex.uv_rect[0]
+                                };
                                 let t = (remaining / tail).min(1.);
                                 vertex.uv_rect[3] *= t * t * (3. - 2. * t);
                             }
-                            if particle.size_rate == 0. {
-                                // Once grounded, thin the spray as it contracts.
-                                // Spread the fade over different clump sizes.
-                                let width = 9. + 12. * vertex.uv_rect[1];
-                                vertex.uv_rect[3] *= (particle.size / width).clamp(0., 1.).sqrt();
+                            if particle.deposited {
+                                deposits.push(batch.vertices.len());
                             }
                         }
                         batch.vertices.push(vertex);
@@ -687,6 +691,7 @@ impl ParticleRenderFrame {
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
                 emits_heat: matches!(system.template().artwork_shader, FieldShader::Combustion { .. }),
+                deposits,
                 impact_origin: grit.then(|| {
                     let origin = system.position();
                     [origin.x, origin.y]
@@ -889,7 +894,7 @@ mod owned_info_tests {
     }
 
     #[test]
-    fn beach_grit_fades_per_clump_before_shared_expiry() {
+    fn airborne_grit_keeps_coverage_until_the_short_expiry_tail() {
         let mut system = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
         let mut sample = |left, personality| {
             let p = &mut system.particles_mut()[0];
@@ -908,12 +913,43 @@ mod owned_info_tests {
             density
         };
         assert_eq!(sample(90, 1), 0.9);
-        assert_ne!(sample(20, 1), sample(20, 2));
+        assert_ne!(sample(5, 1), sample(5, 2));
         for seed in 1..=3 {
-            assert!(sample(20, seed) > sample(10, seed));
+            assert_eq!(sample(20, seed), 0.9);
             assert!(sample(10, seed) > sample(2, seed));
             assert_eq!(sample(1, seed), 0.);
         }
+    }
+
+    #[test]
+    fn grit_deposits_only_after_rest_on_a_confirmed_surface() {
+        let mut system = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
+        let sample = |system: &ParticleSystem, height, classic| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[system], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            frame.apply_sprite_preferences(classic, false);
+            frame.soften_ground_contacts(|_, _| (height, [-0.6, 0., 0.8]));
+            frame.batches[0].vertices[0]
+        };
+        let p = &mut system.particles_mut()[0];
+        p.size_rate = 0.;
+        p.size = 0.01;
+        assert_eq!(sample(&system, 7., false).billboard, 1., "still moving");
+        let p = &mut system.particles_mut()[0];
+        p.deposited = true;
+        assert_eq!(sample(&system, 5., false).billboard, 1., "no support");
+        let classic = sample(&system, 7., true);
+        assert_eq!((classic.billboard, classic.size), (1., [0.01; 2]));
+        let patch = sample(&system, 7., false);
+        assert_eq!(patch.billboard, 0.);
+        assert_eq!(patch.contact_plane, [-0.6, 0., 0.8, 1.]);
+        assert!(patch.size[0] >= 2.2 && patch.uv_rect[3] > 0.3);
+        system.particles_mut()[0].lifetime_left = 1;
+        let end = sample(&system, 7., false);
+        assert_eq!(end.size, patch.size);
+        assert_eq!(end.uv_rect[3], 0.);
     }
 
     #[test]
@@ -931,6 +967,16 @@ mod owned_info_tests {
         beach.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("BeachSand"));
         assert!(frame.batches[0].vertices[0].size[0] < beach.batches[0].vertices[0].size[0]);
         assert_eq!(frame.batches[1], beach.batches[1]);
+        let mut large = impact_sprite("MortarDebris", "EXDrtExp01.tga", Alpha, false);
+        large.particles_mut()[0].size = 70.;
+        let mut spray = ParticleRenderFrame::prepare_owned(
+            &[&large], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
+        );
+        spray.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        let clump = spray.batches[0].vertices[0];
+        assert!(clump.size[0] <= 14. && clump.size[1] < clump.size[0]);
+        assert_eq!(clump.position, [3., 5., 7.]);
+        assert_eq!(large.particles()[0].size, 70.);
     }
 
     #[test]
@@ -1317,7 +1363,7 @@ impl ParticleRenderFrame {
                 continue;
             }
             let (tint, spread, density) = match sample(x, y) {
-                ImpactSurface::Soil => continue,
+                ImpactSurface::Soil => ([1.; 3], 1., 1.),
                 ImpactSurface::Turf => ([0.66, 0.83, 0.48], 0.84, 1.12),
                 ImpactSurface::Sand => ([1.24, 1.17, 0.96], 1.21, 0.79),
                 ImpactSurface::Snow => ([1.37, 1.64, 1.96], 1.14, 0.86),
@@ -1327,8 +1373,14 @@ impl ParticleRenderFrame {
                 for (channel, gain) in v.color.iter_mut().zip(tint) {
                     *channel *= gain;
                 }
-                v.size[0] *= spread;
-                v.size[1] *= spread;
+                // The authored spray expands like smoke. Let small grains
+                // grow freely, then limit each cluster's projected width
+                // smoothly, keeping its own trajectory and seed.
+                let span = 8. + 6. * v.uv_rect[1];
+                let width = v.size[0] * spread;
+                let scale = spread * span / span.hypot(width);
+                v.size[0] *= scale;
+                v.size[1] *= scale * (0.72 + 0.28 * v.uv_rect[0]);
                 v.uv_rect[3] *= density;
             }
         }
@@ -1347,13 +1399,30 @@ impl ParticleRenderFrame {
             if batch.shader_type != ParticleShaderType::Alpha && !impact {
                 continue;
             }
-            for vertex in &mut batch.vertices {
+            let mut deposits = batch.deposits.iter().copied().peekable();
+            for (index, vertex) in batch.vertices.iter_mut().enumerate() {
+                let settled = deposits.next_if_eq(&index).is_some();
                 if vertex.billboard < 0.5 {
                     continue;
                 }
                 let [x, y, z] = vertex.position;
                 let (height, [nx, ny, nz]) = sample(x, y);
                 if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
+                    // The airborne spray contracts after impact. Keep its grains
+                    // on the receiving slope for the rest of the authored lifetime.
+                    if settled && matches!(batch.field, FieldShader::Grit { .. })
+                        && (z - height).abs() < 0.05
+                    {
+                        let patch = 2.2 + 2.6 * vertex.uv_rect[1];
+                        let width = vertex.size[0].max(patch).min(2. * patch);
+                        vertex.size = [width, width * 0.78];
+                        vertex.billboard = 0.;
+                        vertex.position[2] = height + 0.06;
+                        vertex.contact_plane = [nx, ny, nz, 1.];
+                        vertex.uv_rect[2] = 0.;
+                        vertex.uv_rect[3] *= 0.82;
+                        continue;
+                    }
                     // Local plane with upward normal. Interpolate distance,
                     // then evaluate smoothstep per pixel, even on rotated puffs.
                     // A collapse can expand past 120 units. A seven-unit

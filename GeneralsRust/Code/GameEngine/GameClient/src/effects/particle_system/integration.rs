@@ -1,5 +1,5 @@
 //! One-particle integration and owned removal continuation.
-use super::{Particle, ParticleShaderType, ParticleSystem, Vec3, WindMotion};
+use super::{ParticleSurface, ParticleSurfaceQuery, Particle, ParticleShaderType, ParticleSystem, Vec3, WindMotion};
 
 /// Operation-local particle integration; cached values match the original loop.
 pub(crate) struct ParticleIntegrationCursor {
@@ -97,7 +97,7 @@ impl ParticleSystem {
     pub(in crate::effects) fn step_particle_integration(
         &mut self,
         cursor: &mut ParticleIntegrationCursor,
-        ground: Option<&dyn Fn(Vec3) -> Option<f32>>,
+        ground: Option<&ParticleSurfaceQuery<'_>>,
     ) -> ParticleIntegrationStep {
         let Some(particle) = self.particles.get_mut(cursor.index) else {
             return ParticleIntegrationStep::Complete;
@@ -130,45 +130,69 @@ impl ParticleSystem {
 }
 
 impl Particle {
+    // One stable grain property controls both drag and rolling resistance.
+    fn fineness(&self) -> f32 {
+        (self.personality.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65536.
+    }
+
     // Source particle coordinates are Z-up. Resolve after gravity, drift and
     // wind, before the manager publishes the new position to child emitters.
-    fn resolve_grit_contact(&mut self, drift: Vec3, sample: &dyn Fn(Vec3) -> Option<f32>) {
+    fn resolve_grit_contact(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>) {
         let start = self.last_position;
         let travel = self.position - start;
         // Subdivide long horizontal moves so a fast clump cannot skip a crest.
         let steps = (travel.truncate().length() / 2.5).ceil().clamp(1.0, 32.0) as usize;
-        let height = |p| sample(p).filter(|h| h.is_finite());
+        let surface = |p| sample(p).filter(|s| s.height.is_finite());
         let mut low = start;
         for step in 1..=steps {
             let mut hit = start + travel * (step as f32 / steps as f32);
-            let Some(mut z) = height(hit) else { return };
-            if hit.z > z {
+            let Some(mut floor) = surface(hit) else { return };
+            if let Some(water) = floor.water.filter(|&w| w > floor.height && hit.z < w) {
+                // Submerged grains lose lateral energy and sink to the bed.
+                // Limit the first immersed step too, even on a fast descent.
+                let top = start.z.min(water);
+                self.position = hit.with_z(hit.z.max(top - 0.38));
+                self.velocity = (travel * 0.38).with_z((travel.z * 0.45).clamp(-0.38, 0.12)) - drift;
+                self.size_rate = 0.;
+                if self.position.z > floor.height {
+                    return;
+                }
+                self.position.z = floor.height;
+                self.velocity = -drift;
+                self.angular_rate_z = 0.;
+                self.size *= 0.86;
+                return;
+            }
+            if hit.z > floor.height {
                 low = hit;
                 continue;
             }
             // A burst can be born fractionally below an uneven surface.
             // Lift rising dirt clear without reversing its launch velocity.
-            if travel.z > 0.0 && height(start).is_some_and(|h| start.z < h) {
-                self.position.z = self.position.z.max(z);
+            if travel.z > 0.0 && surface(start).is_some_and(|s| start.z < s.height) {
+                self.position.z = self.position.z.max(floor.height);
                 return;
             }
-            // A resting clump only needs the single height lookup above.
-            // Settling also removes drift from the next step.
-            if travel.truncate().length_squared() < 1e-6 {
-                self.land_grit(hit.with_z(z), travel, drift);
+            // For a sliding contact, use the full tangential step. Bisecting
+            // from a point already on the plane would lock it in place.
+            if travel.truncate().length_squared() < 1e-6
+                || (steps == 1 && floor.height - hit.z < 0.32
+                    && surface(start).is_some_and(|s| (start.z - s.height).abs() < 0.01))
+            {
+                self.land_grit(hit, floor, travel, drift);
                 return;
             }
             for _ in 0..5 {
                 let mid = low.lerp(hit, 0.5);
-                let Some(h) = height(mid) else { return };
-                if mid.z > h {
+                let Some(s) = surface(mid) else { return };
+                if mid.z > s.height {
                     low = mid;
                 } else {
                     hit = mid;
-                    z = h;
+                    floor = s;
                 }
             }
-            self.land_grit(hit.with_z(z), travel, drift);
+            self.land_grit(hit, floor, travel, drift);
             return;
         }
 
@@ -177,27 +201,49 @@ impl Particle {
         // expanding sheet across the beach. Apply drag only in free flight
         // over sampled terrain, after the swept contact test. Vary the drag
         // with the existing seed so adjacent clumps separate without RNG.
-        let fine = (self.personality.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65536.;
+        let fine = self.fineness();
         self.velocity /= 1.0 + (0.009 + 0.012 * fine) * self.velocity.length();
         if self.size_rate > 0.0 {
             self.size_rate *= if self.velocity.z > 0.0 { 0.89 } else { 0.58 };
         }
     }
 
-    fn land_grit(&mut self, hit: Vec3, travel: Vec3, drift: Vec3) {
-        self.position = hit;
-        self.size_rate = 0.0;
-        self.angular_rate_z *= 0.35;
-        // Shrink the visible spray into the soil. Editing simulation alpha
-        // would trigger Particle::is_invisible and release its budget early.
-        let rebound = -travel.z * 0.22;
+    fn land_grit(&mut self, hit: Vec3, floor: ParticleSurface, travel: Vec3, drift: Vec3) {
+        self.position = hit.with_z(floor.height);
+        self.size_rate = 0.;
+        let normal = floor.normal.try_normalize().filter(|n| n.z > 0.).unwrap_or(Vec3::Z);
+        // Gravity has already been integrated. Removing its inward component
+        // leaves the downhill acceleration, including for a clump at rest.
+        let inward = (-travel.dot(normal)).max(0.);
+        let along = travel + normal * inward;
+        let rebound = inward * 0.22;
         if rebound > 0.25 {
-            self.velocity = (travel * 0.32).with_z(rebound) - drift;
+            self.velocity = along * 0.32 + normal * rebound - drift;
+            self.angular_rate_z *= 0.35;
             self.size *= 0.85;
-        } else {
-            self.velocity = -drift;
-            self.size *= 0.86;
+            return;
         }
+        // Static friction holds shallow slopes. Coarse clumps roll farther
+        // than fines, without consuming a draw from the simulation RNG.
+        let fine = self.fineness();
+        let friction = (0.28 + 0.36 * fine) * inward;
+        let speed = along.length();
+        if speed > friction + 0.012 {
+            let rolling = along * ((speed - friction) * 0.88 / speed);
+            self.velocity = rolling - drift;
+            let radius = 1. + (1. - fine) * 1.4;
+            if self.size > 2. * radius {
+                self.size += (2. * radius - self.size) * 0.16;
+            }
+            self.angular_rate_z = rolling.length() / radius;
+            return;
+        }
+        self.velocity = -drift;
+        self.angular_rate_z = 0.;
+        self.deposited = true;
+        // Preserve the original sprite contraction for Classic. The enhanced
+        // renderer keeps a ground imprint under this same particle's clock.
+        self.size *= 0.86;
     }
 }
 

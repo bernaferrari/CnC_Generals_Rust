@@ -454,7 +454,13 @@ impl crate::game_logic::GameLogic {
         let terrain = self.world_services.terrain();
         let ground = |position: glam::Vec3| {
             let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
-            Some(terrain.get_ground_height(position.x, position.y, None))
+            let mut normal = Default::default();
+            let height = terrain.get_ground_height(position.x, position.y, Some(&mut normal));
+            Some(game_client::effects::particle_manager::ParticleSurface {
+                height,
+                normal: glam::Vec3::new(normal.x, normal.y, normal.z),
+                water: terrain.regions().water_height_at_location(position.x, position.y),
+            })
         };
         let particles = &mut self.combat_particles;
         let exists =
@@ -476,7 +482,7 @@ impl crate::game_logic::GameLogic {
         let mut lifecycle = game_client::effects::particle_manager::NativeParticleObjectLifecycle {
             object_is_live: &exists,
             object_pose: &pose,
-            ground_height: &ground,
+            surface: &ground,
             attached_object_lost: &mut lost,
         };
         let physics = &mut self.host_physics_visuals;

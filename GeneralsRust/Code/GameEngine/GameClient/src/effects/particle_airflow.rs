@@ -146,6 +146,7 @@ impl ParticleRenderFrame {
         let dust = PreparedParticleBatch {
             heat: None,
             impact_origin: None,
+            deposits: Vec::new(),
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume {

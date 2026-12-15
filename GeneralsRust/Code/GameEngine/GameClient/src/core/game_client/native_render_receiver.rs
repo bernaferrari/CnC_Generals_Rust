@@ -205,7 +205,7 @@ impl<'a, 'ambient> NativeRenderReceiver<'a, 'ambient> {
                     crate::effects::particle_manager::NativeParticleObjectLifecycle {
                         object_is_live: lifecycle.object_is_live,
                         object_pose: &object_pose,
-                        ground_height: lifecycle.ground_height,
+                        surface: lifecycle.surface,
                         attached_object_lost: &mut *lifecycle.attached_object_lost,
                     };
                 particles.update_with_receiving_drawables_and_objects(

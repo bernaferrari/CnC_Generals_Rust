@@ -17,7 +17,7 @@ impl ParticleSystemManager {
         &mut self,
         id: ParticleSystemId,
         frame: u32,
-        ground: Option<&dyn Fn(Vec3) -> Option<f32>>,
+        ground: Option<&ParticleSurfaceQuery<'_>>,
     ) -> Result<(), ParticleSystemError> {
         use crate::effects::particle_system::ParticleIntegrationStep;
         let system = self

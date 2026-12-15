@@ -106,10 +106,10 @@ fn grit_intercepts_a_crest_between_clear_endpoints_but_leaves_mapless_motion_alo
     particle.position = Vec3::new(20.0, 0.0, 2.0);
     particle.resolve_grit_contact(Vec3::ZERO, &|_| None);
     assert_eq!(particle.position.x, 20.0);
-    let ridge = |p: Vec3| Some(6.0 - (p.x - 10.0).abs());
+    let ridge = |p: Vec3| Some(flat(6.0 - (p.x - 10.0).abs()));
     particle.resolve_grit_contact(Vec3::ZERO, &ridge);
     assert!((6.6..6.8).contains(&particle.position.x));
-    assert_eq!(Some(particle.position.z), ridge(particle.position));
+    assert_eq!(Some(particle.position.z), ridge(particle.position).map(|s| s.height));
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn airborne_grit_separates_and_stops_expanding_on_descent() {
         p.velocity = Vec3::new(1., 0., vz);
         p.position = p.last_position + p.velocity;
         p.size_rate = 3.;
-        p.resolve_grit_contact(Vec3::ZERO, &|_| terrain);
+        p.resolve_grit_contact(Vec3::ZERO, &|_| terrain.map(flat));
         (p.velocity, p.size_rate)
     };
     let (rising, growth) = flight(1, 5., Some(0.));
@@ -157,4 +157,71 @@ fn falling_structure_debris_requires_matching_artwork_and_gravity() {
     system.info.gravity = -0.5;
     system.info.particle_type_name = "Replacement.tga".into();
     assert!(!system.uses_debris_contact());
+}
+
+fn flat(height: f32) -> ParticleSurface {
+    ParticleSurface { height, normal: Vec3::Z, water: None }
+}
+
+#[test]
+fn grit_rolls_downhill_stops_on_the_flat_and_releases_when_support_drops() {
+    let hill = |p: Vec3| Some(if p.x < 6. {
+        ParticleSurface { normal: Vec3::new(1., 0., 1.).normalize(), ..flat(6. - p.x) }
+    } else { flat(0.) });
+    let mut p = Particle::new(&ParticleInfo::default(), 0, 0);
+    p.position = Vec3::Z * 6.;
+    let tick = |p: &mut Particle, sample: &ParticleSurfaceQuery<'_>| {
+        p.last_position = p.position;
+        p.velocity.z -= 0.15;
+        p.position += p.velocity;
+        p.deposited = false;
+        p.resolve_grit_contact(Vec3::ZERO, sample);
+    };
+    for _ in 0..70 {
+        tick(&mut p, &hill);
+        assert!(p.position.z >= hill(p.position).unwrap().height - 0.001);
+    }
+    assert!(p.position.x >= 6. && p.position.x < 9., "{:?}", p.position);
+    assert!(p.deposited);
+    assert_eq!(p.velocity, Vec3::ZERO);
+    tick(&mut p, &|_| Some(flat(-3.)));
+    assert!(!p.deposited && p.position.z < 0.);
+}
+
+#[test]
+fn grit_sinks_in_water_without_bouncing_or_leaving_a_dry_patch() {
+    let water = |_: Vec3| Some(ParticleSurface { water: Some(3.), ..flat(0.) });
+    let mut p = Particle::new(&ParticleInfo::default(), 7, 0);
+    p.last_position = Vec3::Z * 5.;
+    p.position = -Vec3::Z * 4.;
+    p.resolve_grit_contact(Vec3::ZERO, &water);
+    assert!(p.position.z > 2.5 && p.position.z < 3.);
+    for _ in 0..20 {
+        p.last_position = p.position;
+        p.velocity.z -= 0.15;
+        p.position += p.velocity;
+        p.resolve_grit_contact(Vec3::ZERO, &water);
+        assert!(p.position.z >= 0. && p.position.z <= p.last_position.z);
+        assert!(!p.deposited);
+    }
+    assert_eq!(p.position.z, 0.);
+}
+
+#[test]
+fn coarse_grit_runs_farther_than_fines_and_both_stop_on_level_ground() {
+    let run = |seed| {
+        let mut p = Particle::new(&ParticleInfo::default(), seed, 0);
+        p.velocity = Vec3::X;
+        for _ in 0..40 {
+            p.last_position = p.position;
+            p.velocity.z -= 0.15;
+            p.position += p.velocity;
+            p.resolve_grit_contact(Vec3::ZERO, &|_| Some(flat(0.)));
+            if p.deposited { break; }
+            assert!(p.angular_rate_z > 0.);
+        }
+        assert!(p.deposited && p.angular_rate_z == 0.);
+        p.position.x
+    };
+    assert!(run(0) > run(1));
 }
