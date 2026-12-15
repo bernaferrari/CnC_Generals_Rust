@@ -40,6 +40,7 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(4) clearance: f32,
+    @location(5) cap_zw: vec2f,
 };
 
 @group(0) @binding(0)
@@ -135,6 +136,12 @@ fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     sprite.position.z += lift;
     sprite.contact_plane.w += lift * particle.contact_plane.z;
     var output = expand_particle(vertex, sprite);
+    // A standing burst is a shallow ellipsoid. Carry the clip-space
+    // displacement of its nearest point so the fragment can depth-test
+    // the curved front against walls. Ground decals keep their flat depth.
+    let camera_z = uniforms.projection_matrix[2].zw;
+    let radius = select(0.0, 0.31 * min(sprite.size.x, sprite.size.y), sprite.billboard > 0.5);
+    output.cap_zw = camera_z * (-sign(camera_z.x) * radius);
     output.tex_coord = vertex.tex_coord;
     // The field fragment uses this varying for phase and age instead of XYZ.
     output.world_position = particle.uv_rect.xyz;

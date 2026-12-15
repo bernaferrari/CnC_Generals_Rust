@@ -8,6 +8,7 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(4) clearance: f32,
+    @location(5) cap_zw: vec2f,
 };
 
 @group(1) @binding(0)
@@ -122,19 +123,36 @@ fn fs_ripple(input: VertexOutput) -> @location(0) vec4<f32> {
     return vec4f(light * input.color.rgb * (opacity * edge), opacity);
 }
 
+struct BurstOutput {
+    @location(0) color: vec4f,
+    @builtin(frag_depth) depth: f32,
+}
+
 // W3DParticleSys keeps the authored additive sprite. Its hot center cools
 // first, leaving the original rolling texture and a wider, tinted fringe.
 @fragment
-fn fs_burst(input: VertexOutput) -> @location(0) vec4<f32> {
+fn fs_burst(input: VertexOutput) -> BurstOutput {
     let p = input.tex_coord - 0.5;
     let r2 = dot(p, p);
     let age = saturate(input.world_position.z);
     let seed = input.world_position.xy - 0.5;
-    let curl = vec2f(-p.y, p.x) * (0.26 * age * (seed.x + seed.y));
+    // Expanding pockets shear away from the hotter interior. Anchor
+    // turbulence to particle age so paused frames never crawl.
+    let flow = p * (12.0 - 5.0 * age) + 6.28 * seed;
+    let rolls = sin(flow + 1.35 * sin(flow.yx + vec2f(4.1, -3.8) * age));
+    let swirl = dot(rolls, vec2f(0.58, 0.42));
+    let curl = vec2f(-p.y, p.x) * (0.26 * age * (seed.x + seed.y))
+             + rolls * (0.013 + 0.039 * age);
     let uv = clamp(0.5 + p + curl, vec2f(0.003), vec2f(0.997));
     let fire = textureSample(particle_texture, particle_sampler, uv);
     let haze = textureSample(particle_texture, particle_sampler, 0.5 + p * 0.62 + seed * 0.05);
-    let edge = 1.0 - smoothstep(0.135, 0.25, r2);
+    let edge = (1.0 - smoothstep(0.135, 0.25, r2))
+             * (1.0 - smoothstep(0.10, 0.245, r2 + 0.054 * swirl));
+    let thickness = sqrt(saturate(1.0 - r2 * 4.0)) * (0.84 + 0.16 * swirl);
+    // Fragment position.w is reciprocal clip W. Apply the displacement
+    // before division, including for a perspective projection.
+    let dz = input.cap_zw * (thickness * input.position.w);
+    let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
     let flash = (1.0 - smoothstep(0.0, 0.44, age)) * exp2(-58.0 * r2);
     let light = fire.rgb * fire.a;
     let peak = max(light.r, max(light.g, light.b));
@@ -152,7 +170,10 @@ fn fs_burst(input: VertexOutput) -> @location(0) vec4<f32> {
     let embers = light * (1.0 + fold * 0.18) * mix(vec3f(1.0), vec3f(1.0,0.72,0.52), age);
     let emission = tint * (embers + halo) + hot * peak * (flash * 0.86 + shell * 0.45);
     let opacity = input.color.a * input.alpha * smoothstep(0.0, 1.0, input.clearance);
-    return vec4f(emission * (opacity * edge), opacity);
+    let incandescent = mix(vec3f(1.0, 0.48, 0.20), vec3f(1.0),
+        smoothstep(0.05, 0.82, thickness + 0.14 * fold - 0.38 * age));
+    let radiance = emission * incandescent * (0.57 + 0.57 * thickness);
+    return BurstOutput(vec4f(radiance * (opacity * edge), opacity * edge), depth);
 }
 
 // Keep all new emission inside the authored mask. Phase is emitter age and

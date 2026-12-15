@@ -100,7 +100,10 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "JetExplosion", "JetBigExplosionInitial", "JetExplosionGround",
         "ScoutDroneExplosion", "BattleDroneExplosion", "ScudMissleExplosion",
         "StructureTransitionSmallExplosion", "StructureTransitionMediumExplosion",
-        "StructureTransitionLargeExplosion", "airCarrierJetExplosion1",
+        "StructureTransitionLargeExplosion", "StructureTransitionTinyExplosion",
+        "StructureToppleSecondaryExplosion", "StructureToppleStartTopExplosion",
+        "StructureToppleStartExplosion", "StructureToppleCrushingTopExplosion",
+        "airCarrierJetExplosion1",
         "airCarrierJetExplosion2", "airCarrierJetExplosion3",
     ])) {
         FieldShader::Burst { motion: 1., density: 1. }
@@ -123,6 +126,10 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "SmokeFactionLarge", "SmokeFactionMedium", "SmokeFactionSmall", "SmokeLarge01",
         "DozerSmokeLight", "DozerSmokeHeavy", "GLAPowerPlantDamagedSmoke", "GLAPowerPlantSmoke",
         "StructureDamagedSmoke", "CoolingTowerSteam", "SteamVentTower", "SteamVent",
+        "StructureTransitionTinySmoke", "StructureTransitionSmallSmoke",
+        "StructureTransitionMediumSmoke", "StructureTransitionLargeSmoke",
+        "StructureToppleCrushingSmoke", "StructureToppleDelayExplosion",
+        "StructureToppleSmokeTrail", "StructureTransitionMediumTrail",
         "CombatBikeSmokeLight", "CombatBikeSmokeHeavy", "CombatBikeDust", "RocketBuggyDust",
         "GLATowerSmoke", "SmokeRubble01", "SmallLightSmokeColumn", "SmoulderSmoke",
     ])) || (texture("EXCloud02.tga") && matches(&[
@@ -136,7 +143,10 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     ])) || (texture("EXSmokePuf07.tga") && matches(&[
         "SootySmokeColumn", "SootySmokeColumn02", "SootySmokeColumn03", "LocomotiveSteam",
         "TreeBounceDust", "TechnicalDust", "QuadCannonDust", "AircraftCarrierCatapultSteam",
-    ])) {
+        "StructureSubExplosionSmoke", "StructureExplosionSmoke",
+    ])) || (texture("EXSmokNew2.tga") && matches(&[
+        "CrushingBuildingExplosion", "StructureToppleStartShockwave",
+    ])) || (texture("EXFireball03.tga") && matches(&["StructureCollapseInitialExplosion"])) {
         FieldShader::Plume { motion: 1., density: 1. }
     // A few stock definitions have no corresponding image in either BIG.
     // These analytic masks are admitted only on a real texture miss. A mod
@@ -734,9 +744,20 @@ mod owned_info_tests {
             ("StructureCollapseFinalExplosion", "EXFireball03.tga"),
             ("StructureCollapseBurstExplosion", "EXFire01.tga"),
             ("StructureDamagedFlash", "EXFire01.tga"),
+            ("StructureToppleSecondaryExplosion", "EXexplo03.tga"),
+            ("StructureTransitionTinyExplosion", "EXexplo03.tga"),
         ] {
             assert!(matches!(sprite_shader(&impact_sprite(name, image, Additive, false)), FieldShader::Burst { .. }));
             assert_eq!(sprite_shader(&impact_sprite(name, image, Alpha, false)), FieldShader::Classic);
+        }
+        for (name, image) in [
+            ("StructureCollapseInitialExplosion", "EXFireball03.tga"),
+            ("StructureTransitionLargeSmoke", "EXCloud01.tga"),
+            ("StructureExplosionSmoke", "EXSmokePuf07.tga"),
+            ("CrushingBuildingExplosion", "EXSmokNew2.tga"),
+        ] {
+            assert!(matches!(sprite_shader(&impact_sprite(name, image, Alpha, false)), FieldShader::Plume { .. }));
+            assert_eq!(sprite_shader(&impact_sprite(name, image, Additive, false)), FieldShader::Classic);
         }
         let cloud = impact_sprite("StructureCollapseFinalShockwave", "EXCloud01.tga", Alpha, false);
         assert!(matches!(sprite_shader(&cloud), FieldShader::Grit { .. }));
@@ -1136,6 +1157,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
     let light = std::cell::Cell::new(ScatterLight::default());
     let hillside = std::cell::Cell::new(false);
+    let occluder = std::cell::Cell::new(1.0_f32);
     let mut draw = |remaining, style, name: &str| {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.field_shader = style;
@@ -1156,7 +1178,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
-        info.is_ground_aligned = !hillside.get();
+        info.is_ground_aligned = !hillside.get() && occluder.get() == 1.0;
         info.particle_type_name = match name {
             "FireLarge01" => "EXFire01.tga",
             "AirCarrierBowWake" => "EXWave01.tga",
@@ -1203,7 +1225,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &depth.create_view(&Default::default()),
-                    depth_ops: Some(Operations { load: LoadOp::Clear(1.), store: StoreOp::Discard }),
+                    depth_ops: Some(Operations { load: LoadOp::Clear(occluder.get()), store: StoreOp::Discard }),
                     stencil_ops: None,
                 }), ..Default::default()
             });
@@ -1283,6 +1305,17 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert_eq!(unlit, draw(80, style, "AnthraxFieldLarge"));
         light.set(ScatterLight::default());
     }
+    // A wall in front of the sprite center (z = 0.5) must occlude the rim
+    // without hiding the part of a fireball projecting through the wall.
+    let burst = FieldShader::Burst { motion: 1., density: 1. };
+    let lit_count = |pixels: &[u8]| pixels.chunks_exact(4).filter(|p| p[2] > 0).count();
+    occluder.set(0.6);
+    let uncovered = draw(80, burst, "AnthraxFieldLarge");
+    occluder.set(0.14);
+    let exposed = draw(80, burst, "AnthraxFieldLarge");
+    assert!(lit_count(&exposed) > 0 && lit_count(&exposed) < lit_count(&uncovered));
+    assert_eq!(lit_count(&draw(80, FieldShader::Classic, "AnthraxFieldLarge")), 0);
+    occluder.set(1.0);
     // Face a sloped bank with the center at ground level. The hot center
     // must survive, with a smooth falloff below it before depth rejection.
     for style in [
