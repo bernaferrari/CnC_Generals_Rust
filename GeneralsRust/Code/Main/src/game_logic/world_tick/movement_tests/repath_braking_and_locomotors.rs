@@ -1964,7 +1964,7 @@ fn walking_contact_keeps_tangent_and_resolves_coincident_feet() {
     world.objects.insert(a.id, a);
     world.objects.insert(b.id, b);
     for _ in 0..10 {
-        let mut contacts = crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts::default();
+        let mut contacts = crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts::default();
         contacts.receive(&world.objects[&ids[0]], &world.objects[&ids[1]], world.frame);
         contacts.commit(&mut world, &mut Default::default());
     }
@@ -1987,7 +1987,7 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
     world.objects.insert(id, stone);
     for (speed, expected) in [(30., 51.), (0., 51.), (-30., 51.)] {
         chassis.movement.velocity = Vec3::X * speed;
-        let mut contacts = crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts::default();
+        let mut contacts = crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts::default();
         assert!(contacts.receive(&chassis, &world.objects[&id], world.frame));
         contacts.commit(&mut world, &mut Default::default());
         assert_eq!(world.objects[&id].get_position().x, expected);
@@ -1996,7 +1996,7 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
 
 #[test]
 fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
-    use crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts;
+    use crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts;
     let mut world = GameLogic::new();
     world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
     let p = Vec3::new(50., 0., 50.);
@@ -2014,13 +2014,13 @@ fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
     for reverse in [false, true] {
         world.objects.insert(id, ranger_at(id.0, start));
         let walker = &world.objects[&id];
-        let mut contacts = GroundContacts::default();
+        let mut contacts = WorldContacts::default();
         let (a, b) = if reverse { (walker, &car) } else { (&car, walker) };
         assert!(!contacts.receive(a, b, world.frame));
         contacts.commit(&mut world, &mut Default::default());
         assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
     }
-    let mut contacts = GroundContacts::default();
+    let mut contacts = WorldContacts::default();
     car.ignored_obstacle_id = Some(id);
     contacts.receive(&car, &world.objects[&id], world.frame);
     contacts.commit(&mut world, &mut Default::default());
@@ -2029,7 +2029,7 @@ fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
 
 #[test]
 fn ground_contacts_leave_heavy_rock_in_place_and_respect_wall() {
-    use crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts;
+    use crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts;
     let mut world = GameLogic::new();
     world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
     let p = Vec3::new(49.8, 0., 45.);
@@ -2043,7 +2043,7 @@ fn ground_contacts_leave_heavy_rock_in_place_and_respect_wall() {
     let id = walker.id;
     world.objects.insert(id, walker);
     world.objects.insert(rock.id, rock);
-    let mut contacts = GroundContacts::default();
+    let mut contacts = WorldContacts::default();
     contacts.receive(&world.objects[&id], &world.objects[&ObjectId(9927)], world.frame);
     contacts.commit(&mut world, &mut Default::default());
     let x = world.objects[&id].get_position().x;

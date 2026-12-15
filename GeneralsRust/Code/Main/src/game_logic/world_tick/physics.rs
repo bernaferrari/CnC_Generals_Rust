@@ -12,7 +12,7 @@ fn stun_surface_at(
     )
 }
 
-fn collision_center_lift(object: &Object) -> f32 {
+pub(super) fn collision_center_lift(object: &Object) -> f32 {
     use crate::game_logic::thing::HostGeometryType;
     let geometry = object.geometry_info();
     match geometry.geom_type {
@@ -913,16 +913,8 @@ impl GameLogic {
             };
             let us = m.get_position();
             let them = imm.get_position();
-            let lift = |obj: &crate::game_logic::Object| {
-                let g = &(*obj.geometry_info());
-                match g.geom_type {
-                    crate::game_logic::thing::HostGeometryType::Sphere => 0.0,
-                    crate::game_logic::thing::HostGeometryType::Box
-                    | crate::game_logic::thing::HostGeometryType::Cylinder => g.height * 0.5,
-                }
-            };
             let dy = if airborne {
-                (them.y + lift(imm)) - (us.y + lift(m))
+                (them.y + collision_center_lift(imm)) - (us.y + collision_center_lift(m))
             } else {
                 0.0
             };

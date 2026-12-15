@@ -554,3 +554,23 @@ fn near_ground_chinook_resolves_occupied_pad_after_ordered_cargo_loss() {
         }
     });
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn chinook_contact_keeps_rider_attached_and_level_flight_clear() {
+    isolated("chinook_contact_keeps_rider_attached_and_level_flight_clear", || {
+        let (mut logic, first, rider) = authored_match();
+        let start = logic.host_object(first).unwrap().get_position();
+        let second = logic.create_object("Hq46k12CombatChinook", Team::USA, start)
+            .expect("second authored Chinook");
+        for _ in 0..16 {
+            logic.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        }
+        let a = logic.host_object(first).unwrap();
+        let b = logic.host_object(second).unwrap();
+        let (p, q) = (a.get_position(), b.get_position());
+        assert_eq!(logic.host_object(rider).unwrap().contained_by, Some(first));
+        assert_eq!([p.y, q.y], [start.y, start.y]);
+        assert!(p.distance(q) >= 13.98, "overlapping authored cabins {p:?} {q:?}");
+    });
+}

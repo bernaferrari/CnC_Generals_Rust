@@ -353,7 +353,7 @@ impl GameLogic {
         contacts.reverse();
         let mut handled = 0u32;
         let mut result = Ok(());
-        let mut ground = super::ground_contacts::GroundContacts::default();
+        let mut contacts_solver = super::world_contacts::WorldContacts::default();
         for contact in contacts.drain(..) {
             let a_id = ObjectId(contact.first.id);
             let b_id = ObjectId(contact.second.id);
@@ -381,7 +381,7 @@ impl GameLogic {
             };
             let a_radius = a.physics_on_collide_radius();
             let b_radius = b.physics_on_collide_radius();
-            if ground.receive(a, b, self.frame) {
+            if contacts_solver.receive(a, b, self.frame) {
                 handled = handled.saturating_add(1);
                 continue;
             }
@@ -442,7 +442,7 @@ impl GameLogic {
         contacts.clear();
         self.partition_contacts_scratch = contacts;
         result?;
-        ground.commit(self, effects);
+        contacts_solver.commit(self, effects);
         // Advancing overlap only writes the receiving object's fields. A
         // non-mobile live stun recipient cannot also be a physics wreck.
         let enclosing_hidden = enclosing_hidden_rider_ids(self.objects.read());
