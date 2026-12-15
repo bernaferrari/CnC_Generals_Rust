@@ -1993,3 +1993,60 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
         assert_eq!(world.objects[&id].get_position().x, expected);
     }
 }
+
+#[test]
+fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
+    use crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts;
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+    let p = Vec3::new(50., 0., 50.);
+    let mut car = ranger_at(9925, p);
+    car.loco_appearance = LocomotorAppearance::Treads;
+    car.set_orientation(0.);
+    let mut shape = *car.geometry_info();
+    shape.authored = true;
+    shape.geom_type = crate::game_logic::HostGeometryType::Box;
+    shape.major_radius = 8.;
+    shape.minor_radius = 3.;
+    car.set_geometry_shape(shape);
+    let start = p + Vec3::new(5., 0., 2.);
+    let id = ObjectId(9926);
+    for reverse in [false, true] {
+        world.objects.insert(id, ranger_at(id.0, start));
+        let walker = &world.objects[&id];
+        let mut contacts = GroundContacts::default();
+        let (a, b) = if reverse { (walker, &car) } else { (&car, walker) };
+        assert!(!contacts.receive(a, b, world.frame));
+        contacts.commit(&mut world, &mut Default::default());
+        assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
+    }
+    let mut contacts = GroundContacts::default();
+    car.ignored_obstacle_id = Some(id);
+    contacts.receive(&car, &world.objects[&id], world.frame);
+    contacts.commit(&mut world, &mut Default::default());
+    assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
+}
+
+#[test]
+fn ground_contacts_leave_heavy_rock_in_place_and_respect_wall() {
+    use crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts;
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+    let p = Vec3::new(49.8, 0., 45.);
+    let grid = &mut world.pathfinding_system.grid;
+    grid.set_cell_obstacle(grid.world_to_grid(p + Vec3::X), false, false);
+    let mut template = ThingTemplate::new("RockClusterLarge01");
+    template.add_kind_of(KindOf::Immobile);
+    let mut rock = Object::new(template, ObjectId(9927), Team::USA);
+    rock.set_position(p - Vec3::X);
+    let walker = ranger_at(9928, p);
+    let id = walker.id;
+    world.objects.insert(id, walker);
+    world.objects.insert(rock.id, rock);
+    let mut contacts = GroundContacts::default();
+    contacts.receive(&world.objects[&id], &world.objects[&ObjectId(9927)], world.frame);
+    contacts.commit(&mut world, &mut Default::default());
+    let x = world.objects[&id].get_position().x;
+    assert!(x > p.x && x < 50., "{x}");
+    assert_eq!(world.objects[&ObjectId(9927)].get_position(), p - Vec3::X);
+}

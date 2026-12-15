@@ -20,6 +20,7 @@ enum Body {
     Walker(f32),
     Chassis(Vec3),
     LooseStone,
+    FixedStone(f32),
 }
 
 impl Body {
@@ -36,13 +37,23 @@ impl Body {
             return None;
         }
         if o.is_kind_of(KindOf::Immobile) {
-            // Only loose, decorative clusters without gameplay collision geometry.
-            return (!o.geometry_info().authored
-                && matches!(
-                    o.get_template().name.as_str(),
-                    "RockClusterSmall01" | "RockClusterSmallSnow01"
-                ))
-            .then_some(Self::LooseStone);
+            // Authored obstacles already have their own collision response.
+            if o.geometry_info().authored {
+                return None;
+            }
+            return match o.get_template().name.as_str() {
+                "RockClusterSmall01" | "RockClusterSmallSnow01" => Some(Self::LooseStone),
+                "RockClusterMedium01"
+                | "RockClusterMediumSnow01"
+                | "RockClusterLarge01"
+                | "RockClusterLargeSnow01"
+                | "Rocks1Brown"
+                | "Rocks2Brown"
+                | "Rocks3Brown" => {
+                    Some(Self::FixedStone(o.physics_collide_circle_radius().min(6.)))
+                }
+                _ => None,
+            };
         }
         if !o.is_alive() || o.is_disabled() || o.is_parachuting() || o.is_physics_held() {
             return None;
@@ -57,6 +68,33 @@ impl Body {
             _ => None,
         }
     }
+}
+
+// Minimum displacement of a disc out of a footprint. Use the nearest
+// face for embedded centers and the actual corner for glancing contact.
+fn separate(shape: &Object, delta: Vec3, radius: f32) -> Vec3 {
+    let g = super::collide_dispatch::host_object_footprint(shape);
+    let mut offset = delta;
+    let mut clearance = radius;
+    if g.is_box && g.major_radius > 0. && g.minor_radius > 0. {
+        let dir = shape.unit_direction_vector_2d();
+        let f = Vec3::new(dir.x, 0., dir.y);
+        let side = Vec3::new(-dir.y, 0., dir.x);
+        let (x, z) = (delta.dot(f), delta.dot(side));
+        let dx = g.major_radius - x.abs();
+        let dz = g.minor_radius - z.abs();
+        if dx >= 0. && dz >= 0. {
+            return if dx < dz {
+                f * (dx + radius).copysign(x)
+            } else {
+                side * (dz + radius).copysign(z)
+            };
+        }
+        offset = f * (-dx).max(0.).copysign(x) + side * (-dz).max(0.).copysign(z);
+    } else {
+        clearance += shape.physics_collide_circle_radius();
+    }
+    offset.try_normalize().unwrap_or(Vec3::X) * (clearance - offset.length()).max(0.)
 }
 
 impl GroundContacts {
@@ -75,7 +113,11 @@ impl GroundContacts {
     // Returns true only when this replaces an immobile bounce. Pedestrians
     // still dispatch their normal AI collision callbacks.
     pub(super) fn receive(&mut self, a: &Object, b: &Object, frame: u32) -> bool {
-        if a.is_ignoring_collisions_with(b.id) || b.is_ignoring_collisions_with(a.id) {
+        if a.ignored_obstacle_id == Some(b.id)
+            || b.ignored_obstacle_id == Some(a.id)
+            || a.is_ignoring_collisions_with(b.id)
+            || b.is_ignoring_collisions_with(a.id)
+        {
             return false;
         }
         let delta = (b.get_position() - a.get_position()).with_y(0.);
@@ -91,6 +133,26 @@ impl GroundContacts {
                     self.add(a, -axis * (0.5 * overlap), 0.8);
                     self.add(b, axis * (0.5 * overlap), 0.8);
                 }
+                false
+            }
+            (Some(Body::Walker(r)), Some(Body::Chassis(_))) => {
+                self.add(a, separate(b, -delta, r), 0.8);
+                false
+            }
+            (Some(Body::Chassis(_)), Some(Body::Walker(r))) => {
+                self.add(b, separate(a, delta, r), 0.8);
+                false
+            }
+            (Some(Body::Walker(r)), Some(Body::FixedStone(s))) => {
+                self.add(
+                    a,
+                    -delta.try_normalize().unwrap_or(Vec3::X) * (r + s - delta.length()).max(0.),
+                    0.8,
+                );
+                false
+            }
+            (Some(Body::Chassis(_)), Some(Body::FixedStone(r))) => {
+                self.add(a, -separate(a, delta, r), 0.8);
                 false
             }
             (Some(Body::Chassis(v)), Some(Body::LooseStone)) => {
@@ -144,17 +206,19 @@ impl GameLogic {
         }
         let grid = &self.pathfinding_system.grid;
         let mut to = p + correction;
-        if let Some((stop, _)) = grid.ground_contact(o, p, to, false) {
+        if let Some((stop, _)) = grid.ground_contact(o, p, to, true) {
             to = stop;
         }
         if (to - p).length_squared() < 0.0001
             || !grid.is_valid_pos(grid.world_to_grid(to))
+            || grid.cell_type(grid.world_to_grid(to))
+                == generals_sim::pathfinding::PathfindCellType::Impassable
             || (o.locomotor_surfaces != 0
                 && !valid_movement_terrain_at(grid, o.locomotor_surfaces, to, o.pathfind_layer))
         {
             return;
         }
-        let ground = self.terrain_height_at(to).unwrap_or(o.ground_height);
+        let ground = self.raw_terrain_ground_height_at(to);
         if (ground - p.y).abs() > 1.0 {
             return;
         }
