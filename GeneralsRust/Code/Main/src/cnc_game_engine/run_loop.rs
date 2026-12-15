@@ -30,6 +30,13 @@ pub(super) const FRAME_INTERVAL: Duration =
     Duration::from_micros(1_000_000 / DEFAULT_MAX_FPS as u64);
 /// Headless logic residual: ~30 Hz fixed step without waiting on GPU present.
 pub(super) const HEADLESS_LOGIC_INTERVAL: Duration = Duration::from_nanos(33_333_333);
+
+// Only a published shell world can supply the two root poses for a blend.
+// A menu over a suspended match or a loading screen has no moving backdrop.
+fn shell_motion_period(state: GameState, published: Option<GameMode>) -> Option<Duration> {
+    (state == GameState::Menu && published == Some(GameMode::Shell))
+        .then_some(HEADLESS_LOGIC_INTERVAL)
+}
 /// C++ `TheW3DFrameLengthInMsec` / `W3D_FRAME_LENGTH_MS`.
 pub(super) const W3D_FRAME_LENGTH_MS: u32 = 33;
 /// C++ `W3DDisplay::draw` `minTime = 30` present cap (busy-wait `< minTime-1`).
@@ -1311,11 +1318,16 @@ impl CnCGameEngine {
         }
         if self.runtime_host_headless || self.fixed_logic_step.is_some()
             || self.golden_capture.is_some() || self.game_paused
-            || self.get_state() != GameState::InGame
             || self.presentation_or_boot_in_replay_game()
             || self.presentation_or_boot_visual_speed() > 1.0
         {
             return None;
+        }
+        if self.get_state() != GameState::InGame {
+            return shell_motion_period(
+                self.get_state(),
+                self.last_presentation_frame.as_ref().map(|frame| frame.game_mode),
+            );
         }
         match self.presentation_or_live_game_mode() {
             GameMode::Skirmish => self.fps_limiter.skirmish_interval(),
@@ -1352,6 +1364,29 @@ impl CnCGameEngine {
 mod tests {
     use super::{DEFAULT_MAX_FPS, FRAME_INTERVAL, HEADLESS_LOGIC_INTERVAL, execute_wait_deadline};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn shell_motion_blends_between_ticks_only_for_a_live_menu_world() {
+        use super::{GameMode, GameState, shell_motion_period};
+        use super::super::render_limit::RenderLimit;
+
+        let period = shell_motion_period(GameState::Menu, Some(GameMode::Shell)).unwrap();
+        assert_eq!(period, HEADLESS_LOGIC_INTERVAL);
+        assert_eq!(shell_motion_period(GameState::Menu, None), None);
+        assert_eq!(shell_motion_period(GameState::Menu, Some(GameMode::Skirmish)), None);
+        assert_eq!(shell_motion_period(GameState::Loading, Some(GameMode::Shell)), None);
+
+        let settings = tempfile::tempdir().unwrap();
+        let mut limit = RenderLimit::load(settings.path());
+        let start = Instant::now();
+        let cadence = Some((5, period));
+        assert!(limit.begin(start, cadence) && limit.due(start));
+        let between = start + period / 2;
+        assert!(!limit.begin(between, cadence));
+        assert!(limit.due(between));
+        assert!((limit.alpha().unwrap() - 0.5).abs() < 0.001);
+        assert!(limit.begin(start + period, cadence));
+    }
 
     #[test]
     fn owned_visual_clock_preserves_freeze_and_frame_cadence() {

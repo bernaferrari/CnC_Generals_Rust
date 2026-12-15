@@ -2504,8 +2504,13 @@ impl CnCGameEngine {
         self.render_pipeline.set_render_interpolation_enabled(
             phase.is_some() || self.render_interpolation,
         );
+        // The animated shell also owns fixed ticks. Only use its scheduled
+        // phase, never a stale match accumulator during a menu transition.
+        let live_shell = phase.is_some()
+            && self.current_state == GameState::Menu
+            && self.last_presentation_frame.as_ref().is_some_and(|frame| frame.game_mode == GameMode::Shell);
         let interpolation_alpha = if (phase.is_some() || self.render_interpolation)
-            && matches!(self.current_state, GameState::InGame)
+            && (matches!(self.current_state, GameState::InGame) || live_shell)
             && !self.game_logic.is_paused()
             && !self.presentation_or_boot_time_frozen()
             && self.fixed_logic_step.is_none()
