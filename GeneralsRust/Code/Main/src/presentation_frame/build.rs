@@ -465,6 +465,11 @@ impl PresentationFrame {
             // These facts also belong to registered Objects with hidden meshes.
             if obj.structure_topple_data.is_some() {
                 object_poses.insert(obj.id, super::FrozenObjectPose::Topple(obj.get_transform_matrix()));
+            } else if obj.is_kind_of(KindOf::Projectile) {
+                // The standalone shell pass was excluded above. Drawable.cpp:4278
+                // uses the full object transform for the remaining flight actors.
+                // Rebuilding only yaw makes a steep turn look like a flat pivot.
+                object_poses.insert(obj.id, super::FrozenObjectPose::Projectile(obj.get_transform_matrix()));
             } else if obj.is_kind_of(KindOf::Infantry) {
                 // PhysicsUpdate.cpp:711–735 integrates pitch and roll on the
                 // object itself. The usual yaw reconstruction loses this tilt.

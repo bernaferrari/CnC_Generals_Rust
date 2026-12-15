@@ -2141,7 +2141,10 @@ impl GameLogic {
                 return Ok(AttackAimResult::Failure);
             };
             u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
-            let rel_world = u.relative_angle_2d_to(victim_pos);
+            // PartitionManager.cpp:3516-3555 uses the signed XY cross product.
+            // Swapping Y and Z reverses yaw. Keep body steering in host space,
+            // but aim in the same Z-up space as the turret bone and launch pose.
+            let rel_world = -u.relative_angle_2d_to(victim_pos);
             let mut aim_angle = rel_world;
             let mut rate_mod = max_rate_modifier.max(0.01);
             if sweep > 0.0 && sweep_on {

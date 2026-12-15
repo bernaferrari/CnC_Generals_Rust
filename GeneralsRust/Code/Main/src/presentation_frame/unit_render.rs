@@ -89,12 +89,13 @@ fn authored_projectile_clip_subobject_visibility(
 pub(crate) enum FrozenObjectPose {
     Topple(glam::Mat4),
     Tumble(glam::Mat4),
+    Projectile(glam::Mat4),
 }
 
 impl FrozenObjectPose {
     pub(crate) fn matrix(self) -> glam::Mat4 {
         match self {
-            Self::Topple(matrix) | Self::Tumble(matrix) => matrix,
+            Self::Topple(matrix) | Self::Tumble(matrix) | Self::Projectile(matrix) => matrix,
         }
     }
 }

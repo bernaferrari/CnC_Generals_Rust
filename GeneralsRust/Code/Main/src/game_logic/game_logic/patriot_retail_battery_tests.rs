@@ -306,6 +306,32 @@ fn superweapon_missile_save_continues_the_same_owned_flight() {
 }
 
 #[test]
+fn retail_projectile_drawable_preserves_climb_and_dive_in_the_unit_pass() {
+    use crate::presentation_frame::PresentationFrame;
+    let (mut world, source, target) = world();
+    launch_one(&mut world, source, target);
+    let id = world.combat_system.projectiles_snapshot()[0].id;
+    let position = world.objects[&id].get_position();
+    for pitch in [0.8, -1.2] {
+        let pose = glam::Mat4::from_translation(position)
+            * glam::Mat4::from_rotation_y(0.4)
+            * glam::Mat4::from_rotation_z(pitch);
+        world.objects.get_mut(&id).unwrap().set_transform_matrix_with_partition_owner(
+            pose,
+            world.frame,
+            &mut Default::default(),
+            &mut world.partition_manager,
+        );
+        let frame = PresentationFrame::try_build_from_logic(&mut world, 0).unwrap();
+        let inputs = frame.unit_render_inputs();
+        let draw = inputs.iter().find(|row| row.id == id).expect("live missile drawable");
+        let nose = draw.world_matrix().x_axis.truncate().normalize();
+        assert!(nose.abs_diff_eq(pose.x_axis.truncate(), 1e-5), "pitch {pitch}: {nose:?}");
+        assert!(!frame.standalone_projectile_render_inputs().iter().any(|row| row.id == id));
+    }
+}
+
+#[test]
 fn detonated_retail_missile_hides_only_its_model_and_stays_hidden_after_save() {
     use crate::presentation_frame::PresentationFrame;
     // The stock regular Patriot weapon leaves its missile alive through KILL_SELF.

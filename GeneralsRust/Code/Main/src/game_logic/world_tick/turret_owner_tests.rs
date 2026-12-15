@@ -334,3 +334,23 @@ fn receiving_object_target_captures_team_immediately_and_load_resolves_actual_vi
         Some(victim)
     );
 }
+
+#[test]
+fn turret_launch_pose_faces_the_target_on_either_side_of_a_rotated_chassis() {
+    use glam::{Mat4, Vec3};
+    for side in [-1.0, 1.0] {
+        let (mut world, owner) = receiving_world();
+        let body = Mat4::from_rotation_y(0.63);
+        assert!(world.set_registered_object_transform(owner, body));
+        let direction = body.transform_vector3(Vec3::Z * side);
+        world.set_turret_target_position(owner, Some(direction * 100.0));
+        for frame in 1..=20 {
+            world.frame = frame;
+            let _ = world.tick_turret_aim(owner, 1.0);
+        }
+        let unit = world.host_object(owner).unwrap();
+        let pose = unit.projectile_launch_transform(0, 0, None).unwrap();
+        let forward = pose.x_axis.truncate();
+        assert!(forward.dot(direction) > 0.999, "{forward:?} versus {direction:?}");
+    }
+}
