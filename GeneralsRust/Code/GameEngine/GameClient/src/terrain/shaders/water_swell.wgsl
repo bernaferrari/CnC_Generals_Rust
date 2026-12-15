@@ -28,6 +28,24 @@ struct WindSea {
     detail: f32,
 }
 
+// Smooth random facets carried with the wind. Sample two skewed lattices
+// so repeating sine intersections cannot form rows of identical highlights.
+fn sea_facets(p: vec2f) -> vec2f {
+    let cell = floor(p);
+    let u = fract(p);
+    let t = u * u * (3.0 - 2.0 * u);
+    let x = cell.x + vec4f(0, 1, 0, 1);
+    let y = cell.y + vec4f(0, 0, 1, 1);
+    let a = fract(x * 0.1031 + y * 0.11369);
+    let b = fract(y * 0.0973 - x * 0.1099);
+    let c = (a + 19.19) * b + (b + 31.17) * a;
+    let h = fract((a + c) * (b + c));
+    let k = fract((b + c) * (a + a + c));
+    let l = mix(vec2f(h.x, k.x), vec2f(h.y, k.y), t.x);
+    let r = mix(vec2f(h.z, k.z), vec2f(h.w, k.w), t.x);
+    return mix(l, r, t.y) * 2.0 - 1.0;
+}
+
 fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
     let weather = p.x * vec2f(0.0063, -0.0157) + p.y * vec2f(0.0091, 0.0043)
                 - time * vec2f(0.13, 0.19);
@@ -39,19 +57,18 @@ fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
     let waves = sin(phase);
     let slope = cos(phase) * (vec4f(0.084, 0.077, 0.048, 0.042) + waves * 0.022);
     let curl = q + waves.xy * 1.65 + waves.zw * 0.74;
-    let ripples = curl.x * vec4f(0.23, -0.59, 0.91, -1.37)
-                + curl.y * vec4f(0.65, 0.84, 1.36, 2.16)
-                - time * vec4f(2.36, 2.86, 3.62, 4.51);
-    // Filter subpixel ripples before they reach the normal or foam mask.
-    let band = 1.0 - smoothstep(vec4f(0.7), vec4f(3.1), fwidth(ripples));
-    let fine = cos(ripples) * band * mix(0.024, 0.089, wind);
+    let drift = curl - vec2f(0.87, 2.15) * time;
+    let chop = sea_facets(drift.x * vec2f(0.13, -0.082) + drift.y * vec2f(0.11, 0.29));
+    let uv = curl.x * vec2f(0.43, 0.19) + curl.y * vec2f(-0.26, 0.72)
+           - time * vec2f(0.29, 0.85) + 0.52 * chop;
+    let band = 1.0 - smoothstep(0.32, 1.18, length(fwidth(uv)));
+    let fine = sea_facets(uv) * band;
     let tilt = vec2f(dot(slope, vec4f(0.41, 0.55, -0.31, 0.53)),
                      dot(slope, vec4f(0.91, 0.84, 0.95, 0.85)));
-    let rough = vec2f(dot(fine, vec4f(0.33, -0.58, 0.56, -0.54)),
-                      dot(fine, vec4f(0.94, 0.81, 0.83, 0.84)));
+    let rough = (chop + 0.68 * fine) * mix(0.058, 0.204, wind);
     let height = dot(waves, vec4f(0.44, 0.29, 0.17, 0.10));
     return WindSea(tilt * (0.63 + 0.59 * wind) + rough, height, wind,
-                   dot(sin(ripples) * band, vec4f(0.25)));
+                   0.54 * chop.y + 0.46 * fine.x);
 }
 
 fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, night: bool) -> vec3f {
@@ -64,7 +81,7 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, night:
     let light = normalize(vec3f(0.45, 0.78, 0.42));
     let halfway = normalize(light + v);
     let align = saturate(dot(n, halfway));
-    let spec = 0.18 * pow(align, 42.0) + 0.68 * pow(align, 230.0);
+    let spec = 0.085 * pow(align, 34.0) + 0.52 * pow(align, 195.0);
     // Let the existing map decide the body colour and transparency. Light
     // through the raised face is strongest where the water is wind-roughened.
     let face = smoothstep(-0.6, 0.86, surface.crest);
