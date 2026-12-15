@@ -667,8 +667,24 @@ impl GameLogic {
                     );
                 drop(asset_guard);
                 let parsed_settings = match parsed {
-                    Ok(meta) => match self.admit_ai_map_overrides(ai_draft) {
+                    Ok(mut meta) => match self.admit_ai_map_overrides(ai_draft) {
                         Ok(()) => {
+                            if self.game_mode == GameMode::Shell
+                                && map_name.replace('\\', "/").eq_ignore_ascii_case("Maps/ShellMapMD/ShellMapMD.map")
+                            {
+                                // The two anchored hulls have no locomotor to
+                                // replace the authored XY heading. Swapping Y/Z
+                                // reverses handedness in the host XZ plane.
+                                for prop in &mut meta.objects {
+                                    if prop.template.eq_ignore_ascii_case("AmericaVehicleBattleShip") {
+                                        prop.rotation = prop.rotation.map(|angle| -angle);
+                                    } else if prop.template.starts_with("RocksG") && prop.position.z < 0.0 {
+                                        // The offshore clusters have a flat mesh base.
+                                        // Seat the lower skirt beneath the waterline.
+                                        prop.position.z *= 2.0;
+                                    }
+                                }
+                            }
                             if let Some(lighting) = &meta.lighting {
                                 self.apply_map_lighting(lighting);
                             }

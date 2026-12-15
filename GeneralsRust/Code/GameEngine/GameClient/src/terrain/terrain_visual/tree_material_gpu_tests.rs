@@ -62,7 +62,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     visual.sync_shroud_dest_texture();
 
     let uniforms = TerrainUniforms {
-        pulses: Default::default(), wakes: Default::default(),
+        pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(),
         view_proj: Mat4::IDENTITY.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(),

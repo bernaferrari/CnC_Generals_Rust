@@ -25,6 +25,7 @@ struct VertexOutput {
     @location(6) @interpolate(flat) blend_indices: vec4<u32>,
     @location(7) blend_tex_coords: vec2<f32>,
     @location(8) @interpolate(flat) blend_texture_slot: u32,
+    @location(9) coastal_exposure: vec2f,
 }
 
 
@@ -69,6 +70,17 @@ fn vs_main(vertex: TerrainVertex) -> VertexOutput {
     
     let world_position = vertex.position;
     out.world_position = world_position;
+    // The outcrops and scattered rocks are separate terrain and model draws.
+    // Interpolate proximity on the terrain mesh, not per fragment at 4K.
+    out.coastal_exposure = vec2f(0.0);
+    for (var i = 0u; i < 8u; i++) {
+        let reef = camera.coastal_rocks[i];
+        if (reef.w <= 0.0) { break; }
+        let delta = world_position - reef.xyz;
+        let range = 1.0 - smoothstep(55.0, 205.0, length(delta.xz));
+        let spray = 1.0 - smoothstep(5.0, 24.0, delta.y);
+        out.coastal_exposure = max(out.coastal_exposure, range * vec2f(1.0, spray));
+    }
     out.clip_position = camera.view_proj * vec4<f32>(world_position, 1.0);
     out.normal = vertex.normal;
     out.tex_coords = vertex.tex_coords;
@@ -161,7 +173,20 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
             + near * (0.08 * mottle + 0.038 * sand * ripples + 0.054 * slope * strata);
         let crystals = snow * fine * (0.077 * smoothstep(0.31, 0.46, grain) - 0.003);
-        final_color = vec4f(a * (1.0 + relief + crystals), final_color.a);
+        var stone = a;
+        if (in.coastal_exposure.x > 0.0) {
+            // Break up the bright stretched cliff texture. Keep the dry sand,
+            // vegetation and snow clear of the wet mineral tint.
+            let face = smoothstep(0.035, 0.25, 1.0 - abs(in.normal.y));
+            let mineral = (1.0 - green) * (1.0 - sand) * (1.0 - 0.75 * snow);
+            let band = surface_noise(ground * 0.068 + in.world_position.y * vec2f(0.025, 0.093));
+            let value = dot(a, vec3f(0.21, 0.72, 0.07));
+            let dry = vec3f(0.96, 0.84, 0.69) * (0.13 + 0.53 * value + 0.12 * band);
+            let wet = saturate(in.coastal_exposure.y * (1.12 + 0.42 * mottle));
+            let weathered = dry * mix(vec3f(1.0), vec3f(0.38, 0.56, 0.66), wet);
+            stone = mix(a, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
+        }
+        final_color = vec4f(stone * (1.0 + relief + crystals), final_color.a);
     }
     if ((mode & 1) != 0) {
         let cloud_uv = in.world_position.xz * 0.004 + vec2<f32>(camera.time * -0.025, camera.time * -0.035);

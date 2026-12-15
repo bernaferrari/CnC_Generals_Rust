@@ -14,6 +14,9 @@ struct Camera {
     grid_footprint: vec4<f32>,
     grid_tiles: array<vec4<u32>, 4>,
     grid_row: vec4<f32>,
+    pulses: array<array<vec4f, 2>, 4>,
+    wakes: array<vec4f, 4>,
+    coastal_rocks: array<vec4f, 8>,
 }
 
 @group(0) @binding(0)

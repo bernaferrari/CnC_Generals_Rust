@@ -705,6 +705,14 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         assert_eq!(wash[..4], still[..4]);
         visual.admit_surface_wakes([]);
         assert_eq!(draw(&mut visual, true), still);
+        visual.admit_coastal_rocks([[40., 1., 40., 30.]]);
+        let shoal = draw(&mut visual, true);
+        assert_ne!(shoal, still);
+        assert_eq!(shoal[..4], still[..4]);
+        visual.admit_coastal_rocks([[40., 90., 40., 30.]]);
+        assert_eq!(draw(&mut visual, true), still);
+        visual.admit_coastal_rocks([]);
+        assert_eq!(draw(&mut visual, true), still);
     });
 }
 
@@ -1607,7 +1615,7 @@ fn set_water_test_eye(
         [-1.0 - min.x * scale.x, -1.0 - min.y * scale.y, 0.5, 1.0],
     ]);
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(), wakes: visual.surface_wakes,
+        pulses: visual.surface_pulses(), wakes: visual.surface_wakes, coastal_rocks: visual.coastal_rocks,
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),

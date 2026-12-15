@@ -12,6 +12,7 @@ struct Camera {
     grid: array<vec4f, 6>,
     pulses: array<array<vec4f, 2>, 4>,
     wakes: array<vec4f, 4>,
+    coastal_rocks: array<vec4f, 8>,
 }
 // Continuous across patch boundaries and independent of the camera. Long
 // oblique waves bend the original texture coordinates. The shorter pair
@@ -170,6 +171,25 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
                      * saturate(1.0 - 6.0 * abs(delta.y)) * saturate(pulse.r);
             }
         }
+    }
+    // Near rocks the bottom occludes skylight and the incoming swell
+    // breaks into patches. A stationary mask holds the wash to the reef.
+    var reef = 0.0;
+    for (var i = 0u; i < 8u; i++) {
+        let rock = camera.coastal_rocks[i];
+        if (rock.w <= 0.0) { break; }
+        let delta = p - rock.xyz;
+        let d2 = dot(delta.xz, delta.xz) / (rock.w * rock.w);
+        let exposed = smoothstep(-4.0, 1.0, delta.y) * (1.0 - smoothstep(12.0, 23.0, delta.y));
+        reef = max(reef, exposed * (1.0 - smoothstep(0.05, 1.0, d2)));
+    }
+    if (reef > 0.0) {
+        let t = select(0.0, camera.time, motion);
+        let breakup = sea_facets(p.xz * 0.071);
+        let wash = sea_facets(p.xz * 0.26 + breakup + vec2f(0.22, -0.46) * t);
+        let froth = smoothstep(0.27, 0.93, wash.x + 0.65 * breakup.y + 0.42 * detail);
+        color *= mix(vec3f(1.0), vec3f(0.58, 0.79, 0.83), reef);
+        foam += 0.44 * reef * froth;
     }
     if (motion) {
         for (var i = 0u; i < 4u; i++) {

@@ -105,6 +105,7 @@ pub struct TerrainVisualImpl {
     has_admitted_static_lighting: bool,
     /// Completed light observations from the client driving this terrain.
     surface_wakes: [[f32; 4]; 4],
+    coastal_rocks: [[f32; 4]; 8],
     dynamic_lights: Arc<[DisplayDynamicLight]>,
     dynamic_light_revision: u64,
     /// Fog color

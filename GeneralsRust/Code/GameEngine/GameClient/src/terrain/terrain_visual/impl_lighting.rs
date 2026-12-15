@@ -41,6 +41,14 @@ impl TerrainVisualImpl {
         }
     }
 
+    /// Visible reef clusters use their own budget so they cannot displace wakes.
+    pub fn admit_coastal_rocks(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
+        self.coastal_rocks = [[0.; 4]; 8];
+        for (slot, source) in self.coastal_rocks.iter_mut().zip(sources) {
+            *slot = source;
+        }
+    }
+
     fn surface_pulses(&self) -> [[[f32; 4]; 2]; 4] {
         let mut pulses = [[[0.; 4]; 2]; 4];
         if self.surface_detail_enabled() {

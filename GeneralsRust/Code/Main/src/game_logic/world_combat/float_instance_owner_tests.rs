@@ -291,7 +291,7 @@ fn retail_shell_ship_motion_uses_the_authored_modules() {
 
     let mut fishing = None;
     let mut transports = 0;
-    let mut hulls = 0;
+    let mut hulls = Vec::new();
     for (id, object) in world.host_objects().registered() {
         match object.get_template().name.as_str() {
             "BoatAsianFishing" => {
@@ -306,13 +306,24 @@ fn retail_shell_ship_motion_uses_the_authored_modules() {
                 assert_eq!(object.loco_preferred_height, 4.0);
             }
             "AmericaVehicleBattleShip" => {
-                hulls += 1;
+                hulls.push(object.get_transform_matrix());
                 assert!(object.float_update.is_none());
             }
             _ => {}
         }
     }
-    assert_eq!((transports, hulls), (2, 2));
+    assert_eq!((transports, hulls.len()), (2, 2));
+    // Project both authored 200 x 20 half-extents onto each hull's
+    // transverse axis. Reversing the yaw sign makes the ships intersect.
+    let separation = (hulls[1].w_axis - hulls[0].w_axis).truncate();
+    assert!(hulls.iter().any(|hull| {
+        let axis = hull.z_axis.truncate().normalize();
+        let reach: f32 = hulls.iter().map(|other| {
+            200.0 * axis.dot(other.x_axis.truncate()).abs()
+                + 20.0 * axis.dot(other.z_axis.truncate()).abs()
+        }).sum();
+        separation.dot(axis).abs() > reach
+    }), "ShellMapMD ship footprints overlap");
     let (id, original) = fishing.expect("ShellMapMD fishing boat");
     for frame in [1, 31, 90, 160] {
         world.frame = frame;

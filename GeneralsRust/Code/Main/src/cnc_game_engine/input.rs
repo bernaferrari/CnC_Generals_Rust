@@ -2718,6 +2718,29 @@ impl CnCGameEngine {
                 // Surface reactions must not reveal hidden units. Only submit
                 // visible sources near this view and never advance their poses.
                 let view_projection = projection_matrix * view_matrix;
+                // Shell scenery is public. Keep hidden gameplay objects out of
+                // the water uniforms and cull beyond the cluster footprint.
+                terrain.admit_coastal_rocks(self.last_presentation_frame.iter()
+                    .filter(|frame| detail != 0 && frame.game_mode == crate::game_logic::GameMode::Shell)
+                    .flat_map(|frame| frame.objects.iter())
+                    .filter_map(|o| {
+                        // Decorative props can have zero hit points while visible.
+                        if o.drawable_hidden || !o.template_name.starts_with("RocksG") {
+                            return None;
+                        }
+                        let p = o.position;
+                        let clip = view_projection * p.extend(1.);
+                        if clip.w <= 0. || clip.x.abs().max(clip.y.abs()) > 1.4 * clip.w {
+                            return None;
+                        }
+                        // World-space footprints of the stock PRG clusters.
+                        let radius = match o.template_name.as_str() {
+                            "RocksG05" | "RocksG07" | "RocksG14" => 76.,
+                            "RocksG02" | "RocksG17" => 43.,
+                            _ => 57.,
+                        };
+                        Some([p.x, p.y, p.z, radius])
+                    }));
                 terrain.admit_surface_wakes(self.last_presentation_frame.iter()
                     .filter(|_| detail != 0 && !reduced_surface_motion)
                     .flat_map(|frame| frame.objects.iter())

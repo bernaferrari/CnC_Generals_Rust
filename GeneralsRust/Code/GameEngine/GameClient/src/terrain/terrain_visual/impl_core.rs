@@ -304,6 +304,7 @@ impl TerrainVisualImpl {
             ambient_color: [0.2, 0.2, 0.2],
             has_admitted_static_lighting: false,
             surface_wakes: [[0.; 4]; 4],
+            coastal_rocks: [[0.; 4]; 8],
             dynamic_lights: Arc::default(),
             dynamic_light_revision: 0,
             build_grid: [0.; 9],
