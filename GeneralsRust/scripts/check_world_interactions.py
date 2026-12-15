@@ -62,7 +62,7 @@ def main():
         "direct_archive_bad_terrain_companion_preserves_running_foreign_world",
         "native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation",
         "save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load",
-        "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
+        "particle_camera::tests::", "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
         "render_limit::tests::", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
     if args.retail_shell:

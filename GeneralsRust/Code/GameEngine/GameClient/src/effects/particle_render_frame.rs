@@ -1194,6 +1194,31 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn wind_checks_intervening_banks_and_carries_rising_smoke_over_them() {
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let mut air = crate::terrain::terrain_visual::SurfaceAirflow::default();
+        air.wind = glam::Vec2::X;
+        let sample = |height, age| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [0., 5., height];
+            v.size = [38.; 2];
+            v.uv_rect[2] = age;
+            frame.apply_airflow(&air, |x, _| if (12.0..22.0).contains(&x) { 9. } else { 0. });
+            frame.batches[0].vertices[0].position
+        };
+        let low = sample(7., 0.9);
+        assert!((11.3..12.).contains(&low[0]), "{low:?}");
+        assert_eq!(low[1..], [5., 7.]);
+        assert_eq!(sample(7., 0.6), low);
+        assert_eq!(sample(7., 0.9), low);
+        assert!(sample(10., 0.9)[0] > 22.);
+    }
+
+    #[test]
     fn airflow_uses_height_and_radius_and_keeps_fresh_smoke_anchored() {
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
         let sample = |age, altitude, x| {
@@ -1206,7 +1231,7 @@ mod owned_info_tests {
             v.uv_rect[2] = age;
             let mut wakes = [[0.; 4]; 4];
             wakes[0] = [x, altitude, 5., 30.];
-            frame.apply_airflow(&crate::terrain::terrain_visual::SurfaceAirflow::test_sources(wakes));
+            frame.apply_airflow(&crate::terrain::terrain_visual::SurfaceAirflow::test_sources(wakes), |_, _| 0.);
             frame.batches[0].vertices[0].position
         };
         let origin = [10., 5., 7.];

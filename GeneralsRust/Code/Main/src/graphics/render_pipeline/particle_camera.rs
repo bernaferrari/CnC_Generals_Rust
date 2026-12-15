@@ -37,10 +37,11 @@ impl NativeParticleFrame {
 
     pub(crate) fn apply_airflow(
         &mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow,
+        obstruction: impl Fn(f32, f32) -> f32,
         sample: impl Fn(f32, f32) -> Option<(f32, game_client::terrain::scorch_mesh::ImpactSurface)>,
     ) {
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
-            frame.apply_airflow(air);
+            frame.apply_airflow(air, &obstruction);
         }
         self.scene.lift_surface_dust(self.mirror.as_mut(), air, sample);
     }

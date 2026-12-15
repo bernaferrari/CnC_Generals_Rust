@@ -1,14 +1,14 @@
 use super::*;
 use crate::terrain::terrain_visual::SurfaceAirflow;
 
-/// Trace along the ground at half-cell intervals, then refine the first bank.
+/// Trace a displacement at half-cell intervals, then refine the first bank.
 /// Distances are measured from pickup so advancing the clock does not move the
-/// sample lattice. A puff cannot snap onto a higher shelf or a lower valley.
-fn drift_over_ground(
+/// sample lattice. The receiver chooses whether to follow the floor or stay aloft.
+fn trace_drift(
     origin: glam::Vec2,
     ground: f32,
     drift: glam::Vec2,
-    height: impl Fn(glam::Vec2) -> Option<f32>,
+    advance: impl Fn(glam::Vec2, f32, f32) -> Option<f32>,
 ) -> (glam::Vec2, f32, f32) {
     const STEP: f32 = game_engine::map_object::MAP_XY_FACTOR * 0.5;
     let distance = drift.length();
@@ -26,10 +26,7 @@ fn drift_over_ground(
         }
         let end = (traveled + STEP).min(distance);
         let next = origin + direction * end;
-        // The pickup sampler already rejects steep faces. Also reject
-        // discontinuities when both probes lie on flat ground.
-        let reachable = |d: f32, h: f32| (h - floor).abs() <= d - traveled + 0.01;
-        if let Some(h) = height(next).filter(|&h| reachable(end, h)) {
+        if let Some(h) = advance(next, floor, end - traveled) {
             traveled = end;
             floor = h;
             continue;
@@ -37,7 +34,7 @@ fn drift_over_ground(
         let (mut lo, mut hi, mut edge) = (traveled, end, floor);
         for _ in 0..3 {
             let mid = (lo + hi) * 0.5;
-            if let Some(h) = height(origin + direction * mid).filter(|&h| reachable(mid, h)) {
+            if let Some(h) = advance(origin + direction * mid, floor, mid - traveled) {
                 lo = mid;
                 edge = h;
             } else {
@@ -57,7 +54,7 @@ fn drift_over_ground(
 impl ParticleRenderFrame {
     /// Offset the disposable render sample, never the emitter or simulation.
     /// Legacy particles are Z-up, while visible disturbance sources are Y-up.
-    pub fn apply_airflow(&mut self, air: &SurfaceAirflow) {
+    pub fn apply_airflow(&mut self, air: &SurfaceAirflow, obstruction: impl Fn(f32, f32) -> f32) {
         use glam::Vec2;
         if self.uniforms.source_z_up == 0 || air.is_still() {
             return;
@@ -76,8 +73,12 @@ impl ParticleRenderFrame {
                 let age = v.uv_rect[2].clamp(0., 1.);
                 let response = if flame { 0.08 } else { 0.85 };
                 let drift = flow * (response * age * v.size[0].min(38.));
-                v.position[0] += drift.x;
-                v.position[1] += drift.y;
+                // Keep the authored rise. Wind can carry smoke over a bank
+                // once it clears the crest, but never lift it onto the bank.
+                let (end, _, _) = trace_drift(Vec2::new(x, y), height, drift, |p, z, _| {
+                    (obstruction(p.x, p.y) <= z).then_some(z)
+                });
+                v.position = [end.x, end.y, height];
             }
         }
     }
@@ -122,7 +123,11 @@ impl ParticleRenderFrame {
                 let drift =
                     radius * (ray * (travel * 0.72 * pressure.sqrt()) + air.wind * age * 0.55);
                 let (pos, floor, remaining) =
-                    drift_over_ground(origin, ground, drift, |p| sample(p.x, p.y).map(|(h, _)| h));
+                    trace_drift(origin, ground, drift, |p, floor, step| {
+                        let (h, _) = sample(p.x, p.y)?;
+                        // Flat probes can still straddle a cliff.
+                        ((h - floor).abs() <= step + 0.01).then_some(h)
+                    });
                 let width = radius * (0.29 + 0.57 * travel);
                 let lift = radius * pressure * (0.035 + 0.32 * age * (1. - age));
                 vertices.push(ParticleVertex {

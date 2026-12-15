@@ -2783,8 +2783,14 @@ impl CnCGameEngine {
                         && let Some(scene) = self.last_presentation_frame.as_ref()
                     {
                         let wind = scene.world_env.terrain_motion.wind();
-                        frame.apply_airflow(&map.surface_airflow(wind), |x, y| {
-                            if terrain.is_underwater(x, y, None, None) { return None; }
+                        let grid = &self.game_logic.pathfinding_system.grid;
+                        let wall = |x, y| grid.is_point_on_wall(glam::Vec3::new(x, 0., y));
+                        let obstruction = |x, y| {
+                            let ground = terrain.get_ground_height(x, y, None);
+                            if wall(x, y) { ground.max(grid.wall_height()) } else { ground }
+                        };
+                        frame.apply_airflow(&map.surface_airflow(wind), obstruction, |x, y| {
+                            if wall(x, y) || terrain.is_underwater(x, y, None, None) { return None; }
                             let (height, normal) = sample(x, y);
                             (normal[2] > 0.72).then(|| (height, map.impact_surface_at(x, y)))
                         });
