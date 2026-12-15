@@ -12,6 +12,17 @@ pub struct NativeParticleFrame {
 }
 
 impl NativeParticleFrame {
+    /// A quiet landing zone may have no authored particle systems at all.
+    pub(crate) fn for_downwash(
+        view: Mat4, projection: Mat4, position: Vec3, time: f32, min_height: f32,
+    ) -> Option<Self> {
+        let camera = ParticleCamera::capture(view, projection, position, time, min_height)?;
+        let scene = game_client::effects::particle_renderer::ParticleRenderFrame::prepare_owned(
+            &[], &camera.uniforms, false, &mut |_, _| unreachable!("empty particle source"),
+        );
+        Some(Self { scene, mirror: None, use_heat: false, enhance_scene: true })
+    }
+
     pub(crate) fn apply_impact_surfaces(&mut self, map: &game_client::terrain::terrain_visual::TerrainVisualImpl) {
         let material = |x, y| map.impact_surface_at(x, y);
         self.scene.apply_impact_surfaces(material);
@@ -20,10 +31,13 @@ impl NativeParticleFrame {
         }
     }
 
-    pub(crate) fn apply_airflow(&mut self, wind: glam::Vec2, wakes: [[f32; 4]; 4]) {
-        self.scene.apply_airflow(wind, wakes);
-        if let Some(mirror) = &mut self.mirror {
-            mirror.apply_airflow(wind, wakes);
+    pub(crate) fn apply_airflow(
+        &mut self, tick: u32, wind: glam::Vec2, wakes: [[f32; 4]; 4],
+        sample: impl Fn(f32, f32) -> Option<(f32, game_client::terrain::scorch_mesh::ImpactSurface)>,
+    ) {
+        for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
+            frame.apply_airflow(wind, wakes);
+            frame.lift_surface_dust(tick, wind, wakes, &sample);
         }
     }
 

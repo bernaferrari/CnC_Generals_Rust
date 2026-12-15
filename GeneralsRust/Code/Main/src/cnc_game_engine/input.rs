@@ -2786,6 +2786,17 @@ impl CnCGameEngine {
             render_time_delta,
         );
         #[cfg(feature = "game_client")]
+        if prepared_particles.is_none()
+            && self.render_pipeline.native_terrain().is_some_and(|map| map.surface_wakes()[0][3] > 0.)
+        {
+            let min_height = self.last_presentation_frame.as_ref()
+                .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
+                .map_or(0., |map| map.min_height);
+            prepared_particles = crate::graphics::render_pipeline::NativeParticleFrame::for_downwash(
+                view_matrix, projection_matrix, camera_position, render_time_delta, min_height,
+            );
+        }
+        #[cfg(feature = "game_client")]
         if let Some(frame) = prepared_particles.as_mut() {
             // The renderer already uses enhanced sprites when there is no
             // GPUI preferences host. Terrain intersection follows that same
@@ -2814,7 +2825,11 @@ impl CnCGameEngine {
                             glam::Vec2::from(b.direction).normalize_or_zero()
                                 * (b.lean + b.intensity * phase.cos()).sin()
                         });
-                        frame.apply_airflow(wind, map.surface_wakes());
+                        frame.apply_airflow(motion.frame, wind, map.surface_wakes(), |x, y| {
+                            if terrain.is_underwater(x, y, None, None) { return None; }
+                            let (height, normal) = sample(x, y);
+                            (normal[2] > 0.72).then(|| (height, map.impact_surface_at(x, y)))
+                        });
                     }
                 }
                 frame.soften_ground_contacts(sample);
