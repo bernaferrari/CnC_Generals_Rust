@@ -60,7 +60,7 @@ fn vs_main(
     @builtin(vertex_index) vertex_index: u32,
     inst: InstanceIn,
 ) -> VsOut {
-    let slice_idx = vertex_index / 6u;
+    let layer = vertex_index / 6u;
     let corner_idx = vertex_index % 6u;
 
     // Two CCW triangles covering [0, 1] x [0, 1].
@@ -78,7 +78,11 @@ fn vs_main(
     let slice_count = f32(slice_count_u);
     let bmin = inst.bounds_min_slices.xyz;
     let bmax = inst.bounds_max_fow.xyz;
-    let y_frac = (f32(slice_idx) + 0.5) / slice_count;
+    // Opaque batches also cover the gaps between slice centers. Retain
+    // the original centers for picking and never double-blend ghosts.
+    let bridge = layer >= slice_count_u;
+    let slice_idx = layer % slice_count_u;
+    let y_frac = (f32(slice_idx) + select(0.5, 1.0, bridge)) / slice_count;
 
     // Local Y-up render-space horizontal slice quad at height y_frac.
     let local_pos = vec3<f32>(
@@ -131,7 +135,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
 
     // Single vertical AO pass + live map lighting (respects dark/night maps without 0.78 floor).
-    let height_shade = 0.84 + 0.18 * in.height_frac;
+    // A covered voxel is a side wall or recess. Use the actual column
+    // above it, never the adjacent strip at the edge of the atlas.
+    var covered = 0.;
+    if in.slice_meta.x + 1u < slice_count {
+        covered = step(0.5, textureLoad(slice_strip, vec2i(i32(tx + slice_w), i32(py)), 0).a);
+    }
+    let height_shade = (0.81 + 0.20 * in.height_frac) * (1.06 - 0.21 * covered);
     let sun_boost = clamp(scene.sun_dir_intensity.w, 0.25, 1.5);
     let light_rgb = scene.ambient_color.rgb + scene.sun_color.rgb * (0.72 * sun_boost);
     let lit = albedo * clamp(light_rgb, vec3<f32>(0.18), vec3<f32>(1.40)) * height_shade;
@@ -264,7 +274,7 @@ impl PreparedSpriteFrame {
             render_pass.set_pipeline(self.opaque_pipeline.as_ref());
             for batch in &self.opaque_batches {
                 render_pass.set_bind_group(1, Some(batch.bind_group.as_ref()), &[]);
-                render_pass.draw(0..(batch.slice_count * 6), batch.instances.clone());
+                render_pass.draw(0..((2 * batch.slice_count - 1) * 6), batch.instances.clone());
             }
         }
 

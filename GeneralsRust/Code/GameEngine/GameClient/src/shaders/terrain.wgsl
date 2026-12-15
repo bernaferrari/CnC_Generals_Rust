@@ -187,14 +187,18 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let grain = surface_noise(ground * 1.6);
         let mottle = surface_noise(ground * 0.33);
         let blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle);
-        let wind = dot(ground, vec2f(0.93, 1.24)) + dot(projection.xz - ground, vec2f(0.41, 0.29));
-        let ripples = sin(wind + mottle * 1.7) * smoothstep(0.18, 0.69, variation);
+        // Broken wind rows: correlated along the crest, with no periodic
+        // phase to line up over a beach. Fade unresolved crests at distance.
+        let sand_pos = ground + 0.64 * (projection.xz - ground);
+        let wind = vec2f(dot(sand_pos, vec2f(0.06, -0.045)),
+                         dot(sand_pos, vec2f(0.31, 0.413)) + mottle * 0.43);
+        let ripples = surface_noise(wind) * smoothstep(0.12, 0.58, variation);
         let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
         let strata = surface_noise(vec2f(dot(projection.xz, vec2f(0.044, 0.037)),
             projection.y * 0.45 + mottle * 0.31));
         let rock = (1.0 - green) * (1.0 - sand) * (1.0 - snow);
         let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
-            + near * (0.08 * mottle + 0.038 * sand * ripples + 0.19 * slope * strata);
+            + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
         let crystals = snow * fine * (0.077 * smoothstep(0.31, 0.46, grain) - 0.003);
         var stone = a;
         if (in.coastal_exposure.x > 0.0) {

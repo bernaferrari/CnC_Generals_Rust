@@ -411,6 +411,29 @@ impl CnCGameEngine {
             "cancel_production" | "cancel_queue" => self.runtime_host_cmd_cancel_production(&args),
             "open_diplomacy" | "diplomacy" => self.runtime_host_cmd_open_diplomacy(&args),
             "auto_attack" | "sticky_auto_attack" | "toggle_auto_attack" => self.runtime_host_cmd_auto_attack(&args),
+            // Opt-in visual review in an isolated, running developer session.
+            // Use the same terrain, particles and lighting as a live frame.
+            #[cfg(all(feature = "game_client", any(debug_assertions, feature = "dev-tools")))]
+            "inspect_fx" if std::env::var_os("GENERALS_FX_REVIEW").is_some() => {
+                let point = |axis: &str| args.get(axis)?.parse::<f32>().ok().filter(|v| v.is_finite());
+                let name = args.get("name").map(String::as_str).unwrap_or_default();
+                self.runtime_host_last_gameplay_cmd = match (self.current_state, point("x"), point("z")) {
+                    (GameState::InGame, Some(x), Some(z))
+                        if matches!(name, "FX_StructureCollapseFinal" | "FX_Nuke") => {
+                        let result = self.with_native_camera_effects(|world, effects| {
+                            let mut pos = glam::Vec3::new(x, 0., z);
+                            pos.y = world.raw_terrain_ground_height_at(pos);
+                            world.dispatch_fx_list_at_host_position_with_effects(name, pos, effects)
+                                .then_some(()).ok_or_else(|| "missing FX or receiver".to_owned())
+                        });
+                        match result {
+                            Ok(()) => format!("inspect_fx_ok:{name}"),
+                            Err(error) => format!("inspect_fx_fail:{error}"),
+                        }
+                    }
+                    _ => "inspect_fx_fail_invalid_request".into(),
+                };
+            }
             "request_capture" | "screenshot" => self.runtime_host_cmd_request_capture(&args),
             "construct" | "dozer_construct" | "place_structure" => self.runtime_host_cmd_construct(&args),
             // Windowed sit-through inject: shared WM path, Injected origin

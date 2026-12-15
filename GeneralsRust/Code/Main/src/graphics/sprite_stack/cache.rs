@@ -7,6 +7,9 @@
 //! - `<cache_dir>/manifest.json`        — lightweight catalog of all cached
 //!   models for instant Chrome web loading.
 
+#[path = "pack.rs"]
+pub mod pack;
+
 use super::slicer::{
     SLICE_CACHE_SCHEMA_VERSION, SlicedSpriteStrip, SpriteStripMeta, is_non_structural_helper_mesh,
 };
@@ -121,6 +124,7 @@ fn classify_primary_mesh(mesh_name: &str, bounds_min: [f32; 3], bounds_max: [f32
 /// Disk-backed cache manager owned per `SpriteStackRenderer` (zero globals).
 pub struct DiskSliceCache {
     root: PathBuf,
+    pack: Option<pack::Pack>,
     max_res: u32,
     max_slices: u32,
     manifest_entries: BTreeMap<String, ManifestEntry>,
@@ -138,7 +142,17 @@ impl DiskSliceCache {
                 root.display()
             );
         }
+        let pack = std::env::var_os("GENERALS_SPRITE_STACK_PACK")
+            .filter(|_| std::env::var_os("GENERALS_SPRITE_STACK_EXPORT_WEB").is_none())
+            .and_then(|path| match pack::Pack::open(Path::new(&path), max_res, max_slices) {
+                Ok(pack) => Some(pack),
+                Err(err) => {
+                    warn!("Sprite pack unavailable, using disk cache: {err}");
+                    None
+                }
+            });
         let mut cache = Self {
+            pack,
             root,
             max_res,
             max_slices,
@@ -208,6 +222,10 @@ impl DiskSliceCache {
 
     /// Try loading a previously converted 2D slice strip from disk.
     pub fn load(&mut self, key: &str) -> Option<SlicedSpriteStrip> {
+        if let Some(strip) = self.pack.as_mut().and_then(|pack| pack.load(key)) {
+            self.disk_hits += 1;
+            return Some(strip);
+        }
         let meta_raw = fs::read_to_string(self.meta_path(key)).ok()?;
         let meta: SpriteStripMeta = serde_json::from_str(&meta_raw).ok()?;
         if meta.version != SLICE_CACHE_SCHEMA_VERSION

@@ -163,7 +163,35 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         + wall * vec3f(0.32, 0.24, 0.16);
     let amount = max(0.001, soot_mask + soil);
     let color = (carbon * soot_mask + mineral * soil) / amount;
-    return vec4f(color * in.color, saturate(amount * edge * seed));
+    // Persistent rubble shares the parent mark's terrain mesh, lifetime
+    // and eviction budget. Recover its world radius from the local UV scale.
+    let du = dpdx(in.unrotated);
+    let dv = dpdy(in.unrotated);
+    let dx = dpdx(in.world_xz);
+    let dy = dpdy(in.world_xz);
+    let area = abs(dx.x * dy.y - dx.y * dy.x);
+    let radius = 0.5 * sqrt(area / max(1e-10, abs(du.x * dv.y - du.y * dv.x)));
+    let scatter = smoothstep(9., 23., radius) * (1. - smoothstep(0.46, 1.4, scale))
+        * smoothstep(0.13, 0.24, radial) * smoothstep(-0.25, 0.30, spray + fracture);
+    var opacity = saturate(amount * edge * seed);
+    var result = color;
+    if scatter > 0.001 {
+        let grid = in.world_xz * 0.39 + seed * 43.;
+        let cell = floor(grid);
+        let jitter = vec2f(surface_noise(cell), surface_noise(cell.yx + 17.));
+        let q = fract(grid) - 0.5 - jitter * 0.44;
+        let side = dot(q, vec2f(-0.6, 0.8));
+        let size = 0.13 + 0.12 * jitter.x;
+        let width = 0.026 + 0.12 * scale;
+        let chip = 1. - smoothstep(size - width, size + width, max(abs(q.x), abs(q.y)) + abs(side) * 0.32);
+        let shadow = 1. - smoothstep(size, size + width, length(q + vec2f(-0.050, 0.064)));
+        let cover = edge * scatter * max(chip, shadow * 0.65);
+        let stone = vec3f(0.36, 0.325, 0.285) * (0.82 + 0.36 * sign(side) + jitter.y * 0.43);
+        let combined = cover + opacity * (1. - cover);
+        result = mix(result, mix(vec3f(0.06), stone, chip), cover / max(0.001, combined));
+        opacity = combined;
+    }
+    return vec4f(result * in.color, opacity);
 }
 
 @fragment
