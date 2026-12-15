@@ -127,7 +127,14 @@ fn vs_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
 
 @vertex
 fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    var output = expand_particle(vertex, particle);
+    // Impact billboards centered on the surface otherwise lose their hottest
+    // half to the depth test. Raise only the drawn core within the fade band.
+    // Unaffected fields carry the neutral plane (0, 0, 0, 1).
+    var sprite = particle;
+    let lift = min(7.0, 0.20 * particle.size.y) * (1.0 - saturate(particle.contact_plane.w));
+    sprite.position.z += lift;
+    sprite.contact_plane.w += lift * particle.contact_plane.z;
+    var output = expand_particle(vertex, sprite);
     output.tex_coord = vertex.tex_coord;
     // The field fragment uses this varying for phase and age instead of XYZ.
     output.world_position = particle.uv_rect.xyz;

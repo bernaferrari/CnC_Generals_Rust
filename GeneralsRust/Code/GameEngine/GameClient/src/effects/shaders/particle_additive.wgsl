@@ -7,6 +7,7 @@ struct VertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
+    @location(4) clearance: f32,
 };
 
 @group(1) @binding(0)
@@ -150,14 +151,14 @@ fn fs_burst(input: VertexOutput) -> @location(0) vec4<f32> {
     let shell = (1.0 - smoothstep(0.0, width, abs(radius-front))) * (1.0-age);
     let embers = light * (1.0 + fold * 0.18) * mix(vec3f(1.0), vec3f(1.0,0.72,0.52), age);
     let emission = tint * (embers + halo) + hot * peak * (flash * 0.86 + shell * 0.45);
-    let opacity = input.color.a * input.alpha;
+    let opacity = input.color.a * input.alpha * smoothstep(0.0, 1.0, input.clearance);
     return vec4f(emission * (opacity * edge), opacity);
 }
 
 // Keep all new emission inside the authored mask. Phase is emitter age and
 // a stable seed, so replay pauses and additional presents cannot advance it.
 fn luminous(input: VertexOutput, tex: vec4f, gain: vec3f) -> vec4f {
-    let a = tex.a * input.color.a * input.alpha;
+    let a = tex.a * input.color.a * input.alpha * smoothstep(0.0, 1.0, input.clearance);
     return vec4f(tex.rgb * input.color.rgb * gain * a, a);
 }
 

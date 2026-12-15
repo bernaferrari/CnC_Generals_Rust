@@ -771,7 +771,7 @@ mod owned_info_tests {
     }
 
     #[test]
-    fn ground_clearance_follows_the_slope_for_standing_alpha_billboards_only() {
+    fn ground_clearance_follows_the_slope_and_skips_decals_and_custom_glows() {
         use ParticleShaderType::{Additive, Alpha};
         let dust = impact_sprite("MortarDust", "EXSmokePuff.tga", Alpha, false);
         let ground = impact_sprite("Ground", "Mark.tga", Alpha, true);
@@ -800,6 +800,25 @@ mod owned_info_tests {
         assert!((z - 1. / 3.).abs() < 1e-5);
         frame.uniforms.source_z_up = 0;
         frame.soften_ground_contacts(|_, _| panic!("unconverted scene space"));
+    }
+
+    #[test]
+    fn impact_contacts_preserve_the_simulated_center_and_skip_classic_bursts() {
+        let burst = impact_sprite(
+            "BuggyMissileExplosion", "EXexplo03.tga", ParticleShaderType::Additive, false,
+        );
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&burst], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+            false, &mut |_, _| panic!("unexpected RNG"),
+        );
+        let mut original = frame.clone();
+        original.apply_sprite_preferences(true, false);
+        original.soften_ground_contacts(|_, _| panic!("Classic should skip impact sampling"));
+        frame.soften_ground_contacts(|_, _| (7., [0., 0., 1.]));
+        let v = &frame.batches[0].vertices[0];
+        assert_eq!(v.position, [3., 5., 7.]);
+        assert_eq!(v.contact_plane[3], 0.);
+        assert!((v.contact_plane[2] * 2.4 - 1.).abs() < 1e-5);
     }
 
     #[test]
@@ -980,14 +999,17 @@ impl ParticleRenderFrame {
         }
     }
 
-    /// Fade standing alpha billboards before the depth test cuts through
+    /// Fade smoke and luminous impacts before the depth test cuts through
     /// them. One heightmap lookup per sprite avoids copying the depth buffer.
     pub fn soften_ground_contacts(&mut self, mut sample: impl FnMut(f32, f32) -> (f32, [f32; 3])) {
         if self.uniforms.source_z_up == 0 {
             return;
         }
         for batch in &mut self.batches {
-            if batch.shader_type != ParticleShaderType::Alpha {
+            let impact = batch.shader_type == ParticleShaderType::Additive
+                && matches!(batch.field,
+                    FieldShader::Burst { .. } | FieldShader::Combustion { .. } | FieldShader::Glow { .. });
+            if batch.shader_type != ParticleShaderType::Alpha && !impact {
                 continue;
             }
             for vertex in &mut batch.vertices {
@@ -1113,6 +1135,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     assert_eq!(renderer.stats.gpu_memory_used - before, chain_bytes);
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
     let light = std::cell::Cell::new(ScatterLight::default());
+    let hillside = std::cell::Cell::new(false);
     let mut draw = |remaining, style, name: &str| {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.field_shader = style;
@@ -1133,7 +1156,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
-        info.is_ground_aligned = true;
+        info.is_ground_aligned = !hillside.get();
         info.particle_type_name = match name {
             "FireLarge01" => "EXFire01.tga",
             "AirCarrierBowWake" => "EXWave01.tga",
@@ -1166,6 +1189,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
         let mut frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        if hillside.get() {
+            frame.soften_ground_contacts(|_, _| (0.5, [0., 0.8, 0.6]));
+        }
         frame.scatter[0] = light.get();
         let mut encoder = device.create_command_encoder(&Default::default());
         {
@@ -1256,6 +1282,23 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         light.set(flash);
         assert_eq!(unlit, draw(80, style, "AnthraxFieldLarge"));
         light.set(ScatterLight::default());
+    }
+    // Face a sloped bank with the center at ground level. The hot center
+    // must survive, with a smooth falloff below it before depth rejection.
+    for style in [
+        FieldShader::Burst { motion: 1., density: 1. },
+        FieldShader::Glow { motion: 1., density: 1. },
+        FieldShader::Combustion { motion: 1., density: 1. },
+    ] {
+        let free = draw(80, style, "AnthraxFieldLarge");
+        hillside.set(true);
+        let contact = draw(80, style, "AnthraxFieldLarge");
+        hillside.set(false);
+        let blue = |pixels: &[u8], y: usize| pixels[y * 1024 + 4 * 128 + 2];
+        assert_eq!(blue(&contact, 64), blue(&free, 64));
+        assert!(blue(&contact, 128) > 0);
+        assert!(blue(&contact, 144) < blue(&free, 144));
+        assert_eq!(blue(&contact, 175), 0);
     }
     let mut render = |remaining, style| draw(remaining, style, "AnthraxFieldLarge");
     // Same filename, different pixels. Auto must preserve the authored UVs.
