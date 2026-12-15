@@ -572,7 +572,18 @@ mod tests {
         let mut visual = TerrainVisualImpl::new();
         visual.set_shroud_overlay_r8(2, 2, 40.0, [0.0, 0.0], &[0, 0, 0, 0]);
         assert_eq!(visual.shroud_alpha_at_world(0.0, 0.0), 0.0);
+        let rotor = [5., 22., 15., 40.];
+        visual.set_surface_detail(true, false);
+        visual.admit_surface_wakes([[rotor, rotor]], 6);
+        visual.admit_coastal_rocks([[1., 0., 1., 12.]]);
+        let mut invalid = HeightMap::new(2, 2, 0., 1.);
+        invalid.heights.clear();
+        assert!(visual.load_receiving_map_heightmap(invalid, None, None).is_err());
+        assert!(visual.has_rotor_wash());
+        assert_eq!(visual.coastal_rocks[0][3], 12.);
         visual.load_heightmap_from_data(HeightMap::new(2, 2, 255.0, 1.0), None, None).unwrap();
+        assert!(!visual.has_rotor_wash());
+        assert_eq!(visual.coastal_rocks, [[0.; 4]; 8]);
         assert_eq!(visual.shroud_alpha_at_world(0.0, 0.0), 1.0);
     }
 

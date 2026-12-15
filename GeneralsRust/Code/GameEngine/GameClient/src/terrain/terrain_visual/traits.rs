@@ -29,10 +29,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.skybox_enabled = false;
         self.missing_skybox_textures.clear();
         self.skybox_view_faces = (0, 0);
-        self.clear_surface_motion();
-        self.coastal_rocks = [[0.; 4]; 8];
-        self.dynamic_lights = Arc::default();
-        self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
+        self.clear_surface_inputs();
         self.loaded_terrain_sources.clear();
         self.height_map = None;
         self.rebuild_extra_blend_gpu_state();

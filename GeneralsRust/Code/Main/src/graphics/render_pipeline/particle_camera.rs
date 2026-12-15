@@ -37,8 +37,8 @@ impl NativeParticleFrame {
     ) {
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
             frame.apply_airflow(air);
-            frame.lift_surface_dust(air, &sample);
         }
+        self.scene.lift_surface_dust(self.mirror.as_mut(), air, sample);
     }
 
     pub(crate) fn soften_ground_contacts(&mut self, sample: impl Fn(f32, f32) -> (f32, [f32; 3])) {

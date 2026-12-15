@@ -1,6 +1,59 @@
 use super::*;
 use crate::terrain::terrain_visual::SurfaceAirflow;
 
+/// Trace along the ground at half-cell intervals, then refine the first bank.
+/// Distances are measured from pickup so advancing the clock does not move the
+/// sample lattice. A puff cannot snap onto a higher shelf or a lower valley.
+fn drift_over_ground(
+    origin: glam::Vec2,
+    ground: f32,
+    drift: glam::Vec2,
+    height: impl Fn(glam::Vec2) -> Option<f32>,
+) -> (glam::Vec2, f32, f32) {
+    const STEP: f32 = game_engine::map_object::MAP_XY_FACTOR * 0.5;
+    let distance = drift.length();
+    if distance <= f32::EPSILON || !distance.is_finite() {
+        return (origin, ground, 1.);
+    }
+    let direction = drift / distance;
+    let mut traveled = 0.;
+    let mut floor = ground;
+    // The largest 58-unit disc in full wind travels under 74 units.
+    // Bound malformed inputs too, without jumping past unchecked cells.
+    for _ in 0..16 {
+        if traveled >= distance {
+            return (origin + drift, floor, 1.);
+        }
+        let end = (traveled + STEP).min(distance);
+        let next = origin + direction * end;
+        // The pickup sampler already rejects steep faces. Also reject
+        // discontinuities when both probes lie on flat ground.
+        let reachable = |d: f32, h: f32| (h - floor).abs() <= d - traveled + 0.01;
+        if let Some(h) = height(next).filter(|&h| reachable(end, h)) {
+            traveled = end;
+            floor = h;
+            continue;
+        }
+        let (mut lo, mut hi, mut edge) = (traveled, end, floor);
+        for _ in 0..3 {
+            let mid = (lo + hi) * 0.5;
+            if let Some(h) = height(origin + direction * mid).filter(|&h| reachable(mid, h)) {
+                lo = mid;
+                edge = h;
+            } else {
+                hi = mid;
+            }
+        }
+        let remaining = 1. / (1. + (distance - lo) / STEP);
+        return (origin + direction * lo, edge, remaining);
+    }
+    (
+        origin + direction * traveled,
+        floor,
+        if traveled >= distance { 1. } else { 0. },
+    )
+}
+
 impl ParticleRenderFrame {
     /// Offset the disposable render sample, never the emitter or simulation.
     /// Legacy particles are Z-up, while visible disturbance sources are Y-up.
@@ -34,6 +87,7 @@ impl ParticleRenderFrame {
     /// one rotor disc between spray and dry dust.
     pub fn lift_surface_dust(
         &mut self,
+        mirror: Option<&mut Self>,
         air: &SurfaceAirflow,
         sample: impl Fn(f32, f32) -> Option<(f32, crate::terrain::scorch_mesh::ImpactSurface)>,
     ) {
@@ -69,11 +123,10 @@ impl ParticleRenderFrame {
                     continue;
                 }
                 let travel = age * (2. - age);
-                let pos = origin
-                    + radius * (ray * (travel * 0.72 * pressure.sqrt()) + air.wind * age * 0.55);
-                let Some((floor, _)) = sample(pos.x, pos.y) else {
-                    continue;
-                };
+                let drift =
+                    radius * (ray * (travel * 0.72 * pressure.sqrt()) + air.wind * age * 0.55);
+                let (pos, floor, remaining) =
+                    drift_over_ground(origin, ground, drift, |p| sample(p.x, p.y).map(|(h, _)| h));
                 let width = radius * (0.29 + 0.57 * travel);
                 let lift = radius * pressure * (0.035 + 0.32 * age * (1. - age));
                 vertices.push(ParticleVertex {
@@ -81,7 +134,7 @@ impl ParticleRenderFrame {
                     size: [width, width * 0.51],
                     color: [tint[0], tint[1], tint[2], 1.],
                     uv_rect: [seed, lane as f32 / 6., age, 1.],
-                    alpha: load * pressure * 4. * age * (1. - age),
+                    alpha: load * pressure * remaining * 4. * age * (1. - age),
                     billboard: 1.,
                     ..Default::default()
                 });
@@ -90,8 +143,7 @@ impl ParticleRenderFrame {
         if vertices.is_empty() {
             return;
         }
-        self.particles_rendered += vertices.len();
-        self.batches.push(PreparedParticleBatch {
+        let dust = PreparedParticleBatch {
             heat: None,
             impact_origin: None,
             emits_heat: false,
@@ -103,6 +155,14 @@ impl ParticleRenderFrame {
             verify_artwork: false,
             texture_name: "EXSmokePuff.tga".into(),
             vertices,
-        });
+        };
+        // Both cameras see the same world-space particles. Only query the
+        // terrain once and leave each camera's uniforms and clipping intact.
+        if let Some(reflection) = mirror.filter(|frame| frame.uniforms.source_z_up != 0) {
+            reflection.particles_rendered += dust.vertices.len();
+            reflection.batches.push(dust.clone());
+        }
+        self.particles_rendered += dust.vertices.len();
+        self.batches.push(dust);
     }
 }

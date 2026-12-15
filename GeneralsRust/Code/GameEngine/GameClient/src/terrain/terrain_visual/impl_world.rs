@@ -76,6 +76,23 @@ impl TerrainVisualImpl {
             apply_cpp_visual_heightmap_scale(&mut heightmap);
         }
 
+        self.install_heightmap(heightmap, world_size, load_loose_water_tracks)
+    }
+
+    /// Only completed map and save transitions invalidate presentation inputs.
+    /// The next observation may have the same tick and entirely different actors.
+    pub(super) fn clear_surface_inputs(&mut self) {
+        self.clear_surface_motion();
+        self.admit_coastal_rocks([]);
+        self.admit_dynamic_lights(&[]);
+    }
+
+    fn install_heightmap(
+        &mut self,
+        heightmap: HeightMap,
+        world_size: Option<(f32, f32)>,
+        load_loose_water_tracks: bool,
+    ) -> TerrainResult<()> {
         self.config.heightmap_resolution = (heightmap.width, heightmap.height);
         self.config.world_size = world_size.unwrap_or((
             heightmap.width as f32 * heightmap.scale,
@@ -84,6 +101,7 @@ impl TerrainVisualImpl {
         self.chunk_manager.set_config(self.config.clone());
         self.chunk_manager
             .load_heightmap(&heightmap, &self.config)?;
+        self.clear_surface_inputs();
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
         self.overlay.polygon_water_depths.clear();
@@ -135,36 +153,7 @@ impl TerrainVisualImpl {
         // border=0; never derive playable_world/(full_grid-1) (~6.4).
         apply_cpp_visual_heightmap_scale(&mut heightmap);
 
-        // Update terrain configuration based on heightmap
-        self.config.heightmap_resolution = (heightmap.width, heightmap.height);
-        self.config.world_size = world_size.unwrap_or((
-            heightmap.width as f32 * heightmap.scale,
-            heightmap.height as f32 * heightmap.scale,
-        ));
-
-        self.chunk_manager.set_config(self.config.clone());
-
-        // Initialize chunk system with heightmap data
-        self.chunk_manager
-            .load_heightmap(&heightmap, &self.config)?;
-        self.clear_shroud_overlay();
-
-        self.height_map = Some(heightmap);
-        self.overlay.polygon_water_depths.clear();
-        self.overlay.polygon_water_mesh_stamp = None;
-        self.water_plane_inputs = None;
-        self.rebuild_extra_blend_gpu_state();
-        self.scorches.scorches_in_buffer = 0;
-        self.overlay_gpu_meshes_dirty = true;
-        self.ranked_source_tile_classes = None;
-        self.reset_draw_area_state();
-        self.upload_extra_blend_overlay();
-        self.apply_tree_world_bounds();
-        self.load_water_tracks_from_map();
-        self.rebuild_shoreline();
-        self.overlay.overlays_dirty = true;
-        self.overlay.water_grid_dirty = true;
-
+        self.install_heightmap(heightmap, world_size, true)?;
         log::info!("Terrain heightmap loaded successfully");
         Ok(())
     }

@@ -11,6 +11,7 @@ impl TerrainVisualImpl {
         prepared: &PreparedTerrainVisual,
         tree_random: &mut impl TreeRandom,
     ) {
+        self.clear_surface_inputs();
         self.admit_water_state(prepared.grid());
         self.tree_buffer_mut()
             .load_records_with_rng(prepared.tree_records(), tree_random);

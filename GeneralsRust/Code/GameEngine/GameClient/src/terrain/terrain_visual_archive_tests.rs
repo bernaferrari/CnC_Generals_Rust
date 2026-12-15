@@ -385,3 +385,28 @@ fn native_tree_slot_round_trips_source_fields_and_deleted_rows_in_admission_orde
     assert_eq!(receiver.capture_tree_records(), [continued]);
     assert_eq!(logical.logic_height_map_bytes(), &[40; 4]);
 }
+
+#[test]
+fn restore_drops_outgoing_wash_and_accepts_same_tick_incoming_sources() {
+    use crate::terrain::terrain_visual::{SurfaceView, TerrainVisualImpl};
+    crate::test_support::ensure_ambient_host();
+    let source = terrain(40, true);
+    let archive = capture_archive(&source, None, Some(&[]), Vec::new());
+    let prepared = prepare_archive(&source, &archive).unwrap();
+    let view = SurfaceView::new(Mat4::IDENTITY);
+    let mut visual = TerrainVisualImpl::new();
+    visual.set_surface_detail(true, false);
+    let outgoing = [0., 30., 0., 24.];
+    visual.observe_surface_motion(60, [outgoing]);
+    visual.present_surface_wakes(view, view.select([outgoing]), None);
+    assert!(visual.has_rotor_wash());
+
+    visual.apply_saved_terrain_visual(&prepared, &mut NoTreeDraws);
+    assert!(!visual.has_rotor_wash());
+    let incoming = [8., 30., 0., 24.];
+    visual.observe_surface_motion(60, [incoming]);
+    visual.present_surface_wakes(view, view.select([]), None);
+    let flow = visual.surface_airflow(glam::Vec2::ZERO);
+    let deposits: Vec<_> = flow.dust_sources().map(|s| s.0).collect();
+    assert_eq!(deposits, [incoming]);
+}

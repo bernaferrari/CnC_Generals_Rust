@@ -2729,7 +2729,7 @@ impl CnCGameEngine {
                 if let Some(frame) = motion {
                     // Seed initial and restored views before the next completed tick.
                     frame.observe_surface_motion(terrain);
-                    terrain.present_surface_wakes(view, wakes);
+                    terrain.present_surface_wakes(view, wakes, interpolation_alpha);
                 } else {
                     terrain.clear_surface_motion();
                 }

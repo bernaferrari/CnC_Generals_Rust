@@ -977,7 +977,7 @@ mod owned_info_tests {
             for frame in [tick - 12, tick - 6, tick] {
                 map.admit_surface_wakes(wakes.map(|w| [w, w]), frame);
             }
-            frame.lift_surface_dust(&map.surface_airflow(glam::Vec2::ZERO),
+            frame.lift_surface_dust(None, &map.surface_airflow(glam::Vec2::ZERO),
                 |x, _| (x < shore).then_some((10., material)));
             frame.batches
         };
@@ -994,6 +994,44 @@ mod owned_info_tests {
         assert!(snow[0].vertices[0].color[2] > low[0].vertices[0].color[2]);
         let coast = render(60, 25., Sand, 0.);
         assert!(coast[0].vertices.iter().all(|v| v.position[0] < 0. && v.position[2] >= 10.));
+    }
+
+    #[test]
+    fn rotor_dust_loses_momentum_at_a_bank_instead_of_crossing_or_climbing_it() {
+        use crate::terrain::{scorch_mesh::ImpactSurface::Sand, terrain_visual::TerrainVisualImpl};
+        let mut map = TerrainVisualImpl::new();
+        map.set_surface_detail(true, false);
+        let rotor = [0., 25., 0., 40.];
+        map.admit_surface_wakes([[rotor, rotor]], 60);
+        map.admit_surface_wakes([[rotor, rotor]], 72);
+        let render = |bank: Option<f32>| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let mut mirror = frame.clone();
+            frame.lift_surface_dust(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO), |x, y| {
+                let distance = x.hypot(y);
+                let height = if (20.0..30.0).contains(&distance) { bank? } else { 0. };
+                Some((height, Sand))
+            });
+            assert_eq!(frame.batches, mirror.batches);
+            assert_eq!(frame.particles_rendered, mirror.particles_rendered);
+            frame.batches.remove(0).vertices
+        };
+        let flat = render(Some(0.));
+        assert!(flat.iter().any(|v| v.position[0].hypot(v.position[1]) > 30.));
+        for bank in [None, Some(45.), Some(-45.)] {
+            let stopped = render(bank);
+            assert_eq!(flat.len(), stopped.len());
+            for (before, after) in flat.iter().zip(stopped) {
+                assert!(after.position[0].hypot(after.position[1]) < 20.);
+                assert_eq!(after.position[2], before.position[2]);
+                if before.alpha > 0. {
+                    assert!(after.alpha < before.alpha);
+                }
+            }
+        }
     }
 
     #[test]

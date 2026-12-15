@@ -47,10 +47,19 @@ def main():
     run("generals_main", "gpui-menu,network", [
         "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
         "flight_terrain::tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
+        "physics_world_snapshot_continues_collision_bounce_and_motion",
+        "saved_pending_motive_force_and_braking_continue_in_public_world_frames",
+        "malformed_physics_world_load_preserves_live_receiver_and_peer",
+        "direct_archive_load_stages_actual_saved_map_for_fresh_and_foreign_receivers",
+        "direct_archive_bad_terrain_companion_preserves_running_foreign_world",
+        "native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation",
+        "save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load",
+        "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
         "render_limit::tests::", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
     if args.gpu:
         run("game-client-rust", "internal", [
+            "terrain_visual_archive::tests::", "loading_new_heightmap_discards_previous_world_shroud",
             "tree_buffer::", "terrain_visual::airflow", "terrain_visual::flow_grid", "prepared_frame::",
             "tree_material_gpu_tests", "water_tracks_gpu_tests", "surface_response_refreshes",
             "terrain_fog_uniform_tests::", "terrain_blend_pixel_tests::", "road_surface::",
