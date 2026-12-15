@@ -1834,3 +1834,23 @@ fn type_two_sea_samples_live_mirror_without_rebinding_or_leaking_to_rivers() {
     assert!(visual.river_gpu.sea_bind_group.is_none());
     assert!(visual.river_gpu.bind_group.is_some());
 }
+
+#[test]
+fn reef_waterlines_follow_local_sea_level_and_clear_on_detail_change() {
+    let mut visual = TerrainVisualImpl::new();
+    visual.set_surface_detail(true, false);
+    let area = |y, is_river| TerrainWaterArea {
+        points: vec![[0., y, 0.], [80., y, 0.], [80., y, 80.], [0., y, 80.]],
+        is_river,
+        river_start: 0,
+    };
+    visual.set_map_water_areas(vec![area(5.5, false), area(9., true), area(2., false)]);
+    visual.admit_coastal_rocks([[40., 1., 40., 30.], [200., 1., 40., 30.]]);
+    assert_eq!(visual.reef_waterlines()[0], [40., 5.5, 40., 30.]);
+    assert_eq!(visual.reef_waterlines()[1], [0.; 4]);
+    visual.set_surface_detail(false, false);
+    assert_eq!(visual.reef_waterlines(), [[0.; 4]; 8]);
+    visual.set_surface_detail(true, false);
+    visual.set_map_water_areas(Vec::new());
+    assert_eq!(visual.reef_waterlines(), [[0.; 4]; 8]);
+}

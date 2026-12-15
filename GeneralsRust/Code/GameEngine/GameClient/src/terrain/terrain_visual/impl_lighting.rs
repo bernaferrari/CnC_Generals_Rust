@@ -49,6 +49,22 @@ impl TerrainVisualImpl {
         }
     }
 
+    /// Resolve each visible reef against the same polygons as the shoreline.
+    /// A zero radius marks dry ground, independently of the sea elevation.
+    pub fn reef_waterlines(&self) -> [[f32; 4]; 8] {
+        self.coastal_rocks.map(|[x, _, z, radius]| {
+            if radius <= 0. || !self.surface_detail_enabled() {
+                return [0.; 4];
+            }
+            let point = glam::IVec3::new(x.round() as i32, z.round() as i32, 0);
+            self.overlay.water_areas.iter().zip(&self.overlay.shoreline_water_areas)
+                .filter(|(area, polygon)| !area.is_river && polygon.point_in_trigger_int(&point))
+                .filter_map(|(area, _)| area.points.first().map(|p| p[1]))
+                .reduce(f32::max)
+                .map_or([0.; 4], |level| [x, level, z, radius])
+        })
+    }
+
     fn surface_pulses(&self) -> [[[f32; 4]; 2]; 4] {
         let mut pulses = [[[0.; 4]; 2]; 4];
         if self.surface_detail_enabled() {

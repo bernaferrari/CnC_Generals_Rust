@@ -451,7 +451,11 @@ impl WgpuMaterialBinds {
             texture_stage_uv_map: [
                 texture_stage_uv_bits,
                 construction_front.unwrap_or_default().to_bits(),
-                u32::from(construction_front.is_some()), 0,
+                u32::from(construction_front.is_some()),
+                if cube_stage_mask & (1 << 15) != 0 {
+                    render_info.camera.reef_level(model.w_axis.x, model.w_axis.z)
+                        .unwrap_or(f32::NEG_INFINITY).to_bits()
+                } else { 0 },
             ],
             material_diffuse,
             material_specular,

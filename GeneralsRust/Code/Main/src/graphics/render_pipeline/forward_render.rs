@@ -871,6 +871,9 @@ impl ForwardPass {
                 self.camera.set_surface_detail(
                     native_terrain.is_some_and(|terrain| terrain.surface_detail_enabled()),
                 );
+                self.camera.set_reef_waterlines(
+                    native_terrain.map_or([[0.; 4]; 8], |terrain| terrain.reef_waterlines()),
+                );
                 self.camera.set_night_lighting(
                     native_terrain.is_some_and(|terrain| terrain.night_surface_detail()),
                 );

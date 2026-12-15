@@ -54,7 +54,21 @@ fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
     let cover = select(0., smoothstep(0.34, 0.80, n.y + 0.35 * chips), snowy);
     let above_base = p.y - model.model[3].y;
     let dry = smoothstep(-0.25, 3.4, above_base + 0.7 * chips);
-    return mix(base, vec3f(0.81,0.84,0.87) + grain * 0.12, cover) * (0.62 + 0.38 * dry);
+    let stone = mix(base, vec3f(0.81,0.84,0.87) + grain * 0.12, cover) * (0.62 + 0.38 * dry);
+    if !grey { return stone; }
+
+    // Depth-tested water uses seabed opacity. Let it show through the
+    // submerged skirt instead of drawing a solid polygon under the swell.
+    let h = p.y - bitcast<f32>(model.texture_stage_uv_map.w);
+    if h >= 2.5 { return stone; }
+    let wash = stone_grain(p.xz * 0.24) + 0.45 * chips;
+    let edge = h + 0.23 * wash;
+    if edge < -0.08 { discard; }
+    let wet = 1. - smoothstep(0.12, 2.2, edge);
+    let tint = vec3f(0.105, 0.265, 0.255) * (1. + 0.31 * wash);
+    let damp = mix(stone, tint, wet * (0.42 + 0.53 * (1. - smoothstep(0., 0.90, edge))));
+    let froth = (1. - smoothstep(0., 0.51, abs(edge - 0.14))) * smoothstep(-0.24, 0.50, wash);
+    return mix(damp, vec3f(0.66, 0.83, 0.78), 0.30 * froth);
 }
 
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,

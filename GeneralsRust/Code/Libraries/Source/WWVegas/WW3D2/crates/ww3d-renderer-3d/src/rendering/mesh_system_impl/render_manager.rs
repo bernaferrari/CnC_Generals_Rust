@@ -104,7 +104,7 @@ fn stone_texture(name: &str) -> bool {
 
 // One round of edge subdivision on the rigid upload only. Weld normals
 // across split UVs, but never weld the texture coordinates themselves.
-fn round_stones(data: &[f32], indices: &[u32]) -> Option<(Vec<f32>, Vec<u32>)> {
+fn round_stones(data: &[f32], indices: &[u32], coastal: bool) -> Option<(Vec<f32>, Vec<u32>)> {
     const STRIDE: usize = 14; // position, normal, four UV pairs
     let mut vertices = data.to_vec();
     let mut faces = Vec::with_capacity(indices.len() * 4);
@@ -157,23 +157,27 @@ fn round_stones(data: &[f32], indices: &[u32]) -> Option<(Vec<f32>, Vec<u32>)> {
     }
     // Relax the original corners towards the subdivided ring. Accumulate
     // across UV splits so both halves of a seam move together.
-    let mut ring = std::collections::HashMap::new();
-    for face in faces.chunks_exact(3) {
-        let point = |id: u32| Vec3::from_slice(&vertices[id as usize * STRIDE..]);
-        let points = [point(face[0]), point(face[1]), point(face[2])];
-        for i in 0..3 {
-            let p = points[i];
-            let q = points[(i + 1) % 3];
-            let r = points[(i + 2) % 3];
-            *ring.entry(key(p)).or_insert(Vec4::ZERO) += (q + r).extend(2.);
+    // The grey clusters have long, narrow ridges. Relax twice more so
+    // their cross-section at the water plane does not form sharp hooks.
+    for _ in 0..if coastal { 3 } else { 1 } {
+        let mut ring = std::collections::HashMap::new();
+        for face in faces.chunks_exact(3) {
+            let point = |id: u32| Vec3::from_slice(&vertices[id as usize * STRIDE..]);
+            let points = [point(face[0]), point(face[1]), point(face[2])];
+            for i in 0..3 {
+                let p = points[i];
+                let q = points[(i + 1) % 3];
+                let r = points[(i + 2) % 3];
+                *ring.entry(key(p)).or_insert(Vec4::ZERO) += (q + r).extend(2.);
+            }
         }
-    }
-    for v in vertices.chunks_exact_mut(STRIDE) {
-        let p = Vec3::from_slice(v);
-        if let Some(sum) = ring.get(&key(p)) {
-            let mut rounded = p.lerp(sum.truncate() / sum.w, 0.39);
-            if p.y < floor { rounded.y = p.y; }
-            v[..3].copy_from_slice(&rounded.to_array());
+        for v in vertices.chunks_exact_mut(STRIDE) {
+            let p = Vec3::from_slice(v);
+            if let Some(sum) = ring.get(&key(p)) {
+                let mut rounded = p.lerp(sum.truncate() / sum.w, 0.39);
+                if p.y < floor { rounded.y = p.y; }
+                v[..3].copy_from_slice(&rounded.to_array());
+            }
         }
     }
     Some((vertices, faces))
@@ -299,11 +303,12 @@ impl PreparedMeshModel {
             && material_passes.len() == 1
             && material_passes[0].get_texture(0).is_some_and(|tex| stone_texture(tex.get_name()));
         let rounded = if stone {
-            round_stones(&vertex_data, &index_data).map(|(v, i)| {
+            let name = material_passes[0].get_texture(0).unwrap().get_name().to_ascii_lowercase();
+            let coastal = name.contains("prgrey");
+            round_stones(&vertex_data, &index_data, coastal).map(|(v, i)| {
                 let ranges = pass_index_ranges.iter().map(|&(start, len)| (start * 4, len * 4)).collect();
-                let name = material_passes[0].get_texture(0).unwrap().get_name().to_ascii_lowercase();
                 let snow = ["rocksnow", "lsclusters", "mscluster", "sscluster"].iter().any(|id| name.contains(id));
-                let mask = (1 << 13) | (u32::from(snow) << 14) | (u32::from(name.contains("prgrey")) << 15);
+                let mask = (1 << 13) | (u32::from(snow) << 14) | (u32::from(coastal) << 15);
                 Arc::new(upload(&v, i, mask, material_passes.clone(), ranges))
             })
         } else { None };
@@ -2149,7 +2154,7 @@ mod per_mesh_lighting_tests {
                           (-1., 1., 1.), (1., 1., 1.), (0., 2., 1.)] {
             data.extend([x, y, 0., x, 1., 0., u, 0., 0., 0., 0., 0., 0., 0.]);
         }
-        let (mesh, indices) = round_stones(&data, &[0, 1, 2, 4, 3, 5]).unwrap();
+        let (mesh, indices) = round_stones(&data, &[0, 1, 2, 4, 3, 5], false).unwrap();
         assert_eq!(indices.len(), 24);
         assert!(indices.iter().all(|&i| (i as usize) < mesh.len() / 14));
         let a = &mesh[6 * 14..7 * 14];
@@ -2158,7 +2163,7 @@ mod per_mesh_lighting_tests {
         assert!(a[1] > 0.95 && a[6] == 0. && b[6] == 1.);
         assert!(mesh[2 * 14 + 1] < 0.);
         assert_eq!(data[2 * 14 + 1], 0.);
-        assert!(round_stones(&data, &[0, 1, 100]).is_none());
+        assert!(round_stones(&data, &[0, 1, 100], false).is_none());
     }
 
     #[test]

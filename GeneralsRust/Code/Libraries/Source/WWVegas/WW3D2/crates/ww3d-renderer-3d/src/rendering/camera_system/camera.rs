@@ -62,6 +62,7 @@ pub struct CameraClass {
     /// Local display choice. Does not affect the view or culling matrices.
     pub(crate) surface_detail: bool,
     pub(crate) night_lighting: bool,
+    reef_waterlines: [[f32; 4]; 8],
     /// Transform matrix
     transform: Mat4,
     /// Whether transform is identity
@@ -117,6 +118,17 @@ impl CameraClass {
         self.night_lighting = night;
     }
 
+    pub fn set_reef_waterlines(&mut self, reefs: [[f32; 4]; 8]) {
+        self.reef_waterlines = reefs;
+    }
+
+    pub(crate) fn reef_level(&self, x: f32, z: f32) -> Option<f32> {
+        self.reef_waterlines.iter().filter_map(|&[cx, level, cz, radius]| {
+            let d2 = (x - cx).powi(2) + (z - cz).powi(2);
+            (d2 < radius * radius).then_some((d2, level))
+        }).min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, level)| level)
+    }
+
     pub fn set_surface_detail(&mut self, enabled: bool) {
         self.surface_detail = enabled;
     }
@@ -127,6 +139,7 @@ impl CameraClass {
             name: StringClass::empty(),
             surface_detail: false,
             night_lighting: false,
+            reef_waterlines: [[0.; 4]; 8],
             transform: Mat4::IDENTITY,
             transform_identity: true,
             projection_type: ProjectionType::Perspective,
@@ -785,6 +798,7 @@ impl Clone for CameraClass {
             name: self.name.clone(),
             surface_detail: self.surface_detail,
             night_lighting: self.night_lighting,
+            reef_waterlines: self.reef_waterlines,
             transform: self.transform,
             transform_identity: self.transform_identity,
             projection_type: self.projection_type,
