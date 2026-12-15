@@ -126,6 +126,15 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     }
 
     if ((i32(camera.position.w) & 4) != 0) {
+        if (river.is_trapezoid > 0.5) {
+            let time = select(0.0, camera.time, (flags & 8) != 0);
+            let surface = wind_sea(in.world_position.xz, time, swell);
+            // Break up the original square sparkle mask with the same slope
+            // that produces reflections. Leave the authored river banks alone.
+            rgb = light_wind_sea(in.color * t0.rgb + sparkle * (0.24 + 0.34 * surface.wind),
+                in.color, camera.position.xyz - in.world_position, surface, (flags & 16) != 0);
+            return vec4f(rgb, alpha);
+        }
         let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
         let glint = smoothstep(0.37, 0.72, facets);
         rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));

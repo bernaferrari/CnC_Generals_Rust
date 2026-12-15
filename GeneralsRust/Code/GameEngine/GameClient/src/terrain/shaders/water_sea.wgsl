@@ -104,7 +104,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let bump_b = textureSample(bump_texture, water_sampler, bump_uv_b, frame_b);
     let bump_rg = mix(bump_a.rg, bump_b.rg, select(0.45, swell.z, enhanced));
     let bump_h = mix(bump_a.b, bump_b.b, 0.45);
-    let duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
+    var duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
+
+    var surface: WindSea;
+    if (enhanced) {
+        surface = wind_sea(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0), swell);
+        duv -= surface.slope * 0.041;
+    }
 
     // Stage 0: seamless world-space standing water albedo + gentle ripple relief
     // modulated by baked terrain-light vertex diffuse.
@@ -159,6 +165,9 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         + in.color * (vec3f(0.06, 0.105, 0.12) * crest * bump_h);
 
     if (enhanced) {
+        let lit = light_wind_sea(stage0, in.color, camera.position.xyz - in.world_position,
+                                 surface, (flags & 16) != 0);
+        rgb += (lit - stage0) * (1.0 - refl_blend * 0.72);
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
     }

@@ -17,3 +17,62 @@ fn crossing_uv(uv: vec2f, swell: vec3f) -> vec2f {
     return vec2f(dot(uv, vec2f(0.62, -0.47)), dot(uv, vec2f(0.47, 0.62)))
         - swell.yx + vec2f(0.38, 0.71);
 }
+
+// Directional wave packets. Wave number increases across each band while
+// frequency grows more slowly, so short ripples travel over a longer swell.
+// World coordinates keep the surface continuous across the map's mesh seams.
+struct WindSea {
+    slope: vec2f,
+    crest: f32,
+    wind: f32,
+    detail: f32,
+}
+
+fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
+    let weather = p.x * vec2f(0.0063, -0.0157) + p.y * vec2f(0.0091, 0.0043)
+                - time * vec2f(0.13, 0.19);
+    let wind = smoothstep(-1.1, 1.25, dot(sin(weather), vec2f(0.93, 0.58)) + swell.x);
+    let q = p + 13.0 * swell.xy;
+    let phase = q.x * vec4f(0.036, 0.091, -0.071, 0.198)
+              + q.y * vec4f(0.080, 0.139, 0.219, 0.319)
+              - time * vec4f(0.84, 1.15, 1.36, 1.74);
+    let waves = sin(phase);
+    let slope = cos(phase) * (vec4f(0.084, 0.077, 0.048, 0.042) + waves * 0.022);
+    let curl = q + waves.xy * 1.65 + waves.zw * 0.74;
+    let ripples = curl.x * vec4f(0.23, -0.59, 0.91, -1.37)
+                + curl.y * vec4f(0.65, 0.84, 1.36, 2.16)
+                - time * vec4f(2.36, 2.86, 3.62, 4.51);
+    // Filter subpixel ripples before they reach the normal or foam mask.
+    let band = 1.0 - smoothstep(vec4f(0.7), vec4f(3.1), fwidth(ripples));
+    let fine = cos(ripples) * band * mix(0.024, 0.089, wind);
+    let tilt = vec2f(dot(slope, vec4f(0.41, 0.55, -0.31, 0.53)),
+                     dot(slope, vec4f(0.91, 0.84, 0.95, 0.85)));
+    let rough = vec2f(dot(fine, vec4f(0.33, -0.58, 0.56, -0.54)),
+                      dot(fine, vec4f(0.94, 0.81, 0.83, 0.84)));
+    let height = dot(waves, vec4f(0.44, 0.29, 0.17, 0.10));
+    return WindSea(tilt * (0.63 + 0.59 * wind) + rough, height, wind,
+                   dot(sin(ripples) * band, vec4f(0.25)));
+}
+
+fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, night: bool) -> vec3f {
+    let v = eye * inverseSqrt(max(dot(eye, eye), 0.0001));
+    let n = normalize(vec3f(-surface.slope.x, 1.0, -surface.slope.y));
+    let facing = saturate(dot(v, n));
+    let fresnel = 0.035 + 0.61 * pow(1.0 - facing, 4.0);
+    let sky = mix(vec3f(0.10, 0.29, 0.46), vec3f(0.58, 0.78, 0.87), 1.0 - facing);
+    let day = select(1.0, 0.18, night);
+    let light = normalize(vec3f(0.45, 0.78, 0.42));
+    let halfway = normalize(light + v);
+    let align = saturate(dot(n, halfway));
+    let spec = 0.18 * pow(align, 42.0) + 0.68 * pow(align, 230.0);
+    // Let the existing map decide the body colour and transparency. Light
+    // through the raised face is strongest where the water is wind-roughened.
+    let face = smoothstep(-0.6, 0.86, surface.crest);
+    let transmission = vec3f(0.006, 0.101, 0.117) * face * (0.35 + surface.wind);
+    let body = base * (0.85 + 0.28 * face + 0.17 * surface.detail)
+             + tint * transmission * day;
+    let reflected = mix(body, sky * tint * day, fresnel);
+    let cap = smoothstep(0.62, 0.91, surface.crest + surface.detail * 0.37) * surface.wind;
+    return mix(reflected, tint * vec3f(0.76, 0.92, 0.96), cap * 0.44)
+         + tint * vec3f(1.0, 0.97, 0.85) * spec * day;
+}

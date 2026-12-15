@@ -435,6 +435,14 @@ fn usa05_polygon_water_uses_the_mounted_map_standing_texture() {
         visual.set_surface_detail(true, false);
         let swell = read(&mut visual);
         assert_ne!(swell, authored);
+        // Keep the projected patch and phase fixed. The surface normal should
+        // change reflected light with the eye, without changing water coverage.
+        let center = (min + max) * 0.5;
+        let eye = Vec3::new(center.x, 1800.0, center.y);
+        set_water_test_eye(&mut visual, &device, min, max, eye);
+        let overhead = read_water_pixels(&visual, &device, &queue, true);
+        assert_ne!(overhead, swell);
+        assert!(overhead.chunks_exact(4).zip(swell.chunks_exact(4)).all(|(a, b)| a[3] == b[3]));
         visual.time = 4.0;
         assert_ne!(read(&mut visual), swell);
         visual.set_surface_detail(true, true);
@@ -1470,6 +1478,16 @@ fn set_water_test_camera(
     min: Vec2,
     max: Vec2,
 ) {
+    set_water_test_eye(visual, device, min, max, Vec3::ZERO);
+}
+
+fn set_water_test_eye(
+    visual: &mut TerrainVisualImpl,
+    device: &wgpu::Device,
+    min: Vec2,
+    max: Vec2,
+    eye: Vec3,
+) {
     let scale = Vec2::splat(2.0) / (max - min);
     let projection = Mat4::from_cols_array_2d(&[
         [scale.x, 0.0, 0.0, 0.0],
@@ -1481,7 +1499,7 @@ fn set_water_test_camera(
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),
-        camera_position: [0.0, 0.0, 0.0, f32::from(visual.surface_detail_flags)],
+        camera_position: eye.extend(f32::from(visual.surface_detail_flags)).to_array(),
         time: visual.time,
         grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4],
         fog_color: [0.0; 4],
