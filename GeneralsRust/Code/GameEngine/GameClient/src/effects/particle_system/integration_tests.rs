@@ -111,3 +111,22 @@ fn grit_intercepts_a_crest_between_clear_endpoints_but_leaves_mapless_motion_alo
     assert!((6.6..6.8).contains(&particle.position.x));
     assert_eq!(Some(particle.position.z), ridge(particle.position));
 }
+
+#[test]
+fn airborne_grit_separates_and_stops_expanding_on_descent() {
+    let flight = |seed, vz, terrain: Option<f32>| {
+        let mut p = Particle::new(&ParticleInfo::default(), seed, 0);
+        p.last_position = Vec3::new(0., 0., 10.);
+        p.velocity = Vec3::new(1., 0., vz);
+        p.position = p.last_position + p.velocity;
+        p.size_rate = 3.;
+        p.resolve_grit_contact(Vec3::ZERO, &|_| terrain);
+        (p.velocity, p.size_rate)
+    };
+    let (rising, growth) = flight(1, 5., Some(0.));
+    let (falling, spread) = flight(1, -5., Some(0.));
+    assert!(rising.z > 0. && rising.z < 5. && falling.z < 0.);
+    assert!(spread < growth && growth < 3.);
+    assert_ne!(rising, flight(2, 5., Some(0.)).0);
+    assert_eq!(flight(1, 5., None), (Vec3::new(1., 0., 5.), 3.));
+}

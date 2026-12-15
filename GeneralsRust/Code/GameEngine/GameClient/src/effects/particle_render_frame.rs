@@ -569,11 +569,6 @@ impl ParticleRenderFrame {
                             break;
                         }
                         let mut vertex = particle_billboard_vertex(particle, system);
-                        // Let settled dirt fade as its spray contracts, without
-                        // disturbing the alpha keys that own particle lifetime.
-                        if grit && particle.size_rate == 0.0 {
-                            vertex.alpha *= (particle.size / 8.0).clamp(0.0, 1.0);
-                        }
                         // The field shader uses full UVs. Reuse the atlas
                         // attribute for stable phase and normalized simulation
                         // age. Pauses, save/load and extra presents stay still.
@@ -586,6 +581,23 @@ impl ParticleRenderFrame {
                             motion * age as f32 / particle.lifetime.max(1) as f32,
                             density,
                         ];
+                        if grit {
+                            // The retail MortarDebris alpha ramp ends at 150,
+                            // fifty ticks after its entire burst expires. Stagger
+                            // the visible tail without changing lifetime or RNG.
+                            if particle.lifetime > 1 {
+                                let remaining = particle.lifetime_left.saturating_sub(1) as f32;
+                                let tail = particle.lifetime as f32 * (0.24 + 0.32 * vertex.uv_rect[0]);
+                                let t = (remaining / tail).min(1.);
+                                vertex.uv_rect[3] *= t * t * (3. - 2. * t);
+                            }
+                            if particle.size_rate == 0. {
+                                // Once grounded, thin the spray as it contracts.
+                                // Spread the fade over different clump sizes.
+                                let width = 9. + 12. * vertex.uv_rect[1];
+                                vertex.uv_rect[3] *= (particle.size / width).clamp(0., 1.).sqrt();
+                            }
+                        }
                         batch.vertices.push(vertex);
                     }
                     ParticleType::Particle => batch.add_particle(particle, system),
@@ -761,6 +773,34 @@ mod owned_info_tests {
         }
         let cloud = impact_sprite("StructureCollapseFinalShockwave", "EXCloud01.tga", Alpha, false);
         assert!(matches!(sprite_shader(&cloud), FieldShader::Grit { .. }));
+    }
+
+    #[test]
+    fn beach_grit_fades_per_clump_before_shared_expiry() {
+        let mut system = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
+        let mut sample = |left, personality| {
+            let p = &mut system.particles_mut()[0];
+            p.personality = personality;
+            p.lifetime_left = left;
+            p.size_rate = 1.;
+            p.alpha = 0.4;
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let density = frame.batches[0].vertices[0].uv_rect[3];
+            frame.apply_sprite_preferences(true, false);
+            let classic = &frame.batches[0].vertices[0];
+            assert_eq!(classic.alpha, 0.4);
+            assert_eq!(classic.uv_rect[3], 1.);
+            density
+        };
+        assert_eq!(sample(90, 1), 0.9);
+        assert_ne!(sample(20, 1), sample(20, 2));
+        for seed in 1..=3 {
+            assert!(sample(20, seed) > sample(10, seed));
+            assert!(sample(10, seed) > sample(2, seed));
+            assert_eq!(sample(1, seed), 0.);
+        }
     }
 
     #[test]

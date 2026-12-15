@@ -153,6 +153,17 @@ impl Particle {
             self.land_grit(hit.with_z(z), travel, drift);
             return;
         }
+
+        // The dirt sprite represents a cluster of grains. Its authored
+        // undamped launch and smoke-like expansion can otherwise carry one
+        // expanding sheet across the beach. Apply drag only in free flight
+        // over sampled terrain, after the swept contact test. Vary the drag
+        // with the existing seed so adjacent clumps separate without RNG.
+        let fine = (self.personality.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65536.;
+        self.velocity /= 1.0 + (0.009 + 0.012 * fine) * self.velocity.length();
+        if self.size_rate > 0.0 {
+            self.size_rate *= if self.velocity.z > 0.0 { 0.89 } else { 0.58 };
+        }
     }
 
     fn land_grit(&mut self, hit: Vec3, travel: Vec3, drift: Vec3) {
@@ -167,7 +178,7 @@ impl Particle {
             self.size *= 0.85;
         } else {
             self.velocity = -drift;
-            self.size *= 0.8;
+            self.size *= 0.86;
         }
     }
 }
