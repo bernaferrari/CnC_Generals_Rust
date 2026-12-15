@@ -1551,6 +1551,15 @@ fn receiving_terrain_owners_render_their_own_live_lights_and_restore_static_colo
     assert!(red[2] > baseline[2] + 20 && red[0] == baseline[0], "{red:?} vs {baseline:?}");
     assert!(blue[0] > baseline[0] + 20 && blue[2] == baseline[2], "{blue:?} vs {baseline:?}");
 
+    a.set_surface_detail(true, false);
+    let lit = render_live_terrain_visual(&device, &queue, &mut a);
+    a.admit_dynamic_lights(&[]);
+    let unlit = render_live_terrain_visual(&device, &queue, &mut a);
+    assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).any(|(on, off)| on[2] > off[2]));
+    a.set_surface_detail(false, false);
+    a.admit_dynamic_lights(first.scene.lights());
+    assert_eq!(red, sample(render_live_terrain_visual(&device, &queue, &mut a)));
+
     first.tick_scene_dynamic_lights(); // First increase frame changes the color to half.
     a.admit_dynamic_lights(first.scene.lights());
     let faded = sample(render_live_terrain_visual(&device, &queue, &mut a));
@@ -1785,6 +1794,11 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
     visual.admit_projected_unit_shadows(Vec::new(), |_| None);
     let marked = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
     assert_ne!(marked, bare, "scorch must cover the receiver");
+    visual.set_surface_detail(true, false);
+    let eroded = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
+    assert_eq!(eroded, render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant));
+    visual.set_surface_detail(false, false);
+    assert_eq!(marked, render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant));
     for row in 2..7 {
         for column in 10..23 {
             let base = gray(&marked, column, row);

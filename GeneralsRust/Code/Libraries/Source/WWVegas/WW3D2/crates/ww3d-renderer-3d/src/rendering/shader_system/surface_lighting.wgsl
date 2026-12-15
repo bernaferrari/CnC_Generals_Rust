@@ -42,7 +42,11 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
     let cos_theta = clamp(dot(normal, view_dir), 0.0, 1.0);
     let fresnel = pow(1.0 - cos_theta, 5.0);
     let fresnel_term = mix(0.08, 1.0, fresnel);
-    let specular_strength = layers.specular_weight * shiny_factor;
+    // Old painted meshes frequently have a material exponent and tint
+    // without a separate gloss map. Respect black masks and matte passes.
+    let gloss = smoothstep(3., 58., shininess) * (1. - damage);
+    let fallback = select(0., 0.32 * gloss, enhanced && layers.specular_texture_count == 0u);
+    let specular_strength = max(layers.specular_weight, fallback) * shiny_factor;
     let specular_scale = specular_strength * fresnel_term;
 
     let light_count = u32(clamp(lighting.light_meta.x, 0.0, f32(MAX_LIGHTS)));
@@ -117,7 +121,7 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
             if enhanced && specular_strength > 0.0 {
                 // A wider shoulder around painted metal, restricted to
                 // the asset's specular mask. Avoid boosting matte surfaces.
-                let shoulder = pow(nh, clamp(shininess * 0.32, 4.0, 48.0));
+                let shoulder = pow(nh, mix(4., 44., gloss));
                 clearcoat += light_color * (shoulder * attenuation * n_dot_l);
             }
             if spec_factor > 0.0 {
@@ -169,12 +173,18 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
             paint = mix(paint, vec3f(value), damage * (0.18 + 0.22 * soot));
             paint *= 1.0 + damage * (0.13 * ash - 0.34 * soot);
         }
-        let sheen = specular_tint * specular_strength;
+        // Reduce indirect fill in painted recesses and recover broad sky
+        // reflections on polished panels. Leave emissive windows untouched.
+        let tone = dot(paint, vec3f(0.25, 0.55, 0.20));
+        let recess = (1. - smoothstep(0.04, 0.42, tone)) * (1. - sky * 0.65);
+        ambient *= 1. - 0.21 * recess;
+        let sheen = specular_tint * specular_strength * (1. - 0.48 * recess);
         reflected += sheen * clearcoat * (0.16 * shadow);
         let ray = reflect(-view_dir,normal);
-        let horizon = smoothstep(-0.22,0.32,ray.y);
+        let width = mix(0.56, 0.10, gloss);
+        let horizon = smoothstep(-width, width, ray.y);
         let sky_color = mix(vec3f(0.58,0.46,0.37), vec3f(0.66,0.83,1.0), horizon);
-        reflected += sheen * ambient * sky_color * (0.12+0.55*fresnel);
+        reflected += sheen * ambient * sky_color * (0.12 + 0.55*fresnel + 0.22*gloss*horizon);
         // A subtle grazing response on painted edges. Tint with the original
         // diffuse color so faction paint stays identifiable.
         reflected += layers.diffuse * ambient * (0.23*fresnel);

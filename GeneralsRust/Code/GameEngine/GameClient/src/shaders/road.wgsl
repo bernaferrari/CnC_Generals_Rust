@@ -98,6 +98,7 @@ struct ScorchOutput {
     @location(2) local: vec2f,
     @location(3) world_xz: vec2f,
     @location(4) @interpolate(flat) cell_gain: vec3f,
+    @location(5) unrotated: vec2f,
 }
 
 @vertex
@@ -112,7 +113,7 @@ fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
     let delta = vertex.tex_coords * 4.0 - center;
     let local = vec2f(dot(delta, spin), dot(delta, vec2f(-spin.y, spin.x)) * stretch);
     return ScorchOutput(camera.view_proj * vec4f(vertex.position, 1.0), vertex.color,
-        vertex.tex_coords, local, vertex.position.xz, vec3f(center, gain));
+        vertex.tex_coords, local, vertex.position.xz, vec3f(center, gain), delta);
 }
 
 @fragment
@@ -137,13 +138,24 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let r = radial + erosion + 0.016 * ash;
     let uv = (in.cell_gain.xy + clamp(p + warp, vec2f(-0.49), vec2f(0.49))) * 0.25;
     let soot = textureSample(road_texture, road_sampler, uv);
-    let bowl = 1.0 - smoothstep(0.04, 0.26, r);
-    let rim = 1.0 - smoothstep(0.012, 0.082, abs(r - 0.29));
-    let grit = max(0.0, 0.5 + ash + 0.42 * fracture);
-    let edge = (1.0 - smoothstep(0.17, 0.46, r)) * (1.0 - smoothstep(0.39, 0.49, radial));
-    let coverage = edge * in.cell_gain.z * (0.94 + 0.36 * fracture + 0.29 * ash - 0.24 * flank);
-    let color = soot.rgb * (1.0 - 0.35 * bowl) + vec3f(0.15, 0.12, 0.09) * rim * grit;
-    return vec4f(color * in.color, saturate(soot.a * coverage));
+    // An oblique strike throws more soil to one side. Use the per-mark
+    // spin for the ejecta, but light every lip from the same world side.
+    let seed = in.cell_gain.z;
+    let dir = p / max(length(p), 0.001);
+    let spray = surface_noise(dir * 5.7 + seed * 63.0 + radial * 2.3);
+    let reach = 0.20 + 0.11 * seed + 0.06 * spray + 0.035 * dir.x;
+    let bowl = 1.0 - smoothstep(0.025, reach, r);
+    let lip = 1.0 - smoothstep(0.006, 0.069, abs(r - reach));
+    let debris = smoothstep(0.08, 0.47, fracture + 0.7 * ash + spray);
+    let edge = 1.0 - smoothstep(0.32, 0.49, length(p));
+    let soot_mask = soot.a * (0.58 + 0.34 * bowl + 0.24 * lobe - 0.19 * flank);
+    let soil = lip * (0.28 + 0.54 * debris) + 0.32 * debris * smoothstep(reach, 0.43, r);
+    let shade = dot(in.unrotated / max(length(in.unrotated), 0.001), vec2f(-0.6, 0.8));
+    let mineral = vec3f(0.43, 0.34, 0.245) * (0.87 + 0.41 * shade + 0.28 * fracture);
+    let carbon = soot.rgb * (0.81 - 0.34 * bowl) + vec3f(0.072, 0.049, 0.034);
+    let amount = max(0.001, soot_mask + soil);
+    let color = (carbon * soot_mask + mineral * soil) / amount;
+    return vec4f(color * in.color, saturate(amount * edge * seed));
 }
 
 @fragment

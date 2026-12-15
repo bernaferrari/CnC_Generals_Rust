@@ -8,6 +8,7 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(4) clearance: f32,
+    @location(5) sky_dir: vec2f,
     @location(6) soft_depth: vec3f,
 };
 
@@ -80,9 +81,14 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
         + (0.68 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
     let alpha = clamp(density * input.color.a * input.alpha * fade * contact(input, input.position.z), 0.0, 1.0);
     // Dense folds shade adjacent wisps as the plume curls.
+    let ray = input.sky_dir * (0.074 + 0.026 * eddies.x);
     let blocker = textureSample(particle_texture, particle_sampler,
-        clamp(uv + vec2f(-0.055, -0.085), vec2f(0.01), vec2f(0.99))).a;
-    let light = 1.0 + 0.10 * fine + 0.22 * (puff.a - blocker) - 0.11 * blocker;
+        clamp(uv + ray, vec2f(0.01), vec2f(0.99))).a;
+    let far_fold = textureSample(particle_texture, particle_sampler,
+        clamp(uv + ray * 2.4, vec2f(0.01), vec2f(0.99))).a;
+    let optical_depth = (blocker + 0.52 * far_fold) * max(0., 1. + 0.38 * billow);
+    let transmission = exp2(-1.28 * optical_depth);
+    let light = 0.59 + 0.51 * transmission + 0.26 * (puff.a - blocker) + 0.11 * fine;
     return vec4f(input.color.rgb * puff.rgb * light, alpha);
 }
 

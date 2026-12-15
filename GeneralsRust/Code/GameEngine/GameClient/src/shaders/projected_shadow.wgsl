@@ -110,9 +110,23 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
         let pair = textureSampleLevel(shadow, shadow_sampler, in.uv + offset, lod)
                  + textureSampleLevel(shadow, shadow_sampler, in.uv - offset, lod);
         sample_color = sample_color * 0.4 + pair * 0.3;
+        // Widen the penumbra in both texture axes as the caster lifts.
+        // Clamp the taps inside the projected decal, even with a wrapping sampler.
+        if spread > 0.025 {
+            let reach = vec2f(0.036 * spread);
+            let lo = 0.5 / size;
+            let hi = 1. - lo;
+            let u = vec2f(reach.x, 0.);
+            let v = vec2f(0., reach.y);
+            let soft = textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + u, lo, hi), level)
+                     + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - u, lo, hi), level)
+                     + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv + v, lo, hi), level)
+                     + textureSampleLevel(shadow, shadow_sampler, clamp(in.uv - v, lo, hi), level);
+            sample_color = mix(sample_color, 0.25 * soft, 0.64 * spread);
+        }
         let grounded = (1.0 - spread) * (1.0 - smoothstep(0.4, 1.8, pixel));
         let strength = sample_color.rgb * (1.0 - sample_color.rgb);
-        sample_color = vec4f(sample_color.rgb - strength * (0.24 * grounded), sample_color.a);
+        sample_color = vec4f(sample_color.rgb - strength * (0.32 * grounded), sample_color.a);
     }
     let edge = min(in.uv, vec2<f32>(1.0) - in.uv);
     let texels = edge * size;

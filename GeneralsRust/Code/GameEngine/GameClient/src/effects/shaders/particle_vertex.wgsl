@@ -211,14 +211,20 @@ fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutp
     puff.contact_plane.w += lift * particle.contact_plane.z;
     let base = expand_particle(vertex, puff);
     var output = expand_soft(base, vertex, puff);
-    let sample_pos = mix(particle.position, base.world_position, 0.45);
+    // Store the skylight direction in sprite coordinates. A rolling
+    // billboard must not rotate its own light source.
+    let cs = cos(particle.rotation);
+    let sn = sin(particle.rotation);
+    output.cap_zw = vec2f(-0.52 * cs + 0.85 * sn, -0.52 * sn - 0.85 * cs);
+    let sample_pos = mix(particle.position, base.world_position, 0.58);
     var light = vec3f(0.0);
     for (var i = 0u; i < 4u; i++) {
         let source = uniforms.lights[i];
         if (source.center_inv_range.w == 0.0) { break; }
         let delta = (sample_pos - source.center_inv_range.xyz) * source.center_inv_range.w;
         let fade = max(0.0, 1.0 - dot(delta, delta));
-        light += source.rgb.xyz * fade * fade;
+        // A compact bright core illuminates the nearer side of the plume.
+        light += source.rgb.xyz * fade * fade * (0.72 + 0.65 * fade * fade);
     }
     let headroom = max(vec3f(0.0), vec3f(1.0) - particle.color.rgb);
     output.color = vec4f(particle.color.rgb + headroom * min(light * 0.7, vec3f(0.8)), particle.color.a);

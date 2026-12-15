@@ -125,13 +125,28 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     let blend_ddy = dpdy(in.blend_tex_coords);
     // Single-material tiles normally use the first weight. Keep that
     // sample out of the loop while retaining the blend's summation order.
+    let mode = i32(camera.position.w + 0.5);
+    let footprint = max(length(dpdx(in.world_position)), length(dpdy(in.world_position)));
+    // World anchors and explicit derivatives keep adjacent chunks in phase.
+    let wx = dpdx(in.world_position);
+    let wy = dpdy(in.world_position);
+    var variation = 0.0;
+    var axes = vec3f(0., 1., 0.);
+    if ((mode & 4) != 0) {
+        let ground = in.world_position.xz;
+        let patch_noise = surface_noise(ground * 0.0127 + surface_noise(ground * 0.041));
+        variation = smoothstep(-0.28, 0.36, patch_noise) * 0.67;
+        let n = max(abs(in.normal) - 0.27, vec3f(0.0));
+        let w = n*n*n;
+        axes = w / max(0.0001, dot(w, vec3f(1.)));
+    }
     var final_color = vec4<f32>(0.0);
     if (blend.x > 0.0) {
         let is_blend = in.blend_texture_slot == 0u;
         let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
         let dx = select(ddx, blend_ddx, is_blend);
         let dy = select(ddy, blend_ddy, is_blend);
-        final_color = sample_slot(in.blend_indices.x, uv, dx, dy) * blend.x;
+        final_color = ground_sample(in.blend_indices.x, uv, dx, dy, in.world_position, wx, wy, axes, variation) * blend.x;
     }
     if any(blend.yzw > vec3<f32>(0.0)) {
         for (var i = 1u; i < 4u; i = i + 1u) {
@@ -141,7 +156,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
                 let dx = select(ddx, blend_ddx, is_blend);
                 let dy = select(ddy, blend_ddy, is_blend);
-                final_color = final_color + sample_slot(in.blend_indices[i], uv, dx, dy) * w;
+                final_color = final_color + ground_sample(in.blend_indices[i], uv, dx, dy, in.world_position, wx, wy, axes, variation) * w;
             }
         }
     }
@@ -151,8 +166,6 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     // Sample smooth low-frequency interpolated value noise rather than raw
     // per-fragment white noise so clouds drift softly and mountains never
     // strobe or shimmer while the camera moves.
-    let mode = i32(camera.position.w + 0.5);
-    let footprint = max(length(dpdx(in.world_position)), length(dpdy(in.world_position)));
     if ((mode & 4) != 0) {
         // Class weights follow the unlit material palette across blended tiles.
         // Modulate contrast, leaving palette, geometry and baked lighting intact.
@@ -201,6 +214,22 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
 
     // Modulate by baked vb.diffuse (doTheDynamicLight). Do not fake-N·L again.
     var lit_color = vec4<f32>(final_color.rgb * in.color.rgb, final_color.a * in.color.a);
+    // Vertex lights already supply broad illumination. Resolve the local
+    // bounce inside each pulse here, including flashes smaller than one tile.
+    if ((mode & 4) != 0) {
+        var bounce = vec3f(0.);
+        for (var i = 0u; i < 4u; i++) {
+            let source = camera.pulses[i][0];
+            if (source.w == 0.) { break; }
+            let d = (source.xyz - in.world_position) * source.w;
+            let d2 = dot(d,d);
+            let falloff = max(0., 1. - d2) / (1. + 7. * d2);
+            let facing = saturate(dot(in.normal, d) * inverseSqrt(d2 + 0.035));
+            bounce += max(camera.pulses[i][1].rgb, vec3f(0.)) * falloff * (0.13 + 0.38 * facing);
+        }
+        lit_color = vec4f(lit_color.rgb + (1. - saturate(lit_color.rgb)) *
+            bounce * (0.23 + 0.77 * final_color.rgb), lit_color.a);
+    }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.
         let moon = saturate(dot(in.normal, vec3f(-0.48, 0.80, 0.36)));
@@ -264,4 +293,24 @@ fn sample_slot(slot: u32, uv: vec2<f32>, ddx: vec2<f32>, ddy: vec2<f32>) -> vec4
         case 15u: { return textureSampleGrad(terrain_texture_15, terrain_sampler, uv, ddx, ddy); }
         default: { return textureSampleGrad(terrain_texture_0, terrain_sampler, uv, ddx, ddy); }
     }
+}
+
+// Retain authored top UVs. Rotate a second sample across broad patches,
+// projecting the same material down the sides of cliffs at a stable scale.
+fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
+                 wx: vec3f, wy: vec3f, axes: vec3f, variation: f32) -> vec4f {
+    let base = sample_slot(slot, uv, dx, dy);
+    var top = base.rgb;
+    if (variation > 0.001) {
+        let rot = mat2x2f(vec2f(0.009, 0.014), vec2f(-0.014, 0.009));
+        let second = sample_slot(slot, rot*p.xz, rot*wx.xz, rot*wy.xz);
+        top = mix(top, second.rgb, variation);
+    }
+    var rgb = top;
+    if (axes.x + axes.z > 0.001) {
+        let side = sample_slot(slot, p.zy * 0.019, wx.zy * 0.019, wy.zy * 0.019);
+        let front = sample_slot(slot, p.xy * 0.019, wx.xy * 0.019, wy.xy * 0.019);
+        rgb = mix(top, top*axes.y + side.rgb*axes.x + front.rgb*axes.z, 0.83);
+    }
+    return vec4f(rgb, base.a);
 }
