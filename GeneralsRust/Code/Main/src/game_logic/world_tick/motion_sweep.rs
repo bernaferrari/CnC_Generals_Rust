@@ -49,7 +49,14 @@ impl Hull {
     // Intersect the time intervals on each separating axis. Contact at t=0
     // permits travel away from a face and allows units to exit their factory.
     fn hit(self, other: Self, travel: Vec3) -> Option<(f32, Vec3)> {
-        let delta = self.center - other.center;
+        self.hit_corridor(other, travel, Vec3::ZERO)
+    }
+
+    // Project the full segment of the earlier body onto each axis. Used
+    // only after a simultaneous hit, to leave a safe place to wait while
+    // that body finishes moving.
+    fn hit_corridor(self, other: Self, travel: Vec3, corridor: Vec3) -> Option<(f32, Vec3)> {
+        let delta = self.center - other.center - corridor * 0.5;
         let mut enter = f32::NEG_INFINITY;
         let mut exit = 1.;
         let mut normal = Vec3::ZERO;
@@ -60,7 +67,7 @@ impl Hull {
             other.axes[0],
             other.axes[1],
         ] {
-            let r = self.span(axis) + other.span(axis);
+            let r = self.span(axis) + other.span(axis) + corridor.dot(axis).abs() * 0.5;
             let d = delta.dot(axis);
             let speed = travel.dot(axis);
             if speed.abs() < 1e-6 {
@@ -142,13 +149,6 @@ fn collidable(o: &Object, frame: u32) -> bool {
         && frame >= o.ignore_collisions_until_frame
 }
 
-fn sweeps_world(o: &Object, frame: u32) -> bool {
-    collidable(o, frame)
-        && !o.is_kind_of(KindOf::Projectile)
-        && !o.is_physics_held()
-        && !o.allow_invalid_position
-}
-
 fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
     other.id != o.id
         && !other.status.destroyed
@@ -161,7 +161,147 @@ fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
         && !other.is_ignoring_collisions_with(o.id)
 }
 
+fn mobile(o: &Object) -> bool {
+    !o.is_kind_of(KindOf::Immobile)
+        && (o.is_kind_of(KindOf::Aircraft)
+            || o.is_kind_of(KindOf::Infantry)
+            || o.is_kind_of(KindOf::Vehicle))
+}
+
+fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> bool {
+    let crush = |x: &Object, y: &Object| {
+        x.can_crush_or_squish(y, false) && !world.crush_relationship_is_allies(x.id, y.id)
+    };
+    a.pathfind_layer == b.pathfind_layer && !crush(a, b) && !crush(b, a)
+}
+
+// Previous segments are valid only for the current integration pass. Index
+// their midpoints so a crossing can be found even after both actors leave
+// the shared partition cell. No persistent state or replay ordering changes.
+#[derive(Default)]
+pub(super) struct TravelPass {
+    bands: std::collections::BTreeMap<i32, Vec<Segment>>,
+    widest: f32,
+}
+
+struct Segment {
+    id: ObjectId,
+    birth: std::sync::Weak<()>,
+    hull: Hull,
+    delta: Vec3,
+    end: Vec3,
+    midpoint: Vec3,
+    extent: Vec3,
+}
+
+impl TravelPass {
+    fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> (Vec3, Vec3) {
+        let (mut end, mut v) = world.sweep_travel(o, to, velocity);
+        let start = o.get_position();
+        if end == start
+            || !end.is_finite()
+            || !start.is_finite()
+            || !world.sweeps_actor(o)
+            || !o.is_alive()
+            || !mobile(o)
+        {
+            return (end, v);
+        }
+        let hull = Hull::of(o);
+        let span = Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z));
+        let band = |x: f32| (x / 40.).floor() as i32;
+        let delta = end - start;
+        let mid = hull.center + delta * 0.5;
+        let extent = span + delta.abs() * 0.5;
+        let range = extent.x + self.widest;
+        let mut first = 1.;
+        let mut normal = Vec3::ZERO;
+        for (_, segments) in self.bands.range(band(mid.x - range)..=band(mid.x + range)) {
+            for prev in segments {
+                if (mid - prev.midpoint)
+                    .abs()
+                    .cmpgt(extent + prev.extent)
+                    .any()
+                {
+                    continue;
+                }
+                let Some(other) = world.objects.get(&prev.id) else {
+                    continue;
+                };
+                if !std::ptr::eq(
+                    prev.birth.as_ptr(),
+                    std::sync::Arc::as_ptr(&other.visual_draw_identity_token),
+                ) || other.get_position() != prev.end
+                    || !solid_pair(o, other, world.frame)
+                    || !separate_traffic(world, o, other)
+                {
+                    continue;
+                }
+                // Compare positions at the same fractional tick. A spatial
+                // intersection alone must not stop a later arrival.
+                if let Some((t, n)) = hull.hit(prev.hull, delta - prev.delta) {
+                    let (stop, n) = if n.dot(prev.delta) > 0. {
+                        hull.hit_corridor(prev.hull, delta, prev.delta)
+                            .unwrap_or((0., n))
+                    } else {
+                        (t, n)
+                    };
+                    if stop < first {
+                        first = stop;
+                        normal = n;
+                    }
+                }
+            }
+        }
+        if first < 1. {
+            end = start + delta * (first - 0.01 / delta.length()).max(0.);
+            v -= normal * v.dot(normal).min(0.);
+        }
+        let delta = end - start;
+        if delta != Vec3::ZERO {
+            let midpoint = hull.center + delta * 0.5;
+            let extent = span + delta.abs() * 0.5;
+            self.widest = self.widest.max(extent.x);
+            self.bands
+                .entry(band(midpoint.x))
+                .or_default()
+                .push(Segment {
+                    id: o.id,
+                    birth: std::sync::Arc::downgrade(&o.visual_draw_identity_token),
+                    hull,
+                    delta,
+                    end,
+                    midpoint,
+                    extent,
+                });
+        }
+        (end, v)
+    }
+}
+
 impl GameLogic {
+    fn flight_owner(&self, o: &Object) -> Option<ObjectId> {
+        self.heli_takeoff_or_landing
+            .motion(o.id)
+            .map(|m| m.airfield_id)
+            .or_else(|| {
+                (o.jet_ai.takeoff_in_progress
+                    || o.jet_ai.landing_in_progress
+                    || o.jet_ai.taxi_to_takeoff
+                    || o.jet_ai.rtb_landing_phase != 0)
+                    .then_some(o.producer_id)
+                    .flatten()
+            })
+    }
+
+    fn sweeps_actor(&self, o: &Object) -> bool {
+        collidable(o, self.frame)
+            && !o.is_kind_of(KindOf::Projectile)
+            && !o.is_physics_held()
+            && (!o.allow_invalid_position || self.flight_owner(o).is_some())
+            && !self.authored_paradrop_owns_motion(o.id, o)
+    }
+
     // The same short downward probe supplies support to physics and the
     // landing animation. Only an actual roof contact counts, never an
     // arbitrary building somewhere above the actor or a passing aircraft.
@@ -178,7 +318,10 @@ impl GameLogic {
                 let Some(other) = self.objects.get(&ObjectId(id)) else {
                     return;
                 };
-                if !other.is_kind_of(KindOf::Structure) || !solid_pair(o, other, self.frame) {
+                if Some(other.id) == self.flight_owner(o)
+                    || !other.is_kind_of(KindOf::Structure)
+                    || !solid_pair(o, other, self.frame)
+                {
                     return;
                 }
                 if let Some((t, _)) = body.hit(Hull::of(other), -Vec3::Y * 0.12) {
@@ -188,31 +331,36 @@ impl GameLogic {
         support
     }
 
-    pub(super) fn sweep_travel(
+    pub(super) fn sweep_travel(&self, o: &Object, to: Vec3, velocity: Vec3) -> (Vec3, Vec3) {
+        if !self.sweeps_actor(o) {
+            return (to, velocity);
+        }
+        self.sweep_geometry(o, to, velocity, self.flight_owner(o))
+    }
+
+    pub(super) fn sweep_geometry(
         &self,
         o: &Object,
         mut to: Vec3,
         mut velocity: Vec3,
+        owner: Option<ObjectId>,
     ) -> (Vec3, Vec3) {
         let from = o.get_position();
         let travel = to - from;
-        if !travel.is_finite()
-            || travel == Vec3::ZERO
-            || !sweeps_world(o, self.frame)
-            || o.jet_ai.takeoff_in_progress
-            || o.jet_ai.landing_in_progress
-            || self.heli_takeoff_or_landing.motion(o.id).is_some()
-            || self.authored_paradrop_owns_motion(o.id, o)
-        {
+        if !travel.is_finite() || travel == Vec3::ZERO {
             return (to, velocity);
         }
         let grid = &self.pathfinding_system.grid;
         let airborne = from.y > o.ground_height + 0.05;
-        if !airborne && o.pathfind_layer != PathfindLayerEnum::Ground as u8 {
+        if owner.is_none() && !airborne && o.pathfind_layer != PathfindLayerEnum::Ground as u8 {
             return (to, velocity);
         }
         let hull = Hull::of(o);
         let size = hull.half.x.hypot(hull.half.z);
+        // Slow traffic still uses the ordinary overlap/avoidance response.
+        // Reserve stationary footprints when a full body could be skipped.
+        let fast =
+            mobile(o) && travel.length_squared() > (2. * hull.half.x.min(hull.half.z)).powi(2);
         let lo = from.min(to) - Vec3::splat(size);
         let hi = from.max(to) + Vec3::splat(size);
         let mut earliest = 1.;
@@ -220,15 +368,18 @@ impl GameLogic {
         let mut first_id = u32::MAX;
         self.partition_manager.visit_sweep_candidates(lo, hi, |id| {
             let id = ObjectId(id);
-            if id == o.id || o.ignored_obstacle_id == Some(id) {
+            if Some(id) == owner || id == o.id || o.ignored_obstacle_id == Some(id) {
                 return;
             }
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
             let building = other.is_kind_of(KindOf::Structure) && !other.is_kind_of(KindOf::Bridge);
-            let flight = airborne && other.is_kind_of(KindOf::Aircraft) && other.is_above_terrain();
-            if !(building || flight) || !solid_pair(o, other, self.frame) {
+            let flight = (airborne || owner.is_some())
+                && other.is_kind_of(KindOf::Aircraft)
+                && (other.is_above_terrain() || owner.is_some());
+            let traffic = fast && mobile(other) && separate_traffic(self, o, other);
+            if !(building || flight || traffic) || !solid_pair(o, other, self.frame) {
                 return;
             }
             if let Some((t, n)) = hull.hit(Hull::of(other), travel)
@@ -239,7 +390,7 @@ impl GameLogic {
                 normal = n;
             }
         });
-        if airborne && travel.with_y(0.).length_squared() > 0.0001 {
+        if (airborne || owner.is_some()) && travel.with_y(0.).length_squared() > 0.0001 {
             let owner = self.world_services.terrain();
             let read = owner.read().unwrap_or_else(|e| e.into_inner());
             let map = read.height_map();
@@ -271,13 +422,15 @@ impl GameLogic {
         id: ObjectId,
         mut to: Vec3,
         check_grid: bool,
+        pass: &mut TravelPass,
     ) -> Vec3 {
         let o = &self.objects[&id];
         let requested = to;
         let mut velocity = o.movement.velocity;
         if check_grid
+            && self.flight_owner(o).is_none()
             && o.pathfind_layer == PathfindLayerEnum::Ground as u8
-            && sweeps_world(o, self.frame)
+            && self.sweeps_actor(o)
             && !o.is_above_terrain()
             && let Some((stop, along)) =
                 self.pathfinding_system
@@ -287,7 +440,7 @@ impl GameLogic {
             to = stop;
             velocity = along.with_y(velocity.y);
         }
-        let (pos, velocity) = self.sweep_travel(o, to, velocity);
+        let (pos, velocity) = pass.advance(self, o, to, velocity);
         if pos != requested {
             let o = self.objects.get_mut(&id).unwrap();
             o.movement.velocity = velocity;
@@ -301,10 +454,11 @@ impl GameLogic {
         &mut self,
         id: ObjectId,
         ground: f32,
+        pass: &mut TravelPass,
     ) -> crate::game_logic::object::MotionContact {
         use crate::game_logic::object::MotionContact;
         let o = &self.objects[&id];
-        if !sweeps_world(o, self.frame) || o.is_kind_of(KindOf::Immobile) {
+        if !self.sweeps_actor(o) || o.is_kind_of(KindOf::Immobile) {
             return MotionContact::Start(ground);
         }
         let from = o.get_position();
@@ -314,14 +468,15 @@ impl GameLogic {
         }
         let grid = &self.pathfinding_system.grid;
         let mut v = o.movement.velocity;
-        if from.y <= ground + 0.05
+        if self.flight_owner(o).is_none()
+            && from.y <= ground + 0.05
             && o.pathfind_layer == PathfindLayerEnum::Ground as u8
             && let Some((stop, along)) = grid.ground_contact(o, from, to.with_y(from.y), true)
         {
             to = stop.with_y(to.y);
             v = along.with_y(v.y);
         }
-        let (pos, velocity) = self.sweep_travel(o, to, v);
+        let (pos, velocity) = pass.advance(self, o, to, v);
         let floor = if from.x != pos.x || from.z != pos.z {
             self.terrain_ground_height_at(pos).map_or(ground, |h| {
                 self.physics_ground_y_with_deck(
@@ -464,6 +619,112 @@ mod tests {
     }
 
     #[test]
+    fn crossing_segments_respect_time_and_altitude_in_both_orders() {
+        for kind in [KindOf::Aircraft, KindOf::Vehicle, KindOf::Infantry] {
+            for reverse in [false, true] {
+                for (x, y, blocked) in [(150., 0., true), (220., 0., false), (150., 30., false)] {
+                    let mut w = GameLogic::new();
+                    w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+                    let height = if kind == KindOf::Aircraft { 50. } else { 0. };
+                    let mut paths = [
+                        (actor(1, kind, Vec3::new(50., height, 150.)), Vec3::X * 200.),
+                        (
+                            actor(2, kind, Vec3::new(x, height + y, 50.)),
+                            Vec3::Z * 200.,
+                        ),
+                    ];
+                    if reverse {
+                        paths.reverse();
+                    }
+                    let mut pass = TravelPass::default();
+                    for (index, (mut o, v)) in paths.into_iter().enumerate() {
+                        let target = o.get_position() + v;
+                        let (end, _) = pass.advance(&w, &o, target, v);
+                        if index == 1 && blocked {
+                            let along = if reverse { end.x } else { end.z };
+                            let limit = if reverse { 146. } else { 144. };
+                            assert!((limit - 0.1..limit).contains(&along), "{end:?}");
+                        } else {
+                            assert_eq!(end, target);
+                        }
+                        o.set_position(end);
+                        w.objects.insert(o.id, o);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn head_on_ground_traffic_cannot_swap_places() {
+        let mut world = GameLogic::new();
+        world.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut pass = TravelPass::default();
+        for (id, x) in [(1, 40.), (2, 240.)] {
+            let o = actor(id, KindOf::Vehicle, Vec3::new(x, 0., 100.));
+            world.partition_manager.register_object_geometry(
+                id,
+                x,
+                100.,
+                super::super::collide_dispatch::host_object_footprint(&o),
+            );
+            world.objects.insert(o.id, o);
+        }
+        for (id, dx) in [(1, 250.), (2, -250.)] {
+            let id = ObjectId(id);
+            let goal = world.objects[&id].get_position() + Vec3::X * dx;
+            let end = world.sweep_locomotor_step(id, goal, false, &mut pass);
+            world.objects.get_mut(&id).unwrap().set_position(end);
+        }
+        let a = world.objects[&ObjectId(1)].get_position();
+        let b = world.objects[&ObjectId(2)].get_position();
+        assert!(a.x + 4. <= b.x, "{a:?} {b:?}");
+    }
+
+    #[test]
+    fn flight_legs_only_exempt_their_own_pad() {
+        let mut w = GameLogic::new();
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        for (id, x) in [(1, 80.), (2, 160.)] {
+            let wall = actor(id, KindOf::Structure, Vec3::new(x, 0., 100.));
+            w.partition_manager.register_object_geometry(
+                id,
+                x,
+                100.,
+                super::super::collide_dispatch::host_object_footprint(&wall),
+            );
+            w.objects.insert(wall.id, wall);
+        }
+        let start = Vec3::new(30., 5., 100.);
+        let to = start + Vec3::X * 240.;
+        for landing in [false, true] {
+            for helicopter in [false, true] {
+                let mut jet = actor(3, KindOf::Aircraft, start);
+                jet.allow_invalid_position = true;
+                if helicopter {
+                    w.heli_takeoff_or_landing.set_motion(
+                        jet.id,
+                        generals_sim::helipad_motion::HelipadMotion::new(
+                            ObjectId(1),
+                            start,
+                            to,
+                            landing,
+                        ),
+                    );
+                } else {
+                    w.heli_takeoff_or_landing.remove(jet.id);
+                    jet.producer_id = Some(ObjectId(1));
+                    jet.jet_ai.takeoff_in_progress = !landing;
+                    jet.jet_ai.landing_in_progress = landing;
+                }
+                let (end, v) = w.sweep_travel(&jet, to, to - start);
+                assert!((155.9..156.).contains(&end.x), "{end:?}");
+                assert_eq!(v, Vec3::ZERO);
+            }
+        }
+    }
+
+    #[test]
     fn ridge_between_clear_endpoints_survives_long_steps_in_both_directions() {
         let a = Vec3::new(3., 5., 2.);
         let b = Vec3::new(1603., 5., 2.);
@@ -484,7 +745,7 @@ mod tests {
         car.movement.velocity = Vec3::X * 250.;
         let id = car.id;
         w.objects.insert(id, car);
-        let motion = w.swept_motion_start(id, 0.);
+        let motion = w.swept_motion_start(id, 0., &mut TravelPass::default());
         w.drive_owned_contact_with_effects(
             id,
             motion,

@@ -1108,6 +1108,10 @@ impl Object {
         self.set_precise_z_and_ultra_accurate(true);
         self.set_ai_state(AIState::Idle, operation_frame, audio);
         self.status.airborne_target = true;
+        (af, self.airfield_lift_target())
+    }
+
+    pub(in crate::game_logic) fn airfield_lift_target(&self) -> Option<glam::Vec3> {
         let helipad =
             crate::game_logic::host_helicopter_slow_death::is_helicopter_slow_death_template(
                 &self.template_name,
@@ -1118,10 +1122,10 @@ impl Object {
             let mut pos = self.get_position();
             if pos.y < PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT {
                 pos.y = PARKING_PLACE_AIRFIELD_APPROACH_HEIGHT;
-                return (af, Some(pos));
+                return Some(pos);
             }
         }
-        (af, None)
+        None
     }
 
     #[inline]

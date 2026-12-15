@@ -401,6 +401,7 @@ impl GameLogic {
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<()> {
+        let mut travel_pass = super::motion_sweep::TravelPass::default();
         let pose_frame = self.frame;
         // C++ m_isBlockedAndStuck → patchPath; requestSafePath → findSafePath Dijkstra.
         let mut repaths: Vec<(ObjectId, crate::game_logic::pathfinding::PathRoute, bool)> = Vec::new();
@@ -2672,7 +2673,7 @@ impl GameLogic {
                                 let cheated = obj.braking_cheat_step(posed, entry_target, dt);
                                 let _ = obj;
                                 let _ = flight_terrain;
-                                let cheated = self.sweep_locomotor_step(id, cheated, true);
+                                let cheated = self.sweep_locomotor_step(id, cheated, true, &mut travel_pass);
                                 obj = self.objects.get_mut(&id).expect("swept mover");
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
@@ -2746,7 +2747,7 @@ impl GameLogic {
                                 }
                                 let _ = obj;
                                 let _ = flight_terrain;
-                                stepped = self.sweep_locomotor_step(id, stepped, false);
+                                stepped = self.sweep_locomotor_step(id, stepped, false, &mut travel_pass);
                                 obj = self.objects.get_mut(&id).expect("swept mover");
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
@@ -3119,7 +3120,7 @@ impl GameLogic {
                         if let Some(position) = settled {
                             let _ = obj;
                             let _ = flight_terrain;
-                            let position = self.sweep_locomotor_step(id, position, true);
+                            let position = self.sweep_locomotor_step(id, position, true, &mut travel_pass);
                             obj = self.objects.get_mut(&id).expect("swept mover");
                             let trigger_position = self.host_trigger_world.lock()
                                 .unwrap_or_else(|error| error.into_inner())

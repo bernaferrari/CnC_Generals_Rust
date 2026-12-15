@@ -2145,6 +2145,14 @@ impl GameLogic {
                 .objects
                 .get(&jet_id)
                 .is_some_and(Self::object_is_produced_at_helipad);
+            if let Some(start) = parking.filter(|_| !is_heli) {
+                let mut end = start;
+                end.y = end.y.max(airfield_position.y + metadata.landing_deck_height_offset
+                    + metadata.approach_height);
+                if !self.airfield_transfer_clear(jet_id, Some(af_id), end) {
+                    return false;
+                }
+            }
             let released = self.launch_jet_from_airfield_parking(jet_id);
             if released {
                 if is_heli {
@@ -2221,6 +2229,10 @@ impl GameLogic {
         let waited = self.airfield_runways.slots(af_id).get(runway_idx)
             .is_some_and(|slot| slot.was_in_line);
         // C++ taxi is ground SET_TAXIING — do not lift to ApproachHeight yet.
+        if !self.airfield_transfer_clear(jet_id, Some(af_id), jet_pos.with_y(dest.y)) {
+            self.release_airfield_runway_for_jet(jet_id);
+            return false;
+        }
         if !self.uncontain_jet_for_ground_taxi(jet_id) {
             self.release_airfield_runway_for_jet(jet_id);
             return false;
@@ -2508,9 +2520,18 @@ impl GameLogic {
         was_parked || af_hint.is_some()
     }
 
+    // Validate the entire transfer before changing containment, healing or
+    // runway state. A parked aircraft is held, so test its departing hull
+    // explicitly, ignoring only the facility that owns the transfer.
+    fn airfield_transfer_clear(&self, id: ObjectId, owner: Option<ObjectId>, to: glam::Vec3) -> bool {
+        let Some(jet) = self.objects.get(&id) else { return false };
+        to.is_finite() && (jet.get_position() == to
+            || (self.sweep_geometry(jet, to, glam::Vec3::ZERO, owner).0 == to
+                && self.terrain_ground_height_at(to).is_none_or(|y| to.y >= y - 0.05)))
+    }
+
     /// C++ takeoff onExit: uncontain, keep stall when `keepsParkingSpaceWhenAirborne`.
     fn launch_jet_from_airfield_parking(&mut self, jet_id: ObjectId) -> bool {
-        self.set_airfield_healee_for_jet(jet_id, false);
         let af_hint = {
             let Some(jet) = self.objects.get(&jet_id) else {
                 return false;
@@ -2520,6 +2541,12 @@ impl GameLogic {
         let af_hint = af_hint.or_else(|| {
             self.airfield_parking_spaces.airfields_for_aircraft(jet_id).next()
         });
+        if let Some(target) = self.objects.get(&jet_id).and_then(|jet| jet.airfield_lift_target())
+            && !self.airfield_transfer_clear(jet_id, af_hint, target)
+        {
+            return false;
+        }
+        self.set_airfield_healee_for_jet(jet_id, false);
         let keep_stall = self
             .objects
             .get(&jet_id)
@@ -3100,6 +3127,9 @@ impl GameLogic {
         pad: glam::Vec3,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> bool {
+        if !self.airfield_transfer_clear(jet_id, Some(airfield_id), pad) {
+            return false;
+        }
         let pose_frame = self.frame;
         let parking_orientation = self
             .calc_airfield_pp_info(airfield_id, jet_id, effects.pristine_bones)
@@ -3368,6 +3398,39 @@ impl GameLogic {
     ) {
         self.airfield_runways.restore(rows);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn blocked_airfield_lift_preserves_the_parked_aircraft() {
+    let mut world = GameLogic::new();
+    let jet_id = ObjectId(1);
+    let pad = ObjectId(2);
+    let pos = Vec3::new(100., 0., 100.);
+    for (id, kind, y) in [(jet_id, KindOf::Aircraft, 0.), (pad, KindOf::Structure, 20.)] {
+        let mut template = ThingTemplate::new("LiftProbe");
+        template.add_kind_of(kind);
+        template.geometry_info.authored = true;
+        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        template.geometry_info.height = 5.;
+        template.geometry_info.major_radius = 4.;
+        template.geometry_info.minor_radius = 4.;
+        let mut o = Object::new(template, id, Team::USA);
+        o.set_position(pos.with_y(y));
+        world.partition_manager.register_object_geometry(
+            id.0, pos.x, pos.z, super::collide_dispatch::host_object_footprint(&o),
+        );
+        world.objects.insert(id, o);
+    }
+    let target = pos.with_y(50.);
+    assert!(world.airfield_transfer_clear(jet_id, Some(pad), target));
+    let other_pad = ObjectId(3);
+    world.objects.get_mut(&jet_id).unwrap().contained_by = Some(other_pad);
+    assert!(!world.launch_jet_from_airfield_parking(jet_id));
+    let jet = &world.objects[&jet_id];
+    assert_eq!(jet.contained_by, Some(other_pad));
+    assert_eq!(jet.get_position(), pos);
+    assert!(!jet.precise_z_pos);
 }
 
 #[cfg(test)]

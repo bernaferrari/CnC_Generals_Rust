@@ -222,6 +222,7 @@ impl GameLogic {
         });
         debug_assert!(physics_due.next().is_none());
         let mut result = Ok(());
+        let mut travel_pass = super::motion_sweep::TravelPass::default();
         for (id, birth, ground_y) in ground_heights.drain(..) {
             if !self.objects.get(&id).is_some_and(|object| {
                 std::ptr::eq(
@@ -231,7 +232,7 @@ impl GameLogic {
             }) {
                 continue;
             }
-            let motion = self.swept_motion_start(id, ground_y);
+            let motion = self.swept_motion_start(id, ground_y, &mut travel_pass);
             if let Err(err) = self.drive_owned_contact_with_effects(
                 id,
                 motion,
