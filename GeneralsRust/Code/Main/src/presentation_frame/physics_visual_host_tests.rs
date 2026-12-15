@@ -215,7 +215,16 @@ fn retail_shell_patrol_helicopters_keep_their_hulls_upright() {
 
 #[test]
 fn native_shell_hover_advances_once_even_when_the_tick_is_republished() {
-    use crate::game_logic::{GameLogic, GameMode, LocomotorAppearance};
+    assert_one_aircraft_pose_per_tick(crate::game_logic::LocomotorAppearance::Hover);
+}
+
+#[test]
+fn native_shell_wings_advance_once_even_when_the_tick_is_republished() {
+    assert_one_aircraft_pose_per_tick(crate::game_logic::LocomotorAppearance::Wings);
+}
+
+fn assert_one_aircraft_pose_per_tick(appearance: crate::game_logic::LocomotorAppearance) {
+    use crate::game_logic::{GameLogic, GameMode};
     use crate::presentation_frame::PresentationFrame;
 
     let mut world = GameLogic::new();
@@ -229,20 +238,19 @@ fn native_shell_hover_advances_once_even_when_the_tick_is_republished() {
     let id = world
         .create_object("AmericaVehicleChinook", Team::USA, Vec3::ZERO)
         .unwrap();
-    let helicopter = world.host_object_mut(id).unwrap();
-    helicopter.loco_appearance = LocomotorAppearance::Hover;
-    let generation = helicopter.visual_object_generation;
+    let aircraft = world.host_object_mut(id).unwrap();
+    aircraft.loco_appearance = appearance;
+    let generation = aircraft.visual_object_generation;
     let mut drawable_loco = None;
     let mut random = Default::default();
 
     let mut draw = |world: &mut GameLogic| {
         let mut frame = PresentationFrame::try_build_from_logic(world, 1).unwrap();
-        frame
-            .host_physics_visuals
-            .objects
-            .get_mut(&id)
-            .unwrap()
-            .facts = hover_facts(4.0, false);
+        let facts = &mut frame.host_physics_visuals.objects.get_mut(&id).unwrap().facts;
+        *facts = HostPhysicsVisualFacts {
+            appearance: facts.appearance,
+            ..hover_facts(4.0, false)
+        };
         let pose = world
             .host_physics_visuals
             .advance_native_draw(&frame, id, generation, &mut drawable_loco, &mut random)

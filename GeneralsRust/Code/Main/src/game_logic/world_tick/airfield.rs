@@ -223,6 +223,16 @@ impl GameLogic {
                         self.unit_command_ai_idle_owned_with_effects(id, effects)?;
                         continue;
                     }
+                    // JetAIUpdate::aiDoCommand (2391–2459) keeps a flight order
+                    // pending while the runway is busy and through taxi and takeoff.
+                    // Applying Guard here would let its return path replace the
+                    // runway route while the jet still uses SET_TAXIING.
+                    if self.objects.get(&id).is_some_and(|jet| {
+                        jet.contained_by.is_some() && jet.is_runway_jet()
+                    }) {
+                        let _ = self.try_runway_takeoff_from_airfield_with_effects(id, effects);
+                        continue;
+                    }
                     let pending_enter = self.objects.get(&id).and_then(|jet| {
                         (jet.jet_ai.pending_resume
                             == crate::game_logic::object::HostJetPendingResume::EnterOrRepair)
@@ -429,7 +439,7 @@ impl GameLogic {
             self.calc_airfield_pp_info(pid, jet_id, assets)
                 .map(|info| info.runway_approach.y)
         });
-        let (waited, end, dist) = {
+        let mut end = {
             let Some(jet) = self.objects.get_mut(&jet_id) else {
                 return;
             };
@@ -442,15 +452,10 @@ impl GameLogic {
                 .takeoff_runway_end
                 .map(|p| glam::Vec3::new(p[0], p[1], p[2]));
             let dist = jet.jet_ai.takeoff_runway_dist.max(1.0);
-            let Some(mut end) = end else {
+            let Some(end) = end else {
                 jet.jet_ai.taxi_to_takeoff = false;
                 return;
             };
-            // C++ JetTakeoffOrLandingState::onEnter takeoff:
-            // ppinfo.runwayEnd.z = ppinfo.runwayApproach.z (JetAIUpdate.cpp:774).
-            if let Some(y) = approach_y {
-                end.y = y;
-            }
             jet.jet_ai.taxi_to_takeoff = false;
             jet.begin_jet_runway_takeoff_in(
                 self.frame,
@@ -459,9 +464,13 @@ impl GameLogic {
                 waited,
                 self.locomotor_definitions.receiving(),
             );
-            (waited, end, dist)
+            end
         };
-        let _ = (waited, dist);
+        // JetAIUpdate.cpp:774 raises only the path goal. The lift ramp
+        // reads the physical runway end from a fresh PPInfo at :849.
+        if let Some(y) = approach_y {
+            end.y = y;
+        }
         if !self.assign_unit_path(jet_id, end, &[]) {
             let route = self.route_for_points(vec![end]);
             if let Some(jet) = self.objects.get_mut(&jet_id) {
@@ -2226,6 +2235,13 @@ impl GameLogic {
             return false;
         }
         if let Some(jet) = self.objects.get_mut(&jet_id) {
+            // The generic path owner preserves Docked and Guarding states.
+            // Taxi owns movement until the pending flight command is replayed.
+            jet.set_ai_state(
+                AIState::Moving,
+                self.frame,
+                &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
+            );
             jet.arm_jet_taxi_to_takeoff_in(
                 dest,
                 runway_end,

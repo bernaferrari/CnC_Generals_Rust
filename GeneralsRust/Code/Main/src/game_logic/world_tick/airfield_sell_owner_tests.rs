@@ -645,3 +645,56 @@ fn defect_parked_units_uses_height_above_ground_and_jet_ai_flags() {
         });
     }
 }
+
+#[test]
+fn rearmed_guard_jet_keeps_the_runway_route_until_takeoff_finishes() {
+    use crate::game_logic::object::HostJetPendingResume;
+
+    let (mut world, rack) = owner();
+    let id = aircraft(&mut world, INSTANT, 12.0, 12.0);
+    assert_eq!(world.reserve_airfield_parking_space(rack, id), Some(0));
+    let info = world.calc_airfield_pp_info(rack, id, None).unwrap();
+    let patrol = Vec3::new(470.0, 31.25, 890.0);
+    let pad = info.runway_start + Vec3::X * 50.0;
+    assert!(world.dock_jet_at_airfield_pad(id, rack, pad));
+    {
+        let jet = world.host_object_mut(id).unwrap();
+        jet.set_guard_position_data(Some(patrol));
+        jet.jet_ai.pending_resume = HostJetPendingResume::GuardArea;
+        jet.jet_ai.has_pending_command = true;
+    }
+
+    world.tick_jet_ai_update_all().unwrap();
+    let taxi = world.host_object(id).unwrap();
+    assert!(taxi.jet_ai.taxi_to_takeoff);
+    assert!(!taxi.jet_ai.allow_air_loco);
+    assert_eq!(taxi.ai_state(), AIState::Moving);
+    assert!(taxi.jet_ai.has_pending_command);
+    assert_ne!(taxi.movement.target_position, Some(patrol));
+
+    world.set_fixture_object_position(id, info.runway_start);
+    world.frame += 1;
+    world.tick_jet_ai_update_all().unwrap();
+    let roll = world.host_object(id).unwrap();
+    assert!(roll.jet_ai.takeoff_in_progress);
+    assert!(roll.jet_ai.has_pending_command);
+    let end = Vec3::from_array(roll.jet_ai.takeoff_runway_end.unwrap());
+    assert_eq!(end, info.runway_end, "lift is relative to the runway surface");
+    world.frame = roll.jet_ai.takeoff_pause_until;
+    world.set_fixture_object_position(id, end);
+    // The parking fixture has no vehicle locomotor sets. Admit the flight
+    // definition before the lift controller reads its damage-conditioned cap.
+    let flight = crate::game_logic::locomotor_bootstrap::fixture_locomotor_binding("MIGLocomotor")
+        .expect("fixture flight locomotor");
+    crate::game_logic::locomotor_bootstrap::apply_host_locomotor_binding(
+        world.host_object_mut(id).unwrap(),
+        &flight,
+    );
+    world.tick_jet_ai_update_all().unwrap();
+    let flying = world.host_object(id).unwrap();
+    assert!(flying.jet_ai.allow_air_loco);
+    assert!(!flying.jet_ai.takeoff_in_progress);
+    assert!(!flying.jet_ai.has_pending_command);
+    assert_eq!(flying.ai_state(), AIState::GuardingArea);
+    assert_eq!(flying.active_guard_position(), Some(patrol));
+}

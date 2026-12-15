@@ -1013,6 +1013,7 @@ impl Object {
         if self.jet_ai.afterburners_on {
             let _ = self.enable_jet_afterburners(true);
         }
+        let taking_off = self.jet_ai.takeoff_in_progress;
         let _ = self.tick_jet_takeoff_lift_in(now, locomotors);
         self.stamp_jet_exhaust();
         if self.jet_ai.untargetable_expire_frame != 0
@@ -1038,6 +1039,19 @@ impl Object {
         if self.jet_circling_dead_airfield() {
             self.jet_ai.return_to_base_frame = 0;
             return JetAiTickAction::None;
+        }
+
+        // JetAIUpdate::update reissues the deferred command when the
+        // takeoff state exits. A guard order retains its guard position, so
+        // the ordinary idle predicate below will never select that command.
+        if self.jet_ai.taxi_to_takeoff || self.jet_ai.takeoff_in_progress {
+            return JetAiTickAction::None;
+        }
+        if taking_off
+            && self.jet_ai.has_pending_command
+            && self.jet_ai.pending_resume != HostJetPendingResume::None
+        {
+            return JetAiTickAction::ResumePending;
         }
 
         let airborne = self.status.airborne_target

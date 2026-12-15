@@ -73,8 +73,8 @@ pub(crate) struct HostPhysicsVisualState {
     pub(super) origin: std::sync::Arc<()>,
     next_ordinal: u64,
     active_ordinal: u64,
-    shell_hover_tick: Option<(u64, generals_presentation::LogicFrame)>,
-    shell_hover_poses: HashMap<ObjectId, (u64, Mat4)>,
+    shell_aircraft_tick: Option<(u64, generals_presentation::LogicFrame)>,
+    shell_aircraft_poses: HashMap<ObjectId, (u64, Mat4)>,
     #[cfg(test)]
     world_epoch: u64,
     #[cfg(test)]
@@ -252,27 +252,30 @@ impl HostPhysicsVisualState {
         }
         let rng = &mut LiveClientRng(client_random);
         if frame.game_mode != crate::game_logic::GameMode::Shell
-            || object.facts.appearance != PhysicsVisualAppearance::Hover
+            || !matches!(
+                object.facts.appearance,
+                PhysicsVisualAppearance::Hover | PhysicsVisualAppearance::Wings
+            )
         {
             return Self::calculate_matrix(object, drawable_loco, rng);
         }
 
         // The C++ shell updates the client and logic in the same engine loop.
         // Native presentation can redraw one logic pose several times. Advancing
-        // the hover spring for each redraw can bank the Chinook past vertical.
+        // the shared hover and wing spring on every redraw exaggerates banking.
         let tick = (frozen.world_epoch, frame.frame);
-        if self.shell_hover_tick != Some(tick) {
-            self.shell_hover_poses.clear();
-            self.shell_hover_tick = Some(tick);
+        if self.shell_aircraft_tick != Some(tick) {
+            self.shell_aircraft_poses.clear();
+            self.shell_aircraft_tick = Some(tick);
         }
         if drawable_loco.is_some()
-            && let Some(&(owner, pose)) = self.shell_hover_poses.get(&id)
+            && let Some(&(owner, pose)) = self.shell_aircraft_poses.get(&id)
             && owner == generation
         {
             return Some(pose);
         }
         let pose = Self::calculate_matrix(object, drawable_loco, rng)?;
-        self.shell_hover_poses.insert(id, (generation, pose));
+        self.shell_aircraft_poses.insert(id, (generation, pose));
         Some(pose)
     }
 
