@@ -237,7 +237,8 @@ mod tests {
                     .walker(),
                 crate::fixture_content::FixtureObject::new("ReturnRider")
                     .kind_of("INFANTRY")
-                    .health(100.0),
+                    .health(100.0)
+                    .walker(),
             ],
         );
         let mut template = logic.templates["ReturnCarrier"].clone();
@@ -308,6 +309,9 @@ mod tests {
             // Pathfinder::processPathfindQueue runs each AI frame.
             logic.process_pathfind_queue().unwrap();
             logic.update_movement_for_test(&[id, rider], 1.0 / 30.0);
+            // Movement orders AI_EXIT. The rider owns the door check and
+            // removal in the support-state phase, even on the return leg.
+            logic.update_support_states_for_test(&[rider], 1.0 / 30.0);
             let object = logic.host_object(id).unwrap();
             if matches!(
                 object.transport_movement().state,

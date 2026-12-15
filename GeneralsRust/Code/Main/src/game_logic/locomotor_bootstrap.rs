@@ -1381,6 +1381,11 @@ mod tests {
         let mut peer = GameLogic::new();
         world.admit_locomotor_definitions(baseline.clone()).unwrap();
         peer.admit_locomotor_definitions(baseline).unwrap();
+        // Even an empty map applies companion overrides to an admitted
+        // object baseline. Both worlds start with the same content.
+        for instance in [&mut world, &mut peer] {
+            instance.admit_object_ini_sources(std::iter::empty()).unwrap();
+        }
         let movement = |world: &GameLogic| {
             let template = world.locomotor_catalog().find_template(NAME).unwrap();
             (template.max_speed, template.acceleration)
