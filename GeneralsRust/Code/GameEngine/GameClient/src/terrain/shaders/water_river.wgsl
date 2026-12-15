@@ -93,7 +93,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, in.depth, (flags & 16) != 0);
-            return vec4f(lit, sea_opacity(in.alpha, water.a));
+            return vec4f(lit, sea_opacity(in.alpha, water.a, in.depth));
         }
         uv += swell.xy;
         weight = swell.z;

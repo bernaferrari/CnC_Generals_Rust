@@ -53,9 +53,14 @@ fn sea_albedo(tex: texture_2d<f32>, samp: sampler, uv: vec2f, p: vec2f, swell: v
 
 // Vertex opacity already includes the smooth water-depth ramp from the mesh.
 // Reduce seabed contrast offshore while preserving the dry boundary.
-fn sea_opacity(coverage: f32, material: f32) -> f32 {
+fn sea_opacity(coverage: f32, material: f32, depth: f32) -> f32 {
     let a = saturate(coverage * material);
-    return a + (1.0 - a) * a * smoothstep(0.05, 0.9, coverage) * 0.87;
+    let surface = a + (1.0 - a) * a * smoothstep(0.05, 0.9, coverage) * 0.87;
+    // The seabed is a second tiled material beneath the animated surface.
+    // Attenuate its contrast along the down-and-back light path. Preserve
+    // transparent texels, the first few units of surf and unsampled planes.
+    let path = max(depth - 3.0, 0.0) * smoothstep(0.0, 0.45, a);
+    return 1.0 - (1.0 - surface) * exp(-0.18 * path);
 }
 
 fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
@@ -112,7 +117,8 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, depth:
     let scatter = mix(deep, shoal, through);
     let breaking = 1.0 - smoothstep(2.0, 13.0, column);
     let face = smoothstep(-0.55, 0.8, surface.crest + 0.26 * surface.detail);
-    let body = mix(base, tint * scatter * day, 0.76)
+    // Leave only a trace of the painted diagonal grain in deep water.
+    let body = mix(base, tint * scatter * day, 0.76 + 0.20 * smoothstep(3.0, 19.0, column))
              * (0.84 + 0.28 * face + 0.10 * surface.detail)
              + tint * vec3f(0.0, 0.082, 0.072) * face * surface.wind * day;
     let reflected = mix(body, sky * tint * day, fresnel);

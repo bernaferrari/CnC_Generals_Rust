@@ -663,7 +663,7 @@ fn water_shroud_preserves_the_trapezoid_background_before_alpha_blend() {
 
 #[test]
 #[ignore = "requires a serialized native GPU"]
-fn coastal_depth_changes_light_independently_of_authored_opacity() {
+fn coastal_depth_attenuates_seabed_contrast_only_in_enhanced_water() {
     use game_engine::common::common_services::{CommonServices, with_common_services};
     let common = Arc::new(CommonServices::new());
     with_common_services(&common, || {
@@ -692,14 +692,17 @@ fn coastal_depth_changes_light_independently_of_authored_opacity() {
             }]);
             assert!(!visual.overlay.polygon_water_depths.is_empty());
             assert!(visual.overlay.polygon_water_depths.iter().all(|d| (*d - height).abs() < 0.001));
-            read_water_pixels(&visual, &device, &queue, true)
+            let black = read_water_pixels_with_background(&visual, &device, &queue, true, wgpu::Color::BLACK);
+            let white = read_water_pixels_with_background(&visual, &device, &queue, true, wgpu::Color::WHITE);
+            // Changing only the ground color measures how much of a repeated
+            // tile can still show through. Ignore composited framebuffer alpha.
+            let center = (8 * 32 + 16) * 4;
+            white[center].abs_diff(black[center])
         };
         assert_eq!(draw(3., false), draw(35., false));
         let shallow = draw(3., true);
         let deep = draw(35., true);
-        let green = |p: &[u8]| p.chunks_exact(4).map(|px| u32::from(px[1])).sum::<u32>();
-        assert!(green(&shallow) > green(&deep), "shallow {} deep {}", green(&shallow), green(&deep));
-        assert!(shallow.chunks_exact(4).zip(deep.chunks_exact(4)).all(|(a, b)| a[3] == b[3]));
+        assert!(shallow > 20 && deep <= 2, "shallow {shallow} deep {deep}");
     });
 }
 

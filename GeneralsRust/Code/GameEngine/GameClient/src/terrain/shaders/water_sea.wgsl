@@ -179,6 +179,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (fog_span > 0.0) {
         rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor);
     }
-    let alpha = select(saturate(base.a * in.alpha), sea_opacity(in.alpha, base.a), enhanced);
+    let alpha = select(saturate(base.a * in.alpha), sea_opacity(in.alpha, base.a, in.depth), enhanced);
     return vec4<f32>(rgb, alpha);
 }

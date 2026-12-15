@@ -67,7 +67,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let surface = wind_sea(in.world_position.xz, t, swell);
         let rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, in.depth, (flags & 16) != 0);
-        return vec4f(rgb, sea_opacity(in.alpha, tex.a));
+        return vec4f(rgb, sea_opacity(in.alpha, tex.a, in.depth));
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
     let rgb = in.color * tex.rgb;
