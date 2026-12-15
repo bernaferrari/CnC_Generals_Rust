@@ -36,9 +36,24 @@ impl TerrainVisualImpl {
     /// distinguishes downwash (+) from a moving hull or chassis (-).
     pub fn admit_surface_wakes(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
         self.surface_wakes = [[0.; 4]; 4];
-        for (slot, source) in self.surface_wakes.iter_mut().zip(sources) {
-            *slot = source;
+        // Keep broad rotor disturbances ahead of narrow ground wakes.
+        let mut rotors = 0;
+        let mut used = 0;
+        for source in sources {
+            if source[3] > 0. {
+                self.surface_wakes[rotors..].rotate_right(1);
+                self.surface_wakes[rotors] = source;
+                rotors += 1;
+                if rotors == self.surface_wakes.len() { break; }
+            } else if used < self.surface_wakes.len() {
+                self.surface_wakes[used] = source;
+            }
+            used = (used + 1).min(self.surface_wakes.len());
         }
+    }
+
+    pub fn surface_wakes(&self) -> [[f32; 4]; 4] {
+        self.surface_wakes
     }
 
     /// Visible reef clusters use their own budget so they cannot displace wakes.

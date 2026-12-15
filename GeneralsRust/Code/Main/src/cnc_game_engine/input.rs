@@ -2743,8 +2743,8 @@ impl CnCGameEngine {
                     }));
                 terrain.admit_surface_wakes(self.last_presentation_frame.iter()
                     .filter(|_| detail != 0 && !reduced_surface_motion)
-                    .flat_map(|frame| frame.objects.iter())
-                    .filter_map(|o| {
+                    .flat_map(|frame| frame.objects.iter().map(move |o| (frame, o)))
+                    .filter_map(|(frame, o)| {
                         if o.destroyed || o.drawable_hidden || o.contained_by.is_some()
                             || o.effectively_stealthed || o.fow_visibility.fully_obscures_drawable()
                             || o.drawable_shroud.raw_status as u8 >= crate::presentation_frame::PresentationObjectShroudStatus::Fogged as u8
@@ -2756,10 +2756,13 @@ impl CnCGameEngine {
                         if clip.w <= 0. || clip.x.abs().max(clip.y.abs()) > 1.2 * clip.w {
                             return None;
                         }
-                        let radius = if ["Chinook", "Helix", "Comanche"].iter()
-                            .any(|name| o.template_name.ends_with(name)) && p.y > o.ground_height + 2.
+                        let radius = if o.kind_of.contains(&crate::game_logic::KindOf::Aircraft)
+                            && p.y > o.ground_height + 2.
+                            && frame.physics_visual_facts(o.id).is_some_and(|f|
+                                f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
+                                    && !f.object_disabled_held)
                         {
-                            46.
+                            (o.selection_radius * 3.).clamp(28., 58.)
                         } else if o.kind_of.contains(&crate::game_logic::KindOf::Vehicle)
                             && o.velocity.length_squared() > 4. && !o.airborne_target
                         {
@@ -2801,6 +2804,18 @@ impl CnCGameEngine {
                 };
                 if let Some(map) = self.render_pipeline.native_terrain() {
                     frame.apply_impact_surfaces(map);
+                    if style == 2 && !reduced_surface_motion
+                        && let Some(scene) = self.last_presentation_frame.as_ref()
+                    {
+                        let motion = scene.world_env.terrain_motion;
+                        let wind = motion.breeze.map_or(glam::Vec2::ZERO, |b| {
+                            let period = b.period.max(1) as u32;
+                            let phase = (motion.frame % period) as f32 * std::f32::consts::TAU / period as f32;
+                            glam::Vec2::from(b.direction).normalize_or_zero()
+                                * (b.lean + b.intensity * phase.cos()).sin()
+                        });
+                        frame.apply_airflow(wind, map.surface_wakes());
+                    }
                 }
                 frame.soften_ground_contacts(sample);
             }

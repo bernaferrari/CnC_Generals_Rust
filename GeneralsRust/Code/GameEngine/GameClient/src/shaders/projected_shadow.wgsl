@@ -70,9 +70,20 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
         let toe = length((q-vec2f(0,0.24))*vec2f(1.5,1.0))-0.41;
         let heel = length((q+vec2f(0,0.39))*vec2f(1.2,1.0))-0.25;
         let coverage = 1.0-smoothstep(-0.08,0.08+pixel*0.45,min(toe,heel));
-        let fade = (1.0-smoothstep(1.0,5.0,camera.time-in.left.z))
+        // ImpactSurface, shared with ejecta and crater shading. Keep the
+        // existing trail lifetime as the upper bound for soft ground.
+        var imprint = vec3f(0.25);
+        var lifetime = 5.0;
+        switch u32(in.right.x) {
+            case 1u: { imprint = vec3f(0.14,0.10,0.15); lifetime = 2.5; }
+            case 2u: { imprint = vec3f(0.21,0.25,0.29); }
+            case 3u: { imprint = vec3f(0.28,0.21,0.13); }
+            case 4u: { imprint = vec3f(0.055); lifetime = 1.6; }
+            default: {}
+        }
+        let fade = (1.0-smoothstep(0.2*lifetime,lifetime,camera.time-in.left.z))
             * (1.0-smoothstep(0.32,1.25,pixel)) * (1.0-smoothstep(0.24,0.8,abs(in.lift)));
-        return vec4f(vec3f(1.0-0.25*coverage*fade),1.0);
+        return vec4f(vec3f(1.0)-imprint*coverage*fade,1.0);
     }
     if in.left.w > 0. {
         let p = in.receiver;

@@ -1910,3 +1910,38 @@ fn wheeled_jump_lands_without_crossing_the_floor() {
     }
     panic!("bike still airborne at {:?}", bike.get_position());
 }
+
+#[test]
+fn chassis_contact_catches_a_grazing_flank_and_allows_parallel_travel() {
+    use glam::Vec2;
+    let mut grid = PathfindingGrid::new(200., 200., 10.);
+    grid.set_cell_obstacle(grid.world_to_grid(Vec3::new(55., 0., 55.)), false, false);
+    let a = Vec3::new(25., 0., 46.);
+    let b = a + Vec3::X * 60.;
+    let sweep = |a, b, dir| grid.chassis_contact(a, b, dir, Vec2::new(8., 5.), false);
+    let (stop, axis) = sweep(a, b, Vec2::X).unwrap();
+    assert!((stop.x - 41.99).abs() < 0.001);
+    assert_eq!(axis, -Vec2::X);
+    assert!(sweep(stop, stop + Vec3::Z * 40., Vec2::X).is_none());
+    assert!(sweep(a - Vec3::Z * 2., b - Vec3::Z * 2., Vec2::X).is_none());
+    assert!(sweep(a - Vec3::Z * 2., b - Vec3::Z * 2., Vec2::Y).is_some());
+    assert!(sweep(b, a, Vec2::X).unwrap().0.x > 68.);
+
+    let mut vehicle = Object::new(ThingTemplate::new("TestCar"), ObjectId(9680), Team::USA);
+    vehicle.set_orientation(0.);
+    let mut shape = *vehicle.geometry_info();
+    shape.authored = true;
+    shape.geom_type = crate::game_logic::HostGeometryType::Box;
+    shape.major_radius = 8.;
+    shape.minor_radius = 5.;
+    vehicle.set_geometry_shape(shape);
+    vehicle.movement.velocity = Vec3::new(30., 0., 5.);
+    let near = Vec3::new(41., 0., 46.);
+    let next = near + Vec3::new(2., 0., 1.);
+    assert!(grid.ground_contact(&vehicle, near, next, false).is_none());
+    let (hit, velocity) = grid.ground_contact(&vehicle, near, next, true).unwrap();
+    assert!((hit.x - stop.x).abs() < 0.01);
+    assert_eq!(hit.z, next.z);
+    assert_eq!(velocity, Vec3::Z * 5.);
+    assert!(grid.ground_contact(&vehicle, a, b, false).is_some());
+}

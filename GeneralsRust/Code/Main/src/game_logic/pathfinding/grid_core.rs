@@ -1435,3 +1435,103 @@ impl PathfindingGrid {
         None
     }
 }
+
+impl PathfindingGrid {
+    /// Continuous separating-axis test between an oriented chassis and the
+    /// solid cells it crosses. Path nodes alone cannot catch a grazing flank.
+    pub(crate) fn chassis_contact(
+        &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
+    ) -> Option<(Vec3, glam::Vec2)> {
+        use glam::Vec2;
+        let delta = Vec2::new(to.x - from.x, to.z - from.z);
+        if delta == Vec2::ZERO || !delta.is_finite() || !radii.is_finite() {
+            return None;
+        }
+        let side = forward.perp();
+        let bounds = forward.abs() * radii.x + side.abs() * radii.y;
+        let offset = Vec3::new(bounds.x, 0., bounds.y);
+        let lo = self.world_to_grid(from.min(to) - offset);
+        let hi = self.world_to_grid(from.max(to) + offset);
+        let half = self.grid_size * 0.5;
+        let start = Vec2::new(from.x, from.z);
+        let mut earliest = 1.0_f32;
+        let mut normal = Vec2::ZERO;
+        for y in lo.y.max(0)..=hi.y.min(self.height() - 1) {
+            'cell: for x in lo.x.max(0)..=hi.x.min(self.width() - 1) {
+                let cell = GridPos { x, y };
+                if self.cell_type(cell) != PathfindCellType::Obstacle
+                    || (crush && self.is_obstacle_fence(cell))
+                {
+                    continue;
+                }
+                // Object rasterization expands even a point to a full grid cell.
+                // Use the stamped sample center for these cells to avoid counting
+                // half a cell of extra padding on each side of narrow passages.
+                // The centerline guard below still blocks the full occupied cell.
+                let padding = if self.obstacle_owner(cell).is_some() { 0. } else { half };
+                let relative = start - (self.cell_corner_xz(cell) + Vec2::splat(half));
+                let mut entry = f32::NEG_INFINITY;
+                let mut exit = earliest;
+                let mut axis_hit = Vec2::ZERO;
+                for axis in [Vec2::X, Vec2::Y, forward, side] {
+                    let extent = padding * axis.abs().element_sum()
+                        + radii.x * axis.dot(forward).abs() + radii.y * axis.dot(side).abs();
+                    let p = relative.dot(axis);
+                    let v = delta.dot(axis);
+                    if v.abs() < 1e-6 {
+                        if p.abs() >= extent { continue 'cell; }
+                        continue;
+                    }
+                    let a = (-extent - p) / v;
+                    let b = (extent - p) / v;
+                    if a.min(b) > entry {
+                        entry = a.min(b);
+                        axis_hit = -v.signum() * axis;
+                    }
+                    exit = exit.min(a.max(b));
+                    if entry >= exit { continue 'cell; }
+                }
+                // Allow a vehicle spawned inside a factory to drive out.
+                if entry >= 0. && entry < earliest {
+                    earliest = entry;
+                    normal = axis_hit;
+                }
+            }
+        }
+        if normal == Vec2::ZERO { return None; }
+        let t = (earliest - 0.01 / delta.length()).max(0.);
+        Some((from.lerp(to, t), normal))
+    }
+
+    pub(crate) fn ground_contact(
+        &self, obj: &crate::game_logic::Object, from: Vec3, to: Vec3, free_rolling: bool,
+    ) -> Option<(Vec3, Vec3)> {
+        let geom = obj.geometry_info();
+        let crush = obj.crusher_level > 0;
+        // Ordinary traction-controlled steps already use path clearance.
+        // Sweep the body when inertia owns travel or one tick can skip a cell.
+        let sweep_body = free_rolling || (to - from).length_squared() >= self.grid_size * self.grid_size;
+        if sweep_body && geom.authored && geom.geom_type == crate::game_logic::HostGeometryType::Box
+            && geom.major_radius > 0. && geom.minor_radius > 0.
+        {
+            let forward = obj.unit_direction_vector_2d();
+            let radii = glam::Vec2::new(geom.major_radius, geom.minor_radius);
+            let sweep = |a, b| self.chassis_contact(a, b, forward, radii, crush);
+            if let Some((stop, axis)) = sweep(from, to) {
+                let tangent = Vec3::new(-axis.y, 0., axis.x);
+                let slide = stop + tangent * (to - stop).dot(tangent);
+                if let Some(hit) = self.solid_contact(from, stop, crush) {
+                    return Some((hit, Vec3::ZERO));
+                }
+                if let Some((corner, _)) = sweep(stop, slide) {
+                    return Some((corner, Vec3::ZERO));
+                }
+                if let Some(hit) = self.solid_contact(stop, slide, crush) {
+                    return Some((hit, Vec3::ZERO));
+                }
+                return Some((slide, tangent * obj.movement.velocity.dot(tangent)));
+            }
+        }
+        self.solid_contact(from, to, crush).map(|stop| (stop, Vec3::ZERO))
+    }
+}

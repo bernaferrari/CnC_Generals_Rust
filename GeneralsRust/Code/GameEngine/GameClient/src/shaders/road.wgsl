@@ -173,7 +173,9 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let carbon = soot.rgb * (0.75 - 0.36 * bowl) + vec3f(0.094, 0.069, 0.049)
         + wall * vec3f(0.32, 0.24, 0.16);
     let amount = max(0.001, soot_mask + soil);
-    let color = (carbon * soot_mask + mineral * soil) / amount;
+    let loose = in.material == 2u || in.material == 3u;
+    let charred = mix(carbon, mineral, select(0.0, 0.22 * (1.0 - bowl), loose));
+    let color = (charred * soot_mask + mineral * soil) / amount;
     // Persistent rubble shares the parent mark's terrain mesh, lifetime
     // and eviction budget. Recover its world radius from the local UV scale.
     let du = dpdx(in.unrotated);
@@ -184,7 +186,8 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let radius = 0.5 * sqrt(area / max(1e-10, abs(du.x * dv.y - du.y * dv.x)));
     let scatter = smoothstep(9., 23., radius) * (1. - smoothstep(0.46, 1.4, scale))
         * smoothstep(0.13, 0.24, radial) * smoothstep(-0.25, 0.30, spray + fracture);
-    var opacity = saturate(amount * edge * seed);
+    // Optical coverage approaches saturation gradually in dense patches.
+    var opacity = 1.0 - exp2(-1.5 * max(0.0, amount * edge * seed));
     var result = color;
     if scatter > 0.001 {
         let grid = in.world_xz * 0.39 + seed * 43.;

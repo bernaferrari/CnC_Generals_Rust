@@ -720,8 +720,13 @@ impl TerrainVisualImpl {
                     let Some(grid) = project_decal_grid(map, draw_window.0, draw_window.1, step) else { continue };
                     let first = gpu.vertices.len();
                     append_decal_grid(&ground, &grid, &mut gpu.vertices, &mut gpu.indices);
+                    let tile = map.get_packed_terrain_tile_at_world(foot.x, foot.z);
+                    let surface = texture_class_index_from_ndx(tile, &self.source_tile_classes)
+                        .and_then(|i| self.source_surfaces.get(i).copied())
+                        .unwrap_or_default();
                     for v in &mut gpu.vertices[first..] {
                         v.contacts[0] = [dir.x, dir.y, born, -1.0];
+                        v.contacts[1][0] = surface as u32 as f32;
                     }
                     remaining_steps -= 1;
                 }

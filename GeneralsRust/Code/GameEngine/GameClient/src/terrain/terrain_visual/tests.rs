@@ -5,6 +5,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn surface_response_refreshes_with_the_map_and_visible_sources() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let mut visual = TerrainVisualImpl::new();
+        visual.height_map = Some(HeightMap::new(8, 8, 255., 10.));
+        let class = |name: &str| TerrainSourceTileClass {
+            name: name.into(), first_tile: 0, num_tiles: 1, width: 1,
+        };
+        visual.admit_source_tile_classes(&[class("BeachSand")]);
+        assert_eq!(visual.impact_surface_at(20., 20.), ImpactSurface::Sand);
+        visual.admit_source_tile_classes(&[class("Snow")]);
+        assert_eq!(visual.impact_surface_at(20., 20.), ImpactSurface::Snow);
+        visual.admit_source_tile_classes(&[]);
+        assert_eq!(visual.impact_surface_at(20., 20.), ImpactSurface::Soil);
+
+        let hull = [2., 1., 3., -16.];
+        let rotor = [5., 22., 15., 40.];
+        visual.admit_surface_wakes([hull, hull, hull, hull, rotor]);
+        assert_eq!(visual.surface_wakes(), [rotor, hull, hull, hull]);
+        visual.admit_surface_wakes([]);
+        assert_eq!(visual.surface_wakes(), [[0.; 4]; 4]);
+    }
+
+    #[test]
     fn shoreline_window_preserves_rounded_cells_at_map_and_polygon_edges() {
         use game_engine::base_type::real_to_int_floor;
         let mut map = HeightMap::new(19, 17, 10.0, 2.25);

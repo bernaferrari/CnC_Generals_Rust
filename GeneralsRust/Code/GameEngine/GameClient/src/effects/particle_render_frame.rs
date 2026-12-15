@@ -959,6 +959,32 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn airflow_uses_height_and_radius_and_keeps_fresh_smoke_anchored() {
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let sample = |age, altitude, x| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [10., 5., 7.];
+            v.uv_rect[2] = age;
+            let mut wakes = [[0.; 4]; 4];
+            wakes[0] = [x, altitude, 5., 30.];
+            frame.apply_airflow(glam::Vec2::ZERO, wakes);
+            frame.batches[0].vertices[0].position
+        };
+        let origin = [10., 5., 7.];
+        assert_eq!(sample(0., 37., 0.), origin);
+        assert_eq!(sample(0.7, 6., 0.), origin);
+        assert_eq!(sample(0.7, 37., 80.), origin);
+        let moved = sample(0.7, 37., 0.);
+        assert!(moved[0] > origin[0]);
+        assert_eq!(moved[1..], origin[1..]);
+        assert_eq!(sample(0.7, 37., 0.), moved);
+    }
+
+    #[test]
     fn ground_clearance_follows_the_slope_and_skips_decals_and_custom_glows() {
         use ParticleShaderType::{Additive, Alpha};
         let dust = impact_sprite("MortarDust", "EXSmokePuff.tga", Alpha, false);
@@ -1228,6 +1254,44 @@ impl ParticleRenderFrame {
                 v.size[0] *= spread;
                 v.size[1] *= spread;
                 v.uv_rect[3] *= density;
+            }
+        }
+    }
+
+    /// Offset the disposable render sample, never the emitter or simulation.
+    /// Legacy particles are Z-up, while visible disturbance sources are Y-up.
+    pub fn apply_airflow(&mut self, wind: glam::Vec2, wakes: [[f32; 4]; 4]) {
+        use glam::Vec2;
+        if self.uniforms.source_z_up == 0 || (wind == Vec2::ZERO && wakes[0][3] == 0.) {
+            return;
+        }
+        for batch in &mut self.batches {
+            let flame = matches!(batch.field, FieldShader::Flame { .. });
+            if !flame && !matches!(batch.field, FieldShader::Plume { .. }) {
+                continue;
+            }
+            for v in &mut batch.vertices {
+                if v.billboard <= 0.5 { continue; }
+                let [x, y, height] = v.position;
+                let mut flow = wind;
+                for [sx, altitude, sy, radius] in wakes {
+                    if radius == 0. { break; }
+                    let radial = Vec2::new(x - sx, y - sy) / radius.abs();
+                    let weight = 1. - radial.length_squared();
+                    if weight <= 0. { continue; }
+                    let gap = (altitude - height) / radius.abs();
+                    let strength = if radius > 0. {
+                        gap.clamp(0., 1.) * (1. - gap * 0.18).max(0.) * 2.4
+                    } else {
+                        (1. - gap.abs()).max(0.) * 0.7
+                    };
+                    flow += radial * (weight * weight * strength);
+                }
+                let age = v.uv_rect[2].clamp(0., 1.);
+                let response = if flame { 0.08 } else { 0.85 };
+                let drift = flow.clamp_length_max(1.) * (response * age * v.size[0].min(38.));
+                v.position[0] += drift.x;
+                v.position[1] += drift.y;
             }
         }
     }

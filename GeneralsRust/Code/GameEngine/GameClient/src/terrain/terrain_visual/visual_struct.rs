@@ -65,6 +65,7 @@ pub struct TerrainVisualImpl {
     source_tiles: Vec<Option<TileData>>,
     /// C++ `m_textureClasses` — firstTile/numTiles/name for getTextureClassFromNdx.
     source_tile_classes: Vec<TerrainSourceTileClass>,
+    source_surfaces: Vec<crate::terrain::scorch_mesh::ImpactSurface>,
     /// Tile placement ranking, invalidated when the map or class metadata changes.
     /// Texture IDs stay live so late asset hydration can change slot selection.
     ranked_source_tile_classes: Option<Vec<usize>>,

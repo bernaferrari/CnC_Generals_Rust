@@ -182,6 +182,7 @@ impl TerrainVisualImpl {
             source_tiles: vec![None; NUM_SOURCE_TILES],
             stand_in_source_tiles: vec![false; NUM_SOURCE_TILES],
             source_tile_classes: Vec::new(),
+            source_surfaces: Vec::new(),
             ranked_source_tile_classes: None,
             #[cfg(test)]
             texture_class_rank_builds: 0,
@@ -1127,6 +1128,9 @@ impl TerrainVisualImpl {
             return;
         }
         self.source_tile_classes = classes.to_vec();
+        self.source_surfaces = classes.iter()
+            .map(|class| crate::terrain::scorch_mesh::ImpactSurface::from_tile(&class.name))
+            .collect();
         self.source_class_texture_revision = None;
         self.extra_blend_upload_key = None;
         // A new class mapping can change which cliff controls a cell's

@@ -6,7 +6,10 @@ mod road_surface;
 impl TerrainVisualImpl {
     pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
         let Some(map) = &self.height_map else { return Default::default() };
-        TerrainReceiverHeight { map, classes: &self.source_tile_classes }.impact_surface(x, y)
+        let tile = map.get_packed_terrain_tile_at_world(x, y);
+        texture_class_index_from_ndx(tile, &self.source_tile_classes)
+            .and_then(|i| self.source_surfaces.get(i).copied())
+            .unwrap_or_default()
     }
 
     /// Initialize WGPU resources

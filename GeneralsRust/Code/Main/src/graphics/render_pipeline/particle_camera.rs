@@ -20,6 +20,13 @@ impl NativeParticleFrame {
         }
     }
 
+    pub(crate) fn apply_airflow(&mut self, wind: glam::Vec2, wakes: [[f32; 4]; 4]) {
+        self.scene.apply_airflow(wind, wakes);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.apply_airflow(wind, wakes);
+        }
+    }
+
     pub(crate) fn soften_ground_contacts(&mut self, sample: impl Fn(f32, f32) -> (f32, [f32; 3])) {
         self.scene.soften_ground_contacts(&sample);
         if let Some(mirror) = &mut self.mirror {

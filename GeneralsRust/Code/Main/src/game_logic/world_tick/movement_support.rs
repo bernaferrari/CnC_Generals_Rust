@@ -2237,14 +2237,14 @@ impl GameLogic {
                             }
                             // In the ambient shell, back a tracked hull into a nearby
                             // rear goal instead of turning around twice to adjust its post.
-                            // Limit this to the final hull length, never a route corner.
+                            // A short lead can be an intermediate route sample. Only
+                            // the local drive direction changes, never the route.
                             // Playable orders retain Locomotor.cpp's forward-only treads.
                             let back_into_post = self.game_mode == GameMode::Shell
                                 && obj.loco_appearance == LocomotorAppearance::Treads
                                 && obj.turn_pivot_offset == 0.0
                                 && !obj.ultra_accurate
-                                && !obj.movement.has_next_path_node()
-                                && on_path_dist <= 2.0 * obj.geometry_info().major_radius
+                                && dist <= 2.0 * obj.geometry_info().major_radius
                                 // Start in reverse only from rest. A vehicle driving forward
                                 // must not switch gears just because it crosses the threshold.
                                 && if obj.movement.velocity.x.hypot(obj.movement.velocity.z) < 0.01 {
@@ -2525,13 +2525,26 @@ impl GameLogic {
                                             current_pos.z + (-desired_angle.sin()) * 1000.0,
                                         )
                                     };
+                                    // When a path solver alternates leads inside the hull,
+                                    // limit the speed of the nose to the distance available.
+                                    // This damps close corrections without delaying route travel.
+                                    let turn_dt = if self.game_mode == GameMode::Shell
+                                        && obj.loco_appearance == LocomotorAppearance::Treads
+                                        && obj.movement.has_next_path_node()
+                                        && obj.turn_pivot_offset == 0.
+                                    {
+                                        let reach = obj.geometry_info().major_radius.max(1.);
+                                        dt * (dist / reach).clamp(0.25, 1.)
+                                    } else {
+                                        dt
+                                    };
                                     let _ = obj;
                                     let _ = flight_terrain;
                                     if self
                                         .rotate_owned_towards_position_with_effects(
                                             id,
                                             rotate_goal,
-                                            dt,
+                                            turn_dt,
                                             pose_frame,
                                             effects,
                                         )
@@ -2705,11 +2718,11 @@ impl GameLogic {
                                         && matches!(obj.loco_appearance, LocomotorAppearance::LegsTwo
                                             | LocomotorAppearance::Motorcycle | LocomotorAppearance::WheelsFour
                                             | LocomotorAppearance::Treads)
-                                        && let Some(stop) = flight_terrain.grid.solid_contact(posed, stepped, obj.crusher_level > 0)
+                                        && let Some((stop, along)) = flight_terrain.grid.ground_contact(obj, posed, stepped, !allow_2d_motive)
                                     {
                                         stepped = stop;
-                                        obj.movement.velocity.x = 0.;
-                                        obj.movement.velocity.z = 0.;
+                                        obj.movement.velocity.x = along.x;
+                                        obj.movement.velocity.z = along.z;
                                         obj.is_blocked = true;
                                         obj.invalidate_velocity_magnitude();
                                     } else if rolling && obj.pathfind_layer == 0

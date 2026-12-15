@@ -542,8 +542,12 @@ pub(super) fn body_for_object(
     let self_ini = definition(obj);
     let (major_radius, minor_radius, bounding_circle_radius, _) =
         host_geometry_radii(obj, &self_ini);
-    let (terrain_normal_x, terrain_normal_y, terrain_normal_z) =
-        terrain_normal_zup_from_height_samples(sample_height, pos);
+    let contact = matches!(obj.loco_appearance, LocomotorAppearance::WheelsFour
+        | LocomotorAppearance::Motorcycle | LocomotorAppearance::Treads)
+        && obj.pathfind_layer == 0 && !obj.is_significantly_above_terrain();
+    let (terrain_normal_x, terrain_normal_y, terrain_normal_z) = contact.then(|| {
+        chassis_normal(&sample_height, pos, dir, major_radius, minor_radius)
+    }).flatten().unwrap_or_else(|| terrain_normal_zup_from_height_samples(sample_height, pos));
     let overlap = obj
         .collision_interaction.current_overlap
         .and_then(|id| objects.lookup(&id))
@@ -651,5 +655,36 @@ mod significantly_above_terrain_tests {
             !make_body(&logic, high_id).significantly_above_terrain,
             "gravity -2.0 gives threshold 18.0, so height 12.0 must remain grounded"
         );
+    }
+}
+
+/// Fit a support plane through four contact points instead of pivoting on
+/// the single heightmap triangle under the center of a long vehicle.
+fn chassis_normal(
+    height: impl Fn(glam::Vec3) -> Option<f32>, pos: glam::Vec3, dir: Vec2, major: f32, minor: f32,
+) -> Option<(f32, f32, f32)> {
+    let wheelbase = 0.75 * major;
+    let track = 0.8 * minor;
+    if !(wheelbase > 0.1 && track > 0.1) { return None; }
+    let axle = |x: f32, y: f32| {
+        let d = dir * x + dir.perp() * y;
+        height(pos + glam::Vec3::new(d.x, 0., d.y))
+    };
+    let a = axle(wheelbase, track)?;
+    let b = axle(wheelbase, -track)?;
+    let c = axle(-wheelbase, track)?;
+    let d = axle(-wheelbase, -track)?;
+    let slope = dir * ((a + b - c - d) / (4. * wheelbase))
+        + dir.perp() * ((a + c - b - d) / (4. * track));
+    let n = (-slope).extend(1.).try_normalize()?;
+    Some((n.x, n.y, n.z))
+}
+
+#[test]
+fn chassis_contact_plane_is_independent_of_heading_on_a_ramp() {
+    for dir in [Vec2::X, Vec2::Y, Vec2::splat(0.5_f32.sqrt())] {
+        let (x, y, z) = chassis_normal(|p| Some(0.25 * p.x - 0.5 * p.z),
+            glam::Vec3::ZERO, dir, 10., 4.).unwrap();
+        assert!((x / z + 0.25).abs() < 1e-5 && (y / z - 0.5).abs() < 1e-5);
     }
 }
