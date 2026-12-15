@@ -481,6 +481,16 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
             assert!(below.1 < under.y);
             assert_eq!(first.fall_support(body, under, 35.).1, 21.);
             assert_eq!(first.fall_support(body, under.with_y(21.), 21.).1, 21.);
+            #[cfg(feature = "game_client")]
+            for (world, deck) in [(&first, 21.), (&second, 55.)] {
+                let terrain = world.world_services.terrain().read().unwrap();
+                let sample = |z| world.pathfinding_system.grid.particle_surface(
+                    &terrain, Vec3::new(5., 5., z),
+                );
+                assert!(sample(12.).height < 12.);
+                assert_eq!(sample(60.).height, deck);
+                assert_eq!(sample(deck).normal, Vec3::Z);
+            }
             for world in [&first, &second, &reference] {
                 assert_eq!(world.objects[&id].pathfind_layer, 1);
                 assert_eq!(world.pathfinding_system.wall_height(), 0.0);

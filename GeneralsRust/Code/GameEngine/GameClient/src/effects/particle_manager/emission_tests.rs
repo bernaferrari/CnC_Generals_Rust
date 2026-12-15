@@ -622,7 +622,7 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
         rebound |= tick > 18 && p.velocity.z > 0.1;
         if tick == 60 {
             assert!(p.velocity.length() < 0.01);
-            assert!(p.deposited);
+            assert!(p.resting_normal.is_some());
             assert_eq!(p.alpha, 1.0, "visual fade must preserve lifetime keys");
         }
     }

@@ -82,6 +82,12 @@ impl TerrainVisualImpl {
             self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
             // HeightMap.cpp's third blend layer reads getStaticDiffuse.
             // Light pulses only dirty the base terrain and the lit overlays.
+        } else if self.dynamic_lights.iter().zip(lights).any(|(a, b)| {
+            a.decay_frames != b.decay_frames || a.cur_decay_frames != b.cur_decay_frames
+        }) {
+            // Water consumes the pulse clock even while illumination is constant.
+            // Keep the mesh lighting revision stable for clock-only changes.
+            Arc::make_mut(&mut self.dynamic_lights).clone_from_slice(lights);
         }
     }
 

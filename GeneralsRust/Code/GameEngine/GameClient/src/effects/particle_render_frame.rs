@@ -5,6 +5,9 @@ use super::*;
 
 #[path = "particle_airflow.rs"]
 mod airflow;
+#[path = "particle_impact.rs"]
+mod impact;
+use impact::Impact;
 
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let info = system.info();
@@ -100,7 +103,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Mist { motion: 1., density: 1. }
     // ShellMapMD's beach impact pairs lingering dust with a much shorter
     // spray of dirt. Keep each emitter's color, trajectory and timing.
-    } else if texture("EXSmokePuff.tga") && matches(&["MortarDust"]) {
+    } else if impact::ImpactDust::matches(system) {
         FieldShader::Plume { motion: 0.7, density: 0.94 }
     } else if system.is_impact_grit() {
         FieldShader::Grit { motion: 0.8, density: 0.9 }
@@ -230,9 +233,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
-    impact_origin: Option<[f32; 2]>,
-    // Sorted indices of dry, physically settled grains in this draw batch.
-    deposits: Vec<usize>,
+    impact: Option<Impact>,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
@@ -339,10 +340,13 @@ impl ParticleRenderFrame {
                     1.
                 };
                 // W3D additive emitters animate RGB and can leave all alpha keys zero.
-                let power = v.color[3] * v.color[0] * envelope;
+                let power = v.color[0] * envelope * if burst { 1. } else { v.color[3] };
                 (v.size[0].is_finite() && v.size[0] > 0. && Vec3::from(v.position).is_finite()
                     && power.is_finite() && power > 0.015).then_some((v, power.min(1.)))
             }).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
+            let mut composed = *v;
+            batch.compose_vertex(&mut composed);
+            let v = &composed;
             let mut pos = Vec3::from(v.position);
             let phase = tick as f32 * 0.32 + pos.x * 0.077 + pos.y * 0.09;
             if shimmer {
@@ -550,6 +554,8 @@ impl ParticleRenderFrame {
             && ["NukeFlare", "NukeGLAFlare", "NukeBaikonurFlare", "NukeCannonFlare"]
                 .iter().any(|name| system.template().name().eq_ignore_ascii_case(name));
         let grit = matches!(field, FieldShader::Grit { .. }) && system.is_impact_grit();
+        let heated = grit && system.template().field_shader == FieldShader::Auto
+            && !system.template().name().eq_ignore_ascii_case("InfantryMortarDebris");
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
             | FieldShader::Plume { motion, density }
@@ -592,7 +598,6 @@ impl ParticleRenderFrame {
         // immediately in `m_allParticleSystemList` order.  Keep a separate
         // submission even when adjacent systems share a texture/shader.
         let mut batch = ParticleBatch::new(info.shader_type, texture_name);
-        let mut deposits = Vec::new();
 
         if info.particle_type == ParticleType::Streak {
             let before = batch.vertices.len();
@@ -646,21 +651,21 @@ impl ParticleRenderFrame {
                             vertex.uv_rect[3] *= 0.58 / (1. + (age as f32 / 17.).powi(2));
                         }
                         if matches!(field, FieldShader::Spark { .. }) && vertex.billboard > 0.5 {
-                            // Express screen travel in the spun sprite's UV axes (V down).
-                            let view = glam::Mat4::from_cols_array_2d(&self.uniforms.view_matrix);
-                            let v = view.transform_vector3(particle.velocity).truncate();
-                            let (s, c) = vertex.rotation.sin_cos();
-                            let local = glam::Vec2::new(c * v.x + s * v.y, s * v.x - c * v.y);
+                            let local = impact::sprite_travel(&self.uniforms, vertex.rotation, particle.velocity);
                             let trail = (local / particle.size.max(0.01)).clamp_length_max(1.);
                             vertex.uv_rect[..2].copy_from_slice(&trail.to_array());
                         }
                         if grit {
+                            vertex.uv_rect[1] = particle.fineness();
+                            if heated {
+                                impact::heat_grain(&mut vertex, particle, &self.uniforms, age);
+                            }
                             // The retail MortarDebris alpha ramp ends at 150,
                             // fifty ticks after its entire burst expires. Stagger
                             // the visible tail without changing lifetime or RNG.
                             if particle.lifetime > 1 {
                                 let remaining = particle.lifetime_left.saturating_sub(1) as f32;
-                                let tail = particle.lifetime as f32 * if particle.deposited {
+                                let tail = particle.lifetime as f32 * if particle.resting_normal.is_some() {
                                     0.22 + 0.20 * vertex.uv_rect[0]
                                 } else {
                                     0.06 + 0.08 * vertex.uv_rect[0]
@@ -668,8 +673,10 @@ impl ParticleRenderFrame {
                                 let t = (remaining / tail).min(1.);
                                 vertex.uv_rect[3] *= t * t * (3. - 2. * t);
                             }
-                            if particle.deposited {
-                                deposits.push(batch.vertices.len());
+                            if let Some(n) = particle.resting_normal {
+                                // Carry the solver's contact through preparation. A
+                                // second bare-heightmap query would lose raised decks.
+                                vertex.contact_plane = [n.x, n.y, n.z, 1.];
                             }
                         }
                         batch.vertices.push(vertex);
@@ -691,11 +698,15 @@ impl ParticleRenderFrame {
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
                 emits_heat: matches!(system.template().artwork_shader, FieldShader::Combustion { .. }),
-                deposits,
-                impact_origin: grit.then(|| {
+                impact: if matches!(field, FieldShader::Burst { .. }) && system.template().field_shader == FieldShader::Auto {
+                    let structure = system.template().name().get(..9).is_some_and(|s| s.eq_ignore_ascii_case("Structure"));
+                    Some(Impact::Burst { structure })
+                } else if grit && system.template().field_shader == FieldShader::Auto {
                     let origin = system.position();
-                    [origin.x, origin.y]
-                }),
+                    Some(Impact::Grains(origin))
+                } else if matches!(field, FieldShader::Plume { .. }) {
+                    impact::ImpactDust::observe(system).map(Impact::Dust)
+                } else { None },
                 shader_type: batch.shader_type,
                 field,
                 verify_artwork: field != FieldShader::Classic
@@ -844,6 +855,43 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn overlapping_impacts_share_coverage_without_relighting_old_or_distant_bursts() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let render = |name, count, delta: Vec3, age, classic| {
+            let system = impact_sprite(name, "EXexplo03.tga", ParticleShaderType::Additive, false);
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &vec![&system; count], &ParticleUniforms::default(), false, &mut |_, _| unreachable!(),
+            );
+            for (i, batch) in frame.batches.iter_mut().enumerate().skip(1) {
+                let v = &mut batch.vertices[0];
+                v.position = (Vec3::from(v.position) + delta * i as f32).to_array();
+                v.uv_rect[2] = age;
+            }
+            frame.apply_sprite_preferences(classic, false);
+            frame.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+            let once = frame.clone();
+            frame.apply_impact_surfaces(|_, _| unreachable!());
+            assert_eq!(once, frame);
+            let b = &frame.batches[0];
+            let mut v = b.vertices[0];
+            b.compose_vertex(&mut v);
+            v
+        };
+        let hit = |n, d| render("BuggyMissileExplosion", n, d, 0.25, false);
+        let one = hit(1, Vec3::ZERO);
+        let five = hit(5, Vec3::ZERO);
+        assert_eq!(one, hit(5, Vec3::X * 60.));
+        assert_eq!(one, hit(5, Vec3::Z * 60.));
+        assert_eq!(one, render("Explosion", 5, Vec3::ZERO, 0.9, false));
+        assert!(five.size[0] > hit(5, Vec3::X * 5.).size[0]);
+        assert!(five.size[0] > one.size[0] * 1.1 && five.color[3] < 0.6);
+        let crowd = hit(1000, Vec3::ZERO);
+        assert!(crowd.size[0] < one.size[0] * 1.5 && crowd.color[3] < 0.01);
+        assert!(render("StructureTransitionLargeExplosion", 1, Vec3::ZERO, 0., false).position[2] > one.position[2]);
+        assert_eq!(render("Explosion", 1, Vec3::ZERO, 0., true), render("Explosion", 5, Vec3::ZERO, 0., true));
+    }
+
+    #[test]
     fn impact_burst_respects_sprite_artwork_blend_and_preferences() {
         use ParticleShaderType::{Additive, Alpha};
         let burst = impact_sprite("Explosion", "EXexplo03.tga", Additive, false);
@@ -938,8 +986,8 @@ mod owned_info_tests {
         p.size = 0.01;
         assert_eq!(sample(&system, 7., false).billboard, 1., "still moving");
         let p = &mut system.particles_mut()[0];
-        p.deposited = true;
-        assert_eq!(sample(&system, 5., false).billboard, 1., "no support");
+        p.resting_normal = Some(Vec3::new(-0.6, 0., 0.8));
+        assert_eq!(sample(&system, 5., false).billboard, 0., "supported above bare terrain");
         let classic = sample(&system, 7., true);
         assert_eq!((classic.billboard, classic.size), (1., [0.01; 2]));
         let patch = sample(&system, 7., false);
@@ -961,7 +1009,7 @@ mod owned_info_tests {
         let mut frame = ParticleRenderFrame::prepare_owned(
             &[&grit, &fire], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
         );
-        assert_eq!(frame.batches[0].impact_origin, Some([0., 0.]));
+        assert_eq!(frame.batches[0].impact, Some(Impact::Grains(Vec3::ZERO)));
         let mut beach = frame.clone();
         frame.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("GrassMediumType37a"));
         beach.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("BeachSand"));
@@ -974,9 +1022,74 @@ mod owned_info_tests {
         );
         spray.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
         let clump = spray.batches[0].vertices[0];
-        assert!(clump.size[0] <= 14. && clump.size[1] < clump.size[0]);
+        assert!(clump.size[0] <= 5. && clump.size[1] < clump.size[0]);
+        assert_eq!(clump.size, beach.batches[0].vertices[0].size);
+        let p = &mut large.particles_mut()[0];
+        p.size = 0.01;
+        p.resting_normal = Some(Vec3::new(-0.6, 0., 0.8));
+        let mut landed = ParticleRenderFrame::prepare_owned(
+            &[&large], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+            false, &mut |_, _| panic!("RNG"),
+        );
+        landed.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        landed.soften_ground_contacts(|_, _| (7., [0., 0., 1.]));
+        let patch = landed.batches[0].vertices[0];
+        assert_eq!(patch.size, clump.size);
+        assert_eq!(patch.billboard, 0.);
+        assert_eq!(patch.uv_rect, clump.uv_rect);
+        assert_eq!(patch.rotation, clump.rotation);
         assert_eq!(clump.position, [3., 5., 7.]);
-        assert_eq!(large.particles()[0].size, 70.);
+        assert_eq!(large.particles()[0].size, 0.01);
+    }
+
+    #[test]
+    fn dust_cools_by_event_time_even_when_a_new_puff_replaces_the_first() {
+        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Snow, Stone};
+        let draw = |name, birth, surface, original, gentle| {
+            let mut system = impact_sprite(name, "EXSmokePuff.tga", ParticleShaderType::Alpha, false);
+            let p = &mut system.particles_mut()[0];
+            p.create_timestamp = birth;
+            p.lifetime_left = 99;
+            p.alpha = 0.4;
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
+            );
+            frame.apply_sprite_preferences(original, gentle);
+            frame.apply_impact_surfaces(|_, _| surface);
+            assert_eq!(frame.source_particle_count, 1);
+            frame.batches[0].vertices[0]
+        };
+        for name in ["MortarDust", "ArtilleryBarrageDust", "StrategyCenterBarrageDust"] {
+            let hot = draw(name, 0, Sand, false, false);
+            let cold = draw(name, 30, Sand, false, false);
+            assert!(hot.color[3] > 0.7 && cold.color[3] == 0.);
+            assert!(hot.alpha > cold.alpha);
+            assert_eq!(hot, draw(name, 0, Sand, false, false));
+            assert!(draw(name, 0, Sand, false, true).color[3] == 0.);
+            assert!(draw(name, 30, Snow, false, false).color[2] > cold.color[2]);
+            assert!(draw(name, 30, Stone, false, false).size[0] < cold.size[0]);
+            assert_eq!(draw(name, 0, Sand, true, false), draw(name, 30, Stone, true, false));
+        }
+        assert!(draw("InfantryMortarDust", 0, Sand, false, false).color[3] == 0.);
+    }
+
+    #[test]
+    fn water_quenches_grains_and_drives_spray_from_the_waterline() {
+        let systems = ["MortarDebris", "MortarDust"].map(|name| impact_sprite(name,
+            if name == "MortarDust" { "EXSmokePuff.tga" } else { "EXDrtExp01.tga" },
+            ParticleShaderType::Alpha, false));
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&systems[0], &systems[1]], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
+        );
+        let sample = |_| (crate::terrain::scorch_mesh::ImpactSurface::Sand, Some(10.));
+        frame.apply_impact_contacts(sample);
+        let grain = frame.batches[0].vertices[0];
+        assert_eq!(grain.alpha, 0.);
+        let spray = frame.batches[1].vertices[0];
+        assert!(spray.position[2] >= 10. && spray.color[2] > spray.color[0]);
+        let prepared = frame.batches.clone();
+        frame.apply_impact_contacts(|_| panic!("second surface pass"));
+        assert_eq!(frame.batches, prepared);
     }
 
     #[test]
@@ -1332,14 +1445,26 @@ impl ParticleRenderFrame {
                 continue;
             }
             if original {
+                let ribbon = batch.shader_type == ParticleShaderType::Additive && batch.field == FieldShader::Trail;
                 batch.field = FieldShader::Classic;
                 batch.verify_artwork = false;
+                let impact = batch.impact.take();
                 for vertex in &mut batch.vertices {
                     vertex.uv_rect = [0., 0., 1., 1.];
+                    if ribbon { vertex.contact_plane = [0., 0., 0., 1.]; }
+                    if impact.is_some() {
+                        vertex.color[3] = 1.;
+                        vertex.contact_plane = [0., 0., 0., 1.];
+                    }
                 }
             } else if !matches!(batch.field, FieldShader::Trail | FieldShader::VolumeGlow) {
+                if let Some(Impact::Dust(dust)) = &mut batch.impact {
+                    dust.explosive = false;
+                }
                 for vertex in &mut batch.vertices {
-                    if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
+                    if matches!(batch.impact, Some(Impact::Grains(_))) {
+                        vertex.color[3] = 1.;
+                    } else if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
                         // Gentle effects attenuate the flash without prolonging it.
                         vertex.uv_rect[3] *= 0.65;
                     } else {
@@ -1356,33 +1481,17 @@ impl ParticleRenderFrame {
         &mut self,
         sample: impl Fn(f32, f32) -> crate::terrain::scorch_mesh::ImpactSurface,
     ) {
-        use crate::terrain::scorch_mesh::ImpactSurface;
+        self.apply_impact_contacts(|pos| (sample(pos.x, pos.y), None));
+    }
+
+    /// Receives Z-up launch points so an intact deck can cover water below it.
+    pub fn apply_impact_contacts(
+        &mut self,
+        sample: impl Fn(Vec3) -> (crate::terrain::scorch_mesh::ImpactSurface, Option<f32>),
+    ) {
+        let field = impact::Overlap::collect(&self.batches);
         for batch in &mut self.batches {
-            let Some([x, y]) = batch.impact_origin else { continue };
-            if !matches!(batch.field, FieldShader::Grit { .. }) {
-                continue;
-            }
-            let (tint, spread, density) = match sample(x, y) {
-                ImpactSurface::Soil => ([1.; 3], 1., 1.),
-                ImpactSurface::Turf => ([0.66, 0.83, 0.48], 0.84, 1.12),
-                ImpactSurface::Sand => ([1.24, 1.17, 0.96], 1.21, 0.79),
-                ImpactSurface::Snow => ([1.37, 1.64, 1.96], 1.14, 0.86),
-                ImpactSurface::Stone => ([0.82, 0.94, 1.07], 0.69, 0.9),
-            };
-            for v in &mut batch.vertices {
-                for (channel, gain) in v.color.iter_mut().zip(tint) {
-                    *channel *= gain;
-                }
-                // The authored spray expands like smoke. Let small grains
-                // grow freely, then limit each cluster's projected width
-                // smoothly, keeping its own trajectory and seed.
-                let span = 8. + 6. * v.uv_rect[1];
-                let width = v.size[0] * spread;
-                let scale = spread * span / span.hypot(width);
-                v.size[0] *= scale;
-                v.size[1] *= scale * (0.72 + 0.28 * v.uv_rect[0]);
-                v.uv_rect[3] *= density;
-            }
+            batch.resolve_impact(field.neighbors(batch), &sample);
         }
     }
 
@@ -1399,28 +1508,35 @@ impl ParticleRenderFrame {
             if batch.shader_type != ParticleShaderType::Alpha && !impact {
                 continue;
             }
-            let mut deposits = batch.deposits.iter().copied().peekable();
-            for (index, vertex) in batch.vertices.iter_mut().enumerate() {
-                let settled = deposits.next_if_eq(&index).is_some();
+            let solid = batch.solid_grains();
+            for vertex in &mut batch.vertices {
                 if vertex.billboard < 0.5 {
+                    continue;
+                }
+                if batch.impact.is_some() && vertex.contact_plane[2] > 0.
+                    && matches!(batch.field, FieldShader::Grit { .. })
+                {
+                    vertex.billboard = 0.;
+                    vertex.position[2] += 0.06;
+                    if !solid {
+                        let patch = 2.2 + 2.6 * vertex.uv_rect[1];
+                        let width = vertex.size[0].clamp(patch, 2. * patch);
+                        vertex.size = [width, width * 0.78];
+                        vertex.uv_rect[2] = 0.;
+                        vertex.uv_rect[3] *= 0.82;
+                    }
                     continue;
                 }
                 let [x, y, z] = vertex.position;
                 let (height, [nx, ny, nz]) = sample(x, y);
                 if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
-                    // The airborne spray contracts after impact. Keep its grains
-                    // on the receiving slope for the rest of the authored lifetime.
-                    if settled && matches!(batch.field, FieldShader::Grit { .. })
-                        && (z - height).abs() < 0.05
-                    {
-                        let patch = 2.2 + 2.6 * vertex.uv_rect[1];
-                        let width = vertex.size[0].max(patch).min(2. * patch);
-                        vertex.size = [width, width * 0.78];
-                        vertex.billboard = 0.;
-                        vertex.position[2] = height + 0.06;
-                        vertex.contact_plane = [nx, ny, nz, 1.];
-                        vertex.uv_rect[2] = 0.;
-                        vertex.uv_rect[3] *= 0.82;
+                    if solid {
+                        // Keep the solid center above the surface during a bounce.
+                        let radius = vertex.size[1] * 0.11;
+                        vertex.position[2] += radius;
+                        let inv = (0.45 * radius).recip();
+                        vertex.contact_plane = [nx * inv, ny * inv, nz * inv,
+                            (z + radius - height) * nz * inv];
                         continue;
                     }
                     // Local plane with upward normal. Interpolate distance,
@@ -1562,6 +1678,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     let light = std::cell::Cell::new(ScatterLight::default());
     let hillside = std::cell::Cell::new(false);
     let copies = std::cell::Cell::new(1);
+    let sources = std::cell::Cell::new(1);
     let backdrop = std::cell::Cell::new(Color::BLACK);
     let soft = std::cell::Cell::new(false);
     let occluder = std::cell::Cell::new(1.0_f32);
@@ -1571,6 +1688,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = match style {
+            _ if matches!(name, "MortarDebris" | "MortarDust") => ParticleShaderType::Alpha,
             _ if name == "exfthrower05.tga" => ParticleShaderType::Multiply,
             _ if name == "exgenbit02.tga" => ParticleShaderType::AlphaTest,
             _ if matches!(name,"exwater01.tga" | "exavalanche02.tga" | "exoilslick.tga" | "exleaflets1.tga") => ParticleShaderType::Alpha,
@@ -1585,8 +1703,10 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
-        info.is_ground_aligned = !name.starts_with("Nuke") && !hillside.get() && occluder.get() == 1.0;
+        info.is_ground_aligned = !matches!(name, "MortarDebris" | "MortarDust") && !name.starts_with("Nuke") && !hillside.get() && occluder.get() == 1.0;
         info.particle_type_name = match name {
+            "MortarDebris" => "EXDrtExp01.tga",
+            "MortarDust" => "EXSmokePuff.tga",
             "FireLarge01" => "EXFire01.tga",
             "AirCarrierBowWake" => "EXWave01.tga",
             "Explosion" | "NukeMushroomExplosion" => "EXexplo03.tga",
@@ -1599,6 +1719,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         }.into();
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
         let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
+        if name == "MortarDust" { particle.create_timestamp = 0; }
         particle.lifetime = 90;
         particle.lifetime_left = remaining;
         particle.position = Vec3::new(0., 0., 0.5);
@@ -1618,7 +1739,10 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         particle.alpha = if name == "FireLarge01" && style == FieldShader::Auto { 0. } else { 1. };
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
-        let mut frame = ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        let mut frame = ParticleRenderFrame::prepare_owned(&vec![&system; sources.get()], &uniforms, false, &mut |lo, _| lo);
+        if sources.get() > 1 || matches!(name, "MortarDebris" | "MortarDust") {
+            frame.apply_impact_surfaces(|_, _| crate::terrain::scorch_mesh::ImpactSurface::Sand);
+        }
         if hillside.get() {
             frame.soften_ground_contacts(|_, _| (0.5, [0., 0.8, 0.6]));
         }
@@ -1662,6 +1786,16 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         pixels
     };
     if std::env::var_os("GENERALS_BASE_DIR").is_some() {
+        let ignition = draw(89, FieldShader::Auto, "MortarDust");
+        let cooling = draw(55, FieldShader::Auto, "MortarDust");
+        assert_eq!(ignition, draw(89, FieldShader::Auto, "MortarDust"));
+        let peak = |image: &[u8]| image.chunks_exact(4).map(|p| p[0]).max().unwrap();
+        assert!(peak(&ignition) > peak(&cooling) && peak(&cooling) > 0);
+        let chip = draw(70, FieldShader::Auto, "MortarDebris");
+        let area = chip.chunks_exact(4).filter(|px| px[0] > 0).count();
+        assert!((30..16000).contains(&area), "unexpected grain footprint: {area}");
+        assert_eq!(chip, draw(35, FieldShader::Auto, "MortarDebris"));
+        assert_ne!(chip, draw(70, FieldShader::Classic, "MortarDebris"));
         for (name,style) in [
             ("exlnzflar2.tga", FieldShader::Glow { motion: 1., density: 1. }),
             ("exspark01.tga", FieldShader::Spark { motion: 1., density: 1. }),
@@ -1709,6 +1843,21 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert!(core_light(&impact) > core_light(&original));
         assert!(core_light(&impact) > core_light(&cooling));
         assert_eq!(impact, draw(80, FieldShader::Auto, "Explosion"));
+        sources.set(5);
+        let volley = draw(80, FieldShader::Auto, "Explosion");
+        sources.set(1);
+        let area = |pixels: &[u8]| pixels.chunks_exact(4).filter(|p| p[0] > 28).count();
+        assert!(area(&volley) > area(&impact));
+        assert!(area(&volley) < 3 * area(&impact));
+        assert!(core_light(&volley) < core_light(&impact) * 2);
+        if let Some(dir) = std::env::var_os("GENERALS_IMPACT_CAPTURE_DIR") {
+            let dir = std::path::Path::new(&dir);
+            for (file, pixels) in [("single.png", impact), ("cluster.png", volley)] {
+                let mut image = image::RgbaImage::from_raw(256, 256, pixels).unwrap();
+                for pixel in image.pixels_mut() { pixel[3] = 255; }
+                image.save(dir.join(file)).unwrap();
+            }
+        }
     }
     for style in [FieldShader::Plume { motion: 1., density: 1. }, FieldShader::Grit { motion: 1., density: 1. }] {
         let unlit = draw(80, style, "AnthraxFieldLarge");

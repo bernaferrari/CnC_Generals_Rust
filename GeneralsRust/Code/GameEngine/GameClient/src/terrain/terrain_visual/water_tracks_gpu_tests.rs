@@ -696,6 +696,17 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         let flash = draw(&mut visual, true);
         assert_ne!(flash, still);
         assert_eq!(flash[..4], still[..4]);
+        let mut pulses = scene.lights().to_vec();
+        pulses[0].decay_frames = 40;
+        pulses[0].cur_decay_frames = 34;
+        visual.admit_dynamic_lights(&pulses);
+        let early = draw(&mut visual, true);
+        assert_eq!(early, draw(&mut visual, true));
+        pulses[0].cur_decay_frames = 22;
+        visual.admit_dynamic_lights(&pulses);
+        let late = draw(&mut visual, true);
+        assert_ne!(early, late);
+        assert_eq!(early[..4], late[..4]);
         visual.admit_dynamic_lights(&[]);
         let reduced = draw(&mut visual, false);
         visual.set_surface_detail(true, false);

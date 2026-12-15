@@ -23,11 +23,15 @@ impl NativeParticleFrame {
         Some(Self { scene, mirror: None, use_heat: false, enhance_scene: true })
     }
 
-    pub(crate) fn apply_impact_surfaces(&mut self, map: &game_client::terrain::terrain_visual::TerrainVisualImpl) {
-        let material = |x, y| map.impact_surface_at(x, y);
-        self.scene.apply_impact_surfaces(material);
+    pub(crate) fn apply_impact_surfaces(
+        &mut self,
+        map: &game_client::terrain::terrain_visual::TerrainVisualImpl,
+        water: impl Fn(Vec3) -> Option<f32>,
+    ) {
+        let material = |p: Vec3| (map.impact_surface_at(p.x, p.y), water(p));
+        self.scene.apply_impact_contacts(material);
         if let Some(mirror) = &mut self.mirror {
-            mirror.apply_impact_surfaces(material);
+            mirror.apply_impact_contacts(material);
         }
     }
 

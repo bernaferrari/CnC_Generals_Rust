@@ -96,6 +96,36 @@ impl PathfindingGrid {
         best
     }
 
+    /// Particle coordinates are Z-up. Use the same healthy support selection as
+    /// falling bodies and return the plane in the particle owner's coordinates.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn particle_surface(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        source: Vec3,
+    ) -> game_client::effects::particle_manager::ParticleSurface {
+        let mut n = Default::default();
+        let ground = terrain.get_ground_height(source.x, source.y, Some(&mut n));
+        let geometry = terrain.geometry();
+        let probe = Vec3::new(source.x, source.z + 0.05, source.y);
+        let layer = self.highest_layer_at_or_below_in(
+            geometry.height_map.has_height_map().then_some(geometry), probe, ground, true,
+        );
+        let height = self.layer_height_unclipped(probe, layer, ground);
+        let normal = if height > ground {
+            // Sample the selected plane itself, even at the edge of a span.
+            let at = |offset| self.layer_height_unclipped(probe + offset, layer, f32::MIN);
+            Vec3::new(height - at(Vec3::X), height - at(Vec3::Z), 1.).normalize()
+        } else {
+            Vec3::new(n.x, n.y, n.z)
+        };
+        game_client::effects::particle_manager::ParticleSurface {
+            height,
+            normal,
+            water: terrain.regions().water_height_at_location(source.x, source.y),
+        }
+    }
+
     /// Initial map admission receives TerrainLogic's already ordered bridge
     /// list. Dynamic admission prepends in alloc_or_find_bridge_layer instead.
     pub(crate) fn admit_flight_bridge_order(&mut self, spans: &[[Vec3; 4]]) {

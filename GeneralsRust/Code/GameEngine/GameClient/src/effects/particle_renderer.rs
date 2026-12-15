@@ -597,6 +597,12 @@ fn append_streak_polyline(
             let delta = live[index + 1].position - live[index].position;
             vertex.uv_rect = [delta.x, delta.y, delta.z, live[index].size.max(0.001)];
         }
+        if ribbon && system.info().shader_type == ParticleShaderType::Additive {
+            // A luminous ribbon has no ground plane. Carry the previous
+            // endpoint in that lane so color is continuous across joints.
+            let start = if index > 1 { live[index].color } else { [0.; 3] };
+            vertex.contact_plane = [start[0], start[1], start[2], 1.];
+        }
         if index == 0 {
             // C++ zeros RGBA[0] to kill the trailing scissor edge.
             vertex.color = [0.0, 0.0, 0.0, 0.0];
@@ -746,10 +752,15 @@ impl ParticleViewBuffers {
                     for mut vertex in batch.vertices.iter().copied() {
                         if fallback {
                             // Restore full UVs for replacement artwork.
+                            if batch.field == FieldShader::Trail && batch.shader_type == ParticleShaderType::Additive {
+                                vertex.contact_plane = [0., 0., 0., 1.];
+                            }
+                            if batch.soil_cloud() || batch.solid_grains() || matches!(batch.field, FieldShader::Burst { .. }) { vertex.color[3] = 1.; }
                             vertex.uv_rect = [0., 0., 1., 1.];
                         } else {
                             // Retail additive effects fade via RGB. FireLarge01
                             // leaves all alpha keys zero. Preserve texture alpha.
+                            batch.compose_vertex(&mut vertex);
                             vertex.alpha = 1.;
                         }
                         bytes.extend_from_slice(bytemuck::bytes_of(&vertex));
@@ -785,6 +796,8 @@ pub struct ParticleRenderer {
     crown_pipeline: wgpu::RenderPipeline,
     column_pipeline: wgpu::RenderPipeline,
     grit_pipeline: wgpu::RenderPipeline,
+    grain_pipeline: wgpu::RenderPipeline,
+    soil_pipeline: wgpu::RenderPipeline,
     glow_pipeline: wgpu::RenderPipeline,
     spark_pipeline: wgpu::RenderPipeline,
     wave_pipeline: wgpu::RenderPipeline,
@@ -974,7 +987,8 @@ impl ParticleRenderer {
             source: wgpu::ShaderSource::Wgsl(concat!(
                 include_str!("shaders/particle_view.wgsl"), "\n",
                 include_str!("shaders/particle_contact.wgsl"), "\n",
-                include_str!("shaders/particle_alpha.wgsl"),
+                include_str!("shaders/particle_alpha.wgsl"), "\n",
+                include_str!("shaders/particle_soil.wgsl"),
             ).into()),
         });
 
@@ -1230,6 +1244,8 @@ impl ParticleRenderer {
         let crown_pipeline = alpha("Crown", "vs_scatter", "fs_crown");
         let dust_front_pipeline = alpha("DustFront", "vs_scatter", "fs_dust_front");
         let plume_pipeline = alpha("Plume", "vs_plume", "fs_plume");
+        let soil_pipeline = alpha("Suspended soil", "vs_scatter", "fs_soil");
+        let grain_pipeline = alpha("Soil grains", "vs_scatter", "fs_grain");
         let grit_pipeline = alpha("Grit", "vs_scatter", "fs_grit");
         let glow_pipeline = additive("Glow", "vs_field", "fs_glow");
         let spark_pipeline = additive("Spark", "vs_field", "fs_spark");
@@ -1243,7 +1259,7 @@ impl ParticleRenderer {
         let point_pipeline = additive("Point", "vs_field", "fs_point");
         let beacon_pipeline = additive("Beacon", "vs_field", "fs_beacon");
         let puff_pipeline = alpha("Puff", "vs_soft", "fs_puff");
-        let trail_additive_pipeline = additive("Emissive trail", "vs_trail", "fs_trail");
+        let trail_additive_pipeline = additive("Emissive trail", "vs_hot_trail", "fs_trail");
         let trail_alpha_pipeline = alpha("Smoke trail", "vs_trail", "fs_trail");
         let volume_glow_pipeline = additive("Volume glow", "vs_main", "fs_volume_glow");
         let foam_pipeline = alpha("Foam", "vs_soft", "fs_foam");
@@ -1565,6 +1581,8 @@ impl ParticleRenderer {
             crown_pipeline,
             column_pipeline,
             grit_pipeline,
+            grain_pipeline,
+            soil_pipeline,
             glow_pipeline,
             spark_pipeline,
             wave_pipeline,
@@ -1824,7 +1842,9 @@ impl ParticleRenderer {
                             FieldShader::Column => &self.column_pipeline,
                             FieldShader::Crown => &self.crown_pipeline,
                             FieldShader::DustFront => &self.dust_front_pipeline,
+                            FieldShader::Plume { .. } if batch.soil_cloud() => &self.soil_pipeline,
                             FieldShader::Plume { .. } => &self.plume_pipeline,
+                            FieldShader::Grit { .. } if batch.solid_grains() => &self.grain_pipeline,
                             FieldShader::Grit { .. } => &self.grit_pipeline,
                             FieldShader::Puff { .. } => &self.puff_pipeline,
                             FieldShader::Spray { .. } => &self.spray_pipeline,
@@ -2684,7 +2704,10 @@ mod tests {
     #[test]
     fn streak_system_emits_polyline_segments_in_creation_order() {
         crate::test_support::ensure_ambient_host();
-        let mut system = test_system(ParticleType::Streak, 0);
+        let mut template = ParticleSystemTemplate::new("test".into());
+        template.info_mut().particle_type = ParticleType::Streak;
+        template.info_mut().shader_type = ParticleShaderType::Additive;
+        let mut system = ParticleSystem::new(Arc::new(template), 1, false);
         let mut first = ParticleInfo::default();
         first.position = Vec3::new(0.0, 0.0, 2.0);
         first.size = 0.5;
@@ -2716,6 +2739,10 @@ mod tests {
         assert_eq!(ribbon[0].uv_rect, [4., 3., 0., 0.5]);
         assert_eq!(ribbon[1].uv_rect, [0., 0., 4., 0.5]);
         assert_eq!(vertices[1].uv_rect, [0., 0., 1., 1.]);
+        system.push_particle(Particle::new(&first, 3, 0));
+        ribbon.clear();
+        append_streak_polyline(&mut ribbon, &system, true);
+        assert_eq!(ribbon[2].contact_plane[..3], ribbon[1].color[..3]);
     }
 
     #[test]

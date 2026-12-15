@@ -167,9 +167,18 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
             let spark = saturate(dot(reflect(ray, vec3f(0,1,0)), eye) + detail * 0.16);
             color += pulse.rgb * range * range * (0.25 + 0.85 * pow(spark, 12.0));
             if (motion && pulse.w > 0.0) {
-                let front = abs(length(delta.xz) + detail * 0.035 - pulse.w * 0.043);
-                foam += (1.0 - smoothstep(0.0, 0.06, front)) * range
-                     * saturate(1.0 - 6.0 * abs(delta.y)) * saturate(pulse.r);
+                // The initial pressure travels faster than the collapsing
+                // spray. Break both fronts against the existing swell.
+                let contact = saturate(1.0 - 6.0 * abs(delta.y)) * saturate(pulse.r);
+                let age = saturate(pulse.w / 32.0);
+                let distance = length(delta.xz);
+                let radius = 0.91 * age * (2.0 - age);
+                let rough = sea_facets(p.xz * 0.39 + vec2f(detail, age));
+                let offset = distance - radius + detail * 0.046 + rough.x * 0.066;
+                let crest = 1.0 - smoothstep(0.0, 0.045 + 0.085 * age, abs(offset));
+                let churn = 1.0 - smoothstep(0.0, 0.32, abs(offset + 0.17));
+                let wash = max(0.0, 0.58 + rough.y * 0.62 + detail * 0.43);
+                foam += contact * (1.0 - age) * wash * (crest + 0.52 * churn);
             }
         }
     }

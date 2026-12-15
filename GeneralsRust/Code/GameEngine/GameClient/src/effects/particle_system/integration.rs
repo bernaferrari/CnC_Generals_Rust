@@ -59,7 +59,7 @@ impl ParticleSystem {
 
     /// C++ particle loop + lifetime tick after createParticle.
     pub(crate) fn finish_frame_integrate(&mut self, current_frame: u32) {
-        let mut cursor = self.begin_particle_integration(current_frame);
+        let mut cursor = self.begin_particle_integration(current_frame, false);
         while !matches!(
             self.step_particle_integration(&mut cursor, None),
             ParticleIntegrationStep::Complete
@@ -81,12 +81,22 @@ impl ParticleSystem {
     pub(in crate::effects) fn begin_particle_integration(
         &self,
         current_frame: u32,
+        terrain_contact: bool,
     ) -> ParticleIntegrationCursor {
+        // Some retail dirt emitters use the lift and weak gravity of a dust
+        // cloud. With terrain contact they represent solids. Keep the launch
+        // and lateral drift, but give all of them the same downward force.
+        let mut gravity = self.info().gravity;
+        let mut drift_velocity = self.info().drift_velocity;
+        if terrain_contact && self.is_impact_grit() {
+            gravity = gravity.min(-0.15);
+            drift_velocity.z = 0.;
+        }
         ParticleIntegrationCursor {
             index: 0,
             current_frame,
-            gravity: self.info().gravity,
-            drift_velocity: self.info().drift_velocity,
+            gravity,
+            drift_velocity,
             wind_angle: self.wind_angle(),
             wind_motion: self.info().wind_motion,
             shader_type: self.info().shader_type,
@@ -131,7 +141,7 @@ impl ParticleSystem {
 
 impl Particle {
     // One stable grain property controls both drag and rolling resistance.
-    fn fineness(&self) -> f32 {
+    pub(in crate::effects) fn fineness(&self) -> f32 {
         (self.personality.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65536.
     }
 
@@ -142,7 +152,11 @@ impl Particle {
         let travel = self.position - start;
         // Subdivide long horizontal moves so a fast clump cannot skip a crest.
         let steps = (travel.truncate().length() / 2.5).ceil().clamp(1.0, 32.0) as usize;
-        let surface = |p| sample(p).filter(|s| s.height.is_finite());
+        // Query from the upper end of the step. A fast descent can end
+        // underneath a deck, but a grain already below it must stay below.
+        let surface = |p: Vec3| {
+            sample(p.with_z(start.z.max(p.z))).filter(|s| s.height.is_finite())
+        };
         let mut low = start;
         for step in 1..=steps {
             let mut hit = start + travel * (step as f32 / steps as f32);
@@ -240,7 +254,7 @@ impl Particle {
         }
         self.velocity = -drift;
         self.angular_rate_z = 0.;
-        self.deposited = true;
+        self.resting_normal = Some(normal);
         // Preserve the original sprite contraction for Classic. The enhanced
         // renderer keeps a ground imprint under this same particle's clock.
         self.size *= 0.86;

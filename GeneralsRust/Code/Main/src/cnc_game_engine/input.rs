@@ -2775,7 +2775,10 @@ impl CnCGameEngine {
                     (height, [normal.x, normal.y, normal.z])
                 };
                 if let Some(map) = self.render_pipeline.native_terrain() {
-                    frame.apply_impact_surfaces(map);
+                    frame.apply_impact_surfaces(map, |pos| {
+                        let floor = self.game_logic.pathfinding_system.grid.particle_surface(&terrain, pos);
+                        floor.water.filter(|level| *level > floor.height)
+                    });
                     if style == 2 && !reduced_surface_motion
                         && let Some(scene) = self.last_presentation_frame.as_ref()
                     {

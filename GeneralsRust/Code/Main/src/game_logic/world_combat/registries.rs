@@ -452,15 +452,10 @@ impl crate::game_logic::GameLogic {
         let objects = &self.objects;
         let projectiles = self.combat_system.get_projectiles();
         let terrain = self.world_services.terrain();
+        let grid = &self.pathfinding_system.grid;
         let ground = |position: glam::Vec3| {
             let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
-            let mut normal = Default::default();
-            let height = terrain.get_ground_height(position.x, position.y, Some(&mut normal));
-            Some(game_client::effects::particle_manager::ParticleSurface {
-                height,
-                normal: glam::Vec3::new(normal.x, normal.y, normal.z),
-                water: terrain.regions().water_height_at_location(position.x, position.y),
-            })
+            Some(grid.particle_surface(&terrain, position))
         };
         let particles = &mut self.combat_particles;
         let exists =

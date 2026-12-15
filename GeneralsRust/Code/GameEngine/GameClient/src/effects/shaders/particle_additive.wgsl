@@ -144,7 +144,9 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let r = length(p);
     let t = 1.0 - exp2(-16.0 * age);
     let q = p * (19.0 - 7.0 * t) + 6.283185 * seed;
-    let rolls = sin(q + 1.46 * sin(q.yx + vec2f(2.8, -3.6) * t));
+    let drift = vec2f(2.8, -3.6) * t;
+    let rolls = vec2f(plume_noise(q * 0.43 + drift), plume_noise(q.yx * 0.52 - drift + 9.1))
+              + 0.46 * sin(q + 1.46 * sin(q.yx + drift));
     let detail = sin(2.7 * q.yx + rolls * 2.7 - age * 6.0);
     let fold = dot(rolls, vec2f(0.42, 0.34)) + dot(detail, vec2f(0.18, 0.14));
     let uv = clamp(0.5 + p * 1.24 + rolls * 0.045, vec2f(0.003), vec2f(0.997));
@@ -175,14 +177,22 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     let line = (1.0 - smoothstep(vec2f(0.001), 0.007 + aa, across)) * (0.014 / (0.014 + aa));
     let trail = smoothstep(head * (0.12 + 0.7 * travel), head, along)
               * (1.0 - smoothstep(head, head + 0.017, along));
-    let sparks = dot(line * trail, 1.0 - travel);
+    let sparks = dot(line * trail, 1.0 - travel) * (0.32 + 0.68 * input.color.a);
     let fade = 1.0 - smoothstep(0.26, 0.75, age);
     let density = body * (0.54 + 0.46 * fuel) * fade;
-    let mask = contact(input, depth) * input.alpha * input.color.a * (1.0 - smoothstep(0.43, 0.5, r));
+    let mask = contact(input, depth) * input.alpha * (1.0 - smoothstep(0.43, 0.5, r));
     let power = max(input.color.r, max(input.color.g, input.color.b));
-    let alpha = saturate(density + flash + sparks) * mask * saturate(power);
+    // Split optical depth, not final opacity. Five translucent layers
+    // should preserve a bright center without whitening the thin edges.
+    let opacity = saturate((density + flash + sparks) * mask * saturate(power));
+    let share = saturate(input.color.a);
+    var alpha = opacity;
+    if share < 1.0 {
+        alpha = 1.0 - pow(max(0.0001, 1.0 - opacity), share);
+    }
     let light = color * density + vec3f(1.0, 0.95, 0.75) * flash + vec3f(1.0, 0.69, 0.26) * sparks;
-    let tint = input.color.rgb / max(power, 0.001);
+    let white = (1.0 - share) * 0.46 * smoothstep(0.32, 0.97, heat);
+    let tint = mix(input.color.rgb / max(power, 0.001), vec3f(1.0, 0.96, 0.76), white);
     return BurstOutput(vec4f(tint * light * (alpha / max(0.001, density + flash + sparks)), alpha), depth);
 }
 
@@ -295,13 +305,18 @@ fn fs_beacon(input: VertexOutput) -> @location(0) vec4f {
 @fragment
 fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
     let size = textureDimensions(particle_texture);
-    let uv = select(input.tex_coord, input.tex_coord.yx, size.y > size.x);
+    // Sample a continuous slice along the path instead of replaying the
+    // entire texture on each segment. The hot end has a narrower core.
+    let along = dot(input.world_position, vec3f(0.17, 0.11, 0.23));
+    let section = vec2f(0.5 + 0.24 * sin(along), input.tex_coord.y);
+    let uv = select(section, section.yx, size.y > size.x);
     let tex = textureSample(particle_texture, particle_sampler, uv);
     let cross_section = abs(input.tex_coord.y - 0.5);
     let width = max(fwidth(cross_section),0.025);
-    let core = exp2(-44.0*cross_section*cross_section);
+    let heat = saturate(max(input.color.r, input.color.g));
+    let core = exp2(-mix(22., 94., heat) * cross_section * cross_section);
     let taper = 1.0 - smoothstep(max(0.18,0.49-width),0.5,cross_section);
-    return luminous(input,tex,vec3f(taper*(0.89+0.37*core)));
+    return luminous(input,tex,vec3f(taper*(0.44+0.96*core)));
 }
 
 @fragment

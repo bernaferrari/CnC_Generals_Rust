@@ -25,7 +25,7 @@ impl ParticleSystemManager {
             .get(&id)
             .ok_or(ParticleSystemError::InvalidSystemId(id))?;
         let ground = ground.filter(|_| system.uses_debris_contact());
-        let mut cursor = system.begin_particle_integration(frame);
+        let mut cursor = system.begin_particle_integration(frame, ground.is_some());
         loop {
             let step = self
                 .active_systems

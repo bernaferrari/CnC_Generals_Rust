@@ -1,0 +1,337 @@
+//! Surface response for material thrown up by impacts and rotor wash.
+use super::*;
+use crate::terrain::scorch_mesh::ImpactSurface;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum Impact {
+    Burst { structure: bool },
+    Composed { scale: f32, lift: f32 },
+    Grains(Vec3),
+    Dust(ImpactDust),
+    Solid,
+    Suspended,
+}
+
+impl PreparedParticleBatch {
+    pub(in crate::effects::particle_renderer) fn solid_grains(&self) -> bool {
+        self.impact == Some(Impact::Solid)
+    }
+
+    pub(in crate::effects::particle_renderer) fn soil_cloud(&self) -> bool {
+        self.impact == Some(Impact::Suspended)
+    }
+
+    pub(in crate::effects::particle_renderer) fn compose_vertex(&self, v: &mut ParticleVertex) {
+        if let Some(Impact::Composed { scale, lift }) = self.impact {
+            let rise = lift * v.size[1];
+            v.position[2] += rise;
+            v.contact_plane[3] += rise * v.contact_plane[2];
+            v.size = [v.size[0] * scale, v.size[1] * (scale + lift)];
+        }
+    }
+
+    pub(super) fn resolve_impact(
+        &mut self,
+        neighbors: f32,
+        sample: &impl Fn(Vec3) -> (ImpactSurface, Option<f32>),
+    ) {
+        // Share optical coverage across coincident sources. The envelope
+        // grows toward a limit even when the entire scene converges here.
+        let scale = 1. + 0.48 * neighbors / (2. + neighbors);
+        let coverage = 1. / (1. + 0.63 * neighbors);
+        self.impact = match self.impact {
+            Some(Impact::Burst { structure }) => {
+                let mut lift = 0.;
+                if structure {
+                    // Let the collapse breathe upward as the initial flash cools.
+                    let age = self.vertices[0].uv_rect[2].clamp(0., 1.);
+                    lift = 0.28 * (1. - (-5. * age).exp());
+                }
+                for v in &mut self.vertices {
+                    v.color[3] *= coverage;
+                }
+                Some(Impact::Composed { scale, lift })
+            }
+            Some(Impact::Grains(pos)) => {
+                let (surface, water) = sample(pos);
+                Soil::at(surface).grains(&mut self.vertices, water);
+                Some(Impact::Solid)
+            }
+            Some(Impact::Dust(dust)) => {
+                dust.apply(&mut self.vertices, scale, coverage, sample);
+                Some(Impact::Suspended)
+            }
+            ready => ready,
+        };
+    }
+}
+
+// Splat one pulse per emitter, never one per sprite. The normalized
+// trilinear footprint has unit self-overlap even across cell boundaries.
+// Eight deposits and eight reads per source, including a dense pile-up.
+#[derive(Default)]
+pub(super) struct Overlap(std::collections::HashMap<glam::IVec3, f32>);
+
+impl Overlap {
+    fn source(batch: &PreparedParticleBatch) -> Option<(Vec3, f32)> {
+        let (point, age) = match batch.impact? {
+            Impact::Burst { .. } => {
+                let v = batch.vertices.first()?;
+                (Vec3::from(v.position), v.uv_rect[2] * 2.)
+            }
+            Impact::Dust(dust) if dust.explosive => (dust.origin, dust.ticks as f32 / 16.),
+            _ => return None,
+        };
+        if !point.is_finite() || !(0. ..1.).contains(&age) {
+            return None;
+        }
+        Some((point / 18., (1. - age * age * (3. - 2. * age)).sqrt()))
+    }
+
+    fn footprint(p: Vec3) -> impl Iterator<Item = (glam::IVec3, f32)> {
+        let base = p.floor();
+        let high = p - base;
+        let low = Vec3::ONE - high;
+        let norm = (low * low + high * high).element_product().sqrt();
+        (0..8).map(move |i| {
+            let d = glam::IVec3::new(i & 1, (i >> 1) & 1, i >> 2);
+            let weights = Vec3::select(d.cmpeq(glam::IVec3::ZERO), low, high);
+            (base.as_ivec3() + d, weights.element_product() / norm)
+        })
+    }
+
+    pub(super) fn collect(batches: &[PreparedParticleBatch]) -> Self {
+        let mut sources = batches.iter().filter_map(Self::source);
+        let mut field = Self::default();
+        let (Some(first), Some(second)) = (sources.next(), sources.next()) else {
+            return field;
+        };
+        for (p, energy) in [first, second].into_iter().chain(sources) {
+            for (node, weight) in Self::footprint(p) {
+                *field.0.entry(node).or_default() += weight * energy;
+            }
+        }
+        field
+    }
+
+    pub(super) fn neighbors(&self, batch: &PreparedParticleBatch) -> f32 {
+        if self.0.is_empty() {
+            return 0.;
+        }
+        let Some((point, own)) = Self::source(batch) else {
+            return 0.;
+        };
+        let total = Self::footprint(point)
+            .map(|(node, w)| w * self.0[&node])
+            .sum::<f32>();
+        if total - own < 0.00001 {
+            0.
+        } else {
+            (total - own) * own
+        }
+    }
+}
+
+pub(super) struct Soil {
+    pub tint: [f32; 3],
+    pub pickup: f32,
+    spread: f32,
+}
+
+impl Soil {
+    pub(super) fn at(surface: ImpactSurface) -> Self {
+        let (tint, pickup, spread) = match surface {
+            ImpactSurface::Sand => ([0.86, 0.69, 0.48], 0.51, 1.21),
+            ImpactSurface::Snow => ([0.85, 0.91, 1.00], 0.42, 1.14),
+            ImpactSurface::Soil => ([0.53, 0.38, 0.25], 0.23, 1.00),
+            ImpactSurface::Turf => ([0.46, 0.42, 0.26], 0., 0.84),
+            ImpactSurface::Stone => ([0.56, 0.54, 0.52], 0., 0.69),
+        };
+        Self {
+            tint,
+            pickup,
+            spread,
+        }
+    }
+
+    pub(super) fn grains(&self, vertices: &mut [ParticleVertex], water: Option<f32>) {
+        for v in vertices {
+            // Finer particles experience more drag and have a smaller silhouette.
+            let [seed, fine, ..] = v.uv_rect;
+            let width = self.spread * (3.9 - 1.85 * fine);
+            v.size = [width, width * (0.66 + 0.26 * seed)];
+            v.color[..3].copy_from_slice(&self.tint);
+            if let Some(level) = water {
+                // Spray follows the simulated trajectory. Lose contrast
+                // rapidly once the particle sinks through the surface.
+                v.color = [1.15, 1.38, 1.46, 1.];
+                v.alpha *= 0.66 * (1. + (v.position[2] - level) * 0.62).clamp(0., 1.);
+                v.size = [width * 0.55, width * 0.87];
+            }
+            if v.color[3] <= 1. {
+                v.uv_rect[2] = 0.;
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct ImpactDust {
+    origin: Vec3,
+    ticks: u32,
+    pub(super) explosive: bool,
+}
+
+impl ImpactDust {
+    pub(super) fn matches(system: &ParticleSystem) -> bool {
+        let info = system.info();
+        !info.is_ground_aligned
+            && info.shader_type == ParticleShaderType::Alpha
+            && info
+                .particle_type_name
+                .eq_ignore_ascii_case("EXSmokePuff.tga")
+            && [
+                "MortarDust",
+                "InfantryMortarDust",
+                "ArtilleryBarrageDust",
+                "StrategyCenterBarrageDust",
+            ]
+            .iter()
+            .any(|name| system.template().name().eq_ignore_ascii_case(name))
+    }
+
+    pub(super) fn observe(system: &ParticleSystem) -> Option<Self> {
+        if system.template().field_shader != FieldShader::Auto || !Self::matches(system) {
+            return None;
+        }
+        let p = system.particles().front()?;
+        // Keep the event clock when the first puff retires. A later emission
+        // belongs to the cooling cloud and cannot light it up again.
+        let ticks = p
+            .create_timestamp
+            .wrapping_sub(system.start_frame())
+            .saturating_add(p.lifetime.saturating_sub(p.lifetime_left));
+        let pos = system.position();
+        Some(Self {
+            origin: pos,
+            ticks,
+            explosive: !system
+                .template()
+                .name()
+                .eq_ignore_ascii_case("InfantryMortarDust"),
+        })
+    }
+
+    pub(super) fn apply(
+        self,
+        vertices: &mut [ParticleVertex],
+        scale: f32,
+        coverage: f32,
+        sample: &impl Fn(Vec3) -> (ImpactSurface, Option<f32>),
+    ) {
+        let (surface, water) = sample(self.origin);
+        let soil = Soil::at(surface);
+        let t = self.ticks as f32;
+        let heat = if self.explosive {
+            (1. - t / 13.).max(0.).powi(3)
+        } else {
+            0.
+        };
+        let load = 0.56 + soil.pickup;
+        let pressure = if self.explosive {
+            (1. - (-t * 0.18).exp()) * (-t / 16.).exp()
+        } else {
+            0.
+        };
+        let overlap = (vertices.len().max(1) as f32).sqrt();
+        let impulse = (heat * 2.5 + pressure) / overlap;
+        // Dense emitters should add texture without whitening the whole scene.
+        let transparency = (3. / overlap).min(1.);
+        for v in vertices {
+            let [seed, variation, age, ..] = v.uv_rect;
+            let cooled = Vec3::from(soil.tint) * (0.77 + 0.34 * seed);
+            // The procedural material reads heat from the spare tint alpha.
+            // Optical density still comes from the particle's separate alpha.
+            v.color = cooled.extend(heat).to_array();
+            let width = v.size[0] + (12. + seed * 9.) * pressure * scale;
+            v.size = [width * soil.spread, width * (0.85 + variation * 0.35)];
+            v.position[2] += width * (0.12 + variation * 0.18) * pressure;
+            v.alpha = load * v.alpha * (1. - age.clamp(0., 1.)).sqrt() * transparency + impulse;
+            if let Some(level) = water {
+                // Foam rises from the waterline, never from the submerged bed.
+                let splash = pressure * (0.62 + variation);
+                let clearance = (v.position[2] - self.origin.z).max(0.);
+                v.position[2] = level + clearance + width * splash;
+                v.size = [width * 0.81, width * (1. + splash)];
+                v.color = [0.78, 0.91, 1., heat * heat];
+                v.alpha = (v.alpha + splash / overlap) * (1. - age * 2.8).max(0.);
+            }
+            v.alpha *= coverage;
+        }
+    }
+}
+
+// Express travel in the spun sprite's UV axes (V down). Both the hot grains
+// and spark trails follow the projected motion of their own physical body.
+pub(super) fn sprite_travel(uniforms: &ParticleUniforms, angle: f32, travel: Vec3) -> glam::Vec2 {
+    let view = glam::Mat4::from_cols_array_2d(&uniforms.view_matrix);
+    let v = view.transform_vector3(travel).truncate();
+    let (s, c) = angle.sin_cos();
+    glam::Vec2::new(c * v.x + s * v.y, s * v.x - c * v.y)
+}
+
+pub(super) fn heat_grain(
+    v: &mut ParticleVertex,
+    p: &Particle,
+    uniforms: &ParticleUniforms,
+    age: u32,
+) {
+    // Only a few fast rising flecks catch the flash. Seed and velocity select
+    // them without adding another emitter or consuming simulation randomness.
+    let seed = v.uv_rect[0];
+    if seed < 0.68 || p.resting_normal.is_some() || age >= 15 || p.velocity.z <= 0. {
+        return;
+    }
+    let travel = sprite_travel(uniforms, v.rotation, p.position - p.last_position);
+    let cooling = (1. - age as f32 / (8. + 7. * seed)).max(0.);
+    let heat = cooling * (p.velocity.z * 0.8).min(1.) * travel.length().min(1.);
+    if heat > 0. {
+        v.uv_rect[2] = travel.y.atan2(travel.x);
+        // Alpha above one encodes transient emission. Cold grains still
+        // have normal coverage in the legacy untextured-map fallback.
+        v.color[3] = 1. + heat;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::effects::particle_system::ParticleInfo;
+
+    #[test]
+    fn incandescent_grain_tracks_projected_travel_then_cools() {
+        let mut p = Particle::new(&ParticleInfo::default(), 1, 0);
+        p.position = Vec3::new(0., 2., 3.);
+        p.velocity = p.position;
+        let sample = |p: &Particle, age, angle| {
+            let mut v = ParticleVertex {
+                color: [1.; 4],
+                uv_rect: [0.9, 0., 0., 1.],
+                rotation: angle,
+                ..Default::default()
+            };
+            heat_grain(&mut v, p, &ParticleUniforms::default(), age);
+            (v.color[3], v.uv_rect[2])
+        };
+        let (hot, orientation) = sample(&p, 1, 0.);
+        assert!(hot > sample(&p, 8, 0.).0);
+        assert!((orientation + std::f32::consts::FRAC_PI_2).abs() < 0.001);
+        assert!(sample(&p, 1, std::f32::consts::FRAC_PI_2).1.abs() < 0.001);
+        assert_eq!(sample(&p, 15, 0.).0, 1.);
+        p.resting_normal = Some(Vec3::Z);
+        assert_eq!(sample(&p, 2, 0.).0, 1.);
+        p.resting_normal = None;
+        p.velocity.z = -1.;
+        assert_eq!(sample(&p, 2, 0.).0, 1.);
+    }
+}

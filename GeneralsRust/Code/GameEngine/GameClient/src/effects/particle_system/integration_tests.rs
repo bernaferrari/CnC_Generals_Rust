@@ -174,7 +174,7 @@ fn grit_rolls_downhill_stops_on_the_flat_and_releases_when_support_drops() {
         p.last_position = p.position;
         p.velocity.z -= 0.15;
         p.position += p.velocity;
-        p.deposited = false;
+        p.resting_normal = None;
         p.resolve_grit_contact(Vec3::ZERO, sample);
     };
     for _ in 0..70 {
@@ -182,10 +182,10 @@ fn grit_rolls_downhill_stops_on_the_flat_and_releases_when_support_drops() {
         assert!(p.position.z >= hill(p.position).unwrap().height - 0.001);
     }
     assert!(p.position.x >= 6. && p.position.x < 9., "{:?}", p.position);
-    assert!(p.deposited);
+    assert!(p.resting_normal.is_some());
     assert_eq!(p.velocity, Vec3::ZERO);
     tick(&mut p, &|_| Some(flat(-3.)));
-    assert!(!p.deposited && p.position.z < 0.);
+    assert!(p.resting_normal.is_none() && p.position.z < 0.);
 }
 
 #[test]
@@ -202,7 +202,7 @@ fn grit_sinks_in_water_without_bouncing_or_leaving_a_dry_patch() {
         p.position += p.velocity;
         p.resolve_grit_contact(Vec3::ZERO, &water);
         assert!(p.position.z >= 0. && p.position.z <= p.last_position.z);
-        assert!(!p.deposited);
+        assert!(p.resting_normal.is_none());
     }
     assert_eq!(p.position.z, 0.);
 }
@@ -217,11 +217,71 @@ fn coarse_grit_runs_farther_than_fines_and_both_stop_on_level_ground() {
             p.velocity.z -= 0.15;
             p.position += p.velocity;
             p.resolve_grit_contact(Vec3::ZERO, &|_| Some(flat(0.)));
-            if p.deposited { break; }
+            if p.resting_normal.is_some() { break; }
             assert!(p.angular_rate_z > 0.);
         }
-        assert!(p.deposited && p.angular_rate_z == 0.);
+        assert!(p.resting_normal.is_some() && p.angular_rate_z == 0.);
         p.position.x
     };
     assert!(run(0) > run(1));
+}
+
+#[test]
+fn short_lived_grit_lands_before_the_authored_alpha_runs_out() {
+    crate::test_support::ensure_ambient_host();
+    // Highest launches, weakest drag and the shortest retail alpha ramps.
+    let slope = |p: Vec3| Some(ParticleSurface {
+        normal: Vec3::new(0.15, 0., 1.).normalize(),
+        ..flat(-0.15 * p.x)
+    });
+    for (name, vertical, radial, gravity, lift, damping) in [
+        ("StrategyCenterBarrageDebris", 4., 1., -0.15, 0.4, 0.85),
+        ("StrategyCenterBarrageDebris", 4., 1., -0.15, 0.4, 0.90),
+        ("InfantryMortarDebris", 2.5, 0.2, -0.10, 0., 1.),
+        ("ArtilleryBarrageDebris", 2., 1., -0.15, 0., 1.),
+        ("SpectreHowitzerDebris", 2., 1., -0.15, 0., 1.),
+    ] {
+        let mut template = ParticleSystemTemplate::new(name.into());
+        let info = template.info_mut();
+        info.particle_type = super::super::ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Alpha;
+        info.particle_type_name = "EXDrtExp01.tga".into();
+        info.gravity = gravity;
+        info.drift_velocity.z = lift;
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        let source = system.begin_particle_integration(0, false);
+        assert_eq!((source.gravity, source.drift_velocity.z), (gravity, lift));
+        let mut seed = ParticleInfo::default();
+        seed.position.z = 2.5;
+        seed.velocity = Vec3::new(radial, 0., vertical);
+        seed.vel_damping = damping;
+        seed.lifetime = 50;
+        seed.alpha_keys[0].value = 1.;
+        seed.alpha_keys[1].frame = 50;
+        seed.alpha_keys[1].value = 0.;
+        system.push_particle(Particle::new(&seed, 0, 0));
+        let mut landed = false;
+        for tick in 1..=42 {
+            let mut cursor = system.begin_particle_integration(tick, system.uses_debris_contact());
+            assert!(matches!(system.step_particle_integration(&mut cursor, Some(&slope)), ParticleIntegrationStep::Alive));
+            let p = &system.particles()[0];
+            let clearance = p.position.z - slope(p.position).unwrap().height;
+            assert!(clearance >= -0.001);
+            landed |= clearance < 0.001;
+        }
+        assert!(landed, "{name} still airborne at tick 42");
+    }
+}
+
+#[test]
+fn descending_grit_hits_a_deck_from_above_and_passes_underneath() {
+    let deck = |p: Vec3| Some(flat(if p.z >= 10. { 10. } else { 0. }));
+    for (start, expected) in [(25., 10.), (8., 0.)] {
+        let mut p = Particle::new(&ParticleInfo::default(), 0, 0);
+        p.last_position = Vec3::Z * start;
+        p.position = -Vec3::Z;
+        p.resolve_grit_contact(Vec3::ZERO, &deck);
+        assert_eq!(p.position.z, expected);
+        assert!(p.velocity.z > 0.);
+    }
 }

@@ -91,7 +91,6 @@ impl ParticleRenderFrame {
         air: &SurfaceAirflow,
         sample: impl Fn(f32, f32) -> Option<(f32, crate::terrain::scorch_mesh::ImpactSurface)>,
     ) {
-        use crate::terrain::scorch_mesh::ImpactSurface;
         use glam::Vec2;
         if self.uniforms.source_z_up == 0 {
             return;
@@ -110,12 +109,9 @@ impl ParticleRenderFrame {
                 let Some((ground, surface)) = sample(origin.x, origin.y) else {
                     continue;
                 };
-                let (tint, load) = match surface {
-                    ImpactSurface::Sand => ([0.86, 0.66, 0.41], 0.51),
-                    ImpactSurface::Snow => ([0.85, 0.91, 1.0], 0.42),
-                    ImpactSurface::Soil => ([0.53, 0.38, 0.25], 0.23),
-                    ImpactSurface::Turf | ImpactSurface::Stone => continue,
-                };
+                let soil = impact::Soil::at(surface);
+                if soil.pickup == 0. { continue; }
+                let (tint, load) = (soil.tint, soil.pickup);
                 // Same vertical reach as the positive wakes in water_swell.
                 let gap = altitude - ground;
                 let pressure = SurfaceAirflow::clearance(gap, radius);
@@ -145,8 +141,7 @@ impl ParticleRenderFrame {
         }
         let dust = PreparedParticleBatch {
             heat: None,
-            impact_origin: None,
-            deposits: Vec::new(),
+            impact: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume {
