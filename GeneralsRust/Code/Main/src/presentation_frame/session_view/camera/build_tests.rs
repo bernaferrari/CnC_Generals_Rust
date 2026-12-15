@@ -157,7 +157,10 @@ fn modern_reduced_motion_suppresses_shake_without_stopping_its_clock() {
     view.camera.camera_shake_rotation = Vec3::new(0.01, -0.02, 0.03);
     view.commit_orbit_pose();
     assert_eq!(stable, view.camera.view_matrix);
+    view.camera.shake_percent = 50;
+    assert_eq!(view.camera.displayed_shake(Vec3::ONE), Vec3::ZERO);
     view.camera.reduced_motion = false;
+    assert_eq!(view.camera.displayed_shake(Vec3::ONE), Vec3::splat(0.5));
     view.commit_orbit_pose();
     assert_ne!(stable, view.camera.view_matrix);
     assert_eq!(view.camera.script_camera_shakers[0].elapsed_seconds, elapsed);

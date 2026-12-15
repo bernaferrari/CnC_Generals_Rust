@@ -663,6 +663,53 @@ fn water_shroud_preserves_the_trapezoid_background_before_alpha_blend() {
 
 #[test]
 #[ignore = "requires a serialized native GPU"]
+fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
+    use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+    use game_engine::common::common_services::{CommonServices, with_common_services};
+    let common = Arc::new(CommonServices::new());
+    with_common_services(&common, || {
+        let (device, queue) = native_water_test_device();
+        let mut visual = TerrainVisualImpl::new();
+        admit_water_diffuse_test_presentation(&mut visual);
+        visual.init_gpu_resources(device.clone(), queue.clone()).unwrap();
+        visual.water_texture = Some(TerrainVisualImpl::create_solid_rgba_texture(
+            &device, &queue, [96, 128, 160, 255], "water pulse",
+        ));
+        visual.ensure_water_materials(&device);
+        visual.set_map_water_areas(vec![TerrainWaterArea {
+            points: vec![[0., 5., 0.], [80., 5., 0.], [80., 5., 80.], [0., 5., 80.]],
+            is_river: false, river_start: 0,
+        }]);
+        let draw = |visual: &mut TerrainVisualImpl, motion: bool| {
+            visual.set_surface_detail(true, !motion);
+            set_water_test_eye(visual, &device, Vec2::ZERO, Vec2::splat(80.),
+                Vec3::new(40., 105., 40.));
+            read_water_pixels(visual, &device, &queue, true)
+        };
+        let still = draw(&mut visual, true);
+        let mut scene = DisplayLightScene::default();
+        assert!(scene.create_pulse(DisplayLightPulse {
+            pos: [40., 40., 6.], color: [1., 0., 0.],
+            inner_radius: 10., outer_radius: 20., increase_frames: 0, decay_frames: 0,
+        }));
+        visual.admit_dynamic_lights(scene.lights());
+        let flash = draw(&mut visual, true);
+        assert_ne!(flash, still);
+        assert_eq!(flash[..4], still[..4]);
+        visual.admit_dynamic_lights(&[]);
+        let reduced = draw(&mut visual, false);
+        visual.admit_surface_wakes([[40., 30., 40., 24.]]);
+        assert_eq!(draw(&mut visual, false), reduced);
+        let wash = draw(&mut visual, true);
+        assert_ne!(wash, still);
+        assert_eq!(wash[..4], still[..4]);
+        visual.admit_surface_wakes([]);
+        assert_eq!(draw(&mut visual, true), still);
+    });
+}
+
+#[test]
+#[ignore = "requires a serialized native GPU"]
 fn coastal_depth_attenuates_seabed_contrast_only_in_enhanced_water() {
     use game_engine::common::common_services::{CommonServices, with_common_services};
     let common = Arc::new(CommonServices::new());
@@ -1560,6 +1607,7 @@ fn set_water_test_eye(
         [-1.0 - min.x * scale.x, -1.0 - min.y * scale.y, 0.5, 1.0],
     ]);
     let uniforms = TerrainUniforms {
+        pulses: visual.surface_pulses(), wakes: visual.surface_wakes,
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),

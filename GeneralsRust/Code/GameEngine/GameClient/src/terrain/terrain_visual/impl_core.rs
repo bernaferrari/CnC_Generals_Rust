@@ -303,6 +303,7 @@ impl TerrainVisualImpl {
             sun_color: [1.0, 0.9, 0.8],
             ambient_color: [0.2, 0.2, 0.2],
             has_admitted_static_lighting: false,
+            surface_wakes: [[0.; 4]; 4],
             dynamic_lights: Arc::default(),
             dynamic_light_revision: 0,
             build_grid: [0.; 9],

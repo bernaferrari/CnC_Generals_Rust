@@ -205,6 +205,7 @@ pub(crate) fn play_admitted_sound_at(
     object: Option<&crate::game_logic::audio_dispatch_impl::AdmittedAudioObject>,
     player_index: Option<i32>,
     volume: Option<f32>,
+    impact_cutoff_hz: Option<f32>,
     locality: &game_engine::common::audio::AudioSubmissionLocality,
     policy: &game_engine::common::audio::script_policy::ScriptAudioPolicy,
     selection: &mut dyn game_engine::common::audio::audio_event_rts::AudioEventSelection,
@@ -212,6 +213,7 @@ pub(crate) fn play_admitted_sound_at(
 ) -> (Option<u32>, i32) {
     let mut event = game_engine::common::audio::AudioEventRts::new();
     event.admit_instance(instance);
+    event.impact_cutoff_hz = impact_cutoff_hz;
     event.set_event_name(event_name.to_owned());
     if let Some(player) = player_index {
         event.set_player_index(player);

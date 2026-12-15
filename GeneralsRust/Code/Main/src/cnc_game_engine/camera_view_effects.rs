@@ -15,8 +15,10 @@ impl CnCGameEngine {
             return Ok(false);
         }
         let reduce_motion = self.modern_setting("ModernMotion", 0) != 0;
+        let shake = self.modern_setting("ModernShake", 100).clamp(0, 100) as u8;
         let view = &mut self.game_logic.session_view;
-        if view.camera.reduced_motion != reduce_motion {
+        if view.camera.reduced_motion != reduce_motion || view.camera.shake_percent != shake {
+            view.camera.shake_percent = shake;
             view.camera.reduced_motion = reduce_motion;
             view.commit_orbit_pose();
         }

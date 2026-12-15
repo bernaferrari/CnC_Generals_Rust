@@ -675,6 +675,14 @@ impl RodioPlaybackHook {
         // C++ MilesAudioManager::playStream (MilesAudioManager.cpp:2762-2764)
         // AIL_set_stream_loop_count(stream, INFINITE_LOOP_COUNT) for AT_Music.
         let pitch = if (pitch - 1.0).abs() > 0.01 { pitch } else { 1.0 };
+        // Preserve the bass in the original recording at distance. Combine
+        // this with the map's offscreen occlusion in one filter, never two.
+        if let Some(hz) = event.impact_cutoff_hz.filter(|hz| hz.is_finite() && *hz > 0.) {
+            let normalized = 2. * hz / source.sample_rate().get() as f32;
+            if normalized < 1. {
+                occlusion_low_pass = Some(normalized.min(occlusion_low_pass.unwrap_or(1.)));
+            }
+        }
         if let Some(cutoff) = occlusion_low_pass {
             source = Box::new(MilesLowPassSource::new(source, cutoff));
         }

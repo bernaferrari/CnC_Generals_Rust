@@ -130,3 +130,21 @@ fn airborne_grit_separates_and_stops_expanding_on_descent() {
     assert_ne!(rising, flight(2, 5., Some(0.)).0);
     assert_eq!(flight(1, 5., None), (Vec3::new(1., 0., 5.), 3.));
 }
+
+#[test]
+fn falling_structure_debris_requires_matching_artwork_and_gravity() {
+    crate::test_support::ensure_ambient_host();
+    let mut template = ParticleSystemTemplate::new("StructureExplosionDebris".into());
+    let info = template.info_mut();
+    info.particle_type = super::super::ParticleType::Particle;
+    info.shader_type = ParticleShaderType::AlphaTest;
+    info.particle_type_name = "EXDirtDebris.tga".into();
+    info.gravity = -0.5;
+    let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+    assert!(system.uses_debris_contact());
+    system.info.gravity = 0.0;
+    assert!(!system.uses_debris_contact());
+    system.info.gravity = -0.5;
+    system.info.particle_type_name = "Replacement.tga".into();
+    assert!(!system.uses_debris_contact());
+}

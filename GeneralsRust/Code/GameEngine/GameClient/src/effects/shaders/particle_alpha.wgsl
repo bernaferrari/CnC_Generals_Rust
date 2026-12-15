@@ -78,7 +78,11 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let density = coverage * (1.0 + 0.28 * eddies.y
         + (0.68 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
     let alpha = clamp(density * input.color.a * input.alpha * fade * smoothstep(0.0, 1.0, input.clearance), 0.0, 1.0);
-    return vec4f(input.color.rgb * puff.rgb * (1.0 + 0.10 * fine), alpha);
+    // Dense folds shade adjacent wisps as the plume curls.
+    let blocker = textureSample(particle_texture, particle_sampler,
+        clamp(uv + vec2f(-0.055, -0.085), vec2f(0.01), vec2f(0.99))).a;
+    let light = 1.0 + 0.10 * fine + 0.22 * (puff.a - blocker) - 0.11 * blocker;
+    return vec4f(input.color.rgb * puff.rgb * light, alpha);
 }
 
 // A sparse mask of individual grains. Warp its spacing in sprite space,
@@ -210,4 +214,47 @@ fn fs_trail(input: VertexOutput) -> @location(0) vec4f {
     let tex = textureSample(particle_texture, particle_sampler, uv);
     return soft_surface(input, tex, vec3f(1.0 + 0.09 * fringe),
                         fade * (0.93 + 0.41 * curl + 0.24 * fringe));
+}
+
+// Each puff rides its authored emitter. Advect the interior across the stem,
+// then curl out over the lip of the cap. Phase is simulation age, not wall time.
+fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let age = saturate(phase.z);
+    let seed = phase.xy * 11.3;
+    let r = length(p);
+    let axis = select(vec2f(0.0, 1.0), p / max(r, 0.002), crown || front);
+    let flow = p * 5.7 + seed - axis * (age * select(2.5, 1.15, crown));
+    let curl = vec2f(wisp_noise(flow), wisp_noise(flow.yx + 8.3));
+    let fold = wisp_noise(flow * 2.7 + curl * 1.7);
+    let fine = wisp_noise(flow * 6.2 + curl * 2.9);
+    let edge = 1.0 - smoothstep(0.28, 0.49, r + 0.09 * fold + 0.06 * curl.y);
+    let roll = sin(12.0 * r - age * 6.8 + curl.x * 2.4);
+    let uv = input.tex_coord + edge * (curl * 0.13 + axis * (0.047 * roll));
+    let mask = textureSample(particle_texture, particle_sampler, clamp(uv, vec2f(0.01), vec2f(0.99)));
+    let rim = smoothstep(0.09, 0.39, r);
+    let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
+    let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);
+    let glow = select(vec3f(1.0, 0.43, 0.13) * bounce * (1.0 - rim), vec3f(0.0), front);
+    let light = input.color.rgb * mask.rgb * (relief + rim * 0.22) + glow;
+    let density = mask.a * (1.0 + 0.54 * fold + 0.24 * fine);
+    let skirt = select(1.0, 0.75 + 0.36 * roll, front);
+    let clear = smoothstep(0.0, 1.0, input.clearance);
+    return vec4f(light, saturate(input.alpha * input.color.a * density * skirt * edge * clear));
+}
+
+@fragment
+fn fs_column(input: VertexOutput) -> @location(0) vec4f {
+    return cloud_lobe(input, false, false);
+}
+
+@fragment
+fn fs_crown(input: VertexOutput) -> @location(0) vec4f {
+    return cloud_lobe(input, true, false);
+}
+
+@fragment
+fn fs_dust_front(input: VertexOutput) -> @location(0) vec4f {
+    return cloud_lobe(input, false, true);
 }

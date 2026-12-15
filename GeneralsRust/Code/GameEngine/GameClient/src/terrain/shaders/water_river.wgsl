@@ -4,13 +4,6 @@
 // t0 river/standing albedo, t1 waterSparkles, t2 waterNoise (camera-space
 // + riverVOrigin scroll), t3 riverAlphaEdge. Do not implement MD type-2 bump-sea.
 
-struct Camera {
-    view_proj: mat4x4<f32>,
-    view: mat4x4<f32>,
-    proj: mat4x4<f32>,
-    position: vec4<f32>,
-    time: f32,
-}
 
 struct RiverParams {
     river_v_origin: f32,
@@ -93,7 +86,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, in.depth, (flags & 16) != 0);
-            return vec4f(lit, sea_opacity(in.alpha, water.a, in.depth));
+            return vec4f(surface_response(lit, in.world_position, surface.detail), sea_opacity(in.alpha, water.a, in.depth));
         }
         uv += swell.xy;
         weight = swell.z;
@@ -132,6 +125,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     }
 
     if ((i32(camera.position.w) & 4) != 0) {
+        rgb = surface_response(rgb, in.world_position, t2.r - 0.5);
         let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
         let glint = smoothstep(0.37, 0.72, facets);
         rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));

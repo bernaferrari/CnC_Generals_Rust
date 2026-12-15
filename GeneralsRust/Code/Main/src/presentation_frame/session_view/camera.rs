@@ -58,6 +58,7 @@ pub(crate) struct SessionCamera {
     pub(crate) camera_shake_rotation: Vec3,
     // Local presentation preference. Do not serialize or alter shaker clocks.
     pub(crate) reduced_motion: bool,
+    pub(crate) shake_percent: u8,
     pub(crate) script_camera_shakers: Vec<ScriptCameraShaker>,
     pub(crate) camera_slave_mode:
         Option<crate::game_logic::mission_scripts::CameraSlaveModeRequest>,
@@ -72,7 +73,7 @@ pub(crate) struct SessionCamera {
 
 impl SessionCamera {
     pub(crate) fn displayed_shake(&self, offset: Vec3) -> Vec3 {
-        if self.reduced_motion { Vec3::ZERO } else { offset }
+        if self.reduced_motion { Vec3::ZERO } else { offset * (f32::from(self.shake_percent) / 100.) }
     }
 
     pub(crate) fn screen_projection(
@@ -130,6 +131,7 @@ impl Default for SessionCamera {
             camera_yaw_frame: 0,
             camera_shake_rotation: Vec3::ZERO,
             reduced_motion: false,
+            shake_percent: 100,
             script_camera_shakers: Vec::new(),
             camera_slave_mode: None,
             view_matrix: Mat4::look_at_rh(position, look, Vec3::Y),

@@ -651,6 +651,21 @@ fn offline_positional_occlusion_survives_volume_refreshes() {
     hook.set_sink_volume(1_004, 1.0);
     assert_same_gain(occluded, steady_peak(&mut output));
 
+    // A distant impact should lose more high-frequency energy even on
+    // screen. Replaying the unmodified event must recover its full attack.
+    let play_peak = |event: &AudioEventRts| {
+        let (mixer, mut output) = offline_mixer();
+        let mut hook = empty_hook();
+        hook.offline_mixer = Some(mixer);
+        hook.play_with_visibility(event, true).unwrap();
+        steady_peak(&mut output)
+    };
+    let mut distant = event.clone();
+    distant.impact_cutoff_hz = Some(1800.);
+    let filtered = play_peak(&distant.clone());
+    assert!(filtered > 0. && filtered < occluded * 0.25);
+    assert!(play_peak(&event) > occluded);
+
     std::fs::remove_file(path).unwrap();
 }
 

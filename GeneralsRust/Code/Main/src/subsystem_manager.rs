@@ -666,6 +666,7 @@ struct BattleMix {
     mode: i32,
     last: Option<std::time::Instant>,
     last_callout: Option<std::time::Instant>,
+    last_impact: Option<(std::time::Instant, f32)>,
     load: f32,
     listener: glam::Vec3,
     sliders: game_engine::common::audio::audio_event_rts::MilesVolumeSliders,
@@ -676,6 +677,48 @@ impl BattleMix {
     // AudioEventInfo.h ST_VOICE. Some mods instead use streaming speech or
     // only mark the response on the command that emitted it.
     const VOICE: u32 = 0x10;
+
+    fn set_listener(&mut self, pos: game_engine::common::audio::Coord3D) {
+        // Common stores C++ Z-up, but requests and repeat history are Y-up.
+        self.listener = game_engine::common::system::geometry::cpp_zup_to_host_yup(pos).into();
+    }
+
+    fn cinematic_impact(
+        event: &crate::game_logic::AudioEventRequest,
+        info: &game_engine::common::audio::AudioEventInfo,
+    ) -> bool {
+        use game_engine::common::audio::audio_event_rts::{AC_LOOP, AudioType, ST_WORLD};
+        let level = event.volume.filter(|v| *v != -1.).unwrap_or(info.volume);
+        !event.stop && !event.is_looping && info.control & AC_LOOP == 0
+            && !event.unit_response && event.variation_memory_key.is_none()
+            && info.sound_type == AudioType::SoundEffect
+            && info.type_field & (ST_WORLD | Self::VOICE) == ST_WORLD
+            && event.position.is_some_and(|p| p.is_finite())
+            && level.is_finite() && level > 0.
+            && ["ExplosionNeutron", "ExplosionMiniNuke", "ExplosionMOAB",
+                "BuildingCollapse1", "BuildingCollapse2", "BuildingCollapse3"]
+                .iter().any(|name| event.event_type.eq_ignore_ascii_case(name))
+    }
+
+    fn impact_cutoff_hz(
+        &self,
+        event: &crate::game_logic::AudioEventRequest,
+        info: &game_engine::common::audio::AudioEventInfo,
+    ) -> Option<f32> {
+        if self.mode == 0 || !Self::cinematic_impact(event, info) {
+            return None;
+        }
+        let gain = self.audibility(event, info);
+        // Preserve the sharp attack inside the authored near range. Farther
+        // out, high frequencies recede and the recording's rumble carries.
+        (gain > 0. && gain < 1.).then(|| 520. + 15_480. * gain * gain)
+    }
+
+    fn impact_gain(&self, now: std::time::Instant) -> f32 {
+        let Some((start, strength)) = self.last_impact else { return 1. };
+        let t = (now.saturating_duration_since(start).as_secs_f32() / 0.65).min(1.);
+        1. - 0.35 * strength * (1. - t).powi(2)
+    }
 
     // Match the backend's distance model for estimating crowding only.
     // The sink still applies positional attenuation exactly once.
@@ -811,9 +854,46 @@ impl BattleMix {
         } else {
             level / (1. + pressure * 0.27).sqrt()
         };
-        let reduced = reduced * repeats * self.callout_gain(now);
+        // A collapse should leave room for its own attack. Overlapping
+        // dialogue takes precedence without stacking two reductions.
+        let impact = if Self::cinematic_impact(event, info) { 1. } else { self.impact_gain(now) };
+        let reduced = reduced * repeats * self.callout_gain(now).min(impact);
         (reduced < level).then_some(reduced).or(event.volume)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn battle_mix_cinematic_impact_keeps_near_attacks_and_distant_bass() {
+    use game_engine::common::audio::audio_event_rts::{AudioPriority, AudioType, Coord3D, ST_WORLD};
+    let info = game_engine::common::audio::AudioEventInfo {
+        sound_type: AudioType::SoundEffect,
+        priority: AudioPriority::Normal,
+        type_field: ST_WORLD,
+        min_distance: 100.,
+        max_distance: 1000.,
+        volume: 1.,
+        ..Default::default()
+    };
+    let mut mix = BattleMix::default();
+    mix.set_listener(Coord3D::new(250., 1800., 35.));
+    let sound = |name: &str, offset: f32| crate::game_logic::AudioEventRequest::new(name)
+        .with_position(glam::Vec3::new(250. + offset, 35., 1800.));
+    let far = sound("ExplosionNeutron", 800.);
+    assert_eq!(mix.impact_cutoff_hz(&far, &info), None);
+    mix.mode = 1;
+    assert_eq!(mix.audibility(&far, &info), 0.125);
+    assert_eq!(mix.impact_cutoff_hz(&sound("ExplosionNeutron", 0.), &info), None);
+    assert_eq!(mix.impact_cutoff_hz(&sound("ExplosionNeutron", 1000.), &info), None);
+    assert_eq!(mix.impact_cutoff_hz(&sound("Other", 800.), &info), None);
+    let middle = mix.impact_cutoff_hz(&sound("BuildingCollapse1", 200.), &info).unwrap();
+    let distant = mix.impact_cutoff_hz(&far, &info).unwrap();
+    assert!(distant > 500. && distant < middle);
+    let now = std::time::Instant::now();
+    mix.last_impact = Some((now, 1.));
+    assert_eq!(mix.volume(now, &far, &info), None);
+    assert!(mix.volume(now, &sound("Other", 0.), &info).unwrap() < 0.7);
+    assert_eq!(mix.impact_gain(now + std::time::Duration::from_secs(1)), 1.);
 }
 
 #[cfg(test)]
@@ -1174,14 +1254,21 @@ impl AudioManagerSubsystem {
         {
             let manager = device.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             let listener = manager.get_listener_position();
-            self.battle_mix.listener = glam::Vec3::new(listener.x, listener.y, listener.z);
+            self.battle_mix.set_listener(*listener);
             self.battle_mix.sliders = manager.miles_volume_sliders();
-            if admitted.iter().any(|event| {
-                manager.find_audio_event_info(&event.event_type)
-                    .is_some_and(|info| BattleMix::callout(event, &info)
-                        && self.battle_mix.audibility(event, &info) > 0.)
-            }) {
-                self.battle_mix.last_callout = Some(now);
+            let mut strongest = 0.0_f32;
+            for event in &admitted {
+                let Some(info) = manager.find_audio_event_info(&event.event_type) else { continue };
+                if BattleMix::cinematic_impact(event, &info) {
+                    strongest = strongest.max(self.battle_mix.audibility(event, &info));
+                } else if BattleMix::callout(event, &info)
+                    && self.battle_mix.audibility(event, &info) > 0.
+                {
+                    self.battle_mix.last_callout = Some(now);
+                }
+            }
+            if strongest > 0. && 1. - 0.35 * strongest < self.battle_mix.impact_gain(now) {
+                self.battle_mix.last_impact = Some((now, strongest));
             }
         }
         for admitted in admitted {
@@ -1235,12 +1322,13 @@ impl AudioManagerSubsystem {
                             let mut manager = manager
                                 .lock()
                                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-                            let volume = if self.battle_mix.mode != 0
+                            let (volume, cutoff) = if self.battle_mix.mode != 0
                                 && let Some(info) = manager.find_audio_event_info(&event.event_type)
                             {
-                                self.battle_mix.volume(now, &event, &info)
+                                (self.battle_mix.volume(now, &event, &info),
+                                 self.battle_mix.impact_cutoff_hz(&event, &info))
                             } else {
-                                event.volume
+                                (event.volume, None)
                             };
                             crate::assets::audio::play_admitted_sound_at(
                                 &mut manager,
@@ -1250,6 +1338,7 @@ impl AudioManagerSubsystem {
                                 object.as_ref(),
                                 event.player_index,
                                 volume,
+                                cutoff,
                                 &locality,
                                 event
                                     .script_audio_policy

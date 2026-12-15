@@ -29,6 +29,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.skybox_enabled = false;
         self.missing_skybox_textures.clear();
         self.skybox_view_faces = (0, 0);
+        self.surface_wakes = [[0.; 4]; 4];
         self.dynamic_lights = Arc::default();
         self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
         self.loaded_terrain_sources.clear();
@@ -333,7 +334,10 @@ impl TerrainVisualImpl {
                     let do_noise = global.use_light_map;
                     let mode =
                         (if do_cloud { 1.0 } else { 0.0 }) + (if do_noise { 2.0 } else { 0.0 })
-                        + self.terrain_detail_mode();
+                        + self.terrain_detail_mode()
+                        + if snow.is_some_and(|s| s.manager.is_visible() && s.definition.snow_enabled
+                            && s.definition.snow_texture.as_bytes().windows(4)
+                                .any(|part| part.eq_ignore_ascii_case(b"rain"))) { 64.0 } else { 0.0 };
                     [
                         camera_position.x,
                         camera_position.y,
@@ -347,6 +351,8 @@ impl TerrainVisualImpl {
                 fog_range,
                 grid_tiles: self.grid_tiles,
                 grid_row: self.grid_row,
+                pulses: self.surface_pulses(),
+                wakes: self.surface_wakes,
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
 
@@ -434,6 +440,8 @@ struct TerrainUniforms {
     grid_footprint: [f32; 4],
     grid_tiles: [u32; 16],
     grid_row: [f32; 4],
+    pulses: [[[f32; 4]; 2]; 4],
+    wakes: [[f32; 4]; 4],
 }
 
 impl TerrainVisualImpl {

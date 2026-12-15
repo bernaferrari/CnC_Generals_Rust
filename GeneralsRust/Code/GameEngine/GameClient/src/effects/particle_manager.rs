@@ -88,6 +88,11 @@ pub(crate) enum FieldShader {
     Grit { motion: f32, density: f32 },
     Flame { motion: f32, density: f32 },
     Burst { motion: f32, density: f32 },
+    // Internal stages selected only for verified retail artwork.
+    Fireball,
+    Column,
+    Crown,
+    DustFront,
     Ripple { motion: f32, density: f32 },
     Foam { motion: f32, density: f32 },
     Glow { motion: f32, density: f32 },

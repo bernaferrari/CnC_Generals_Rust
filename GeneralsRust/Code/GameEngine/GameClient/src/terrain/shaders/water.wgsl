@@ -3,13 +3,6 @@
 // pipeline created it; the host binds TWWater01 or a teal 1x1 fallback.
 // Do not declare bindings 1-7 on group 0 — those are never created.
 
-struct Camera {
-    view_proj: mat4x4<f32>,
-    view: mat4x4<f32>,
-    proj: mat4x4<f32>,
-    position: vec4<f32>,
-    time: f32,
-}
 
 struct WaterVertex {
     @location(0) position: vec3<f32>,
@@ -67,7 +60,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let surface = wind_sea(in.world_position.xz, t, swell);
         let rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, in.depth, (flags & 16) != 0);
-        return vec4f(rgb, sea_opacity(in.alpha, tex.a, in.depth));
+        return vec4f(surface_response(rgb, in.world_position, surface.detail), sea_opacity(in.alpha, tex.a, in.depth));
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
     let rgb = in.color * tex.rgb;

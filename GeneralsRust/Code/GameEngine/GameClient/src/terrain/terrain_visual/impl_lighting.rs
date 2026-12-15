@@ -32,6 +32,34 @@ impl TerrainVisualImpl {
         f32::from(self.surface_detail_flags) + if self.night_surface_detail() { 16.0 } else { 0.0 }
     }
 
+    /// Frozen visible sources in renderer coordinates. Signed radius
+    /// distinguishes downwash (+) from a moving hull or chassis (-).
+    pub fn admit_surface_wakes(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
+        self.surface_wakes = [[0.; 4]; 4];
+        for (slot, source) in self.surface_wakes.iter_mut().zip(sources) {
+            *slot = source;
+        }
+    }
+
+    fn surface_pulses(&self) -> [[[f32; 4]; 2]; 4] {
+        let mut pulses = [[[0.; 4]; 2]; 4];
+        if self.surface_detail_enabled() {
+            let lights = self.dynamic_lights.iter().filter(|light| {
+                light.enabled && light.far_attenuation && light.far_atten_end > 0.1
+                    && light.far_atten_end.is_finite()
+                    && light.pos.iter().chain(&light.color).all(|c| c.is_finite())
+            });
+            for (slot, light) in pulses.iter_mut().zip(lights) {
+                // W3D source light positions are Z-up, terrain vertices Y-up.
+                let [x, z, y] = light.pos;
+                let [r, g, b] = light.color;
+                let age = light.decay_frames.saturating_sub(light.cur_decay_frames);
+                *slot = [[x, y, z, light.far_atten_end.recip()], [r, g, b, age as f32]];
+            }
+        }
+        pulses
+    }
+
     /// Admit the driving client's current lights at the presentation boundary.
     pub fn admit_dynamic_lights(&mut self, lights: &[DisplayDynamicLight]) {
         if !super::chunk::same_terrain_lights(&self.dynamic_lights, lights) {

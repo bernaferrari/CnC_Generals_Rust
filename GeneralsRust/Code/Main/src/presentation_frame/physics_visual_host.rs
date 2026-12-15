@@ -15,7 +15,7 @@ use game_client::physics_visual::{
     PhysicsVisualAppearance, PhysicsVisualBody, PhysicsVisualInput, PhysicsVisualLocoState,
     calc_physics_visual_xform, glam_yup_physics_visual_local,
 };
-use glam::Mat4;
+use glam::{Mat4, Vec2};
 use std::collections::HashMap;
 
 /// Frozen per-object facts for one presentation frame (C++ Z-up inside calc).
@@ -68,9 +68,20 @@ pub(crate) struct HostPhysicsVisualCapture {
     objects: HashMap<ObjectId, FrozenHostPhysicsObject>,
 }
 
+#[derive(Debug)]
+struct MotionSample {
+    epoch: u64,
+    generation: u64,
+    appearance: PhysicsVisualAppearance,
+    tick: u32,
+    velocity: Vec2,
+    delta: Vec2,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct HostPhysicsVisualState {
     pub(super) origin: std::sync::Arc<()>,
+    motion: HashMap<ObjectId, MotionSample>,
     next_ordinal: u64,
     active_ordinal: u64,
     shell_aircraft_tick: Option<(u64, generals_presentation::LogicFrame)>,
@@ -136,6 +147,7 @@ impl HostPhysicsVisualState {
     }
 
     pub(crate) fn freeze(&mut self, capture: HostPhysicsVisualCapture) -> FrozenHostPhysicsVisuals {
+        self.motion.retain(|id, _| capture.objects.contains_key(id));
         self.next_ordinal = self
             .next_ordinal
             .checked_add(1)
@@ -250,6 +262,9 @@ impl HostPhysicsVisualState {
         if !Self::permits_application(object.facts) {
             return None;
         }
+        let mut sampled = *object;
+        self.sample_motion(id, frozen.world_epoch, frame.frame.0, &mut sampled);
+        let object = &sampled;
         let rng = &mut LiveClientRng(client_random);
         if frame.game_mode != crate::game_logic::GameMode::Shell
             || !matches!(
@@ -277,6 +292,64 @@ impl HostPhysicsVisualState {
         let pose = Self::calculate_matrix(object, drawable_loco, rng)?;
         self.shell_aircraft_poses.insert(id, (generation, pose));
         Some(pose)
+    }
+
+    /// Compare consecutive logic velocities only. Repeated views of a tick
+    /// share the same input, and a camera cut or recycled id cannot add a kick.
+    pub(super) fn sample_motion(
+        &mut self,
+        id: ObjectId,
+        epoch: u64,
+        tick: u32,
+        object: &mut FrozenHostPhysicsObject,
+    ) {
+        use PhysicsVisualAppearance::{Hover, Motorcycle, Treads, WheelsFour, Wings};
+        let appearance = object.facts.appearance;
+        if !matches!(appearance, WheelsFour | Motorcycle | Treads | Hover | Wings) {
+            return;
+        }
+        let generation = object.generation;
+        let body = &mut object.facts.body;
+        let velocity = Vec2::new(body.vel_x, body.vel_y);
+        let delta = match self.motion.get(&id).filter(|s| {
+            s.epoch == epoch && s.generation == generation && s.appearance == appearance
+        }) {
+            Some(s) if s.tick == tick => s.delta,
+            Some(s) if s.tick.checked_add(1) == Some(tick) => velocity - s.velocity,
+            _ => Vec2::ZERO,
+        };
+        self.motion.insert(
+            id,
+            MotionSample {
+                epoch,
+                generation,
+                appearance,
+                tick,
+                velocity,
+                delta,
+            },
+        );
+        if !body.is_motive || !delta.is_finite() || delta == Vec2::ZERO {
+            return;
+        }
+        if matches!(appearance, Hover | Wings) {
+            // A coordinated turn aligns velocity with the nose, so the
+            // authored roll spring sees no slip. Give it one tick of lateral
+            // inertia, tapering off when actual sideslip already drives roll.
+            if body.significantly_above_terrain && object.facts.params.lateral_vel_coef != 0.0 {
+                let lateral = Vec2::new(-body.dir_y, body.dir_x);
+                let slip = velocity.dot(lateral).abs();
+                let lag = delta.dot(lateral).clamp(-0.35, 0.35) * (1.0 - slip / 0.35).max(0.0);
+                body.vel_x -= lateral.x * lag;
+                body.vel_y -= lateral.y * lag;
+            }
+        } else if body.accel_x == 0.0 && body.accel_y == 0.0 {
+            // Horizontal locomotion can consume and clear the acceleration
+            // before the snapshot. Bound reconstructed impulses on hard stops.
+            let kick = delta.clamp_length_max(0.1);
+            body.accel_x = kick.x;
+            body.accel_y = kick.y;
+        }
     }
 
     fn permits_application(facts: HostPhysicsVisualFacts) -> bool {
@@ -405,7 +478,7 @@ fn map_appearance(appearance: LocomotorAppearance) -> PhysicsVisualAppearance {
     }
 }
 
-fn params_for_object(obj: &Object) -> LocomotorVisualParams {
+pub(super) fn params_for_object(obj: &Object) -> LocomotorVisualParams {
     let Some(template) = obj
         .selected_locomotor_definition
         .as_ref()
@@ -414,9 +487,11 @@ fn params_for_object(obj: &Object) -> LocomotorVisualParams {
         return LocomotorVisualParams::default();
     };
     LocomotorVisualParams {
-        accel_pitch_limit: template.accel_pitch_limit,
-        decel_pitch_limit: template.decel_pitch_limit,
-        bounce_kick: template.bounce_kick,
+        // Locomotor.cpp parses these angles as radians and BounceAmount
+        // as radians per tick. The host definition retains raw INI degrees.
+        accel_pitch_limit: template.accel_pitch_limit.to_radians(),
+        decel_pitch_limit: template.decel_pitch_limit.to_radians(),
+        bounce_kick: template.bounce_kick.to_radians() * generals_sim::time::LOGIC_FRAME_TIMESTEP,
         pitch_stiffness: template.pitch_stiffness,
         roll_stiffness: template.roll_stiffness,
         pitch_damping: template.pitch_damping,
@@ -433,7 +508,7 @@ fn params_for_object(obj: &Object) -> LocomotorVisualParams {
         uniform_axial_damping: template.uniform_axial_damping,
         has_suspension: template.has_suspension,
         max_wheel_extension: template.maximum_wheel_extension,
-        wheel_turn_angle: template.wheel_turn_angle,
+        wheel_turn_angle: template.wheel_turn_angle.to_radians(),
         rudder_correction_degree: template.rudder_correction_degree,
         rudder_correction_rate: template.rudder_correction_rate,
         elevator_correction_degree: template.elevator_correction_degree,

@@ -104,6 +104,7 @@ pub struct TerrainVisualImpl {
     /// A complete terrain-light snapshot takes precedence over preview lights.
     has_admitted_static_lighting: bool,
     /// Completed light observations from the client driving this terrain.
+    surface_wakes: [[f32; 4]; 4],
     dynamic_lights: Arc<[DisplayDynamicLight]>,
     dynamic_light_revision: u64,
     /// Fog color

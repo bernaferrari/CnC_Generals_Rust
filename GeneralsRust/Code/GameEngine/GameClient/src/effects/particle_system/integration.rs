@@ -39,6 +39,24 @@ impl ParticleSystem {
             .any(|name| self.template().name().eq_ignore_ascii_case(name))
     }
 
+    // Keep ambient sprites and mod replacements on their authored paths.
+    pub(in crate::effects) fn uses_debris_contact(&self) -> bool {
+        let info = self.info();
+        if info.gravity >= 0.0 || info.is_ground_aligned
+            || info.particle_type != super::ParticleType::Particle
+        {
+            return false;
+        }
+        self.is_impact_grit() || (info.shader_type == ParticleShaderType::AlphaTest
+            && info.particle_type_name.eq_ignore_ascii_case("EXDirtDebris.tga")
+            && [
+                "StructureExplosionSmallDebris", "StructureExplosionDebris",
+                "OverlordTankExplosionDebris", "DragonTankExplosionDebris",
+                "BuggyExplosionDebris", "BuggyNewExplosionDebris", "BuggyMissileDebris",
+                "SeismicDebris", "BoobyTrapDebris",
+            ].iter().any(|name| self.template().name().eq_ignore_ascii_case(name)))
+    }
+
     /// C++ particle loop + lifetime tick after createParticle.
     pub(crate) fn finish_frame_integrate(&mut self, current_frame: u32) {
         let mut cursor = self.begin_particle_integration(current_frame);

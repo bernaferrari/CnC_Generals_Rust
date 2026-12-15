@@ -68,6 +68,29 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     let texture = |file: &str| info.particle_type_name.eq_ignore_ascii_case(file);
     let style = if template.field_shader != FieldShader::Auto {
         template.field_shader
+    } else if texture("EXexplo03.tga") && matches(&[
+        "NukeMushroomExplosion", "NukeMushroomRing", "NukeMushroomRingSmall",
+        "NukeGLAMushroomExplosion", "NukeGLAMushroomRing", "NukeCannonMushroomExplosion",
+        "NukeCannonMushroomRing", "NukeBaikonurMushroomExplosion", "NukeBaikonurMushroomRing",
+        "NeutronMushroomExplosion", "MOABExplosionArms", "MOABRing",
+    ]) {
+        FieldShader::Fireball
+    } else if texture("EXCloud01.tga") && matches(&[
+        "NukeMushroomStem", "NukeGLAMushroomStem", "NukeCannonMushroomStem",
+        "NukeBaikonurMushroomStem", "MOABMushroomStem",
+    ]) {
+        FieldShader::Column
+    } else if texture("EXCloud01.tga") && matches(&[
+        "NukeMushroomCloudRing", "NukeMushroomRingInverted", "NukeGLAMushroomCloudRing",
+        "NukeCannonMushroomCloudRing", "NukeBaikonurMushroomCloudRing",
+    ]) {
+        FieldShader::Crown
+    } else if texture("EXCloud01.tga") && matches(&[
+        "NukeShockwave", "NukeShockwaveInverted", "NukeGLAShockwave", "NukeGLAShockwaveInverted",
+        "NukeCannonShockwave", "NukeCannonShockwaveInverted", "NukeBaikonurShockwave",
+        "NukeBaikonurShockwaveInverted", "MOABDustWave", "NeutronDustRingDust",
+    ]) {
+        FieldShader::DustFront
     } else if texture("EXPuddle.tga") && matches(RADIANT_FIELDS) {
         FieldShader::Radiance { motion: 1., density: 1. }
     } else if texture("EXPuddle.tga") && matches(MIST_FIELDS) {
@@ -177,6 +200,9 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     };
     // Never change blend state or geometry to force a preset onto a sprite.
     let compatible = match style {
+        FieldShader::Column | FieldShader::Crown | FieldShader::DustFront =>
+            info.shader_type == ParticleShaderType::Alpha && !info.is_ground_aligned,
+        FieldShader::Fireball => info.shader_type == ParticleShaderType::Additive && !info.is_ground_aligned,
         FieldShader::Cutout { .. } => info.shader_type == ParticleShaderType::AlphaTest,
         FieldShader::Soot { .. } => info.shader_type == ParticleShaderType::Multiply,
         FieldShader::Puff { .. } |
@@ -283,9 +309,10 @@ impl ParticleRenderFrame {
         let mut lights: Vec<DisplayDynamicLight> = Vec::new();
         let heat_limit = self.heat_smudges.len() + 12;
         for batch in &self.batches {
-            let burst = matches!(batch.field, FieldShader::Burst { .. });
+            let fireball = batch.field == FieldShader::Fireball;
+            let burst = fireball || matches!(batch.field, FieldShader::Burst { .. });
             let luminous = batch.verify_artwork && (burst || matches!(batch.field, FieldShader::Flame { .. }));
-            let shimmer = heat && batch.heat.is_some() && self.heat_smudges.len() < heat_limit;
+            let shimmer = heat && (batch.heat.is_some() || (burst && batch.verify_artwork)) && self.heat_smudges.len() < heat_limit;
             if !(shimmer || (luminous && lights.len() < 4)) || !retail(&batch.texture_name) {
                 continue;
             }
@@ -303,23 +330,26 @@ impl ParticleRenderFrame {
             let phase = tick as f32 * 0.32 + pos.x * 0.077 + pos.y * 0.09;
             if shimmer {
                 let jet = batch.heat == Some(HeatSource::Jet);
-                let size = (v.size[0] * 1.8).clamp(4., 34.);
-                if !jet { pos.z += size * 0.37; }
+                let size = (v.size[0] * 1.8).clamp(4., if fireball { 96. } else { 34. });
+                let center = if jet { pos } else { pos + Vec3::Z * (size * 0.37) };
                 self.heat_smudges.push(HeatHazeSmudge {
-                    world_pos: pos.to_array(), size,
+                    world_pos: center.to_array(), size,
                     offset: [0.057 * phase.sin(), 0.035 * phase.cos()],
                     opacity: strength * if jet { 0.32 } else { 0.22 },
                 });
-                continue;
             }
-            let range = if burst { (v.size[0] * 2.4).clamp(28., 96.) }
+            if !luminous || lights.len() >= 4 { continue; }
+            let range = if fireball { (v.size[0] * 3.2).clamp(88., 280.) }
+                        else if burst { (v.size[0] * 2.4).clamp(28., 96.) }
                         else { (v.size[0] * 1.7).clamp(22., 52.) };
             pos.z += range * 0.12;
             if authored.iter().chain(&lights).any(|l| l.enabled &&
                 Vec3::from(l.pos).distance(pos) < 0.42 * range.min(l.far_atten_end)) {
                 continue;
             }
-            let tint = if burst { Vec3::new(0.64, 0.32, 0.11) }
+            let tint = if fireball {
+                Vec3::new(1., 0.87, 0.65).lerp(Vec3::new(0.86, 0.32, 0.09), 1. - strength)
+            } else if burst { Vec3::new(0.64, 0.32, 0.11) }
                 else { Vec3::new(0.21, 0.085, 0.023) * (0.91 + 0.09 * phase.sin()) };
             let color = (tint * strength).to_array();
             lights.push(DisplayDynamicLight {
@@ -581,6 +611,15 @@ impl ParticleRenderFrame {
                             motion * age as f32 / particle.lifetime.max(1) as f32,
                             density,
                         ];
+                        if matches!(field, FieldShader::Spark { .. }) && vertex.billboard > 0.5 {
+                            // Express screen travel in the spun sprite's UV axes (V down).
+                            let view = glam::Mat4::from_cols_array_2d(&self.uniforms.view_matrix);
+                            let v = view.transform_vector3(particle.velocity).truncate();
+                            let (s, c) = vertex.rotation.sin_cos();
+                            let local = glam::Vec2::new(c * v.x + s * v.y, s * v.x - c * v.y);
+                            let trail = (local / particle.size.max(0.01)).clamp_length_max(1.);
+                            vertex.uv_rect[..2].copy_from_slice(&trail.to_array());
+                        }
                         if grit {
                             // The retail MortarDebris alpha ramp ends at 150,
                             // fifty ticks after its entire burst expires. Stagger
@@ -707,8 +746,8 @@ mod owned_info_tests {
         assert!(frame.heat_smudges.is_empty());
         assert!(frame.scene_accents(&lights, 1, true, |_| true).is_empty());
         assert_eq!(frame.scatter, flash);
-        assert_eq!(frame.heat_smudges.len(), 2);
-        assert!(frame.heat_smudges[1].world_pos[2] > frame.heat_smudges[0].world_pos[2]);
+        assert_eq!(frame.heat_smudges.len(), 3);
+        assert!(frame.heat_smudges[2].world_pos[2] > frame.heat_smudges[1].world_pos[2]);
         frame.batches[0].vertices[0].uv_rect[2] = 0.9;
         let fire_only = frame.scene_accents(&[], 1, false, |_| true);
         assert_eq!(fire_only.len(), 1);
@@ -723,6 +762,27 @@ mod owned_info_tests {
         frame.heat_smudges.clear();
         assert_eq!(frame.scene_accents(&[], 1, true, |_| true).len(), 4);
         assert_eq!(frame.heat_smudges.len(), 12);
+    }
+
+    #[test]
+    fn large_cloud_stages_respect_artwork_and_classic_preferences() {
+        use ParticleShaderType::{Additive, Alpha};
+        for (name, image, blend, expected) in [
+            ("NukeMushroomExplosion", "EXexplo03.tga", Additive, FieldShader::Fireball),
+            ("NukeGLAMushroomStem", "EXCloud01.tga", Alpha, FieldShader::Column),
+            ("NukeMushroomCloudRing", "EXCloud01.tga", Alpha, FieldShader::Crown),
+            ("NukeShockwave", "EXCloud01.tga", Alpha, FieldShader::DustFront),
+        ] {
+            let system = impact_sprite(name, image, blend, false);
+            assert_eq!(sprite_shader(&system), expected);
+            assert_eq!(sprite_shader(&impact_sprite(name, "Custom.tga", blend, false)), FieldShader::Classic);
+            assert_eq!(sprite_shader(&impact_sprite(name, image, blend, true)), FieldShader::Classic);
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            frame.apply_sprite_preferences(true, false);
+            assert_eq!(frame.batches[0].field, FieldShader::Classic);
+        }
     }
 
     #[test]
@@ -1049,7 +1109,7 @@ impl ParticleRenderFrame {
                 }
             } else if !matches!(batch.field, FieldShader::Trail | FieldShader::VolumeGlow) {
                 for vertex in &mut batch.vertices {
-                    if matches!(batch.field, FieldShader::Burst { .. }) {
+                    if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
                         // Gentle effects attenuate the flash without prolonging it.
                         vertex.uv_rect[3] *= 0.65;
                     } else {
@@ -1069,7 +1129,7 @@ impl ParticleRenderFrame {
         for batch in &mut self.batches {
             let impact = batch.shader_type == ParticleShaderType::Additive
                 && matches!(batch.field,
-                    FieldShader::Burst { .. } | FieldShader::Combustion { .. } | FieldShader::Glow { .. });
+                    FieldShader::Fireball | FieldShader::Burst { .. } | FieldShader::Combustion { .. } | FieldShader::Glow { .. });
             if batch.shader_type != ParticleShaderType::Alpha && !impact {
                 continue;
             }
@@ -1207,7 +1267,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             _ if name == "exfthrower05.tga" => ParticleShaderType::Multiply,
             _ if name == "exgenbit02.tga" => ParticleShaderType::AlphaTest,
             _ if matches!(name,"exwater01.tga" | "exavalanche02.tga" | "exoilslick.tga" | "exleaflets1.tga") => ParticleShaderType::Alpha,
-            _ if matches!(name, "SmokeSmall" | "AirCarrierBowWake" | "StructureCollapseFinalShockwave") => ParticleShaderType::Alpha,
+            _ if matches!(name, "NukeMushroomStem" | "NukeMushroomCloudRing" | "NukeShockwave" | "SmokeSmall" | "AirCarrierBowWake" | "StructureCollapseFinalShockwave") => ParticleShaderType::Alpha,
             FieldShader::Cutout { .. } => ParticleShaderType::AlphaTest,
             FieldShader::Soot { .. } => ParticleShaderType::Multiply,
             FieldShader::Puff { .. } |
@@ -1218,11 +1278,12 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
-        info.is_ground_aligned = !hillside.get() && occluder.get() == 1.0;
+        info.is_ground_aligned = !name.starts_with("Nuke") && !hillside.get() && occluder.get() == 1.0;
         info.particle_type_name = match name {
             "FireLarge01" => "EXFire01.tga",
             "AirCarrierBowWake" => "EXWave01.tga",
-            "Explosion" => "EXexplo03.tga",
+            "Explosion" | "NukeMushroomExplosion" => "EXexplo03.tga",
+            "NukeMushroomStem" | "NukeMushroomCloudRing" | "NukeShockwave" => "EXCloud01.tga",
             "SmokeSmall" | "StructureCollapseFinalShockwave" => "EXCloud01.tga",
             "StructureCollapseFinalExplosion" => "EXFireball03.tga",
             "StructureCollapseBurstExplosion" => "EXFire01.tga",
@@ -1305,6 +1366,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             assert_eq!(enhanced, draw(60, style, name), "unstable material {name}");
         }
         for name in [
+            "NukeMushroomExplosion", "NukeMushroomStem", "NukeMushroomCloudRing", "NukeShockwave",
             "FireLarge01", "AirCarrierBowWake", "StructureCollapseFinalShockwave",
             "StructureCollapseFinalExplosion", "StructureCollapseBurstExplosion",
         ] {

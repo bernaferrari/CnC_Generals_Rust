@@ -127,7 +127,10 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let ash = surface_noise(in.world_xz * 1.3) * (1.0 - smoothstep(0.24, 0.8, scale));
     let fracture = surface_noise(in.world_xz * 0.47);
     let warp = vec2f(fracture, surface_noise(in.world_xz * 0.21 + 9.2)) * 0.093;
-    let r = length(p + warp) + 0.026 * ash;
+    // Break up the outer rim while keeping the centre and atlas bounds stable.
+    let radial = length(p + warp);
+    let erosion = smoothstep(0.10, 0.35, radial) * (0.065 * fracture + 0.043 * ash);
+    let r = radial + erosion + 0.016 * ash;
     let uv = (in.cell_gain.xy + clamp(p + warp, vec2f(-0.49), vec2f(0.49))) * 0.25;
     let soot = textureSample(road_texture, road_sampler, uv);
     let bowl = 1.0 - smoothstep(0.04, 0.26, r);

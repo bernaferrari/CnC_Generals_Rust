@@ -1335,6 +1335,7 @@ impl CnCGameEngine {
             camera_yaw_frame: 0,
             camera_shake_rotation: Vec3::ZERO,
             reduced_motion: false,
+            shake_percent: 100,
             script_camera_shakers: Vec::new(),
             camera_slave_mode: None,
             view_matrix,

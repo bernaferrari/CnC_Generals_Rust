@@ -760,8 +760,12 @@ pub struct ParticleRenderer {
     field_pipeline: wgpu::RenderPipeline,
     flame_pipeline: wgpu::RenderPipeline,
     burst_pipeline: wgpu::RenderPipeline,
+    fireball_pipeline: wgpu::RenderPipeline,
     ripple_pipeline: wgpu::RenderPipeline,
     plume_pipeline: wgpu::RenderPipeline,
+    dust_front_pipeline: wgpu::RenderPipeline,
+    crown_pipeline: wgpu::RenderPipeline,
+    column_pipeline: wgpu::RenderPipeline,
     grit_pipeline: wgpu::RenderPipeline,
     glow_pipeline: wgpu::RenderPipeline,
     spark_pipeline: wgpu::RenderPipeline,
@@ -1132,6 +1136,7 @@ impl ParticleRenderer {
         });
 
         let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
+        let fireball_pipeline = additive("Fireball", "vs_field", "fs_fireball");
         let burst_pipeline = additive("Impact burst", "vs_field", "fs_burst");
         let flame_pipeline = additive("Flame", "vs_flame", "fs_flame");
         let ripple_pipeline = additive("Ripple", "vs_field", "fs_ripple");
@@ -1178,6 +1183,9 @@ impl ParticleRenderer {
         });
 
         let alpha_pipeline = alpha("Particle Alpha Pipeline", "vs_main", "fs_main");
+        let column_pipeline = alpha("Column", "vs_scatter", "fs_column");
+        let crown_pipeline = alpha("Crown", "vs_scatter", "fs_crown");
+        let dust_front_pipeline = alpha("DustFront", "vs_scatter", "fs_dust_front");
         let plume_pipeline = alpha("Plume", "vs_scatter", "fs_plume");
         let grit_pipeline = alpha("Grit", "vs_scatter", "fs_grit");
         let glow_pipeline = additive("Glow", "vs_field", "fs_glow");
@@ -1503,8 +1511,12 @@ impl ParticleRenderer {
             field_pipeline,
             flame_pipeline,
             burst_pipeline,
+            fireball_pipeline,
             ripple_pipeline,
             plume_pipeline,
+            dust_front_pipeline,
+            crown_pipeline,
+            column_pipeline,
             grit_pipeline,
             glow_pipeline,
             spark_pipeline,
@@ -1701,6 +1713,7 @@ impl ParticleRenderer {
                             FieldShader::Wave { .. } => &self.wave_pipeline,
                             FieldShader::Combustion { .. } => &self.combustion_pipeline,
                             FieldShader::Signal { .. } => &self.signal_pipeline,
+                            FieldShader::Fireball => &self.fireball_pipeline,
                             FieldShader::Burst { .. } => &self.burst_pipeline,
                             FieldShader::Flame { .. } => &self.flame_pipeline,
                             FieldShader::Ripple { .. } => &self.ripple_pipeline,
@@ -1712,6 +1725,9 @@ impl ParticleRenderer {
                     ParticleShaderType::Alpha => {
                         render_pass.set_pipeline(match field {
                             FieldShader::Trail => &self.trail_alpha_pipeline,
+                            FieldShader::Column => &self.column_pipeline,
+                            FieldShader::Crown => &self.crown_pipeline,
+                            FieldShader::DustFront => &self.dust_front_pipeline,
                             FieldShader::Plume { .. } => &self.plume_pipeline,
                             FieldShader::Grit { .. } => &self.grit_pipeline,
                             FieldShader::Puff { .. } => &self.puff_pipeline,

@@ -201,10 +201,15 @@ fn fs_spark(input: VertexOutput) -> @location(0) vec4f {
     let p = input.tex_coord - 0.5;
     let phase = input.world_position;
     let tex = textureSample(particle_texture, particle_sampler, input.tex_coord);
-    let flash = 0.5 + 0.5*sin(phase.y*6.28 + phase.z*13.0);
+    // Short fading tail opposite projected motion, inside the source quad.
+    let trail = phase.xy;
+    let along = saturate(-dot(p, trail) / max(0.001, dot(trail, trail)) * 2.5);
+    let offset = p + 0.4 * along * trail;
+    let tail = exp2(-210.0 * dot(offset, offset)) * (1.0 - along) * length(trail);
+    let flash = 0.5 + 0.5*sin(phase.z*13.0);
     let core = exp2(-dot(p,p)*62.0);
     let hot = (0.3 + 0.42*flash) * core;
-    return luminous(input, tex, vec3f(0.93 + 0.11*flash) + vec3f(0.9,1.0,1.12)*hot);
+    return luminous(input, tex, vec3f(0.93 + 0.11*flash) + vec3f(0.9,1.0,1.12)*hot + vec3f(1.0,0.74,0.46)*tail);
 }
 
 @fragment
@@ -289,4 +294,32 @@ fn fs_volume_glow(input: VertexOutput) -> @location(0) vec4f {
     let core = exp2(-65.0*radius);
     let rolloff = 1.0 - smoothstep(0.12,0.25,radius);
     return luminous(input,tex,vec3f((0.90+0.24*core)*rolloff));
+}
+
+// Large bursts have a briefly incandescent center. As it cools, a moving
+// mantle of darker overlapping folds remains visible around the perimeter.
+@fragment
+fn fs_fireball(input: VertexOutput) -> BurstOutput {
+    let p = input.tex_coord - 0.5;
+    let phase = input.world_position;
+    let age = saturate(phase.z);
+    let r = length(p);
+    let q = p * (14.0 - 4.0 * age) + phase.xy * 6.28;
+    let rot = vec2f(-p.y, p.x);
+    let flow = q + 1.7 * sin(q.yx + rot * (age * 6.0) + vec2f(3.7, -4.9) * age);
+    let roll = sin(flow) + 0.41 * sin(2.7 * flow.yx - age * 5.0);
+    let fold = dot(roll, vec2f(0.41, 0.29));
+    let edge = (1.0 - smoothstep(0.32, 0.48, r + 0.06 * fold))
+             * (1.0 - smoothstep(0.43, 0.5, r));
+    let uv = clamp(input.tex_coord + 0.042 * roll, vec2f(0.005), vec2f(0.995));
+    let fire = textureSample(particle_texture, particle_sampler, uv);
+    let heat = saturate(1.1 - 0.85 * age - 0.89 * r + 0.24 * fold);
+    let hot = mix(vec3f(0.83, 0.21, 0.055), vec3f(1.0, 0.92, 0.73), heat * heat);
+    let core = exp2(-23.0 * dot(p,p)) * (1.0 - smoothstep(0.0, 0.32, age));
+    let thickness = sqrt(saturate(1.0 - 4.0 * r * r)) * (0.86 + 0.14 * fold);
+    let dz = input.cap_zw * (thickness * input.position.w);
+    let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
+    let alpha = input.color.a * input.alpha * edge * smoothstep(0.0, 1.0, input.clearance);
+    let emitted = fire.rgb * fire.a * hot * (0.74 + heat * 0.49) + vec3f(core * 0.54);
+    return BurstOutput(vec4f(emitted * input.color.rgb * alpha, alpha), depth);
 }

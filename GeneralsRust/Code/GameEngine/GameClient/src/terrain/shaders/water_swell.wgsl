@@ -1,3 +1,18 @@
+struct Camera {
+    view_proj: mat4x4<f32>,
+    view: mat4x4<f32>,
+    proj: mat4x4<f32>,
+    position: vec4<f32>,
+    time: f32,
+    _grid_x: f32,
+    _grid_z: f32,
+    _grid_step: f32,
+    fog_color: vec4f,
+    fog_range: vec4f,
+    grid: array<vec4f, 6>,
+    pulses: array<array<vec4f, 2>, 4>,
+    wakes: array<vec4f, 4>,
+}
 // Continuous across patch boundaries and independent of the camera. Long
 // oblique waves bend the original texture coordinates. The shorter pair
 // shifts the balance between crossing ripples without rotating the shore.
@@ -127,4 +142,56 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, depth:
             * (0.09 + 0.44 * surface.wind + 0.31 * breaking);
     return mix(reflected, tint * vec3f(0.82, 0.96, 1.0) * day, cap)
          + tint * vec3f(1.0, 0.97, 0.85) * spec * day;
+}
+
+// Keep temporary illumination and disturbed water on the same terrain clock.
+// Input light pulses and wakes are packed from the current view only.
+fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
+    let flags = u32(camera.position.w);
+    let motion = (flags & 8u) != 0u;
+    var color = base;
+    var foam = 0.0;
+    for (var i = 0u; i < 4u; i++) {
+        let light = camera.pulses[i][0];
+        if (light.w == 0.0) { break; }
+        let pulse = camera.pulses[i][1];
+        let delta = (p - light.xyz) * light.w;
+        let d2 = dot(delta, delta);
+        if (d2 < 1.0) {
+            let range = 1.0 - sqrt(d2);
+            let facing = (camera.position.xyz - p);
+            let eye = facing * inverseSqrt(max(0.0001, dot(facing, facing)));
+            let ray = delta * inverseSqrt(max(d2, 0.0001));
+            let spark = saturate(dot(reflect(ray, vec3f(0,1,0)), eye) + detail * 0.16);
+            color += pulse.rgb * range * range * (0.25 + 0.85 * pow(spark, 12.0));
+            if (motion && pulse.w > 0.0) {
+                let front = abs(length(delta.xz) + detail * 0.035 - pulse.w * 0.043);
+                foam += (1.0 - smoothstep(0.0, 0.06, front)) * range
+                     * saturate(1.0 - 6.0 * abs(delta.y)) * saturate(pulse.r);
+            }
+        }
+    }
+    if (motion) {
+        for (var i = 0u; i < 4u; i++) {
+            let src = camera.wakes[i];
+            if (src.w == 0.0) { break; }
+            let delta = (src.xyz - p) / abs(src.w);
+            let d = length(delta.xz);
+            let strength = saturate(1.0 - abs(delta.y) * select(1.8, 0.30, src.w > 0.0));
+            if (d < 1.0 && strength > 0.0) {
+                let ring = sin(d * 31.0 - camera.time * 7.0 + detail * 3.0);
+                foam += strength * smoothstep(0.0, 0.38, d) * (1.0 - smoothstep(0.45, 1.0, d))
+                      * (0.21 + 0.19 * ring + 0.15 * detail);
+            }
+        }
+        if ((flags & 64u) != 0u) {
+            let cell = p.xz * 0.14;
+            let seed = fract(sin(dot(floor(cell), vec2f(4.57, 13.71))) * 891.7);
+            let age = fract(camera.time * 1.4 + seed);
+            let center = 0.36 + vec2f(seed, fract(seed * 27.0)) * 0.28;
+            let ring = abs(length(fract(cell) - center) - 0.30 * age);
+            foam += 0.18 * (1.0 - smoothstep(0.0, 0.05, ring)) * (1.0 - age);
+        }
+    }
+    return mix(color, vec3f(0.81, 0.95, 1.0), saturate(foam) * select(1.0, 0.28, (flags & 16u) != 0u));
 }

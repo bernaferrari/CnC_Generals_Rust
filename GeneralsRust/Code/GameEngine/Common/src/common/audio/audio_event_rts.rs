@@ -423,6 +423,9 @@ pub struct AudioEventRts {
     pub(crate) owned_mix_dirty: bool,
     /// Exact current device observation for backend delivery; never a global relookup.
     pub(crate) playback_sliders: Option<MilesVolumeSliders>,
+    /// Optional spectral rolloff for this presentation only. The INI and
+    /// shared event template must retain their original occlusion settings.
+    pub impact_cutoff_hz: Option<f32>,
     /// Identity of the match or UI owner submitting to a shared mixer.
     pub(crate) receiving_instance: Option<Weak<()>>,
     /// Cell visibility captured when the receiving world admitted this cue.
@@ -472,6 +475,7 @@ impl Clone for AudioEventRts {
             owned_script_volumes: self.owned_script_volumes,
             owned_mix_dirty: self.owned_mix_dirty,
             playback_sliders: self.playback_sliders,
+            impact_cutoff_hz: self.impact_cutoff_hz,
             receiving_instance: self.receiving_instance.clone(),
             receiving_shroud_clear: self.receiving_shroud_clear,
             time_of_day: self.time_of_day,
@@ -548,6 +552,7 @@ impl AudioEventRts {
             owned_script_volumes: None,
             owned_mix_dirty: false,
             playback_sliders: None,
+            impact_cutoff_hz: None,
             receiving_instance: None,
             receiving_shroud_clear: None,
             time_of_day: TIME_OF_DAY_AFTERNOON,

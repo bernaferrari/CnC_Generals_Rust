@@ -5,18 +5,6 @@
 // projected coordinates (`CV_TEXPROJ_0`, W3DWater.cpp:1854-1859) so there are
 // zero seams across the tiled water patches.
 
-struct Camera {
-    view_proj: mat4x4<f32>,
-    view: mat4x4<f32>,
-    proj: mat4x4<f32>,
-    position: vec4<f32>,
-    time: f32,
-    _time_padding_0: f32,
-    _time_padding_1: f32,
-    _time_padding_2: f32,
-    fog_color: vec4<f32>,
-    fog_range: vec4<f32>,
-}
 
 struct SeaParams {
     bump_frame: u32,
@@ -174,6 +162,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         rgb += (lit - stage0) * (1.0 - refl_blend * 0.72);
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
+        rgb = surface_response(rgb, in.world_position, surface.detail);
     }
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {

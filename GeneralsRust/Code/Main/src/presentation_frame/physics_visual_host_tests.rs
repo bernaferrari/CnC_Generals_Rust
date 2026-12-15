@@ -1033,3 +1033,66 @@ fn retail_shell_beach_motion() {
         assert!(revolutions < 2.0, "launcher {id:?} spun {revolutions:.2} turns");
     }
 }
+
+#[test]
+fn suspension_recovers_consumed_acceleration_only_across_contiguous_draws() {
+    let mut state = HostPhysicsVisualState::default();
+    let id = ObjectId(8);
+    let mut sample = |tick, generation, speed, accel| {
+        let mut facts = hover_facts(accel, false);
+        facts.appearance = PhysicsVisualAppearance::WheelsFour;
+        facts.body.vel_x = speed;
+        let mut object = FrozenHostPhysicsObject { generation, facts };
+        state.sample_motion(id, 1, tick, &mut object);
+        object.facts.body.accel_x
+    };
+    assert_eq!(sample(1, 1, 0.0, 0.0), 0.0);
+    assert_eq!(sample(2, 1, 0.05, 0.0), 0.05);
+    assert_eq!(sample(2, 1, 0.05, 0.0), 0.05);
+    assert_eq!(sample(3, 1, 3.0, 0.02), 0.02);
+    assert!((sample(4, 1, 0.0, 0.0) + 0.1).abs() < 1e-6);
+    assert_eq!(sample(6, 1, 2.0, 0.0), 0.0);
+    assert_eq!(sample(7, 2, 0.0, 0.0), 0.0);
+}
+
+#[test]
+fn coordinated_turns_bank_symmetrically_only_in_flight() {
+    let bank_input = |side, airborne, epoch| {
+        let mut state = HostPhysicsVisualState::default();
+        let mut facts = hover_facts(0.0, false);
+        facts.params.lateral_vel_coef = 0.1;
+        facts.body.significantly_above_terrain = airborne;
+        facts.body.vel_x = 3.0;
+        facts.body.vel_y = side;
+        let mut object = FrozenHostPhysicsObject { generation: 1, facts };
+        state.sample_motion(ObjectId(1), 1, 1, &mut object);
+        object.facts.body.vel_y = 0.0;
+        state.sample_motion(ObjectId(1), epoch, 2, &mut object);
+        assert_eq!(object.facts.body.vel_x, 3.0);
+        object.facts.body.vel_y
+    };
+    assert_eq!(bank_input(0.2, true, 1), 0.2);
+    assert_eq!(bank_input(-0.2, true, 1), -0.2);
+    assert_eq!(bank_input(0.2, false, 1), 0.0);
+    assert_eq!(bank_input(0.2, true, 2), 0.0);
+}
+
+#[test]
+fn host_converts_authored_degrees_and_bounce_rate_once() {
+    use game_engine::common::ini::ini_locomotor::LocomotorTemplate;
+    use generals_sim::object::locomotor_definition::admit_locomotor_definition;
+
+    let mut source = LocomotorTemplate::new("Suspension".into());
+    source.surfaces.0 = 1;
+    source.accel_pitch_limit = 5.0;
+    source.decel_pitch_limit = 10.0;
+    source.wheel_turn_angle = 30.0;
+    source.bounce_kick = 60.0;
+    let mut vehicle = test_object(1, "Vehicle");
+    vehicle.selected_locomotor_definition = admit_locomotor_definition(&source);
+    let params = super::physics_visual_host::params_for_object(&vehicle);
+    assert_eq!(params.accel_pitch_limit, 5.0_f32.to_radians());
+    assert_eq!(params.decel_pitch_limit, 10.0_f32.to_radians());
+    assert_eq!(params.wheel_turn_angle, 30.0_f32.to_radians());
+    assert!((params.bounce_kick - 2.0_f32.to_radians()).abs() < 1e-6);
+}

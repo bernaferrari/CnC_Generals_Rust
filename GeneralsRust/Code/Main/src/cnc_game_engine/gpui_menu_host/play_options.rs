@@ -269,6 +269,12 @@ const SETTINGS: &[Choice] = &[
         labels: &["Full", "Reduced"],
     },
     Choice {
+        key: "ModernShake",
+        title: "Camera shake",
+        values: &[100, 75, 50, 25, 0],
+        labels: &["100%", "75%", "50%", "25%", "Off"],
+    },
+    Choice {
         key: "ModernEdges",
         title: "Fullscreen edge scrolling",
         values: &[0, 50, 100, 150, 200],
@@ -533,6 +539,7 @@ impl PlayOptions {
                     | "ModernText"
                     | "ModernContrast"
                     | "ModernMotion"
+                    | "ModernShake"
             ) {
                 &mut accessibility
             } else {
@@ -790,6 +797,9 @@ mod tests {
     fn play_options_swap_without_conflicts_and_round_trip() {
         let mut p = UserPreferences::new();
         let mut opts = PlayOptions::default();
+        assert_eq!(opts.value("ModernShake"), 100);
+        assert!(opts.select("ModernShake", 2));
+        assert_eq!(opts.value("ModernShake"), 50);
         assert!(opts.select("Letter0", 18));
         assert_eq!(opts.mapped("s"), Some("a"));
         assert_eq!(opts.mapped("a"), Some("s"));
