@@ -1229,7 +1229,7 @@ impl ParticleRenderer {
         let column_pipeline = alpha("Column", "vs_scatter", "fs_column");
         let crown_pipeline = alpha("Crown", "vs_scatter", "fs_crown");
         let dust_front_pipeline = alpha("DustFront", "vs_scatter", "fs_dust_front");
-        let plume_pipeline = alpha("Plume", "vs_scatter", "fs_plume");
+        let plume_pipeline = alpha("Plume", "vs_plume", "fs_plume");
         let grit_pipeline = alpha("Grit", "vs_scatter", "fs_grit");
         let glow_pipeline = additive("Glow", "vs_field", "fs_glow");
         let spark_pipeline = additive("Spark", "vs_field", "fs_spark");

@@ -182,8 +182,7 @@ fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput 
     return expand_soft(expand_particle(vertex, particle), vertex, particle);
 }
 
-@vertex
-fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+fn scatter_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     // Keep part of the dense middle above the fade band on large
     // ground-hugging puffs. Neutral planes and airborne smoke stay put.
     var puff = particle;
@@ -199,4 +198,22 @@ fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutp
     let sn = sin(particle.rotation);
     output.cap_zw = vec2f(-0.52 * cs + 0.85 * sn, -0.52 * sn - 0.85 * cs);
     return output;
+}
+
+@vertex
+fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return scatter_sprite(vertex, particle);
+}
+
+@vertex
+fn vs_plume(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    // Give the outer curls room to overlap. Concentrated black smoke
+    // needs the most diffusion. Conserve mass as the footprint spreads.
+    var puff = particle;
+    let soot = 1. - smoothstep(0.02, 0.48, max(particle.color.r, max(particle.color.g, particle.color.b)));
+    let age = saturate(particle.uv_rect.z);
+    let spread = 1. + (0.16 + 0.38 * soot + 0.19 * age) * saturate(particle.billboard);
+    puff.size *= spread;
+    puff.alpha *= (1. - smoothstep(0.68, 1., age)) / (spread * spread);
+    return scatter_sprite(vertex, puff);
 }

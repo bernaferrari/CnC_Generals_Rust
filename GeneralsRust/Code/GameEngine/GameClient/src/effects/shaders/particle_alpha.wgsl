@@ -54,50 +54,36 @@ fn wisp_noise(p: vec2f) -> f32 {
     return (mix(rows.x, rows.y, t.y) - 0.5) * visible;
 }
 
-// Roll the interior of a smoke or dust puff, keeping the outside stationary.
+// A plume is a rolling volume of suspended material. The emitter owns
+// travel and lifetime. Reconstruct density inside each overlapping lobe.
 @fragment
 fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let p = input.tex_coord - 0.5;
     let phase = input.world_position;
-    let weight = 1.0 - smoothstep(0.0, 0.25, dot(p, p));
-    let phase_offset = phase.xy * 8.0 + vec2f(0.31, -0.68) * phase.z;
-    let eddies = vec2f(wisp_noise(p * 4.2 + phase_offset),
-                       wisp_noise(p.yx * 5.7 - phase_offset));
-    let turn = (phase.x - 0.5) * (phase.z * 1.6 - 0.6);
-    let curl = vec2f(-p.y, p.x) * turn + (phase.xy - 0.5) * 0.12
-        + eddies * (0.09 + 0.08 * phase.z);
-    let uv = input.tex_coord + curl * weight;
-    let puff = textureSample(particle_texture, particle_sampler, uv);
-    // A second, slower eddy lifts detail out of flat cloud masks.
-    let detail_uv = 0.5 + vec2f(p.y, -p.x) * 0.84 - curl * (0.5 * weight);
-    let detail = textureSample(particle_texture, particle_sampler, clamp(detail_uv, vec2f(0.01), vec2f(0.99)));
-    let fade = 1.0 - smoothstep(0.08, 0.25, dot(p, p) + 0.055 * eddies.x);
-    let coverage = puff.a * (0.73 + 0.33 * detail.a) + 0.11 * detail.a * (1.0 - puff.a);
-    // Keep the stock silhouette. Increase contrast in thin filaments,
-    // with less modulation where dense smoke already blocks the background.
-    let flow = uv + phase.xy + vec2f(0.04, -0.12) * phase.z;
-    let billow = wisp_noise(flow * 15.0);
-    let fine = wisp_noise(vec2f(flow.x + flow.y, flow.y - flow.x) * 36.0 - phase.xy);
-    let density = coverage * (1.0 + 0.28 * eddies.y
-        + (0.68 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
-    // Optical thickness composes smoothly across overlapping billboards.
-    let thickness = max(0., density * input.color.a * input.alpha * fade * contact(input, input.position.z));
-    let radiance = incident(input.scatter_pos);
-    let alpha = smoke_coverage(thickness);
-    // Dense folds shade adjacent wisps as the plume curls.
-    let ray = input.sky_dir * (0.074 + 0.026 * eddies.x);
-    let blocker = textureSample(particle_texture, particle_sampler,
-        clamp(uv + ray, vec2f(0.01), vec2f(0.99))).a;
-    let far_fold = textureSample(particle_texture, particle_sampler,
-        clamp(uv + ray * 2.4, vec2f(0.01), vec2f(0.99))).a;
-    let optical_depth = (blocker + 0.52 * far_fold) * max(0., 1. + 0.38 * billow);
-    let transmission = exp2(-1.28 * optical_depth);
-    let light = 0.59 + 0.51 * transmission + 0.26 * (puff.a - blocker) + 0.11 * fine;
-    // Lit folds scatter through the thinner rim. Dense interior smoke
-    // absorbs more of the warm pulse than the skylight above it.
-    let rim = saturate(coverage - blocker) * transmission;
-    let scatter = radiance * (0.42 + 0.53 * transmission + 0.32 * rim);
-    return vec4f(input.color.rgb * puff.rgb * light + scatter, alpha);
+    let age = saturate(phase.z);
+    let seed = phase.xy * 17.3;
+    let q = p * 3.9 + seed - input.sky_dir * (age * 1.35);
+    let curl = vec2f(wisp_noise(q), wisp_noise(q.yx + 4.72));
+    let flow = q + curl * 0.78;
+    let fold = wisp_noise(flow * 2.21 - 0.53 * age);
+    let fine = wisp_noise(vec2f(flow.x - flow.y, flow.y + flow.x) * 3.6 + age);
+    let bent = p + (0.17 + age * 0.09) * curl;
+    let radius = length(bent) - 0.14 * fold - 0.055 * fine;
+    let edge = 1. - smoothstep(0.34, 0.495, length(p));
+    let body = 1. - smoothstep(0.015, 0.46, radius);
+    // Retain small-scale pigment from the source without inheriting its
+    // circular mask. The same folds break the outline and shade the core.
+    let tex = textureSample(particle_texture, particle_sampler, clamp(0.5 + bent * 0.76, vec2f(0.01), vec2f(0.99)));
+    let density = body * edge * (0.53 + 0.47 * tex.a)
+        * max(0., 0.91 + 0.66 * curl.y + 0.82 * fold + 0.36 * fine);
+    let thickness = density * input.color.a * input.alpha * contact(input, input.position.z);
+    let blocker = wisp_noise(flow * 2.21 - 0.53 * age + input.sky_dir * 0.64);
+    let transmission = exp2(-1.68 * density);
+    let skylight = 0.54 + 0.49 * transmission + 0.27 * (fold - blocker) + 0.12 * fine;
+    let ash = vec3f(0.115, 0.105, 0.096);
+    let pigment = max(ash, input.color.rgb * mix(vec3f(1.), tex.rgb, 0.74));
+    let scatter = incident(input.scatter_pos) * (0.39 + 0.72 * transmission);
+    return vec4f(pigment * skylight + scatter, smoke_coverage(thickness));
 }
 
 // A sparse mask of individual grains. Warp its spacing in sprite space,
