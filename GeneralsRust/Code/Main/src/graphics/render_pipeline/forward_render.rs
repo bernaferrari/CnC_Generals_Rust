@@ -832,6 +832,9 @@ impl ForwardPass {
                         continue;
                     }
                     if !stack_has_coverage(view_matrix, item.world_matrix * item.mesh_local_transform)
+                        && !(item.render_pass == RenderPass::ForwardOpaque
+                            && item.presentation_opacity >= 0.99
+                            && crate::graphics::sprite_stack::slicer::vehicle_stack(&item.model_name))
                     {
                         continue;
                     }

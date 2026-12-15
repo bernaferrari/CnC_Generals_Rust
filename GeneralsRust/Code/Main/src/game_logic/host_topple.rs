@@ -237,6 +237,12 @@ impl HostToppleData {
 
 /// Name peel: trees / shrubs / light poles that accept ToppleUpdate residual.
 pub fn is_topple_capable_template(name: &str) -> bool {
+    // Cinematic props follow their scripted model animations. In particular
+    // CINE_TreeBirds has no ToppleUpdate in the retail object definition.
+    // An explicitly installed topple_data still takes precedence at collision.
+    if name.as_bytes().get(..5).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"CINE_")) {
+        return false;
+    }
     let bytes = name.as_bytes();
     const NEEDLES: &[&[u8]] = &[
         b"tree",
@@ -303,6 +309,15 @@ pub fn crusher_can_topple(crusher_level: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cinematic_tree_does_not_invent_a_stump_or_bounce() {
+        assert!(!is_topple_capable_template("CINE_TreeBirds"));
+        let inferred = authored_topple_for_template("cine_treebirds");
+        assert!(inferred.stump_name.is_empty());
+        assert!(inferred.bounce_fx.is_empty());
+        assert!(is_topple_capable_template("OakTree"));
+    }
 
     #[test]
     fn topple_falls_and_kills_without_bounce() {

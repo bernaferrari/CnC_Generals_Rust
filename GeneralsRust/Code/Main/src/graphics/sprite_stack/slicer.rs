@@ -27,14 +27,22 @@ use serde::{Deserialize, Serialize};
 /// Current disk cache schema version. Increment whenever slicing layout changes.
 pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 3;
 
-/// Broad, low rock groups cover much more ground than a unit. Spend
-/// extra texels only on this family, keeping the vertical layer budget.
+// W3D faction vehicle families, including civilian tractors and dozers.
+pub(crate) fn vehicle_stack(name: &str) -> bool {
+    let bytes = name.trim().as_bytes();
+    bytes.len() > 2 && b"ANUCG".contains(&bytes[0].to_ascii_uppercase())
+        && bytes[1].eq_ignore_ascii_case(&b'V')
+}
+
+/// Allocate more horizontal detail to broad rock groups and vehicle parts.
 pub(super) fn horizontal_limit(name: &str, res: u32) -> u32 {
     let bytes = name.trim().as_bytes();
     if bytes.len() >= 5 && bytes[..3].eq_ignore_ascii_case(b"PRG")
         && bytes[3..].iter().all(u8::is_ascii_digit)
     {
         res.saturating_mul(2).min(128)
+    } else if vehicle_stack(name) {
+        res.clamp(64, 128)
     } else {
         res.min(128)
     }

@@ -127,11 +127,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn rock_groups_get_finer_footprints_without_enlarging_vehicles() {
+    fn vehicle_and_rock_footprints_preserve_higher_custom_resolutions() {
         use super::super::super::slicer::horizontal_limit;
         assert_eq!(horizontal_limit("prg02", 40), 80);
         assert_eq!(horizontal_limit("PRG17", 96), 128);
-        assert_eq!(horizontal_limit("UVRockBug_D", 40), 40);
+        assert_eq!(horizontal_limit("UVRockBug_D", 40), 64);
+        assert_eq!(horizontal_limit("AVCONSTDOZ_A", 40), 64);
+        assert_eq!(horizontal_limit("CVTractor", 40), 64);
+        assert_eq!(horizontal_limit("NVConstDoz_A", 96), 96);
         assert_eq!(horizontal_limit("PRG02_extra", 40), 40);
     }
 

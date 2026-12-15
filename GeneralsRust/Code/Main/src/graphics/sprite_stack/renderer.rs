@@ -75,24 +75,26 @@ fn vs_main(
     }
 
     let slice_count_u = max(u32(inst.bounds_min_slices.w + 0.5), 1u);
-    let slice_count = f32(slice_count_u);
-    let bmin = inst.bounds_min_slices.xyz;
-    let bmax = inst.bounds_max_fow.xyz;
-    // Opaque batches also cover the gaps between slice centers. Retain
-    // the original centers for picking and never double-blend ghosts.
-    let bridge = layer >= slice_count_u;
-    let slice_idx = layer % slice_count_u;
-    let y_frac = (f32(slice_idx) + select(0.5, 1.0, bridge)) / slice_count;
-
-    // Local Y-up render-space horizontal slice quad at height y_frac.
-    let local_pos = vec3<f32>(
-        mix(bmin.x, bmax.x, corner.x),
-        mix(bmin.y, bmax.y, y_frac),
-        mix(bmin.z, bmax.z, corner.y),
-    );
-
+    // Rigid vehicle parts can present their stacks edge-on. Reslice the
+    // same atlas along X or Z without storing a second texture.
+    let side = inst.model_col0.w;
+    let planes = select(slice_count_u, u32(abs(side)), side != 0.0);
+    let bridge = layer >= planes;
+    let idx = layer % planes;
+    let depth = (f32(idx) + select(0.5, 1.0, bridge)) / f32(planes);
+    let center = (f32(idx) + 0.5) / f32(planes);
+    var pos = vec3f(corner.x, depth, corner.y);
+    var uvw = vec3f(corner.x, center, corner.y);
+    if side > 0.0 {
+        pos = vec3f(depth, corner.y, corner.x);
+        uvw = vec3f(center, corner.y, corner.x);
+    } else if side < 0.0 {
+        pos = vec3f(corner.x, corner.y, depth);
+        uvw = vec3f(corner.x, corner.y, center);
+    }
+    let local_pos = mix(inst.bounds_min_slices.xyz, inst.bounds_max_fow.xyz, pos);
     let model = mat4x4<f32>(
-        inst.model_col0,
+        vec4f(inst.model_col0.xyz, 0.0),
         inst.model_col1,
         inst.model_col2,
         inst.model_col3,
@@ -101,9 +103,13 @@ fn vs_main(
 
     var out: VsOut;
     out.clip_position = scene.view_proj * world_pos;
-    out.corner_uv = corner;
-    out.slice_meta = vec2<u32>(slice_idx, slice_count_u);
-    out.height_frac = y_frac;
+    // Batches share the largest plane count. Degenerate surplus quads.
+    if layer >= 2u * planes - 1u {
+        out.clip_position = vec4f(0., 0., 0., 1.);
+    }
+    out.corner_uv = uvw.xz;
+    out.slice_meta = vec2<u32>(0u, slice_count_u);
+    out.height_frac = uvw.y;
     out.fow_alpha = inst.bounds_max_fow.w;
     out.house_color = inst.house_color;
     out.tint_opacity = inst.tint_opacity;
@@ -119,7 +125,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let slice_h = max(dims.y, 1u);
     let px = min(u32(clamp(in.corner_uv.x, 0.0, 0.9999) * f32(slice_w)), slice_w - 1u);
     let py = min(u32(clamp(in.corner_uv.y, 0.0, 0.9999) * f32(slice_h)), slice_h - 1u);
-    let tx = min(in.slice_meta.x * slice_w + px, dims.x - 1u);
+    let slice_idx = min(u32(in.height_frac * f32(slice_count)), slice_count - 1u);
+    let tx = min(slice_idx * slice_w + px, dims.x - 1u);
     let texel = textureLoad(slice_strip, vec2<i32>(i32(tx), i32(py)), 0);
     if texel.a < 0.5 {
         discard;
@@ -138,7 +145,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // A covered voxel is a side wall or recess. Use the actual column
     // above it, never the adjacent strip at the edge of the atlas.
     var covered = 0.;
-    if in.slice_meta.x + 1u < slice_count {
+    if slice_idx + 1u < slice_count {
         covered = step(0.5, textureLoad(slice_strip, vec2i(i32(tx + slice_w), i32(py)), 0).a);
     }
     let height_shade = (0.81 + 0.20 * in.height_frac) * (1.06 - 0.21 * covered);
@@ -167,6 +174,7 @@ pub struct CameraAndLightUniform {
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Pod, Zeroable)]
 pub struct SpriteStackInstance {
+    /// Affine column padding carries signed side plane count (+X, -Z, zero for Y).
     pub model_col0: [f32; 4],
     pub model_col1: [f32; 4],
     pub model_col2: [f32; 4],
@@ -210,8 +218,40 @@ impl SpriteStackInstance {
     }
 }
 
+// The W row of a perspective projection gives the view direction.
+// Orthographic projections use the depth row instead.
+fn side_planes(inst: &SpriteStackInstance, vp: Mat4, [width, depth]: [u32; 2]) -> f32 {
+    let mut eye = vp.row(3).truncate();
+    if eye.length_squared() < 1e-10 {
+        eye = vp.row(2).truncate();
+    }
+    let facing = |col: [f32; 4]| {
+        glam::Vec4::from_array(col).truncate().normalize_or_zero().dot(eye).abs()
+    };
+    let (x, y, z) = (facing(inst.model_col0), facing(inst.model_col1), facing(inst.model_col2));
+    if y >= 0.65 * x.max(z) {
+        0.0
+    } else if x >= z {
+        width as f32
+    } else {
+        -(depth as f32)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn vehicle_reslicing_follows_rotating_parts() {
+    let make = |matrix| SpriteStackInstance::new(matrix, [0.; 3], [1.; 3], 8, 1., None, [1.; 3], 1.);
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let eye = Mat4::IDENTITY;
+    assert_eq!(side_planes(&make(eye), eye, [64, 28]), -28.);
+    assert_eq!(side_planes(&make(Mat4::from_rotation_y(quarter)), eye, [64, 28]), 64.);
+    assert_eq!(side_planes(&make(eye), Mat4::from_rotation_x(quarter), [64, 28]), 0.);
+}
+
 /// GPU-resident cached 2D slice strip texture + bind group for one model mesh.
 pub struct GpuSpriteStrip {
+    vehicle_grid: Option<[u32; 2]>,
     pub _texture: wgpu::Texture,
     pub bind_group: Arc<wgpu::BindGroup>,
     pub slice_count: u32,
@@ -604,6 +644,8 @@ impl SpriteStackGpu {
         }));
 
         let gpu_strip = GpuSpriteStrip {
+            vehicle_grid: super::slicer::vehicle_stack(&strip.meta.model_name)
+                .then_some([strip.meta.slice_width, strip.meta.slice_height]),
             _texture: texture,
             bind_group,
             slice_count: strip.meta.slice_count,
@@ -658,11 +700,19 @@ impl SpriteStackGpu {
                 continue;
             };
             let start = self.flat_instances.len() as u32;
-            self.flat_instances.extend_from_slice(list);
+            let mut planes = strip.slice_count;
+            self.flat_instances.extend(list.iter().copied().map(|mut instance| {
+                if let Some(grid) = strip.vehicle_grid {
+                    let side = side_planes(&instance, view_proj, grid);
+                    instance.model_col0[3] = side;
+                    planes = planes.max(side.abs() as u32);
+                }
+                instance
+            }));
             let end = self.flat_instances.len() as u32;
             opaque_batches.push(SpriteDrawBatch {
                 bind_group: Arc::clone(&strip.bind_group),
-                slice_count: strip.slice_count,
+                slice_count: planes,
                 instances: start..end,
             });
         }

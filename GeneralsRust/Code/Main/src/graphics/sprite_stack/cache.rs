@@ -206,7 +206,8 @@ impl DiskSliceCache {
                 && manifest.max_slices == self.max_slices
             {
                 for entry in manifest.entries {
-                    if !is_non_structural_helper_mesh(&entry.mesh_name)
+                    if self.current_resolution(&entry.model_name, entry.slice_width, entry.slice_height)
+                        && !is_non_structural_helper_mesh(&entry.mesh_name)
                         && self.root.join(&entry.png_file).is_file()
                     {
                         self.manifest_entries.insert(entry.key.clone(), entry);
@@ -220,15 +221,15 @@ impl DiskSliceCache {
         }
     }
 
-    fn current_resolution(&self, meta: &SpriteStripMeta) -> bool {
-        let limit = super::slicer::horizontal_limit(&meta.model_name, self.max_res);
-        limit <= self.max_res || meta.slice_width.max(meta.slice_height) == limit
+    fn current_resolution(&self, name: &str, width: u32, height: u32) -> bool {
+        let limit = super::slicer::horizontal_limit(name, self.max_res);
+        limit <= self.max_res || width.max(height) == limit
     }
 
     /// Try loading a previously converted 2D slice strip from disk.
     pub fn load(&mut self, key: &str) -> Option<SlicedSpriteStrip> {
         if let Some(strip) = self.pack.as_mut().and_then(|pack| pack.load(key))
-            && self.current_resolution(&strip.meta)
+            && self.current_resolution(&strip.meta.model_name, strip.meta.slice_width, strip.meta.slice_height)
         {
             self.disk_hits += 1;
             return Some(strip);
@@ -240,7 +241,7 @@ impl DiskSliceCache {
             || meta.max_slices_setting != self.max_slices
             || meta.slice_width == 0
             || meta.slice_height == 0
-            || !self.current_resolution(&meta)
+            || !self.current_resolution(&meta.model_name, meta.slice_width, meta.slice_height)
             || meta.slice_count == 0
             || is_non_structural_helper_mesh(&meta.mesh_name)
         {

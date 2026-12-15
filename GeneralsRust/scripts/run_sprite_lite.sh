@@ -15,8 +15,27 @@ if [[ -n "${GENERALS_LITE_DATA:-}" ]]; then
     unset GENERALS_PARTICLE_INI
 fi
 export GENERALS_SPRITE_STACK=1
-export GENERALS_SPRITE_STACK_RES=40
-export GENERALS_SPRITE_STACK_SLICES=32
+detail=${GENERALS_LITE_DETAIL:-}
+if [[ -z "$detail" ]]; then
+    if [[ -n "${GENERALS_SPRITE_STACK_PACK:-}" ]]; then
+        detail=compact
+    else
+        detail=fine
+    fi
+fi
+case "$detail" in
+    compact)
+        export GENERALS_SPRITE_STACK_RES=40 GENERALS_SPRITE_STACK_SLICES=32
+        ;;
+    fine)
+        export GENERALS_SPRITE_STACK_RES=80 GENERALS_SPRITE_STACK_SLICES=48
+        export GENERALS_SPRITE_STACK_CACHE_DIR="${GENERALS_SPRITE_STACK_CACHE_DIR:-$PWD/target/sprite-lite-fine}"
+        ;;
+    *)
+        echo "GENERALS_LITE_DETAIL must be compact or fine" >&2
+        exit 1
+        ;;
+esac
 export GENERALS_SPRITE_STACK_CACHE_DIR="${GENERALS_SPRITE_STACK_CACHE_DIR:-$PWD/target/sprite-lite}"
 export GENERALS_LITE_TONES=1
 args=(-runtime_host=windowed -nologo -nointro)
