@@ -36,6 +36,14 @@ class LiteStageTest(unittest.TestCase):
             self.assertNotIn(b"Unused", result)
             self.assertNotIn(b"skip", result)
 
+    def test_mission_sidecars_follow_the_map_without_media(self):
+        seen = {"maps/md_usa01/md_usa01.map", "maps/md_usa01/intro.bik"}
+        self.assertTrue(keep("maps/md_usa01/map.ini", seen))
+        self.assertTrue(keep("maps/md_usa01/map.str", seen))
+        self.assertFalse(keep("maps/md_usa02/map.str", seen))
+        self.assertFalse(keep("maps/md_usa01/intro.bik", seen))
+        self.assertFalse(keep("maps/md_usa01/voice.wav", seen))
+
     def test_rejects_empty_trace(self):
         with self.assertRaises(ValueError):
             observed([])

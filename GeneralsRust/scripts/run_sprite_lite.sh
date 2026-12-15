@@ -18,7 +18,8 @@ export GENERALS_SPRITE_STACK=1
 export GENERALS_SPRITE_STACK_RES=40
 export GENERALS_SPRITE_STACK_SLICES=32
 export GENERALS_SPRITE_STACK_CACHE_DIR="${GENERALS_SPRITE_STACK_CACHE_DIR:-$PWD/target/sprite-lite}"
-args=(-runtime_host=windowed -nologo -nointro -noaudio)
+export GENERALS_LITE_TONES=1
+args=(-runtime_host=windowed -nologo -nointro)
 if [[ $(uname -s) == Darwin ]]; then
     exec bash scripts/run_gpui_macos.sh "${args[@]}" "$@"
 fi

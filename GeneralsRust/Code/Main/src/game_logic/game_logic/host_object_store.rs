@@ -856,6 +856,28 @@ mod lookup_registration_tests {
         world
     }
 
+    #[test]
+    fn campaign_start_rejects_unfinished_objects_without_panicking_or_erasing_them() {
+        let mut world = canonical_save_fixture(false);
+        let receipt = world.objects.admit_constructor_lookup(actor(10)).unwrap();
+        let result = world.apply_session_control_op_with_effects(
+            crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
+                mode: crate::game_logic::GameMode::SinglePlayer,
+                player_id: 1,
+                faction_team: Team::USA,
+                player_template: None,
+                setup_skirmish_ai: false,
+                is_campaign: true,
+                is_challenge: false,
+            },
+            &mut Default::default(),
+        );
+        assert!(result.unwrap_err().contains("unfinished Object constructor"));
+        assert_eq!(world.frame, 77);
+        world.objects.register_constructor_lookup(&receipt).unwrap();
+        assert!(world.host_object(ObjectId(10)).is_some());
+    }
+
     fn canonical_save_info() -> crate::save_load::SaveGameInfo {
         crate::save_load::SaveGameInfo {
             filename: "read-capability".into(),

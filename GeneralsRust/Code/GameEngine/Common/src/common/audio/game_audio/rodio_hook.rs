@@ -561,14 +561,20 @@ impl RodioPlaybackHook {
         event.playback_slider_observation().unwrap_or_default()
     }
 
-    fn play_with_observation(
-        &self,
-        event: &AudioEventRts,
-        on_screen: Option<bool>,
-    ) -> Result<(), String> {
-        let handle = event.get_playing_handle();
-        if handle == 0 {
-            return Err("No handle assigned".to_string());
+    fn event_source(&self, event: &AudioEventRts) -> Result<Option<Box<dyn Source<Item = f32> + Send>>, String> {
+        #[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+        if std::env::var_os("GENERALS_LITE_TONES").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            let name = event.get_event_name();
+            if event.get_audio_event_info().is_some_and(|info| info.sound_type == AudioType::SoundEffect)
+                && let Some(samples) = lite_cue(name)
+            {
+                log::trace!(target: "sprite_lite_audio", "Synthesized {name}");
+                return Ok(Some(Box::new(rodio::buffer::SamplesBuffer::new(
+                    rodio::ChannelCount::MIN, rodio::SampleRate::new(22050).unwrap(), samples,
+                ))));
+            }
+            // Omitted speech, ambient loops and music must not open the retail archives.
+            return Ok(None);
         }
         let (file_path, audio_data) = self.resolve_audio_data(event).ok_or_else(|| {
             format!(
@@ -578,11 +584,24 @@ impl RodioPlaybackHook {
             )
         })?;
         #[cfg(feature = "audio")]
-        let mut source = Self::decode_source(&file_path, audio_data)?;
+        let source = Self::decode_source(&file_path, audio_data)?;
         #[cfg(not(feature = "audio"))]
-        let mut source = Decoder::new(Cursor::new(CachedAudioBytes(audio_data)))
+        let source = Decoder::new(Cursor::new(CachedAudioBytes(audio_data)))
             .map(|decoder| Box::new(decoder) as Box<dyn Source<Item = f32> + Send>)
             .map_err(|error| format!("Failed to decode audio file '{file_path}': {error}"))?;
+        Ok(Some(source))
+    }
+
+    fn play_with_observation(
+        &self,
+        event: &AudioEventRts,
+        on_screen: Option<bool>,
+    ) -> Result<(), String> {
+        let handle = event.get_playing_handle();
+        if handle == 0 {
+            return Err("No handle assigned".to_string());
+        }
+        let Some(mut source) = self.event_source(event)? else { return Ok(()); };
         #[cfg(all(test, not(target_arch = "wasm32")))]
         let stream_handle = if self.offline_mixer.is_some() {
             None
@@ -842,4 +861,58 @@ impl SoundPlaybackHook for WasmPlaybackHook {
 #[cfg(target_arch = "wasm32")]
 pub(super) fn register_wasm_playback_hook() {
     let _ = register_sound_playback_hook(Arc::new(WasmPlaybackHook));
+}
+
+/// Short, dry mono cues. Spatialization, pitch and volume stay with the normal
+/// per-event mixer. The noise seed never touches the game or cosmetic RNG.
+#[cfg(all(feature = "audio", not(target_arch = "wasm32")))]
+fn lite_cue(event: &str) -> Option<Vec<f32>> {
+    let name = event.to_ascii_lowercase();
+    if name.contains("loop") || name.contains("ambient") {
+        return None;
+    }
+    let (seconds, start, end, noise_mix, gain): (f32, f32, f32, f32, f32) =
+        if name.contains("disabled") || name.contains("invalid") {
+            (0.14, 330., 180., 0.02, 0.18)
+        } else if name.contains("explosion") || name.contains("crash") {
+            (0.52, 135., 36., 0.82, 0.52)
+        } else if name.contains("impact") || name.contains("fire") || name.contains("shot") {
+            (0.115, 220., 60., 0.72, 0.3)
+        } else if name.contains("complete") || name.contains("upgrade") {
+            (0.24, 540., 920., 0., 0.17)
+        } else if name.contains("select") || name.contains("click") || name.contains("button") {
+            (0.064, 870., 610., 0.045, 0.17)
+        } else if name.contains("move") || name.contains("attack") {
+            (0.09, 480., 650., 0.02, 0.15)
+        } else {
+            return None;
+        };
+    let count = (seconds * 22050.) as usize;
+    let mut seed = 0x9185_34abu32;
+    let mut low = 0.;
+    let mut phase = 0.;
+    Some((0..count).map(|i| {
+        let u = i as f32 / (count - 1) as f32;
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        low += 0.31 * ((seed as i32 as f32 / 2147483648.) - low);
+        phase += std::f32::consts::TAU / 22050. * (end + (start - end) * (1. - u).powi(3));
+        let envelope = (i as f32 / 42.).min(1.) * (1. - u).powi(3);
+        gain * envelope * (phase.sin() * (1. - noise_mix) + low * noise_mix)
+    }).collect())
+}
+
+#[cfg(all(test, feature = "audio", not(target_arch = "wasm32")))]
+#[test]
+fn lite_cues_are_bounded_finite_and_do_not_replace_loops() {
+    for name in ["GUIClick", "ExplosionDirt", "MoveStart", "UpgradeComplete", "Impact", "Invalid"] {
+        let samples = lite_cue(name).unwrap();
+        assert_eq!(samples[0], 0.);
+        assert_eq!(samples.last(), Some(&0.));
+        assert!(samples.iter().all(|v| v.abs() < 0.55));
+        assert!(samples.iter().any(|v| v.abs() > 0.02));
+    }
+    assert!(lite_cue("GenericTankMoveLoop").is_none());
+    assert!(lite_cue("Music").is_none());
 }

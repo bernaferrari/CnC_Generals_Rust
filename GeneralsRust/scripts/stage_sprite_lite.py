@@ -30,8 +30,14 @@ def observed(logs):
 def keep(path, seen):
     # Rules and strings are also enumerated by directory. Preserve their
     # membership even if a particular skirmish did not open every definition.
+    if path.endswith((".wav", ".mp3", ".bik", ".avi", ".sec")):
+        return False
     if path.startswith("maps/"):
-        return path == "maps/mapcache.ini" or path in seen
+        # Mission overrides and localized strings can be loaded well after
+        # startup. Keep siblings of a traced Maps/Name/Name.map together.
+        folder = path.rpartition("/")[0]
+        mission = folder + "/" + folder.rpartition("/")[2] + ".map"
+        return path == "maps/mapcache.ini" or path in seen or (folder != "maps" and mission in seen)
     # W3D animation prewarming also looks up sibling geometry by stem,
     # including variants that may only be opened after the first frame.
     # Keep idle and construction poses even when random idle selection
@@ -46,7 +52,7 @@ def keep(path, seen):
             return True
     if path.endswith((".ini", ".csf", ".wnd", ".str", ".pso", ".vso")):
         return True
-    return path in seen and not path.endswith((".wav", ".mp3", ".bik", ".avi", ".sec"))
+    return path in seen
 
 
 def subset(source, dest, seen):

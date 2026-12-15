@@ -1736,17 +1736,18 @@ impl CnCGameEngine {
         // Clear prior match residuals; stamp mode/team immediately for peels.
         self.host_clear_match_residuals();
         let player_id = self.current_player_id;
-        if !self.host_game_logic_mut().apply_session_control_op(
-            crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
-                mode,
-                player_id,
-                faction_team,
-                setup_skirmish_ai,
-                player_template: None,
-                is_campaign,
-                is_challenge,
-            },
-        )? {
+        let op = crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
+            mode,
+            player_id,
+            faction_team,
+            setup_skirmish_ai,
+            player_template: None,
+            is_campaign,
+            is_challenge,
+        };
+        if !self.with_native_camera_input_effects(|world, effects, _| {
+            world.apply_session_control_op_with_effects(op, effects)
+        })? {
             return Err("Faction session startup was rejected".into());
         }
         self.host_match_game_mode = Some(mode);
@@ -1771,17 +1772,18 @@ impl CnCGameEngine {
     ) -> Result<bool, String> {
         self.host_clear_match_residuals();
         let player_id = self.current_player_id;
-        let accepted = self.host_game_logic_mut().apply_session_control_op(
-            crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
-                mode,
-                player_id,
-                player_template: Some(player_template),
-                faction_team,
-                setup_skirmish_ai: false,
-                is_campaign: true,
-                is_challenge,
-            },
-        )?;
+        let op = crate::game_logic::SessionControlOp::StartNewGameInCampaignSession {
+            mode,
+            player_id,
+            player_template: Some(player_template),
+            faction_team,
+            setup_skirmish_ai: false,
+            is_campaign: true,
+            is_challenge,
+        };
+        let accepted = self.with_native_camera_input_effects(|world, effects, _| {
+            world.apply_session_control_op_with_effects(op, effects)
+        })?;
         if !accepted || self
             .game_logic
             .player_template_identity(player_id)

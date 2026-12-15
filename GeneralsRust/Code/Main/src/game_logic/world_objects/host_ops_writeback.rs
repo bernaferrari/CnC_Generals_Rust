@@ -423,7 +423,7 @@ impl GameLogic {
                 is_campaign,
                 is_challenge,
             } => {
-                self.start_new_game_in_campaign_session(mode, is_campaign, is_challenge)?;
+                self.start_campaign_with_effects(mode, is_campaign, is_challenge, effects)?;
                 if let Some(identity) = player_template {
                     if !self.bind_player_template_identity(player_id, identity) {
                         let removed_local = self.local_player_id() == Some(player_id);
@@ -442,7 +442,7 @@ impl GameLogic {
                 }
             }
             SessionControlOp::Reset => {
-                self.reset();
+                self.reset_with_effects_checked(effects).map_err(|error| error.to_string())?;
             }
             SessionControlOp::OverrideWorldSize { width, height } => {
                 self.override_world_size_with_effects(width, height, effects);

@@ -386,12 +386,33 @@ impl GameLogic {
         is_campaign: bool,
         is_challenge: bool,
     ) -> Result<(), String> {
+        self.start_with_receivers(mode, admission, is_campaign, is_challenge, &mut Default::default())
+    }
+
+    pub(crate) fn start_campaign_with_effects(
+        &mut self,
+        mode: GameMode,
+        is_campaign: bool,
+        is_challenge: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Result<(), String> {
+        self.start_with_receivers(mode, NewGamePlayerAdmission::Bootstrap, is_campaign, is_challenge, effects)
+    }
+
+    fn start_with_receivers(
+        &mut self,
+        mode: GameMode,
+        admission: NewGamePlayerAdmission,
+        is_campaign: bool,
+        is_challenge: bool,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> Result<(), String> {
         self.require_startup_content()?;
         self.with_own_services_mut(|this| {
             log::info!("Starting new game: {:?}", mode);
             // C++ GameLogic.cpp:1254-1256 TheCampaignManager->SetVictorious(FALSE).
             clear_live_campaign_victorious_for_new_game(this);
-            this.reset();
+            this.reset_with_effects_checked(effects).map_err(|error| error.to_string())?;
             this.finish_start_new_game_state(mode, admission, is_campaign, is_challenge)
         })
     }

@@ -7,7 +7,11 @@ cargo build --locked -p generals_main --features gpui-menu,network --bin general
 scripts/run_sprite_lite.sh
 ```
 
-Play a skirmish and quit normally. Only meshes encountered during play enter the cache. The preview uses up to 40 pixels across each mesh and 32 layers vertically. Wide PRG rock groups get up to 80 pixels across. The preview launcher disables audio. Shadows still use the original model geometry. To pack that cache and test with a fresh fallback directory, use a new output name for each bake.
+Play a skirmish and quit normally. Only meshes encountered during play enter the cache. The preview uses up to 40 pixels across each mesh and 32 layers vertically. Wide PRG rock groups get up to 80 pixels across. The preview launcher sets `GENERALS_LITE_TONES=1` to synthesize short effects through the existing audio mixer. Music, voice recordings and ambient loops are omitted. Pass `-noaudio` for silence. To inspect generated events, set `RUST_LOG=info,sprite_lite_audio=trace`. Shadows still use the original model geometry.
+
+Low camera shots and meshes tilted edge-on to the camera use the original 3D geometry. This keeps falling trees, thin branches and vehicle wheels continuous as the view approaches the horizon. Keep the original meshes and their textures in local test data even when a strip is available. To check this transition, watch the opening of MD_USA01 through the motorcycle charge and the overhead camera cut.
+
+To pack that cache and test with a fresh fallback directory, use a new output name for each bake.
 
 ```bash
 target/debug/pack_sprite_stack target/sprite-lite target/skirmish.zhs
@@ -32,7 +36,7 @@ python3 scripts/stage_sprite_lite.py "$ZH_ROOT" "$BASE_ROOT" \
   target/skirmish.zhs target/lite-data target/lite.log
 ```
 
-The resulting byte count covers staged data before compression. The script keeps definitions and loose script, cursor and water resources, filters graphics and maps by observed reads, and omits music, speech, sound effects and movies. Coverage depends on which scenes ran. Test with a clean cache and check archive paths in the log, since installation discovery can otherwise conceal missing files. The output is a local test fixture derived from your installation.
+The resulting byte count covers staged data before compression. The script keeps definitions and loose script, cursor and water resources, filters graphics and maps by observed reads, retains companion files in each observed Maps/Name/Name.map directory, and omits music, speech, sound effects and movies. Coverage depends on which scenes ran. Test with a clean cache and check archive paths in the log, since installation discovery can otherwise conceal missing files. The output is a local test fixture derived from your installation.
 
 Run the staged preview and measure a compressed local archive with the following commands. The launcher selects the staged roots for this process. It leaves normal installation discovery enabled. Use an isolated test machine or block access to other installs when verifying coverage.
 

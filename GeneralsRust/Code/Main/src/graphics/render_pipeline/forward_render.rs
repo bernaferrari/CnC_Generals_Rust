@@ -14,6 +14,16 @@ use std::fmt::Write;
 use ww3d_renderer_3d::rendering::mesh_system::FrozenFowVisibility;
 use ww3d_renderer_3d::rendering::wgpu_main_renderer::FramePhase;
 
+// A horizontal stack has no side walls. At grazing angles even the
+// intermediate layers separate into scanlines. Test in view space so a
+// falling tree and a low cinematic camera both use the original mesh.
+fn stack_has_coverage(view: &Mat4, model: Mat4) -> bool {
+    let normal = model.z_axis.truncate().cross(model.x_axis.truncate());
+    let facing = view.transform_vector3(normal).z;
+    // Below roughly 20 degrees the gap exceeds the width of thin features.
+    view.y_axis.z.abs() > 0.35 && facing * facing > 0.12 * normal.length_squared()
+}
+
 #[inline]
 fn push_usize_ascii(dst: &mut String, mut value: usize) {
     let mut digits = [0u8; 20];
@@ -819,6 +829,10 @@ impl ForwardPass {
                         continue;
                     }
                     if filter_scene::is_locked_filter_item(item, locked_binding) {
+                        continue;
+                    }
+                    if !stack_has_coverage(view_matrix, item.world_matrix * item.mesh_local_transform)
+                    {
                         continue;
                     }
                     sprite_stack_handled[idx] = sprite_stack.queue_item(
@@ -1787,6 +1801,19 @@ fn w3d_source_transform_to_render_basis(transform: Mat4) -> Mat4 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stack_coverage_tracks_the_camera_and_falling_mesh() {
+        let overhead = Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2);
+        let tactical = Mat4::from_rotation_x(0.8);
+        let low = Mat4::from_rotation_x(0.1);
+        assert!(stack_has_coverage(&tactical, Mat4::IDENTITY));
+        assert!(!stack_has_coverage(&low, Mat4::IDENTITY));
+        assert!(!stack_has_coverage(&low, overhead));
+        assert!(!stack_has_coverage(&overhead, overhead));
+        assert!(stack_has_coverage(&overhead, Mat4::from_scale(Vec3::splat(0.01))));
+        assert!(!stack_has_coverage(&overhead, Mat4::ZERO));
+    }
     use crate::assets::{W3DMaterial, W3DModel, W3dHierarchy, W3dHmodel, W3dPivot};
     use crate::game_logic::ObjectId;
     use crate::graphics::render_item::{RenderItem, RenderItemBonePaletteSource};
