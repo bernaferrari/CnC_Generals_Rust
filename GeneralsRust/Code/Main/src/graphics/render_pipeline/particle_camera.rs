@@ -32,12 +32,12 @@ impl NativeParticleFrame {
     }
 
     pub(crate) fn apply_airflow(
-        &mut self, tick: u32, wind: glam::Vec2, wakes: [[f32; 4]; 4],
+        &mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow,
         sample: impl Fn(f32, f32) -> Option<(f32, game_client::terrain::scorch_mesh::ImpactSurface)>,
     ) {
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
-            frame.apply_airflow(wind, wakes);
-            frame.lift_surface_dust(tick, wind, wakes, &sample);
+            frame.apply_airflow(air);
+            frame.lift_surface_dust(air, &sample);
         }
     }
 

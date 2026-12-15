@@ -1,51 +1,6 @@
 // Split from `terrain/terrain_visual.rs` dump. Included by `terrain_visual/mod.rs`.
 
-// Only the water keeps residual motion. Trees and airborne dust respond
-// to live sources, never to a helicopter that has already passed.
-#[derive(Default, Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-#[repr(C)]
-struct WashSamples {
-    sources: [[[f32; 4]; 4]; 3],
-    weights: [f32; 4],
-}
-
-#[derive(Default, Debug, Clone)]
-struct WaterHistory {
-    samples: WashSamples,
-    tick: Option<u32>,
-}
-
 impl TerrainVisualImpl {
-    /// Sample visible pressure at 5 Hz. A sample fades in from zero and
-    /// spreads over the next 18 logic ticks. Repeated presents are inert.
-    pub fn observe_water_motion(&mut self, tick: u32) {
-        if self.surface_detail_flags & 8 == 0 {
-            self.water_history = WaterHistory::default();
-            return;
-        }
-        const STEP: u32 = 6;
-        let history = &mut self.water_history;
-        let previous = history.tick.replace(tick);
-        if previous == Some(tick) { return; }
-        let samples = &mut history.samples;
-        let steps = previous.filter(|&prev| tick > prev).map(|prev| tick / STEP - prev / STEP)
-            .unwrap_or(3).min(3) as usize;
-        if steps != 0 {
-            samples.sources.rotate_right(steps);
-            samples.sources[..steps].fill(Default::default());
-            samples.sources[0] = self.surface_wakes;
-            for source in &mut samples.sources[0] {
-                if source[3] <= 0. { *source = [0.; 4]; }
-            }
-        }
-        if samples.sources.iter().all(|s| s[0][3] == 0.) {
-            samples.weights = [0.; 4];
-            return;
-        }
-        let t = (tick % STEP) as f32 / STEP as f32;
-        samples.weights = [t, 1. - 0.65 * t, 0.35 * (1. - t), t];
-    }
-
     /// Bits 0 and 1 of the camera mode belong to the map's cloud and light maps.
     /// Additional surface animation follows the terrain clock and motion preference.
     pub fn set_surface_detail(&mut self, enabled: bool, reduce_motion: bool) {
@@ -75,42 +30,6 @@ impl TerrainVisualImpl {
 
     fn terrain_detail_mode(&self) -> f32 {
         f32::from(self.surface_detail_flags) + if self.night_surface_detail() { 16.0 } else { 0.0 }
-    }
-
-    /// Frozen visible sources in renderer coordinates. Signed radius
-    /// distinguishes downwash (+) from a moving hull or chassis (-).
-    pub fn admit_surface_wakes(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
-        self.surface_wakes = Self::select_surface_wakes(sources.into_iter().map(|s| [s, s])).map(|s| s[0]);
-    }
-
-    // Keep tick positions and interpolated display positions paired through culling.
-    pub fn select_surface_wakes(sources: impl IntoIterator<Item = [[f32; 4]; 2]>) -> [[[f32; 4]; 2]; 4] {
-        let mut selected = [[[0.; 4]; 2]; 4];
-        // Keep broad rotor disturbances ahead of narrow ground wakes.
-        let mut rotors = 0;
-        let mut used = 0;
-        for source in sources {
-            if source[0][3] > 0. {
-                selected[rotors..].rotate_right(1);
-                selected[rotors] = source;
-                rotors += 1;
-                if rotors == selected.len() { break; }
-            } else if used < selected.len() {
-                selected[used] = source;
-            }
-            used = (used + 1).min(selected.len());
-        }
-        selected
-    }
-
-    pub fn present_surface_wakes(&mut self, sources: [[[f32; 4]; 2]; 4], tick: u32) {
-        self.surface_wakes = sources.map(|s| s[0]);
-        self.observe_water_motion(tick);
-        self.surface_wakes = sources.map(|s| s[1]);
-    }
-
-    pub fn surface_wakes(&self) -> [[f32; 4]; 4] {
-        self.surface_wakes
     }
 
     /// Visible reef clusters use their own budget so they cannot displace wakes.

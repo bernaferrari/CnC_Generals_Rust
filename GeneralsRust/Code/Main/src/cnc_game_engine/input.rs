@@ -2713,72 +2713,19 @@ impl CnCGameEngine {
             #[cfg(not(gpui_menu_native))]
             let (detail, effects) = (0, SceneEffects::default());
             let view_projection = projection_matrix * view_matrix;
-            // Water history samples completed ticks. Live surface pressure,
-            // dust and vegetation follow the same interpolated root as the hull.
-            let wakes = game_client::terrain::terrain_visual::TerrainVisualImpl::select_surface_wakes(self.last_presentation_frame.iter()
-                .filter(|_| detail != 0 && !reduced_surface_motion)
-                .flat_map(|frame| frame.objects.iter().map(move |o| (frame, o)))
-                .filter_map(|(frame, o)| {
-                    if o.destroyed || o.drawable_hidden || o.contained_by.is_some()
-                        || o.effectively_stealthed || o.fow_visibility.fully_obscures_drawable()
-                        || o.drawable_shroud.raw_status as u8 >= crate::presentation_frame::PresentationObjectShroudStatus::Fogged as u8
-                    {
-                        return None;
-                    }
-                    let p = o.position;
-                    let clip = view_projection * p.extend(1.);
-                    if clip.w <= 0. || clip.x.abs().max(clip.y.abs()) > 1.2 * clip.w {
-                        return None;
-                    }
-                    let radius = if o.kind_of.contains(&crate::game_logic::KindOf::Aircraft)
-                        && p.y > o.ground_height + 2.
-                        && frame.physics_visual_facts(o.id).is_some_and(|f|
-                            f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
-                                && !f.object_disabled_held)
-                    {
-                        (o.selection_radius * 3.).clamp(28., 58.)
-                    } else if o.kind_of.contains(&crate::game_logic::KindOf::Vehicle)
-                        && o.velocity.length_squared() > 4. && !o.airborne_target
-                    {
-                        -16.
-                    } else {
-                        return None;
-                    };
-                    let draw = self.render_pipeline.interpolate_object_point(o.id, p);
-                    Some([[p.x, p.y, p.z, radius], [draw.x, draw.y, draw.z, radius]])
-                }));
+            let scene = self.last_presentation_frame.as_ref();
+            let surfaces = scene.filter(|_| detail != 0);
+            let wakes = surfaces.filter(|_| !reduced_surface_motion).map_or_else(Default::default, |frame| {
+                frame.visible_surface_wakes(view_projection, |id, p| self.render_pipeline.interpolate_object_point(id, p))
+            });
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
                 terrain.set_surface_detail(detail != 0, reduced_surface_motion);
                 terrain.set_ultra_surfaces(detail == 2);
-                // Surface reactions must not reveal hidden units. Only submit
-                // visible sources near this view and never advance their poses.
-                // Shell scenery is public. Keep hidden gameplay objects out of
-                // the water uniforms and cull beyond the cluster footprint.
-                terrain.admit_coastal_rocks(self.last_presentation_frame.iter()
-                    .filter(|frame| detail != 0 && frame.game_mode == crate::game_logic::GameMode::Shell)
-                    .flat_map(|frame| frame.objects.iter())
-                    .filter_map(|o| {
-                        // Decorative props can have zero hit points while visible.
-                        if o.drawable_hidden || !o.template_name.starts_with("RocksG") {
-                            return None;
-                        }
-                        let p = o.position;
-                        let clip = view_projection * p.extend(1.);
-                        if clip.w <= 0. || clip.x.abs().max(clip.y.abs()) > 1.4 * clip.w {
-                            return None;
-                        }
-                        // World-space footprints of the stock PRG clusters.
-                        let radius = match o.template_name.as_str() {
-                            "RocksG05" | "RocksG07" | "RocksG14" => 76.,
-                            "RocksG02" | "RocksG17" => 43.,
-                            _ => 57.,
-                        };
-                        Some([p.x, p.y, p.z, radius])
-                    }));
-                if let Some(scene) = &self.last_presentation_frame {
+                terrain.admit_coastal_rocks(surfaces.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
+                if let Some(scene) = scene {
                     terrain.present_surface_wakes(wakes, scene.world_env.terrain_motion.frame);
                 } else {
-                    terrain.admit_surface_wakes([]);
+                    terrain.clear_surface_motion();
                 }
                 self.render_pipeline.scene_projection(effects, projection_matrix)
             } else {
@@ -2795,7 +2742,7 @@ impl CnCGameEngine {
         );
         #[cfg(feature = "game_client")]
         if prepared_particles.is_none()
-            && self.render_pipeline.native_terrain().is_some_and(|map| map.surface_wakes()[0][3] > 0.)
+            && self.render_pipeline.native_terrain().is_some_and(|map| map.has_rotor_wash())
         {
             let min_height = self.last_presentation_frame.as_ref()
                 .and_then(|scene| scene.world_env.runtime_heightmap.as_ref())
@@ -2826,14 +2773,8 @@ impl CnCGameEngine {
                     if style == 2 && !reduced_surface_motion
                         && let Some(scene) = self.last_presentation_frame.as_ref()
                     {
-                        let motion = scene.world_env.terrain_motion;
-                        let wind = motion.breeze.map_or(glam::Vec2::ZERO, |b| {
-                            let period = b.period.max(1) as u32;
-                            let phase = (motion.frame % period) as f32 * std::f32::consts::TAU / period as f32;
-                            glam::Vec2::from(b.direction).normalize_or_zero()
-                                * (b.lean + b.intensity * phase.cos()).sin()
-                        });
-                        frame.apply_airflow(motion.frame, wind, map.surface_wakes(), |x, y| {
+                        let wind = scene.world_env.terrain_motion.wind();
+                        frame.apply_airflow(&map.surface_airflow(wind), |x, y| {
                             if terrain.is_underwater(x, y, None, None) { return None; }
                             let (height, normal) = sample(x, y);
                             (normal[2] > 0.72).then(|| (height, map.impact_surface_at(x, y)))

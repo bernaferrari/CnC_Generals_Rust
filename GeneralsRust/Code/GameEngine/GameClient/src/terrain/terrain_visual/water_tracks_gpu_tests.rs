@@ -710,15 +710,15 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         let wakes = TerrainVisualImpl::select_surface_wakes([[source, drawn]]);
         visual.present_surface_wakes(wakes, 6);
         assert_eq!(visual.surface_wakes()[0], drawn);
-        assert_eq!(visual.water_history.samples.sources[0][0], source);
+        assert_eq!(visual.surface_history.samples.sources[0][0], source);
         visual.admit_surface_wakes([]);
-        visual.observe_water_motion(12);
+        visual.observe_surface_motion(12);
         let residual = draw(&mut visual, true);
         assert_ne!(residual, still);
         assert_eq!(residual[..4], still[..4]);
-        visual.observe_water_motion(12);
+        visual.observe_surface_motion(12);
         assert_eq!(draw(&mut visual, true), residual);
-        visual.observe_water_motion(24);
+        visual.observe_surface_motion(24);
         assert_eq!(draw(&mut visual, true), still);
         visual.admit_coastal_rocks([[40., 1., 40., 30.]]);
         let shoal = draw(&mut visual, true);
@@ -1630,7 +1630,7 @@ fn set_water_test_eye(
         [-1.0 - min.x * scale.x, -1.0 - min.y * scale.y, 0.5, 1.0],
     ]);
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(), wakes: visual.surface_wakes, coastal_rocks: visual.coastal_rocks, wash: visual.water_history.samples,
+        pulses: visual.surface_pulses(), wakes: visual.surface_wakes, coastal_rocks: visual.coastal_rocks, wash: visual.surface_history.samples,
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),

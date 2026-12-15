@@ -451,6 +451,7 @@ pub struct W3DTreeBuffer {
     native_view: Option<NativeTreeView>,
     sway_offsets: [Vec3; NUM_SWAY_ENTRIES],
     cur_sway_version: i32,
+    last_sway_frame: Option<u32>,
     cur_sway_offset: [f32; MAX_SWAY_TYPES],
     cur_sway_step: [f32; MAX_SWAY_TYPES],
     cur_sway_factor: [f32; MAX_SWAY_TYPES],
@@ -494,6 +495,7 @@ impl W3DTreeBuffer {
             native_view: None,
             sway_offsets: [Vec3::ZERO; NUM_SWAY_ENTRIES],
             cur_sway_version: -1,
+            last_sway_frame: None,
             cur_sway_offset: [0.0; MAX_SWAY_TYPES],
             cur_sway_step: [0.0; MAX_SWAY_TYPES],
             cur_sway_factor: [0.0; MAX_SWAY_TYPES],
@@ -1625,7 +1627,7 @@ impl W3DTreeBuffer {
             tree.sway_type = 1 + rng.int_range(0, MAX_SWAY_TYPES as i32 - 1);
         }
         for i in 0..MAX_SWAY_TYPES {
-            self.cur_sway_step[i] = NUM_SWAY_ENTRIES as f32 / info.breeze_period as f32;
+            self.cur_sway_step[i] = NUM_SWAY_ENTRIES as f32 / info.breeze_period.max(1) as f32;
             self.cur_sway_step[i] *= rng.real_range(1.0 - delta, 1.0 + delta);
             if self.cur_sway_step[i] < 0.0 {
                 self.cur_sway_step[i] = 0.0;
@@ -1634,19 +1636,41 @@ impl W3DTreeBuffer {
             self.cur_sway_factor[i] = rng.real_range(1.0 - delta, 1.0 + delta);
         }
         self.cur_sway_version = info.breeze_version;
+        self.last_sway_frame = None;
+    }
+
+    /// Enhanced views share one logic clock across repeated draws. An
+    /// observation after a rewind starts a new interval, never a huge jump.
+    pub(super) fn sway_at_frame(&mut self, frame: u32, paused: bool) -> Option<TreeSwayGpuUniform> {
+        let previous = self.last_sway_frame.replace(frame);
+        if paused || previous == Some(frame) {
+            return None;
+        }
+        let elapsed = previous.and_then(|last| frame.checked_sub(last)).unwrap_or(1);
+        let period = (NUM_SWAY_ENTRIES - 1) as f32;
+        for (offset, step) in self.cur_sway_offset.iter_mut().zip(self.cur_sway_step) {
+            *offset = (*offset + elapsed as f32 * step).rem_euclid(period);
+        }
+        Some(self.sway_uniform())
     }
 
     /// Advance the C++ `drawTrees` phase once and return its ten interpolated
     /// sway vectors for the receiving tree shader's compact uniform.
-    pub(super) fn advance_sway_for_draw(&mut self, paused: bool) -> TreeSwayGpuUniform {
+    pub(super) fn advance_classic_sway(&mut self) -> TreeSwayGpuUniform {
+        self.last_sway_frame = None;
+        let period = (NUM_SWAY_ENTRIES - 1) as f32;
+        for (offset, step) in self.cur_sway_offset.iter_mut().zip(self.cur_sway_step) {
+            *offset += step;
+            if *offset > period {
+                *offset -= period;
+            }
+        }
+        self.sway_uniform()
+    }
+
+    pub(super) fn sway_uniform(&self) -> TreeSwayGpuUniform {
         let mut factors = [[0.0; 4]; MAX_SWAY_TYPES];
         for (index, factor) in factors.iter_mut().enumerate() {
-            if !paused {
-                self.cur_sway_offset[index] += self.cur_sway_step[index];
-                if self.cur_sway_offset[index] > (NUM_SWAY_ENTRIES - 1) as f32 {
-                    self.cur_sway_offset[index] -= (NUM_SWAY_ENTRIES - 1) as f32;
-                }
-            }
             let base = self.cur_sway_offset[index].floor();
             if !(0.0..(NUM_SWAY_ENTRIES - 1) as f32).contains(&base) {
                 continue;
@@ -2652,6 +2676,23 @@ mod tests {
     }
 
     #[test]
+    fn tree_sway_follows_elapsed_ticks_instead_of_draw_count() {
+        let mut buffer = W3DTreeBuffer::new();
+        buffer.cur_sway_step[0] = 0.5;
+        buffer.sway_at_frame(10, false).unwrap();
+        assert!(buffer.sway_at_frame(10, false).is_none());
+        buffer.sway_at_frame(13, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 2.);
+        assert!(buffer.sway_at_frame(25, true).is_none());
+        buffer.sway_at_frame(26, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 2.5);
+        buffer.sway_at_frame(0, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 3.);
+        buffer.sway_at_frame(192, false).unwrap();
+        assert_eq!(buffer.cur_sway_offset[0], 0.);
+    }
+
+    #[test]
     fn tree_sway_uniform_advances_once_and_retains_phase_while_paused() {
         let mut buffer = W3DTreeBuffer::new();
         buffer.sway_offsets[0] = Vec3::new(0.0, 0.0, 0.0);
@@ -2659,10 +2700,10 @@ mod tests {
         buffer.cur_sway_offset[0] = 0.0;
         buffer.cur_sway_step[0] = 0.25;
         buffer.cur_sway_factor[0] = 1.0;
-        let sample = buffer.advance_sway_for_draw(false);
+        let sample = buffer.advance_classic_sway();
         assert_eq!(sample.factors[0], [1.0, -0.5, 0.25, 0.0]);
         assert_eq!(buffer.cur_sway_offset[0], 0.25);
-        let paused = buffer.advance_sway_for_draw(true);
+        let paused = buffer.sway_uniform();
         assert_eq!(buffer.cur_sway_offset[0], 0.25);
         assert_eq!(paused.factors[0], sample.factors[0]);
     }

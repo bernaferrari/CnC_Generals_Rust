@@ -1,20 +1,4 @@
 // W3DTreeBuffer detailAlphaShader: tree atlas then projected terrain shroud.
-struct Camera {
-    view_proj: mat4x4<f32>,
-    view: mat4x4<f32>,
-    proj: mat4x4<f32>,
-    position: vec4<f32>,
-    time: f32,
-    _grid_x: f32,
-    _grid_z: f32,
-    _grid_step: f32,
-    fog_color: vec4f,
-    fog_range: vec4f,
-    grid: array<vec4f, 6>,
-    pulses: array<array<vec4f, 2>, 4>,
-    wakes: array<vec4f, 4>,
-}
-
 struct TreeVertex {
     @location(0) position: vec3<f32>,
     @location(1) color: vec3<f32>,
@@ -90,14 +74,14 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
                 bend += delta.xz * saturate(1.0 - length(delta)) * saturate(max(rgb.r, rgb.g)) * 0.24;
             }
             if ((mode & 8u) != 0u) {
-                for (var i = 0u; i < 4u; i++) {
-                    let src = camera.wakes[i];
-                    if (src.w == 0.0) { break; }
-                    let delta = (vertex.position - src.xyz) / abs(src.w);
-                    let height = select(abs(delta.y) * 0.6, abs(delta.y) * 0.27, src.w > 0.0);
-                    bend += delta.xz * saturate(1.0 - length(vec3f(delta.xz, height))) * 0.21;
-                }
-                position += vec3f(bend.x, 0.0, bend.y) * (height_above_base * crown);
+                // Canopies recover faster than water. The pressure peak
+                // pushes leaves down even directly under the rotor axis.
+                let flow = surface_flow(vertex.position, 0.38);
+                let response = flow / (1.0 + 0.55 * flow.z);
+                bend += response.xy * 0.115;
+                let flex = crown * height_above_base;
+                position.y -= flex * 0.052 * response.z;
+                position += vec3f(bend.x, 0.0, bend.y) * flex;
             }
         }
         leaf_light *= mix(0.92, 1.04, crown);

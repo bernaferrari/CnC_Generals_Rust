@@ -2216,11 +2216,16 @@ impl TerrainVisualImpl {
         self.tree_meshes.first().is_some_and(|mesh| mesh.index_count != 0)
     }
 
-    pub(super) fn advance_tree_sway_uniform_for_draw(&mut self, paused: bool) {
-        if paused {
-            return;
-        }
-        let factors = self.tree_buffer.advance_sway_for_draw(false);
+    pub(super) fn advance_tree_sway_uniform_for_draw(&mut self, motion: TerrainVisualMotion) {
+        let factors = if self.surface_detail_enabled() {
+            let Some(sample) = self.tree_buffer.sway_at_frame(motion.frame, motion.paused) else {
+                return;
+            };
+            sample
+        } else {
+            if motion.paused { return; }
+            self.tree_buffer.advance_classic_sway()
+        };
         if let (Some(queue), Some(buffer)) =
             (self.queue.as_ref(), self.tree_sway_uniform_buffer.as_ref())
         {

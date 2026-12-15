@@ -85,10 +85,12 @@ mod tests {
     fn receiving_terrain_motion_observes_only_its_script_and_physics_owner() {
         let mut first = GameLogic::new();
         let mut second = GameLogic::new();
-        let first_engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let first_engine =
+            gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
         first_engine.set_breeze_info(0.25, 0.5, 0.75, 17, 0.125);
         first.install_owned_script_engine(first_engine);
-        let mut second_engine = gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
+        let mut second_engine =
+            gamelogic::scripting::engine::ScriptEngine::new_in_published_world().unwrap();
         second_engine.set_breeze_info(1.25, 2.5, 3.75, 29, 0.625);
         second_engine.set_time_frozen_debug(true);
         second.install_owned_script_engine(second_engine);
@@ -118,5 +120,96 @@ mod tests {
     #[cfg(feature = "game_client")]
     fn absent_receiving_script_observation_is_not_an_ambient_default() {
         assert!(PresentationTerrainMotion::default().native().is_err());
+    }
+}
+
+#[cfg(feature = "game_client")]
+impl PresentationTerrainMotion {
+    pub(crate) fn wind(self) -> glam::Vec2 {
+        self.breeze.map_or(glam::Vec2::ZERO, |b| {
+            let period = b.period.max(1) as u32;
+            let phase = (self.frame % period) as f32 * std::f32::consts::TAU / period as f32;
+            glam::Vec2::from(b.direction).normalize_or_zero()
+                * (b.lean + b.intensity * phase.cos()).sin()
+        })
+    }
+}
+
+#[cfg(feature = "game_client")]
+fn in_surface_view(matrix: glam::Mat4, point: glam::Vec3, margin: f32) -> bool {
+    let clip = matrix * point.extend(1.);
+    clip.w > 0. && clip.x.abs().max(clip.y.abs()) <= margin * clip.w
+}
+
+#[cfg(feature = "game_client")]
+impl PresentationFrame {
+    /// Only visible sources may disturb the surface. Keep completed ticks
+    /// for history and interpolated positions for immediate pressure.
+    pub(crate) fn visible_surface_wakes(
+        &self,
+        view_projection: glam::Mat4,
+        interpolate: impl Fn(ObjectId, glam::Vec3) -> glam::Vec3,
+    ) -> [[[f32; 4]; 2]; 4] {
+        let sources = self.objects.iter().filter_map(|o| {
+            if o.destroyed
+                || o.drawable_hidden
+                || o.contained_by.is_some()
+                || o.effectively_stealthed
+                || o.fow_visibility.fully_obscures_drawable()
+                || o.drawable_shroud.raw_status as u8
+                    >= PresentationObjectShroudStatus::Fogged as u8
+            {
+                return None;
+            }
+            let p = o.position;
+            if !in_surface_view(view_projection, p, 1.2) {
+                return None;
+            }
+            let radius = if o.kind_of.contains(&KindOf::Aircraft)
+                && p.y > o.ground_height + 2.
+                && self.physics_visual_facts(o.id).is_some_and(|f| {
+                    f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
+                        && !f.object_disabled_held
+                }) {
+                (o.selection_radius * 3.).clamp(28., 58.)
+            } else if o.kind_of.contains(&KindOf::Vehicle)
+                && o.velocity.length_squared() > 4.
+                && !o.airborne_target
+            {
+                -16.
+            } else {
+                return None;
+            };
+            let draw = interpolate(o.id, p);
+            Some([[p.x, p.y, p.z, radius], [draw.x, draw.y, draw.z, radius]])
+        });
+        game_client::terrain::terrain_visual::TerrainVisualImpl::select_surface_wakes(sources)
+    }
+
+    pub(crate) fn visible_coastal_rocks(
+        &self,
+        view_projection: glam::Mat4,
+    ) -> impl Iterator<Item = [f32; 4]> + '_ {
+        (self.game_mode == crate::game_logic::GameMode::Shell)
+            .then_some(&self.objects)
+            .into_iter()
+            .flat_map(|objects| objects.iter())
+            .filter_map(move |o| {
+                // Decorative props can have zero hit points while visible.
+                if o.drawable_hidden || !o.template_name.starts_with("RocksG") {
+                    return None;
+                }
+                let p = o.position;
+                if !in_surface_view(view_projection, p, 1.4) {
+                    return None;
+                }
+                // World-space footprints of the stock PRG clusters.
+                let radius = match o.template_name.as_str() {
+                    "RocksG05" | "RocksG07" | "RocksG14" => 76.,
+                    "RocksG02" | "RocksG17" => 43.,
+                    _ => 57.,
+                };
+                Some([p.x, p.y, p.z, radius])
+            })
     }
 }

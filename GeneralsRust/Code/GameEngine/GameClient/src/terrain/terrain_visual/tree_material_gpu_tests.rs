@@ -285,6 +285,37 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     assert_eq!(&image[4..8], &[64, 64, 64, 96], "the upper tree moves left");
     assert_eq!(&image[12..16], &[255, 0, 0, 255], "the old pixel is clear");
 
+    // A tall canopy amplifies the bend enough to cross a pixel in this
+    // four-pixel target. Compare the same mesh under live and residual flow.
+    let mut canopy = vertices.clone();
+    for vertex in &mut canopy {
+        vertex.tree_effects = [0., 1., -20.];
+    }
+    visual.tree_meshes = vec![TerrainVisualImpl::upload_tree_mesh(
+        &device, &canopy, &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7],
+    ).unwrap()];
+    uniforms.camera_position[3] = 12.;
+    uniforms.pulses = Default::default();
+    uniforms.wakes = Default::default();
+    let draw = |u: &TerrainUniforms| {
+        queue.write_buffer(&camera, 0, bytemuck::bytes_of(u));
+        render(&visual)
+    };
+    let calm = draw(&uniforms);
+    let rotor = [12., 15., 0.5, 30.];
+    uniforms.wakes[0] = rotor;
+    assert_ne!(draw(&uniforms), calm);
+    uniforms.wakes[0][1] = -2.;
+    assert_eq!(draw(&uniforms), calm, "a rotor below the crown cannot push it");
+    uniforms.wakes = Default::default();
+    uniforms.wash.sources[1][0] = rotor;
+    uniforms.wash.weights[1] = 1.;
+    assert_ne!(draw(&uniforms), calm, "the crown takes time to recover");
+    uniforms.wash = Default::default();
+    assert_eq!(draw(&uniforms), calm);
+    uniforms.camera_position[3] = 0.;
+    queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
+
     // 0.65 U across four screen pixels on a 16-texel atlas gives
     // LOD log2(16 * 0.65 / 4) = 1.38. Point mip selection keeps level 1
     // (alpha 112). Blending it with level 2 gives alpha 70 and discards.

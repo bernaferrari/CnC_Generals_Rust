@@ -29,8 +29,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.skybox_enabled = false;
         self.missing_skybox_textures.clear();
         self.skybox_view_faces = (0, 0);
-        self.surface_wakes = [[0.; 4]; 4];
-        self.water_history = WaterHistory::default();
+        self.clear_surface_motion();
         self.coastal_rocks = [[0.; 4]; 8];
         self.dynamic_lights = Arc::default();
         self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
@@ -226,7 +225,7 @@ impl TerrainVisualImpl {
             self.tree_buffer.update_sway(motion.breeze, rng);
             self.overlay.last_sway_version = motion.breeze.breeze_version;
         }
-        self.advance_tree_sway_uniform_for_draw(motion.paused);
+        self.advance_tree_sway_uniform_for_draw(motion);
         self.tree_buffer.cull_pending_native_view();
         Some(self.tree_buffer.begin_cpu_draw(motion.paused))
     }
@@ -357,7 +356,7 @@ impl TerrainVisualImpl {
                 pulses: self.surface_pulses(),
                 wakes: self.surface_wakes,
                 coastal_rocks: self.coastal_rocks,
-                wash: self.water_history.samples,
+                wash: self.surface_history.samples,
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
 

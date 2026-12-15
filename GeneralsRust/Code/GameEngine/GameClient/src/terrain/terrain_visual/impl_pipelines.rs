@@ -376,6 +376,7 @@ impl TerrainVisualImpl {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Water Shader"),
             source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../shaders/surface_flow.wgsl"),
                 include_str!("../shaders/water_swell.wgsl"),
                 include_str!("../shaders/water.wgsl"),
             ).into()),
@@ -684,6 +685,7 @@ impl TerrainVisualImpl {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("../shaders/projected_shroud_sample.wgsl"),
+                    include_str!("../shaders/surface_flow.wgsl"),
                     include_str!("../../shaders/tree.wgsl"),
                 ).into(),
             ),
@@ -720,7 +722,7 @@ impl TerrainVisualImpl {
         );
         let sway_uniform_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Tree Sway Uniform Buffer"),
-            contents: bytemuck::bytes_of(&self.tree_buffer.advance_sway_for_draw(true)),
+            contents: bytemuck::bytes_of(&self.tree_buffer.sway_uniform()),
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
         let sway_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
