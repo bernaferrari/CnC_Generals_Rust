@@ -7,7 +7,8 @@ fn enhanced_surface() -> bool {
 // Project a small albedo gradient onto the receiving tangent plane. No extra
 // texture reads. Limit steep gradients at painted markings and grazing angles.
 fn surface_normal(position: vec3f, normal: vec3f, albedo: vec3f) -> vec3f {
-    if !enhanced_surface() || model.texture_stage_mask.x == 0u { return normal; }
+    if !enhanced_surface() || model.texture_stage_mask.x == 0u
+        || (model.texture_stage_mask.w & (1u << 13u)) != 0u { return normal; }
     let dx = dpdx(position);
     let dy = dpdy(position);
     let height = dot(albedo, vec3f(0.25,0.55,0.20));
@@ -21,6 +22,39 @@ fn surface_normal(position: vec3f, normal: vec3f, albedo: vec3f) -> vec3f {
     let damage = f32((model.texture_stage_mask.w >> 11u) & 3u) / 3.0;
     let amount = (0.095 + 0.05 * damage) * resolve / max(max(abs(det),length(relief)*0.62), 0.00001);
     return safe_normalize(normal - amount*relief);
+}
+
+// Continuous across UV islands. Oblique coordinates keep detail on both
+// the top and the sides, without another texture or a screen-space pass.
+fn stone_grain(p: vec2f) -> f32 {
+    let cell = floor(p);
+    let f = fract(p);
+    let t = f*f*(3. - 2.*f);
+    var h = fract(dot(cell, vec2f(0.1031, 0.11369)) + vec4f(0., 0.1031, 0.11369, 0.21679));
+    h = h * (h + 33.33);
+    h = fract(2.*h*h);
+    let rows = mix(h.xz, h.yw, t.x);
+    return mix(rows.x, rows.y, t.y) - 0.5;
+}
+
+fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
+    let uv = p.xz + p.y * vec2f(0.63, -1.17);
+    let chips = stone_grain(uv * 0.73);
+    let strata = stone_grain(vec2f(p.x * 0.16 - p.z * 0.09, p.y * 0.56) + 0.42 * chips);
+    let footprint = max(length(dpdx(p)), length(dpdy(p)));
+    let grain = stone_grain(uv * 3.17) * (1. - smoothstep(0.10, 0.39, footprint));
+    let mask = model.texture_stage_mask.w;
+    let grey = (mask & (1u << 15u)) != 0u;
+    let snowy = (mask & (1u << 14u)) != 0u;
+    let dust = smoothstep(0.16, 0.96, n.y + 0.28 * chips);
+    let mineral = select(vec3f(0.48, 0.41, 0.32), vec3f(0.31, 0.30, 0.28), grey);
+    let veins = 1. - smoothstep(0.01, 0.075, abs(strata + 0.18 * chips));
+    let fleck = 0.44 * chips + 0.49 * strata + 0.45 * grain + 0.12 * veins;
+    let base = mix(mineral, source, 0.085) * (0.89 + 0.17*dust + fleck);
+    let cover = select(0., smoothstep(0.34, 0.80, n.y + 0.35 * chips), snowy);
+    let above_base = p.y - model.model[3].y;
+    let dry = smoothstep(-0.25, 3.4, above_base + 0.7 * chips);
+    return mix(base, vec3f(0.81,0.84,0.87) + grain * 0.12, cover) * (0.62 + 0.38 * dry);
 }
 
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
@@ -144,11 +178,14 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let band = exp2(-dy*dy*0.72) + 0.26*exp2(-dy*dy*0.055);
         emissive += band * vec3f(0.32,0.18,0.054) * (0.4 + 0.6*layers.diffuse);
     }
+    var paint = layers.diffuse;
+    if camera.eye_position.w > 1.5 && (model.texture_stage_mask.w & (1u << 13u)) != 0u {
+        paint = stone_finish(position, normal, paint);
+    }
     // VertexMaterialClass::UseLighting off means prelit vertex colors.
     if (model.texture_stage_mask.w & (1u << 10u)) == 0u {
-        return layers.diffuse + env_contrib + emissive;
+        return paint + env_contrib + emissive;
     }
-    var paint = layers.diffuse;
     var ambient = lighting.ambient_color.xyz;
     var reflected = env_contrib;
     if enhanced {
@@ -157,6 +194,9 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
         let sky = saturate(0.5 + 0.5*normal.y);
         let hemi = mix(vec3f(0.94,0.87,0.80), vec3f(1.05,1.11,1.18), sky);
         ambient *= hemi;
+        if (model.texture_stage_mask.w & (1u << 13u)) != 0u {
+            ambient *= 1. + 0.38 * (1. - sky);
+        }
         if camera.eye_position.w > 2.5 {
             // Keep lamps and local fire warm. Only the indirect term and
             // silhouettes borrow the night sky's cooler hue.

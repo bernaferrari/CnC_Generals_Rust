@@ -27,6 +27,8 @@ pub type MeshPassTextureProvider = Box<dyn Fn(&str) -> Option<TextureClass>>;
 
 #[derive(Clone)]
 pub struct PreparedMeshModel {
+    rounded_stone: Option<Arc<PreparedMeshModel>>,
+    stone_mask: u32,
     vertex_buffer: Arc<wgpu::Buffer>,
     index_buffer: Option<Arc<wgpu::Buffer>>,
     vertex_count: u32,
@@ -73,9 +75,112 @@ pub(super) fn material_batch_index_data(
     Some((indices, ranges, passes))
 }
 
+// Only the standalone scenery materials. Walls, rubble, terrain and moving
+// objects retain their own geometry. The retail clusters use several atlases.
+fn stone_texture(name: &str) -> bool {
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
+    let base = stem
+        .split_once('_')
+        .filter(|(_, s)| s.eq_ignore_ascii_case("d"))
+        .map_or(stem, |(base, _)| base);
+    [
+        "PMRocks01",
+        "PMRocks02",
+        "PMRocks2",
+        "PMRocksnow",
+        "PRGrey",
+        "PMBoulders",
+        "PMcluster",
+        "PMlclusters",
+        "PMlsclusters",
+        "PMmcluster",
+        "PMmscluster",
+        "PMsscluster",
+    ]
+    .iter()
+    .any(|s| base.eq_ignore_ascii_case(s))
+}
+
+// One round of edge subdivision on the rigid upload only. Weld normals
+// across split UVs, but never weld the texture coordinates themselves.
+fn round_stones(data: &[f32], indices: &[u32]) -> Option<(Vec<f32>, Vec<u32>)> {
+    const STRIDE: usize = 14; // position, normal, four UV pairs
+    let mut vertices = data.to_vec();
+    let mut faces = Vec::with_capacity(indices.len() * 4);
+    let mut normals = std::collections::HashMap::new();
+    let key = |p: Vec3| (p * 1000.).round().as_ivec3();
+    let mut floor = f32::INFINITY;
+    for v in data.chunks_exact(STRIDE) {
+        let p = Vec3::from_slice(v);
+        floor = floor.min(p.y);
+        *normals.entry(key(p)).or_insert(Vec3::ZERO) += Vec3::from_slice(&v[3..]);
+    }
+    for v in vertices.chunks_exact_mut(STRIDE) {
+        let p = Vec3::from_slice(v);
+        let n = normals[&key(p)].normalize_or_zero();
+        if n != Vec3::ZERO {
+            v[3..6].copy_from_slice(&n.to_array());
+        }
+        // Bury the flat skirt without shifting the top or the world pivot.
+        v[1] -= 0.72 * (1. - (p.y - floor).clamp(0., 1.));
+    }
+    let mut edges = std::collections::HashMap::new();
+    let count = data.len() / STRIDE;
+    let mut midpoint = |a: u32, b: u32| {
+        if a as usize >= count || b as usize >= count {
+            return None;
+        }
+        Some(*edges.entry((a.min(b), a.max(b))).or_insert_with(|| {
+            let va = &vertices[a as usize * STRIDE..];
+            let vb = &vertices[b as usize * STRIDE..];
+            let mut mid: [f32; STRIDE] = std::array::from_fn(|i| (va[i] + vb[i]) * 0.5);
+            let n = Vec3::from_slice(&mid[3..]).normalize_or_zero();
+            let edge = Vec3::from_slice(vb) - Vec3::from_slice(va);
+            let bend = Vec3::from_slice(&vb[3..]) - Vec3::from_slice(&va[3..]);
+            // Bulge only convex ridges. Bound the displacement on long slabs.
+            let rise = (edge.dot(bend) * 0.095).clamp(0., 1.25);
+            let p = Vec3::from_slice(&mid) + n * rise;
+            mid[..3].copy_from_slice(&p.to_array());
+            mid[3..6].copy_from_slice(&n.to_array());
+            let index = (vertices.len() / STRIDE) as u32;
+            vertices.extend(mid);
+            index
+        }))
+    };
+    for face in indices.chunks_exact(3) {
+        let [a, b, c] = [face[0], face[1], face[2]];
+        let ab = midpoint(a, b)?;
+        let bc = midpoint(b, c)?;
+        let ca = midpoint(c, a)?;
+        faces.extend([a, ab, ca, ab, b, bc, ca, bc, c, ab, bc, ca]);
+    }
+    // Relax the original corners towards the subdivided ring. Accumulate
+    // across UV splits so both halves of a seam move together.
+    let mut ring = std::collections::HashMap::new();
+    for face in faces.chunks_exact(3) {
+        let point = |id: u32| Vec3::from_slice(&vertices[id as usize * STRIDE..]);
+        let points = [point(face[0]), point(face[1]), point(face[2])];
+        for i in 0..3 {
+            let p = points[i];
+            let q = points[(i + 1) % 3];
+            let r = points[(i + 2) % 3];
+            *ring.entry(key(p)).or_insert(Vec4::ZERO) += (q + r).extend(2.);
+        }
+    }
+    for v in vertices.chunks_exact_mut(STRIDE) {
+        let p = Vec3::from_slice(v);
+        if let Some(sum) = ring.get(&key(p)) {
+            let mut rounded = p.lerp(sum.truncate() / sum.w, 0.39);
+            if p.y < floor { rounded.y = p.y; }
+            v[..3].copy_from_slice(&rounded.to_array());
+        }
+    }
+    Some((vertices, faces))
+}
+
 impl PreparedMeshModel {
     fn frommodel(device: &wgpu::Device, model: &MeshModelClass) -> W3dResult<Self> {
-        let vertex_count = model.vertices.len() as u32;
         let is_skinned = model.is_skinned();
 
         // The WGPU compatibility layouts always expose a normal and four UV
@@ -126,23 +231,6 @@ impl PreparedMeshModel {
             }
         }
 
-        let vertex_buffer = if vertex_data.is_empty() {
-            Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("Empty Mesh Vertex Buffer"),
-                size: 4,
-                usage: wgpu::BufferUsages::VERTEX,
-                mapped_at_creation: false,
-            }))
-        } else {
-            Arc::new(
-                device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some("Mesh Vertex Buffer"),
-                    contents: bytemuck::cast_slice(&vertex_data),
-                    usage: wgpu::BufferUsages::VERTEX,
-                }),
-            )
-        };
-
         let (index_data, pass_index_ranges, material_passes) =
             if let Some(batch_data) = material_batch_index_data(model) {
                 batch_data
@@ -161,35 +249,67 @@ impl PreparedMeshModel {
                 (indices, ranges, passes)
             };
 
-        let (index_buffer, index_count) = if index_data.is_empty() {
-            (None, 0)
-        } else {
-            let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("Mesh Index Buffer"),
-                contents: bytemuck::cast_slice(&index_data),
-                usage: wgpu::BufferUsages::INDEX,
-            });
-            (Some(Arc::new(buffer)), index_data.len() as u32)
-        };
-        let positions: Arc<[glam::Vec3]> = model
-            .vertices
-            .iter()
-            .map(|vertex| glam::Vec3::new(vertex.x, vertex.y, vertex.z))
-            .collect();
+        let influences: Arc<[_]> = influences.into();
+        let upload = |vertex_data: &[f32], index_data: Vec<u32>, stone_mask: u32,
+                      material_passes: Vec<MaterialPassClass>, pass_index_ranges: Vec<(u32, u32)>| {
+            let vertex_buffer = if vertex_data.is_empty() {
+                Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("Empty Mesh Vertex Buffer"),
+                    size: 4,
+                    usage: wgpu::BufferUsages::VERTEX,
+                    mapped_at_creation: false,
+                }))
+            } else {
+                Arc::new(
+                    device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("Mesh Vertex Buffer"),
+                        contents: bytemuck::cast_slice(vertex_data),
+                        usage: wgpu::BufferUsages::VERTEX,
+                    }),
+                )
+            };
 
-        Ok(Self {
-            vertex_buffer,
-            index_buffer,
-            vertex_count,
-            index_count,
-            material_passes,
-            is_skinned,
-            source_revision: model.revision(),
-            pass_index_ranges,
-            positions,
-            influences: Arc::from(influences),
-            indices: Arc::from(index_data),
-        })
+            let (index_buffer, index_count) = if index_data.is_empty() {
+                (None, 0)
+            } else {
+                let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                    label: Some("Mesh Index Buffer"),
+                    contents: bytemuck::cast_slice(&index_data),
+                    usage: wgpu::BufferUsages::INDEX,
+                });
+                (Some(Arc::new(buffer)), index_data.len() as u32)
+            };
+            Self {
+                rounded_stone: None,
+                stone_mask,
+                vertex_buffer,
+                index_buffer,
+                vertex_count: (vertex_data.len() / stride) as u32,
+                index_count,
+                material_passes,
+                is_skinned,
+                source_revision: model.revision(),
+                pass_index_ranges,
+                positions: vertex_data.chunks_exact(stride).map(Vec3::from_slice).collect(),
+                influences: Arc::clone(&influences),
+                indices: Arc::from(index_data),
+            }
+        };
+        let stone = !is_skinned && !index_data.is_empty() && index_data.len() <= 12288
+            && material_passes.len() == 1
+            && material_passes[0].get_texture(0).is_some_and(|tex| stone_texture(tex.get_name()));
+        let rounded = if stone {
+            round_stones(&vertex_data, &index_data).map(|(v, i)| {
+                let ranges = pass_index_ranges.iter().map(|&(start, len)| (start * 4, len * 4)).collect();
+                let name = material_passes[0].get_texture(0).unwrap().get_name().to_ascii_lowercase();
+                let snow = ["rocksnow", "lsclusters", "mscluster", "sscluster"].iter().any(|id| name.contains(id));
+                let mask = (1 << 13) | (u32::from(snow) << 14) | (u32::from(name.contains("prgrey")) << 15);
+                Arc::new(upload(&v, i, mask, material_passes.clone(), ranges))
+            })
+        } else { None };
+        let mut prepared = upload(&vertex_data, index_data, 0, material_passes, pass_index_ranges);
+        prepared.rounded_stone = rounded;
+        Ok(prepared)
     }
 }
 
@@ -888,6 +1008,11 @@ impl MeshRenderManager {
             let model = mesh.model.as_ref().unwrap();
             self.preparemodel(model)?
         };
+        let prepared = if render_info.camera.surface_detail {
+            prepared.rounded_stone.as_ref().unwrap_or(&prepared)
+        } else {
+            &prepared
+        };
         let mesh_render_info = Self::render_info_for_mesh(mesh, render_info);
         let render_info = mesh_render_info.as_ref();
 
@@ -1333,7 +1458,8 @@ impl MeshRenderManager {
             &mesh.transform,
             render_info,
             stage_masks.mask,
-            stage_masks.cube_mask,
+            // Bits 13–15 select the refined stone finish, snow and grey variants.
+            stage_masks.cube_mask | prepared.stone_mask,
             stage_masks.hints,
             stage_masks.alpha_mask,
             stage_masks.uv_channels,
@@ -2009,6 +2135,31 @@ mod per_mesh_lighting_tests {
     use super::*;
     use crate::rendering::camera_system::CameraClass;
     use crate::rendering::lighting_system::LightEnvironmentClass;
+
+    #[test]
+    fn rounded_stone_keeps_split_uvs_and_a_continuous_ridge() {
+        for name in ["Art/Textures/PMRocks02.dds", "PRgrey.tga", "PMlsclusters_D.tga", "PMRocksnow"] {
+            assert!(stone_texture(name));
+        }
+        for name in ["PMWallStn1.tga", "rockets", "PMRocks02_logo.dds"] {
+            assert!(!stone_texture(name));
+        }
+        let mut data = Vec::new();
+        for (x, y, u) in [(-1., 1., 0.), (1., 1., 0.), (0., 0., 0.),
+                          (-1., 1., 1.), (1., 1., 1.), (0., 2., 1.)] {
+            data.extend([x, y, 0., x, 1., 0., u, 0., 0., 0., 0., 0., 0., 0.]);
+        }
+        let (mesh, indices) = round_stones(&data, &[0, 1, 2, 4, 3, 5]).unwrap();
+        assert_eq!(indices.len(), 24);
+        assert!(indices.iter().all(|&i| (i as usize) < mesh.len() / 14));
+        let a = &mesh[6 * 14..7 * 14];
+        let b = &mesh[9 * 14..10 * 14];
+        assert_eq!(a[..6], b[..6]);
+        assert!(a[1] > 0.95 && a[6] == 0. && b[6] == 1.);
+        assert!(mesh[2 * 14 + 1] < 0.);
+        assert_eq!(data[2 * 14 + 1], 0.);
+        assert!(round_stones(&data, &[0, 1, 100]).is_none());
+    }
 
     #[test]
     fn consecutive_command_state_skips_only_same_pipeline_and_camera_group() {
