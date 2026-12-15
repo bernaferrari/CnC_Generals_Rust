@@ -31,7 +31,13 @@ pub fn calc_wheels(
         let roll_height =
             body.minor_radius * (loco.roll + loco.acceleration_roll - ground_roll).sin();
         info.total_z = pitch_height.abs() / 4.0 + roll_height.abs() / 4.0;
-        // C++ Drawable.cpp:1978 — orientation frozen; pitch/roll/yaw stay 0.
+        // Keep the same spring state through takeoff and touchdown.
+        if super::spring::follow_flight_path(loco, body) {
+            loco.pitch += loco.pitch_rate * params.uniform_axial_damping;
+            loco.acceleration_pitch *= 0.8;
+            info.total_pitch = loco.pitch + loco.acceleration_pitch;
+            info.total_z = 0.0;
+        }
         return;
     }
 

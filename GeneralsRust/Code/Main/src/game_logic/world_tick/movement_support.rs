@@ -2670,23 +2670,48 @@ impl GameLogic {
                                     obj.is_braking = true;
                                 }
                             }
-                            if allow_2d_motive {
+                            // Steering needs traction, inertia does not. The contact
+                            // pass owns Y and deliberately skips XZ for path followers.
+                            let rolling = obj.rolling_chassis();
+                            if allow_2d_motive || rolling {
                                 // C++ PhysicsUpdate.cpp:649 after setStatus. One step.
                                 let posed = obj.get_position();
                                 // Existing horizontal marching remains here;
                                 // vertical velocity is integrated only by the
                                 // actual Physics contact owner below.
-                                let stepped = if obj.is_braking {
-                                    posed
-                                } else {
+                                let mut stepped = posed;
+                                if !obj.is_braking || !allow_2d_motive {
                                     obj.horizontal_stepped_frame = Some(pose_frame);
-                                    posed
-                                        + Vec3::new(
-                                            obj.movement.velocity.x * dt,
-                                            0.,
-                                            obj.movement.velocity.z * dt,
-                                        )
-                                };
+                                    let v = obj.movement.velocity;
+                                    let travel = Vec3::new(v.x * dt, 0., v.z * dt);
+                                    stepped += travel;
+                                    if obj.pathfind_layer == 0 && !obj.allow_invalid_position
+                                        && pose_frame >= obj.ignore_collisions_until_frame
+                                        && matches!(obj.loco_appearance, LocomotorAppearance::LegsTwo
+                                            | LocomotorAppearance::Motorcycle | LocomotorAppearance::WheelsFour
+                                            | LocomotorAppearance::Treads)
+                                        && let Some(stop) = flight_terrain.grid.solid_contact(posed, stepped, obj.crusher_level > 0)
+                                    {
+                                        stepped = stop;
+                                        obj.movement.velocity.x = 0.;
+                                        obj.movement.velocity.z = 0.;
+                                        obj.is_blocked = true;
+                                        obj.invalidate_velocity_magnitude();
+                                    } else if rolling && obj.pathfind_layer == 0
+                                        && (posed.y - ground_y).abs() < 0.05 && v.y <= 0.0
+                                        && travel.length_squared() > 0.01
+                                    {
+                                        let rear = posed - travel;
+                                        let height = |p: Vec3| flight_terrain.terrain_height_if_present(p.x, p.z);
+                                        if let (Some(back), Some(front)) = (height(rear), height(stepped)) {
+                                            let lift = crest_velocity(back, ground_y, front, travel.length(), obj.jump_gravity());
+                                            if lift > 0.0 {
+                                                obj.movement.velocity.y = lift;
+                                                obj.invalidate_velocity_magnitude();
+                                            }
+                                        }
+                                    }
+                                }
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
                                     .object_integer_position(id.0);
@@ -3625,4 +3650,25 @@ fn try_fix_invalid_position_3x3(
     obj.fix_invalid_position_with(frame, |check| {
         valid_movement_terrain_at(grid, surfaces, check, layer)
     })
+}
+
+/// Inherit the approach tangent only when a ballistic step clears the next
+/// contact. Reject vertical steps (walls) and sub-suspension chatter.
+fn crest_velocity(back: f32, here: f32, front: f32, stride: f32, gravity: f32) -> f32 {
+    let rise = here - back;
+    if rise <= -gravity || rise > stride || front > here || gravity >= 0.0 {
+        return 0.0;
+    }
+    let lift = rise.min(stride * 0.28);
+    // Ignore hops whose predicted apex is below half a world unit.
+    if lift * lift > -gravity { lift } else { 0.0 }
+}
+
+#[test]
+fn crest_velocity_requires_speed_and_a_real_ramp() {
+    let gravity = -256. / 900.;
+    assert_eq!(crest_velocity(5., 5., 0., 4., gravity), 0.);
+    assert_eq!(crest_velocity(4.9, 5., 5., 0.4, gravity), 0.);
+    assert_eq!(crest_velocity(0., 5., 5., 4., gravity), 0.);
+    assert_eq!(crest_velocity(4., 5., 5., 4., gravity), 1.);
 }

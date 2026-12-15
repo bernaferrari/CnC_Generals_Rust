@@ -213,6 +213,9 @@ impl GameLogic {
                     &mut crate::game_logic::ObjectAudio::queue(events),
                 );
             }
+            if object.is_kind_of(KindOf::Infantry) {
+                object.observe_gait();
+            }
             if physics_due.next_if(|entry| entry.0 == id).is_some() {
                 object.integrate_physics_force_phase(frame);
             }

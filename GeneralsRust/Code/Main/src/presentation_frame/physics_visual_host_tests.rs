@@ -1096,3 +1096,33 @@ fn host_converts_authored_degrees_and_bounce_rate_once() {
     assert_eq!(params.wheel_turn_angle, 30.0_f32.to_radians());
     assert!((params.bounce_kick - 2.0_f32.to_radians()).abs() < 1e-6);
 }
+
+#[test]
+fn wheeled_jump_pitch_follows_velocity_and_levels_before_touchdown() {
+    use crate::game_logic::LocomotorAppearance;
+    use game_client::physics_visual::{ScriptedClientRng, calc_physics_visual_xform};
+    for (motion, visual) in [
+        (LocomotorAppearance::Motorcycle, PhysicsVisualAppearance::Motorcycle),
+        (LocomotorAppearance::WheelsFour, PhysicsVisualAppearance::WheelsFour),
+    ] {
+        let mut bike = test_object(1, "RidgeVehicle");
+        bike.loco_appearance = motion;
+        bike.movement.velocity = Vec3::new(120., -2., 0.);
+        bike.set_position(Vec3::Y * 30.);
+        let objects = registered_physics_objects([(bike.id, bike.clone())]);
+        let mut body = body_for_object(&bike, objects.read(), 1, |_| None, |_| ObjectVisualIni::default());
+        assert_eq!(body.vel_z, -2.);
+        let mut loco = PhysicsVisualLocoState::default();
+        let mut rng = ScriptedClientRng::ints(vec![]);
+        let mut step = |b: &PhysicsVisualBody| {
+            calc_physics_visual_xform(visual, &mut loco, &Default::default(), b, &mut rng)
+                .unwrap().total_pitch
+        };
+        for _ in 0..10 { step(&body); }
+        let dive = step(&body);
+        assert!(dive > 0.15 && dive < 0.65, "{visual:?} {dive}");
+        body.pos_z = 1.;
+        for _ in 0..8 { step(&body); }
+        assert!(step(&body).abs() < dive);
+    }
+}

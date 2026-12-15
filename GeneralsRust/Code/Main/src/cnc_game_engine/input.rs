@@ -2799,6 +2799,9 @@ impl CnCGameEngine {
                     let height = terrain.get_ground_height(x, y, Some(&mut normal));
                     (height, [normal.x, normal.y, normal.z])
                 };
+                if let Some(map) = self.render_pipeline.native_terrain() {
+                    frame.apply_impact_surfaces(map);
+                }
                 frame.soften_ground_contacts(sample);
             }
         }

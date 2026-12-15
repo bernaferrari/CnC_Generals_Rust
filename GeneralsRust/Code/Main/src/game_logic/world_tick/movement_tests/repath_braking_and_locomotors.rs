@@ -1837,3 +1837,76 @@ fn dead_marching_infantry_flung_moves_horizontally_and_never_jumps_30x() {
     );
     assert!(pos.y > 2.5, "vertical fling velocity must still lift the corpse; y={}", pos.y);
 }
+
+#[test]
+fn wheeled_jump_keeps_inertia_without_airborne_steering() {
+    for appearance in [LocomotorAppearance::Motorcycle, LocomotorAppearance::WheelsFour] {
+        let mut logic = GameLogic::new();
+        let id = ObjectId(9638);
+        let mut tmpl = ThingTemplate::new("RidgeVehicle");
+        tmpl.add_kind_of(KindOf::Vehicle);
+        let mut bike = Object::new(tmpl, id, Team::USA);
+        hand_locomotor(&mut bike, appearance);
+        bike.set_position(Vec3::new(50., 30., 50.));
+        bike.movement.max_speed = 120.;
+        bike.movement.velocity = Vec3::new(120., -1., 0.);
+        bike.movement.target_position = Some(Vec3::new(200., 0., 150.));
+        bike.ground_height = 0.;
+        logic.objects.insert(id, bike);
+        logic.update_movement_for_test(&[id], 1. / 30.);
+        let pos = logic.objects.get(&id).unwrap().get_position();
+        assert!((pos.x - 54.).abs() < 0.01 && (pos.z - 50.).abs() < 0.01, "{appearance:?} {pos:?}");
+    }
+}
+
+#[test]
+fn ground_march_catches_thin_walls_in_both_directions() {
+    let mut grid = PathfindingGrid::new(200., 200., 10.);
+    let a = Vec3::new(25., 0., 25.);
+    let b = Vec3::new(75., 0., 25.);
+    let mid = grid.world_to_grid(a.lerp(b, 0.5));
+    grid.set_cell_obstacle(mid, false, false);
+    assert!((grid.solid_contact(a, b, false).unwrap().x - 49.99).abs() < 0.001);
+    assert!((grid.solid_contact(b, a, true).unwrap().x - 60.01).abs() < 0.001);
+    assert!(grid.solid_contact(a.lerp(b, 0.5), b, false).is_none());
+    grid.set_cell_obstacle(mid, true, false);
+    assert!(grid.solid_contact(a, b, true).is_none());
+}
+
+#[test]
+fn infantry_gait_stops_on_block_and_resumes_on_displacement() {
+    let mut unit = ranger_at(9639, Vec3::ZERO);
+    unit.status.moving = true;
+    unit.movement.velocity = Vec3::X * 30.;
+    unit.movement.max_speed = 20.;
+    for tick in 0..4 {
+        unit.set_position(Vec3::X * (tick as f32 * 0.08));
+        unit.observe_gait();
+    }
+    assert!(!unit.visually_moving());
+    assert!(unit.status.moving);
+    unit.set_position(Vec3::X);
+    unit.observe_gait();
+    assert!(unit.visually_moving());
+}
+
+#[test]
+fn wheeled_jump_lands_without_crossing_the_floor() {
+    let mut tmpl = ThingTemplate::new("RidgeVehicle");
+    tmpl.add_kind_of(KindOf::Vehicle);
+    let mut bike = Object::new(tmpl, ObjectId(9640), Team::USA);
+    hand_locomotor(&mut bike, LocomotorAppearance::Motorcycle);
+    bike.immune_to_falling_damage = true;
+    bike.set_position(Vec3::Y * 120.);
+    bike.ground_height = 0.;
+    let mut events = crate::game_logic::HostHealthEvents::default();
+    for frame in 0..32 {
+        bike.tick_physics_motion_step(frame, 0., &mut events);
+        assert!(bike.get_position().y >= 0.);
+        if bike.get_position().y == 0. {
+            assert!(frame > 2);
+            return;
+        }
+    }
+    panic!("bike still airborne at {:?}", bike.get_position());
+}

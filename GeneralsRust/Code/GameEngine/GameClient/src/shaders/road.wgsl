@@ -99,6 +99,7 @@ struct ScorchOutput {
     @location(3) world_xz: vec2f,
     @location(4) @interpolate(flat) cell_gain: vec3f,
     @location(5) unrotated: vec2f,
+    @location(6) @interpolate(flat) material: u32,
 }
 
 @vertex
@@ -109,11 +110,11 @@ fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
     let angle = f32((key >> 4u) & 255u) * 0.024543693;
     let spin = vec2f(cos(angle), sin(angle));
     let stretch = 1.0 + 0.62 * f32((key >> 12u) & 255u) / 255.0;
-    let gain = 0.45 + 0.43 * f32(key >> 20u) / 4095.0;
+    let gain = 0.45 + 0.43 * f32((key >> 20u) & 511u) / 511.0;
     let delta = vertex.tex_coords * 4.0 - center;
     let local = vec2f(dot(delta, spin), dot(delta, vec2f(-spin.y, spin.x)) * stretch);
     return ScorchOutput(camera.view_proj * vec4f(vertex.position, 1.0), vertex.color,
-        vertex.tex_coords, local, vertex.position.xz, vec3f(center, gain), delta);
+        vertex.tex_coords, local, vertex.position.xz, vec3f(center, gain), delta, key >> 29u);
 }
 
 @fragment
@@ -157,7 +158,17 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let soil = lip * (0.24 + 0.60 * debris) * (1. - split)
         + 0.43 * debris * smoothstep(reach, 0.43, r) * (0.35 + flank);
     let shade = dot(in.unrotated / max(length(in.unrotated), 0.001), vec2f(-0.6, 0.8));
-    let mineral = vec3f(0.43, 0.34, 0.245) * (0.87 + 0.41 * shade + 0.28 * fracture);
+    // Torn sod, loose sand, snow crust and chipped rock expose different rims.
+    var rim = vec3f(0.43, 0.34, 0.245);
+    var scatter_gain = 1.;
+    switch in.material {
+        case 1u: { rim = mix(vec3f(0.26, 0.17, 0.09), vec3f(0.31, 0.37, 0.13), debris); }
+        case 2u: { rim = vec3f(0.71, 0.55, 0.34); scatter_gain = 0.18; }
+        case 3u: { rim = vec3f(0.79, 0.83, 0.89); scatter_gain = 0.38; }
+        case 4u: { rim = vec3f(0.44, 0.43, 0.41); scatter_gain = 1.2; }
+        default: {}
+    }
+    let mineral = rim * (0.87 + 0.41 * shade + 0.28 * fracture);
     let wall = bowl * (1. - bowl) * (1. - shade);
     let carbon = soot.rgb * (0.75 - 0.36 * bowl) + vec3f(0.094, 0.069, 0.049)
         + wall * vec3f(0.32, 0.24, 0.16);
@@ -185,8 +196,8 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         let width = 0.026 + 0.12 * scale;
         let chip = 1. - smoothstep(size - width, size + width, max(abs(q.x), abs(q.y)) + abs(side) * 0.32);
         let shadow = 1. - smoothstep(size, size + width, length(q + vec2f(-0.050, 0.064)));
-        let cover = edge * scatter * max(chip, shadow * 0.65);
-        let stone = vec3f(0.36, 0.325, 0.285) * (0.82 + 0.36 * sign(side) + jitter.y * 0.43);
+        let cover = saturate(scatter_gain * edge * scatter * max(chip, shadow * 0.65));
+        let stone = rim * (0.82 + 0.36 * sign(side) + jitter.y * 0.43);
         let combined = cover + opacity * (1. - cover);
         result = mix(result, mix(vec3f(0.06), stone, chip), cover / max(0.001, combined));
         opacity = combined;

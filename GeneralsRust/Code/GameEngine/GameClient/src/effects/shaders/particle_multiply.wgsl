@@ -7,6 +7,7 @@ struct VertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
+    @location(7) scatter_pos: vec3f,
 };
 
 @group(1) @binding(0)
@@ -46,6 +47,10 @@ fn fs_soot(input: VertexOutput) -> @location(0) vec4f {
     let interior = 1.0 - smoothstep(0.02,0.24,dot(p,p));
     let uv = input.tex_coord + vec2f(-p.y,p.x)*(0.18*interior*curl);
     let tex = textureSample(particle_texture,particle_sampler,uv);
-    let coverage = saturate(input.alpha*tex.a*input.color.a*(1.0 + 0.13*interior*curl));
-    return vec4f(mix(vec3f(1.0),tex.rgb*input.color.rgb,coverage),1.0);
+    let radiance = incident(input.scatter_pos);
+    let depth = input.alpha * tex.a * input.color.a * (1.0 + 0.13 * interior * curl);
+    // A multiply pass can only absorb light. Let warm channels through
+    // near a flame, without adding a second glow over the scene.
+    let transmission = mix(tex.rgb * input.color.rgb, vec3f(1.), radiance * 0.68);
+    return vec4f(mix(vec3f(1.), transmission, smoke_coverage(depth)), 1.);
 }

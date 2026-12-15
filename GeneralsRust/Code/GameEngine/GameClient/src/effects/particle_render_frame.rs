@@ -227,6 +227,8 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
+    impact_origin: Option<[f32; 2]>,
+    emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
     pub(super) verify_artwork: bool,
@@ -311,7 +313,11 @@ impl ParticleRenderFrame {
         for batch in &self.batches {
             let fireball = batch.field == FieldShader::Fireball;
             let burst = fireball || matches!(batch.field, FieldShader::Burst { .. });
-            let luminous = batch.verify_artwork && (burst || matches!(batch.field, FieldShader::Flame { .. }));
+            // Shared combustion materials used to glow without lighting the
+            // ground or their own smoke. Exclude additive fog conversions.
+            let combustion = batch.emits_heat && matches!(batch.field, FieldShader::Combustion { .. });
+            let luminous = batch.verify_artwork
+                && (burst || combustion || matches!(batch.field, FieldShader::Flame { .. }));
             let shimmer = heat && (batch.heat.is_some() || (burst && batch.verify_artwork)) && self.heat_smudges.len() < heat_limit;
             if !(shimmer || (luminous && lights.len() < 4)) || !retail(&batch.texture_name) {
                 continue;
@@ -320,7 +326,13 @@ impl ParticleRenderFrame {
             // keep a flash alive. No scene tick, snapshot or RNG is consumed.
             let Some((v, strength)) = batch.vertices.iter().filter_map(|v| {
                 let age = v.uv_rect[2].clamp(0., 1.);
-                let envelope = if burst { (1. - age * 1.8).max(0.).powi(2) } else { 1. };
+                let envelope = if burst {
+                    (1. - age * 1.8).max(0.).powi(2)
+                } else if combustion {
+                    (1. - age).powi(2)
+                } else {
+                    1.
+                };
                 // W3D additive emitters animate RGB and can leave all alpha keys zero.
                 let power = v.color[3] * v.color[0] * envelope;
                 (v.size[0].is_finite() && v.size[0] > 0. && Vec3::from(v.position).is_finite()
@@ -340,7 +352,7 @@ impl ParticleRenderFrame {
             }
             if !luminous || lights.len() >= 4 { continue; }
             let range = if fireball { (v.size[0] * 3.2).clamp(88., 280.) }
-                        else if burst { (v.size[0] * 2.4).clamp(28., 96.) }
+                        else if burst || combustion { (v.size[0] * 2.4).clamp(28., 96.) }
                         else { (v.size[0] * 1.7).clamp(22., 52.) };
             pos.z += range * 0.12;
             if authored.iter().chain(&lights).any(|l| l.enabled &&
@@ -349,7 +361,7 @@ impl ParticleRenderFrame {
             }
             let tint = if fireball {
                 Vec3::new(1., 0.87, 0.65).lerp(Vec3::new(0.86, 0.32, 0.09), 1. - strength)
-            } else if burst { Vec3::new(0.64, 0.32, 0.11) }
+            } else if burst || combustion { Vec3::new(0.64, 0.32, 0.11) }
                 else { Vec3::new(0.21, 0.085, 0.023) * (0.91 + 0.09 * phase.sin()) };
             let color = (tint * strength).to_array();
             lights.push(DisplayDynamicLight {
@@ -671,6 +683,11 @@ impl ParticleRenderFrame {
         if !batch.vertices.is_empty() {
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
+                emits_heat: matches!(system.template().artwork_shader, FieldShader::Combustion { .. }),
+                impact_origin: grit.then(|| {
+                    let origin = system.position();
+                    [origin.x, origin.y]
+                }),
                 shader_type: batch.shader_type,
                 field,
                 verify_artwork: field != FieldShader::Classic
@@ -731,6 +748,23 @@ mod owned_info_tests {
         particle.position = Vec3::new(3., 5., 7.);
         system.push_particle(particle);
         system
+    }
+
+    #[test]
+    fn field_shader_combustion_cools_and_additive_fog_stays_dark() {
+        let sprite = impact_sprite("Explosion", "EXexplo03.tga", ParticleShaderType::Additive, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&sprite], &ParticleUniforms::default(), false, &mut |_, _| panic!("unexpected RNG"),
+        );
+        let batch = &mut frame.batches[0];
+        batch.field = FieldShader::Combustion { motion: 1., density: 1. };
+        batch.vertices[0].color = [1.; 4];
+        batch.emits_heat = false;
+        assert!(frame.scene_accents(&[], 1, false, |_| true).is_empty());
+        frame.batches[0].emits_heat = true;
+        assert_eq!(frame.scene_accents(&[], 1, false, |_| true).len(), 1);
+        frame.batches[0].vertices[0].uv_rect[2] = 0.99;
+        assert!(frame.scene_accents(&[], 2, false, |_| true).is_empty());
     }
 
     #[test]
@@ -877,6 +911,23 @@ mod owned_info_tests {
             assert!(sample(10, seed) > sample(2, seed));
             assert_eq!(sample(1, seed), 0.);
         }
+    }
+
+    #[test]
+    fn ground_grit_uses_launch_surface_and_preserves_fire() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        use ParticleShaderType::{Additive, Alpha};
+        let grit = impact_sprite("MortarDebris", "EXDrtExp01.tga", Alpha, false);
+        let fire = impact_sprite("Explosion", "EXexplo03.tga", Additive, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&grit, &fire], &ParticleUniforms::default(), false, &mut |_, _| panic!("RNG"),
+        );
+        assert_eq!(frame.batches[0].impact_origin, Some([0., 0.]));
+        let mut beach = frame.clone();
+        frame.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("GrassMediumType37a"));
+        beach.apply_impact_surfaces(|_, _| ImpactSurface::from_tile("BeachSand"));
+        assert!(frame.batches[0].vertices[0].size[0] < beach.batches[0].vertices[0].size[0]);
+        assert_eq!(frame.batches[1], beach.batches[1]);
     }
 
     #[test]
@@ -1147,6 +1198,36 @@ impl ParticleRenderFrame {
                         vertex.uv_rect[2] *= 0.25;
                     }
                 }
+            }
+        }
+    }
+
+    /// One terrain lookup per emitter. Dirt keeps its launch material as
+    /// it crosses a tile boundary. Never recolor fire or collapse smoke.
+    pub fn apply_impact_surfaces(
+        &mut self,
+        sample: impl Fn(f32, f32) -> crate::terrain::scorch_mesh::ImpactSurface,
+    ) {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        for batch in &mut self.batches {
+            let Some([x, y]) = batch.impact_origin else { continue };
+            if !matches!(batch.field, FieldShader::Grit { .. }) {
+                continue;
+            }
+            let (tint, spread, density) = match sample(x, y) {
+                ImpactSurface::Soil => continue,
+                ImpactSurface::Turf => ([0.66, 0.83, 0.48], 0.84, 1.12),
+                ImpactSurface::Sand => ([1.24, 1.17, 0.96], 1.21, 0.79),
+                ImpactSurface::Snow => ([1.37, 1.64, 1.96], 1.14, 0.86),
+                ImpactSurface::Stone => ([0.82, 0.94, 1.07], 0.69, 0.9),
+            };
+            for v in &mut batch.vertices {
+                for (channel, gain) in v.color.iter_mut().zip(tint) {
+                    *channel *= gain;
+                }
+                v.size[0] *= spread;
+                v.size[1] *= spread;
+                v.uv_rect[3] *= density;
             }
         }
     }

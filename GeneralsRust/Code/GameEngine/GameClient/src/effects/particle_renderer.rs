@@ -958,7 +958,10 @@ impl ParticleRenderer {
         // Load shaders
         let vertex_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Vertex Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/particle_vertex.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("shaders/particle_view.wgsl"), "\n",
+                include_str!("shaders/particle_vertex.wgsl"),
+            ).into()),
         });
 
         let additive_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -968,7 +971,11 @@ impl ParticleRenderer {
 
         let alpha_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Alpha Fragment Shader"),
-            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("shaders/particle_contact.wgsl"), "\n", include_str!("shaders/particle_alpha.wgsl")).into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("shaders/particle_view.wgsl"), "\n",
+                include_str!("shaders/particle_contact.wgsl"), "\n",
+                include_str!("shaders/particle_alpha.wgsl"),
+            ).into()),
         });
 
         let alpha_test_fragment_shader =
@@ -981,7 +988,10 @@ impl ParticleRenderer {
 
         let multiply_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Multiply Fragment Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/particle_multiply.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("shaders/particle_view.wgsl"), "\n",
+                include_str!("shaders/particle_multiply.wgsl"),
+            ).into()),
         });
 
         let decal_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {

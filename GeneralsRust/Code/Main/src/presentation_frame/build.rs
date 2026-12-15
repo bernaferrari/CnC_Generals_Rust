@@ -947,7 +947,7 @@ impl PresentationFrame {
                 pilot_promotion_source_owner: logic.pilot_promotion_source_owner(obj),
                 pilot_promotion_target_owner: logic.pilot_promotion_target_owner(obj, ground_height),
                 experience_points: obj.experience.current.max(0.0),
-                moving: obj.status.moving,
+                moving: obj.visually_moving(),
                 attacking: obj.status.attacking,
                 is_firing_weapon: obj.status.is_firing_weapon,
                 is_aiming_weapon: obj.status.is_aiming_weapon,

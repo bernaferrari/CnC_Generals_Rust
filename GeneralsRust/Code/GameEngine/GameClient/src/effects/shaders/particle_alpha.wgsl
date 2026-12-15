@@ -10,6 +10,7 @@ struct VertexOutput {
     @location(4) clearance: f32,
     @location(5) sky_dir: vec2f,
     @location(6) soft_depth: vec3f,
+    @location(7) scatter_pos: vec3f,
 };
 
 @group(1) @binding(0)
@@ -79,7 +80,10 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let fine = wisp_noise(vec2f(flow.x + flow.y, flow.y - flow.x) * 36.0 - phase.xy);
     let density = coverage * (1.0 + 0.28 * eddies.y
         + (0.68 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
-    let alpha = clamp(density * input.color.a * input.alpha * fade * contact(input, input.position.z), 0.0, 1.0);
+    // Optical thickness composes smoothly across overlapping billboards.
+    let thickness = max(0., density * input.color.a * input.alpha * fade * contact(input, input.position.z));
+    let radiance = incident(input.scatter_pos);
+    let alpha = smoke_coverage(thickness);
     // Dense folds shade adjacent wisps as the plume curls.
     let ray = input.sky_dir * (0.074 + 0.026 * eddies.x);
     let blocker = textureSample(particle_texture, particle_sampler,
@@ -92,8 +96,7 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     // Lit folds scatter through the thinner rim. Dense interior smoke
     // absorbs more of the warm pulse than the skylight above it.
     let rim = saturate(coverage - blocker) * transmission;
-    let warmth = max(0., input.color.r - input.color.b);
-    let scatter = vec3f(1., 0.61, 0.30) * warmth * (0.27 * rim + 0.13 * transmission);
+    let scatter = radiance * (0.42 + 0.53 * transmission + 0.32 * rim);
     return vec4f(input.color.rgb * puff.rgb * light + scatter, alpha);
 }
 
@@ -119,7 +122,7 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     let roll = wisp_noise(uv * 9.0 + phase.xy - p * phase.z * 3.0);
     let ridge = smoothstep(0.04, 0.16, contour);
     let scattering = 0.89 + ridge * 0.20 + roll * 0.38 - 0.12 * p.y;
-    return vec4f(input.color.rgb * dirt.rgb * scattering, saturate(alpha * (1.0 + roll * 0.42)));
+    return vec4f(input.color.rgb * dirt.rgb * scattering + 0.38 * incident(input.scatter_pos), saturate(alpha * (1.0 + roll * 0.42)));
 }
 
 // Ripples shear only the interior, preserving the wake's orientation and ends.
@@ -249,7 +252,7 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
     let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);
     let glow = select(vec3f(1.0, 0.43, 0.13) * bounce * (1.0 - rim), vec3f(0.0), front);
-    let pigment = input.color.rgb * mask.rgb;
+    let pigment = input.color.rgb * mask.rgb + 0.42 * incident(input.scatter_pos);
     let grey = dot(pigment, vec3f(0.28, 0.57, 0.15));
     let cooling = select(0.72 * smoothstep(0.07, 0.54, age), 0.0, front);
     let smoke = mix(pigment, grey * vec3f(0.86, 0.83, 0.8), cooling);

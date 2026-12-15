@@ -1,22 +1,6 @@
 // Particle Vertex Shader
 // GPU-accelerated billboard particle rendering for Command & Conquer Generals Zero Hour
 
-struct ScatterLight {
-    center_inv_range: vec4f,
-    rgb: vec4f,
-};
-
-struct ParticleUniforms {
-    view_matrix: mat4x4<f32>,
-    projection_matrix: mat4x4<f32>,
-    camera_position: vec3<f32>,
-    time: f32,
-    screen_size: vec2<f32>,
-    particle_count: u32,
-    source_z_up: u32,
-    lights: array<ScatterLight, 4>,
-};
-
 struct ParticleInstance {
     @location(0) position: vec3<f32>,
     @location(1) size: vec2<f32>,
@@ -42,10 +26,8 @@ struct VertexOutput {
     @location(4) clearance: f32,
     @location(6) soft_depth: vec3f,
     @location(5) cap_zw: vec2f,
+    @location(7) scatter_pos: vec3f,
 };
-
-@group(0) @binding(0)
-var<uniform> uniforms: ParticleUniforms;
 
 fn expand_particle(
     vertex: BillboardVertex,
@@ -176,6 +158,9 @@ fn expand_soft(base: VertexOutput, vertex: BillboardVertex, particle: ParticleIn
     var output = base;
     output.tex_coord = vertex.tex_coord;
     output.world_position = particle.uv_rect.xyz;
+    // Preserve source coordinates separately from phase and age. Sample
+    // toward the dense core of each puff while retaining local falloff.
+    output.scatter_pos = mix(particle.position, base.world_position, 0.82);
     output.alpha = particle.alpha * particle.uv_rect.w;
     return output;
 }
@@ -197,9 +182,6 @@ fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput 
     return expand_soft(expand_particle(vertex, particle), vertex, particle);
 }
 
-// Four corner evaluations per billboard keep the cost independent of
-// overdraw at 4K. Sample inside the cloud to avoid darkening large sprites
-// whose centers contain a flash but whose outer corners miss it.
 @vertex
 fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     // Keep part of the dense middle above the fade band on large
@@ -216,17 +198,5 @@ fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutp
     let cs = cos(particle.rotation);
     let sn = sin(particle.rotation);
     output.cap_zw = vec2f(-0.52 * cs + 0.85 * sn, -0.52 * sn - 0.85 * cs);
-    let sample_pos = mix(particle.position, base.world_position, 0.58);
-    var light = vec3f(0.0);
-    for (var i = 0u; i < 4u; i++) {
-        let source = uniforms.lights[i];
-        if (source.center_inv_range.w == 0.0) { break; }
-        let delta = (sample_pos - source.center_inv_range.xyz) * source.center_inv_range.w;
-        let fade = max(0.0, 1.0 - dot(delta, delta));
-        // A compact bright core illuminates the nearer side of the plume.
-        light += source.rgb.xyz * fade * fade * (0.85 + 0.95 * fade * fade);
-    }
-    let headroom = max(vec3f(0.0), vec3f(1.0) - particle.color.rgb);
-    output.color = vec4f(particle.color.rgb + headroom * (light / (1. + light)), particle.color.a);
     return output;
 }

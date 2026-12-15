@@ -111,3 +111,17 @@ pub fn normalize3(x: f32, y: f32, z: f32) -> (f32, f32, f32) {
 pub fn cross3(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) -> (f32, f32, f32) {
     (ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx)
 }
+
+/// Pitch toward the velocity tangent in free flight, easing toward level
+/// about four logic frames before contact. Positive pitch points down.
+pub(super) fn follow_flight_path(loco: &mut PhysicsVisualLocoState, body: &PhysicsVisualBody) -> bool {
+    let speed = body.vel_x.hypot(body.vel_y);
+    if speed <= 0.1 {
+        return false;
+    }
+    let clearance = (body.pos_z - body.terrain_height).max(0.0);
+    let flare = (clearance / (body.major_radius + 4.0 * (-body.vel_z).max(0.0)).max(1.0)).min(1.0);
+    let target = (-body.vel_z.atan2(speed) * 0.8).clamp(-0.35, 0.62) * flare;
+    loco.pitch_rate += 0.16 * (target - loco.pitch) - 0.64 * loco.pitch_rate;
+    true
+}

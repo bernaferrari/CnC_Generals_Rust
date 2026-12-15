@@ -33,7 +33,7 @@ fn base_condition_bits_from_object(obj: &crate::game_logic::Object, frame: u32) 
     if obj.back_crushed {
         bits |= 1u128 << MC_BIT_BACKCRUSHED;
     }
-    if obj.status.moving {
+    if obj.visually_moving() {
         bits |= 1u128 << MC_BIT_MOVING;
     } else {
         bits &= !(1u128 << MC_BIT_MOVING);
@@ -234,7 +234,7 @@ pub(super) fn object_condition_facts(
         jet_slow_death_active: obj.jet_slow_death.is_some(),
         logic_frame: frame,
         model_condition_bits: base_condition_bits_from_object(obj, frame),
-        moving: obj.status.moving,
+        moving: obj.visually_moving(),
         moving_backwards: obj.moving_backwards,
         object_type: PresentationObjectType::from_host(obj.object_type),
         object_weather: obj.object_weather,

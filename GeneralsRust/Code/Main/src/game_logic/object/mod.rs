@@ -1176,6 +1176,10 @@ pub struct Object {
     /// dropping culled-but-live objects.
     #[serde(skip)]
     pub visual_draw_identity_token: std::sync::Arc<()>,
+    /// Last fixed-step foot position and consecutive stationary samples.
+    /// Animation observation only, deliberately reset on load.
+    #[serde(skip)]
+    pub(crate) gait_sample: Option<(glam::Vec2, u8)>,
     /// C++ `Object::getDrawable() != NULL`. Cleared when the receiving Drawable
     /// is retired while the Object still lives; weapon muzzle FX (Weapon.cpp:889)
     /// must not run without it. FireOCL stays independent of this flag.

@@ -101,7 +101,10 @@ mod tests {
     #[test]
     fn live_particle_shader_accepts_both_coordinate_domains() {
         crate::test_support::ensure_ambient_host();
-        let source = include_str!("../shaders/particle_vertex.wgsl");
+        let source = concat!(
+            include_str!("../shaders/particle_view.wgsl"), "\n",
+            include_str!("../shaders/particle_vertex.wgsl"),
+        );
         for shader in [
             source,
             include_str!("../shaders/decal.wgsl"),

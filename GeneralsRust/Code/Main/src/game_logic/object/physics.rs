@@ -2013,15 +2013,55 @@ impl Object {
             return;
         }
         if self.shock.stun_frames == 0 {
-            self.physics_accel.y += self.physics_gravity()
-                * if self.loco_appearance == LocomotorAppearance::Thrust {
-                    30.
-                } else {
-                    1.
-                };
+            let gravity = if self.loco_appearance == LocomotorAppearance::Thrust {
+                self.physics_gravity() * 30.
+            } else if self.rolling_chassis() && self.is_above_terrain() {
+                self.jump_gravity()
+            } else {
+                self.physics_gravity()
+            };
+            self.physics_accel.y += gravity;
         }
         self.apply_frictional_forces(frame);
         self.integrate_physics_velocity();
+    }
+
+    pub(in crate::game_logic) fn rolling_chassis(&self) -> bool {
+        matches!(self.loco_appearance, LocomotorAppearance::Motorcycle | LocomotorAppearance::WheelsFour)
+            && self.is_alive()
+            && self.shock.stun_frames == 0
+            && !self.is_physics_held()
+            && !self.physics_motion.stick_to_ground
+            && !self.physics_motion.allow_to_fall
+            && !self.physics_motion.is_in_freefall
+    }
+
+    /// Compress the airborne portion of ground travel to half the hang time
+    /// for a given drop (distance = 1/2 g t²). Respect the map gravity sign
+    /// and scale. Forced falls, cargo drops and wrecks keep normal gravity.
+    pub(in crate::game_logic) fn jump_gravity(&self) -> f32 {
+        self.physics_gravity() * 4.0
+    }
+
+    // Sample after locomotion, once per logic tick. An order can remain live
+    // while a unit waits for a path or pushes against another body.
+    pub(in crate::game_logic) fn observe_gait(&mut self) {
+        let p = self.get_position();
+        let feet = glam::Vec2::new(p.x, p.z);
+        // Ignore collision jitter and tiny path corrections relative to a
+        // full stride. Slow infantry use their own authored speed.
+        let threshold = (0.15 * self.movement.max_speed / LOGIC_HZ as f32).max(0.001);
+        let stationary = match self.gait_sample {
+            Some((previous, count)) if feet.distance_squared(previous) < threshold * threshold => {
+                count.saturating_add(1)
+            }
+            _ => 0,
+        };
+        self.gait_sample = Some((feet, stationary));
+    }
+
+    pub(crate) fn visually_moving(&self) -> bool {
+        self.status.moving && !matches!(self.gait_sample, Some((_, 3..)))
     }
 
     pub fn integrate_physics_accel(&mut self) {

@@ -1395,3 +1395,43 @@ impl PathfindingGrid {
         self.terrain_gen = self.terrain_gen.wrapping_add(1);
     }
 }
+
+impl PathfindingGrid {
+    /// Traverse every cell crossed by a ground march, even when the final
+    /// cell is clear. Allow units spawned inside a footprint to leave it.
+    pub(crate) fn solid_contact(&self, from: Vec3, to: Vec3, crush_fences: bool) -> Option<Vec3> {
+        let mut cell = self.world_to_grid(from);
+        let end = self.world_to_grid(to);
+        let solid = |c| self.cell_type(c) == PathfindCellType::Obstacle
+            && !(crush_fences && self.is_obstacle_fence(c));
+        if cell == end || !self.is_valid_pos(cell) || !self.is_valid_pos(end) {
+            return None;
+        }
+        let mut inside = solid(cell);
+        let d = to - from;
+        let sx = (end.x - cell.x).signum();
+        let sy = (end.y - cell.y).signum();
+        while cell != end {
+            let corner = self.cell_corner_xz(cell);
+            let crossing = |remaining: bool, start: f32, step: f32, low: f32| {
+                if !remaining {
+                    f32::INFINITY
+                } else {
+                    let edge = if step > 0.0 { low + self.grid_size } else { low };
+                    (edge - start) / step
+                }
+            };
+            let tx = crossing(cell.x != end.x, from.x, d.x, corner.x);
+            let ty = crossing(cell.y != end.y, from.z, d.z, corner.y);
+            if tx <= ty { cell.x += sx; }
+            if ty <= tx { cell.y += sy; }
+            let blocked = solid(cell);
+            if blocked && !inside {
+                let skin = 0.01 / d.x.abs().max(d.z.abs());
+                return Some(from + d * (tx.min(ty) - skin).clamp(0.0, 1.0));
+            }
+            inside = blocked;
+        }
+        None
+    }
+}

@@ -4,6 +4,11 @@
 mod road_surface;
 
 impl TerrainVisualImpl {
+    pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
+        let Some(map) = &self.height_map else { return Default::default() };
+        TerrainReceiverHeight { map, classes: &self.source_tile_classes }.impact_surface(x, y)
+    }
+
     /// Initialize WGPU resources
     pub fn init_gpu_resources(
         &mut self,
@@ -3484,6 +3489,13 @@ struct TerrainReceiverHeight<'a> {
 }
 
 impl ScorchHeightSource for TerrainReceiverHeight<'_> {
+    fn impact_surface(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
+        let tile = self.map.get_packed_terrain_tile_at_world(x, y);
+        texture_class_index_from_ndx(tile, self.classes)
+            .map(|i| crate::terrain::scorch_mesh::ImpactSurface::from_tile(&self.classes[i].name))
+            .unwrap_or_default()
+    }
+
     fn x_extent(&self) -> i32 {
         self.map.x_extent()
     }

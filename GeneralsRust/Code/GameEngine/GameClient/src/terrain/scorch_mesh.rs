@@ -79,8 +79,42 @@ pub struct ScorchGpuMesh {
     pub indices: Vec<u16>,
 }
 
+/// Shared by airborne dirt and persistent ground marks. The numeric codes
+/// occupy the upper three bits of the GPU variation lane (road.wgsl).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ImpactSurface {
+    #[default]
+    Soil,
+    Turf,
+    Sand,
+    Snow,
+    Stone,
+}
+
+impl ImpactSurface {
+    pub fn from_tile(name: &str) -> Self {
+        let name = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        if has(&["snow", "ice", "frost"]) {
+            Self::Snow
+        } else if has(&["grass", "meadow", "field", "lawn"]) {
+            Self::Turf
+        } else if has(&["sand", "dune", "beach"]) {
+            Self::Sand
+        } else if has(&["rock", "stone", "pavement", "concrete", "asphalt", "cliff"]) {
+            Self::Stone
+        } else {
+            Self::Soil
+        }
+    }
+}
+
 /// Height + flip queries used by `updateScorches`.
 pub trait ScorchHeightSource {
+    fn impact_surface(&self, _x: f32, _y: f32) -> ImpactSurface {
+        ImpactSurface::Soil
+    }
     fn x_extent(&self) -> i32;
     fn y_extent(&self) -> i32;
     fn border_size(&self) -> i32;
@@ -234,7 +268,8 @@ impl TerrainScorchBuffer {
             seed ^= seed >> 16;
             seed = seed.wrapping_mul(0x7feb_352d);
             seed ^= seed >> 15;
-            let variation = (seed << 4) | ty as u32;
+            let surface = height.impact_surface(loc[0], loc[1]);
+            let variation = ((surface as u32) << 29) | ((seed << 4) & 0x1fff_ffff) | ty as u32;
             let diameter = 2.0 * radius;
             let atlas_width = SCORCH_PER_ROW as f32 + 1.0;
             for j in min_y..max_y {

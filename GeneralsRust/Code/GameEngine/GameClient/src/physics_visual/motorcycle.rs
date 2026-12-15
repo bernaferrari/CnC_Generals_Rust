@@ -43,9 +43,10 @@ pub fn calc_motorcycle(
         loco.roll_rate += (-params.roll_stiffness * (loco.roll - ground_roll))
             + (-params.roll_damping * loco.roll_rate);
     } else {
-        // Autolevel toward 0, not ground.
-        loco.pitch_rate +=
-            (-params.pitch_stiffness * loco.pitch) + (-params.pitch_damping * loco.pitch_rate);
+        if !super::spring::follow_flight_path(loco, body) {
+            loco.pitch_rate +=
+                (-params.pitch_stiffness * loco.pitch) + (-params.pitch_damping * loco.pitch_rate);
+        }
         loco.roll_rate +=
             (-params.roll_stiffness * loco.roll) + (-params.roll_damping * loco.roll_rate);
     }

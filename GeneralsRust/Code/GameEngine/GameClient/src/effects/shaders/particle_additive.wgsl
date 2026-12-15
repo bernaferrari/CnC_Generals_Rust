@@ -96,7 +96,11 @@ fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
     let edge = 1.0 - smoothstep(0.37, 0.5, length(p));
     let opacity = input.color.a * input.alpha * fire.a * contact(input, input.position.z);
     let root = 1.0 - smoothstep(0.01, 0.105, x*x + (y - 0.12)*(y - 0.12));
-    let hot = fire.rgb * (1.0 + root * vec3f(0.12, 0.32, 0.48));
+    // Thin, cooling tips break up before the bright base. Use the same
+    // rising folds for temperature and coverage, even on rotated sprites.
+    let fuel = saturate(0.79 + 0.25 * tongue + 0.21 * eddy - 0.54 * lift);
+    let temperature = saturate(root + 0.54 * fuel);
+    let hot = fire.rgb * mix(vec3f(1.0, 0.51, 0.26), vec3f(1.09, 1.23, 1.39), temperature);
     // One rising cinder per sprite, fading on either side of the phase wrap.
     let flight = fract(phase.z * 0.24);
     let delta = vec2f(x - 0.17 * sin(phase.z * 1.8), y + 0.42 * flight);
@@ -104,7 +108,8 @@ fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
     let ember = (1.0 - smoothstep(0.0, 0.011 + aa, length(delta))) *
         (0.011 / (0.011 + aa)) * flight * (1.0 - flight) * 4.0;
     let spark = vec3f(1.0, 0.57, 0.18) * ember * input.color.a * input.alpha;
-    return vec4f(input.color.rgb * edge * (hot * opacity + spark) * opacity, opacity);
+    let coverage = opacity * mix(1., fuel, lift);
+    return vec4f(input.color.rgb * edge * (hot * coverage + spark * opacity), coverage);
 }
 
 // Let the authored ring expand with its emitter. Give the crest an uneven
@@ -242,9 +247,13 @@ fn fs_combustion(input: VertexOutput) -> @location(0) vec4f {
              * cos(p.y*13.0 + phase.y*6.28 - phase.z*3.0);
     let uv = input.tex_coord + vec2f(-p.y,p.x)*(0.24*fold*falloff);
     let tex = textureSample(particle_texture, particle_sampler, uv);
-    let heat = falloff*(0.18 + 0.24*fold)*(1.0 - 0.7*saturate(phase.z));
-    let glow = luminous(input, tex, vec3f(1.0) + heat*vec3f(0.85,1.05,1.23));
-    return vec4f(glow.rgb * glow.a, glow.a);
+    let age = saturate(phase.z);
+    let roll = plume_noise(uv * 7.3 + phase.xy * 13.0 + vec2f(0., age * 2.8));
+    let heat = saturate(falloff * (1.16 + 0.27 * fold + 0.42 * roll) - age * 0.69);
+    let tint = mix(vec3f(0.93, 0.45, 0.18), vec3f(1.07, 1.16, 1.27), heat);
+    let glow = luminous(input, tex, tint);
+    let shell = 1. - smoothstep(0.08, 0.24, r2 + 0.04 * roll + 0.018 * fold);
+    return vec4f(glow.rgb * shell * (0.48 + 0.52 * heat), glow.a * shell);
 }
 
 // Thin glyphs, shells and confetti keep their silhouettes and UVs.

@@ -12,6 +12,14 @@ pub struct NativeParticleFrame {
 }
 
 impl NativeParticleFrame {
+    pub(crate) fn apply_impact_surfaces(&mut self, map: &game_client::terrain::terrain_visual::TerrainVisualImpl) {
+        let material = |x, y| map.impact_surface_at(x, y);
+        self.scene.apply_impact_surfaces(material);
+        if let Some(mirror) = &mut self.mirror {
+            mirror.apply_impact_surfaces(material);
+        }
+    }
+
     pub(crate) fn soften_ground_contacts(&mut self, sample: impl Fn(f32, f32) -> (f32, [f32; 3])) {
         self.scene.soften_ground_contacts(&sample);
         if let Some(mirror) = &mut self.mirror {
