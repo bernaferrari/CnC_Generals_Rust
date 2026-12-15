@@ -388,7 +388,7 @@ impl GameLogic {
             };
             let a_radius = a.physics_on_collide_radius();
             let b_radius = b.physics_on_collide_radius();
-            if contacts_solver.receive(a, b, self.frame) {
+            if contacts_solver.receive(self, a, b) {
                 handled = handled.saturating_add(1);
                 continue;
             }

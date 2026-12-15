@@ -1965,7 +1965,7 @@ fn walking_contact_keeps_tangent_and_resolves_coincident_feet() {
     world.objects.insert(b.id, b);
     for _ in 0..10 {
         let mut contacts = crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts::default();
-        contacts.receive(&world.objects[&ids[0]], &world.objects[&ids[1]], world.frame);
+        contacts.receive(&world, &world.objects[&ids[0]], &world.objects[&ids[1]]);
         contacts.commit(&mut world, &mut Default::default());
     }
     let positions = ids.map(|id| world.objects[&id].get_position());
@@ -1985,10 +1985,12 @@ fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
     let mut stone = Object::new(template, id, Team::USA);
     stone.set_position(Vec3::new(50., 0., 50.));
     world.objects.insert(id, stone);
-    for (speed, expected) in [(30., 51.), (0., 51.), (-30., 51.)] {
+    for (speed, expected, reverse) in [(30., 51., false), (0., 51., false), (-30., 51., false), (30., 52., true)] {
         chassis.movement.velocity = Vec3::X * speed;
         let mut contacts = crate::game_logic::game_logic::world_tick::world_contacts::WorldContacts::default();
-        assert!(contacts.receive(&chassis, &world.objects[&id], world.frame));
+        let stone = &world.objects[&id];
+        let (a, b) = if reverse { (stone, &chassis) } else { (&chassis, stone) };
+        assert!(contacts.receive(&world, a, b));
         contacts.commit(&mut world, &mut Default::default());
         assert_eq!(world.objects[&id].get_position().x, expected);
     }
@@ -2016,13 +2018,13 @@ fn ground_contacts_use_the_nearest_chassis_face_in_either_order() {
         let walker = &world.objects[&id];
         let mut contacts = WorldContacts::default();
         let (a, b) = if reverse { (walker, &car) } else { (&car, walker) };
-        assert!(!contacts.receive(a, b, world.frame));
+        assert!(!contacts.receive(&world, a, b));
         contacts.commit(&mut world, &mut Default::default());
         assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
     }
     let mut contacts = WorldContacts::default();
     car.ignored_obstacle_id = Some(id);
-    contacts.receive(&car, &world.objects[&id], world.frame);
+    contacts.receive(&world, &car, &world.objects[&id]);
     contacts.commit(&mut world, &mut Default::default());
     assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * 0.8);
 }
@@ -2044,7 +2046,7 @@ fn ground_contacts_leave_heavy_rock_in_place_and_respect_wall() {
     world.objects.insert(id, walker);
     world.objects.insert(rock.id, rock);
     let mut contacts = WorldContacts::default();
-    contacts.receive(&world.objects[&id], &world.objects[&ObjectId(9927)], world.frame);
+    contacts.receive(&world, &world.objects[&id], &world.objects[&ObjectId(9927)]);
     contacts.commit(&mut world, &mut Default::default());
     let x = world.objects[&id].get_position().x;
     assert!(x > p.x && x < 50., "{x}");

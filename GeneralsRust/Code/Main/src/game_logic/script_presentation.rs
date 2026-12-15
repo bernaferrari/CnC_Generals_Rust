@@ -640,6 +640,7 @@ pub(crate) trait NativeMapAdmission {
 /// Coordinates are source XYZ (host Y-up is converted at the pose boundary).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct NativeTerrainUnitMove {
+    pub(crate) start: glam::Vec3,
     pub(crate) object_id: u32,
     pub(crate) position: glam::Vec3,
     pub(crate) direction_2d: glam::Vec2,
@@ -737,7 +738,7 @@ impl NativeTerrainEffects for game_client::terrain::terrain_visual::TerrainVisua
         frame: u32,
     ) -> Option<game_client::terrain::TreeMoveCursor> {
         self.tree_buffer_mut()
-            .begin_unit_move(unit.tree_collision_unit(), frame)
+            .begin_unit_travel(unit.tree_collision_unit(), unit.start, frame)
     }
     fn advance_tree_move(
         &mut self,

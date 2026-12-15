@@ -2526,7 +2526,7 @@ impl GameLogic {
     fn airfield_transfer_clear(&self, id: ObjectId, owner: Option<ObjectId>, to: glam::Vec3) -> bool {
         let Some(jet) = self.objects.get(&id) else { return false };
         to.is_finite() && (jet.get_position() == to
-            || (self.sweep_geometry(jet, to, glam::Vec3::ZERO, owner).0 == to
+            || (self.sweep_geometry(jet, to, glam::Vec3::ZERO, owner).end == to
                 && self.terrain_ground_height_at(to).is_none_or(|y| to.y >= y - 0.05)))
     }
 

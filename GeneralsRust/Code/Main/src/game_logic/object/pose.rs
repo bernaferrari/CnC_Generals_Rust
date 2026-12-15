@@ -1,3 +1,9 @@
+enum TreeReaction {
+    Immediate,
+    Placement,
+    Travel,
+}
+
 /// Only original scalar locals and source lifetime identity cross Tree FX.
 pub(in crate::game_logic) struct PositionReaction {
     pub(super) position: Vec3,
@@ -140,7 +146,7 @@ impl Object {
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> PositionReaction {
         let old_position = self.install_position_with_partition_context(position, effects, None);
-        self.prepare_position_reaction(old_position, frame, effects, true)
+        self.prepare_position_reaction(old_position, frame, effects, TreeReaction::Placement, None)
     }
 
     pub(in crate::game_logic) fn prepare_owned_position_tree_reaction(
@@ -151,8 +157,36 @@ impl Object {
         trigger_position: (i32, i32),
     ) -> PositionReaction {
         let old_position = self.install_position_with_partition_context(position, effects, None);
-        self.prepare_position_reaction_with_integer_position(
-            old_position, frame, effects, true, Some(trigger_position),
+        self.prepare_position_reaction(
+            old_position, frame, effects, TreeReaction::Placement, Some(trigger_position),
+        )
+    }
+
+    // Only integrated travel sweeps vegetation. Teleports, spawns and
+    // saved poses must not flatten trees between unrelated positions.
+    pub(in crate::game_logic) fn prepare_travel_tree_reaction(
+        &mut self,
+        position: Vec3,
+        frame: u32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        trigger_position: (i32, i32),
+    ) -> PositionReaction {
+        let old = self.install_position_with_partition_context(position, effects, None);
+        self.prepare_position_reaction(
+            old, frame, effects, TreeReaction::Travel, Some(trigger_position),
+        )
+    }
+
+    pub(in crate::game_logic) fn prepare_travel_transform_reaction(
+        &mut self,
+        transform: Mat4,
+        frame: u32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        trigger_position: Option<(i32, i32)>,
+    ) -> PositionReaction {
+        let old = self.install_transform_matrix_with_partition_context(transform, effects, None);
+        self.prepare_position_reaction(
+            old, frame, effects, TreeReaction::Travel, trigger_position,
         )
     }
 
@@ -219,20 +253,8 @@ impl Object {
         frame: u32,
         effects: &mut crate::game_logic::script_presentation::ScriptPresentationEffects<'_>,
     ) {
-        let reaction = self.prepare_position_reaction(old_position, frame, effects, false);
+        let reaction = self.prepare_position_reaction(old_position, frame, effects, TreeReaction::Immediate, None);
         self.finish_position_reaction_with_triggers(reaction, effects.pose_triggers);
-    }
-
-    fn prepare_position_reaction(
-        &self,
-        old_position: Vec3,
-        frame: u32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        collect_tree_fx: bool,
-    ) -> PositionReaction {
-        self.prepare_position_reaction_with_integer_position(
-            old_position, frame, effects, collect_tree_fx, None,
-        )
     }
 
     /// Object.cpp:560 and :588 exclude projectiles and inert objects from
@@ -241,12 +263,12 @@ impl Object {
         !self.is_kind_of(KindOf::Projectile) && !self.is_kind_of(KindOf::Inert)
     }
 
-    fn prepare_position_reaction_with_integer_position(
+    fn prepare_position_reaction(
         &self,
         old_position: Vec3,
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-        collect_tree_fx: bool,
+        mode: TreeReaction,
         trigger_position: Option<(i32, i32)>,
     ) -> PositionReaction {
         let position = self.get_position();
@@ -260,10 +282,13 @@ impl Object {
         };
         let trigger = changed && self.affects_script_object_count();
         #[cfg(feature = "game_client")]
-        let tree_move = if trigger && collect_tree_fx {
+        let tree_move = if trigger && !matches!(mode, TreeReaction::Immediate) {
             effects.terrain.as_deref_mut().and_then(|terrain| {
-                self.terrain_tree_move_observation()
-                    .and_then(|unit| terrain.begin_tree_move(unit, frame))
+                let mut unit = self.terrain_tree_move_observation()?;
+                if matches!(mode, TreeReaction::Travel) {
+                    unit.start = Vec3::new(old_position.x, old_position.z, old_position.y);
+                }
+                terrain.begin_tree_move(unit, frame)
             })
         } else {
             if trigger {
@@ -321,7 +346,7 @@ impl Object {
     ) -> PositionReaction {
         let old_position =
             self.install_transform_matrix_with_partition_context(transform, effects, None);
-        self.prepare_position_reaction(old_position, frame, effects, true)
+        self.prepare_position_reaction(old_position, frame, effects, TreeReaction::Placement, None)
     }
 
     pub(in crate::game_logic) fn prepare_owned_transform_tree_reaction(
@@ -333,8 +358,8 @@ impl Object {
     ) -> PositionReaction {
         let old_position =
             self.install_transform_matrix_with_partition_context(transform, effects, None);
-        self.prepare_position_reaction_with_integer_position(
-            old_position, frame, effects, true, Some(trigger_position),
+        self.prepare_position_reaction(
+            old_position, frame, effects, TreeReaction::Placement, Some(trigger_position),
         )
     }
 
@@ -450,13 +475,15 @@ impl Object {
         let pos = self.get_position();
         let angle = self.get_orientation();
         let radius = self.selection_radius.max(1.0);
+        let geometry = self.geometry_info();
         crate::game_logic::script_presentation::NativeTerrainUnitMove {
+            start: Vec3::new(pos.x, pos.z, pos.y),
             object_id: self.id.0,
             position: Vec3::new(pos.x, pos.z, pos.y),
             direction_2d: glam::Vec2::new(angle.cos(), -angle.sin()),
-            major_radius: radius,
-            minor_radius: radius,
-            is_box: false,
+            major_radius: if geometry.authored { geometry.major_radius } else { radius },
+            minor_radius: if geometry.authored { geometry.minor_radius } else { radius },
+            is_box: geometry.authored && geometry.geom_type == HostGeometryType::Box,
             crusher_level: i32::from(self.crusher_level),
         }
     }

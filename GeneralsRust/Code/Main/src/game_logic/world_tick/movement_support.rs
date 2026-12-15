@@ -2627,7 +2627,7 @@ impl GameLogic {
                             let trigger_position = self.host_trigger_world.lock()
                                 .unwrap_or_else(|error| error.into_inner())
                                 .object_integer_position(id.0);
-                            let reaction = obj.prepare_owned_position_tree_reaction(
+                            let reaction = obj.prepare_travel_tree_reaction(
                                 new_position,
                                 pose_frame,
                                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -2678,7 +2678,7 @@ impl GameLogic {
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
                                     .object_integer_position(id.0);
-                                let reaction = obj.prepare_owned_position_tree_reaction(
+                                let reaction = obj.prepare_travel_tree_reaction(
                                     cheated,
                                     pose_frame,
                                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -2752,7 +2752,7 @@ impl GameLogic {
                                 let trigger_position = self.host_trigger_world.lock()
                                     .unwrap_or_else(|error| error.into_inner())
                                     .object_integer_position(id.0);
-                                let reaction = obj.prepare_owned_position_tree_reaction(
+                                let reaction = obj.prepare_travel_tree_reaction(
                                     stepped,
                                     pose_frame,
                                     &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
@@ -3125,7 +3125,7 @@ impl GameLogic {
                             let trigger_position = self.host_trigger_world.lock()
                                 .unwrap_or_else(|error| error.into_inner())
                                 .object_integer_position(id.0);
-                            let reaction = obj.prepare_owned_position_tree_reaction(
+                            let reaction = obj.prepare_travel_tree_reaction(
                                 position,
                                 pose_frame,
                                 &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),

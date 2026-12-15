@@ -1,6 +1,7 @@
 //! Passive responses for contacts admitted by the world partition.
 //! Accumulate before committing so crowded objects never move once per neighbor.
 use super::super::*;
+use super::contact_policy::{collidable, pair_allowed, separate_traffic};
 use super::movement_support::valid_movement_terrain_at;
 use generals_sim::pathfinding::PathfindLayerEnum;
 
@@ -27,10 +28,7 @@ enum Body {
 impl Body {
     fn of(o: &Object, frame: u32) -> Option<Self> {
         if o.status.destroyed
-            || o.status.no_collisions
-            || o.is_kind_of(KindOf::NoCollide)
-            || o.contained_by.is_some()
-            || frame < o.ignore_collisions_until_frame
+            || !collidable(o, frame)
             || o.allow_invalid_position
             || o.is_kind_of(KindOf::Projectile)
             || o.is_physics_held()
@@ -213,39 +211,43 @@ impl WorldContacts {
 
     // Returns true only when this replaces an immobile bounce. Pedestrians
     // still dispatch their normal AI collision callbacks.
-    pub(super) fn receive(&mut self, a: &Object, b: &Object, frame: u32) -> bool {
-        if a.ignored_obstacle_id == Some(b.id)
-            || b.ignored_obstacle_id == Some(a.id)
-            || a.is_ignoring_collisions_with(b.id)
-            || b.is_ignoring_collisions_with(a.id)
-        {
+    pub(super) fn receive(&mut self, world: &GameLogic, a: &Object, b: &Object) -> bool {
+        if !pair_allowed(a, b) {
             return false;
         }
+        let Some(left) = Body::of(a, world.frame) else {
+            return false;
+        };
+        let Some(right) = Body::of(b, world.frame) else {
+            return false;
+        };
+        // Orient asymmetric pairs once. Partition order must never decide
+        // whether a stone moves or which actor yields.
+        use Body::*;
+        let (a, b, left, right) = match (&left, &right) {
+            (LooseStone | FixedStone(_), Walker(_) | Chassis(_))
+            | (Walker(_) | Chassis(_), Flying)
+            | (Chassis(_), Walker(_)) => (b, a, right, left),
+            _ => (a, b, left, right),
+        };
         let delta = (b.get_position() - a.get_position()).with_y(0.);
-        match (Body::of(a, frame), Body::of(b, frame)) {
-            (Some(Body::Flying), Some(Body::Flying)) => {
+        match (left, right) {
+            (Flying, Flying) => {
                 self.split(a, b, air_separation(a, b, delta), 1.6);
-                false
             }
             // A low pass may touch a ground body. Leave traction with the
             // ground controller and never move the flying body down into it.
-            (Some(Body::Flying), Some(Body::Walker(_) | Body::Chassis(_))) => {
+            (Flying, Walker(_) | Chassis(_)) => {
                 let push = -air_separation(a, b, delta);
                 self.add(a, push.with_y(push.y.max(0.)), 0.8);
-                false
             }
-            (Some(Body::Walker(_) | Body::Chassis(_)), Some(Body::Flying)) => {
-                let push = air_separation(a, b, delta);
-                self.add(b, push.with_y(push.y.max(0.)), 0.8);
-                false
-            }
-            (Some(Body::Chassis(_)), Some(Body::Chassis(_)))
-                if a.allow_collide_force && b.allow_collide_force =>
-            {
+            // The normal dispatcher owns run-over contacts. A simultaneous
+            // passive push would move the victim out of that interaction.
+            (Walker(_) | Chassis(_), Chassis(_)) if !separate_traffic(world, a, b) => {}
+            (Chassis(_), Chassis(_)) if a.allow_collide_force && b.allow_collide_force => {
                 self.split(a, b, separation(a, b, delta), 0.8);
-                false
             }
-            (Some(Body::Walker(r)), Some(Body::Walker(s))) => {
+            (Walker(r), Walker(s)) => {
                 let overlap = r + s - delta.length();
                 if overlap > 0. {
                     let axis = delta.try_normalize().unwrap_or(if a.id.0 < b.id.0 {
@@ -256,29 +258,21 @@ impl WorldContacts {
                     self.add(a, -axis * (0.5 * overlap), 0.8);
                     self.add(b, axis * (0.5 * overlap), 0.8);
                 }
-                false
             }
-            (Some(Body::Walker(r)), Some(Body::Chassis(_))) => {
+            (Walker(r), Chassis(_)) => {
                 self.add(a, separate(b, -delta, r), 0.8);
-                false
             }
-            (Some(Body::Chassis(_)), Some(Body::Walker(r))) => {
-                self.add(b, separate(a, delta, r), 0.8);
-                false
-            }
-            (Some(Body::Walker(r)), Some(Body::FixedStone(s))) => {
+            (Walker(r), FixedStone(s)) => {
                 self.add(
                     a,
                     -delta.try_normalize().unwrap_or(Vec3::X) * (r + s - delta.length()).max(0.),
                     0.8,
                 );
-                false
             }
-            (Some(Body::Chassis(_)), Some(Body::FixedStone(r))) => {
+            (Chassis(_), FixedStone(r)) => {
                 self.add(a, -separate(a, delta, r), 0.8);
-                false
             }
-            (Some(Body::Chassis(v)), Some(Body::LooseStone)) => {
+            (Chassis(v), LooseStone) => {
                 let normal = delta
                     .try_normalize()
                     .unwrap_or_else(|| v.normalize_or_zero());
@@ -287,10 +281,11 @@ impl WorldContacts {
                 if distance > 0. {
                     self.add(b, normal * distance, 2.);
                 }
-                true
+                return true;
             }
-            _ => false,
+            _ => {}
         }
+        false
     }
 
     pub(super) fn commit(
@@ -330,7 +325,7 @@ impl GameLogic {
             return;
         }
         let grid = &self.pathfinding_system.grid;
-        let (mut to, _) = self.sweep_travel(o, p + correction, Vec3::ZERO);
+        let mut to = self.sweep_travel(o, p + correction, Vec3::ZERO).end;
         let ground = if matches!(body, Body::Flying) {
             if !grid.is_valid_pos(grid.world_to_grid(to))
                 || self.authored_paradrop_owns_motion(id, o)
@@ -447,15 +442,15 @@ mod tests {
         let mut contacts = WorldContacts::default();
         let pos = w.objects[&a].get_position();
         place(&mut w, b, pos + Vec3::Y * 6.);
-        contacts.receive(&w.objects[&a], &w.objects[&b], w.frame);
+        contacts.receive(&w, &w.objects[&a], &w.objects[&b]);
         assert!(contacts.changes.is_empty());
         place(&mut w, b, pos + Vec3::Y * 4.);
-        contacts.receive(&w.objects[&a], &w.objects[&b], w.frame);
+        contacts.receive(&w, &w.objects[&a], &w.objects[&b]);
         assert_eq!(contacts.changes[&a.0].push, -Vec3::Y * 0.5);
         assert_eq!(contacts.changes[&b.0].push, Vec3::Y * 0.5);
         let mut ignored = WorldContacts::default();
         w.objects.get_mut(&a).unwrap().status.no_collisions = true;
-        ignored.receive(&w.objects[&a], &w.objects[&b], w.frame);
+        ignored.receive(&w, &w.objects[&a], &w.objects[&b]);
         assert!(ignored.changes.is_empty());
     }
 
@@ -475,12 +470,12 @@ mod tests {
         let pos = Vec3::new(100., 0., 100.);
         bike.set_position(pos);
         place(&mut w, a, pos + Vec3::Y * 3.5);
-        let plane = w.objects.get_mut(&a).unwrap();
+        let plane = &w.objects[&a];
         let mut contacts = WorldContacts::default();
-        contacts.receive(&bike, plane, w.frame);
+        contacts.receive(&w, &bike, plane);
         assert_eq!(contacts.changes.len(), 1);
         assert_eq!(contacts.changes[&a.0].push, Vec3::Y * 0.5);
-        plane.jet_ai.landing_in_progress = true;
+        w.objects.get_mut(&a).unwrap().jet_ai.landing_in_progress = true;
         contacts.commit(&mut w, &mut Default::default());
         assert_eq!(w.objects[&a].get_position().y, 3.5);
     }

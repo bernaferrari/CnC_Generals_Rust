@@ -1,0 +1,125 @@
+//! Shared collision eligibility and travel responses. Geometry supplies
+//! contact times. The existing partition callbacks own all consequences.
+use super::super::*;
+use crate::game_logic::host_topple::{crusher_can_topple, is_topple_capable_template};
+
+pub(super) fn collidable(o: &Object, frame: u32) -> bool {
+    !o.status.no_collisions
+        && !o.is_kind_of(KindOf::NoCollide)
+        && o.contained_by.is_none()
+        && frame >= o.ignore_collisions_until_frame
+}
+
+pub(super) fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
+    !other.status.destroyed
+        && collidable(other, frame)
+        && !other.is_kind_of(KindOf::Bridge)
+        && other.is_alive()
+        && pair_allowed(o, other)
+}
+
+pub(super) fn pair_allowed(o: &Object, other: &Object) -> bool {
+    o.id != other.id
+        && o.ignored_obstacle_id != Some(other.id)
+        && other.ignored_obstacle_id != Some(o.id)
+        && !o.is_ignoring_collisions_with(other.id)
+        && !other.is_ignoring_collisions_with(o.id)
+}
+
+pub(super) fn mobile(o: &Object) -> bool {
+    !o.is_kind_of(KindOf::Immobile)
+        && (o.is_kind_of(KindOf::Aircraft)
+            || o.is_kind_of(KindOf::Infantry)
+            || o.is_kind_of(KindOf::Vehicle))
+}
+
+fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
+    use game_engine::common::game_common::Relationship;
+    a.can_crush_or_squish(b, false) && world.object_relationship(a, b) != Relationship::Allies
+}
+
+pub(super) fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> bool {
+    a.pathfind_layer == b.pathfind_layer && !can_run_over(world, a, b) && !can_run_over(world, b, a)
+}
+
+pub(super) enum ContactPhase {
+    Approach,
+    PastCenter,
+}
+
+pub(super) enum Response {
+    Pass,
+    Block,
+    Touch(ContactPhase),
+}
+
+pub(super) struct TravelRules {
+    airborne: bool,
+    airfield: bool,
+    fast: bool,
+    overrun: bool,
+}
+
+impl TravelRules {
+    pub(super) fn new(o: &Object, airborne: bool, airfield: bool, fast: bool) -> Self {
+        let overrun = fast
+            && !airborne
+            && o.is_kind_of(KindOf::Vehicle)
+            && !o.is_kind_of(KindOf::Aircraft)
+            && o.is_alive()
+            && o.crusher_level > 0
+            && !o.status.disabled_unmanned
+            && !o.is_disabled();
+        Self {
+            airborne,
+            airfield,
+            fast,
+            overrun,
+        }
+    }
+
+    // Cull ordinary scenery before constructing its oriented hull.
+    pub(super) fn candidate(&self, other: &Object) -> bool {
+        self.overrun
+            || other.is_kind_of(KindOf::Structure)
+            || (self.fast && mobile(other))
+            || self.flight(other)
+    }
+
+    fn flight(&self, other: &Object) -> bool {
+        (self.airborne || self.airfield)
+            && other.is_kind_of(KindOf::Aircraft)
+            && (self.airfield || other.is_above_terrain())
+    }
+
+    pub(super) fn response(&self, world: &GameLogic, o: &Object, other: &Object) -> Response {
+        if other.is_kind_of(KindOf::Structure) || self.flight(other) {
+            return Response::Block;
+        }
+        if o.pathfind_layer != other.pathfind_layer {
+            return Response::Pass;
+        }
+        if self.overrun {
+            let topple = crusher_can_topple(o.crusher_level)
+                && other.topple_data.as_ref().map_or_else(
+                    || is_topple_capable_template(&other.template_name),
+                    |data| data.is_able_to_be_toppled(),
+                );
+            if topple {
+                return Response::Touch(ContactPhase::Approach);
+            }
+            if can_run_over(world, o, other) {
+                return Response::Touch(if other.has_squish_collide {
+                    ContactPhase::Approach
+                } else {
+                    ContactPhase::PastCenter
+                });
+            }
+        }
+        if self.fast && mobile(other) && separate_traffic(world, o, other) {
+            Response::Block
+        } else {
+            Response::Pass
+        }
+    }
+}

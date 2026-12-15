@@ -609,11 +609,9 @@ impl Object {
                 }
                 let mut transform = self.get_transform_matrix();
                 transform.w_axis = new_pos.extend(1.0);
-                let reaction = if let Some(trigger_position) = trigger_position {
-                    self.prepare_owned_transform_tree_reaction(transform, frame, effects, trigger_position)
-                } else {
-                    self.prepare_transform_tree_reaction(transform, frame, effects)
-                };
+                let reaction = self.prepare_travel_transform_reaction(
+                    transform, frame, effects, trigger_position,
+                );
                 let next = MotionContact::AfterPosition {
                     ground_y,
                     new_pos,

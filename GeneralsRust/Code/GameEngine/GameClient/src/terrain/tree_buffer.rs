@@ -396,7 +396,9 @@ pub struct TreeCpuDrawReceipt {
 /// crusher level, direction and topple position are reread for each candidate.
 #[derive(Debug)]
 pub struct TreeMoveCursor {
-    position: Vec3,
+    start: Vec3,
+    travel: Vec3,
+    inverse_length_sq: f32,
     radius: f32,
     x: i32,
     y: i32,
@@ -1211,6 +1213,18 @@ impl W3DTreeBuffer {
     }
 
     pub fn begin_unit_move(&self, unit: TreeCollisionUnit, frame: u32) -> Option<TreeMoveCursor> {
+        self.begin_unit_travel(unit, unit.position, frame)
+    }
+
+    /// A continuous move visits each tree bucket once, even when the
+    /// entire trunk lies between two logic ticks. Pose placement remains
+    /// a point query. Coordinates here are C++ XY with Z as height.
+    pub fn begin_unit_travel(
+        &self,
+        unit: TreeCollisionUnit,
+        start: Vec3,
+        frame: u32,
+    ) -> Option<TreeMoveCursor> {
         if unit.immobile {
             return None;
         }
@@ -1219,13 +1233,19 @@ impl W3DTreeBuffer {
             radius = unit.minor_radius;
         }
         radius += TREE_RADIUS_APPROX;
-        let (x, y) = self.partition_min_indices(unit.position, radius);
-        let (x_max, y_max) = self.partition_max_indices(unit.position, radius);
+        let travel = unit.position - start;
+        if !travel.is_finite() {
+            return None;
+        }
+        let (x, y) = self.partition_min_indices(start.min(unit.position), radius);
+        let (x_max, y_max) = self.partition_max_indices(start.max(unit.position), radius);
         if x >= x_max || y >= y_max {
             return None;
         }
         Some(TreeMoveCursor {
-            position: unit.position,
+            start,
+            travel,
+            inverse_length_sq: travel.length_squared().max(f32::EPSILON).recip(),
             radius,
             x,
             y,
@@ -1293,19 +1313,27 @@ impl W3DTreeBuffer {
                 continue;
             };
             cursor.next = tree.next_in_partition;
-            if tree.tree_type < 0
-                || cursor.radius * cursor.radius
-                    <= (tree.location - cursor.position).length_squared()
-            {
+            if tree.tree_type < 0 || tree.topple_state != W3DToppleState::Upright {
+                continue;
+            }
+            let offset = tree.location - cursor.start;
+            let t = (offset.dot(cursor.travel) * cursor.inverse_length_sq).clamp(0.0, 1.0);
+            let closest = cursor.start + cursor.travel * t;
+            let side = tree.location - closest;
+            let radius_sq = cursor.radius * cursor.radius;
+            if side.length_squared() >= radius_sq {
                 continue;
             }
             let tree_type = tree.tree_type as usize;
             if unit.crusher_level > 1 && self.tree_types[tree_type].data.do_topple {
-                let direction = Vec3::new(
-                    tree.location.x - unit.position.x,
-                    tree.location.y - unit.position.y,
-                    0.0,
-                );
+                // Use the approach side of the trunk. The final vehicle
+                // position can be well beyond it and reverse the fall.
+                let direction = if cursor.travel == Vec3::ZERO {
+                    (tree.location - unit.position).with_z(0.0)
+                } else {
+                    let lead = ((radius_sq - side.length_squared()) * cursor.inverse_length_sq).sqrt();
+                    (side + cursor.travel * lead).with_z(0.0)
+                };
                 if let Some(event) = self.prepare_toppling_force_by_index(
                     index,
                     direction,
@@ -1318,7 +1346,7 @@ impl W3DTreeBuffer {
             } else if self.tree_types[tree_type].data.frames_to_move_outward > 1 {
                 self.push_aside_tree(
                     tree.drawable_id,
-                    cursor.position,
+                    closest,
                     unit.direction_2d,
                     unit.object_id,
                     cursor.frame,

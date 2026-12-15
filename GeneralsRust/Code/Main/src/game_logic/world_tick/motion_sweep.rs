@@ -1,5 +1,8 @@
 //! Continuous contact checks before publishing a locomotor or inertial step.
 use super::super::*;
+use super::contact_policy::{
+    ContactPhase, Response, TravelRules, collidable, mobile, separate_traffic, solid_pair,
+};
 use generals_sim::pathfinding::PathfindLayerEnum;
 
 #[derive(Clone, Copy)]
@@ -142,37 +145,66 @@ fn ridge_hit(from: Vec3, to: Vec3, height: impl Fn(Vec3) -> f32) -> Option<f32> 
     }
 }
 
-fn collidable(o: &Object, frame: u32) -> bool {
-    !o.status.no_collisions
-        && !o.is_kind_of(KindOf::NoCollide)
-        && o.contained_by.is_none()
-        && frame >= o.ignore_collisions_until_frame
-}
-
-fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
-    other.id != o.id
-        && !other.status.destroyed
-        && collidable(other, frame)
-        && !other.is_kind_of(KindOf::Bridge)
-        && other.is_alive()
-        && o.ignored_obstacle_id != Some(other.id)
-        && other.ignored_obstacle_id != Some(o.id)
-        && !o.is_ignoring_collisions_with(other.id)
-        && !other.is_ignoring_collisions_with(o.id)
-}
-
-fn mobile(o: &Object) -> bool {
-    !o.is_kind_of(KindOf::Immobile)
-        && (o.is_kind_of(KindOf::Aircraft)
-            || o.is_kind_of(KindOf::Infantry)
-            || o.is_kind_of(KindOf::Vehicle))
-}
-
-fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> bool {
-    let crush = |x: &Object, y: &Object| {
-        x.can_crush_or_squish(y, false) && !world.crush_relationship_is_allies(x.id, y.id)
+// When a tick would skip an entire destructible body, keep one actual
+// overlapping pose for the normal partition callbacks. They own damage,
+// allegiance, the direction of fall, stumps and FX. Keep momentum so the
+// vehicle can continue on the next tick.
+fn crossing_pose(
+    o: &Object,
+    other: &Object,
+    travel: Vec3,
+    enter: f32,
+    phase: ContactPhase,
+) -> Option<f32> {
+    use super::collide_dispatch::{host_geom_collides_at_pos, host_object_collide_geom};
+    let flat = travel.with_y(0.);
+    let len_sq = flat.length_squared();
+    if len_sq < 0.01 {
+        return None;
+    }
+    let from = o.get_position();
+    let closest = (other.get_position() - from).dot(flat) / len_sq;
+    if closest <= enter || closest >= 1. {
+        return None;
+    }
+    let (shape, angle) = host_object_collide_geom(o);
+    if host_geom_collides_at_pos(from + travel, shape, angle, other).is_some() {
+        return None;
+    }
+    // SquishCollide and ToppleUpdate need an approaching vehicle.
+    // CrushDie instead tests that the vehicle passed the center.
+    let t = if matches!(phase, ContactPhase::Approach) {
+        closest - (closest - enter) * 0.2
+    } else {
+        closest + (closest - enter).min(1. - closest) * 0.05
     };
-    a.pathfind_layer == b.pathfind_layer && !crush(a, b) && !crush(b, a)
+    host_geom_collides_at_pos(from + travel * t, shape, angle, other).map(|_| t)
+}
+
+// An intermediate contact can shorten a step without blocking the mover.
+// Never infer obstruction from distance or a change in velocity.
+#[derive(Debug, PartialEq)]
+pub(super) struct TravelStep {
+    pub(super) end: Vec3,
+    velocity: Vec3,
+    blocked: bool,
+}
+
+impl TravelStep {
+    fn free(end: Vec3, velocity: Vec3) -> Self {
+        Self {
+            end,
+            velocity,
+            blocked: false,
+        }
+    }
+
+    fn stop(&mut self, from: Vec3, fraction: f32, normal: Vec3) {
+        let delta = self.end - from;
+        self.end = from + delta * (fraction - 0.01 / delta.length()).max(0.);
+        self.velocity -= normal * self.velocity.dot(normal).min(0.);
+        self.blocked = true;
+    }
 }
 
 // Previous segments are valid only for the current integration pass. Index
@@ -195,8 +227,9 @@ struct Segment {
 }
 
 impl TravelPass {
-    fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> (Vec3, Vec3) {
-        let (mut end, mut v) = world.sweep_travel(o, to, velocity);
+    fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
+        let mut step = world.sweep_travel(o, to, velocity);
+        let end = step.end;
         let start = o.get_position();
         if end == start
             || !end.is_finite()
@@ -205,7 +238,7 @@ impl TravelPass {
             || !o.is_alive()
             || !mobile(o)
         {
-            return (end, v);
+            return step;
         }
         let hull = Hull::of(o);
         let span = Vec3::new(hull.span(Vec3::X), hull.half.y, hull.span(Vec3::Z));
@@ -254,9 +287,9 @@ impl TravelPass {
             }
         }
         if first < 1. {
-            end = start + delta * (first - 0.01 / delta.length()).max(0.);
-            v -= normal * v.dot(normal).min(0.);
+            step.stop(start, first, normal);
         }
+        let end = step.end;
         let delta = end - start;
         if delta != Vec3::ZERO {
             let midpoint = hull.center + delta * 0.5;
@@ -275,7 +308,7 @@ impl TravelPass {
                     extent,
                 });
         }
-        (end, v)
+        step
     }
 }
 
@@ -312,13 +345,14 @@ impl GameLogic {
         let mut body = Hull::of(o);
         body.center += pos - o.get_position() + Vec3::Y * 0.06;
         let r = Vec3::splat(body.half.x.hypot(body.half.z));
+        let owner = self.flight_owner(o);
         let mut support = terrain;
         self.partition_manager
             .visit_sweep_candidates(pos - r, pos + r, |id| {
                 let Some(other) = self.objects.get(&ObjectId(id)) else {
                     return;
                 };
-                if Some(other.id) == self.flight_owner(o)
+                if Some(other.id) == owner
                     || !other.is_kind_of(KindOf::Structure)
                     || !solid_pair(o, other, self.frame)
                 {
@@ -331,9 +365,9 @@ impl GameLogic {
         support
     }
 
-    pub(super) fn sweep_travel(&self, o: &Object, to: Vec3, velocity: Vec3) -> (Vec3, Vec3) {
+    pub(super) fn sweep_travel(&self, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
         if !self.sweeps_actor(o) {
-            return (to, velocity);
+            return TravelStep::free(to, velocity);
         }
         self.sweep_geometry(o, to, velocity, self.flight_owner(o))
     }
@@ -341,19 +375,19 @@ impl GameLogic {
     pub(super) fn sweep_geometry(
         &self,
         o: &Object,
-        mut to: Vec3,
-        mut velocity: Vec3,
+        to: Vec3,
+        velocity: Vec3,
         owner: Option<ObjectId>,
-    ) -> (Vec3, Vec3) {
+    ) -> TravelStep {
         let from = o.get_position();
         let travel = to - from;
         if !travel.is_finite() || travel == Vec3::ZERO {
-            return (to, velocity);
+            return TravelStep::free(to, velocity);
         }
         let grid = &self.pathfinding_system.grid;
         let airborne = from.y > o.ground_height + 0.05;
         if owner.is_none() && !airborne && o.pathfind_layer != PathfindLayerEnum::Ground as u8 {
-            return (to, velocity);
+            return TravelStep::free(to, velocity);
         }
         let hull = Hull::of(o);
         let size = hull.half.x.hypot(hull.half.z);
@@ -363,7 +397,9 @@ impl GameLogic {
             mobile(o) && travel.length_squared() > (2. * hull.half.x.min(hull.half.z)).powi(2);
         let lo = from.min(to) - Vec3::splat(size);
         let hi = from.max(to) + Vec3::splat(size);
-        let mut earliest = 1.;
+        let rules = TravelRules::new(o, airborne, owner.is_some(), fast);
+        let mut event_time = 1.0_f32;
+        let mut earliest = 1.0_f32;
         let mut normal = Vec3::ZERO;
         let mut first_id = u32::MAX;
         self.partition_manager.visit_sweep_candidates(lo, hi, |id| {
@@ -374,20 +410,27 @@ impl GameLogic {
             let Some(other) = self.objects.get(&id) else {
                 return;
             };
-            let building = other.is_kind_of(KindOf::Structure) && !other.is_kind_of(KindOf::Bridge);
-            let flight = (airborne || owner.is_some())
-                && other.is_kind_of(KindOf::Aircraft)
-                && (other.is_above_terrain() || owner.is_some());
-            let traffic = fast && mobile(other) && separate_traffic(self, o, other);
-            if !(building || flight || traffic) || !solid_pair(o, other, self.frame) {
+            if !rules.candidate(other) || !solid_pair(o, other, self.frame) {
                 return;
             }
-            if let Some((t, n)) = hull.hit(Hull::of(other), travel)
-                && (t < earliest || (t == earliest && id.0 < first_id))
-            {
-                first_id = id.0;
-                earliest = t;
-                normal = n;
+            let Some((t, n)) = hull.hit(Hull::of(other), travel) else {
+                return;
+            };
+            if t >= event_time || t > earliest {
+                return;
+            }
+            match rules.response(self, o, other) {
+                Response::Touch(phase) => {
+                    if let Some(sample) = crossing_pose(o, other, travel, t, phase) {
+                        event_time = event_time.min(sample);
+                    }
+                }
+                Response::Block if t < earliest || id.0 < first_id => {
+                    first_id = id.0;
+                    earliest = t;
+                    normal = n;
+                }
+                _ => {}
             }
         });
         if (airborne || owner.is_some()) && travel.with_y(0.).length_squared() > 0.0001 {
@@ -397,7 +440,7 @@ impl GameLogic {
             if let Some(t) = ridge_hit(from, to, |p| {
                 self.terrain_ground_with_height_map(p, map)
                     .unwrap_or(o.ground_height)
-            }) && t < earliest
+            }) && t < earliest.min(event_time)
             {
                 // Keep the incoming vertical speed for the landing and bounce
                 // callbacks. A ridge is ground, not a floating obstacle.
@@ -405,14 +448,21 @@ impl GameLogic {
                 let y = self
                     .terrain_ground_with_height_map(hit, map)
                     .unwrap_or(o.ground_height);
-                return (hit.with_y(y), velocity);
+                return TravelStep {
+                    end: hit.with_y(y),
+                    velocity,
+                    blocked: true,
+                };
             }
         }
-        if earliest < 1. {
-            to = from.lerp(to, (earliest - 0.01 / travel.length()).max(0.));
-            velocity -= normal * velocity.dot(normal).min(0.);
+        if event_time < earliest {
+            return TravelStep::free(from + travel * event_time, velocity);
         }
-        (to, velocity)
+        let mut step = TravelStep::free(to, velocity);
+        if earliest < 1. {
+            step.stop(from, earliest, normal);
+        }
+        step
     }
 }
 
@@ -440,14 +490,14 @@ impl GameLogic {
             to = stop;
             velocity = along.with_y(velocity.y);
         }
-        let (pos, velocity) = pass.advance(self, o, to, velocity);
-        if pos != requested {
+        let step = pass.advance(self, o, to, velocity);
+        if step.blocked || to != requested {
             let o = self.objects.get_mut(&id).unwrap();
-            o.movement.velocity = velocity;
+            o.movement.velocity = step.velocity;
             o.invalidate_velocity_magnitude();
             o.is_blocked = true;
         }
-        pos
+        step.end
     }
 
     pub(super) fn swept_motion_start(
@@ -476,7 +526,9 @@ impl GameLogic {
             to = stop.with_y(to.y);
             v = along.with_y(v.y);
         }
-        let (pos, velocity) = pass.advance(self, o, to, v);
+        let TravelStep {
+            end: pos, velocity, ..
+        } = pass.advance(self, o, to, v);
         let floor = if from.x != pos.x || from.z != pos.z {
             self.terrain_ground_height_at(pos).map_or(ground, |h| {
                 self.physics_ground_y_with_deck(
@@ -565,7 +617,11 @@ mod tests {
         for height in [6., 11.] {
             jet.set_position(jet.get_position().with_y(height));
             let end = jet.get_position() + d;
-            let (p, v) = world.sweep_travel(&jet, end, d);
+            let TravelStep {
+                end: p,
+                velocity: v,
+                ..
+            } = world.sweep_travel(&jet, end, d);
             if height < 10. {
                 assert!((140.0..150.0).contains(&p.x), "{p:?}");
                 assert!(v.length() < d.length());
@@ -574,7 +630,8 @@ mod tests {
             }
         }
         jet.set_position(Vec3::new(150., 50., 100.));
-        let (p, _) = world.sweep_travel(&jet, Vec3::new(150., -40., 100.), -Vec3::Y * 90.);
+        let TravelStep { end: p, .. } =
+            world.sweep_travel(&jet, Vec3::new(150., -40., 100.), -Vec3::Y * 90.);
         assert!((10.0..10.02).contains(&p.y), "{p:?}");
         assert!((world.contact_floor(&jet, p, 0.) - 10.).abs() < 0.001);
         assert_eq!(world.contact_floor(&jet, p + Vec3::X * 20., 0.), 0.);
@@ -595,14 +652,18 @@ mod tests {
         let mut plane = actor(2, KindOf::Aircraft, Vec3::new(20., 50., 100.));
         let d = Vec3::X * 300.;
         let cross = |o: &Object| world.sweep_travel(o, o.get_position() + d, d);
-        let (p, v) = cross(&plane);
+        let TravelStep {
+            end: p,
+            velocity: v,
+            ..
+        } = cross(&plane);
         assert!((145.9..146.).contains(&p.x), "{p:?}");
         assert_eq!(v, Vec3::ZERO);
         plane.ignored_obstacle_id = Some(ObjectId(1));
-        assert_eq!(cross(&plane), (plane.get_position() + d, d));
+        assert_eq!(cross(&plane), TravelStep::free(plane.get_position() + d, d));
         plane.ignored_obstacle_id = None;
         plane.set_position(plane.get_position().with_y(61.));
-        assert_eq!(cross(&plane), (plane.get_position() + d, d));
+        assert_eq!(cross(&plane), TravelStep::free(plane.get_position() + d, d));
     }
 
     #[test]
@@ -639,7 +700,7 @@ mod tests {
                     let mut pass = TravelPass::default();
                     for (index, (mut o, v)) in paths.into_iter().enumerate() {
                         let target = o.get_position() + v;
-                        let (end, _) = pass.advance(&w, &o, target, v);
+                        let end = pass.advance(&w, &o, target, v).end;
                         if index == 1 && blocked {
                             let along = if reverse { end.x } else { end.z };
                             let limit = if reverse { 146. } else { 144. };
@@ -651,6 +712,98 @@ mod tests {
                         w.objects.insert(o.id, o);
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn a_structure_stops_overrun_before_the_tree_behind_it() {
+        let mut w = GameLogic::new();
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let mut vehicle = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
+        vehicle.crusher_level = 2;
+        let mut tree = actor(2, KindOf::Immobile, Vec3::new(130., 0., 100.));
+        tree.topple_data = Some(Default::default());
+        let mut wall = actor(3, KindOf::Structure, Vec3::new(90., 0., 100.));
+        wall.team = Team::GLA;
+        wall.crushable_level = 0;
+        for o in [tree, wall] {
+            w.partition_manager.register_object_geometry(
+                o.id.0,
+                o.get_position().x,
+                100.,
+                super::super::collide_dispatch::host_object_footprint(&o),
+            );
+            w.objects.insert(o.id, o);
+        }
+        let TravelStep {
+            end,
+            velocity: speed,
+            blocked,
+        } = w.sweep_travel(&vehicle, Vec3::new(280., 0., 100.), Vec3::X * 250.);
+        assert!((85.9..86.).contains(&end.x), "{end:?}");
+        assert!(blocked);
+        assert_eq!(speed, Vec3::ZERO);
+    }
+
+    #[test]
+    fn fast_vehicle_delivers_a_real_contact_before_it_passes_a_tree_or_infantry() {
+        for tree in [false, true] {
+            let mut w = GameLogic::new();
+            w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+            let mut vehicle = actor(1, KindOf::Vehicle, Vec3::new(30., 0., 100.));
+            vehicle.crusher_level = 2;
+            vehicle.movement.velocity = Vec3::X * 250.;
+            let mut target = actor(
+                2,
+                if tree {
+                    KindOf::Immobile
+                } else {
+                    KindOf::Infantry
+                },
+                Vec3::new(130., 0., 100.),
+            );
+            target.team = Team::GLA;
+            if tree {
+                target.topple_data = Some(Default::default());
+            } else {
+                target.crushable_level = 0;
+                target.has_squish_collide = true;
+            }
+            w.partition_manager.register_object_geometry(
+                2,
+                130.,
+                100.,
+                super::super::collide_dispatch::host_object_footprint(&target),
+            );
+            w.objects.insert(target.id, target);
+            let id = vehicle.id;
+            w.objects.insert(id, vehicle);
+            let end = w.sweep_locomotor_step(
+                id,
+                Vec3::new(280., 0., 100.),
+                false,
+                &mut TravelPass::default(),
+            );
+            assert!((126.0..130.).contains(&end.x), "{end:?}");
+            let mover = w.objects.get_mut(&id).unwrap();
+            assert_eq!(mover.movement.velocity.x, 250.);
+            assert!(!mover.is_blocked);
+            mover.set_position(end);
+            assert!(
+                super::super::collide_dispatch::host_geom_collides(
+                    &w.objects[&id],
+                    &w.objects[&ObjectId(2)]
+                )
+                .is_some()
+            );
+            w.try_physics_collide(id, ObjectId(2), 2.).unwrap();
+            if tree {
+                let fall = w.objects[&ObjectId(2)].topple_data.as_ref().unwrap();
+                assert!(!fall.is_able_to_be_toppled() && fall.dir_x > 0.);
+            } else {
+                w.try_physics_collide(ObjectId(2), id, 2.).unwrap();
+                assert!(!w.objects[&ObjectId(2)].is_alive());
             }
         }
     }
@@ -717,7 +870,9 @@ mod tests {
                     jet.jet_ai.takeoff_in_progress = !landing;
                     jet.jet_ai.landing_in_progress = landing;
                 }
-                let (end, v) = w.sweep_travel(&jet, to, to - start);
+                let TravelStep {
+                    end, velocity: v, ..
+                } = w.sweep_travel(&jet, to, to - start);
                 assert!((155.9..156.).contains(&end.x), "{end:?}");
                 assert_eq!(v, Vec3::ZERO);
             }

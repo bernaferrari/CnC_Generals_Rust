@@ -64,6 +64,10 @@ fn world() -> GameLogic {
     world
 }
 fn terrain() -> game_client::terrain::terrain_visual::TerrainVisualImpl {
+    tree_at(glam::Vec3::new(3.0, 0.0, 0.0))
+}
+
+fn tree_at(location: glam::Vec3) -> game_client::terrain::terrain_visual::TerrainVisualImpl {
     let mut visual = game_client::terrain::terrain_visual::TerrainVisualImpl::new();
     visual
         .tree_buffer_mut()
@@ -79,7 +83,7 @@ fn terrain() -> game_client::terrain::terrain_visual::TerrainVisualImpl {
         .tree_buffer_mut()
         .add_tree(
             701,
-            glam::Vec3::new(3.0, 0.0, 0.0),
+            location,
             1.0,
             0.0,
             1.0,
@@ -244,4 +248,48 @@ fn owned_position_callback_releases_actor_before_fx_then_resumes_trigger() {
     assert_eq!(audio.names, vec!["TreeToppleVoice"]);
     let flags = world.host_trigger_world.lock().unwrap().capture();
     assert_eq!((flags[0].i_x, flags[0].i_y), (4, 0));
+}
+
+#[test]
+fn fast_travel_topples_midpoint_trees_only_in_the_travel_corridor() {
+    use game_client::terrain::W3DToppleState;
+    for (start, end, lateral, height, hit) in [
+        (5., 95., 0., 0., true),
+        (95., 5., 0., 0., true),
+        (5., 95., 20., 0., false),
+        (5., 95., 0., 40., false),
+    ] {
+        let mut w = world();
+        let id = ObjectId(41);
+        let vehicle = w.objects.get_mut(&id).unwrap();
+        vehicle.set_position(glam::Vec3::new(start, height, 50.));
+        vehicle.movement.velocity = glam::Vec3::X * (end - start);
+        let mut visual = tree_at(glam::Vec3::new(50., 50. + lateral, 0.));
+        let mut effects = crate::game_logic::ScriptPresentationEffects {
+            terrain: Some(&mut visual),
+            ..Default::default()
+        };
+        w.drive_owned_contact_with_effects(
+            id, MotionContact::Start(0.), Object::step_motion_contact_with_effects, &mut effects,
+        ).unwrap();
+        let tree = &visual.tree_buffer_mut().trees()[0];
+        assert_eq!(tree.topple_state == W3DToppleState::Falling, hit);
+        if hit {
+            assert!(tree.topple_direction.x * (end - start) > 0.);
+        }
+    }
+}
+
+#[test]
+fn pose_placement_does_not_sweep_trees_across_the_map() {
+    let mut w = world();
+    let mut visual = tree_at(glam::Vec3::new(50., 50., 0.));
+    let mut effects = crate::game_logic::ScriptPresentationEffects {
+        terrain: Some(&mut visual),
+        ..Default::default()
+    };
+    assert!(w.set_owned_object_position_with_effects(
+        ObjectId(41), glam::Vec3::new(95., 0., 95.), w.frame, &mut effects,
+    ));
+    assert_eq!(visual.tree_buffer_mut().trees()[0].topple_state, game_client::terrain::W3DToppleState::Upright);
 }
