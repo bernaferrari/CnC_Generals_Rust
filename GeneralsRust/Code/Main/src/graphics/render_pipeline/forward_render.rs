@@ -473,7 +473,16 @@ impl ForwardPass {
             warn!("Invalid receiving camera; skipping native effect draw");
             return false;
         };
-        let uniforms = camera.uniforms;
+        let mut uniforms = camera.uniforms;
+        let mut prepared_particles = prepared_particles;
+        let (min, max) = self.tactical_viewport.normalized_bounds();
+        if min != glam::Vec2::ZERO || max != glam::Vec2::ONE {
+            uniforms.projection_matrix =
+                ParticleCamera::attachment_projection(*projection_matrix, min, max).to_cols_array_2d();
+            if let Some(particles) = &mut prepared_particles {
+                particles.scene.set_attachment_projection(uniforms.projection_matrix);
+            }
+        }
 
         self.pending_client_effects
             .push_back(NativeClientEffectFrame {

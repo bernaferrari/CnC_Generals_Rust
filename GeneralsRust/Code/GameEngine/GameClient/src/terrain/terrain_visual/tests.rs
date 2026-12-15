@@ -958,6 +958,40 @@ mod tests {
     }
 
     #[test]
+    fn rail_switch_trims_both_main_ends_and_selects_the_authored_branch() {
+        for (x, y, expected, left, right) in [
+            (100.0, 100.0, "__SYNTH_H__", 4.6, 20.5),
+            (-100.0, 100.0, "__SYNTH_H_FLIP__", 20.5, 4.6),
+            (100.0, -100.0, "__SYNTH_H_FLIP__", 4.6, 20.5),
+            (0.0, 100.0, "__SYNTH_TEE__", 10.0, 10.0),
+        ] {
+            let center = [0.0, 3.0, 0.0];
+            let rail = |a, b| runtime_road_segment(a, b, 20.0, 0.95, 1, false);
+            let mut rails = [
+                rail([-100.0, 3.0, 0.0], center),
+                rail(center, [100.0, 3.0, 0.0]),
+                rail(center, [x, 3.0, y]),
+            ];
+            let topology = TerrainVisualImpl::compute_runtime_road_topology(&rails);
+            let mut miters = [[None; 2]; 3];
+            let joins = TerrainVisualImpl::synthesize_runtime_intersection_segments(
+                &mut rails, &mut miters, &topology,
+            );
+            assert_eq!(joins.len(), 1);
+            assert_eq!(joins[0].template_name, expected);
+            assert_eq!(joins[0].start, center);
+            assert_eq!(joins[0].end, [0.0, 3.0, y.signum() * 10.0]);
+            assert!((rails[0].end[0] + left).abs() < 0.001);
+            assert!((rails[1].start[0] - right).abs() < 0.001);
+            let reach = if x == 0.0 { 10.0 } else { 21.0 };
+            assert!((rails[2].start[0].hypot(rails[2].start[2]) - reach).abs() < 0.001);
+            assert_eq!(miters[0][1].unwrap().top[1], 9.5);
+            assert_eq!(miters[1][0].unwrap().top[1], 9.5);
+            assert!(miters[2][1].is_none());
+        }
+    }
+
+    #[test]
     fn road_topology_counts_only_matching_endpoints_on_other_segments() {
         let junction = [4.003, 0.0, 12.0];
         let same_cell = [4.004, 0.0, 12.0];

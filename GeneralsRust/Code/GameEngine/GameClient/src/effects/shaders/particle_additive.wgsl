@@ -129,78 +129,56 @@ struct BurstOutput {
     @builtin(frag_depth) depth: f32,
 }
 
-// The old additive pipeline multiplied coverage twice. Retain that feather
-// while rolling off peak intensity before screen blending overlapping lobes.
-fn blast_light(rgb: vec3f, coverage: f32) -> vec4f {
-    let energy = max(rgb, vec3f(0.0)) * (coverage * coverage);
-    let peak = max(energy.r, max(energy.g, energy.b));
-    return vec4f(energy / (1.0 + 0.86 * peak), coverage);
-}
-
-// W3DParticleSys keeps the authored additive sprite. Its hot center cools
-// first, leaving the original rolling texture and a wider, tinted fringe.
+// Expand a ragged flame front, then let dark material overtake the
+// cooler folds. Premultiplied coverage gives it a silhouette even on snow.
 @fragment
 fn fs_burst(input: VertexOutput) -> BurstOutput {
     let p = input.tex_coord - 0.5;
-    let r2 = dot(p, p);
+    let seed = input.world_position.xy;
     let age = saturate(input.world_position.z);
-    let seed = input.world_position.xy - 0.5;
-    // Expanding pockets shear away from the hotter interior. Anchor
-    // turbulence to particle age so paused frames never crawl.
-    let flow = p * (12.0 - 5.0 * age) + 6.28 * seed;
-    let rolls = sin(flow + 1.35 * sin(flow.yx + vec2f(4.1, -3.8) * age));
-    let swirl = dot(rolls, vec2f(0.58, 0.42));
-    let curl = vec2f(-p.y, p.x) * (0.26 * age * (seed.x + seed.y))
-             + rolls * (0.013 + 0.039 * age);
-    let uv = clamp(0.5 + p + curl, vec2f(0.003), vec2f(0.997));
+    let r = length(p);
+    let t = 1.0 - exp2(-16.0 * age);
+    let q = p * (19.0 - 7.0 * t) + 6.283185 * seed;
+    let rolls = sin(q + 1.46 * sin(q.yx + vec2f(2.8, -3.6) * t));
+    let detail = sin(2.7 * q.yx + rolls * 2.7 - age * 6.0);
+    let fold = dot(rolls, vec2f(0.42, 0.34)) + dot(detail, vec2f(0.18, 0.14));
+    let uv = clamp(0.5 + p * 1.24 + rolls * 0.045, vec2f(0.003), vec2f(0.997));
     let fire = textureSample(particle_texture, particle_sampler, uv);
-    let haze = textureSample(particle_texture, particle_sampler, 0.5 + p * 0.62 + seed * 0.05);
-    let edge = (1.0 - smoothstep(0.135, 0.25, r2))
-             * (1.0 - smoothstep(0.10, 0.245, r2 + 0.054 * swirl));
-    let thickness = sqrt(saturate(1.0 - r2 * 4.0)) * (0.84 + 0.16 * swirl);
-    // Fragment position.w is reciprocal clip W. Apply the displacement
-    // before division, including for a perspective projection.
+    let fuel = max(fire.r, max(fire.g, fire.b)) * fire.a;
+    let front = r * (1.0 + 0.27 * fold) / (0.15 + 0.19 * t);
+    let body = 1.0 - smoothstep(0.42, 1.12, front);
+    let thickness = sqrt(saturate(1.0 - 4.0 * dot(p,p))) * (0.84 + 0.16 * fold);
     let dz = input.cap_zw * (thickness * input.position.w);
     let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
-    let flash = (1.0 - smoothstep(0.0, 0.44, age)) * exp2(-58.0 * r2);
-    let light = fire.rgb * fire.a;
-    let peak = max(light.r, max(light.g, light.b));
-    let tint = input.color.rgb;
-    let hot = mix(tint, vec3f(max(tint.r, max(tint.g, tint.b))), 0.58);
-    let halo = haze.rgb * haze.a * (0.29 - 0.17 * age);
-    // The flash outruns the cooling core. Break the front into lobes
-    // locked to this particle and widen subpixel rims at tactical zoom.
-    let fold = sin(dot(p, vec2f(21.0, 13.0)) + seed.x*6.28 + age*4.0)
-             * sin(dot(p, vec2f(-9.0, 17.0)) + seed.y*6.28 - age*5.0);
-    let fissure = dot(sin(2.4 * flow.yx + rolls * 3.1), vec2f(0.52, 0.48));
-    let radius = length(p) + fold * 0.055 + fissure * 0.027;
-    let front = 0.08 + 0.35 * (1.0 - (1.0-age)*(1.0-age));
-    let width = max(0.075, fwidth(radius));
-    let shell = (1.0 - smoothstep(0.0, width, abs(radius-front))) * (1.0-age);
-    let embers = light * (1.0 + fold * 0.18) * mix(vec3f(1.0), vec3f(1.0,0.72,0.52), age);
-    let emission = tint * (embers + halo) + hot * peak * (flash * 0.86 + shell * 0.45);
-    let opacity = input.color.a * input.alpha * contact(input, depth);
-    let incandescent = mix(vec3f(1.0, 0.48, 0.20), vec3f(1.0),
-        smoothstep(0.05, 0.82, thickness + 0.14 * fold - 0.38 * age));
-    let pockets = smoothstep(-0.46, 0.54, fissure + 0.74 * fold);
-    let ignition = flash * (0.6 + pockets) * vec3f(1.0, 0.88, 0.51);
-    let radiance = emission * incandescent * (0.39 + 0.59 * thickness + 0.36 * pockets)
-        + hot * ignition * peak;
-    // One short-lived streak per lobe. The head pulls ahead of the flash
-    // and the tail shrinks as it cools. Keep it inside the sprite and
-    // filter across a pixel so the thin tip survives zooming out.
-    let axis = seed * inverseSqrt(max(dot(seed, seed), 0.0001));
-    let along = dot(p, axis);
-    let across = abs(dot(p, vec2f(-axis.y, axis.x)));
-    let travel = saturate(age * (3.5 + seed.y));
-    let head = 0.09 + 0.36 * travel * (2.0 - travel);
-    let tail = head * (0.18 + 0.72 * travel);
-    let aa = max(fwidth(across), 0.002);
-    let thread = (1.0 - smoothstep(0.002, 0.009 + aa, across)) * (0.011 / (0.011 + aa));
-    let spark = thread * smoothstep(tail, head, along)
-        * (1.0 - smoothstep(head, head + 0.018, along)) * (1.0 - travel);
-    let energy = radiance * edge * edge + hot * vec3f(5.2, 3.8, 1.7) * spark;
-    return BurstOutput(blast_light(energy, opacity), depth);
+    let flash = exp2(-21.0 * age - 66.0 * dot(p,p));
+    let heat = 1.24 - age * 2.4 - front * 0.94 + fuel * 0.32 + fold * 0.32;
+    let coal = vec3f(0.16, 0.105, 0.072) * (1.0 + 0.51 * fold);
+    let flame = mix(vec3f(1.0, 0.21, 0.024), vec3f(1.0, 0.81, 0.29), smoothstep(0.22, 0.80, heat));
+    let hot = mix(flame, vec3f(1.0, 0.99, 0.85), smoothstep(0.76, 1.25, heat + flash));
+    let color = mix(coal, hot, smoothstep(0.015, 0.36, heat));
+
+    // Two uneven, tapered trails per lobe. Their tips slow while the
+    // glowing tail shortens. Antialias across a pixel at tactical zoom.
+    let angle = seed.x * 6.283185;
+    let axis = vec2f(cos(angle), sin(angle));
+    let fan = vec2f(dot(p, axis), dot(p, vec2f(-axis.y, axis.x)));
+    let along = vec2f(fan.x, -0.6 * fan.x + 0.8 * fan.y);
+    let across = abs(vec2f(fan.y, 0.8 * fan.x + 0.6 * fan.y));
+    let travel = saturate(age * vec2f(3.5 + seed.y, 5.0 - seed.x));
+    let head = 0.10 + vec2f(0.36, 0.22 + 0.10 * seed.y) * travel * (2.0 - travel);
+    let aa = max(fwidth(across), vec2f(0.001));
+    let line = (1.0 - smoothstep(vec2f(0.001), 0.007 + aa, across)) * (0.014 / (0.014 + aa));
+    let trail = smoothstep(head * (0.12 + 0.7 * travel), head, along)
+              * (1.0 - smoothstep(head, head + 0.017, along));
+    let sparks = dot(line * trail, 1.0 - travel);
+    let fade = 1.0 - smoothstep(0.26, 0.75, age);
+    let density = body * (0.54 + 0.46 * fuel) * fade;
+    let mask = contact(input, depth) * input.alpha * input.color.a * (1.0 - smoothstep(0.43, 0.5, r));
+    let power = max(input.color.r, max(input.color.g, input.color.b));
+    let alpha = saturate(density + flash + sparks) * mask * saturate(power);
+    let light = color * density + vec3f(1.0, 0.95, 0.75) * flash + vec3f(1.0, 0.69, 0.26) * sparks;
+    let tint = input.color.rgb / max(power, 0.001);
+    return BurstOutput(vec4f(tint * light * (alpha / max(0.001, density + flash + sparks)), alpha), depth);
 }
 
 // Keep all new emission inside the authored mask. Phase is emitter age and

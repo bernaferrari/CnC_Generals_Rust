@@ -129,8 +129,7 @@ fn vs_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     return out;
 }
 
-@vertex
-fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+fn field_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     // Impact billboards centered on the surface otherwise lose their hottest
     // half to the depth test. Raise only the drawn core within the fade band.
     // Unaffected fields carry the neutral plane (0, 0, 0, 1).
@@ -149,6 +148,26 @@ fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     // The field fragment uses this varying for phase and age instead of XYZ.
     output.world_position = particle.uv_rect.xyz;
     output.color = vec4<f32>(particle.color.rgb * particle.uv_rect.w, particle.color.a);
+    return output;
+}
+
+@vertex
+fn vs_field(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    return field_sprite(vertex, particle);
+}
+
+// Reserve room for ejecta outside the dense core. The extra area falls
+// away for large explosions and for flat decals. Leave simulation bounds alone.
+@vertex
+fn vs_burst(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
+    var sprite = particle;
+    let small = smoothstep(2.0, 5.0, particle.size.y) * (1.0 - smoothstep(12.0, 46.0, particle.size.y));
+    if particle.billboard > 0.5 && uniforms.source_z_up != 0u {
+        sprite.size *= 1.0 + 1.15 * small;
+    }
+    var output = field_sprite(vertex, sprite);
+    // Keep the original depth extent so streaks cannot reach through walls.
+    output.cap_zw *= particle.size.y / max(0.001, sprite.size.y);
     return output;
 }
 

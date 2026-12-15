@@ -744,3 +744,25 @@ fn dest_blend_sets_sort_flag_without_using_header_attrs_as_sort_level() {
         model.sort_level
     ));
 }
+
+#[test]
+fn cutout_only_mesh_does_not_extrude_a_solid_shadow_volume() {
+    use crate::rendering::shader_system::AlphaTestType;
+    let mut model = MeshModelClass::new("foliage");
+    model.triangles.push(W3dTriangleStruct {
+        vindex: [0, 1, 2],
+        attributes: 0,
+        normal: W3dVectorStruct { x: 0.0, y: 0.0, z: 1.0 },
+        distance: 0.0,
+    });
+    let mut pass = MaterialPassClass::new();
+    pass.shader.set_alpha_test(AlphaTestType::Enable);
+    model.material_passes.push(pass);
+    let mut mesh = MeshClass::new();
+    mesh.model = Some(Arc::new(model));
+    assert!(!mesh.has_opaque_shadow_geometry());
+
+    let model = Arc::get_mut(mesh.model.as_mut().unwrap()).unwrap();
+    model.material_passes.push(MaterialPassClass::new());
+    assert!(mesh.has_opaque_shadow_geometry());
+}

@@ -641,6 +641,11 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     }
     color_rgb = clamp(color_rgb, vec3<f32>(0.0, 0.0, 0.0), vec3<f32>(1.0, 1.0, 1.0));
     let final_alpha = clamp(layers.alpha * alpha_scale, 0.0, 1.0);
+    // W3D cutouts can write opaque depth with blending disabled. The
+    // pipeline zeros the reference for materials without ALPHATEST.
+    if final_alpha < (96.0 / 255.0) * alpha_override {
+        discard;
+    }
     var object_color = vec4<f32>(color_rgb, final_alpha);
 
     if lighting.fog_params.z > 0.0 {

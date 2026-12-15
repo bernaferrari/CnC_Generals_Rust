@@ -35,6 +35,21 @@ pub(super) struct ParticleCamera {
 }
 
 impl ParticleCamera {
+    /// Effects draw in full-attachment passes, while opaque geometry uses the
+    /// tactical viewport. Map NDC into that rectangle without changing Z or W.
+    pub(super) fn attachment_projection(
+        projection: Mat4,
+        min: glam::Vec2,
+        max: glam::Vec2,
+    ) -> Mat4 {
+        let extent = max - min;
+        let offset = min + max - glam::Vec2::ONE;
+        let mut clip = Mat4::from_scale(Vec3::new(extent.x, extent.y, 1.0));
+        clip.w_axis.x = offset.x;
+        clip.w_axis.y = -offset.y;
+        clip * projection
+    }
+
     pub(super) fn sea_mirror(
         view: Mat4,
         projection: Mat4,
@@ -95,6 +110,24 @@ impl ParticleCamera {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particle_attachment_matches_offset_tactical_view_and_keeps_depth() {
+        use glam::{Vec2, Vec4};
+        let proj = Mat4::perspective_rh(0.8, 1.6, 10., 12000.);
+        assert_eq!(ParticleCamera::attachment_projection(proj, Vec2::ZERO, Vec2::ONE), proj);
+        let min = Vec2::new(0.1, 0.05);
+        let max = Vec2::new(0.9, 0.75);
+        let adjusted = ParticleCamera::attachment_projection(proj, min, max);
+        for z in [-32., -450., -6000.] {
+            let point = Vec4::new(7., -5., z, 1.);
+            let pixel = |p: Vec4| Vec2::new(1. + p.x / p.w, 1. - p.y / p.w) * 0.5;
+            let original = proj * point;
+            let mapped = adjusted * point;
+            assert_eq!((original.z, original.w), (mapped.z, mapped.w));
+            assert!(pixel(mapped).abs_diff_eq(min + pixel(original) * (max - min), 1e-6));
+        }
+    }
 
     #[test]
     fn sea_particle_camera_reflects_above_water_and_applies_clip_flip() {

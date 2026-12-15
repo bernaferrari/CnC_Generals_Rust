@@ -540,7 +540,19 @@ fn test_alpha_test_discard_gated_on_shader_bit() {
     let disabled = ShaderClass::from_w3d_shader(&raw(AlphaTestType::Disable as u8));
     assert!(!gated(&disabled).contains("96.0 / 255.0"));
 
-    // Sources that never carry the constant (opaque/additive routes) pass
+    // Opaque and skinned foliage need cutout depth even with One/Zero blending.
+    for mesh in [
+        include_str!("../src/rendering/shader_system/opaque.wgsl"),
+        include_str!("../src/rendering/shader_system/skinned.wgsl"),
+    ] {
+        use ww3d_renderer_3d::rendering::wgpu_renderer::wgpu_pipeline_manager::gate_alpha_test_discard;
+        let cutout = gate_alpha_test_discard(&enabled, Cow::Borrowed(mesh));
+        assert!(cutout.contains("96.0 / 255.0") && cutout.contains("discard;"));
+        let solid = gate_alpha_test_discard(&disabled, Cow::Borrowed(mesh));
+        assert!(!solid.contains("96.0 / 255.0"));
+    }
+
+    // Sources that never carry the constant (such as additive passes) pass
     // through unchanged regardless of the bit.
     let plain = Cow::<str>::Borrowed("fn fs_main() -> @location(0) vec4<f32> { return out; }\n");
     assert_eq!(

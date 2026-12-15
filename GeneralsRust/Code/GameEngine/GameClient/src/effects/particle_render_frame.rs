@@ -145,7 +145,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
     ])) {
         FieldShader::Foam { motion: 1., density: 1. }
     } else if (texture("EXCloud01.tga") && matches(&[
-        "InfantryDustTrails", "ChimneySmokeSmall", "ChimneySmoke", "SmokeSmall",
+        "BuggyMissileExplosionSmoke", "InfantryDustTrails", "ChimneySmokeSmall", "ChimneySmoke", "SmokeSmall",
         "SmokeFactionLarge", "SmokeFactionMedium", "SmokeFactionSmall", "SmokeLarge01",
         "DozerSmokeLight", "DozerSmokeHeavy", "GLAPowerPlantDamagedSmoke", "GLAPowerPlantSmoke",
         "StructureDamagedSmoke", "CoolingTowerSteam", "SteamVentTower", "SteamVent",
@@ -160,7 +160,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         "BuildUpSmokeRed", "SteamLarge", "SteamMedium", "SteamSmall",
         "LocomotiveSteamRight", "LocomotiveSteamLeft", "BuildingSnowDust",
     ])) || (texture("EXSmokNew1.tga") && matches(&[
-        "AutoSmokeSmall01", "AutoSmokeMedium01", "AutoSmokeLarge01", "SmokeDamaged",
+        "PatriotMissileDetonationExplosionSmk", "AutoSmokeSmall01", "AutoSmokeMedium01", "AutoSmokeLarge01", "SmokeDamaged",
         "SmokeBuildingSmall", "SmokeSmallContinuous01", "SmokeSmallContinuousBlack",
         "SmokeBurningBarricade01", "SmokeBurningBarricade02", "airCarrierSmoke", "airCarrierDeckSmoke",
     ])) || (texture("EXSmokePuf07.tga") && matches(&[
@@ -1190,6 +1190,11 @@ impl ParticleRenderFrame {
         }
     }
 
+    /// Apply the same clip transform as decals and heat haze after scene culling.
+    pub fn set_attachment_projection(&mut self, projection: [[f32; 4]; 4]) {
+        self.uniforms.projection_matrix = projection;
+    }
+
     pub fn needs_soft_depth(&self) -> bool {
         self.batches.iter().any(|b| b.field != FieldShader::Classic
             && matches!(b.shader_type, ParticleShaderType::Alpha | ParticleShaderType::Additive)
@@ -1466,7 +1471,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         light.set(ScatterLight::default());
     }
     let burst = FieldShader::Burst { motion: 1., density: 1. };
-    // A second lobe should use only the remaining channel headroom.
+    // Overlapping premultiplied lobes absorb the background in proportion to coverage.
     backdrop.set(Color::TRANSPARENT);
     occluder.set(0.99); // Standing sprites, clear depth behind both lobes.
     for style in [burst, FieldShader::Fireball] {
@@ -1478,11 +1483,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         for (a, b) in one.chunks_exact(4).zip(pair.chunks_exact(4)) {
             if (36..200).contains(&a[2]) {
                 let v = f32::from(a[2]);
-                let used = if style == FieldShader::Fireball {
-                    f32::from(a[3])
-                } else {
-                    v
-                };
+                let used = f32::from(a[3]);
                 assert!((f32::from(b[2]) - v * (2. - used / 255.)).abs() <= 2., "{style:?} {v} -> {}", b[2]);
                 samples += 1;
             }
@@ -1491,12 +1492,16 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     }
     // A screen-only blend would leave this white background unchanged.
     backdrop.set(Color::WHITE);
+    let impact = draw(80, burst, "AnthraxFieldLarge");
+    assert!(impact.chunks_exact(4).filter(|p| p[0] > p[2].saturating_add(20)).count() > 100);
     let snow = draw(80, FieldShader::Fireball, "AnthraxFieldLarge");
     assert!(snow.chunks_exact(4).any(|p| p[0].abs_diff(p[2]) > 10));
     assert_eq!(&snow[..3], &[255; 3]);
     backdrop.set(Color::BLACK);
     // A roof at increasing distances behind a puff should reveal it gradually.
     soft.set(true);
+    // Validate the debris pipeline against a read-only scene depth attachment.
+    let _ = draw(80, FieldShader::Cutout { motion: 1., density: 1. }, "exgenbit02.tga");
     let mut previous = 0;
     occluder.set(0.5);
     let touching = draw(80, FieldShader::Auto, "StructureCollapseFinalShockwave");

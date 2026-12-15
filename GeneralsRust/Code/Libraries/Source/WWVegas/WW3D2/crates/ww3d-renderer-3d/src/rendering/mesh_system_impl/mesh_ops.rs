@@ -369,6 +369,13 @@ impl MeshClass {
             return false;
         }
         let pass_is_opaque = |pass: &MaterialPassClass| {
+            // Stencil volumes extrude whole triangles. A leaf card with a
+            // binary coverage mask would shadow the sky through its holes.
+            if pass.shader.get_alpha_test()
+                == crate::rendering::shader_system::AlphaTestType::Enable
+            {
+                return false;
+            }
             let blend = pass.shader.blend_mode();
             let blend_opaque = !matches!(
                 blend,

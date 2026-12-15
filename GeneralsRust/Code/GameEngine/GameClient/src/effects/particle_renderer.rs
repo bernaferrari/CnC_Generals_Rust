@@ -806,6 +806,8 @@ pub struct ParticleRenderer {
     radiance_pipeline: wgpu::RenderPipeline,
     alpha_pipeline: wgpu::RenderPipeline,
     alpha_test_pipeline: wgpu::RenderPipeline,
+    read_only_alpha_test_pipeline: wgpu::RenderPipeline,
+    read_only_cutout_pipeline: wgpu::RenderPipeline,
     multiply_pipeline: wgpu::RenderPipeline,
     decal_pipeline: wgpu::RenderPipeline,
     decal_modulate_pipeline: wgpu::RenderPipeline,
@@ -1165,9 +1167,9 @@ impl ParticleRenderer {
         let additive = |label, vs, fs| luminous(label, vs, fs, blend(SrcAlpha, One));
         let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
         // Fireballs also absorb background light so their hot folds remain
-        // visible over bright snow. Brief bursts only fill unused headroom.
+        // visible over bright snow. Small bursts use the same premultiplied coverage.
         let fireball_pipeline = luminous("Fireball", "vs_field", "fs_fireball", blend(One, OneMinusSrcAlpha));
-        let burst_pipeline = luminous("Impact burst", "vs_field", "fs_burst", blend(OneMinusDst, One));
+        let burst_pipeline = luminous("Impact burst", "vs_burst", "fs_burst", blend(One, OneMinusSrcAlpha));
         let screen = |label, vs, fs| luminous(label, vs, fs, blend(OneMinusDst, One));
         let flame_pipeline = screen("Flame", "vs_flame", "fs_flame");
         let ripple_pipeline = additive("Ripple", "vs_field", "fs_ripple");
@@ -1237,7 +1239,7 @@ impl ParticleRenderer {
         let foam_pipeline = alpha("Foam", "vs_soft", "fs_foam");
 
         // Create alpha test pipeline
-        let alpha_test = |vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let alpha_test = |vs, fs, write_depth| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Particle Alpha Test Pipeline"),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -1265,7 +1267,7 @@ impl ParticleRenderer {
             },
             depth_stencil: Some(wgpu::DepthStencilState {
                 format: depth_format,
-                depth_write_enabled: Some(true), // Alpha test writes depth
+                depth_write_enabled: Some(write_depth),
                 depth_compare: Some(wgpu::CompareFunction::LessEqual),
                 stencil: wgpu::StencilState::default(),
                 bias: wgpu::DepthBiasState::default(),
@@ -1274,8 +1276,12 @@ impl ParticleRenderer {
             multiview_mask: None,
             cache: None,
         });
-        let alpha_test_pipeline = alpha_test("vs_main", "fs_main");
-        let cutout_pipeline = alpha_test("vs_soft", "fs_cutout");
+        let alpha_test_pipeline = alpha_test("vs_main", "fs_main", true);
+        let cutout_pipeline = alpha_test("vs_soft", "fs_cutout", true);
+        // Debris shares the soft particle pass with smoke. Its sampled depth
+        // attachment must remain read-only for every pipeline in that pass.
+        let read_only_alpha_test_pipeline = alpha_test("vs_main", "fs_main", false);
+        let read_only_cutout_pipeline = alpha_test("vs_soft", "fs_cutout", false);
 
         // Create multiply pipeline
         let multiply = |vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -1570,6 +1576,8 @@ impl ParticleRenderer {
             radiance_pipeline,
             alpha_pipeline,
             alpha_test_pipeline,
+            read_only_alpha_test_pipeline,
+            read_only_cutout_pipeline,
             multiply_pipeline,
             decal_pipeline,
             decal_modulate_pipeline,
@@ -1804,9 +1812,11 @@ impl ParticleRenderer {
                         });
                     }
                     ParticleShaderType::AlphaTest => {
-                        render_pass.set_pipeline(match field {
-                            FieldShader::Cutout { .. } => &self.cutout_pipeline,
-                            _ => &self.alpha_test_pipeline,
+                        render_pass.set_pipeline(match (depth.is_some(), field) {
+                            (true, FieldShader::Cutout { .. }) => &self.read_only_cutout_pipeline,
+                            (true, _) => &self.read_only_alpha_test_pipeline,
+                            (false, FieldShader::Cutout { .. }) => &self.cutout_pipeline,
+                            (false, _) => &self.alpha_test_pipeline,
                         });
                     }
                     ParticleShaderType::Multiply => {

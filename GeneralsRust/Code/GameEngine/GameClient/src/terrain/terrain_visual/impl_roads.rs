@@ -664,115 +664,107 @@ impl TerrainVisualImpl {
             .collect()
     }
 
+    // W3DRoadBuffer::insertTee, offsetH and offset3Way. Each endpoint
+    // points away from the junction regardless of map segment order.
+    fn shape_runtime_tee(
+        segments: &mut [RuntimeRoadVisualSegment],
+        miters: &mut [[Option<super::w3d_overlay_mesh::RoadMiter>; 2]],
+        arms: &[(usize, usize, Vec2); 3],
+        join: &mut RuntimeRoadVisualSegment,
+    ) {
+        let [a, b, c] = *arms;
+        let (a, b, c) = [(c, b, a), (a, c, b), (a, b, c)]
+            .into_iter()
+            .min_by(|(a, b, _), (x, y, _)| a.2.dot(b.2).total_cmp(&x.2.dot(y.2)))
+            .unwrap();
+        let Some(up) = (b.2 - a.2).try_normalize() else {
+            return;
+        };
+        let mirror = up.perp_dot(c.2) < 0.0;
+        let tee = up.perp() * if mirror { -1.0 } else { 1.0 };
+        let (left, right, branch, reach) = if up.dot(c.2).abs() > 0.5 {
+            let flip = tee.perp_dot(c.2) > 0.0;
+            join.template_name = if flip { "__SYNTH_H_FLIP__" } else { "__SYNTH_H__" }.into();
+            let (left, right) = if flip != mirror { (2.05, 0.46) } else { (0.46, 2.05) };
+            let arm = if flip { tee + tee.perp() } else { tee - tee.perp() };
+            (left, right, arm.normalize(), 2.10)
+        } else {
+            (1.0, 1.0, tee, 1.0)
+        };
+        let anchor = (Vec3::from_array(join.start) + Vec3::from_array(join.end)) * 0.5;
+        let origin = Self::runtime_ground_from_point(anchor);
+        let half = join.width * 0.5;
+        join.start = anchor.to_array();
+        join.end = Self::runtime_point_from_ground(origin + tee * half, anchor.y);
+        for ((index, side, _), axis, distance) in
+            [(a, -up, left), (b, up, right), (c, branch, reach)]
+        {
+            let center = origin + axis * (half * distance);
+            let segment = &mut segments[index];
+            let point = if side == 0 { &mut segment.start } else { &mut segment.end };
+            *point = Self::runtime_point_from_ground(center, point[1]);
+            let normal = axis.perp() * (half * join.width_in_texture)
+                * if side == 0 { 1.0 } else { -1.0 };
+            miters[index][side] = Some(super::w3d_overlay_mesh::RoadMiter {
+                top: (center + normal).to_array(),
+                bottom: (center - normal).to_array(),
+            });
+        }
+    }
+
     fn synthesize_runtime_intersection_segments(
-        ordered_segments: &[RuntimeRoadVisualSegment],
+        ordered_segments: &mut [RuntimeRoadVisualSegment],
+        miters: &mut [[Option<super::w3d_overlay_mesh::RoadMiter>; 2]],
         topology: &[RuntimeRoadEndpointTopology],
     ) -> Vec<RuntimeRoadVisualSegment> {
-        let mut candidates: BTreeMap<(u32, i32, i32, i32), RuntimeRoadIntersectionCandidate> =
-            BTreeMap::new();
-        for (index, segment) in ordered_segments.iter().enumerate() {
-            let Some(topology) = topology.get(index).copied() else {
-                continue;
-            };
-
-            let road_width = if segment.width.is_finite() && segment.width > 0.1 {
+        let mut candidates = BTreeMap::new();
+        for (index, (segment, ends)) in ordered_segments.iter().zip(topology).enumerate() {
+            let width = if segment.width.is_finite() && segment.width > 0.1 {
                 segment.width
             } else {
                 8.0
             };
-            let width_in_texture = segment.width_in_texture.max(0.0);
-
-            let start = Vec3::from_array(segment.start);
-            if let Some(kind) =
-                RuntimeRoadIntersectionKind::from_endpoint_count(topology.start_count)
-            {
-                let mut direction = Vec3::from_array(segment.end) - start;
+            let texture_width = segment.width_in_texture.max(0.0);
+            for (side, point, other, count) in [
+                (0, segment.start, segment.end, ends.start_count),
+                (1, segment.end, segment.start, ends.end_count),
+            ] {
+                let Some(kind) = RuntimeRoadIntersectionKind::from_endpoint_count(count) else {
+                    continue;
+                };
+                let anchor = Vec3::from_array(point);
+                let mut direction = Vec3::from_array(other) - anchor;
                 direction.y = 0.0;
-                if direction.length_squared() > 1.0e-6 {
-                    direction = direction.normalize();
-                    let key = (
-                        segment.road_type_id,
-                        Self::quantize_runtime_road_coord(start.x),
-                        Self::quantize_runtime_road_coord(start.y),
-                        Self::quantize_runtime_road_coord(start.z),
-                    );
-                    candidates
-                        .entry(key)
-                        .and_modify(|entry| {
-                            entry.add_contribution(
-                                start,
-                                road_width,
-                                width_in_texture,
-                                direction,
-                                kind,
-                            );
-                        })
-                        .or_insert_with(|| {
-                            RuntimeRoadIntersectionCandidate::new(
-                                segment.road_type_id,
-                                kind,
-                                start,
-                                road_width,
-                                width_in_texture,
-                                direction,
-                            )
-                        });
+                if direction.length_squared() <= 1.0e-6 {
+                    continue;
                 }
-            }
-
-            let end = Vec3::from_array(segment.end);
-            if let Some(kind) = RuntimeRoadIntersectionKind::from_endpoint_count(topology.end_count)
-            {
-                let mut direction = Vec3::from_array(segment.start) - end;
-                direction.y = 0.0;
-                if direction.length_squared() > 1.0e-6 {
-                    direction = direction.normalize();
-                    let key = (
-                        segment.road_type_id,
-                        Self::quantize_runtime_road_coord(end.x),
-                        Self::quantize_runtime_road_coord(end.y),
-                        Self::quantize_runtime_road_coord(end.z),
-                    );
-                    candidates
-                        .entry(key)
-                        .and_modify(|entry| {
-                            entry.add_contribution(
-                                end,
-                                road_width,
-                                width_in_texture,
-                                direction,
-                                kind,
-                            );
-                        })
-                        .or_insert_with(|| {
-                            RuntimeRoadIntersectionCandidate::new(
-                                segment.road_type_id,
-                                kind,
-                                end,
-                                road_width,
-                                width_in_texture,
-                                direction,
-                            )
-                        });
-                }
+                direction = direction.normalize();
+                let key = (segment.road_type_id, point.map(Self::quantize_runtime_road_coord));
+                let (_, arms) = candidates.entry(key)
+                    .and_modify(|(join, _): &mut (RuntimeRoadIntersectionCandidate, _)| {
+                        join.add_contribution(anchor, width, texture_width, direction, kind);
+                    })
+                    .or_insert_with(|| (RuntimeRoadIntersectionCandidate::new(
+                        segment.road_type_id, kind, anchor, width, texture_width, direction,
+                    ), Vec::new()));
+                arms.push((index, side, Self::runtime_ground_from_point(direction)));
             }
         }
 
         let mut synthesized = Vec::new();
-        for candidate in candidates.into_values() {
-            let Some(synthetic) = candidate.into_runtime_segment() else {
+        for (candidate, arms) in candidates.into_values() {
+            let Some(mut join) = candidate.into_runtime_segment() else {
                 continue;
             };
-
-            synthesized.push(RuntimeRoadVisualSegment {
-                template_name: if synthetic.template_name.ends_with("_FourWay") {
-                    "__SYNTH_FOUR_WAY__".to_string()
-                } else {
-                    "__SYNTH_TEE__".to_string()
-                },
-                width_in_texture: synthetic.width_in_texture,
-                ..synthetic
-            });
+            if join.template_name.ends_with("_FourWay") {
+                join.template_name = "__SYNTH_FOUR_WAY__".into();
+            } else {
+                join.template_name = "__SYNTH_TEE__".into();
+                if let Ok(three) = arms.as_slice().try_into() {
+                    Self::shape_runtime_tee(ordered_segments, miters, three, &mut join);
+                }
+            }
+            synthesized.push(join);
         }
 
         synthesized
@@ -800,11 +792,12 @@ impl TerrainVisualImpl {
 
         let mut ordered_road_segments = Self::order_runtime_road_segments(road_segments);
         let endpoint_topology = Self::compute_runtime_road_topology(&ordered_road_segments);
+        let mut miters = Self::insert_runtime_curve_segments(&mut ordered_road_segments, &endpoint_topology);
         let synthetic_road_segments = Self::synthesize_runtime_intersection_segments(
-            &ordered_road_segments,
+            &mut ordered_road_segments,
+            &mut miters,
             &endpoint_topology,
         );
-        let miters = Self::insert_runtime_curve_segments(&mut ordered_road_segments, &endpoint_topology);
         let (alpha_join_segments, road_stackings) =
             Self::synthesize_runtime_cross_type_join_segments(
                 &ordered_road_segments,
@@ -909,10 +902,11 @@ impl TerrainVisualImpl {
                 );
             }
             if let Some(segment) = self.road_system.get_segment_mut(segment_id) {
-                let synthetic_kind = if road_segment.template_name == "__SYNTH_FOUR_WAY__" {
-                    RoadSyntheticIntersectionKind::FourWay
-                } else {
-                    RoadSyntheticIntersectionKind::Tee
+                let synthetic_kind = match road_segment.template_name.as_str() {
+                    "__SYNTH_FOUR_WAY__" => RoadSyntheticIntersectionKind::FourWay,
+                    "__SYNTH_H__" => RoadSyntheticIntersectionKind::ThreeWayH,
+                    "__SYNTH_H_FLIP__" => RoadSyntheticIntersectionKind::ThreeWayHFlip,
+                    _ => RoadSyntheticIntersectionKind::Tee,
                 };
                 segment.properties.texture_override = Some(format!(
                     "RoadTypeId={} WidthInTexture={:.3} SyntheticIntersection={:?}",
