@@ -81,8 +81,10 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     if ((flags & 4) != 0) {
         let time = select(0.0, camera.time, (flags & 8) != 0);
         swell = water_swell(in.world_position.xz, time);
+        let flow = water_flow(in.world_position, in.depth, swell);
+        swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
         if (river.is_trapezoid > 0.5) {
-            let surface = wind_sea(in.world_position.xz, time, swell);
+            let surface = wind_sea(in.world_position.xz, time, swell, flow);
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, in.depth, (flags & 16) != 0);

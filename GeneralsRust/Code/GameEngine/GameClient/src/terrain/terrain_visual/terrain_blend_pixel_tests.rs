@@ -100,7 +100,7 @@ fn three_way_blend_setting_changes_actual_terrain_pixels() {
             [0.0, 2.0, 0.0, 0.0], [-1.0, -1.0, 0.5, 1.0],
         ]);
         let uniforms = TerrainUniforms {
-            pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(),
+            pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
             view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
             projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0; 4],
             time: 0.0, grid_center_step: [0.0; 3], grid_footprint: [0.0; 4], grid_tiles: [0; 16], grid_row: [0.; 4], fog_color: [0.0; 4], fog_range: [0.0; 4],
@@ -331,7 +331,7 @@ fn render_live_terrain_visual_with_transform(
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
-        pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(),
+        pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: 0.0,

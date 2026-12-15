@@ -30,6 +30,7 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.missing_skybox_textures.clear();
         self.skybox_view_faces = (0, 0);
         self.surface_wakes = [[0.; 4]; 4];
+        self.water_history = WaterHistory::default();
         self.coastal_rocks = [[0.; 4]; 8];
         self.dynamic_lights = Arc::default();
         self.dynamic_light_revision = self.dynamic_light_revision.wrapping_add(1);
@@ -356,6 +357,7 @@ impl TerrainVisualImpl {
                 pulses: self.surface_pulses(),
                 wakes: self.surface_wakes,
                 coastal_rocks: self.coastal_rocks,
+                wash: self.water_history.samples,
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };
 
@@ -446,6 +448,7 @@ struct TerrainUniforms {
     pulses: [[[f32; 4]; 2]; 4],
     wakes: [[f32; 4]; 4],
     coastal_rocks: [[f32; 4]; 8],
+    wash: WashSamples,
 }
 
 impl TerrainVisualImpl {

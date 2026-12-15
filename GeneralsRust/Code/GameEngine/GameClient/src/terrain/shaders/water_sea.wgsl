@@ -84,10 +84,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let flags = i32(camera.position.w);
     let enhanced = (flags & 4) != 0;
     var swell = vec3f(0.0);
+    var flow = vec3f(0.);
     var bump_uv_a = in.world_position.xz * 0.0115 + drift_a;
     var bump_uv_b = in.world_position.xz * 0.0067 + drift_b;
     if (enhanced) {
         swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
+        flow = water_flow(in.world_position, in.depth, swell);
+        swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
         bump_uv_a += swell.xy;
         bump_uv_b -= swell.yx;
     }
@@ -99,7 +102,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     var surface: WindSea;
     if (enhanced) {
-        surface = wind_sea(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0), swell);
+        surface = wind_sea(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0), swell, flow);
         duv -= surface.slope * 0.041;
     }
 

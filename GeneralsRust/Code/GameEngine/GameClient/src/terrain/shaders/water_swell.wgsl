@@ -13,6 +13,8 @@ struct Camera {
     pulses: array<array<vec4f, 2>, 4>,
     wakes: array<vec4f, 4>,
     coastal_rocks: array<vec4f, 8>,
+    wash: array<array<vec4f, 4>, 3>,
+    wash_weights: vec4f,
 }
 // Continuous across patch boundaries and independent of the camera. Long
 // oblique waves bend the original texture coordinates. The shorter pair
@@ -79,16 +81,56 @@ fn sea_opacity(coverage: f32, material: f32, depth: f32) -> f32 {
     return 1.0 - (1.0 - surface) * exp(-0.18 * path);
 }
 
-fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
+// Horizontal outflow and agitation in world space. Old pressure samples
+// expand where they were deposited, independently of the current aircraft.
+fn pressure_at(p: vec3f, src: vec4f, age: f32) -> vec3f {
+    let delta = (p - src.xyz) / abs(src.w);
+    let offset = delta.xz / (1.0 + 0.62 * age);
+    let envelope = saturate(1.0 - dot(offset, offset));
+    let clearance = saturate(1.0 - abs(delta.y) * select(1.8, 0.30, src.w > 0.0));
+    let power = clearance * envelope * envelope;
+    return vec3f(offset * 3.0, 1.0) * power;
+}
+
+fn water_flow(p: vec3f, depth: f32, swell: vec3f) -> vec3f {
+    if ((u32(camera.position.w) & 8u) == 0u) { return vec3f(0.); }
+    var flow = vec3f(0.);
+    let point = p + vec3f(swell.x, 0., swell.y) * 14.;
+    for (var i = 0u; i < 4u; i++) {
+        let src = camera.wakes[i];
+        if (src.w == 0.) { break; }
+        flow += pressure_at(point, src, 0.);
+    }
+    for (var j = 0u; j < 3u; j++) {
+        let weight = camera.wash_weights[j];
+        if (weight <= 0.) { continue; }
+        let age = (f32(j) + camera.wash_weights.w) / 3.;
+        for (var i = 0u; i < 4u; i++) {
+            let src = camera.wash[j][i];
+            if (src.w <= 0.) { break; }
+            flow += pressure_at(point, src, age) * weight * 0.72;
+        }
+    }
+    if (flow.z <= 0.) { return vec3f(0.); }
+    // Lose energy in the last shallow strip. Unknown depths are open water.
+    let wet = select(smoothstep(0.0, 1.8, depth), 1., depth < 0.);
+    let gust = sea_facets(p.xz * 0.093 + swell.yx + camera.time * vec2f(-0.37, 0.58));
+    return vec3f(flow.xy + gust * flow.z * 0.36, flow.z)
+        * (wet / (1. + 0.55 * flow.z));
+}
+
+fn wind_sea(p: vec2f, time: f32, swell: vec3f, flow: vec3f) -> WindSea {
     // A slow pressure field changes crest spacing and direction. The second
     // field stays on the seabed, so light patches do not slide with the wind.
     let pressure = sea_facets(p * 0.0061 - time * vec2f(0.011, 0.021));
     let shelf = sea_facets(p * 0.0127 + 0.49 * sea_facets(p * 0.023));
-    let wind = smoothstep(-0.75, 0.83, pressure.x + 0.43 * pressure.y + swell.x);
+    let wind = saturate(smoothstep(-0.75, 0.83, pressure.x + 0.43 * pressure.y + swell.x) + flow.z * 0.74);
     // A group travels more slowly than its crests. Offset each crossing
     // train separately so neighbouring crests cannot repeat a whole row.
     let group = sea_facets(p * 0.026 - time * vec2f(0.048, 0.103) + pressure * 0.46);
-    let q = p + 12.0 * swell.xy + 22.0 * pressure;
+    // Advect the existing wave trains and steepen their short crests.
+    // This same slope drives mirror distortion, glints and breaking foam.
+    let q = p + 12.0 * swell.xy + 22.0 * pressure - flow.xy * 7.0;
     let offsets = vec4f(group, group.y - group.x, group.x + group.y);
     let phase = q.x * vec4f(0.025, 0.124, -0.086, 0.225)
               + q.y * vec4f(0.084, 0.108, 0.212, 0.291) + offsets * 2.2
@@ -107,7 +149,10 @@ fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
     let rough = (chop + 0.68 * fine) * mix(0.058, 0.204, wind);
     let height = dot(waves, vec4f(0.31, 0.28, 0.23, 0.18))
                + 0.19 * group.x + 0.12 * chop.x;
-    return WindSea(tilt * (0.63 + 0.59 * wind) + rough, height, wind,
+    let turbulence = flow.z * (0.26 * chop + 0.17 * fine);
+    let compression = dot(flow.xy, tilt) * 1.65 + flow.z * (0.15 + 0.25 * chop.x);
+    return WindSea(tilt * (0.63 + 0.59 * wind) + rough + turbulence + flow.xy * 0.16,
+                   height + compression, wind,
                    0.54 * chop.y + 0.46 * fine.x, 0.65 * shelf.x + 0.35 * shelf.y);
 }
 
@@ -192,18 +237,6 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
         foam += 0.44 * reef * froth;
     }
     if (motion) {
-        for (var i = 0u; i < 4u; i++) {
-            let src = camera.wakes[i];
-            if (src.w == 0.0) { break; }
-            let delta = (src.xyz - p) / abs(src.w);
-            let d = length(delta.xz);
-            let strength = saturate(1.0 - abs(delta.y) * select(1.8, 0.30, src.w > 0.0));
-            if (d < 1.0 && strength > 0.0) {
-                let ring = sin(d * 31.0 - camera.time * 7.0 + detail * 3.0);
-                foam += strength * smoothstep(0.0, 0.38, d) * (1.0 - smoothstep(0.45, 1.0, d))
-                      * (0.21 + 0.19 * ring + 0.15 * detail);
-            }
-        }
         if ((flags & 64u) != 0u) {
             let cell = p.xz * 0.14;
             let seed = fract(sin(dot(floor(cell), vec2f(4.57, 13.71))) * 891.7);

@@ -55,9 +55,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     let flags = i32(camera.position.w);
     if ((flags & 4) != 0) {
         let t = select(0.0, camera.time, (flags & 8) != 0);
-        let swell = water_swell(in.world_position.xz, t);
+        let sea = water_swell(in.world_position.xz, t);
+        let flow = water_flow(in.world_position, in.depth, sea);
+        let swell = vec3f(sea.xy - 0.047 * flow.xy, sea.z);
         let tex = sea_albedo(water_texture, water_sampler, in.tex_coords, in.world_position.xz, swell);
-        let surface = wind_sea(in.world_position.xz, t, swell);
+        let surface = wind_sea(in.world_position.xz, t, swell, flow);
         let rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, in.depth, (flags & 16) != 0);
         return vec4f(surface_response(rgb, in.world_position, surface.detail), sea_opacity(in.alpha, tex.a, in.depth));

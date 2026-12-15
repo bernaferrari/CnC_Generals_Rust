@@ -2772,6 +2772,9 @@ impl CnCGameEngine {
                         };
                         Some([p.x, p.y, p.z, radius])
                     }));
+                if let Some(scene) = &self.last_presentation_frame {
+                    terrain.observe_water_motion(scene.world_env.terrain_motion.frame);
+                }
                 self.render_pipeline.scene_projection(effects, projection_matrix)
             } else {
                 self.render_pipeline.scene_projection(SceneEffects::default(), projection_matrix)
