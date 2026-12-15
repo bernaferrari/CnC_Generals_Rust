@@ -143,16 +143,24 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let seed = in.cell_gain.z;
     let dir = p / max(length(p), 0.001);
     let spray = surface_noise(dir * 5.7 + seed * 63.0 + radial * 2.3);
-    let reach = 0.20 + 0.11 * seed + 0.06 * spray + 0.035 * dir.x;
-    let bowl = 1.0 - smoothstep(0.025, reach, r);
+    let reach = 0.15 + 0.16 * seed + 0.085 * spray + 0.044 * dir.x;
+    // Fold a second off-centre pocket into selected strikes. Break the
+    // downwind rim with short fans of ejecta rather than a circular stamp.
+    let pocket = 1. - smoothstep(0.015, 0.14, length(p - vec2f(0.16, lobe * 0.19) + warp));
+    let split = smoothstep(0.53, 0.84, seed) * pocket;
+    let bowl = max(split, 1.0 - smoothstep(0.025, reach, r));
     let lip = 1.0 - smoothstep(0.006, 0.069, abs(r - reach));
     let debris = smoothstep(0.08, 0.47, fracture + 0.7 * ash + spray);
     let edge = 1.0 - smoothstep(0.32, 0.49, length(p));
-    let soot_mask = soot.a * (0.58 + 0.34 * bowl + 0.24 * lobe - 0.19 * flank);
-    let soil = lip * (0.28 + 0.54 * debris) + 0.32 * debris * smoothstep(reach, 0.43, r);
+    let soot_mask = (0.30 * soot.a + 0.67 * bowl + 0.14 * split)
+        * saturate(0.75 + 0.36 * lobe + 0.21 * ash - 0.23 * flank);
+    let soil = lip * (0.24 + 0.60 * debris) * (1. - split)
+        + 0.43 * debris * smoothstep(reach, 0.43, r) * (0.35 + flank);
     let shade = dot(in.unrotated / max(length(in.unrotated), 0.001), vec2f(-0.6, 0.8));
     let mineral = vec3f(0.43, 0.34, 0.245) * (0.87 + 0.41 * shade + 0.28 * fracture);
-    let carbon = soot.rgb * (0.81 - 0.34 * bowl) + vec3f(0.072, 0.049, 0.034);
+    let wall = bowl * (1. - bowl) * (1. - shade);
+    let carbon = soot.rgb * (0.75 - 0.36 * bowl) + vec3f(0.094, 0.069, 0.049)
+        + wall * vec3f(0.32, 0.24, 0.16);
     let amount = max(0.001, soot_mask + soil);
     let color = (carbon * soot_mask + mineral * soil) / amount;
     return vec4f(color * in.color, saturate(amount * edge * seed));

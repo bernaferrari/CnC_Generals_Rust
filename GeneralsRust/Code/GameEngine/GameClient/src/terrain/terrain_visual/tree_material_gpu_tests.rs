@@ -61,7 +61,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     visual.shroud_gpu.dirty = true;
     visual.sync_shroud_dest_texture();
 
-    let uniforms = TerrainUniforms {
+    let mut uniforms = TerrainUniforms {
         pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(),
         view_proj: Mat4::IDENTITY.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
@@ -75,7 +75,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     let camera = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: Some("tree readback camera"),
         contents: bytemuck::bytes_of(&uniforms),
-        usage: wgpu::BufferUsages::UNIFORM,
+        usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
     });
     visual.terrain_camera_bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("tree readback camera"),
@@ -254,6 +254,24 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         &[64, 64, 64, 96],
         "96 writes one fragment with shroud and C++ push-aside darkening"
     );
+    // Reduced motion still admits local illumination. A wake alone must
+    // neither move the canopy nor supply a light, and Classic must restore.
+    uniforms.camera_position[3] = 4.;
+    queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
+    let still = render(&visual);
+    uniforms.wakes[0] = [0., 1., 0., 8.];
+    queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
+    assert_eq!(render(&visual), still);
+    uniforms.pulses[0] = [[0., 1., 0., 0.1], [10., 0., 0., 0.]];
+    queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
+    let flash = render(&visual);
+    assert!(flash[14] > still[14]);
+    assert_eq!(&flash[12..14], &still[12..14]);
+    assert_eq!(flash[15], still[15]);
+    uniforms.camera_position[3] = 0.;
+    queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
+    assert_eq!(render(&visual), image);
+
     let mut sway = TreeSwayGpuUniform {
         factors: [[0.0; 4]; crate::terrain::tree_buffer::MAX_SWAY_TYPES],
     };

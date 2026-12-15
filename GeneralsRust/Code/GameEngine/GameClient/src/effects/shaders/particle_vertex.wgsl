@@ -224,9 +224,9 @@ fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutp
         let delta = (sample_pos - source.center_inv_range.xyz) * source.center_inv_range.w;
         let fade = max(0.0, 1.0 - dot(delta, delta));
         // A compact bright core illuminates the nearer side of the plume.
-        light += source.rgb.xyz * fade * fade * (0.72 + 0.65 * fade * fade);
+        light += source.rgb.xyz * fade * fade * (0.85 + 0.95 * fade * fade);
     }
     let headroom = max(vec3f(0.0), vec3f(1.0) - particle.color.rgb);
-    output.color = vec4f(particle.color.rgb + headroom * min(light * 0.7, vec3f(0.8)), particle.color.a);
+    output.color = vec4f(particle.color.rgb + headroom * (light / (1. + light)), particle.color.a);
     return output;
 }

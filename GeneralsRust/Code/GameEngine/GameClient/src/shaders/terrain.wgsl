@@ -128,25 +128,33 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     let mode = i32(camera.position.w + 0.5);
     let footprint = max(length(dpdx(in.world_position)), length(dpdy(in.world_position)));
     // World anchors and explicit derivatives keep adjacent chunks in phase.
-    let wx = dpdx(in.world_position);
-    let wy = dpdy(in.world_position);
     var variation = 0.0;
+    var projection = in.world_position;
     var axes = vec3f(0., 1., 0.);
     if ((mode & 4) != 0) {
         let ground = in.world_position.xz;
-        let patch_noise = surface_noise(ground * 0.0127 + surface_noise(ground * 0.041));
-        variation = smoothstep(-0.28, 0.36, patch_noise) * 0.67;
-        let n = max(abs(in.normal) - 0.27, vec3f(0.0));
+        // Drift the secondary projection continuously across map tiles.
+        // The original UVs still own the class mask, borders and alpha.
+        let plane = ground + in.world_position.y * vec2f(0.53, -0.79);
+        let drift = vec2f(surface_noise(plane * 0.0107),
+                          surface_noise(plane.yx * 0.0131 + 41.7));
+        projection += vec3f(drift.x, drift.x - drift.y, drift.y) * vec3f(24., 9., 24.);
+        variation = 0.16 + 0.59 * smoothstep(-0.34, 0.35,
+            surface_noise(plane * 0.021 + drift));
+        let n = max(abs(in.normal) - 0.19, vec3f(0.0));
         let w = n*n*n;
         axes = w / max(0.0001, dot(w, vec3f(1.)));
     }
+    // Differentiate before diverging on material or cliff orientation.
+    let proj_dx = dpdx(projection);
+    let proj_dy = dpdy(projection);
     var final_color = vec4<f32>(0.0);
     if (blend.x > 0.0) {
         let is_blend = in.blend_texture_slot == 0u;
         let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
         let dx = select(ddx, blend_ddx, is_blend);
         let dy = select(ddy, blend_ddy, is_blend);
-        final_color = ground_sample(in.blend_indices.x, uv, dx, dy, in.world_position, wx, wy, axes, variation) * blend.x;
+        final_color = ground_sample(in.blend_indices.x, uv, dx, dy, projection, proj_dx, proj_dy, axes, variation) * blend.x;
     }
     if any(blend.yzw > vec3<f32>(0.0)) {
         for (var i = 1u; i < 4u; i = i + 1u) {
@@ -156,7 +164,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
                 let uv = select(in.tex_coords, in.blend_tex_coords, is_blend);
                 let dx = select(ddx, blend_ddx, is_blend);
                 let dy = select(ddy, blend_ddy, is_blend);
-                final_color = final_color + ground_sample(in.blend_indices[i], uv, dx, dy, in.world_position, wx, wy, axes, variation) * w;
+                final_color = final_color + ground_sample(in.blend_indices[i], uv, dx, dy, projection, proj_dx, proj_dy, axes, variation) * w;
             }
         }
     }
@@ -179,12 +187,14 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let grain = surface_noise(ground * 1.6);
         let mottle = surface_noise(ground * 0.33);
         let blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle);
-        let ripples = sin(dot(ground, vec2f(0.93, 1.24)) + mottle * 2.8);
+        let wind = dot(ground, vec2f(0.93, 1.24)) + dot(projection.xz - ground, vec2f(0.41, 0.29));
+        let ripples = sin(wind + mottle * 1.7) * smoothstep(0.18, 0.69, variation);
         let slope = smoothstep(0.12, 0.58, 1.0 - abs(in.normal.y));
-        let strata = sin(in.world_position.y * 1.5 + mottle * 1.7);
+        let strata = surface_noise(vec2f(dot(projection.xz, vec2f(0.044, 0.037)),
+            projection.y * 0.45 + mottle * 0.31));
         let rock = (1.0 - green) * (1.0 - sand) * (1.0 - snow);
         let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
-            + near * (0.08 * mottle + 0.038 * sand * ripples + 0.054 * slope * strata);
+            + near * (0.08 * mottle + 0.038 * sand * ripples + 0.19 * slope * strata);
         let crystals = snow * fine * (0.077 * smoothstep(0.31, 0.46, grain) - 0.003);
         var stone = a;
         if (in.coastal_exposure.x > 0.0) {
@@ -223,12 +233,14 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             if (source.w == 0.) { break; }
             let d = (source.xyz - in.world_position) * source.w;
             let d2 = dot(d,d);
-            let falloff = max(0., 1. - d2) / (1. + 7. * d2);
+            let inside = max(0., 1. - d2);
+            let falloff = inside * inside / (1. + 4. * d2);
             let facing = saturate(dot(in.normal, d) * inverseSqrt(d2 + 0.035));
-            bounce += max(camera.pulses[i][1].rgb, vec3f(0.)) * falloff * (0.13 + 0.38 * facing);
+            bounce += max(camera.pulses[i][1].rgb, vec3f(0.)) * falloff * (0.22 + 0.49 * facing);
         }
+        let incident = bounce * (0.27 + 0.73 * final_color.rgb);
         lit_color = vec4f(lit_color.rgb + (1. - saturate(lit_color.rgb)) *
-            bounce * (0.23 + 0.77 * final_color.rgb), lit_color.a);
+            incident / (1. + incident), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.
@@ -247,7 +259,8 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     }
     if ((mode & 4) != 0 && fog_span <= 0.0) {
         let haze = 0.125 * smoothstep(360.0, 940.0, distance(camera.position.xyz, in.world_position));
-        let sky = in.color.rgb * vec3f(0.38, 0.46, 0.57);
+        let daylight = in.color.rgb * vec3f(0.38, 0.46, 0.57);
+        let sky = select(daylight, mix(daylight, vec3f(0.11, 0.16, 0.24), 0.56), (mode & 16) != 0);
         lit_color = vec4f(mix(lit_color.rgb, sky, haze), lit_color.a);
     }
     return apply_placement(lit_color, in.world_position.xz);
@@ -310,7 +323,7 @@ fn ground_sample(slot: u32, uv: vec2f, dx: vec2f, dy: vec2f, p: vec3f,
     if (axes.x + axes.z > 0.001) {
         let side = sample_slot(slot, p.zy * 0.019, wx.zy * 0.019, wy.zy * 0.019);
         let front = sample_slot(slot, p.xy * 0.019, wx.xy * 0.019, wy.xy * 0.019);
-        rgb = mix(top, top*axes.y + side.rgb*axes.x + front.rgb*axes.z, 0.83);
+        rgb = top*axes.y + side.rgb*axes.x + front.rgb*axes.z;
     }
     return vec4f(rgb, base.a);
 }

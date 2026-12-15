@@ -89,7 +89,12 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let optical_depth = (blocker + 0.52 * far_fold) * max(0., 1. + 0.38 * billow);
     let transmission = exp2(-1.28 * optical_depth);
     let light = 0.59 + 0.51 * transmission + 0.26 * (puff.a - blocker) + 0.11 * fine;
-    return vec4f(input.color.rgb * puff.rgb * light, alpha);
+    // Lit folds scatter through the thinner rim. Dense interior smoke
+    // absorbs more of the warm pulse than the skylight above it.
+    let rim = saturate(coverage - blocker) * transmission;
+    let warmth = max(0., input.color.r - input.color.b);
+    let scatter = vec3f(1., 0.61, 0.30) * warmth * (0.27 * rim + 0.13 * transmission);
+    return vec4f(input.color.rgb * puff.rgb * light + scatter, alpha);
 }
 
 // A sparse mask of individual grains. Warp its spacing in sprite space,

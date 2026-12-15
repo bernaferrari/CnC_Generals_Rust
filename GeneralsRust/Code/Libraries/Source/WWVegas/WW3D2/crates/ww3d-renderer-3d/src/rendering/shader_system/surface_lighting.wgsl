@@ -226,22 +226,35 @@ fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,
             let ash = smoothstep(0.25, 0.77, value) * sky;
             paint = mix(paint, vec3f(value), damage * (0.18 + 0.22 * soot));
             paint *= 1.0 + damage * (0.13 * ash - 0.34 * soot);
+            // Keep breakup fixed to the model as debris moves. Concentrate
+            // powder on upward-facing rubble, with soot on sheltered faces.
+            let local = (position - model.model[3].xyz) * mat3x3f(
+                model.model[0].xyz, model.model[1].xyz, model.model[2].xyz);
+            let grit = stone_grain(local.xz * 0.91 + local.y * vec2f(0.57, -0.36));
+            let deposit = smoothstep(0.56, 0.98, sky + grit * 0.32) * damage * damage;
+            paint = mix(paint, vec3f(0.33, 0.29, 0.25) * (0.86 + grit), deposit * 0.34);
         }
         // Reduce indirect fill in painted recesses and recover broad sky
         // reflections on polished panels. Leave emissive windows untouched.
         let tone = dot(paint, vec3f(0.25, 0.55, 0.20));
         let recess = (1. - smoothstep(0.04, 0.42, tone)) * (1. - sky * 0.65);
         ambient *= 1. - 0.21 * recess;
-        let sheen = specular_tint * specular_strength * (1. - 0.48 * recess);
+        // Let polished trim keep its sky reflection, while matte paint
+        // and rubber pick up a wider, dimmer highlight. Keep black masks.
+        let polished = gloss * smoothstep(0.08, 0.64, specular_strength);
+        let dust = sky * sky * (1. - polished) * (1. - damage);
+        let sheen = specular_tint * specular_strength * (1. - 0.48 * recess)
+            * (1. - 0.35 * dust);
+        paint += vec3f(0.023, 0.017, 0.011) * dust * recess;
         reflected += sheen * clearcoat * (0.16 * shadow);
         let ray = reflect(-view_dir,normal);
-        let width = mix(0.56, 0.10, gloss);
+        let width = mix(0.56, 0.07, polished);
         let horizon = smoothstep(-width, width, ray.y);
         let sky_color = mix(vec3f(0.58,0.46,0.37), vec3f(0.66,0.83,1.0), horizon);
-        reflected += sheen * ambient * sky_color * (0.12 + 0.55*fresnel + 0.22*gloss*horizon);
+        reflected += sheen * ambient * sky_color * (0.10 + 0.11*polished + 0.58*fresnel + 0.22*gloss*horizon);
         // A subtle grazing response on painted edges. Tint with the original
         // diffuse color so faction paint stays identifiable.
-        reflected += layers.diffuse * ambient * (0.23*fresnel);
+        reflected += layers.diffuse * ambient * ((0.12 + 0.19 * gloss) * fresnel);
     }
     var lit = paint * (ambient + diffuse_sum * shadow) + specular * shadow + reflected;
     if enhanced && lighting.fog_params.z <= 0.0 {
