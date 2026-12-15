@@ -6,10 +6,7 @@ mod road_surface;
 impl TerrainVisualImpl {
     pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
         let Some(map) = &self.height_map else { return Default::default() };
-        let tile = map.get_packed_terrain_tile_at_world(x, y);
-        texture_class_index_from_ndx(tile, &self.source_tile_classes)
-            .and_then(|i| self.source_surfaces.get(i).copied())
-            .unwrap_or_default()
+        surface_at(map, &self.source_surfaces, x, y)
     }
 
     /// Initialize WGPU resources
@@ -457,6 +454,7 @@ impl TerrainVisualImpl {
                     let ground = TerrainReceiverHeight {
                         map,
                         classes: &self.source_tile_classes,
+                        surfaces: &self.source_surfaces,
                     };
                     for (quad, center) in chunk_indices.chunks_exact_mut(6)
                         .zip(cell_centers.iter().step_by(4))
@@ -968,7 +966,7 @@ impl TerrainVisualImpl {
                     if let Some(map) = height_map
                         && !matches!(road.road_type, RoadType::WoodenBridge { .. })
                     {
-                        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes };
+                        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
                         road_surface::conform(&ground, &mut vertices, &mut indices);
                     }
                     Self::apply_road_vertex_static_diffuse(
@@ -1092,6 +1090,7 @@ impl TerrainVisualImpl {
         let ground = TerrainReceiverHeight {
             map: height_map,
             classes: &self.source_tile_classes,
+            surfaces: &self.source_surfaces,
         };
         let baked = self.scorches.update_scorches(&ground, diffuse);
         if baked.vertices.is_empty() || baked.indices.is_empty() {
@@ -3373,7 +3372,7 @@ fn texture_class_index_from_ndx(
         if class.first_tile < 0 || class.num_tiles <= 0 {
             continue;
         }
-        if tile >= class.first_tile && tile < class.first_tile + class.num_tiles {
+        if tile >= class.first_tile && tile < class.first_tile.saturating_add(class.num_tiles) {
             return Some(idx);
         }
     }
@@ -3487,21 +3486,29 @@ fn authored_blend_vertex(
     Some((base_slot, blend_slot, alpha, uv))
 }
 
+fn surface_at(
+    map: &HeightMap,
+    surfaces: &[crate::terrain::scorch_mesh::ImpactSurface],
+    x: f32,
+    y: f32,
+) -> crate::terrain::scorch_mesh::ImpactSurface {
+    surfaces.get(map.get_packed_terrain_tile_at_world(x, y) as usize)
+        .copied().unwrap_or_default()
+}
+
 /// C++ WorldHeightMap caches primary getAlphaUVData's triangle orientation
 /// for the receiver meshes (WorldHeightMap.cpp:2168–2181). Derive the same
 /// orientation from the admitted map and classes so ground and overlays
 /// agree, including after height edits and texture-class replacement.
 struct TerrainReceiverHeight<'a> {
     map: &'a HeightMap,
+    surfaces: &'a [crate::terrain::scorch_mesh::ImpactSurface],
     classes: &'a [TerrainSourceTileClass],
 }
 
 impl ScorchHeightSource for TerrainReceiverHeight<'_> {
     fn impact_surface(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
-        let tile = self.map.get_packed_terrain_tile_at_world(x, y);
-        texture_class_index_from_ndx(tile, self.classes)
-            .map(|i| crate::terrain::scorch_mesh::ImpactSurface::from_tile(&self.classes[i].name))
-            .unwrap_or_default()
+        surface_at(self.map, self.surfaces, x, y)
     }
 
     fn x_extent(&self) -> i32 {

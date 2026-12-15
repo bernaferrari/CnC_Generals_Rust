@@ -334,7 +334,7 @@ fn render_live_terrain_visual_with_transform(
         pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
-        time: 0.0,
+        time: visual.time,
         grid_center_step: visual.build_grid[..3].try_into().unwrap(),
         grid_footprint: visual.build_grid[4..8].try_into().unwrap(),
         grid_tiles: visual.grid_tiles,
@@ -1814,6 +1814,76 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn footprints_outlive_the_visible_pose_without_recording_hidden_steps() {
+    crate::test_support::ensure_ambient_host();
+    let adapter = pollster::block_on(wgpu::Instance::default().request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Snow".into(),
+    }, [200; 3])];
+    let mut visual = live_terrain_visual(
+        &device, &queue, &classes, HeightMap::new(64, 64, 255., 1.), 1.,
+    );
+    visual.set_surface_detail(true, false);
+    visual.set_ultra_surfaces(true);
+    let view = Mat4::from_cols_array_2d(&[
+        [0.125, 0., 0., 0.], [0., 0., -0.02, 0.], [0., 2., 0., 0.], [-3.8125, -3., 0.5, 1.],
+    ]);
+    let draw = |v: &mut TerrainVisualImpl| {
+        v.update_projected_unit_shadow_meshes();
+        render_live_terrain_visual_with_transform(&device, &queue, v, view)
+    };
+    let pose = |v: &mut TerrainVisualImpl, x: f32| {
+        let foot = Vec3::new(x, 0., 1.5);
+        let caster = ProjectedUnitShadow {
+            contact_only: false, object_id: 42, module_index: None,
+            transform: Mat4::from_translation(foot), size: Vec2::splat(14.),
+            offset: Vec2::ZERO, layer_height: None, texture_name: "ShadowI".into(),
+        };
+        v.admit_projected_unit_shadows(vec![caster], |_| None);
+        // Exercise pose routing without requiring a retail texture for this test.
+        v.projected_shadow_gpu.as_mut().unwrap().infantry_masks.insert("shadowi".into());
+        v.resolve_posed_shadow_casters(|s, _| {
+            Some((s.transform, s.size, Some([foot, foot + Vec3::Y, foot + 3. * Vec3::Y, foot + 6. * Vec3::Y])))
+        });
+        v.update_projected_unit_shadow_meshes();
+    };
+    let hide = |v: &mut TerrainVisualImpl| {
+        v.admit_projected_unit_shadows(Vec::new(), |_| unreachable!());
+    };
+    let bare = draw(&mut visual);
+    pose(&mut visual, 28.);
+    visual.time += 0.1;
+    pose(&mut visual, 30.5);
+    hide(&mut visual);
+    let printed = draw(&mut visual);
+    assert!(printed.iter().zip(&bare).any(|(&v, &b)| v.saturating_add(5) < b),
+        "losing the last caster erased its grounded footprint");
+    assert_eq!(visual.update_projected_unit_shadow_meshes(), 0);
+    visual.time += 0.1;
+    pose(&mut visual, 34.);
+    hide(&mut visual);
+    assert_eq!(draw(&mut visual), printed, "bridged an unobserved gap");
+    visual.time += 3.;
+    let darkness = |image: &[u8]| image.iter().zip(&bare)
+        .map(|(&v, &b)| u32::from(b.saturating_sub(v))).sum::<u32>();
+    let fading = darkness(&draw(&mut visual));
+    assert!(fading > 0 && fading < darkness(&printed));
+    visual.time += 2.;
+    assert_eq!(draw(&mut visual), bare);
+    pose(&mut visual, 28.);
+    visual.time += 0.1;
+    pose(&mut visual, 30.5);
+    hide(&mut visual);
+    assert!(darkness(&draw(&mut visual)) > 0);
+    visual.clear_surface_inputs();
+    assert_eq!(draw(&mut visual), bare);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn projected_unit_shadow_multiplies_source_color_on_native_terrain() {
     crate::test_support::ensure_ambient_host();
     let instance = wgpu::Instance::default();
@@ -2206,6 +2276,26 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
     assert_eq!(visual.tank_track_draws.uploaded_vertices.last().unwrap().diffuse >> 24, 127);
     let faded = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, view);
     assert_pixel(&faded, [160, 113, 176, 255]);
+
+    // The same stored path can be inspected with either presentation style.
+    // Changing the response must never feed back into the original edge clock.
+    visual.set_surface_detail(true, false);
+    let tracks = |visual: &mut TerrainVisualImpl, name: &str| {
+        visual.admit_source_tile_classes(&[TerrainSourceTileClass {
+            name: name.into(), first_tile: 0, num_tiles: 1, width: 1,
+        }]);
+        visual.prepare_tank_track_draws(|_| panic!("unexpected texture reload"));
+        let vertices = &visual.tank_track_draws.uploaded_vertices;
+        assert_eq!(vertices[0].diffuse >> 24, 0, "transparent restart edge");
+        vertices.last().unwrap().diffuse >> 24
+    };
+    let stone = tracks(&mut visual, "Asphalt");
+    let grass = tracks(&mut visual, "Grass");
+    let sand = tracks(&mut visual, "BeachSand");
+    let snow = tracks(&mut visual, "DeepSnow");
+    assert!(stone < grass && grass < sand && sand < snow, "{stone} {grass} {sand} {snow}");
+    visual.set_surface_detail(false, false);
+    assert_eq!(tracks(&mut visual, "DeepSnow"), 127);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -208,6 +208,7 @@ mod tests {
             &TerrainReceiverHeight {
                 map: &map,
                 classes: &[],
+                surfaces: &[],
             },
             &mut vertices,
             &mut indices,
@@ -242,6 +243,7 @@ mod tests {
             &TerrainReceiverHeight {
                 map: &map,
                 classes: &[],
+                surfaces: &[],
             },
             &mut vertices,
             &mut indices,
@@ -268,6 +270,7 @@ mod tests {
         let ground = TerrainReceiverHeight {
             map: &map,
             classes: &[],
+            surfaces: &[],
         };
         assert!(ground.flip_state(0, 0));
         let mut vertices = [(0., 0.), (10., 0.), (10., 10.), (0., 10.)]

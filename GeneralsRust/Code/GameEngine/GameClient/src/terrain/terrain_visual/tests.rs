@@ -19,6 +19,20 @@ mod tests {
         visual.admit_source_tile_classes(&[]);
         assert_eq!(visual.impact_surface_at(20., 20.), ImpactSurface::Soil);
 
+        visual.admit_source_tile_classes(&[
+            TerrainSourceTileClass { first_tile: -1, num_tiles: 99, ..class("Grass") },
+            TerrainSourceTileClass { first_tile: 1, ..class("Snow") },
+            TerrainSourceTileClass { first_tile: 1, num_tiles: i32::MAX, ..class("Asphalt") },
+        ]);
+        let map = visual.height_map.as_mut().unwrap();
+        map.tile_ndxes = vec![0; 64];
+        map.tile_ndxes[1] = 7;
+        map.tile_ndxes[2] = i16::MAX;
+        assert_eq!(visual.source_surfaces.len(), 8192);
+        assert_eq!(visual.impact_surface_at(0., 0.), ImpactSurface::Soil);
+        assert_eq!(visual.impact_surface_at(10., 0.), ImpactSurface::Snow);
+        assert_eq!(visual.impact_surface_at(20., 0.), ImpactSurface::Stone);
+
         let hull = [2., 1., 3., -16.];
         let rotor = [5., 22., 15., 40.];
         visual.set_surface_detail(true, false);

@@ -100,6 +100,8 @@ pub struct TerrainTrackEdge {
     pub endpoint_uv: [[f32; 2]; 2],
     /// Sync time when edge was added.
     pub time_added: i32,
+    /// Remember the receiver even after the vehicle leaves a bridge.
+    pub layer: TerrainTrackLayer,
     /// Current alpha.
     pub alpha: f32,
 }
@@ -110,6 +112,7 @@ impl Default for TerrainTrackEdge {
             endpoint_pos: [Vec3::ZERO; 2],
             endpoint_uv: [[0.0; 2]; 2],
             time_added: 0,
+            layer: TerrainTrackLayer::Ground,
             alpha: 0.0,
         }
     }
@@ -328,6 +331,16 @@ impl TerrainTracksRenderObjClass {
         diffuse_light: u32,
         vertices: &mut Vec<TerrainTrackVertex>,
     ) {
+        self.append_imprints(config, diffuse_light, vertices, |_, alpha| alpha);
+    }
+
+    pub(crate) fn append_imprints(
+        &self,
+        config: TerrainTracksConfig,
+        diffuse_light: u32,
+        vertices: &mut Vec<TerrainTrackVertex>,
+        response: impl Fn(&TerrainTrackEdge, f32) -> f32,
+    ) {
         let count = self.active_edge_count;
         let max_edges = config.max_tank_track_edges;
         let opaque = config.max_tank_track_opaque_edges;
@@ -344,7 +357,7 @@ impl TerrainTracksRenderObjClass {
             if count - 1 - i >= opaque {
                 distance_fade = 1.0 - (count - i - opaque) as f32 / num_faded_edges;
             }
-            let alpha = ((distance_fade * edge.alpha * 255.0) as u32).min(255);
+            let alpha = ((distance_fade * response(edge, edge.alpha) * 255.0) as u32).min(255);
             let diffuse = rgb | (alpha << 24);
             for (pos, uv) in edge.endpoint_pos.into_iter().zip(edge.endpoint_uv) {
                 vertices.push(TerrainTrackVertex {
@@ -402,6 +415,7 @@ impl TerrainTracksRenderObjClass {
                 [[0.0, 1.0], [1.0, 1.0]]
             },
             time_added: sync_time,
+            layer: self.owner_layer,
             alpha,
         };
     }
@@ -932,6 +946,11 @@ mod tests {
         system.add_edge_to_track(handle, &terrain, 0.0, 0.0, 0);
         system.add_edge_to_track(handle, &terrain, 20.0, 0.0, 1);
 
+        system.track_mut(handle).unwrap().set_owner_layer(TerrainTrackLayer::Ground);
+        system.add_edge_to_track(handle, &terrain, 40.0, 0.0, 2);
+        let edges = system.track(handle).unwrap().active_edges(4);
+        assert_eq!(edges[0].layer, TerrainTrackLayer::Other);
+        assert_eq!(edges[1].layer, TerrainTrackLayer::Ground);
         let edge = system.track(handle).unwrap().active_edges(4)[0];
         assert_eq!(
             edge.endpoint_pos[0].z,

@@ -1129,9 +1129,20 @@ impl TerrainVisualImpl {
             return;
         }
         self.source_tile_classes = classes.to_vec();
-        self.source_surfaces = classes.iter()
-            .map(|class| crate::terrain::scorch_mesh::ImpactSurface::from_tile(&class.name))
-            .collect();
+        // Each signed tile index reserves two low orientation bits. Build the
+        // bounded material table once, preserving C++ first matching class.
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        const TILES: usize = (i16::MAX as usize >> 2) + 1;
+        self.source_surfaces.clear();
+        for class in classes.iter().rev() {
+            let Ok(first) = usize::try_from(class.first_tile) else { continue };
+            if first >= TILES || class.num_tiles <= 0 { continue; }
+            let end = (first + class.num_tiles as usize).min(TILES);
+            if self.source_surfaces.len() < end {
+                self.source_surfaces.resize(end, ImpactSurface::Soil);
+            }
+            self.source_surfaces[first..end].fill(ImpactSurface::from_tile(&class.name));
+        }
         self.source_class_texture_revision = None;
         self.extra_blend_upload_key = None;
         // A new class mapping can change which cliff controls a cell's

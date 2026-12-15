@@ -43,9 +43,11 @@ impl TerrainVisualImpl {
         &mut self,
         mut read_asset: impl FnMut(&str) -> Option<Vec<u8>>,
     ) {
+        let enhanced = self.surface_detail_enabled();
         let draws = &mut self.tank_track_draws;
         draws.bands.clear();
-        if !self.enabled || self.height_map.is_none() {
+        let Some(map) = self.height_map.as_ref() else { return };
+        if !self.enabled {
             return;
         }
         let (Some(device), Some(queue), Some(layout), Some(sampler)) = (
@@ -104,7 +106,30 @@ impl TerrainVisualImpl {
                 continue;
             };
             let base_vertex = draws.vertices.len() as i32;
-            track.append_draw_vertices(config, diffuse, &mut draws.vertices);
+            if enhanced {
+                track.append_imprints(config, diffuse, &mut draws.vertices, |edge, alpha| {
+                    use crate::terrain::{scorch_mesh::ImpactSurface, terrain_tracks::TerrainTrackLayer};
+                    if alpha <= 0. { return 0.; }
+                    let surface = match edge.layer {
+                        TerrainTrackLayer::Ground => {
+                            let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
+                            surface_at(map, &self.source_surfaces, p.x, p.y)
+                        }
+                        TerrainTrackLayer::Other => ImpactSurface::Stone,
+                    };
+                    // Soft ground holds compression. Hard ground only keeps a
+                    // short scuff. Never extend the authored pool or cap fades.
+                    match surface {
+                        ImpactSurface::Stone => 0.42 * alpha * alpha,
+                        ImpactSurface::Turf => 0.68 * alpha,
+                        ImpactSurface::Soil => alpha,
+                        ImpactSurface::Sand => alpha * (1. + 0.38 * (1. - alpha)),
+                        ImpactSurface::Snow => alpha * (2. - alpha),
+                    }
+                });
+            } else {
+                track.append_draw_vertices(config, diffuse, &mut draws.vertices);
+            }
             draws.bands.push(TankTrackBand {
                 base_vertex,
                 index_count: (track.active_edge_count() as u32 - 1) * 6,

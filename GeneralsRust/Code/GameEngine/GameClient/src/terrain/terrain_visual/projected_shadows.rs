@@ -209,40 +209,68 @@ struct TreeProjectedDecals {
     index_buffer: Option<Buffer>,
 }
 
-// Only visible posed infantry own trails. Never extrapolate through a fog
-// transition, transport, teleport or replay seek. The terrain clock freezes
-// on pause and keeps additional presentations from creating extra steps.
+// A visible pose supplies the next contact. Once deposited, a print has no
+// dependency on the unit, its subsequent visibility or reuse of its ID.
 #[derive(Default)]
 struct FootTrail {
     anchor: Option<Vec2>,
     last_time: Option<f32>,
-    steps: std::collections::VecDeque<(Vec3, Vec2, f32)>,
+}
+
+#[derive(Clone, Copy)]
+struct Footprint {
+    foot: Vec3,
+    direction: Vec2,
+    born: f32,
 }
 
 impl FootTrail {
-    fn observe(&mut self, center: Vec2, feet: [Vec3; 2], now: f32) {
-        if self.last_time == Some(now) { return; }
+    fn observe(&mut self, center: Vec2, feet: [Vec3; 2], now: f32) -> Option<Footprint> {
+        if self.last_time == Some(now) { return None; }
         if self.last_time.is_some_and(|last| now < last || now - last > 1.0) {
-            self.steps.clear();
             self.anchor = None;
         }
         self.last_time = Some(now);
-        self.steps.retain(|step| now - step.2 < 5.0);
         let delta = center - *self.anchor.get_or_insert(center);
-        if delta.length_squared() > 144.0 {
-            self.steps.clear();
-            self.anchor = Some(center);
-        } else if delta.length_squared() >= 2.25 {
-            self.anchor = Some(center);
-            let foot = if feet[0].y <= feet[1].y { feet[0] } else { feet[1] };
-            if self.steps.len() == 6 { self.steps.pop_front(); }
-            self.steps.push_back((foot, delta.normalize(), now));
+        if delta.length_squared() < 2.25 { return None; }
+        self.anchor = Some(center);
+        if delta.length_squared() > 144.0 { return None; }
+        let foot = if feet[0].y <= feet[1].y { feet[0] } else { feet[1] };
+        Some(Footprint { foot, direction: delta.try_normalize()?, born: now })
+    }
+}
+
+#[derive(Default)]
+struct Footprints {
+    walkers: HashMap<(u32, Option<u32>), FootTrail>,
+    marks: std::collections::VecDeque<Footprint>,
+    last_time: Option<f32>,
+}
+
+impl Footprints {
+    fn advance(&mut self, now: f32, enabled: bool) -> bool {
+        let before = self.marks.len();
+        if !enabled || self.last_time.is_some_and(|t| now < t) {
+            self.walkers.clear();
+            self.marks.clear();
         }
+        self.last_time = Some(now);
+        // The shader handles continuous fading, so only expiry dirties geometry.
+        while self.marks.front().is_some_and(|mark| now - mark.born >= 5.) {
+            self.marks.pop_front();
+        }
+        self.marks.len() != before
+    }
+
+    fn deposit(&mut self, mark: Footprint) {
+        // Keep the existing rendering budget, shared fairly in time order.
+        if self.marks.len() == 128 { self.marks.pop_front(); }
+        self.marks.push_back(mark);
     }
 }
 
 struct ProjectedShadowGpu {
-    trails: HashMap<(u32, Option<u32>), FootTrail>,
+    footprints: Footprints,
     tree_decals: TreeProjectedDecals,
     pipeline: wgpu::RenderPipeline,
     texture_layout: wgpu::BindGroupLayout,
@@ -360,7 +388,7 @@ impl ProjectedShadowGpu {
             sampler,
             textures: HashMap::new(),
             infantry_masks: HashSet::new(),
-            trails: HashMap::new(),
+            footprints: Footprints::default(),
             contacts: HashMap::new(),
             previous_contacts: HashMap::new(),
             missing_texture: None,
@@ -491,13 +519,15 @@ impl TerrainVisualImpl {
         };
         if inputs.is_empty() {
             if let Some(gpu) = self.projected_shadow_gpu.as_mut() {
-                gpu.inputs.clear();
-                gpu.trails.clear();
+                gpu.footprints.walkers.clear();
                 gpu.contacts.clear();
                 gpu.pending_inputs = None;
-                gpu.geometry_draw_window = None;
-                gpu.mesh_cache.invalidate();
-                gpu.batches.clear();
+                if !gpu.inputs.is_empty() {
+                    gpu.inputs.clear();
+                    gpu.geometry_draw_window = None;
+                    gpu.mesh_cache.invalidate();
+                    gpu.batches.clear();
+                }
             }
             return HashSet::new();
         }
@@ -666,8 +696,7 @@ impl TerrainVisualImpl {
             gpu.geometry_draw_window = None;
         }
         let trails_enabled = self.surface_detail_flags & 32 != 0;
-        if !trails_enabled && !gpu.trails.is_empty() {
-            gpu.trails.clear();
+        if gpu.footprints.advance(self.time, trails_enabled) {
             gpu.geometry_draw_window = None;
         }
         let draw_window = shadow_receiver_bounds(map);
@@ -680,9 +709,9 @@ impl TerrainVisualImpl {
         let ground = TerrainReceiverHeight {
             map,
             classes: &self.source_tile_classes,
+            surfaces: &self.source_surfaces,
         };
-        gpu.trails.retain(|key, _| gpu.contacts.contains_key(key));
-        let mut remaining_steps = 128;
+        gpu.footprints.walkers.retain(|key, _| gpu.contacts.contains_key(key));
         for shadow in &gpu.inputs {
             let before = gpu.indices.len() as u32;
             let start = gpu.vertices.len();
@@ -708,30 +737,14 @@ impl TerrainVisualImpl {
                 && contacts[1][3] < 0.25 && let Some(joints) = points
             {
                 let center = shadow.transform.w_axis;
-                let trail = gpu.trails.entry(key).or_default();
-                trail.observe(Vec2::new(center.x, center.z), [joints[0], joints[1]], self.time);
-                for &(foot, dir, born) in trail.steps.iter().rev().take(remaining_steps) {
-                    let step = DecalProjection {
-                        transform: Mat4::from_translation(foot),
-                        size: Vec2::splat(2.8),
-                        offset: Vec2::ZERO,
-                        layer_height: None,
-                    };
-                    let Some(grid) = project_decal_grid(map, draw_window.0, draw_window.1, step) else { continue };
-                    let first = gpu.vertices.len();
-                    append_decal_grid(&ground, &grid, &mut gpu.vertices, &mut gpu.indices);
-                    let tile = map.get_packed_terrain_tile_at_world(foot.x, foot.z);
-                    let surface = texture_class_index_from_ndx(tile, &self.source_tile_classes)
-                        .and_then(|i| self.source_surfaces.get(i).copied())
-                        .unwrap_or_default();
-                    for v in &mut gpu.vertices[first..] {
-                        v.contacts[0] = [dir.x, dir.y, born, -1.0];
-                        v.contacts[1][0] = surface as u32 as f32;
-                    }
-                    remaining_steps -= 1;
+                let trail = gpu.footprints.walkers.entry(key).or_default();
+                if let Some(mark) = trail.observe(Vec2::new(center.x, center.z), [joints[0], joints[1]], self.time)
+                    && (mark.foot.y - map.get_height_at(mark.foot.x, mark.foot.z)).abs() < 2.24
+                {
+                    gpu.footprints.deposit(mark);
                 }
             } else {
-                gpu.trails.remove(&key);
+                gpu.footprints.walkers.remove(&key);
             }
             let after = gpu.indices.len() as u32;
             if before == after {
@@ -744,6 +757,31 @@ impl TerrainVisualImpl {
             } else {
                 gpu.batches
                     .push((shadow.texture_name.clone(), before..after));
+            }
+        }
+        // Procedural soles share the resident infantry binding, even after
+        // the last caster leaves. No extra texture load or per-actor draw.
+        if !gpu.footprints.marks.is_empty() && let Some(name) = gpu.infantry_masks.iter().min() {
+            let before = gpu.indices.len() as u32;
+            for &Footprint { foot, direction: dir, born } in &gpu.footprints.marks {
+                let step = DecalProjection {
+                    transform: Mat4::from_translation(foot),
+                    size: Vec2::splat(2.8),
+                    offset: Vec2::ZERO,
+                    layer_height: None,
+                };
+                let Some(grid) = project_decal_grid(map, draw_window.0, draw_window.1, step) else { continue };
+                let first = gpu.vertices.len();
+                append_decal_grid(&ground, &grid, &mut gpu.vertices, &mut gpu.indices);
+                let surface = ground.impact_surface(foot.x, foot.z);
+                for v in &mut gpu.vertices[first..] {
+                    v.contacts[0] = [dir.x, dir.y, born, -1.0];
+                    v.contacts[1][0] = surface as u32 as f32;
+                }
+            }
+            let after = gpu.indices.len() as u32;
+            if before != after {
+                gpu.batches.push((name.clone(), before..after));
             }
         }
         gpu.mesh_cache.finish();
@@ -796,7 +834,7 @@ impl TerrainVisualImpl {
             tree.mesh_cache.invalidate();
             return 0;
         }
-        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes };
+        let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
         for caster in &tree.casters {
             tree.mesh_cache.append(
                 &ground,
@@ -1055,20 +1093,30 @@ mod projected_unit_shadow_tests {
     fn footprints_require_motion_and_never_bridge_discontinuities() {
         let mut trail = FootTrail::default();
         let feet = [Vec3::Y, Vec3::ZERO];
-        trail.observe(Vec2::ZERO, feet, 1.);
-        trail.observe(Vec2::X * 2., feet, 1.);
-        assert!(trail.steps.is_empty());
-        for i in 1..10 {
-            trail.observe(Vec2::X * (i as f32 * 2.), feet, 1. + i as f32 / 30.);
+        assert!(trail.observe(Vec2::ZERO, feet, 1.).is_none());
+        assert!(trail.observe(Vec2::X * 2., feet, 1.).is_none());
+        let step = trail.observe(Vec2::X * 2., feet, 1.1).unwrap();
+        assert_eq!(step.foot, Vec3::ZERO);
+        assert!(trail.observe(Vec2::X * 75., feet, 1.4).is_none());
+        assert!(trail.observe(Vec2::X * 77., feet, 1.5).is_some());
+        assert!(trail.observe(Vec2::X * 78., feet, 0.).is_none());
+    }
+
+    #[test]
+    fn footprints_have_a_shared_budget_and_expire_without_new_contacts() {
+        let mut prints = Footprints::default();
+        for i in 0..160 {
+            let born = i as f32 / 100.;
+            prints.advance(born, true);
+            prints.deposit(Footprint { foot: Vec3::ZERO, direction: Vec2::X, born });
         }
-        assert_eq!(trail.steps.len(), 6);
-        assert_eq!(trail.steps[0].0, Vec3::ZERO);
-        trail.observe(Vec2::X * 75., feet, 1.4);
-        assert!(trail.steps.is_empty());
-        trail.observe(Vec2::X * 77., feet, 1.5);
-        assert_eq!(trail.steps.len(), 1);
-        trail.observe(Vec2::X * 78., feet, 0.);
-        assert!(trail.steps.is_empty());
+        assert_eq!(prints.marks.len(), 128);
+        assert_eq!(prints.marks.front().unwrap().born, 0.32);
+        assert!(!prints.advance(1.59, true));
+        assert!(prints.advance(5.5, true));
+        assert!(prints.marks.front().unwrap().born > 0.5);
+        assert!(prints.advance(0., true));
+        assert!(prints.marks.is_empty());
     }
 
     #[test]
@@ -1099,7 +1147,7 @@ mod projected_unit_shadow_tests {
     #[test]
     fn decal_cache_reuses_static_casters_and_preserves_order_and_clipping() {
         let map = HeightMap::new(64, 64, 255.0, 10.0);
-        let ground = TerrainReceiverHeight { map: &map, classes: &[] };
+        let ground = TerrainReceiverHeight { map: &map, classes: &[], surfaces: &[] };
         let shadow = |x, z| DecalProjection {
             transform: Mat4::from_translation(Vec3::new(x, 0.0, z)),
             size: Vec2::splat(40.0),
@@ -1155,6 +1203,7 @@ mod projected_unit_shadow_tests {
         let ground = TerrainReceiverHeight {
             map: &map,
             classes: &[],
+            surfaces: &[],
         };
         let mut decal = ProjectedUnitShadow {
             contact_only: false,

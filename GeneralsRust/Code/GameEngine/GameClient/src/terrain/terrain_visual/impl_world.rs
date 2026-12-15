@@ -83,6 +83,10 @@ impl TerrainVisualImpl {
     /// The next observation may have the same tick and entirely different actors.
     pub(super) fn clear_surface_inputs(&mut self) {
         self.clear_surface_motion();
+        if let Some(gpu) = &mut self.projected_shadow_gpu {
+            gpu.footprints = Footprints::default();
+            gpu.geometry_draw_window = None;
+        }
         self.admit_coastal_rocks([]);
         self.admit_dynamic_lights(&[]);
     }
