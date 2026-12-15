@@ -2264,25 +2264,22 @@ fn convert_row_to_rgba(
     src: &[u8],
     dest: &mut [u8],
 ) -> EngineResult<()> {
-    match format {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
-            dest.copy_from_slice(src);
-            Ok(())
+    let (r, b) = match format {
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => (0, 2),
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => (2, 0),
+        other => {
+            return Err(EngineError::Screenshot(format!(
+                "Unsupported texture format {:?} for screenshot",
+                other
+            )));
         }
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => {
-            for (src_px, dest_px) in src.chunks_exact(4).zip(dest.chunks_exact_mut(4)) {
-                dest_px[0] = src_px[2];
-                dest_px[1] = src_px[1];
-                dest_px[2] = src_px[0];
-                dest_px[3] = src_px[3];
-            }
-            Ok(())
-        }
-        other => Err(EngineError::Screenshot(format!(
-            "Unsupported texture format {:?} for screenshot",
-            other
-        ))),
+    };
+    // The displayed backbuffer already contains composited RGB. Material passes
+    // can leave masks in its alpha channel, which PNG viewers would blend again.
+    for (pixel, out) in src.chunks_exact(4).zip(dest.chunks_exact_mut(4)) {
+        out.copy_from_slice(&[pixel[r], pixel[1], pixel[b], 255]);
     }
+    Ok(())
 }
 
 /// Adopt a process-wide device if one already exists; otherwise first-wins via
@@ -2515,6 +2512,28 @@ mod tests {
     fn headless_engine() -> Engine {
         pollster::block_on(Engine::new_headless(EngineConfig::default()))
             .expect("headless engine for frame-clock tests")
+    }
+
+    #[test]
+    fn screenshot_preserves_displayed_rgb_for_every_backbuffer_format() {
+        use wgpu::TextureFormat::{Bgra8Unorm, Bgra8UnormSrgb, Rgba8Unorm, Rgba8UnormSrgb};
+
+        let rgba = [17, 22, 35, 0, 194, 83, 54, 47, 16, 42, 63, 255];
+        let bgra = [35, 22, 17, 0, 54, 83, 194, 47, 63, 42, 16, 255];
+        for (format, row) in [
+            (Rgba8Unorm, rgba),
+            (Rgba8UnormSrgb, rgba),
+            (Bgra8Unorm, bgra),
+            (Bgra8UnormSrgb, bgra),
+        ] {
+            let mut dest = [0; 12];
+            convert_row_to_rgba(format, &row, &mut dest).unwrap();
+            assert_eq!(
+                dest,
+                [17, 22, 35, 255, 194, 83, 54, 255, 16, 42, 63, 255],
+                "{format:?}"
+            );
+        }
     }
 
     #[test]
