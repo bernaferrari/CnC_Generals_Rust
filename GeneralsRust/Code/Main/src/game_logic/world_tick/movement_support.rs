@@ -2225,6 +2225,28 @@ impl GameLogic {
                             while delta < -std::f32::consts::PI {
                                 delta += std::f32::consts::TAU;
                             }
+                            // In the ambient shell, back a tracked hull into a nearby
+                            // rear goal instead of turning around twice to adjust its post.
+                            // Limit this to the final hull length, never a route corner.
+                            // Playable orders retain Locomotor.cpp's forward-only treads.
+                            let back_into_post = self.game_mode == GameMode::Shell
+                                && obj.loco_appearance == LocomotorAppearance::Treads
+                                && obj.turn_pivot_offset == 0.0
+                                && !obj.ultra_accurate
+                                && !obj.movement.has_next_path_node()
+                                && on_path_dist <= 2.0 * obj.geometry_info().major_radius
+                                // Start in reverse only from rest. A vehicle driving forward
+                                // must not switch gears just because it crosses the threshold.
+                                && if obj.movement.velocity.x.hypot(obj.movement.velocity.z) < 0.01 {
+                                    delta.abs() > 2.0 * std::f32::consts::FRAC_PI_3
+                                } else {
+                                    obj.forward_speed_2d() < 0.0
+                                        && delta.abs() > std::f32::consts::FRAC_PI_2
+                                };
+                            if back_into_post {
+                                delta -= std::f32::consts::PI.copysign(delta);
+                                desired_angle = current_angle + delta;
+                            }
                             // C++ moveTowardsPositionTreads rotates the pivot FIRST
                             // (Locomotor.cpp:1164): relAngle is measured from the turn
                             // pivot and the tight-turn dx/dy are sampled from the
@@ -2254,7 +2276,7 @@ impl GameLogic {
                                 speed,
                                 scaled_delta,
                                 scaled_dist,
-                                obj.forward_speed_2d(),
+                                if back_into_post { -obj.forward_speed_2d() } else { obj.forward_speed_2d() },
                             );
                             let wheeled = matches!(
                                 obj.loco_appearance,
@@ -2425,7 +2447,7 @@ impl GameLogic {
                                 // C++ getForwardSpeed2D stays signed. Wheels and climber
                                 // negate it when MOVING_BACKWARDS (Locomotor.cpp:1326, :1771).
                                 let mut actual_speed = obj.forward_speed_2d();
-                                if move_backwards {
+                                if move_backwards || back_into_post {
                                     actual_speed = -actual_speed;
                                 }
                                 speed = obj.apply_cpp_approach_brake(
@@ -2522,6 +2544,9 @@ impl GameLogic {
                                 } else {
                                     glam::Vec3::new(new_angle.cos(), 0.0, -new_angle.sin())
                                 };
+                                // Resolve acceleration and braking along travel, keeping
+                                // the hull and its turret frame facing forwards.
+                                let heading = if back_into_post { -heading } else { heading };
                                 let force_direction = other_force_direction.unwrap_or(heading);
                                 let accel = obj.effective_acceleration();
                                 // Host speed is dist/sec. C++ speedDelta is dist/frame

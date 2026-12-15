@@ -965,10 +965,11 @@ fn retail_shell_beach_motion() {
     });
     let mut previous = HashMap::new();
     let mut turns = HashMap::<ObjectId, f32>::new();
+    let mut cliff_turns = HashMap::<ObjectId, f32>::new();
     let mut flight_samples = 0;
     let mut shell_peak = 0.0_f32;
     let mut shell_approached_goal = false;
-    for tick in 0..1350 {
+    for tick in 0..1800 {
         world.with_own_services_mut(GameLogic::update);
         for (id, obj) in world.host_objects().registered() {
             let name = obj.get_template().name.as_str();
@@ -1006,13 +1007,26 @@ fn retail_shell_beach_motion() {
                 }
             } else {
                 let delta = yaw - last_yaw;
-                *turns.entry(*id).or_default() += delta.sin().atan2(delta.cos()).abs();
+                let angle = delta.sin().atan2(delta.cos()).abs();
+                if tick < 1350 {
+                    *turns.entry(*id).or_default() += angle;
+                }
+                // The camera reaches the cliff after the beach at 49–58s.
+                if (1470..1740).contains(&tick) {
+                    *cliff_turns.entry(*id).or_default() += angle;
+                }
             }
         }
     }
     assert!(shell_peak > 20.0, "missing artillery arc");
     assert!(shell_approached_goal, "no descending shell reached its aim point");
     assert!(flight_samples > 300);
+    assert_eq!(cliff_turns.len(), 2);
+    for (id, radians) in cliff_turns {
+        let revolutions = radians / std::f32::consts::TAU;
+        eprintln!("cliff launcher {id:?} turned {revolutions:.2} revolutions");
+        assert!(revolutions < 1.0, "launcher {id:?} spun {revolutions:.2} turns on the cliff");
+    }
     assert_eq!(turns.len(), 2);
     for (id, radians) in turns {
         let revolutions = radians / std::f32::consts::TAU;

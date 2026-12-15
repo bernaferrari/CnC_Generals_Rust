@@ -633,39 +633,49 @@ fn stunned_landing_does_not_splat_twice() {
     let mut tmpl = ThingTemplate::new("Faller");
     tmpl.add_kind_of(KindOf::Infantry);
     tmpl.set_health(200.0);
-    let mut unit = Object::new(tmpl, ObjectId(9519), Team::USA);
+    // Create a registered body so the receiving partition runs its end-of-frame
+    // cleanup. Inserting directly leaves no dirty entry for collision dispatch.
+    logic.add_player(crate::game_logic::Player::new(1, Team::USA, "Physics", true));
+    logic.templates.insert("Faller".into(), tmpl);
+    let id = logic.create_object_for_player("Faller", 1, Vec3::ZERO).unwrap();
+    let unit = logic.objects.get_mut(&id).unwrap();
     unit.physics_motion.was_airborne_last_frame = true;
     unit.shock.was_airborne = true;
     unit.shock.stun_frames = 40;
     unit.physics_mass = 1.0;
     unit.fall_height_damage_factor = 1.0;
     unit.ground_height = 0.0;
-    unit.set_position(Vec3::ZERO);
     unit.movement.velocity = Vec3::new(0.0, -40.0, 0.0);
     unit.health.current = 200.0;
-    logic.objects.insert(ObjectId(9519), unit);
-    logic.update_movement_for_test(&[ObjectId(9519)], 1.0 / 30.0);
+    logic.update_movement_for_test(&[id], 1.0 / 30.0);
     logic.tick_shock_stun_all();
-    if let Some(o) = logic.objects.get_mut(&ObjectId(9519)) {
-        let _ = o.tick_physics_motion_step(logic.frame, 0.0, &mut logic.health_events);
-    }
-    let obj = logic.objects.get(&ObjectId(9519)).expect("faller");
+    let land = |logic: &mut GameLogic| {
+        logic.objects.get_mut(&id).unwrap().integrate_physics_force_phase(logic.frame);
+        logic.drive_owned_contact_with_effects(
+            id,
+            crate::game_logic::object::MotionContact::Start(0.0),
+            Object::step_motion_contact_with_effects,
+            &mut Default::default(),
+        ).unwrap();
+    };
+    land(&mut logic);
+    let obj = logic.objects.get(&id).expect("faller");
     assert!(
         obj.health.current < 200.0 && obj.health.current > 150.0,
         "one landing splat, not two, hp={}",
         obj.health.current
     );
     logic.tick_physics_collisions_all();
+    logic.set_fixture_object_position(id, Vec3::ZERO);
     {
-        let o = logic.objects.get_mut(&ObjectId(9519)).expect("faller");
+        let o = logic.objects.get_mut(&id).expect("faller");
         assert!(!o.physics_motion.landing_splat_done);
         o.physics_motion.was_airborne_last_frame = true;
         o.health.current = 200.0;
-        o.set_position(Vec3::ZERO);
         o.movement.velocity = Vec3::new(0.0, -40.0, 0.0);
-        let _ = o.tick_physics_motion_step(logic.frame, 0.0, &mut logic.health_events);
     }
-    let obj = logic.objects.get(&ObjectId(9519)).expect("faller");
+    land(&mut logic);
+    let obj = logic.objects.get(&id).expect("faller");
     assert!(
         obj.health.current < 200.0,
         "a later physics-only landing must still splat, hp={}",
@@ -1007,6 +1017,43 @@ fn treads_angle_coeff_slows_hard_turns() {
         obj.get_orientation().abs() > 1e-4,
         "treads must still yaw toward the goal"
     );
+}
+
+#[test]
+fn shell_tracks_back_into_a_nearby_post_without_spinning_the_hull() {
+    for (shell, distance, reverse) in [(true, 12.0, true), (false, 12.0, false), (true, 60.0, false)] {
+        let mut logic = GameLogic::new();
+        if shell {
+            logic.game_mode = crate::game_logic::GameMode::Shell;
+        }
+        let id = ObjectId(9602);
+        let mut tmpl = ThingTemplate::new("TrackedVehicle");
+        tmpl.add_kind_of(KindOf::Vehicle);
+        let mut unit = Object::new(tmpl, id, Team::USA);
+        hand_locomotor_with(&mut unit, LocomotorAppearance::Treads, &[]);
+        unit.set_position(Vec3::ZERO);
+        unit.set_orientation(0.0);
+        unit.loco_appearance = LocomotorAppearance::Treads;
+        unit.movement.max_speed = 30.0;
+        unit.movement.turn_rate = std::f32::consts::PI;
+        unit.movement.acceleration = 30.0;
+        unit.braking = 1.0;
+        unit.no_slow_down_as_approaching_dest = true;
+        let mut geometry = *unit.geometry_info();
+        geometry.authored = true;
+        geometry.major_radius = 8.0;
+        unit.set_geometry_shape(geometry);
+        unit.movement.target_position = Some(Vec3::new(-distance, 0.0, 0.0));
+        logic.objects.insert(id, unit);
+        logic.update_movement_for_test(&[id], 1.0 / 30.0);
+        let unit = &logic.objects[&id];
+        if reverse {
+            assert!(unit.get_orientation().abs() < 0.001);
+            assert!(unit.movement.velocity.x < -0.9, "{:?}", unit.movement.velocity);
+        } else {
+            assert!(unit.get_orientation().abs() > 0.01);
+        }
+    }
 }
 
 #[test]
