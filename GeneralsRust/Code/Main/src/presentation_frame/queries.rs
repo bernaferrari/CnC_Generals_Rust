@@ -311,7 +311,11 @@ impl PresentationFrame {
                     self.frame.0,
                 );
                 input.object_pose = self.object_poses.get(&object.id).copied();
-                if self.local_viewer_uses_friendly_stealth_look(object) {
+                // The spectator camera has no player to signal camouflage to.
+                // Keep explicit script fades and actual visibility filtering.
+                if self.game_mode != crate::game_logic::GameMode::Shell
+                    && self.local_viewer_uses_friendly_stealth_look(object)
+                {
                     // Leftover setEffectiveOpacity result lives on the host
                     // (SetVisionCamo / camo_friendly_opacity), including mines.
                     input.presentation_opacity = object.camo_friendly_opacity.clamp(0.0, 1.0);

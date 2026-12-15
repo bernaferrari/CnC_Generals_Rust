@@ -320,7 +320,12 @@ impl GameLogic {
         receipt.midpoint_frame = receipt.midpoint_frame.wrapping_add(1);
         let position = object.get_position();
         let collidee = object.collision_interaction.last_collidee;
-        let landed = position.y <= self.raw_terrain_ground_height_at(position);
+        // Use the receiving layer and the same contact tolerance as Physics.
+        // A bridge or a small sampling difference must not freeze the airborne
+        // animation and suspend all death deadlines indefinitely.
+        let support = self.terrain_height_at(position)
+            .unwrap_or_else(|| self.raw_terrain_ground_height_at(position));
+        let landed = position.y <= support + 0.05;
         if landed {
             self.set_authored_slow_death_flight(
                 id,

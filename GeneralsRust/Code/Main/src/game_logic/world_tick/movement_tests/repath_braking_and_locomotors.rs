@@ -1945,3 +1945,51 @@ fn chassis_contact_catches_a_grazing_flank_and_allows_parallel_travel() {
     assert_eq!(velocity, Vec3::Z * 5.);
     assert!(grid.ground_contact(&vehicle, a, b, false).is_some());
 }
+
+#[test]
+fn walking_contact_keeps_tangent_and_resolves_coincident_feet() {
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+    let p = Vec3::new(49.9, 0., 25.);
+    let grid = &mut world.pathfinding_system.grid;
+    grid.set_cell_obstacle(grid.world_to_grid(p + Vec3::X), false, false);
+    let mut a = ranger_at(9921, p);
+    assert_eq!(a.pathfind_layer, generals_sim::pathfinding::PathfindLayerEnum::Ground as u8);
+    a.movement.velocity = Vec3::new(15., 0., 12.);
+    let (stop, v) = grid.ground_contact(&a, p, p + Vec3::new(0.5, 0., 0.4), false).unwrap();
+    assert!(stop.x < 50. && (stop.z - 25.4).abs() < 0.001);
+    assert_eq!(v, Vec3::Z * 12.);
+    let b = ranger_at(9922, p);
+    let ids = [b.id, a.id];
+    world.objects.insert(a.id, a);
+    world.objects.insert(b.id, b);
+    for _ in 0..10 {
+        let mut contacts = crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts::default();
+        contacts.receive(&world.objects[&ids[0]], &world.objects[&ids[1]], world.frame);
+        contacts.commit(&mut world, &mut Default::default());
+    }
+    let positions = ids.map(|id| world.objects[&id].get_position());
+    assert!(positions.iter().all(|q| q.x < 50.));
+    assert!(positions[0].distance(positions[1]) > 2.9, "{positions:?}");
+}
+
+#[test]
+fn ground_contacts_transfer_only_closing_motion_to_loose_stones() {
+    let mut world = GameLogic::new();
+    world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+    let mut chassis = ranger_at(9923, Vec3::new(45., 0., 50.));
+    chassis.loco_appearance = LocomotorAppearance::Treads;
+    let id = ObjectId(9924);
+    let mut template = ThingTemplate::new("RockClusterSmall01");
+    template.add_kind_of(KindOf::Immobile);
+    let mut stone = Object::new(template, id, Team::USA);
+    stone.set_position(Vec3::new(50., 0., 50.));
+    world.objects.insert(id, stone);
+    for (speed, expected) in [(30., 51.), (0., 51.), (-30., 51.)] {
+        chassis.movement.velocity = Vec3::X * speed;
+        let mut contacts = crate::game_logic::game_logic::world_tick::ground_contacts::GroundContacts::default();
+        assert!(contacts.receive(&chassis, &world.objects[&id], world.frame));
+        contacts.commit(&mut world, &mut Default::default());
+        assert_eq!(world.objects[&id].get_position().x, expected);
+    }
+}

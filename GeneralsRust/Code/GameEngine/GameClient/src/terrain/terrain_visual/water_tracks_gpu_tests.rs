@@ -705,8 +705,12 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         assert_eq!(wash[..4], still[..4]);
         visual.admit_surface_wakes([]);
         assert_eq!(draw(&mut visual, true), still);
-        visual.admit_surface_wakes([[40., 30., 40., 24.]]);
-        visual.observe_water_motion(6);
+        let source = [40., 30., 40., 24.];
+        let drawn = [38., 30., 40., 24.];
+        let wakes = TerrainVisualImpl::select_surface_wakes([[source, drawn]]);
+        visual.present_surface_wakes(wakes, 6);
+        assert_eq!(visual.surface_wakes()[0], drawn);
+        assert_eq!(visual.water_history.samples.sources[0][0], source);
         visual.admit_surface_wakes([]);
         visual.observe_water_motion(12);
         let residual = draw(&mut visual, true);

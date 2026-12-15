@@ -142,6 +142,16 @@ fn falling_structure_debris_requires_matching_artwork_and_gravity() {
     info.gravity = -0.5;
     let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
     assert!(system.uses_debris_contact());
+    for image in ["EXSmallDirtDebris.tga", "EXDirtDebrisBig.tga", "EXDirtDebrisSnow.tga"] {
+        system.info.particle_type_name = image.into();
+        for blend in [ParticleShaderType::Alpha, ParticleShaderType::AlphaTest] {
+            system.info.shader_type = blend;
+            assert!(system.uses_debris_contact());
+        }
+    }
+    system.info.is_ground_aligned = true;
+    assert!(!system.uses_debris_contact());
+    system.info.is_ground_aligned = false;
     system.info.gravity = 0.0;
     assert!(!system.uses_debris_contact());
     system.info.gravity = -0.5;

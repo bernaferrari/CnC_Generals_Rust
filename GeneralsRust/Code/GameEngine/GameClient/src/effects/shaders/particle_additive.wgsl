@@ -270,9 +270,12 @@ fn fs_signal(input: VertexOutput) -> @location(0) vec4f {
 fn fs_point(input: VertexOutput) -> @location(0) vec4f {
     let p = input.tex_coord - 0.5;
     let r2 = dot(p,p);
-    let intensity = exp2(-86.0*r2) + 0.23*exp2(-24.0*r2);
-    let flicker = 0.85 + 0.15*cos(input.world_position.z*12.0 + input.world_position.y*6.28);
-    return luminous(input,vec4f(1.0),vec3f(intensity*flicker*(1.0-smoothstep(0.16,0.25,r2))));
+    let phase = input.world_position;
+    let cooling = smoothstep(0.0, 1.0, phase.z);
+    let width = mix(115.0, 165.0, phase.x) / (1.0 + cooling);
+    let core = exp2(-width*r2) * (1.0 - 0.64*cooling);
+    let halo = mix(0.09, 0.19, phase.y) * exp2(-26.0*r2);
+    return luminous(input,vec4f(1.0),vec3f((core+halo)*(1.0-smoothstep(0.12,0.25,r2))));
 }
 
 @fragment

@@ -47,14 +47,14 @@ impl ParticleSystem {
         {
             return false;
         }
-        self.is_impact_grit() || (info.shader_type == ParticleShaderType::AlphaTest
-            && info.particle_type_name.eq_ignore_ascii_case("EXDirtDebris.tga")
+        // Material determines collision across emitters (including excavation,
+        // collapse and winter variants). EXDrtExp01 also depicts gases and spray.
+        self.is_impact_grit() || (matches!(info.shader_type,
+            ParticleShaderType::Alpha | ParticleShaderType::AlphaTest)
             && [
-                "StructureExplosionSmallDebris", "StructureExplosionDebris",
-                "OverlordTankExplosionDebris", "DragonTankExplosionDebris",
-                "BuggyExplosionDebris", "BuggyNewExplosionDebris", "BuggyMissileDebris",
-                "SeismicDebris", "BoobyTrapDebris",
-            ].iter().any(|name| self.template().name().eq_ignore_ascii_case(name)))
+                "EXDirtDebris.tga", "EXDirtDebrisBig.tga", "EXSmallDirtDebris.tga",
+                "EXDirtDebrisSnow.tga", "EXDirtDebrisBigSnow.tga", "EXSnowChunks.tga",
+            ].iter().any(|image| info.particle_type_name.eq_ignore_ascii_case(image)))
     }
 
     /// C++ particle loop + lifetime tick after createParticle.

@@ -669,20 +669,19 @@ impl GameLogic {
                 let parsed_settings = match parsed {
                     Ok(mut meta) => match self.admit_ai_map_overrides(ai_draft) {
                         Ok(()) => {
-                            if self.game_mode == GameMode::Shell
-                                && map_name.replace('\\', "/").eq_ignore_ascii_case("Maps/ShellMapMD/ShellMapMD.map")
-                            {
-                                // The two anchored hulls have no locomotor to
-                                // replace the authored XY heading. Swapping Y/Z
-                                // reverses handedness in the host XZ plane.
-                                for prop in &mut meta.objects {
-                                    if prop.template.eq_ignore_ascii_case("AmericaVehicleBattleShip") {
-                                        prop.rotation = prop.rotation.map(|angle| -angle);
-                                    } else if prop.template.starts_with("RocksG") && prop.position.z < 0.0 {
-                                        // The offshore clusters have a flat mesh base.
-                                        // Seat the lower skirt beneath the waterline.
-                                        prop.position.z *= 2.0;
-                                    }
+                            let shell_beach = self.game_mode == GameMode::Shell
+                                && map_name.replace('\\', "/").eq_ignore_ascii_case("Maps/ShellMapMD/ShellMapMD.map");
+                            // Map XY becomes host XZ, reversing rotation about up.
+                            // Both spellings occur in the stock modular pier set.
+                            for prop in &mut meta.objects {
+                                let dock = prop.template.get(..9).is_some_and(|prefix|
+                                    prefix.eq_ignore_ascii_case("DockPiece") || prefix.eq_ignore_ascii_case("DockPeice"));
+                                if dock || (shell_beach && prop.template.eq_ignore_ascii_case("AmericaVehicleBattleShip")) {
+                                    prop.rotation = prop.rotation.map(|angle| -angle);
+                                } else if shell_beach && prop.template.starts_with("RocksG") && prop.position.z < 0.0 {
+                                    // The offshore clusters have a flat mesh base.
+                                    // Seat the lower skirt beneath the waterline.
+                                    prop.position.z *= 2.0;
                                 }
                             }
                             if let Some(lighting) = &meta.lighting {

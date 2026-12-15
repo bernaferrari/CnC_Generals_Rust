@@ -1799,6 +1799,11 @@ impl ParticleRenderer {
                             FieldShader::Beacon { .. } => &self.beacon_pipeline,
                             FieldShader::Trail => &self.trail_additive_pipeline,
                             FieldShader::VolumeGlow => &self.volume_glow_pipeline,
+                            // Only after the artwork check. Stock optical sprites
+                            // have baked rays which rotate with the billboard.
+                            FieldShader::Glow { .. } if batch.texture_name.eq_ignore_ascii_case("EXStarburst.tga")
+                                || batch.texture_name.get(..9).is_some_and(|s| s.eq_ignore_ascii_case("EXLnzFlar"))
+                                => &self.point_pipeline,
                             FieldShader::Glow { .. } => &self.glow_pipeline,
                             FieldShader::Spark { .. } => &self.spark_pipeline,
                             FieldShader::Wave { .. } => &self.wave_pipeline,

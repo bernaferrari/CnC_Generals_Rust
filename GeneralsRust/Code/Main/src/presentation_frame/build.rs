@@ -129,6 +129,28 @@ fn freeze_direct_object_shroud_facts_from_status(
     PresentationDrawableShroudFacts::direct_host_object(raw_status, effectively_dead)
 }
 
+// Short pier pieces fan out around bends. Their horizontal faces occupy
+// the same plane at the joint. Assign the first unused local depth in stable
+// object order, leaving isolated pieces and simulation heights untouched.
+fn dock_joint_offset(joints: &mut Vec<(Vec3, u8)>, p: Vec3) -> f32 {
+    let mut used = 0u32;
+    for &(q, layer) in joints.iter() {
+        if (p.y - q.y).abs() < 0.01 && p.distance_squared(q) < 24.0 * 24.0 {
+            used |= 1 << layer;
+        }
+    }
+    let layer = used.trailing_ones().min(31) as u8;
+    joints.push((p, layer));
+    f32::from(layer) * 0.045
+}
+
+#[test]
+fn overlapping_dock_joints_receive_distinct_local_depths() {
+    let mut joints = Vec::new();
+    let offsets = [0., 7., 14., 50.].map(|x| dock_joint_offset(&mut joints, Vec3::X * x));
+    assert_eq!(offsets, [0., 0.045, 0.09, 0.]);
+}
+
 pub(super) fn object_is_mine_kind(obj: &crate::game_logic::Object) -> bool {
     use crate::game_logic::KindOf;
     obj.mine_data.is_some() || obj.is_kind_of(KindOf::Mine) || obj.is_kind_of(KindOf::DemoTrap)
@@ -461,6 +483,7 @@ impl PresentationFrame {
         let mut native_ghost_scale_sources = std::collections::HashMap::new();
         let mut object_poses = std::collections::HashMap::new();
         let mut beacon_templates = game_engine::common::fast_hash::FxHashMap::default();
+        let mut dock_joints = Vec::new();
         for (obj, fow_visibility, drawable_shroud) in frozen_object_shrouds {
             // These facts also belong to registered Objects with hidden meshes.
             if obj.structure_topple_data.is_some() {
@@ -717,6 +740,9 @@ impl PresentationFrame {
                 // Use accessors so presentation matches authoritative transform state.
                 position: {
                     let mut p = canonical.map_or(pos, |object| object.get_position());
+                    if obj.get_template().name.eq_ignore_ascii_case("DockPieceStraightShort") {
+                        p.y += dock_joint_offset(&mut dock_joints, p);
+                    }
                     p.y += obj.presentation_collapse_height_offset();
                     p.y += obj.presentation_slow_death_sink_offset();
                     let (sx, sz) = obj.presentation_collapse_shudder();

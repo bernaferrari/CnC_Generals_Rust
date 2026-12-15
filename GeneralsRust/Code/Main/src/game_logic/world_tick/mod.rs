@@ -31,6 +31,7 @@ pub(crate) use flight_terrain::FlightTerrainView;
 mod mood;
 mod movement;
 mod movement_support;
+mod ground_contacts;
 mod physics;
 mod presence;
 mod production;

@@ -80,21 +80,33 @@ impl TerrainVisualImpl {
     /// Frozen visible sources in renderer coordinates. Signed radius
     /// distinguishes downwash (+) from a moving hull or chassis (-).
     pub fn admit_surface_wakes(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
-        self.surface_wakes = [[0.; 4]; 4];
+        self.surface_wakes = Self::select_surface_wakes(sources.into_iter().map(|s| [s, s])).map(|s| s[0]);
+    }
+
+    // Keep tick positions and interpolated display positions paired through culling.
+    pub fn select_surface_wakes(sources: impl IntoIterator<Item = [[f32; 4]; 2]>) -> [[[f32; 4]; 2]; 4] {
+        let mut selected = [[[0.; 4]; 2]; 4];
         // Keep broad rotor disturbances ahead of narrow ground wakes.
         let mut rotors = 0;
         let mut used = 0;
         for source in sources {
-            if source[3] > 0. {
-                self.surface_wakes[rotors..].rotate_right(1);
-                self.surface_wakes[rotors] = source;
+            if source[0][3] > 0. {
+                selected[rotors..].rotate_right(1);
+                selected[rotors] = source;
                 rotors += 1;
-                if rotors == self.surface_wakes.len() { break; }
-            } else if used < self.surface_wakes.len() {
-                self.surface_wakes[used] = source;
+                if rotors == selected.len() { break; }
+            } else if used < selected.len() {
+                selected[used] = source;
             }
-            used = (used + 1).min(self.surface_wakes.len());
+            used = (used + 1).min(selected.len());
         }
+        selected
+    }
+
+    pub fn present_surface_wakes(&mut self, sources: [[[f32; 4]; 2]; 4], tick: u32) {
+        self.surface_wakes = sources.map(|s| s[0]);
+        self.observe_water_motion(tick);
+        self.surface_wakes = sources.map(|s| s[1]);
     }
 
     pub fn surface_wakes(&self) -> [[f32; 4]; 4] {

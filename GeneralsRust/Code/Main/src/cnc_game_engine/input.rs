@@ -2712,12 +2712,46 @@ impl CnCGameEngine {
                 });
             #[cfg(not(gpui_menu_native))]
             let (detail, effects) = (0, SceneEffects::default());
+            let view_projection = projection_matrix * view_matrix;
+            // Water history samples completed ticks. Live surface pressure,
+            // dust and vegetation follow the same interpolated root as the hull.
+            let wakes = game_client::terrain::terrain_visual::TerrainVisualImpl::select_surface_wakes(self.last_presentation_frame.iter()
+                .filter(|_| detail != 0 && !reduced_surface_motion)
+                .flat_map(|frame| frame.objects.iter().map(move |o| (frame, o)))
+                .filter_map(|(frame, o)| {
+                    if o.destroyed || o.drawable_hidden || o.contained_by.is_some()
+                        || o.effectively_stealthed || o.fow_visibility.fully_obscures_drawable()
+                        || o.drawable_shroud.raw_status as u8 >= crate::presentation_frame::PresentationObjectShroudStatus::Fogged as u8
+                    {
+                        return None;
+                    }
+                    let p = o.position;
+                    let clip = view_projection * p.extend(1.);
+                    if clip.w <= 0. || clip.x.abs().max(clip.y.abs()) > 1.2 * clip.w {
+                        return None;
+                    }
+                    let radius = if o.kind_of.contains(&crate::game_logic::KindOf::Aircraft)
+                        && p.y > o.ground_height + 2.
+                        && frame.physics_visual_facts(o.id).is_some_and(|f|
+                            f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
+                                && !f.object_disabled_held)
+                    {
+                        (o.selection_radius * 3.).clamp(28., 58.)
+                    } else if o.kind_of.contains(&crate::game_logic::KindOf::Vehicle)
+                        && o.velocity.length_squared() > 4. && !o.airborne_target
+                    {
+                        -16.
+                    } else {
+                        return None;
+                    };
+                    let draw = self.render_pipeline.interpolate_object_point(o.id, p);
+                    Some([[p.x, p.y, p.z, radius], [draw.x, draw.y, draw.z, radius]])
+                }));
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
                 terrain.set_surface_detail(detail != 0, reduced_surface_motion);
                 terrain.set_ultra_surfaces(detail == 2);
                 // Surface reactions must not reveal hidden units. Only submit
                 // visible sources near this view and never advance their poses.
-                let view_projection = projection_matrix * view_matrix;
                 // Shell scenery is public. Keep hidden gameplay objects out of
                 // the water uniforms and cull beyond the cluster footprint.
                 terrain.admit_coastal_rocks(self.last_presentation_frame.iter()
@@ -2741,39 +2775,10 @@ impl CnCGameEngine {
                         };
                         Some([p.x, p.y, p.z, radius])
                     }));
-                terrain.admit_surface_wakes(self.last_presentation_frame.iter()
-                    .filter(|_| detail != 0 && !reduced_surface_motion)
-                    .flat_map(|frame| frame.objects.iter().map(move |o| (frame, o)))
-                    .filter_map(|(frame, o)| {
-                        if o.destroyed || o.drawable_hidden || o.contained_by.is_some()
-                            || o.effectively_stealthed || o.fow_visibility.fully_obscures_drawable()
-                            || o.drawable_shroud.raw_status as u8 >= crate::presentation_frame::PresentationObjectShroudStatus::Fogged as u8
-                        {
-                            return None;
-                        }
-                        let p = o.position;
-                        let clip = view_projection * p.extend(1.);
-                        if clip.w <= 0. || clip.x.abs().max(clip.y.abs()) > 1.2 * clip.w {
-                            return None;
-                        }
-                        let radius = if o.kind_of.contains(&crate::game_logic::KindOf::Aircraft)
-                            && p.y > o.ground_height + 2.
-                            && frame.physics_visual_facts(o.id).is_some_and(|f|
-                                f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
-                                    && !f.object_disabled_held)
-                        {
-                            (o.selection_radius * 3.).clamp(28., 58.)
-                        } else if o.kind_of.contains(&crate::game_logic::KindOf::Vehicle)
-                            && o.velocity.length_squared() > 4. && !o.airborne_target
-                        {
-                            -16.
-                        } else {
-                            return None;
-                        };
-                        Some([p.x, p.y, p.z, radius])
-                    }));
                 if let Some(scene) = &self.last_presentation_frame {
-                    terrain.observe_water_motion(scene.world_env.terrain_motion.frame);
+                    terrain.present_surface_wakes(wakes, scene.world_env.terrain_motion.frame);
+                } else {
+                    terrain.admit_surface_wakes([]);
                 }
                 self.render_pipeline.scene_projection(effects, projection_matrix)
             } else {

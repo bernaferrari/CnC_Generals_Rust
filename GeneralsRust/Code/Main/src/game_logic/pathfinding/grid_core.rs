@@ -1532,6 +1532,22 @@ impl PathfindingGrid {
                 return Some((slide, tangent * obj.movement.velocity.dot(tangent)));
             }
         }
-        self.solid_contact(from, to, crush).map(|stop| (stop, Vec3::ZERO))
+        let stop = self.solid_contact(from, to, crush)?;
+        // Keep the tangential part of a walking step. Cancelling both axes
+        // pins a diagonal approach to a wall even with a clear route along it.
+        if matches!(obj.loco_appearance, crate::game_logic::LocomotorAppearance::LegsTwo) {
+            let remaining = to - stop;
+            let normal = if self.solid_contact(stop, stop + Vec3::X * remaining.x, crush).is_some() {
+                Vec3::X
+            } else {
+                Vec3::Z
+            };
+            let slide = stop + remaining - normal * remaining.dot(normal);
+            if self.solid_contact(stop, slide, crush).is_none() {
+                let v = obj.movement.velocity.with_y(0.);
+                return Some((slide, v - normal * v.dot(normal)));
+            }
+        }
+        Some((stop, Vec3::ZERO))
     }
 }

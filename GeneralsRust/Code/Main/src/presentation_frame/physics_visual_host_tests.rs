@@ -514,8 +514,32 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
 
     let mut saw_airborne_flung_with_shadow = 0usize;
     let mut saw_landed_flung_with_shadow = 0usize;
-    for _ in 0..450 {
+    let mut airborne_since = std::collections::HashMap::new();
+    let mut landed = 0;
+    let mut overlaps = std::collections::HashMap::new();
+    let mut longest = 0;
+    for tick in 0..900 {
         world.with_own_services_mut(GameLogic::update);
+        // Ignore brief crossings. A persistent shared footprint produces
+        // intersecting skins even if both actors keep playing a run cycle.
+        if tick % 6 == 0 {
+            let walkers: Vec<_> = world.host_objects().registered()
+                .filter(|(_, o)| o.is_alive() && o.contained_by.is_none()
+                    && o.is_kind_of(KindOf::Infantry) && !o.is_kind_of(KindOf::Vehicle)
+                    && !o.is_parachuting() && !o.status.no_collisions)
+                .map(|(id, o)| (id.0, o.get_position())).collect();
+            for (i, &(a, p)) in walkers.iter().enumerate() {
+                for &(b, q) in &walkers[i+1..] {
+                    if p.distance_squared(q) >= 1.0 { continue; }
+                    let pair = (a.min(b), a.max(b));
+                    let (prev, count) = overlaps.entry(pair).or_insert((tick, 0));
+                    *count = if *prev + 6 == tick { *count + 6 } else { 0 };
+                    *prev = tick;
+                    longest = longest.max(*count);
+                    assert!(*count < 60, "{pair:?} sharing footprint at {p:?} for {count} ticks");
+                }
+            }
+        }
         for (_, obj) in world.host_objects().registered() {
             if !obj.is_kind_of(KindOf::Infantry) || obj.is_alive() {
                 continue;
@@ -532,6 +556,12 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
             });
             if !is_flung || death.sink_offset < 0.0 {
                 continue;
+            }
+            if obj.native_die_runtime.slow_death.is_some_and(|sd| sd.flight.is_airborne()) {
+                let first = *airborne_since.entry(obj.id).or_insert(tick);
+                assert!(tick - first < 120, "infantry {:?} stuck airborne at {:?}", obj.id, obj.get_position());
+            } else if airborne_since.remove(&obj.id).is_some() {
+                landed += 1;
             }
             let sinking = matches!(
                 death.phase,
@@ -552,6 +582,8 @@ fn retail_shell_flung_infantry_keep_shadow_until_sinking() {
             }
         }
     }
+    eprintln!("Shell infantry longest shared footprint: {longest} ticks, {landed} landings");
+    assert!(landed > 0, "the same airborne actor must transition to landed");
     assert!(
         saw_airborne_flung_with_shadow > 0,
         "expected ShellMapMD bombardment to fling at least one infantryman with shadow intact"
@@ -963,6 +995,22 @@ fn retail_shell_beach_motion() {
         world.start_new_game(GameMode::Shell).expect("start shell");
         assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
     });
+    // Straight sections run along model Z. At a diagonal join, a mirrored
+    // map heading turns both rails across the road instead of along the quay.
+    let mut diagonal = Vec::new();
+    for (_, obj) in world.host_objects().registered() {
+        if obj.get_template().name.as_str() == "DockPieceStraight" {
+            let axis = obj.get_transform_matrix().z_axis.truncate().normalize();
+            if axis.x.abs() > 0.4 && axis.z.abs() > 0.4 {
+                diagonal.push((obj.get_position(), axis));
+            }
+        }
+    }
+    assert_eq!(diagonal.len(), 2);
+    let tangent = (diagonal[1].0 - diagonal[0].0).normalize();
+    for (_, axis) in diagonal {
+        assert!(axis.dot(tangent).abs() > 0.99, "dock {axis:?} crossing {tangent:?}");
+    }
     let mut previous = HashMap::new();
     let mut turns = HashMap::<ObjectId, f32>::new();
     let mut cliff_turns = HashMap::<ObjectId, f32>::new();

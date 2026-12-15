@@ -5,6 +5,7 @@
 #![allow(unused_imports, non_snake_case)]
 use generals_sim::object::locomotor::FinalPosition;
 use super::super::*;
+use generals_sim::pathfinding::PathfindLayerEnum;
 use crate::game_logic::host_artillery_barrage_flight::HostArtilleryBarrageFlightData;
 
 /// C++ ANGLE minSpeed delegates to this same position kernel. These are
@@ -2713,7 +2714,7 @@ impl GameLogic {
                                     let v = obj.movement.velocity;
                                     let travel = Vec3::new(v.x * dt, 0., v.z * dt);
                                     stepped += travel;
-                                    if obj.pathfind_layer == 0 && !obj.allow_invalid_position
+                                    if obj.pathfind_layer == PathfindLayerEnum::Ground as u8 && !obj.allow_invalid_position
                                         && pose_frame >= obj.ignore_collisions_until_frame
                                         && matches!(obj.loco_appearance, LocomotorAppearance::LegsTwo
                                             | LocomotorAppearance::Motorcycle | LocomotorAppearance::WheelsFour
@@ -2725,7 +2726,7 @@ impl GameLogic {
                                         obj.movement.velocity.z = along.z;
                                         obj.is_blocked = true;
                                         obj.invalidate_velocity_magnitude();
-                                    } else if rolling && obj.pathfind_layer == 0
+                                    } else if rolling && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
                                         && (posed.y - ground_y).abs() < 0.05 && v.y <= 0.0
                                         && travel.length_squared() > 0.01
                                     {
@@ -3104,7 +3105,7 @@ impl GameLogic {
                         }
                     } else {
                         let current = obj.get_position();
-                        let on_ground = !obj.is_above_terrain() && obj.pathfind_layer == 1;
+                        let on_ground = !obj.is_above_terrain() && obj.pathfind_layer == PathfindLayerEnum::Ground as u8;
                         let ground_height = obj.ground_height;
                         let settled = obj.final_position.advance(current, on_ground, |position| {
                             flight_terrain.raw_ground(position, ground_height)
@@ -3640,7 +3641,7 @@ pub(super) fn adjusts_destination_now(obj: &crate::game_logic::Object) -> bool {
 /// C++ `Pathfinder::validMovementTerrain` (AIPathfind.cpp:4763-4783).
 /// Obstacle/Impassable are terrain-present (true). Else locomotor surfaces
 /// must intersect the cell's surface mask. Out-of-grid is false (NULL cell).
-fn valid_movement_terrain_at(
+pub(super) fn valid_movement_terrain_at(
     grid: &crate::game_logic::PathfindingGrid,
     surfaces: u32,
     world_pos: Vec3,
