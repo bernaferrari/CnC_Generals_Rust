@@ -213,6 +213,13 @@ impl GameLogic {
             let Some(ai) = self.objects.get_mut(&id).and_then(|obj| obj.chinook_ai.as_mut()) else {
                 continue;
             };
+            // ChinookAIUpdate.cpp:271 checks a fixed 3D point. For a
+            // departing helicopter the climb completes at the same height
+            // over the current footprint, even after a lateral translation.
+            if ai.flight_status == generals_sim::chinook::ChinookFlightStatus::TakingOff {
+                ai.dest[0] = ai.pos[0];
+                ai.dest[1] = ai.pos[1];
+            }
             let (entry, effect) = ai.advance_observed_state();
             self.apply_chinook_flight_entry(id, entry, presentation_effects)?;
             // OnRemoving may access the owner and passengers. Never hold an

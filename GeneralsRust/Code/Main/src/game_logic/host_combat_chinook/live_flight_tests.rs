@@ -258,6 +258,10 @@ fn authored_evacuation_retains_passenger_through_takeoff_and_landing() {
             ai.state = ChinookAiState::Idle;
             ai.flight_status = ChinookFlightStatus::Landed;
             let destination = Vec3::new(100.0, 0.0, 40.0);
+            // Start broadside to the destination so forward flight cannot
+            // satisfy the lateral departure check.
+            object.set_orientation_with_partition_owner(std::f32::consts::FRAC_PI_2, partition);
+            let initial_yaw = object.get_orientation();
             let command = GameCommand {
                 command_type: CommandType::MoveToAndEvacuate {
                     destination,
@@ -298,6 +302,7 @@ fn authored_evacuation_retains_passenger_through_takeoff_and_landing() {
                 Some(transport)
             );
 
+            let mut translated_while_climbing = false;
             let mut took_off = false;
             let mut landed_after_flight = false;
             let mut exited = false;
@@ -322,6 +327,16 @@ fn authored_evacuation_retains_passenger_through_takeoff_and_landing() {
                     );
                     accepted_landing_destination =
                         Some(Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]));
+                }
+                if !took_off && ai.state == ChinookAiState::TakingOff && y < 85.0 {
+                    let p = object.get_position();
+                    if y < 12.0 {
+                        assert!((p.x - landed.x).abs() < 0.1, "drift on pad {p:?}");
+                    }
+                    if p.x > landed.x + 1. && object.movement.velocity.y > 0. {
+                        assert!((object.get_orientation() - initial_yaw).abs() < 0.01);
+                        translated_while_climbing = true;
+                    }
                 }
                 took_off |= y >= 90.0;
                 landed_after_flight |= took_off && y <= 3.0;
@@ -358,6 +373,7 @@ fn authored_evacuation_retains_passenger_through_takeoff_and_landing() {
                     Some(transport)
                 );
             }
+            assert!(translated_while_climbing, "no horizontal travel during climb");
             assert!(
                 took_off,
                 "authored lift must move the owner to its takeoff height"

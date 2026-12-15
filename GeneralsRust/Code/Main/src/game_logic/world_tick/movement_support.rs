@@ -1757,6 +1757,16 @@ impl GameLogic {
                                 }
                             }
                         }
+                        // Keep the precise vertical goal and let the ordinary
+                        // hover motor translate independently of fuselage yaw.
+                        let departure = if angle_position_goal.is_none() {
+                            hover_departure(obj, current_pos, target_pos.y, self.frame)
+                        } else {
+                            None
+                        };
+                        if let Some(slide) = departure {
+                            flat_target = slide.goal;
+                        }
                         let direction = (flat_target - current_pos).normalize_or_zero();
 
                         if direction.length() > 0.0 {
@@ -1935,7 +1945,7 @@ impl GameLogic {
                             }
                             if obj.locomotor_goal_type == LocoGoalType::PositionExplicit {
                                 // C++ AIUpdate.cpp:2150. Explicit goals pass 0, not the path.
-                                on_path_dist = 0.0;
+                                on_path_dist = departure.map_or(0., |_| dist);
                             }
                             // C++ reads OBJECT_STATUS_BRAKING before setStatus.
                             // Far-clear and the 2× raise update the locomotor flag
@@ -2439,6 +2449,11 @@ impl GameLogic {
                             }
                             // C++ moveTowardsPositionOther tests the slide against
                             // desiredSpeed before calcSlowDownDist lowers goalSpeed.
+                            if let Some(slide) = departure {
+                                // Ease into cross-flight after pad clearance. Cap
+                                // the last few meters so short hops stay local.
+                                speed = (speed * slide.speed_fraction).min(dist * 1.5);
+                            }
                             let slide_goal_speed = speed;
                             // Appearance braking shares the original 2D-motive gate.
                             // NoSlowDown gates new choices inside the phase, not
@@ -2473,7 +2488,7 @@ impl GameLogic {
                                     Vec3::new(current_pos.x, current_pos.z, current_pos.y);
                                 let slide_target =
                                     Vec3::new(flat_target.x, flat_target.z, flat_target.y);
-                                let sliding = generals_sim::object::locomotor_motion::evaluate_ultra_accurate_slide(
+                                let sliding = departure.is_some() || generals_sim::object::locomotor_motion::evaluate_ultra_accurate_slide(
                                     obj.loco_appearance,
                                     obj.ultra_accurate,
                                     obj.ultra_accurate_slide_factor(),
@@ -3671,4 +3686,57 @@ fn crest_velocity_requires_speed_and_a_real_ramp() {
     assert_eq!(crest_velocity(4.9, 5., 5., 0.4, gravity), 0.);
     assert_eq!(crest_velocity(0., 5., 5., 4., gravity), 0.);
     assert_eq!(crest_velocity(4., 5., 5., 4., gravity), 1.);
+}
+
+#[derive(Clone, Copy)]
+struct HoverDeparture {
+    goal: Vec3,
+    speed_fraction: f32,
+}
+
+/// Borrow the pending route without consuming it. A smooth ramp from 15%
+/// to 85% of the climb keeps the skids clear and leaves speed for ascent.
+fn hover_departure(
+    obj: &crate::game_logic::Object,
+    pos: Vec3,
+    ceiling: f32,
+    frame: u32,
+) -> Option<HoverDeparture> {
+    use generals_sim::chinook::{ChinookAiState, ChinookFlightStatus, ChinookPendingCommand};
+    if obj.loco_appearance != LocomotorAppearance::Hover
+        || obj.locomotor_goal_type != LocoGoalType::PositionExplicit
+    {
+        return None;
+    }
+    let ai = obj.chinook_ai.as_ref()?;
+    if ai.flight_status != ChinookFlightStatus::TakingOff || ai.preferred_height <= 0. {
+        return None;
+    }
+    let ([x, z, _], cruise_fraction) = match ai.pending_command {
+        Some(ChinookPendingCommand::MoveTo(dest)
+            | ChinookPendingCommand::MoveAndEvacuate { dest, .. }) => (dest, 0.45),
+        None if ai.state == ChinookAiState::TakeoffAndExit => (ai.original_pos, 0.45),
+        // A transport can lift automatically before its return order
+        // arrives. Ease back toward its origin while clearing the drop
+        // zone, without issuing a return order or moving an idle hover.
+        None if ai.contained_count == 0
+            && ai.pad_search_applied
+            && obj.frame_exit_not_busy != 0
+            && frame.saturating_sub(obj.frame_exit_not_busy) < 3 * generals_sim::time::LOGIC_HZ =>
+        {
+            (ai.original_pos, 0.16)
+        }
+        _ => return None,
+    };
+    let goal = Vec3::new(x, pos.y, z);
+    let pad = (ceiling - ai.preferred_height).max(obj.ground_height);
+    let progress = (pos.y - pad) / ai.preferred_height;
+    if progress <= 0.15 || goal.distance_squared(pos) <= generals_sim::chinook::ARRIVAL_DISTANCE_SQUARED {
+        return None;
+    }
+    let t = ((progress - 0.15) / 0.7).min(1.);
+    Some(HoverDeparture {
+        goal,
+        speed_fraction: cruise_fraction * t * t * (3. - 2. * t),
+    })
 }

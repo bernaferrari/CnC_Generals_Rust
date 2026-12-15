@@ -202,6 +202,8 @@ fn retail_shell_chinook_unloads_all_four_riders_before_script_deletes_it() {
     let mut aircraft = None;
     let mut boarded = BTreeSet::new();
     let mut unloaded = BTreeSet::new();
+    let mut last = None::<Vec3>;
+    let mut departure_distance = 0.;
     for _ in 0..1000 {
         world.with_own_services_mut(GameLogic::update);
         if aircraft.is_none() {
@@ -213,11 +215,22 @@ fn retail_shell_chinook_unloads_all_four_riders_before_script_deletes_it() {
             continue;
         };
         let Some(chinook) = world.host_object(id) else {
+            assert!(departure_distance > 1., "no lateral climb after unload: {departure_distance}");
+            eprintln!("Chinook translated {departure_distance} while climbing");
             assert_eq!(boarded.len(), 4, "the retail reinforcement team boarded");
             assert_eq!(unloaded, boarded, "all riders exited before the authored deletion");
             eprintln!("ShellMapMD deleted the empty Chinook at logic frame {}", world.get_current_frame());
             return;
         };
+        let pos = chinook.get_position();
+        if let Some(previous) = last.replace(pos)
+            && !unloaded.is_empty() && pos.y > previous.y
+            && chinook.chinook_ai.as_ref().is_some_and(|ai| {
+                ai.flight_status == generals_sim::chinook::ChinookFlightStatus::TakingOff
+            })
+        {
+            departure_distance += (pos.x - previous.x).hypot(pos.z - previous.z);
+        }
         boarded.extend(chinook.contained_units());
         unloaded.extend(boarded.iter().copied().filter(|rider| {
             world.host_object(*rider).is_some_and(|rider| {
