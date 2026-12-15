@@ -474,6 +474,13 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
             bridge(&mut first, 21.0);
             bridge(&mut second, 55.0);
             bridge(&mut reference, 21.0);
+            let body = &first.objects[&id];
+            let under = Vec3::new(5., 12., 5.);
+            let below = first.fall_support(body, under, under.y);
+            assert_eq!(below.0, 1, "overhead deck caught a falling body below it");
+            assert!(below.1 < under.y);
+            assert_eq!(first.fall_support(body, under, 35.).1, 21.);
+            assert_eq!(first.fall_support(body, under.with_y(21.), 21.).1, 21.);
             for world in [&first, &second, &reference] {
                 assert_eq!(world.objects[&id].pathfind_layer, 1);
                 assert_eq!(world.pathfinding_system.wall_height(), 0.0);

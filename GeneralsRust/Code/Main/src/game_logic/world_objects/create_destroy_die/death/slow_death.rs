@@ -323,9 +323,8 @@ impl GameLogic {
         // Use the receiving layer and the same contact tolerance as Physics.
         // A bridge or a small sampling difference must not freeze the airborne
         // animation and suspend all death deadlines indefinitely.
-        let support = self.terrain_height_at(position)
-            .unwrap_or_else(|| self.raw_terrain_ground_height_at(position));
-        let landed = position.y <= self.contact_floor(&self.objects[&id], position, support) + 0.05;
+        let (_, support) = self.fall_support(&self.objects[&id], position, position.y);
+        let landed = position.y <= support + 0.05;
         if landed {
             self.set_authored_slow_death_flight(
                 id,

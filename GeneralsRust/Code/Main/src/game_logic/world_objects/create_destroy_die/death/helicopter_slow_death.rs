@@ -2,7 +2,7 @@
 use super::*;
 use crate::game_logic::ScriptPresentationEffects;
 use crate::game_logic::combat_particles::CombatParticleKind;
-use crate::game_logic::game_logic::{AudioEventRequest, FlightTerrainView};
+use crate::game_logic::game_logic::AudioEventRequest;
 use crate::game_logic::native_die_definition::{
     NativeHelicopterFlight, NativeHelicopterSlowDeath, NativeSlowFamily,
 };
@@ -266,14 +266,7 @@ impl GameLogic {
             .collision_interaction.last_collidee
             .and_then(|other| self.objects.get(&other))
             .is_some_and(|object| object.is_kind_of(KindOf::Shrubbery));
-        let view = FlightTerrainView {
-            logical: Some(self.world_services.terrain().as_ref()),
-            grid: &self.pathfinding_system.grid,
-            terrain: self.terrain.as_ref(),
-        };
-        let ground = view.raw_ground(position, object.ground_height);
-        let layer = view.highest_layer(Vec3::new(position.x, 99_999.0, position.z), ground, false);
-        let support = view.grid.layer_height_unclipped(position, layer, ground);
+        let (layer, support) = self.fall_support(object, position, position.y);
         self.set_owned_pathfinder_layer(id, layer);
         if position.y > support + 1.0 && !hit_tree {
             return Ok(());

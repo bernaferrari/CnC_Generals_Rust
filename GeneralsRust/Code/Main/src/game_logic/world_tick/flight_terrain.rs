@@ -150,14 +150,26 @@ impl crate::game_logic::GameLogic {
     /// aircraft, independently of its current layer. The selected wall/bridge
     /// necessarily contains this point, so clip=true equals this height read.
     pub(crate) fn evacuation_surface_height(&self, pos: Vec3, fallback: f32) -> f32 {
+        self.layer_below(pos, fallback, false).1
+    }
+
+    /// A downward step can cross a deck in one tick. Search from the start
+    /// height, never from the sky (a deck overhead is not a landing).
+    pub(crate) fn fall_support(&self, body: &Object, end: Vec3, start_y: f32) -> (u8, f32) {
+        let probe = end.with_y(start_y.max(end.y) + 0.05);
+        let (layer, height) = self.layer_below(probe, body.ground_height, true);
+        (layer, self.contact_floor(body, end, height))
+    }
+
+    fn layer_below(&self, pos: Vec3, fallback: f32, healthy: bool) -> (u8, f32) {
         let view = FlightTerrainView {
             logical: Some(self.world_services.terrain().as_ref()),
             grid: &self.pathfinding_system.grid,
             terrain: self.terrain.as_ref(),
         };
         let ground = view.raw_ground(pos, fallback);
-        let layer = view.highest_layer(pos, ground, false);
-        view.grid.layer_height_unclipped(pos, layer, ground)
+        let layer = view.highest_layer(pos, ground, healthy);
+        (layer, view.grid.layer_height_unclipped(pos, layer, ground))
     }
 }
 

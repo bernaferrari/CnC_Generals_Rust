@@ -47,6 +47,9 @@ def main():
     run("generals_main", "gpui-menu,network", [
         "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
         "flight_terrain::tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
+        "authored_helicopter_keeps_blade_and_contact_callbacks_on_the_same_tick_after_restore",
+        "authored_slow_death_flight_continues_through_save_and_first_landing",
+        "authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transition",
         "physics_world_snapshot_continues_collision_bounce_and_motion",
         "saved_pending_motive_force_and_braking_continue_in_public_world_frames",
         "malformed_physics_world_load_preserves_live_receiver_and_peer",
@@ -62,6 +65,8 @@ def main():
             "terrain_visual_archive::tests::", "loading_new_heightmap_discards_previous_world_shroud",
             "tree_buffer::", "terrain_visual::airflow", "terrain_visual::flow_grid", "prepared_frame::",
             "tree_material_gpu_tests", "water_tracks_gpu_tests", "surface_response_refreshes",
+            "terrain_tracks::tests::", "projected_unit_shadow_tests::",
+            "beach_grit_returns_to_terrain", "particle_system::integration::tests::",
             "terrain_fog_uniform_tests::", "terrain_blend_pixel_tests::", "road_surface::",
         ], gpu=True)
 

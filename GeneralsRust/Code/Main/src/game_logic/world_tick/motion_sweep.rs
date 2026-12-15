@@ -442,7 +442,10 @@ impl GameLogic {
         let TravelStep {
             end: pos, velocity, ..
         } = pass.advance(self, o, to, v);
-        let floor = if from.x != pos.x || from.z != pos.z {
+        let falling_wreck = !o.is_alive() && pos.y <= from.y;
+        let floor = if falling_wreck {
+            self.fall_support(o, pos, from.y).1
+        } else if from.x != pos.x || from.z != pos.z {
             self.terrain_ground_height_at(pos).map_or(ground, |h| {
                 self.physics_ground_y_with_deck(
                     o,
@@ -452,7 +455,7 @@ impl GameLogic {
         } else {
             ground
         };
-        let floor = if pos.y <= from.y && (pos != to || !o.is_alive()) {
+        let floor = if !falling_wreck && pos.y <= from.y && pos != to {
             self.contact_floor(o, pos, floor)
         } else {
             floor
@@ -548,6 +551,7 @@ mod tests {
         assert!((10.0..10.02).contains(&p.y), "{p:?}");
         assert!((world.contact_floor(&jet, p, 0.) - 10.).abs() < 0.001);
         assert_eq!(world.contact_floor(&jet, p + Vec3::X * 20., 0.), 0.);
+        assert!((world.fall_support(&jet, p, p.y).1 - 10.).abs() < 0.001);
     }
 
     #[test]
