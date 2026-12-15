@@ -527,6 +527,11 @@ impl ParticleRenderFrame {
         }
 
         let field = sprite_shader(system);
+        let afterglow = matches!(field, FieldShader::Glow { .. })
+            && system.template().field_shader == FieldShader::Auto
+            && info.particle_type_name.eq_ignore_ascii_case("EXLnzFlar2.tga")
+            && ["NukeFlare", "NukeGLAFlare", "NukeBaikonurFlare", "NukeCannonFlare"]
+                .iter().any(|name| system.template().name().eq_ignore_ascii_case(name));
         let grit = matches!(field, FieldShader::Grit { .. }) && system.is_impact_grit();
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
@@ -552,6 +557,13 @@ impl ParticleRenderFrame {
             | FieldShader::Flame { motion, density }
             | FieldShader::Radiance { motion, density } => (motion, density),
             _ => (1., 1.),
+        };
+        // Many luminous lobes are emitted at the same origin. Share the
+        // exposure budget across each burst without touching particle state.
+        let density = if field == FieldShader::Fireball {
+            density / (1. + 0.055 * system.particle_count().saturating_sub(1) as f32).sqrt()
+        } else {
+            density
         };
         let texture_name = if info.particle_type_name.is_empty() {
             "default".to_string()
@@ -611,6 +623,10 @@ impl ParticleRenderFrame {
                             motion * age as f32 / particle.lifetime.max(1) as f32,
                             density,
                         ];
+                        if afterglow {
+                            // Short optical afterglow independent of the long smoke lifetime.
+                            vertex.uv_rect[3] *= 0.58 / (1. + (age as f32 / 17.).powi(2));
+                        }
                         if matches!(field, FieldShader::Spark { .. }) && vertex.billboard > 0.5 {
                             // Express screen travel in the spun sprite's UV axes (V down).
                             let view = glam::Mat4::from_cols_array_2d(&self.uniforms.view_matrix);
@@ -924,6 +940,21 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn collapse_fade_scales_with_expanding_clouds() {
+        let dust = impact_sprite("StructureCollapseFinalShockwave", "EXCloud01.tga",
+            ParticleShaderType::Alpha, false);
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&dust], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+            false, &mut |_, _| panic!("unexpected RNG"),
+        );
+        frame.batches[0].vertices[0].size = [125.; 2];
+        frame.soften_ground_contacts(|_, _| (0., [0., 0., 1.]));
+        let v = frame.batches[0].vertices[0];
+        assert!((v.contact_plane[3] - 7. / 30.).abs() < 1e-5);
+        assert_eq!(v.position, [3., 5., 7.]);
+    }
+
+    #[test]
     fn impact_contacts_preserve_the_simulated_center_and_skip_classic_bursts() {
         let burst = impact_sprite(
             "BuggyMissileExplosion", "EXexplo03.tga", ParticleShaderType::Additive, false,
@@ -1142,11 +1173,27 @@ impl ParticleRenderFrame {
                 if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
                     // Local plane with upward normal. Interpolate distance,
                     // then evaluate smoothstep per pixel, even on rotated puffs.
-                    let inv = (vertex.size[1] * 0.24).clamp(0.4, 7.).recip();
+                    // A collapse can expand past 120 units. A seven-unit
+                    // fade leaves a stack of visible cut lines across it.
+                    let band = if matches!(batch.field, FieldShader::Grit { .. }
+                        | FieldShader::Plume { .. } | FieldShader::DustFront
+                        | FieldShader::Column | FieldShader::Crown)
+                    {
+                        36.
+                    } else {
+                        7.
+                    };
+                    let inv = (vertex.size[1] * 0.24).clamp(0.4, band).recip();
                     vertex.contact_plane = [nx * inv, ny * inv, nz * inv, (z - height) * nz * inv];
                 }
             }
         }
+    }
+
+    pub fn needs_soft_depth(&self) -> bool {
+        self.batches.iter().any(|b| b.field != FieldShader::Classic
+            && matches!(b.shader_type, ParticleShaderType::Alpha | ParticleShaderType::Additive)
+            && b.vertices.iter().any(|v| v.billboard > 0.5))
     }
 
     pub fn preloaded_texture_assets(&self) -> &[String] {
@@ -1177,7 +1224,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         format, usage, view_formats: &[],
     });
     let color = target(format, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC);
-    let depth = target(ww3d_gpu::SCENE_DEPTH_FORMAT, TextureUsages::RENDER_ATTACHMENT);
+    let depth = target(ww3d_gpu::SCENE_DEPTH_FORMAT, TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING);
     // Main mounts base Generals after Zero Hour. The client-only test host
     // otherwise lacks Textures.big, which contains the original EXPuddle.
     if let Some(base) = std::env::var_os("GENERALS_BASE_DIR") {
@@ -1257,6 +1304,9 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
     let light = std::cell::Cell::new(ScatterLight::default());
     let hillside = std::cell::Cell::new(false);
+    let copies = std::cell::Cell::new(1);
+    let backdrop = std::cell::Cell::new(Color::BLACK);
+    let soft = std::cell::Cell::new(false);
     let occluder = std::cell::Cell::new(1.0_f32);
     let mut draw = |remaining, style, name: &str| {
         let mut template = ParticleSystemTemplate::new(name.into());
@@ -1315,6 +1365,8 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         if hillside.get() {
             frame.soften_ground_contacts(|_, _| (0.5, [0., 0.8, 0.6]));
         }
+        let first = frame.batches[0].vertices[0];
+        frame.batches[0].vertices.resize(copies.get(), first);
         frame.scatter[0] = light.get();
         let mut encoder = device.create_command_encoder(&Default::default());
         {
@@ -1322,15 +1374,21 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
                 label: None,
                 color_attachments: &[Some(RenderPassColorAttachment {
                     view: &color.create_view(&Default::default()), depth_slice: None, resolve_target: None,
-                    ops: Operations { load: LoadOp::Clear(if name=="exfthrower05.tga" || name=="exoilslick.tga" { Color::WHITE } else { Color::BLACK }), store: StoreOp::Store },
+                    ops: Operations { load: LoadOp::Clear(if name=="exfthrower05.tga" || name=="exoilslick.tga" { Color::WHITE } else { backdrop.get() }), store: StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
                     view: &depth.create_view(&Default::default()),
-                    depth_ops: Some(Operations { load: LoadOp::Clear(occluder.get()), store: StoreOp::Discard }),
+                    depth_ops: Some(Operations { load: LoadOp::Clear(occluder.get()), store: StoreOp::Store }),
                     stencil_ops: None,
                 }), ..Default::default()
             });
-            renderer.render_prepared_particles(&mut pass, &frame);
+            if soft.get() {
+                drop(pass);
+                renderer.render_soft_particles(&mut encoder, &color.create_view(&Default::default()),
+                    &depth.create_view(&Default::default()), &frame);
+            } else {
+                renderer.render_prepared_particles(&mut pass, &frame);
+            }
         }
         let buffer = device.create_buffer(&BufferDescriptor {
             label: None, size: 256 * 1024, usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ, mapped_at_creation: false,
@@ -1407,9 +1465,52 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert_eq!(unlit, draw(80, style, "AnthraxFieldLarge"));
         light.set(ScatterLight::default());
     }
+    let burst = FieldShader::Burst { motion: 1., density: 1. };
+    // A second lobe should use only the remaining channel headroom.
+    backdrop.set(Color::TRANSPARENT);
+    occluder.set(0.99); // Standing sprites, clear depth behind both lobes.
+    for style in [burst, FieldShader::Fireball] {
+        let one = draw(80, style, "AnthraxFieldLarge");
+        copies.set(2);
+        let pair = draw(80, style, "AnthraxFieldLarge");
+        copies.set(1);
+        let mut samples = 0;
+        for (a, b) in one.chunks_exact(4).zip(pair.chunks_exact(4)) {
+            if (36..200).contains(&a[2]) {
+                let v = f32::from(a[2]);
+                let used = if style == FieldShader::Fireball {
+                    f32::from(a[3])
+                } else {
+                    v
+                };
+                assert!((f32::from(b[2]) - v * (2. - used / 255.)).abs() <= 2., "{style:?} {v} -> {}", b[2]);
+                samples += 1;
+            }
+        }
+        assert!(samples > 50, "no visible overlap for {style:?}");
+    }
+    // A screen-only blend would leave this white background unchanged.
+    backdrop.set(Color::WHITE);
+    let snow = draw(80, FieldShader::Fireball, "AnthraxFieldLarge");
+    assert!(snow.chunks_exact(4).any(|p| p[0].abs_diff(p[2]) > 10));
+    assert_eq!(&snow[..3], &[255; 3]);
+    backdrop.set(Color::BLACK);
+    // A roof at increasing distances behind a puff should reveal it gradually.
+    soft.set(true);
+    let mut previous = 0;
+    occluder.set(0.5);
+    let touching = draw(80, FieldShader::Auto, "StructureCollapseFinalShockwave");
+    assert!(touching.chunks_exact(4).all(|p| p[0] == 0));
+    for z in [0.58, 0.71, 0.92] {
+        occluder.set(z);
+        let puff = draw(80, FieldShader::Auto, "StructureCollapseFinalShockwave");
+        let energy: u64 = puff.chunks_exact(4).map(|p| u64::from(p[0])).sum();
+        assert!(energy > previous, "depth {z} produced {energy} after {previous}");
+        previous = energy;
+    }
+    soft.set(false);
     // A wall in front of the sprite center (z = 0.5) must occlude the rim
     // without hiding the part of a fireball projecting through the wall.
-    let burst = FieldShader::Burst { motion: 1., density: 1. };
     let lit_count = |pixels: &[u8]| pixels.chunks_exact(4).filter(|p| p[2] > 0).count();
     occluder.set(0.6);
     let uncovered = draw(80, burst, "AnthraxFieldLarge");

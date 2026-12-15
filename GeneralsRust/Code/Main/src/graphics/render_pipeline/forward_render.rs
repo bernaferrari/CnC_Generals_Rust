@@ -515,9 +515,18 @@ impl ForwardPass {
         }
         // Exact receiving lifetime was frozen before the render callback.
         // No live particle owner is discovered or advanced from GPU work.
-        // Particles and decals share the frame's scene pass (plan R12).
+        // Only enhanced standing sprites need to sample the opaque scene.
         if let Some(prepared) = prepared_particles.as_ref() {
-            renderer.render_prepared_particles(frame.scene_pass(), prepared);
+            if prepared.needs_soft_depth()
+                && let Some(depth) = frame.depth_view_arc()
+                && depth.texture().sample_count() == 1
+                && depth.texture().usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
+            {
+                let color = frame.color_view_arc();
+                renderer.render_soft_particles(frame.encoder(), &color, &depth, prepared);
+            } else {
+                renderer.render_prepared_particles(frame.scene_pass(), prepared);
+            }
         }
 
         // Client decals follow particle/tracer submission. Retail snow is

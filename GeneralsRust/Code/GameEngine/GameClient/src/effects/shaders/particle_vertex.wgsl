@@ -40,6 +40,7 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(4) clearance: f32,
+    @location(6) soft_depth: vec3f,
     @location(5) cap_zw: vec2f,
 };
 
@@ -95,6 +96,8 @@ fn expand_particle(
     output.color = particle.color;
     output.alpha = particle.alpha;
     output.world_position = world_pos;
+    let band = select(0.0, clamp(0.22 * particle.size.y, 0.1, 42.0), particle.billboard > 0.5);
+    output.soft_depth = vec3f(uniforms.projection_matrix[2].zw, band);
     output.clearance = dot(particle.contact_plane, vec4f(offset, 1.0));
 
     return output;
@@ -180,8 +183,15 @@ fn vs_soft(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput 
 // whose centers contain a flash but whose outer corners miss it.
 @vertex
 fn vs_scatter(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
-    let base = expand_particle(vertex, particle);
-    var output = expand_soft(base, vertex, particle);
+    // Keep part of the dense middle above the fade band on large
+    // ground-hugging puffs. Neutral planes and airborne smoke stay put.
+    var puff = particle;
+    let lift = smoothstep(28.0, 75.0, particle.size.y) * min(15.0, particle.size.y * 0.12)
+        * (1.0 - saturate(particle.contact_plane.w));
+    puff.position.z += lift;
+    puff.contact_plane.w += lift * particle.contact_plane.z;
+    let base = expand_particle(vertex, puff);
+    var output = expand_soft(base, vertex, puff);
     let sample_pos = mix(particle.position, base.world_position, 0.45);
     var light = vec3f(0.0);
     for (var i = 0u; i < 4u; i++) {

@@ -107,8 +107,8 @@ fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
     let center = vec2f(f32(tile % 3u), f32(tile / 3u)) * 1.5 + 0.5;
     let angle = f32((key >> 4u) & 255u) * 0.024543693;
     let spin = vec2f(cos(angle), sin(angle));
-    let stretch = 1.0 + 0.36 * f32((key >> 12u) & 255u) / 255.0;
-    let gain = 0.59 + 0.34 * f32(key >> 20u) / 4095.0;
+    let stretch = 1.0 + 0.62 * f32((key >> 12u) & 255u) / 255.0;
+    let gain = 0.45 + 0.43 * f32(key >> 20u) / 4095.0;
     let delta = vertex.tex_coords * 4.0 - center;
     let local = vec2f(dot(delta, spin), dot(delta, vec2f(-spin.y, spin.x)) * stretch);
     return ScorchOutput(camera.view_proj * vec4f(vertex.position, 1.0), vertex.color,
@@ -126,18 +126,22 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let scale = length(fwidth(in.world_xz));
     let ash = surface_noise(in.world_xz * 1.3) * (1.0 - smoothstep(0.24, 0.8, scale));
     let fracture = surface_noise(in.world_xz * 0.47);
-    let warp = vec2f(fracture, surface_noise(in.world_xz * 0.21 + 9.2)) * 0.093;
-    // Break up the outer rim while keeping the centre and atlas bounds stable.
+    // Low-frequency lobes break up the silhouette even at tactical zoom.
+    // Keep this variation in impact space, fine erosion in terrain space.
+    let lobe = surface_noise(p * 4.3 + in.cell_gain.z * vec2f(89.7, 37.3));
+    let flank = smoothstep(-0.22, 0.36, p.x + lobe * 0.31);
+    let warp = vec2f(fracture, surface_noise(in.world_xz * 0.21 + 9.2)) * 0.12;
     let radial = length(p + warp);
-    let erosion = smoothstep(0.10, 0.35, radial) * (0.065 * fracture + 0.043 * ash);
+    let erosion = smoothstep(0.06, 0.29, radial) *
+        (0.19 * lobe + 0.07 * fracture + 0.045 * ash + 0.065 * flank);
     let r = radial + erosion + 0.016 * ash;
     let uv = (in.cell_gain.xy + clamp(p + warp, vec2f(-0.49), vec2f(0.49))) * 0.25;
     let soot = textureSample(road_texture, road_sampler, uv);
     let bowl = 1.0 - smoothstep(0.04, 0.26, r);
     let rim = 1.0 - smoothstep(0.012, 0.082, abs(r - 0.29));
     let grit = max(0.0, 0.5 + ash + 0.42 * fracture);
-    let edge = 1.0 - smoothstep(0.23, 0.47, r);
-    let coverage = edge * in.cell_gain.z * (0.88 + 0.22 * fracture + 0.22 * ash);
+    let edge = (1.0 - smoothstep(0.17, 0.46, r)) * (1.0 - smoothstep(0.39, 0.49, radial));
+    let coverage = edge * in.cell_gain.z * (0.94 + 0.36 * fracture + 0.29 * ash - 0.24 * flank);
     let color = soot.rgb * (1.0 - 0.35 * bowl) + vec3f(0.15, 0.12, 0.09) * rim * grit;
     return vec4f(color * in.color, saturate(soot.a * coverage));
 }

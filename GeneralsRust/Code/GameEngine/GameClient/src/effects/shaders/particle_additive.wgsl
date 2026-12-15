@@ -8,6 +8,7 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(4) clearance: f32,
+    @location(6) soft_depth: vec3f,
     @location(5) cap_zw: vec2f,
 };
 
@@ -26,7 +27,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var final_color = tex_color * input.color;
 
     // Apply alpha
-    final_color.a *= input.alpha;
+    final_color.a *= input.alpha * contact(input, input.position.z);
 
     // For additive blending, we premultiply by alpha
     // The blend state will add this to the framebuffer
@@ -52,7 +53,7 @@ fn fs_field(input: VertexOutput) -> @location(0) vec4<f32> {
     let fine = fine_mask.r * fine_mask.a;
     let envelope = 1.0 - smoothstep(0.025, 0.25, dot(p, p));
     let density = envelope * (0.09 * broad_mask.a + 0.5 * broad + 0.45 * fine);
-    let opacity = input.color.a * input.alpha;
+    let opacity = input.color.a * input.alpha * contact(input, input.position.z);
     return vec4<f32>(input.color.rgb * density * opacity, opacity);
 }
 
@@ -71,7 +72,7 @@ fn fs_radiance(input: VertexOutput) -> @location(0) vec4<f32> {
     let seam = 1.0 - smoothstep(0.0, 0.16, abs(heat - 0.45 - 0.13 * phase.x));
     let glow = (0.11 + 0.55 * heat + 0.19 * seam) * falloff * mask.a;
     let tint = input.color.rgb + vec3<f32>(0.0, 0.06, 0.04) * input.color.r * seam;
-    let opacity = input.color.a * input.alpha;
+    let opacity = input.color.a * input.alpha * contact(input, input.position.z);
     return vec4<f32>(tint * glow * opacity, opacity);
 }
 
@@ -93,7 +94,7 @@ fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
                     + down * (lift * (0.053 * tongue + 0.07));
     let fire = textureSample(particle_texture, particle_sampler, clamp(warped, vec2f(0.005), vec2f(0.995)));
     let edge = 1.0 - smoothstep(0.37, 0.5, length(p));
-    let opacity = input.color.a * input.alpha * fire.a;
+    let opacity = input.color.a * input.alpha * fire.a * contact(input, input.position.z);
     let root = 1.0 - smoothstep(0.01, 0.105, x*x + (y - 0.12)*(y - 0.12));
     let hot = fire.rgb * (1.0 + root * vec3f(0.12, 0.32, 0.48));
     // One rising cinder per sprite, fading on either side of the phase wrap.
@@ -103,7 +104,7 @@ fn fs_flame(input: VertexOutput) -> @location(0) vec4<f32> {
     let ember = (1.0 - smoothstep(0.0, 0.011 + aa, length(delta))) *
         (0.011 / (0.011 + aa)) * flight * (1.0 - flight) * 4.0;
     let spark = vec3f(1.0, 0.57, 0.18) * ember * input.color.a * input.alpha;
-    return vec4f(input.color.rgb * edge * (hot * opacity + spark), opacity);
+    return vec4f(input.color.rgb * edge * (hot * opacity + spark) * opacity, opacity);
 }
 
 // Let the authored ring expand with its emitter. Give the crest an uneven
@@ -118,7 +119,7 @@ fn fs_ripple(input: VertexOutput) -> @location(0) vec4<f32> {
     let inner = textureSample(particle_texture, particle_sampler, clamp(crest * 1.16 + 0.5, vec2f(0.005), vec2f(0.995)));
     let flash = smoothstep(0.89, 1.0, wave) * (1.0 - smoothstep(0.25, 1.0, fwidth(wave)));
     let light = outer.rgb * outer.a * (0.92 + 0.14 * wave + 0.25 * flash) + inner.rgb * inner.a * 0.25;
-    let opacity = input.alpha * input.color.a;
+    let opacity = input.alpha * input.color.a * contact(input, input.position.z);
     let edge = 1.0 - smoothstep(0.205, 0.25, dot(p, p));
     return vec4f(light * input.color.rgb * (opacity * edge), opacity);
 }
@@ -126,6 +127,14 @@ fn fs_ripple(input: VertexOutput) -> @location(0) vec4<f32> {
 struct BurstOutput {
     @location(0) color: vec4f,
     @builtin(frag_depth) depth: f32,
+}
+
+// The old additive pipeline multiplied coverage twice. Retain that feather
+// while rolling off peak intensity before screen blending overlapping lobes.
+fn blast_light(rgb: vec3f, coverage: f32) -> vec4f {
+    let energy = max(rgb, vec3f(0.0)) * (coverage * coverage);
+    let peak = max(energy.r, max(energy.g, energy.b));
+    return vec4f(energy / (1.0 + 0.86 * peak), coverage);
 }
 
 // W3DParticleSys keeps the authored additive sprite. Its hot center cools
@@ -163,23 +172,41 @@ fn fs_burst(input: VertexOutput) -> BurstOutput {
     // locked to this particle and widen subpixel rims at tactical zoom.
     let fold = sin(dot(p, vec2f(21.0, 13.0)) + seed.x*6.28 + age*4.0)
              * sin(dot(p, vec2f(-9.0, 17.0)) + seed.y*6.28 - age*5.0);
-    let radius = length(p) + fold * 0.035;
+    let fissure = dot(sin(2.4 * flow.yx + rolls * 3.1), vec2f(0.52, 0.48));
+    let radius = length(p) + fold * 0.055 + fissure * 0.027;
     let front = 0.08 + 0.35 * (1.0 - (1.0-age)*(1.0-age));
     let width = max(0.075, fwidth(radius));
     let shell = (1.0 - smoothstep(0.0, width, abs(radius-front))) * (1.0-age);
     let embers = light * (1.0 + fold * 0.18) * mix(vec3f(1.0), vec3f(1.0,0.72,0.52), age);
     let emission = tint * (embers + halo) + hot * peak * (flash * 0.86 + shell * 0.45);
-    let opacity = input.color.a * input.alpha * smoothstep(0.0, 1.0, input.clearance);
+    let opacity = input.color.a * input.alpha * contact(input, depth);
     let incandescent = mix(vec3f(1.0, 0.48, 0.20), vec3f(1.0),
         smoothstep(0.05, 0.82, thickness + 0.14 * fold - 0.38 * age));
-    let radiance = emission * incandescent * (0.57 + 0.57 * thickness);
-    return BurstOutput(vec4f(radiance * (opacity * edge), opacity * edge), depth);
+    let pockets = smoothstep(-0.46, 0.54, fissure + 0.74 * fold);
+    let ignition = flash * (0.6 + pockets) * vec3f(1.0, 0.88, 0.51);
+    let radiance = emission * incandescent * (0.39 + 0.59 * thickness + 0.36 * pockets)
+        + hot * ignition * peak;
+    // One short-lived streak per lobe. The head pulls ahead of the flash
+    // and the tail shrinks as it cools. Keep it inside the sprite and
+    // filter across a pixel so the thin tip survives zooming out.
+    let axis = seed * inverseSqrt(max(dot(seed, seed), 0.0001));
+    let along = dot(p, axis);
+    let across = abs(dot(p, vec2f(-axis.y, axis.x)));
+    let travel = saturate(age * (3.5 + seed.y));
+    let head = 0.09 + 0.36 * travel * (2.0 - travel);
+    let tail = head * (0.18 + 0.72 * travel);
+    let aa = max(fwidth(across), 0.002);
+    let thread = (1.0 - smoothstep(0.002, 0.009 + aa, across)) * (0.011 / (0.011 + aa));
+    let spark = thread * smoothstep(tail, head, along)
+        * (1.0 - smoothstep(head, head + 0.018, along)) * (1.0 - travel);
+    let energy = radiance * edge * edge + hot * vec3f(5.2, 3.8, 1.7) * spark;
+    return BurstOutput(blast_light(energy, opacity), depth);
 }
 
 // Keep all new emission inside the authored mask. Phase is emitter age and
 // a stable seed, so replay pauses and additional presents cannot advance it.
 fn luminous(input: VertexOutput, tex: vec4f, gain: vec3f) -> vec4f {
-    let a = tex.a * input.color.a * input.alpha * smoothstep(0.0, 1.0, input.clearance);
+    let a = tex.a * input.color.a * input.alpha * contact(input, input.position.z);
     return vec4f(tex.rgb * input.color.rgb * gain * a, a);
 }
 
@@ -238,7 +265,8 @@ fn fs_combustion(input: VertexOutput) -> @location(0) vec4f {
     let uv = input.tex_coord + vec2f(-p.y,p.x)*(0.24*fold*falloff);
     let tex = textureSample(particle_texture, particle_sampler, uv);
     let heat = falloff*(0.18 + 0.24*fold)*(1.0 - 0.7*saturate(phase.z));
-    return luminous(input, tex, vec3f(1.0) + heat*vec3f(0.85,1.05,1.23));
+    let glow = luminous(input, tex, vec3f(1.0) + heat*vec3f(0.85,1.05,1.23));
+    return vec4f(glow.rgb * glow.a, glow.a);
 }
 
 // Thin glyphs, shells and confetti keep their silhouettes and UVs.
@@ -313,13 +341,29 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
              * (1.0 - smoothstep(0.43, 0.5, r));
     let uv = clamp(input.tex_coord + 0.042 * roll, vec2f(0.005), vec2f(0.995));
     let fire = textureSample(particle_texture, particle_sampler, uv);
-    let heat = saturate(1.1 - 0.85 * age - 0.89 * r + 0.24 * fold);
-    let hot = mix(vec3f(0.83, 0.21, 0.055), vec3f(1.0, 0.92, 0.73), heat * heat);
+    // Hot filaments roll through denser, cooler folds. Advect the fine
+    // structure with the lobe so motion is stable across camera changes.
+    let fine = dot(sin(flow.yx * 3.8 + roll * 2.2 + age * 4.0), vec2f(0.29, 0.23));
+    let ridges = 0.74 * fold + 0.79 * fine + 0.51 * (fire.r - fire.b);
+    let heat = saturate(1.22 - 1.52 * age - 1.19 * r + 0.54 * ridges);
+    let incandescent = smoothstep(0.48, 0.98, heat);
+    let hot = mix(vec3f(0.96, 0.31, 0.055), vec3f(1.0, 0.96, 0.76), incandescent);
     let core = exp2(-23.0 * dot(p,p)) * (1.0 - smoothstep(0.0, 0.32, age));
     let thickness = sqrt(saturate(1.0 - 4.0 * r * r)) * (0.86 + 0.14 * fold);
     let dz = input.cap_zw * (thickness * input.position.w);
     let depth = saturate((input.position.z + dz.x) / max(0.0001, 1.0 + dz.y));
-    let alpha = input.color.a * input.alpha * edge * smoothstep(0.0, 1.0, input.clearance);
-    let emitted = fire.rgb * fire.a * hot * (0.74 + heat * 0.49) + vec3f(core * 0.54);
-    return BurstOutput(vec4f(emitted * input.color.rgb * alpha, alpha), depth);
+    let alpha = input.color.a * input.alpha * edge * contact(input, depth);
+    // Weight soot and emission separately. Normalizing every lobe by its
+    // brightest channel keeps even dying embers fully saturated.
+    let ember = smoothstep(0.05, 0.49, heat);
+    let fuel = fire.a * max(fire.r, max(fire.g, fire.b));
+    let power = max(input.color.r, max(input.color.g, input.color.b));
+    let density = (fuel * (0.75 + 0.29 * ridges) + core * 0.47) * power;
+    let absorption = (1.0 - exp2(-1.75 * density * alpha * alpha))
+        * (1.0 - smoothstep(0.65, 1.0, age));
+    let soot = vec3f(0.17, 0.145, 0.13) * (0.95 + 0.35 * ridges);
+    let tint = input.color.rgb / max(0.001, power);
+    let flame = hot * mix(tint, vec3f(1.0), 0.67) + core * vec3f(0.14, 0.13, 0.09);
+    let color = mix(soot, flame, ember);
+    return BurstOutput(vec4f(color * absorption, absorption), depth);
 }

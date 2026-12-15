@@ -2759,14 +2759,17 @@ impl CnCGameEngine {
             camera_position,
             render_time_delta,
         );
-        #[cfg(all(feature = "game_client", gpui_menu_native))]
-        if let (Some(frame), Some(host)) = (
-            prepared_particles.as_mut(),
-            self.gpui_menu.as_ref().filter(|host| host.in_process_mode),
-        ) {
-            let style = host.play_value("ParticleEffects");
-            let gentle = style == 1 || self.modern_setting("ModernMotion", 0) == 1;
-            frame.apply_sprite_preferences(style == 0, gentle);
+        #[cfg(feature = "game_client")]
+        if let Some(frame) = prepared_particles.as_mut() {
+            // The renderer already uses enhanced sprites when there is no
+            // GPUI preferences host. Terrain intersection follows that same
+            // choice, including WND matches and reflected particles.
+            #[cfg(gpui_menu_native)]
+            let style = self.gpui_menu.as_ref().filter(|host| host.in_process_mode)
+                .map_or(2, |host| host.play_value("ParticleEffects"));
+            #[cfg(not(gpui_menu_native))]
+            let style = 2;
+            frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
             if style != 0 && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
                 let sample = |x, y| {
                     let mut normal = Default::default();

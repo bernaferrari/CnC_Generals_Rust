@@ -8,6 +8,7 @@ struct VertexOutput {
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
     @location(4) clearance: f32,
+    @location(6) soft_depth: vec3f,
 };
 
 @group(1) @binding(0)
@@ -25,7 +26,7 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
     var final_color = tex_color * input.color;
 
     // Apply alpha
-    final_color.a *= input.alpha * smoothstep(0.0, 1.0, input.clearance);
+    final_color.a *= input.alpha * contact(input, input.position.z);
 
     // Early discard for fully transparent pixels
     if (final_color.a < 0.01) {
@@ -77,7 +78,7 @@ fn fs_plume(input: VertexOutput) -> @location(0) vec4<f32> {
     let fine = wisp_noise(vec2f(flow.x + flow.y, flow.y - flow.x) * 36.0 - phase.xy);
     let density = coverage * (1.0 + 0.28 * eddies.y
         + (0.68 * billow + 0.32 * fine) * (1.0 - saturate(coverage)));
-    let alpha = clamp(density * input.color.a * input.alpha * fade * smoothstep(0.0, 1.0, input.clearance), 0.0, 1.0);
+    let alpha = clamp(density * input.color.a * input.alpha * fade * contact(input, input.position.z), 0.0, 1.0);
     // Dense folds shade adjacent wisps as the plume curls.
     let blocker = textureSample(particle_texture, particle_sampler,
         clamp(uv + vec2f(-0.055, -0.085), vec2f(0.01), vec2f(0.99))).a;
@@ -102,7 +103,7 @@ fn fs_grit(input: VertexOutput) -> @location(0) vec4<f32> {
     let contour = radius2 + 0.044 * dot(lobes, vec2f(0.6, 0.4));
     let falloff = (1.0 - smoothstep(0.115, 0.255, contour)) * interior;
     let grains = wisp_noise(uv * 71.0 + phase.xy);
-    let alpha = dirt.a * (1.0 + 0.66 * grains) * input.color.a * input.alpha * falloff * smoothstep(0.0, 1.0, input.clearance);
+    let alpha = dirt.a * (1.0 + 0.66 * grains) * input.color.a * input.alpha * falloff * contact(input, input.position.z);
     // Dense dust casts into the lower folds while the leading edge catches light.
     let roll = wisp_noise(uv * 9.0 + phase.xy - p * phase.z * 3.0);
     let ridge = smoothstep(0.04, 0.16, contour);
@@ -127,7 +128,7 @@ fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
     let width = max(0.045, fwidth(slope));
     let crest = smoothstep(0.12 - width, 0.12 + width, slope);
     let froth = foam.a * (0.86 + 0.13 * surge + 0.12 * crest) + 0.21 * trail.a * (1.0 - foam.a);
-    let coverage = froth * input.color.a * input.alpha * edge * smoothstep(0.0, 1.0, input.clearance);
+    let coverage = froth * input.color.a * input.alpha * edge * contact(input, input.position.z);
     let beads = wisp_noise(uv * 47.0 + phase.xy * 9.0 + flow * 12.0);
     let specks = smoothstep(0.18, 0.39, beads);
     let spray = mix(foam.rgb, vec3f(1.0), 0.32 * crest + 0.43 * specks);
@@ -135,7 +136,7 @@ fn fs_foam(input: VertexOutput) -> @location(0) vec4<f32> {
 }
 
 fn soft_surface(input: VertexOutput, tex: vec4f, gain: vec3f, coverage: f32) -> vec4f {
-    let a = tex.a * input.color.a * input.alpha * smoothstep(0.0,1.0,input.clearance);
+    let a = tex.a * input.color.a * input.alpha * contact(input, input.position.z);
     return vec4f(input.color.rgb * tex.rgb * gain, saturate(a * coverage));
 }
 
@@ -237,11 +238,18 @@ fn cloud_lobe(input: VertexOutput, crown: bool, front: bool) -> vec4f {
     let relief = 0.86 + 0.48 * curl.y + 0.32 * fold + 0.14 * fine;
     let bounce = (1.0 - age) * (1.0 - age) * select(0.32, 0.64, crown);
     let glow = select(vec3f(1.0, 0.43, 0.13) * bounce * (1.0 - rim), vec3f(0.0), front);
-    let light = input.color.rgb * mask.rgb * (relief + rim * 0.22) + glow;
+    let pigment = input.color.rgb * mask.rgb;
+    let grey = dot(pigment, vec3f(0.28, 0.57, 0.15));
+    let cooling = select(0.72 * smoothstep(0.07, 0.54, age), 0.0, front);
+    let smoke = mix(pigment, grey * vec3f(0.86, 0.83, 0.8), cooling);
+    let light = smoke * (relief + rim * 0.22) + glow * (1.0 - cooling);
     let density = mask.a * (1.0 + 0.54 * fold + 0.24 * fine);
-    let skirt = select(1.0, 0.75 + 0.36 * roll, front);
-    let clear = smoothstep(0.0, 1.0, input.clearance);
-    return vec4f(light, saturate(input.alpha * input.color.a * density * skirt * edge * clear));
+    // The expanding front is thin airborne dust. Soften individual puffs
+    // before their edges separate and the underlying ring becomes visible.
+    let skirt = select(1.0, (0.37 + 0.14 * roll) * (1.0 - smoothstep(0.42, 0.94, age)), front);
+    let clear = contact(input, input.position.z);
+    let dust = mix(light, vec3f(0.49, 0.42, 0.34), 0.26);
+    return vec4f(select(light, dust, front), saturate(input.alpha * input.color.a * density * skirt * edge * clear));
 }
 
 @fragment

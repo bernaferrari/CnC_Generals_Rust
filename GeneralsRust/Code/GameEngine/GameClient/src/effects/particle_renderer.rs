@@ -643,6 +643,7 @@ impl TracerRayFxRenderInput<'_> {
 struct ParticleViewBuffers {
     uniform_buffer: wgpu::Buffer,
     uniform_bind_group: wgpu::BindGroup,
+    depth_binding: Option<(wgpu::Texture, wgpu::BindGroup)>,
     instance_buffer: Option<wgpu::Buffer>,
     upload_bytes: Vec<u8>,
     instance_ranges: Vec<Option<(std::ops::Range<u64>, FieldShader)>>,
@@ -658,23 +659,40 @@ impl ParticleViewBuffers {
             mapped_at_creation: false,
         });
 
-        // Create uniform bind group
-        let uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Particle Uniform Bind Group"),
-            layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
+        let neutral = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("Particle depth disabled"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Depth32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
         });
-
+        let uniform_bind_group = Self::bind_view(device, layout, &uniform_buffer, &neutral);
         Self {
             uniform_buffer,
             uniform_bind_group,
+            depth_binding: None,
             instance_buffer: None,
             upload_bytes: Vec::new(),
             instance_ranges: Vec::new(),
         }
+    }
+
+    fn bind_view(
+        device: &wgpu::Device, layout: &wgpu::BindGroupLayout,
+        uniforms: &wgpu::Buffer, depth: &wgpu::Texture,
+    ) -> wgpu::BindGroup {
+        let view = depth.create_view(&wgpu::TextureViewDescriptor {
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("Particle view and opaque depth"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: uniforms.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&view) },
+            ],
+        })
     }
 
     /// Copy all batch vertices into the persistent instance buffer (growing it
@@ -887,6 +905,15 @@ impl ParticleRenderer {
                         min_binding_size: None,
                     },
                     count: None,
+                }, wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 }],
             });
 
@@ -934,12 +961,12 @@ impl ParticleRenderer {
 
         let additive_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Additive Fragment Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/particle_additive.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("shaders/particle_contact.wgsl"), "\n", include_str!("shaders/particle_additive.wgsl")).into()),
         });
 
         let alpha_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Alpha Fragment Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shaders/particle_alpha.wgsl").into()),
+            source: wgpu::ShaderSource::Wgsl(concat!(include_str!("shaders/particle_contact.wgsl"), "\n", include_str!("shaders/particle_alpha.wgsl")).into()),
         });
 
         let alpha_test_fragment_shader =
@@ -1081,7 +1108,7 @@ impl ParticleRenderer {
         };
 
         // Create additive blend pipeline
-        let additive = |label, vs, fs| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let luminous = |label, vs, fs, color| device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
@@ -1099,11 +1126,7 @@ impl ParticleRenderer {
                 targets: &[Some(wgpu::ColorTargetState {
                     format: surface_format,
                     blend: Some(wgpu::BlendState {
-                        color: wgpu::BlendComponent {
-                            src_factor: wgpu::BlendFactor::SrcAlpha,
-                            dst_factor: wgpu::BlendFactor::One,
-                            operation: wgpu::BlendOperation::Add,
-                        },
+                        color,
                         alpha: wgpu::BlendComponent {
                             src_factor: wgpu::BlendFactor::One,
                             dst_factor: wgpu::BlendFactor::One,
@@ -1135,10 +1158,18 @@ impl ParticleRenderer {
             cache: None,
         });
 
+        let blend = |src_factor, dst_factor| wgpu::BlendComponent {
+            src_factor, dst_factor, operation: wgpu::BlendOperation::Add,
+        };
+        use wgpu::BlendFactor::{One, OneMinusDst, OneMinusSrcAlpha, SrcAlpha};
+        let additive = |label, vs, fs| luminous(label, vs, fs, blend(SrcAlpha, One));
         let additive_pipeline = additive("Particle Additive Pipeline", "vs_main", "fs_main");
-        let fireball_pipeline = additive("Fireball", "vs_field", "fs_fireball");
-        let burst_pipeline = additive("Impact burst", "vs_field", "fs_burst");
-        let flame_pipeline = additive("Flame", "vs_flame", "fs_flame");
+        // Fireballs also absorb background light so their hot folds remain
+        // visible over bright snow. Brief bursts only fill unused headroom.
+        let fireball_pipeline = luminous("Fireball", "vs_field", "fs_fireball", blend(One, OneMinusSrcAlpha));
+        let burst_pipeline = luminous("Impact burst", "vs_field", "fs_burst", blend(OneMinusDst, One));
+        let screen = |label, vs, fs| luminous(label, vs, fs, blend(OneMinusDst, One));
+        let flame_pipeline = screen("Flame", "vs_flame", "fs_flame");
         let ripple_pipeline = additive("Ripple", "vs_field", "fs_ripple");
         let radiance_pipeline = additive("Ground radiance", "vs_field", "fs_radiance");
         let field_pipeline = additive("Ground field", "vs_field", "fs_field");
@@ -1191,7 +1222,7 @@ impl ParticleRenderer {
         let glow_pipeline = additive("Glow", "vs_field", "fs_glow");
         let spark_pipeline = additive("Spark", "vs_field", "fs_spark");
         let wave_pipeline = additive("Wave", "vs_field", "fs_wave");
-        let combustion_pipeline = additive("Combustion", "vs_field", "fs_combustion");
+        let combustion_pipeline = screen("Combustion", "vs_field", "fs_combustion");
         let signal_pipeline = additive("Signal", "vs_field", "fs_signal");
         let spray_pipeline = alpha("Spray", "vs_soft", "fs_spray");
         let frost_pipeline = alpha("Frost", "vs_soft", "fs_frost");
@@ -1624,7 +1655,27 @@ impl ParticleRenderer {
         render_pass: &mut wgpu::RenderPass<'_>,
         prepared: &ParticleRenderFrame,
     ) {
-        self.render_particle_view(render_pass, prepared, false);
+        self.render_particle_view(render_pass, prepared, false, None);
+    }
+
+    /// Sample the current opaque depth without a full-resolution copy.
+    /// Read-only depth keeps the hardware depth test for hidden fragments.
+    pub fn render_soft_particles(
+        &mut self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView,
+        depth: &wgpu::TextureView, prepared: &ParticleRenderFrame,
+    ) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Soft scene particles"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: color, depth_slice: None, resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth, depth_ops: None, stencil_ops: None,
+            }),
+            ..Default::default()
+        });
+        self.render_particle_view(&mut pass, prepared, false, Some(depth.texture()));
     }
 
     /// Composite particles over the reflected meshes before water samples them.
@@ -1640,7 +1691,7 @@ impl ParticleRenderer {
         }
         self.preload_authored_textures(prepared.preloaded_texture_assets());
         let mut pass = begin_load_pass(encoder, "Sea mirror particles", color, depth);
-        self.render_particle_view(&mut pass, prepared, true);
+        self.render_particle_view(&mut pass, prepared, true, None);
     }
 
     fn render_particle_view(
@@ -1648,6 +1699,7 @@ impl ParticleRenderer {
         render_pass: &mut wgpu::RenderPass<'_>,
         prepared: &ParticleRenderFrame,
         mirror: bool,
+        depth: Option<&wgpu::Texture>,
     ) {
         let start_time = crate::ClientInstant::now();
         self.stats.reset_frame_counters();
@@ -1682,7 +1734,19 @@ impl ParticleRenderer {
         // Render batches
         {
             // Set uniform bind group
-            render_pass.set_bind_group(0, &view.uniform_bind_group, &[]);
+            let binding = if let Some(texture) = depth {
+                if view.depth_binding.as_ref().is_none_or(|(old, _)| old != texture) {
+                    let group = ParticleViewBuffers::bind_view(
+                        &self.device, &self.alpha_pipeline.get_bind_group_layout(0),
+                        &view.uniform_buffer, texture,
+                    );
+                    view.depth_binding = Some((texture.clone(), group));
+                }
+                &view.depth_binding.as_ref().unwrap().1
+            } else {
+                &view.uniform_bind_group
+            };
+            render_pass.set_bind_group(0, binding, &[]);
 
             // Set billboard vertices
             render_pass.set_vertex_buffer(0, self.billboard_buffer.slice(..));
