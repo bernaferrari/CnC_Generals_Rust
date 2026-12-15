@@ -17,14 +17,9 @@ impl Hull {
     fn of(o: &Object) -> Self {
         let g = super::collide_dispatch::host_object_footprint(o);
         let dir = o.unit_direction_vector_2d();
-        let lift = super::physics::collision_center_lift(o);
-        let y = if lift > 0. {
-            lift
-        } else {
-            o.physics_collide_sphere_radius()
-        };
+        let (center, y) = o.contact_vertical_span();
         Self {
-            center: o.get_position() + Vec3::Y * lift,
+            center,
             axes: [Vec3::new(dir.x, 0., dir.y), Vec3::new(-dir.y, 0., dir.x)],
             half: Vec3::new(
                 g.major_radius,

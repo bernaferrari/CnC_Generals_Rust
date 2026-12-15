@@ -1,0 +1,207 @@
+use super::*;
+
+impl GameLogic {
+    /// C++ `Locomotor::handleBehaviorZ` live pose (Locomotor.cpp:2196-2323).
+    ///
+    /// `Z_SURFACE_RELATIVE_HEIGHT` / `Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER` apply
+    /// Locomotor::handleBehaviorZ observes this receiving world now. Motive
+    /// branches only accumulate force; source kinematic branches finish their
+    /// immediate callback before the caller resumes its registered actor.
+    pub(in crate::game_logic) fn apply_owned_locomotor_z_with_effects(
+        &mut self,
+        id: ObjectId,
+        goal_y: Option<f32>,
+        frame: u32,
+        effects: &mut ScriptPresentationEffects<'_>,
+    ) -> generals_sim::GameLogicResult<bool> {
+        let Some(object) = self.objects.get(&id) else {
+            return Ok(false);
+        };
+        if object.selected_locomotor_definition.is_none() {
+            if object.cur_locomotor_name.is_some() {
+                return Err(generals_sim::GameLogicError::Configuration(
+                    "Z controller has a named locomotor without its admitted definition".into(),
+                ));
+            }
+            return Ok(true); // source has no current locomotor: no motive controller
+        }
+        let position = object.get_position();
+        let goal_y = goal_y.or_else(|| object.movement.target_position.map(|position| position.y));
+        let terrain = super::super::flight_terrain::FlightTerrainView {
+            logical: Some(self.world_services.terrain().as_ref()),
+            grid: &self.pathfinding_system.grid,
+            terrain: self.terrain.as_ref(),
+        };
+        let raw = terrain.raw_ground(position, object.ground_height);
+        let highest = terrain.highest_surface(object);
+        let surface = match object.loco_behavior_z {
+            LocomotorBehaviorZ::RelativeToGroundAndBuildings => {
+                self.ground_or_structure_height_at(position, raw)
+            }
+            LocomotorBehaviorZ::SeaLevel => {
+                if self.is_underwater_at(position) {
+                    self.water_surface_at(position).unwrap_or(raw)
+                } else {
+                    self.pathfinding_system.grid.layer_height_clipped(
+                        position,
+                        object.pathfind_layer,
+                        raw,
+                    )
+                }
+            }
+            _ => self.surface_ht_at(position).unwrap_or(raw),
+        };
+        let trigger_position = self
+            .host_trigger_world
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .object_integer_position(id.0);
+        let object = self
+            .objects
+            .get_mut(&id)
+            .expect("observations do not run callbacks");
+        let step = object.prepare_behavior_z(surface, goal_y, highest, frame);
+        let reaction = step.position.map(|position| {
+            object.prepare_owned_position_tree_reaction(
+                position,
+                frame,
+                &mut effects.reborrow_for_world(
+                    &mut self.partition_manager,
+                    &self.host_trigger_world,
+                    &self.team_factory,
+                ),
+                trigger_position,
+            )
+        });
+        // The registered object is never taken out. Release its bounded loan
+        // before the source-immediate kinematic callback and resolve its birth.
+        Ok(reaction
+            .is_none_or(|reaction| self.complete_owned_position_reaction(id, reaction, effects)))
+    }
+
+    pub(in crate::game_logic) fn move_owned_thrust_with_effects(
+        &mut self,
+        id: ObjectId,
+        goal: glam::Vec3,
+        on_path_dist: f32,
+        desired_speed: f32,
+        frame: u32,
+        braking: bool,
+        surface_y: f32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let trigger_position = self
+            .host_trigger_world
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .object_integer_position(id.0);
+        let Some(object) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
+        let mut step = object.prepare_thrust_step(
+            goal,
+            on_path_dist,
+            desired_speed,
+            frame,
+            braking,
+            surface_y,
+            Some(trigger_position),
+            &mut effects.reborrow_for_world(
+                &mut self.partition_manager,
+                &self.host_trigger_world,
+                &self.team_factory,
+            ),
+        );
+        if let Some(reaction) = step.reaction.take() {
+            if !self.complete_owned_position_reaction(id, reaction, effects) {
+                return false;
+            }
+        }
+        let Some(object) = self.objects.get_mut(&id).filter(|object| {
+            birth.ptr_eq(&std::sync::Arc::downgrade(
+                &object.visual_draw_identity_token,
+            ))
+        }) else {
+            return false;
+        };
+        object.finish_owned_thrust_step(step, frame);
+        true
+    }
+    pub(in crate::game_logic) fn maintain_owned_locomotor_appearance_with_effects(
+        &mut self,
+        id: ObjectId,
+        dt: f32,
+        frame: u32,
+        surface_y: f32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) -> bool {
+        let Some(object) = self.objects.get_mut(&id) else {
+            return false;
+        };
+        if object.loco_appearance == LocomotorAppearance::Wings {
+            object.begin_loco_maintain_appearance(frame);
+            let Some((desired, speed)) = object.prepare_wings_maintain(frame) else {
+                return true;
+            };
+            let _ = object;
+            let dt = dt.max(1.0 / 30.0);
+            if self
+                .rotate_owned_towards_position_with_effects(id, desired, dt, frame, effects)
+                .is_none()
+            {
+                return false;
+            }
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
+            object.apply_forward_speed_force(speed, dt, frame);
+            let mut position = object.get_position();
+            position.x += object.movement.velocity.x * dt;
+            position.z += object.movement.velocity.z * dt;
+            // Wings clear their temporary steering point below. The contact
+            // phase must still know we already integrated XZ this frame.
+            object.horizontal_stepped_frame = Some(frame);
+            let _ = object;
+            if !self.set_owned_object_position_with_effects(id, position, frame, effects) {
+                return false;
+            }
+            let Some(object) = self.objects.get_mut(&id) else {
+                return false;
+            };
+            object.movement.target_position = None;
+            return true;
+        }
+        if object.loco_appearance != LocomotorAppearance::Thrust {
+            object.loco_maintain_appearance_with_effects(
+                dt,
+                frame,
+                surface_y,
+                &mut effects.reborrow_for_world(
+                    &mut self.partition_manager,
+                    &self.host_trigger_world,
+                    &self.team_factory,
+                ),
+            );
+            return true;
+        }
+        object.begin_loco_maintain_appearance(frame);
+        let Some(goal) = object.maintain_pos else {
+            return true;
+        };
+        let speed = object.min_speed;
+        let braking = object.is_braking;
+        self.move_owned_thrust_with_effects(id, goal, 0., speed, frame, braking, surface_y, effects)
+    }
+
+    #[cfg(test)]
+    pub fn apply_live_handle_behavior_z_for_test(
+        obj: &mut Object,
+        surface_y: f32,
+        goal_y: Option<f32>,
+    ) {
+        // Explicit component surface input. Lift remains a force until the
+        // actual Physics method is called, exactly as on the World route.
+        obj.handle_behavior_z_with_highest_surface(surface_y, goal_y, surface_y, 0);
+    }
+}

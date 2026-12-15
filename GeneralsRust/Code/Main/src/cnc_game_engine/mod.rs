@@ -153,7 +153,6 @@ pub mod multi_instance;
 pub(crate) mod gpui_menu_host;
 #[cfg(gpui_menu_native)]
 mod gpui_single_host;
-#[cfg(gpui_menu_native)]
 mod quick_build;
 mod run_loop;
 mod runtime;

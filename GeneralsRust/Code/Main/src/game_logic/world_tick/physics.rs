@@ -1,6 +1,10 @@
 //! Host tick `impl GameLogic` — `physics`.
 #![allow(unused_imports, non_snake_case)]
 use super::super::*;
+
+mod locomotor;
+mod orders;
+
 fn stun_surface_at(
     height_map: &generals_sim::terrain::TerrainHeightMap,
     regions: &generals_sim::terrain::TerrainRegions,
@@ -8,35 +12,43 @@ fn stun_surface_at(
 ) -> (bool, bool) {
     (
         height_map.is_cliff_cell(pos.x, pos.z),
-        regions.underwater_height_at(pos.x, pos.z, height_map).is_some(),
+        regions
+            .underwater_height_at(pos.x, pos.z, height_map)
+            .is_some(),
     )
 }
 
-pub(super) fn collision_center_lift(object: &Object) -> f32 {
-    use crate::game_logic::thing::HostGeometryType;
-    let geometry = object.geometry_info();
-    match geometry.geom_type {
-        HostGeometryType::Sphere => 0.0,
-        HostGeometryType::Box | HostGeometryType::Cylinder => geometry.height * 0.5,
+// Snapshot before AI yield callbacks can move an obstacle. The receiving
+// actor is intentionally read after the callbacks, as in PhysicsUpdate.cpp.
+struct ObstacleSnapshot {
+    center: glam::Vec3,
+    sphere: f32,
+    circle: f32,
+}
+
+impl ObstacleSnapshot {
+    fn of(object: &Object) -> Self {
+        Self {
+            center: object.contact_center(),
+            sphere: object.physics_collide_sphere_radius(),
+            circle: object.physics_collide_circle_radius(),
+        }
+    }
+
+    fn overlap(&self, actor: &Object) -> Option<f32> {
+        let delta = actor.contact_delta(self.center);
+        let radius = actor.physics_on_collide_radius()
+            + if actor.is_above_terrain() {
+                self.sphere
+            } else {
+                self.circle
+            };
+        let squared = delta.x * delta.x + delta.y * delta.y + delta.z * delta.z;
+        (squared <= radius * radius).then(|| radius - squared.sqrt())
     }
 }
 
 impl GameLogic {
-    /// Apply residual area damage at a scatter impact point (missed intended target).
-    ///
-    /// Deals full `weapon_damage` within primary splash radius and half in the
-    /// outer ring to secondary radius. Respects team vs RadiusDamageAffects ENEMIES
-    /// residual (host default: enemies + neutrals).
-
-    /// C++ dealDamageInternal dual-radius residual after a direct hit.
-    ///
-    /// Intended target is already damaged; splash hits others in primary/secondary
-    /// rings using PrimaryDamage / SecondaryDamage peels and RadiusDamageAffects.
-
-    /// C++ shockwave residual around an impact (hit or miss splash).
-
-    /// Sample TerrainLogic-ish cliff/water residual at world position for stun destruction.
-
     /// C++ TerrainLogic::setWaterHeight damage residual.
     ///
     /// When water rises, every object currently underwater takes `damage_amount`
@@ -99,7 +111,9 @@ impl GameLogic {
         self.world_services
             .terrain()
             .read()
-            .map_or((false, false), |terrain| stun_surface_at(terrain.height_map(), terrain.regions(), pos))
+            .map_or((false, false), |terrain| {
+                stun_surface_at(terrain.height_map(), terrain.regions(), pos)
+            })
     }
 
     /// Advance Physics stun residual on all shocked units.
@@ -351,12 +365,7 @@ impl GameLogic {
             a.ai_process_collision(b, frame, is_ally, other_sees_us_as_ally)
                 .then(|| {
                     // Yield commands can move other actors after this observation.
-                    (
-                        b.get_position(),
-                        collision_center_lift(b),
-                        b.physics_collide_sphere_radius(),
-                        b.physics_collide_circle_radius(),
-                    )
+                    ObstacleSnapshot::of(b)
                 })
         }) else {
             return Ok(false);
@@ -374,7 +383,8 @@ impl GameLogic {
         if let Some(other_id) = req_away {
             let already_yielding = if let Some(other) = self.objects.get_mut(&other_id) {
                 if other.movement_yield.move_away_frames > 0
-                    && (other.movement_yield.move_away_from == Some(a_id) || other.movement_yield.move_away_from_2 == Some(a_id))
+                    && (other.movement_yield.move_away_from == Some(a_id)
+                        || other.movement_yield.move_away_from_2 == Some(a_id))
                 {
                     if other.is_blocked {
                         other.ignore_collisions_until_frame = frame.saturating_add(60);
@@ -550,39 +560,13 @@ impl GameLogic {
                 }
             }
         }
-        let Some((them, them_lift, them_sphere, them_circle)) = obstacle_geometry else {
-            return Ok(true); // AI handled / no force
-        };
-        // C++ PhysicsUpdate.cpp:1278-1398: airborne = 3D sphere radii + delta;
-        // ground = 2D circle; early-out if dist exceeds radius sum; overlap cap 5.
-        if let Some(a) = self.objects.get_mut(&a_id) {
-            if a.allow_collide_force {
-                let us = a.get_position();
-                let airborne = a.is_above_terrain();
-                let us_r = if airborne {
-                    a.physics_collide_sphere_radius()
-                } else {
-                    a.physics_collide_circle_radius()
-                };
-                let them_r = if airborne { them_sphere } else { them_circle };
-                let dx = them.x - us.x;
-                let dy = if airborne {
-                    (them.y + them_lift) - (us.y + collision_center_lift(a))
-                } else {
-                    0.0
-                };
-                let dz = them.z - us.z;
-                let dist_sqr = dx * dx + dy * dy + dz * dz;
-                let radius_sum = us_r + them_r;
-                if dist_sqr <= radius_sum * radius_sum {
-                    let dist = dist_sqr.sqrt();
-                    let overlap = radius_sum - dist;
-                    if overlap > 0.0 {
-                        let them_center = glam::Vec3::new(them.x, them.y + them_lift, them.z);
-                        a.apply_overlap_collide_force(them_center, overlap, self.frame);
-                    }
-                }
-            }
+        if let Some(obstacle) = obstacle_geometry
+            && let Some(actor) = self.objects.get_mut(&a_id)
+            && actor.allow_collide_force
+            && let Some(overlap) = obstacle.overlap(actor)
+            && overlap > 0.
+        {
+            actor.apply_overlap_collide_force(obstacle.center, overlap, self.frame);
         }
         Ok(true)
     }
@@ -768,7 +752,11 @@ impl GameLogic {
 
     /// C++ `Object::getRelationship(other) == ALLIES` for crush gates
     /// (Object.cpp:1096 — crusher's view of the victim, not faction Team).
-    pub(in crate::game_logic) fn crush_relationship_is_allies(&self, crusher_id: ObjectId, crushee_id: ObjectId) -> bool {
+    pub(in crate::game_logic) fn crush_relationship_is_allies(
+        &self,
+        crusher_id: ObjectId,
+        crushee_id: ObjectId,
+    ) -> bool {
         use game_engine::common::game_common::Relationship;
         let Some(crusher) = self.objects.get(&crusher_id) else {
             return false;
@@ -871,62 +859,20 @@ impl GameLogic {
         us_radius: f32,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
-        let (mover_para, imm_center, imm_ok) = {
-            let Some(m) = self.objects.get(&mover_id) else {
-                return Ok(false);
-            };
-            let Some(imm) = self.objects.get(&immobile_id) else {
-                return Ok(false);
-            };
-            // C++ PhysicsUpdate.cpp:1222 / leftover: KINDOF_IMMOBILE only.
-            let imm_ok = imm.is_kind_of(crate::game_logic::KindOf::Immobile);
-            let imm_g = &(*imm.geometry_info());
-            let imm_lift = match imm_g.geom_type {
-                crate::game_logic::thing::HostGeometryType::Sphere => 0.0,
-                crate::game_logic::thing::HostGeometryType::Box
-                | crate::game_logic::thing::HostGeometryType::Cylinder => imm_g.height * 0.5,
-            };
-            let imm_pos = imm.get_position();
-            let imm_center = glam::Vec3::new(imm_pos.x, imm_pos.y + imm_lift, imm_pos.z);
-            (m.is_parachuting(), imm_center, imm_ok)
+        let (Some(mover), Some(immobile)) =
+            (self.objects.get(&mover_id), self.objects.get(&immobile_id))
+        else {
+            return Ok(false);
         };
-        if !imm_ok {
+        if !immobile.is_kind_of(KindOf::Immobile) {
             return Ok(false);
         }
-        let separated = {
-            let Some(m) = self.objects.get(&mover_id) else {
-                return Ok(false);
-            };
-            let Some(imm) = self.objects.get(&immobile_id) else {
-                return Ok(false);
-            };
-            let airborne = m.is_above_terrain();
-            let us_r = if airborne {
-                m.physics_collide_sphere_radius()
-            } else {
-                m.physics_collide_circle_radius()
-            };
-            let them_r = if airborne {
-                imm.physics_collide_sphere_radius()
-            } else {
-                imm.physics_collide_circle_radius()
-            };
-            let us = m.get_position();
-            let them = imm.get_position();
-            let dy = if airborne {
-                (them.y + collision_center_lift(imm)) - (us.y + collision_center_lift(m))
-            } else {
-                0.0
-            };
-            let dx = them.x - us.x;
-            let dz = them.z - us.z;
-            let sum = us_r + them_r;
-            dx * dx + dy * dy + dz * dz > sum * sum
-        };
-        if separated {
+        let obstacle = ObstacleSnapshot::of(immobile);
+        if obstacle.overlap(mover).is_none() {
             return Ok(false);
         }
-        if mover_para {
+        let imm_center = obstacle.center;
+        if mover.is_parachuting() {
             // C++ PhysicsUpdate.cpp:1322-1332 / leftover physics_collide.rs:199-221:
             // walk getContainedBy to the outermost container, jam THAT object
             // (usually the chute) by 0.1*usRadius, scrubVelocity2D(0).
@@ -1111,474 +1057,6 @@ impl GameLogic {
         }
     }
 
-    /// C++ partition collide residual: pairwise near-object physics collide.
-    ///
-    /// Partition cell broadphase (cell size 40) + selection_radius XZ spheres.
-    /// Advances overlap frame after pairs. Fail-closed vs full ghost/shroud cells.
-    /// Returns number of pairs that invoked try_physics_collide successfully.
-
-    /// C++ AIUpdateInterface::privateFaceObject residual.
-    ///
-    /// Enter persist-until-faced Face (ANGLE vs POSITION_EXPLICIT). Do not
-    /// one-frame yaw-snap; leftover `AIFaceState` marches via doLocomotor.
-    pub fn private_face_object(&mut self, unit_id: ObjectId, target_id: ObjectId) -> bool {
-        let Some(target_pos) = self.objects.get(&target_id).map(|o| o.get_position()) else {
-            return false;
-        };
-        let Some(u) = self.objects.get_mut(&unit_id) else {
-            return false;
-        };
-        if !u.is_mobile_for_ai_command() {
-            return false;
-        }
-        u.is_blocked = false;
-        u.is_blocked_and_stuck = false;
-        u.target = Some(target_id);
-        u.set_face_goal_pos(None);
-        u.set_face_can_turn_in_place(u.min_speed == 0.0);
-        u.set_face_active(true);
-        u.set_face_loco_frame(0);
-        let _ = u.arm_face_locomotor_goal(target_pos);
-        u.target_location = None;
-        u.set_status_attacking(false);
-        u.set_status_force_attack(false);
-        u.set_ai_state(
-            AIState::FacingObject,
-            self.frame,
-            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-        );
-        true
-    }
-
-    /// C++ AIUpdateInterface::privateFacePosition residual.
-    pub fn private_face_position(&mut self, unit_id: ObjectId, pos: glam::Vec3) -> bool {
-        let Some(u) = self.objects.get_mut(&unit_id) else {
-            return false;
-        };
-        if !u.is_mobile_for_ai_command() {
-            return false;
-        }
-        u.is_blocked = false;
-        u.is_blocked_and_stuck = false;
-        u.set_face_goal_pos(Some(pos));
-        u.set_face_can_turn_in_place(u.min_speed == 0.0);
-        u.set_face_active(true);
-        u.set_face_loco_frame(0);
-        let _ = u.arm_face_locomotor_goal(pos);
-        u.target = None;
-        u.target_location = None;
-        u.set_status_attacking(false);
-        u.set_status_force_attack(false);
-        u.set_ai_state(
-            AIState::FacingPosition,
-            self.frame,
-            &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-        );
-        true
-    }
-
-    /// C++ AIUpdateInterface::privateIdle residual.
-    pub fn private_idle(&mut self, unit_id: ObjectId) -> bool {
-        let Some(u) = self.objects.get(&unit_id) else {
-            return false;
-        };
-        if u.is_kind_of(crate::game_logic::KindOf::Projectile) {
-            return false;
-        }
-
-        if let Some(u) = self.objects.get_mut(&unit_id) {
-            u.stop_moving(&mut crate::game_logic::ObjectAudio::queue(
-                &mut self.queued_audio_events,
-            ));
-            u.set_status_attacking(false);
-            u.target = None;
-            u.target_location = None;
-
-            u.set_status_force_attack(false);
-            u.ignored_obstacle_id = None;
-            if u.ai_state() != AIState::Idle {
-                u.set_ai_state(
-                    AIState::Idle,
-                    self.frame,
-                    &mut crate::game_logic::ObjectAudio::queue(&mut self.queued_audio_events),
-                );
-            }
-        }
-        {}
-        true
-    }
-
-    #[cfg(test)]
-    pub fn private_idle_for_test(&mut self, unit_id: ObjectId) -> bool {
-        self.private_idle(unit_id)
-    }
-
-    /// C++ AIAttackAimAtTargetState::onEnter residual.
-
-    /// C++ AIAttackState::onEnter residual — start nested AttackStateMachine at AIM.
-
-    /// C++ Object::chooseBestWeaponForTarget / AIAttackState::chooseWeapon residual.
-    ///
-    /// Locks `active_weapon_slot` to the PreferMostDamage residual choice.
-    /// Returns false when no legal weapon exists for the victim (or ground).
-    pub fn choose_best_weapon_for_target(
-        &mut self,
-        unit_id: ObjectId,
-        victim_id: Option<ObjectId>,
-        current_time: f32,
-    ) -> bool {
-        self.choose_best_weapon_for_target_with_source(unit_id, victim_id, current_time, None)
-    }
-
-    pub(super) fn choose_best_weapon_for_target_with_source(
-        &mut self,
-        unit_id: ObjectId,
-        victim_id: Option<ObjectId>,
-        current_time: f32,
-        command_source: Option<u32>,
-    ) -> bool {
-        let Some(u) = self.objects.get(&unit_id) else {
-            return false;
-        };
-        if !u.is_alive() {
-            return false;
-        }
-        // C++ WeaponSet::chooseBestWeaponForTarget immediately accepts the
-        // current slot while locked.  In particular, do not auto-choose
-        // PRIMARY/SECONDARY over an explicitly requested TERTIARY while its
-        // clip is reloading or the target is currently out of range.
-        if u.weapon_lock_type != WeaponLockType::NotLocked {
-            return u.weapon_slot(u.weapon_lock_slot).is_some();
-        }
-        // Leftover chooseBest no-victim: lock already returned; else PRIMARY.
-        let Some(vid) = victim_id else {
-            let has =
-                u.weapon.is_some() || u.secondary_weapon.is_some() || u.tertiary_weapon.is_some();
-            if has {
-                if let Some(uu) = self.objects.get_mut(&unit_id) {
-                    uu.leftover_choose_best_reset_primary_for_ground();
-                }
-            }
-            return has;
-        };
-        let Some(v) = self.objects.get(&vid) else {
-            return false;
-        };
-        // The admitted WeaponSet already borrows its rules and target from
-        // this owner. Hand-built rows can still consult the legacy store.
-        let slot = if let Some(row) = u.selected_authored_weapon_row() {
-            u.select_authored_combat_weapon_slot(
-                row,
-                v,
-                current_time,
-                command_source.unwrap_or(u.last_command_source),
-                |rule| self.receiving_weapon_bonus_fields(u, Some(rule)),
-            )
-        } else {
-            self.with_own_services(|| {
-                u.select_legacy_combat_weapon_slot(
-                    v,
-                    current_time,
-                    Some(&self.solo_weapon_bonus_set),
-                )
-            })
-        };
-        let Some(slot) = slot else {
-            // Leftover chooseBest: no valid weapon → reset PRIMARY, return FALSE.
-            if let Some(uu) = self.objects.get_mut(&unit_id) {
-                uu.set_active_weapon_slot(0);
-            }
-            return false;
-        };
-        if let Some(uu) = self.objects.get_mut(&unit_id) {
-            uu.set_active_weapon_slot(slot);
-        }
-        true
-    }
-
-    /// C++ cannotPossiblyAttackObject state condition residual.
-    ///
-    /// True when the attacker cannot possibly continue attacking the victim
-    /// (dead, no weapon, same team residual, stealthed undetected).
-
-    /// C++ WeaponSet::getAbleToAttackSpecificObject residual (host-simplified).
-
-    /// C++ AIUpdateInterface::transferAttack residual.
-    ///
-    /// Retargets units attacking `from_id` onto `to_id` (rebuild hole / create-object die).
-    pub fn transfer_attack(&mut self, from_id: ObjectId, to_id: ObjectId) -> usize {
-        let new_alive = self
-            .objects
-            .get(&to_id)
-            .map(|o| o.is_alive() && !o.status.destroyed)
-            .unwrap_or(false);
-        if !new_alive {
-            return 0;
-        }
-
-        let mut transferred = 0usize;
-        let ids: Vec<ObjectId> = self.objects.registered_keys().copied().collect();
-        for id in ids {
-            if id == from_id || id == to_id {
-                continue;
-            }
-            if self.transfer_attack_on_object(id, from_id, to_id) {
-                transferred += 1;
-            }
-        }
-        transferred
-    }
-
-    /// C++ `AIUpdateInterface::transferAttack` for one object. Returns whether
-    /// any victim, goal-object, or turret reference moved to the replacement.
-    pub(in crate::game_logic) fn transfer_attack_on_object(
-        &mut self,
-        id: ObjectId,
-        from_id: ObjectId,
-        to_id: ObjectId,
-    ) -> bool {
-        // Snapshot engagement before mut borrow.
-        let (had_target, had_turret) = {
-            let Some(u) = self.objects.get(&id) else {
-                return false;
-            };
-            (
-                u.target == Some(from_id),
-                u.turret_ai.turret_target_id == Some(from_id),
-            )
-        };
-        // C++ transferAttack (AIUpdate.cpp:4149-4151): the state machine
-        // goal object follows the transfer independently of currentVictim.
-        if self
-            .objects
-            .get(&id)
-            .is_some_and(|u| u.unit_ai_runtime.machine().goals.object == Some(from_id))
-        {
-            let to_pos = self.objects.get(&to_id).map(|o| o.get_position());
-            if let (Some(pos), Some(u)) = (to_pos, self.objects.get_mut(&id)) {
-                u.unit_ai_runtime
-                    .set_machine_goal_object(Some((to_id, pos)));
-            }
-        }
-        if !had_target && !had_turret {
-            return false;
-        }
-        if had_target {
-            // C++ transferAttack always retargets on the host immediately
-            // (rebuild-hole / death handoff). Still log under decision authority
-            // so GameWorld can last-write, but never leave host pointing at a corpse.
-            if let Some(u) = self.objects.get_mut(&id) {
-                u.target = Some(to_id);
-            }
-            {}
-        }
-        if had_turret {
-            // Turret aim residual stays host (not AI decision channel).
-            let initial_team = self.objects.get(&to_id).map(|victim| victim.team);
-            if let Some(u) = self.objects.get_mut(&id) {
-                u.turret_ai.turret_target_id = Some(to_id);
-                u.turret_runtime.target_pos = None;
-                u.turret_runtime.victim_team = initial_team;
-                u.turret_ai.turret_force_attacking = true;
-                if matches!(
-                    u.turret_ai.turret_substate,
-                    crate::game_logic::object::TurretSubState::Idle
-                        | crate::game_logic::object::TurretSubState::Hold
-                        | crate::game_logic::object::TurretSubState::Recenter
-                ) {
-                    u.turret_ai.turret_substate = crate::game_logic::object::TurretSubState::Aim;
-                }
-            }
-        }
-        true
-    }
-
-    /// C++ `Locomotor::handleBehaviorZ` live pose (Locomotor.cpp:2196-2323).
-    ///
-    /// `Z_SURFACE_RELATIVE_HEIGHT` / `Z_SMOOTH_RELATIVE_TO_HIGHEST_LAYER` apply
-    /// Locomotor::handleBehaviorZ observes this receiving world now. Motive
-    /// branches only accumulate force; source kinematic branches finish their
-    /// immediate callback before the caller resumes its registered actor.
-    pub(in crate::game_logic) fn apply_owned_locomotor_z_with_effects(
-        &mut self,
-        id: ObjectId,
-        goal_y: Option<f32>,
-        frame: u32,
-        effects: &mut ScriptPresentationEffects<'_>,
-    ) -> generals_sim::GameLogicResult<bool> {
-        let Some(object) = self.objects.get(&id) else {
-            return Ok(false);
-        };
-        if object.selected_locomotor_definition.is_none() {
-            if object.cur_locomotor_name.is_some() {
-                return Err(generals_sim::GameLogicError::Configuration(
-                    "Z controller has a named locomotor without its admitted definition".into(),
-                ));
-            }
-            return Ok(true); // source has no current locomotor: no motive controller
-        }
-        let position = object.get_position();
-        let goal_y = goal_y.or_else(|| object.movement.target_position.map(|position| position.y));
-        let terrain = super::flight_terrain::FlightTerrainView {
-            logical: Some(self.world_services.terrain().as_ref()),
-            grid: &self.pathfinding_system.grid,
-            terrain: self.terrain.as_ref(),
-        };
-        let raw = terrain.raw_ground(position, object.ground_height);
-        let highest = terrain.highest_surface(object);
-        let surface = match object.loco_behavior_z {
-            LocomotorBehaviorZ::RelativeToGroundAndBuildings => {
-                self.ground_or_structure_height_at(position, raw)
-            }
-            LocomotorBehaviorZ::SeaLevel => {
-                if self.is_underwater_at(position) {
-                    self.water_surface_at(position).unwrap_or(raw)
-                } else {
-                    self.pathfinding_system.grid.layer_height_clipped(
-                        position,
-                        object.pathfind_layer,
-                        raw,
-                    )
-                }
-            }
-            _ => self.surface_ht_at(position).unwrap_or(raw),
-        };
-        let trigger_position = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .object_integer_position(id.0);
-        let object = self
-            .objects
-            .get_mut(&id)
-            .expect("observations do not run callbacks");
-        let step = object.prepare_behavior_z(surface, goal_y, highest, frame);
-        let reaction = step.position.map(|position| {
-            object.prepare_owned_position_tree_reaction(
-                position,
-                frame,
-                &mut effects
-                    .reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-                trigger_position,
-            )
-        });
-        // The registered object is never taken out. Release its bounded loan
-        // before the source-immediate kinematic callback and resolve its birth.
-        Ok(reaction
-            .is_none_or(|reaction| self.complete_owned_position_reaction(id, reaction, effects)))
-    }
-
-    pub(in crate::game_logic) fn move_owned_thrust_with_effects(
-        &mut self,
-        id: ObjectId,
-        goal: glam::Vec3,
-        on_path_dist: f32,
-        desired_speed: f32,
-        frame: u32,
-        braking: bool,
-        surface_y: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
-        let trigger_position = self
-            .host_trigger_world
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .object_integer_position(id.0);
-        let Some(object) = self.objects.get_mut(&id) else {
-            return false;
-        };
-        let birth = std::sync::Arc::downgrade(&object.visual_draw_identity_token);
-        let mut step = object.prepare_thrust_step(
-            goal,
-            on_path_dist,
-            desired_speed,
-            frame,
-            braking,
-            surface_y,
-            Some(trigger_position),
-            &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
-        );
-        if let Some(reaction) = step.reaction.take() {
-            if !self.complete_owned_position_reaction(id, reaction, effects) {
-                return false;
-            }
-        }
-        let Some(object) = self.objects.get_mut(&id).filter(|object| {
-            birth.ptr_eq(&std::sync::Arc::downgrade(
-                &object.visual_draw_identity_token,
-            ))
-        }) else {
-            return false;
-        };
-        object.finish_owned_thrust_step(step, frame);
-        true
-    }
-    pub(in crate::game_logic) fn maintain_owned_locomotor_appearance_with_effects(
-        &mut self,
-        id: ObjectId,
-        dt: f32,
-        frame: u32,
-        surface_y: f32,
-        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
-    ) -> bool {
-        let Some(object) = self.objects.get_mut(&id) else {
-            return false;
-        };
-        if object.loco_appearance == LocomotorAppearance::Wings {
-            object.begin_loco_maintain_appearance(frame);
-            let Some((desired, speed)) = object.prepare_wings_maintain(frame) else {
-                return true;
-            };
-            let _ = object;
-            let dt = dt.max(1.0 / 30.0);
-            if self
-                .rotate_owned_towards_position_with_effects(id, desired, dt, frame, effects)
-                .is_none()
-            {
-                return false;
-            }
-            let Some(object) = self.objects.get_mut(&id) else {
-                return false;
-            };
-            object.apply_forward_speed_force(speed, dt, frame);
-            let mut position = object.get_position();
-            position.x += object.movement.velocity.x * dt;
-            position.z += object.movement.velocity.z * dt;
-            // Wings clear their temporary steering point below. The contact
-            // phase must still know we already integrated XZ this frame.
-            object.horizontal_stepped_frame = Some(frame);
-            let _ = object;
-            if !self.set_owned_object_position_with_effects(id, position, frame, effects) {
-                return false;
-            }
-            let Some(object) = self.objects.get_mut(&id) else {
-                return false;
-            };
-            object.movement.target_position = None;
-            return true;
-        }
-        if object.loco_appearance != LocomotorAppearance::Thrust {
-            object.loco_maintain_appearance_with_effects(
-                dt,
-                frame,
-                surface_y,
-                &mut effects.reborrow_for_world(
-                    &mut self.partition_manager,
-                    &self.host_trigger_world,
-                    &self.team_factory,
-                ),
-            );
-            return true;
-        }
-        object.begin_loco_maintain_appearance(frame);
-        let Some(goal) = object.maintain_pos else {
-            return true;
-        };
-        let speed = object.min_speed;
-        let braking = object.is_braking;
-        self.move_owned_thrust_with_effects(id, goal, 0., speed, frame, braking, surface_y, effects)
-    }
-
     /// C++ Object::getCarrierDeckHeight — producer's ParkingPlace landing offset.
     pub(crate) fn carrier_deck_height_for(&self, obj: &Object) -> f32 {
         let Some(pid) = obj.producer_id else {
@@ -1664,17 +1142,6 @@ impl GameLogic {
             self.tick_eject_parachute_residual_with_effects(cid, presentation_effects)?;
         }
         Ok(())
-    }
-
-    #[cfg(test)]
-    pub fn apply_live_handle_behavior_z_for_test(
-        obj: &mut Object,
-        surface_y: f32,
-        goal_y: Option<f32>,
-    ) {
-        // Explicit component surface input. Lift remains a force until the
-        // actual Physics method is called, exactly as on the World route.
-        obj.handle_behavior_z_with_highest_surface(surface_y, goal_y, surface_y, 0);
     }
 }
 

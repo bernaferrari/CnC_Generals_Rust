@@ -1,9 +1,14 @@
 //! Sample an owned building without changing camera, spending money, or
 //! replacing a pending order. Placement is the same action as its command card.
+// Repair planning uses the same worker routing costs in every build.
+#[cfg(gpui_menu_native)]
 use super::CnCGameEngine;
-use crate::game_logic::{GameMode, pathfinding::PathfindingSystem};
+#[cfg(gpui_menu_native)]
+use crate::game_logic::GameMode;
+use crate::game_logic::pathfinding::PathfindingSystem;
 use glam::Vec3;
 
+#[cfg(gpui_menu_native)]
 impl CnCGameEngine {
     pub(super) fn offer_context_tip(&mut self) {
         if self.current_state != super::GameState::InGame
@@ -196,6 +201,7 @@ impl CnCGameEngine {
     }
 }
 
+#[cfg(gpui_menu_native)]
 pub(super) fn choose_builder(
     world: &crate::game_logic::GameLogic,
     frame: &crate::presentation_frame::PresentationFrame,

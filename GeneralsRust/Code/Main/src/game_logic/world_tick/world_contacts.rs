@@ -159,18 +159,10 @@ fn separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
 }
 
 fn air_separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
-    use super::physics::collision_center_lift;
-    let center = |o: &Object| o.get_position().y + collision_center_lift(o);
-    let half_height = |o: &Object| {
-        let lift = collision_center_lift(o);
-        if lift > 0. {
-            lift
-        } else {
-            o.physics_collide_sphere_radius()
-        }
-    };
-    let dy = center(b) - center(a);
-    let overlap = half_height(a) + half_height(b) - dy.abs();
+    let (left, left_half) = a.contact_vertical_span();
+    let (right, right_half) = b.contact_vertical_span();
+    let dy = right.y - left.y;
+    let overlap = left_half + right_half - dy.abs();
     if overlap <= 0. {
         return Vec3::ZERO;
     }
