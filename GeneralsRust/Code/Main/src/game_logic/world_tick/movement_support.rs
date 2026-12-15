@@ -22,6 +22,7 @@ fn movement_terrain<'a>(
     }
 }
 
+mod arrival;
 mod march;
 mod path_goals;
 mod repath;
