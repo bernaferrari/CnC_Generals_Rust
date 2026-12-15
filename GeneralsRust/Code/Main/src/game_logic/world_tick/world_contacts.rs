@@ -1,6 +1,7 @@
 //! Passive responses for contacts admitted by the world partition.
 //! Accumulate before committing so crowded objects never move once per neighbor.
 use super::super::*;
+use super::contact_geometry::Hull;
 use super::contact_policy::{collidable, pair_allowed, separate_traffic};
 use super::movement_support::valid_movement_terrain_at;
 use generals_sim::pathfinding::PathfindLayerEnum;
@@ -89,73 +90,12 @@ impl Body {
     }
 }
 
-// Minimum displacement of a disc out of a footprint. Use the nearest
-// face for embedded centers and the actual corner for glancing contact.
-fn separate(shape: &Object, delta: Vec3, radius: f32) -> Vec3 {
-    let g = super::collide_dispatch::host_object_footprint(shape);
-    let mut offset = delta;
-    let mut clearance = radius;
-    if g.is_box && g.major_radius > 0. && g.minor_radius > 0. {
-        let dir = shape.unit_direction_vector_2d();
-        let f = Vec3::new(dir.x, 0., dir.y);
-        let side = Vec3::new(-dir.y, 0., dir.x);
-        let (x, z) = (delta.dot(f), delta.dot(side));
-        let dx = g.major_radius - x.abs();
-        let dz = g.minor_radius - z.abs();
-        if dx >= 0. && dz >= 0. {
-            return if dx < dz {
-                f * (dx + radius).copysign(x)
-            } else {
-                side * (dz + radius).copysign(z)
-            };
-        }
-        offset = f * (-dx).max(0.).copysign(x) + side * (-dz).max(0.).copysign(z);
-    } else {
-        clearance += shape.physics_collide_circle_radius();
-    }
-    offset.try_normalize().unwrap_or(Vec3::X) * (clearance - offset.length()).max(0.)
-}
-
-// The partition already admitted the exact geometry. Resolve remaining
-// penetration along its shortest axis, keeping the normal stable at rest.
+// Canonical order settles ties between identical aligned boxes.
 fn separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
-    // Canonical order also settles ties between identical aligned boxes.
     if a.id.0 > b.id.0 {
         return -separation(b, a, -delta);
     }
-    let footprint = |o: &Object| {
-        let g = super::collide_dispatch::host_object_footprint(o);
-        let d = o.unit_direction_vector_2d();
-        (g.is_box && g.major_radius > 0. && g.minor_radius > 0.).then_some([
-            (Vec3::new(d.x, 0., d.y), g.major_radius),
-            (Vec3::new(-d.y, 0., d.x), g.minor_radius),
-        ])
-    };
-    match (footprint(a), footprint(b)) {
-        (Some(left), Some(right)) => {
-            let mut depth = f32::INFINITY;
-            let mut normal = Vec3::ZERO;
-            for (axis, _) in left.into_iter().chain(right) {
-                let span: f32 = left
-                    .into_iter()
-                    .chain(right)
-                    .map(|(dir, extent)| axis.dot(dir).abs() * extent)
-                    .sum();
-                let distance = axis.dot(delta);
-                let overlap = span - distance.abs();
-                if overlap <= 0. {
-                    return Vec3::ZERO;
-                }
-                if overlap < depth {
-                    depth = overlap;
-                    normal = if distance < 0. { -axis } else { axis };
-                }
-            }
-            normal * depth
-        }
-        (None, Some(_)) => -separate(b, -delta, a.physics_collide_circle_radius()),
-        _ => separate(a, delta, b.physics_collide_circle_radius()),
-    }
+    Hull::of(a).separation(Hull::of(b), delta)
 }
 
 fn air_separation(a: &Object, b: &Object, delta: Vec3) -> Vec3 {
@@ -252,7 +192,7 @@ impl WorldContacts {
                 }
             }
             (Walker(r), Chassis(_)) => {
-                self.add(a, separate(b, -delta, r), 0.8);
+                self.add(a, Hull::of(b).push_disc(-delta, r), 0.8);
             }
             (Walker(r), FixedStone(s)) => {
                 self.add(
@@ -262,7 +202,7 @@ impl WorldContacts {
                 );
             }
             (Chassis(_), FixedStone(r)) => {
-                self.add(a, -separate(a, delta, r), 0.8);
+                self.add(a, -Hull::of(a).push_disc(delta, r), 0.8);
             }
             (Chassis(v), LooseStone) => {
                 let normal = delta

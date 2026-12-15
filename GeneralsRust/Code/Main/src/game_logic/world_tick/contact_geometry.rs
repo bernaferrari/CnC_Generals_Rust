@@ -1,0 +1,251 @@
+//! Shared Y-up geometry for continuous travel and passive separation.
+//! Uses the host footprint admitted by PartitionData::collidesWith.
+use super::super::{Object, Vec3};
+
+#[derive(Clone, Copy)]
+pub(super) struct Hull {
+    pub(super) center: Vec3,
+    axes: [Vec3; 2],
+    pub(super) half: Vec3,
+    round: bool,
+}
+
+impl Hull {
+    pub(super) fn of(o: &Object) -> Self {
+        let g = super::collide_dispatch::host_object_footprint(o);
+        let dir = o.unit_direction_vector_2d();
+        let (center, y) = o.contact_vertical_span();
+        Self {
+            center,
+            axes: [Vec3::new(dir.x, 0., dir.y), Vec3::new(-dir.y, 0., dir.x)],
+            half: Vec3::new(
+                g.major_radius,
+                y,
+                if g.is_box {
+                    g.minor_radius
+                } else {
+                    g.major_radius
+                },
+            ),
+            round: !g.is_box,
+        }
+    }
+
+    pub(super) fn span(self, axis: Vec3) -> f32 {
+        if axis == Vec3::Y {
+            return self.half.y;
+        }
+        if self.round {
+            return self.half.x;
+        }
+        self.half.x * self.axes[0].dot(axis).abs() + self.half.z * self.axes[1].dot(axis).abs()
+    }
+
+    // Intersect the time intervals on each separating axis. Contact at t=0
+    // permits travel away from a face and allows units to exit their factory.
+    pub(super) fn hit(self, other: Self, travel: Vec3) -> Option<(f32, Vec3)> {
+        self.hit_corridor(other, travel, Vec3::ZERO)
+    }
+
+    // Project the full segment of the earlier body onto each axis. Used
+    // only after a simultaneous hit, to leave a safe place to wait while
+    // that body finishes moving.
+    pub(super) fn hit_corridor(
+        self,
+        other: Self,
+        travel: Vec3,
+        corridor: Vec3,
+    ) -> Option<(f32, Vec3)> {
+        let delta = self.center - other.center - corridor * 0.5;
+        let mut enter = f32::NEG_INFINITY;
+        let mut exit = 1.;
+        let mut normal = Vec3::ZERO;
+        // Heading has no geometric meaning for a disc. Only two boxes
+        // need a second pair of axes.
+        let [x, z] = match (self.round, other.round) {
+            (true, true) => [Vec3::X, Vec3::Z],
+            (true, false) => other.axes,
+            _ => self.axes,
+        };
+        let count = if self.round || other.round { 3 } else { 5 };
+        for &axis in &[Vec3::Y, x, z, other.axes[0], other.axes[1]][..count] {
+            let r = self.span(axis) + other.span(axis) + corridor.dot(axis).abs() * 0.5;
+            let d = delta.dot(axis);
+            let speed = travel.dot(axis);
+            if speed.abs() < 1e-6 {
+                if d.abs() >= r {
+                    return None;
+                }
+                continue;
+            }
+            let near = (-speed.signum() * r - d) / speed;
+            let far = (speed.signum() * r - d) / speed;
+            if near > enter {
+                enter = near;
+                normal = -speed.signum() * axis;
+            }
+            exit = f32::min(exit, far);
+            if enter >= exit {
+                return None;
+            }
+        }
+        if corridor == Vec3::ZERO && (self.round || other.round) {
+            return self.rounded_entry(other, travel, enter, exit, normal);
+        }
+        (enter >= 0.).then_some((enter, normal))
+    }
+    // Horizontal offset from the closest point on the unexpanded footprint.
+    // A disc has a point core. A box has a rectangular core.
+    fn offset(self, delta: Vec3) -> Vec3 {
+        if self.round {
+            return delta.with_y(0.);
+        }
+        let [x, z] = self.axes;
+        let excess = |d: f32, half: f32| (d.abs() - half).max(0.).copysign(d);
+        x * excess(delta.dot(x), self.half.x) + z * excess(delta.dot(z), self.half.z)
+    }
+
+    pub(super) fn push_disc(self, delta: Vec3, radius: f32) -> Vec3 {
+        let offset = self.offset(delta);
+        if !self.round && offset == Vec3::ZERO {
+            let [x, z] = self.axes;
+            let dx = self.half.x - delta.dot(x).abs();
+            let dz = self.half.z - delta.dot(z).abs();
+            return if dx < dz {
+                x * (dx + radius).copysign(delta.dot(x))
+            } else {
+                z * (dz + radius).copysign(delta.dot(z))
+            };
+        }
+        let clearance = radius + if self.round { self.half.x } else { 0. };
+        offset.try_normalize().unwrap_or(Vec3::X) * (clearance - offset.length()).max(0.)
+    }
+
+    pub(super) fn separation(self, other: Self, delta: Vec3) -> Vec3 {
+        if other.round {
+            return self.push_disc(delta, other.half.x);
+        }
+        if self.round {
+            return -other.push_disc(-delta, self.half.x);
+        }
+        let mut depth = f32::INFINITY;
+        let mut normal = Vec3::ZERO;
+        for axis in self.axes.into_iter().chain(other.axes) {
+            let distance = axis.dot(delta);
+            let overlap = self.span(axis) + other.span(axis) - distance.abs();
+            if overlap <= 0. {
+                return Vec3::ZERO;
+            }
+            if overlap < depth {
+                depth = overlap;
+                normal = if distance < 0. { -axis } else { axis };
+            }
+        }
+        normal * depth
+    }
+
+    // The slabs bound the time interval where the footprints could intersect.
+    // At a rounded corner, solve for the first actual contact within it.
+    fn rounded_entry(
+        self,
+        other: Self,
+        travel: Vec3,
+        enter: f32,
+        exit: f32,
+        normal: Vec3,
+    ) -> Option<(f32, Vec3)> {
+        let (disc, core) = if self.round {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        let radius = disc.half.x + if core.round { core.half.x } else { 0. };
+        let start = enter.max(0.);
+        let offset = core.offset(self.center - other.center + travel * start);
+        let speed = travel.with_y(0.);
+        let gap = offset.length_squared() - radius * radius;
+        if gap < 0. || radius == 0. {
+            return (enter >= 0.).then_some((enter, normal));
+        }
+        let closing = -offset.dot(speed);
+        if closing <= 0. {
+            return None;
+        }
+        let discriminant = closing * closing - speed.length_squared() * gap;
+        if discriminant <= 0. {
+            return None;
+        }
+        // Rationalized near root avoids cancellation at high speeds.
+        let dt = gap / (closing + discriminant.sqrt());
+        let t = start + dt;
+        (t < exit).then(|| (t, (offset + speed * dt).normalize_or_zero()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn probe(center: Vec3, round: bool) -> Hull {
+        Hull {
+            center,
+            axes: [Vec3::X, Vec3::Z],
+            half: Vec3::ONE,
+            round,
+        }
+    }
+
+    #[test]
+    fn round_sweeps_distinguish_corner_clearance_from_contact() {
+        let wall = probe(Vec3::ZERO, false);
+        let disc = probe(Vec3::new(-3., 0., 1.8), true);
+        assert!(disc.hit(wall, Vec3::X * 1.2).is_none());
+        let (time, normal) = disc.hit(wall, Vec3::X * 1000.).unwrap();
+        assert!((time * 1000. - 1.4).abs() < 0.001);
+        assert!(normal.abs_diff_eq(Vec3::new(-0.6, 0., 0.8), 0.0001));
+        let (reverse, opposite) = wall.hit(disc, -Vec3::X * 1000.).unwrap();
+        assert_eq!(time, reverse);
+        assert_eq!(normal, -opposite);
+    }
+
+    #[test]
+    fn round_bodies_can_start_inside_each_others_bounds_without_overlapping() {
+        let a = probe(Vec3::new(1.8, 0., 1.8), true);
+        let b = probe(Vec3::ZERO, true);
+        let (t, n) = a.hit(b, -a.center).unwrap();
+        assert!((a.center.length() * (1. - t) - 2.).abs() < 0.0001);
+        assert!(n.abs_diff_eq(a.center.normalize(), 0.0001));
+        assert!(a.hit(b, a.center).is_none());
+        let above = probe(a.center.with_y(4.), true);
+        assert!(above.hit(b, -Vec3::Y * 8.).is_none());
+        assert_eq!(above.hit(b, -above.center), Some((0.5, Vec3::Y)));
+    }
+
+    #[test]
+    fn grazing_and_departing_contacts_do_not_snag() {
+        let wall = probe(Vec3::ZERO, false);
+        let disc = probe(Vec3::new(-2., 0., 0.), true);
+        assert!(disc.hit(wall, -Vec3::X).is_none());
+        assert!(disc.hit(wall, Vec3::Z * 4.).is_none());
+        assert_eq!(disc.hit(wall, Vec3::X), Some((0., -Vec3::X)));
+        let corner = probe(Vec3::new(-1.8, 0., 1.8), true);
+        assert!(corner.hit(wall, Vec3::new(1., 0., 1.)).is_none());
+    }
+
+    #[test]
+    fn rotating_a_disc_does_not_move_its_contact_or_change_the_escape_direction() {
+        let mut disc = probe(Vec3::new(-4., 0., 1.6), true);
+        let wall = probe(Vec3::ZERO, false);
+        for i in 0..32 {
+            let (s, c) = (i as f32 * 0.27).sin_cos();
+            disc.axes = [Vec3::new(c, 0., s), Vec3::new(-s, 0., c)];
+            let step = Vec3::X * 8.;
+            let (t, n) = disc.hit(wall, step).unwrap();
+            let delta = disc.center + t * step;
+            assert!(delta.abs_diff_eq(Vec3::new(-1.8, 0., 1.6), 0.0001));
+            let push = wall.separation(disc, delta - n * 0.1);
+            assert!(push.abs_diff_eq(n * 0.1, 0.0001));
+            assert_eq!(wall.separation(disc, delta + n * 0.1), Vec3::ZERO);
+        }
+    }
+}
