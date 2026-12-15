@@ -51,9 +51,9 @@ def main():
     ])
     if args.gpu:
         run("game-client-rust", "internal", [
-            "tree_buffer::", "terrain_visual::airflow", "prepared_frame::",
+            "tree_buffer::", "terrain_visual::airflow", "terrain_visual::flow_grid", "prepared_frame::",
             "tree_material_gpu_tests", "water_tracks_gpu_tests", "surface_response_refreshes",
-            "terrain_fog_uniform_layout",
+            "terrain_fog_uniform_tests::", "terrain_blend_pixel_tests::", "road_surface::",
         ], gpu=True)
 
 

@@ -260,6 +260,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
     let still = render(&visual);
     uniforms.wakes[0] = [0., 1., 0., 8.];
+    uniforms.wash.reindex(&uniforms.wakes);
     queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
     assert_eq!(render(&visual), still);
     uniforms.pulses[0] = [[0., 1., 0., 0.1], [10., 0., 0., 0.]];
@@ -297,19 +298,23 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     uniforms.camera_position[3] = 12.;
     uniforms.pulses = Default::default();
     uniforms.wakes = Default::default();
+    uniforms.wash = Default::default();
     let draw = |u: &TerrainUniforms| {
         queue.write_buffer(&camera, 0, bytemuck::bytes_of(u));
         render(&visual)
     };
     let calm = draw(&uniforms);
     let rotor = [12., 15., 0.5, 30.];
-    uniforms.wakes[0] = rotor;
+    uniforms.wakes[31] = rotor;
+    uniforms.wakes[..31].fill([300.,15.,300.,24.]);
+    uniforms.wash.reindex(&uniforms.wakes);
     assert_ne!(draw(&uniforms), calm);
-    uniforms.wakes[0][1] = -2.;
+    uniforms.wakes[31][1] = -2.;
     assert_eq!(draw(&uniforms), calm, "a rotor below the crown cannot push it");
     uniforms.wakes = Default::default();
     uniforms.wash.sources[1][0] = rotor;
     uniforms.wash.weights[1] = 1.;
+    uniforms.wash.reindex(&uniforms.wakes);
     assert_ne!(draw(&uniforms), calm, "the crown takes time to recover");
     uniforms.wash = Default::default();
     assert_eq!(draw(&uniforms), calm);

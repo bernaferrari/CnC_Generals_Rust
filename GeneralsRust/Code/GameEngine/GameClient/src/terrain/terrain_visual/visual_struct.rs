@@ -104,8 +104,8 @@ pub struct TerrainVisualImpl {
     ambient_color: [f32; 3],
     /// A complete terrain-light snapshot takes precedence over preview lights.
     has_admitted_static_lighting: bool,
-    /// Completed light observations from the client driving this terrain.
-    surface_wakes: [[f32; 4]; 4],
+    /// Camera-local pressure samples for the current draw.
+    surface_wakes: flow_grid::Sources,
     surface_history: SurfaceHistory,
     coastal_rocks: [[f32; 4]; 8],
     dynamic_lights: Arc<[DisplayDynamicLight]>,

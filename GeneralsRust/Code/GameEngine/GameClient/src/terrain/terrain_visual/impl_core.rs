@@ -304,7 +304,7 @@ impl TerrainVisualImpl {
             sun_color: [1.0, 0.9, 0.8],
             ambient_color: [0.2, 0.2, 0.2],
             has_admitted_static_lighting: false,
-            surface_wakes: [[0.; 4]; 4],
+            surface_wakes: Default::default(),
             surface_history: Default::default(),
             coastal_rocks: [[0.; 4]; 8],
             dynamic_lights: Arc::default(),

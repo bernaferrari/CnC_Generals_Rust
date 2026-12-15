@@ -975,7 +975,7 @@ mod owned_info_tests {
             let mut map = crate::terrain::terrain_visual::TerrainVisualImpl::new();
             map.set_surface_detail(true, false);
             for frame in [tick - 12, tick - 6, tick] {
-                map.present_surface_wakes(wakes.map(|w| [w, w]), frame);
+                map.admit_surface_wakes(wakes.map(|w| [w, w]), frame);
             }
             frame.lift_surface_dust(&map.surface_airflow(glam::Vec2::ZERO),
                 |x, _| (x < shore).then_some((10., material)));

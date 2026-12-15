@@ -445,7 +445,7 @@ struct TerrainUniforms {
     grid_tiles: [u32; 16],
     grid_row: [f32; 4],
     pulses: [[[f32; 4]; 2]; 4],
-    wakes: [[f32; 4]; 4],
+    wakes: flow_grid::Sources,
     coastal_rocks: [[f32; 4]; 8],
     wash: WashSamples,
 }

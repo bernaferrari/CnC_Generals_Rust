@@ -2715,15 +2715,21 @@ impl CnCGameEngine {
             let view_projection = projection_matrix * view_matrix;
             let scene = self.last_presentation_frame.as_ref();
             let surfaces = scene.filter(|_| detail != 0);
-            let wakes = surfaces.filter(|_| !reduced_surface_motion).map_or_else(Default::default, |frame| {
-                frame.visible_surface_wakes(view_projection, |id, p| self.render_pipeline.interpolate_object_point(id, p))
-            });
+            let view = game_client::terrain::terrain_visual::SurfaceView::new(view_projection);
+            let motion = surfaces.filter(|_| !reduced_surface_motion);
+            let wakes = view.select(motion.into_iter().flat_map(|frame| frame.surface_sources())
+                .map(|(id, [x, y, z, radius])| {
+                    let p = self.render_pipeline.interpolate_object_point(id, glam::Vec3::new(x, y, z));
+                    [p.x, p.y, p.z, radius]
+                }));
             if let Some(terrain) = self.render_pipeline.native_terrain_mut() {
                 terrain.set_surface_detail(detail != 0, reduced_surface_motion);
                 terrain.set_ultra_surfaces(detail == 2);
                 terrain.admit_coastal_rocks(surfaces.into_iter().flat_map(|f| f.visible_coastal_rocks(view_projection)));
-                if let Some(scene) = scene {
-                    terrain.present_surface_wakes(wakes, scene.world_env.terrain_motion.frame);
+                if let Some(frame) = motion {
+                    // Seed initial and restored views before the next completed tick.
+                    frame.observe_surface_motion(terrain);
+                    terrain.present_surface_wakes(view, wakes);
                 } else {
                     terrain.clear_surface_motion();
                 }

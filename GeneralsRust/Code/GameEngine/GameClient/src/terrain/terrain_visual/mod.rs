@@ -72,6 +72,8 @@ include!("visual_struct.rs");
 include!("impl_core.rs");
 include!("impl_roads.rs");
 include!("impl_lighting.rs");
+mod flow_grid;
+pub use flow_grid::SurfaceView;
 mod airflow;
 pub use airflow::SurfaceAirflow;
 use airflow::{SurfaceHistory, WashSamples};

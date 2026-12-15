@@ -21,10 +21,11 @@ mod tests {
 
         let hull = [2., 1., 3., -16.];
         let rotor = [5., 22., 15., 40.];
-        visual.admit_surface_wakes([hull, hull, hull, hull, rotor]);
-        assert_eq!(visual.surface_wakes(), [rotor, hull, hull, hull]);
-        visual.admit_surface_wakes([]);
-        assert_eq!(visual.surface_wakes(), [[0.; 4]; 4]);
+        visual.set_surface_detail(true, false);
+        visual.admit_surface_wakes([hull, hull, hull, hull, rotor].map(|s| [s,s]), 6);
+        assert_eq!(visual.surface_wakes[..5], [rotor, hull, hull, hull, hull]);
+        visual.clear_surface_motion();
+        assert_eq!(visual.surface_wakes, flow_grid::Sources::default());
     }
 
     #[test]

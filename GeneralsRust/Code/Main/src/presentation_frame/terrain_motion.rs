@@ -143,14 +143,10 @@ fn in_surface_view(matrix: glam::Mat4, point: glam::Vec3, margin: f32) -> bool {
 
 #[cfg(feature = "game_client")]
 impl PresentationFrame {
-    /// Only visible sources may disturb the surface. Keep completed ticks
-    /// for history and interpolated positions for immediate pressure.
-    pub(crate) fn visible_surface_wakes(
-        &self,
-        view_projection: glam::Mat4,
-        interpolate: impl Fn(ObjectId, glam::Vec3) -> glam::Vec3,
-    ) -> [[[f32; 4]; 2]; 4] {
-        let sources = self.objects.iter().filter_map(|o| {
+    /// Fog and stealth apply before recording history. Camera visibility
+    /// applies only when projecting the local field for a draw.
+    pub(crate) fn surface_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
+        self.objects.iter().filter_map(|o| {
             if o.destroyed
                 || o.drawable_hidden
                 || o.contained_by.is_some()
@@ -162,9 +158,6 @@ impl PresentationFrame {
                 return None;
             }
             let p = o.position;
-            if !in_surface_view(view_projection, p, 1.2) {
-                return None;
-            }
             let radius = if o.kind_of.contains(&KindOf::Aircraft)
                 && p.y > o.ground_height + 2.
                 && self.physics_visual_facts(o.id).is_some_and(|f| {
@@ -180,10 +173,18 @@ impl PresentationFrame {
             } else {
                 return None;
             };
-            let draw = interpolate(o.id, p);
-            Some([[p.x, p.y, p.z, radius], [draw.x, draw.y, draw.z, radius]])
-        });
-        game_client::terrain::terrain_visual::TerrainVisualImpl::select_surface_wakes(sources)
+            Some((o.id, [p.x, p.y, p.z, radius]))
+        })
+    }
+
+    pub(crate) fn observe_surface_motion(
+        &self,
+        terrain: &mut game_client::terrain::terrain_visual::TerrainVisualImpl,
+    ) {
+        terrain.observe_surface_motion(
+            self.world_env.terrain_motion.frame,
+            self.surface_sources().map(|(_, source)| source),
+        );
     }
 
     pub(crate) fn visible_coastal_rocks(
