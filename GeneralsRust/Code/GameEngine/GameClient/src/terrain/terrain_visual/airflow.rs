@@ -71,7 +71,9 @@ impl TerrainVisualImpl {
             for cohort in &mut history.deposits[..steps] {
                 cohort.clear();
             }
-            history.deposits[0].extend(sources.into_iter().filter(|s| s[3] > 0.));
+            // Preserve the sign. Hull displacement shares the wake clock
+            // but only positive sources may produce airborne soil.
+            history.deposits[0].extend(sources.into_iter().filter(|s| s[3] != 0.));
         }
     }
 

@@ -2,7 +2,9 @@
 
 Use --gpu on a native GPU host with GENERALS_ASSETS_DIR and GENERALS_BASE_DIR
 pointing to the two installation roots (parents of Data). Tests use local
-retail archives. Set RUSTUP_TOOLCHAIN to override the workspace toolchain.
+retail archives. Use --retail-shell for longer ShellMapMD scenarios with
+GENERALS_RETAIL_CONTENT_ROOT pointing to the Zero Hour Data directory.
+Set RUSTUP_TOOLCHAIN to override the workspace toolchain.
 """
 import argparse
 import os
@@ -13,11 +15,13 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run(package, features, filters, *, gpu=False):
+def run(package, features, filters, *, include_ignored=False):
     # A renamed test module must never silently turn a gate into a no-op.
-    command = ["cargo", "test", "--locked", "-p", package, "--features", features,
-               "--lib", "--", *filters, "--test-threads=1"]
-    if gpu:
+    command = ["cargo", "test", "--locked", "-p", package]
+    if features:
+        command.extend(["--features", features])
+    command.extend(["--lib", "--", *filters, "--test-threads=1"])
+    if include_ignored:
         command.append("--include-ignored")
     passed = set()
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True) as process:
@@ -35,6 +39,7 @@ def run(package, features, filters, *, gpu=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpu", action="store_true", help="also run serial GPU readbacks")
+    parser.add_argument("--retail-shell", action="store_true", help="also run ShellMapMD movement scenarios")
     args = parser.parse_args()
     if args.gpu:
         for variable, archives in [
@@ -60,7 +65,19 @@ def main():
         "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
         "render_limit::tests::", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
+    if args.retail_shell:
+        run("generals_main", "gpui-menu,network", [
+            "retail_shell_battleship_keeps_hull_orientation_while_bombarding",
+            "retail_shell_beach_motion",
+            "retail_shell_flung_infantry_keep_shadow_until_sinking",
+            "retail_shell_patrol_helicopters_keep_their_hulls_upright",
+        ], include_ignored=True)
     if args.gpu:
+        run("ww3d-renderer-3d", "", [
+            "scene_choices_and_jitter_are_independent",
+            "scene_depth_bloom_and_history_affect_only_the_requested_frames",
+            "scene_finish_filters_before_overlay_and_expires_after_one_frame",
+        ], include_ignored=True)
         run("game-client-rust", "internal", [
             "terrain_visual_archive::tests::", "loading_new_heightmap_discards_previous_world_shroud",
             "tree_buffer::", "terrain_visual::airflow", "terrain_visual::flow_grid", "prepared_frame::",
@@ -69,7 +86,7 @@ def main():
             "beach_grit_returns_to_terrain", "particle_system::integration::tests::",
             "streak_system_emits_polyline_segments_in_creation_order",
             "terrain_fog_uniform_tests::", "terrain_blend_pixel_tests::", "road_surface::",
-        ], gpu=True)
+        ], include_ignored=True)
 
 
 if __name__ == "__main__":

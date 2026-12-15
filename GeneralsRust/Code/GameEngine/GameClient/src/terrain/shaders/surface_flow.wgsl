@@ -16,12 +16,14 @@ fn surface_flow(point: vec3f, persistence: f32) -> vec3f {
     var flow = vec3f(0.);
     let cell = vec2i(floor(point.xz / 64.0)) & vec2i(7);
     let masks = camera.flow_cells[cell.y * 8 + cell.x];
+    if (all(masks == vec4u(0u))) { return flow; }
     var live = masks.x;
     while (live != 0u) {
         let i = countTrailingZeros(live);
         live &= live - 1u;
         flow += pressure_at(point, camera.wakes[i], 0.);
     }
+    if (all(masks.yzw == vec3u(0u))) { return flow; }
     for (var j = 0u; j < 3u; j++) {
         var mask = masks[j+1u];
         let weight = camera.wash_weights[j];

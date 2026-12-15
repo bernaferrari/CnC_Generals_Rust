@@ -131,6 +131,12 @@ fn accumulate(uv: vec2f, clip: vec4f, current: vec3f) -> vec3f {
         // A depth discontinuity rejects history, but still needs coverage.
         return spatial(uv,vec4f(current,1));
     }
+    // A hot flash can replace cool smoke without changing luminance.
+    // Suppress the old hue and skip neighborhood reads at zero weight.
+    let diff = abs(old.rgb - current);
+    let change = max(abs(luma(old.rgb)-luma(current)), 0.65 * max(diff.r,max(diff.g,diff.b)));
+    let travel = length((old_uv-uv)/texel());
+    if change >= 0.48 || travel >= 26.0 { return current; }
     let dx = vec2f(texel().x,0);
     let dy = vec2f(0,texel().y);
     let a = read_scene(uv+dx);
@@ -140,8 +146,6 @@ fn accumulate(uv: vec2f, clip: vec4f, current: vec3f) -> vec3f {
     let low = min(current,min(min(a,b),min(c,d)));
     let high = max(current,max(max(a,b),max(c,d)));
     let clipped = clamp(old.rgb,low,high);
-    let change = abs(luma(old.rgb)-luma(current));
-    let travel = length((old_uv-uv)/texel());
     let weight = 0.82*(1.0-smoothstep(0.06,0.48,change))*(1.0-smoothstep(3.0,26.0,travel));
     // Restore local contrast lost to repeated bilinear reprojection. Limit
     // correction to the current neighborhood to avoid bright outlines.
@@ -162,8 +166,9 @@ fn resolve(pos: vec4f) -> Result {
     if params.effects.z == 1.0 { color = spatial(uv,center); }
     if params.effects.z == 2.0 { color = accumulate(uv,clip,color); }
     let saved = vec4f(color, min(65504.0,1.0/max((params.inverse_projection*clip).w,0.000001)));
-    if params.effects.x > 0.0 && clip.z < 1.0 {
-        color *= 1.0-occlusion(uv,view_point(clip))*(1.0-smoothstep(0.58,0.98,luma(color)));
+    let shadow = 1.0-smoothstep(0.58,0.98,luma(color));
+    if params.effects.x > 0.0 && clip.z < 1.0 && shadow > 0.0 {
+        color *= 1.0-occlusion(uv,view_point(clip))*shadow;
     }
     if params.effects.y > 0.0 {
         let glow = blur(horizontal,uv,vec2f(0,1),false);

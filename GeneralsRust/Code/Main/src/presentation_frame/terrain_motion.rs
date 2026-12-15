@@ -118,6 +118,29 @@ mod tests {
     }
     #[test]
     #[cfg(feature = "game_client")]
+    fn receiving_terrain_motion_tracks_visible_horizontal_hull_travel() {
+        use crate::game_logic::{Object, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.add_object(Object::new(ThingTemplate::new("Hull"), ObjectId(77), Team::USA));
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        let hull = &mut frame.objects[0];
+        hull.kind_of = vec![KindOf::Boat];
+        hull.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        hull.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        hull.selection_radius = 24.;
+        hull.velocity = Vec3::Y * 30.;
+        assert!(frame.surface_sources().next().is_none());
+        frame.objects[0].velocity = Vec3::Z * 8.;
+        let slow = frame.surface_sources().next().unwrap().1[3];
+        frame.objects[0].velocity = Vec3::X * 60.;
+        let fast = frame.surface_sources().next().unwrap().1[3];
+        assert!(fast < slow && slow < 0.);
+        frame.objects[0].effectively_stealthed = true;
+        assert!(frame.surface_sources().next().is_none());
+    }
+
+    #[test]
+    #[cfg(feature = "game_client")]
     fn absent_receiving_script_observation_is_not_an_ambient_default() {
         assert!(PresentationTerrainMotion::default().native().is_err());
     }
@@ -146,6 +169,10 @@ impl PresentationFrame {
     /// Fog and stealth apply before recording history. Camera visibility
     /// applies only when projecting the local field for a draw.
     pub(crate) fn surface_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
+        self.moving_sources().map(|(o, source)| (o.id, source))
+    }
+
+    fn moving_sources(&self) -> impl Iterator<Item = (&RenderableObject, [f32; 4])> {
         self.objects.iter().filter_map(|o| {
             if o.destroyed
                 || o.drawable_hidden
@@ -165,15 +192,21 @@ impl PresentationFrame {
                         && !f.object_disabled_held
                 }) {
                 (o.selection_radius * 3.).clamp(28., 58.)
-            } else if o.kind_of.contains(&KindOf::Vehicle)
-                && o.velocity.length_squared() > 4.
-                && !o.airborne_target
+            } else if !o.airborne_target
+                && (o.kind_of.contains(&KindOf::Vehicle) || o.kind_of.contains(&KindOf::Boat))
             {
-                -16.
+                // Horizontal speed is in world units per second. Ignore vertical
+                // suspension travel and ease in from rest over one hull length.
+                let speed = o.velocity.x.hypot(o.velocity.z);
+                if !speed.is_finite() || speed <= 2. {
+                    return None;
+                }
+                let beam = o.selection_radius.clamp(12., 36.);
+                -beam * ((speed - 2.) / beam).min(1.).sqrt()
             } else {
                 return None;
             };
-            Some((o.id, [p.x, p.y, p.z, radius]))
+            Some((o, [p.x, p.y, p.z, radius]))
         })
     }
 
@@ -183,7 +216,12 @@ impl PresentationFrame {
     ) {
         terrain.observe_surface_motion(
             self.world_env.terrain_motion.frame,
-            self.surface_sources().map(|(_, source)| source),
+            // Ground vehicles displace air while present. Only rotors and
+            // waterborne movers leave a spreading surface disturbance.
+            self.moving_sources().filter_map(|(o, source)| {
+                (source[3] > 0. || o.cell_is_underwater || o.over_water
+                    || o.kind_of.contains(&KindOf::Boat)).then_some(source)
+            }),
         );
     }
 
