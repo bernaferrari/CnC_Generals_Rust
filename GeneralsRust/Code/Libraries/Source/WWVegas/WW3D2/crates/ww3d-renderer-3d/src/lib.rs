@@ -823,7 +823,7 @@ impl Renderer {
         } else {
             FrameGraphQueue::Opaque
         };
-        let should_queue_shadow = casts_volume_shadow && mesh.has_opaque_shadow_geometry();
+
 
         let deferred = self.renderer_3d.as_ref().is_some_and(|runtime| {
             rendering::mesh_system::StaticSortManager::try_add_mesh(runtime, &mesh)
@@ -835,14 +835,22 @@ impl Renderer {
                 None,
             );
         }
-        if should_queue_shadow {
+        if casts_volume_shadow {
+            self.queue_shadow_caster(mesh);
+        }
+        Ok(())
+    }
+
+    /// Alternate color passes can share the stencil silhouette without
+    /// submitting the original textured model to the opaque pass.
+    pub fn queue_shadow_caster(&mut self, mesh: std::sync::Arc<rendering::mesh_system::MeshClass>) {
+        if mesh.is_not_hidden_at_all() && !mesh.is_disabled_by_debugger && mesh.has_opaque_shadow_geometry() {
             self.frame_graph.node_mut(FrameGraphPass::Main).submit_mesh(
                 mesh,
                 Some(FrameGraphQueue::ShadowCaster),
                 None,
             );
         }
-        Ok(())
     }
 
     /// Queue a decal mesh to be rendered with decal-specific settings

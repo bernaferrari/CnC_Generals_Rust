@@ -279,6 +279,7 @@ impl BigArchive {
 
         let data = self.extract_from_file(file_info)?;
 
+        log::trace!(target: "sprite_lite_assets", "BIG member {normalized_path}");
         log::trace!("Extracted file: {} ({} bytes)", normalized_path, data.len());
         Ok(data)
     }

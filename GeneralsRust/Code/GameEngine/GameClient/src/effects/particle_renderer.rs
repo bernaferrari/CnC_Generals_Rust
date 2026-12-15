@@ -1672,6 +1672,14 @@ impl ParticleRenderer {
         &mut self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView,
         depth: &wgpu::TextureView, prepared: &ParticleRenderFrame,
     ) {
+        let size = color.texture().size();
+        self.render_soft_particles_clipped(encoder, color, depth, prepared, [0, 0, size.width, size.height]);
+    }
+
+    pub fn render_soft_particles_clipped(
+        &mut self, encoder: &mut wgpu::CommandEncoder, color: &wgpu::TextureView,
+        depth: &wgpu::TextureView, prepared: &ParticleRenderFrame, clip: [u32; 4],
+    ) {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Soft scene particles"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1683,6 +1691,7 @@ impl ParticleRenderer {
             }),
             ..Default::default()
         });
+        pass.set_scissor_rect(clip[0], clip[1], clip[2], clip[3]);
         self.render_particle_view(&mut pass, prepared, false, Some(depth.texture()));
     }
 
@@ -2056,7 +2065,7 @@ impl ParticleRenderer {
         smudges: &[crate::effects::heat_haze::HeatHazeSmudge],
         uniforms: &ParticleUniforms,
     ) {
-        self.render_heat_haze_with_detail(scene, scene_source, smudges, uniforms, false);
+        self.render_heat_haze_with_detail(scene, scene_source, smudges, uniforms, false, None);
     }
 
     pub fn render_heat_haze_with_detail(
@@ -2066,6 +2075,7 @@ impl ParticleRenderer {
         smudges: &[crate::effects::heat_haze::HeatHazeSmudge],
         uniforms: &ParticleUniforms,
         enhanced: bool,
+        clip: Option<[u32; 4]>,
     ) {
         let (vertices, indices) = crate::effects::heat_haze::heat_haze_gpu_mesh(
             smudges,
@@ -2089,6 +2099,9 @@ impl ParticleRenderer {
         let index_buffer = self.geometry_ring.alloc(&self.device, &self.queue, bytemuck::cast_slice(&indices));
         {
             let render_pass = scene.scene_pass();
+            if let Some([x, y, w, h]) = clip {
+                render_pass.set_scissor_rect(x, y, w, h);
+            }
             render_pass.set_pipeline(if enhanced {
                 &self.heat_detail_pipeline
             } else {
@@ -2103,6 +2116,9 @@ impl ParticleRenderer {
             render_pass.set_vertex_buffer(0, vertex_buffer.slice(..));
             render_pass.set_index_buffer(index_buffer.slice(..), wgpu::IndexFormat::Uint16);
             render_pass.draw_indexed(0..indices.len() as u32, 0, 0..1);
+            if let (Some(_), Some(source)) = (clip, scene_source) {
+                render_pass.set_scissor_rect(0, 0, source.width(), source.height());
+            }
         }
         self.stats.draw_calls += 1;
     }

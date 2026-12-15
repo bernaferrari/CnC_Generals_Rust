@@ -27,6 +27,19 @@ use serde::{Deserialize, Serialize};
 /// Current disk cache schema version. Increment whenever slicing layout changes.
 pub const SLICE_CACHE_SCHEMA_VERSION: u32 = 3;
 
+/// Broad, low rock groups cover much more ground than a unit. Spend
+/// extra texels only on this family, keeping the vertical layer budget.
+pub(super) fn horizontal_limit(name: &str, res: u32) -> u32 {
+    let bytes = name.trim().as_bytes();
+    if bytes.len() >= 5 && bytes[..3].eq_ignore_ascii_case(b"PRG")
+        && bytes[3..].iter().all(u8::is_ascii_digit)
+    {
+        res.saturating_mul(2).min(128)
+    } else {
+        res.min(128)
+    }
+}
+
 /// Alpha sentinel for opaque pixels that accept live team/house-color tinting.
 pub const HOUSE_COLOR_ALPHA_TAG: u8 = 254;
 
@@ -648,7 +661,7 @@ pub fn slice_w3d_mesh_with_textures<'a>(
     }
 
     let (slice_w, slice_h, slice_count) =
-        compute_slice_grid(bounds_min, bounds_max, max_res, max_slices);
+        compute_slice_grid(bounds_min, bounds_max, horizontal_limit(model_name, max_res), max_slices);
     let strip_w = slice_w as usize * slice_count as usize;
     let strip_h = slice_h as usize;
 

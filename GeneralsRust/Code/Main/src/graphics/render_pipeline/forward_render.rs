@@ -501,6 +501,7 @@ impl ForwardPass {
     fn record_client_effect_draw(
         renderer: &mut game_client::effects::ParticleRenderer,
         data: NativeClientEffectFrame,
+        rect: (f32, f32, f32, f32),
         frame: &mut ww3d_engine::RenderFrame,
     ) -> RendererResult<()> {
         let NativeClientEffectFrame {
@@ -516,6 +517,17 @@ impl ForwardPass {
             // do not issue a depth-test pipeline against an absent target.
             return Ok(());
         }
+        // Projection already maps into the attachment. Scissor only, to
+        // prevent billboards and distortion from drawing over the HUD.
+        let (w, h) = frame.size();
+        let x = (rect.0.round() as u32).min(w);
+        let y = (rect.1.round() as u32).min(h);
+        let right = ((rect.0 + rect.2).round() as u32).min(w);
+        let bottom = ((rect.1 + rect.3).round() as u32).min(h);
+        if right <= x || bottom <= y {
+            return Ok(());
+        }
+        let clip = [x, y, right - x, bottom - y];
         let color_texture = frame.color_texture().clone();
 
         renderer.begin_effects_frame();
@@ -532,9 +544,12 @@ impl ForwardPass {
                 && depth.texture().usage().contains(wgpu::TextureUsages::TEXTURE_BINDING)
             {
                 let color = frame.color_view_arc();
-                renderer.render_soft_particles(frame.encoder(), &color, &depth, prepared);
+                renderer.render_soft_particles_clipped(frame.encoder(), &color, &depth, prepared, clip);
             } else {
-                renderer.render_prepared_particles(frame.scene_pass(), prepared);
+                let pass = frame.scene_pass();
+                pass.set_scissor_rect(x, y, clip[2], clip[3]);
+                renderer.render_prepared_particles(pass, prepared);
+                pass.set_scissor_rect(0, 0, w, h);
             }
         }
 
@@ -549,7 +564,10 @@ impl ForwardPass {
         if !decals.is_empty() {
             let mut decal_uniforms = uniforms;
             decal_uniforms.particle_count = decals.len().min(u32::MAX as usize) as u32;
-            renderer.record_decals(frame.scene_pass(), &decals, &decal_uniforms);
+            let pass = frame.scene_pass();
+            pass.set_scissor_rect(x, y, clip[2], clip[3]);
+            renderer.record_decals(pass, &decals, &decal_uniforms);
+            pass.set_scissor_rect(0, 0, w, h);
         }
 
         let smudges = prepared_particles
@@ -559,7 +577,7 @@ impl ForwardPass {
         if !smudges.is_empty() {
             // The scene copy ends the scene pass; the smudges open the next.
             renderer.render_heat_haze_with_detail(
-                frame, Some(&color_texture), smudges, &uniforms, enhanced_heat,
+                frame, Some(&color_texture), smudges, &uniforms, enhanced_heat, Some(clip),
             );
         }
 
@@ -913,6 +931,11 @@ impl ForwardPass {
                     continue;
                 }
                 if sprite_stack_handled.get(idx).copied().unwrap_or(false) {
+                    if item.casts_volume_shadow && !is_ghost && item.presentation_opacity > 0.01
+                        && let Ok(Some(mesh)) = self.prepare_mesh_instance(graphics_system, item, lighting)
+                    {
+                        renderer.queue_shadow_caster(mesh);
+                    }
                     queued_count += 1;
                     continue;
                 }
@@ -1118,7 +1141,7 @@ impl ForwardPass {
             let mut native_pass = |kind, frame: &mut ww3d_engine::RenderFrame| {
                 if kind == ww3d_renderer_3d::rendering::wgpu_main_renderer::ScopedNativePass::ClientEffects {
                     return match (particle_renderer.as_mut(), pending_effects.pop_front()) {
-                        (Some(renderer),Some(data))=>Self::record_client_effect_draw(renderer,data,frame),
+                        (Some(renderer),Some(data))=>Self::record_client_effect_draw(renderer,data,viewport.attachment_rect(frame.size()),frame),
                         _=>Err(ww3d_renderer_3d::Error::InvalidOperation("native client effect marker has no receiving owner/frame".into())),
                     };
                 }

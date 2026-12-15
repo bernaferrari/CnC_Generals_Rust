@@ -53,10 +53,11 @@ impl Pack {
             let mut json = vec![0; n as usize];
             file.read_exact(&mut json)?;
             let meta: SpriteStripMeta = serde_json::from_slice(&json)?;
+            let limit = super::super::slicer::horizontal_limit(&meta.model_name, res);
             if meta.version != SLICE_CACHE_SCHEMA_VERSION
                 || (meta.max_res_setting, meta.max_slices_setting) != (res, layers)
-                || !(1..=res.min(128)).contains(&meta.slice_width)
-                || !(1..=res.min(128)).contains(&meta.slice_height)
+                || !(1..=limit).contains(&meta.slice_width)
+                || !(1..=limit).contains(&meta.slice_height)
                 || !(1..=layers.min(64)).contains(&meta.slice_count)
                 || is_non_structural_helper_mesh(&meta.mesh_name)
             {
@@ -124,6 +125,15 @@ pub fn bake(root: &Path, output: &Path, budget: usize) -> io::Result<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rock_groups_get_finer_footprints_without_enlarging_vehicles() {
+        use super::super::super::slicer::horizontal_limit;
+        assert_eq!(horizontal_limit("prg02", 40), 80);
+        assert_eq!(horizontal_limit("PRG17", 96), 128);
+        assert_eq!(horizontal_limit("UVRockBug_D", 40), 40);
+        assert_eq!(horizontal_limit("PRG02_extra", 40), 40);
+    }
 
     #[test]
     fn stack_pack_preserves_pixels_and_rejects_invalid_inputs() {

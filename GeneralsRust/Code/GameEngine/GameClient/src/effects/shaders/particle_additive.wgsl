@@ -302,6 +302,18 @@ fn fs_volume_glow(input: VertexOutput) -> @location(0) vec4f {
     return luminous(input,tex,vec3f((0.90+0.24*core)*rolloff));
 }
 
+// Continuous lattice noise in lobe coordinates. Offset each octave so
+// neighboring plumes do not trace the same parallel sine contours.
+fn plume_noise(p: vec2f) -> f32 {
+    let cell = floor(p);
+    let t = fract(p);
+    let w = t*t*(3.0-2.0*t);
+    let h = vec4f(dot(cell, vec2f(43.17, 91.73))) + vec4f(0., 43.17, 91.73, 134.9);
+    let n = fract(sin(h) * 1537.39);
+    let row = mix(n.xz, n.yw, w.x);
+    return mix(row.x, row.y, w.y) * 2.0 - 1.0;
+}
+
 // Large bursts have a briefly incandescent center. As it cools, a moving
 // mantle of darker overlapping folds remains visible around the perimeter.
 @fragment
@@ -312,8 +324,9 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let r = length(p);
     let q = p * (14.0 - 4.0 * age) + phase.xy * 6.28;
     let rot = vec2f(-p.y, p.x);
-    let flow = q + 1.7 * sin(q.yx + rot * (age * 6.0) + vec2f(3.7, -4.9) * age);
-    let roll = sin(flow) + 0.41 * sin(2.7 * flow.yx - age * 5.0);
+    let flow = q + rot * (age * 5.0) + vec2f(0.7, 3.3) * age;
+    let turbulence = vec2f(plume_noise(flow * 0.57), plume_noise(flow.yx * 0.61 + 17.5));
+    let roll = turbulence + 0.38 * sin(flow + turbulence * 2.7);
     let fold = dot(roll, vec2f(0.41, 0.29));
     let edge = (1.0 - smoothstep(0.32, 0.48, r + 0.06 * fold))
              * (1.0 - smoothstep(0.43, 0.5, r));
@@ -321,7 +334,7 @@ fn fs_fireball(input: VertexOutput) -> BurstOutput {
     let fire = textureSample(particle_texture, particle_sampler, uv);
     // Hot filaments roll through denser, cooler folds. Advect the fine
     // structure with the lobe so motion is stable across camera changes.
-    let fine = dot(sin(flow.yx * 3.8 + roll * 2.2 + age * 4.0), vec2f(0.29, 0.23));
+    let fine = 0.56 * plume_noise(flow.yx * 1.84 + roll * 2.2 + age * 1.5);
     let ridges = 0.74 * fold + 0.79 * fine + 0.51 * (fire.r - fire.b);
     let heat = saturate(1.22 - 1.52 * age - 1.19 * r + 0.54 * ridges);
     let incandescent = smoothstep(0.48, 0.98, heat);

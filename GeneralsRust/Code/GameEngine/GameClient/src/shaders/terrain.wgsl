@@ -184,7 +184,14 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let ground = in.world_position.xz;
         let fine = 1.0 - smoothstep(0.18, 0.68, footprint);
         let near = 1.0 - smoothstep(0.55, 2.2, footprint);
-        let grain = surface_noise(ground * 1.6);
+        // Carry fine detail onto vertical faces without stretching the
+        // ground plane or introducing a seam where the dominant axis changes.
+        var grain = surface_noise(ground * 1.6);
+        if axes.y < 0.999 {
+            grain = grain * axes.y
+                + axes.x * surface_noise(in.world_position.zy * 1.6 + 29.4)
+                + axes.z * surface_noise(in.world_position.xy * 1.6 - 13.2);
+        }
         let mottle = surface_noise(ground * 0.33);
         let blades = surface_noise(ground * vec2f(1.55, 0.57) + mottle);
         // Broken wind rows: correlated along the crest, with no periodic
@@ -200,7 +207,13 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let relief = fine * (grain * (0.06 + 0.10 * rock) + 0.23 * green * blades)
             + near * (0.08 * mottle + 0.058 * sand * ripples * fine + 0.19 * slope * strata);
         let crystals = snow * fine * (0.077 * smoothstep(0.31, 0.46, grain) - 0.003);
-        var stone = a;
+        // Pocketed soil in sheltered patches, with exposed sand and snow
+        // retaining their highlights. Follow contours across tile boundaries.
+        let pocket = surface_noise(projection.xz * vec2f(0.039, 0.052)
+            + vec2f(0.024, -0.017) * in.world_position.y + 0.24 * mottle);
+        let damp = smoothstep(-0.06, 0.36, pocket) * (1.0 - slope)
+            * (1.0 - snow) * (0.45 + 0.55 * variation);
+        var stone = a * (vec3f(1.) - damp * vec3f(0.14, 0.105, 0.069));
         if (in.coastal_exposure.x > 0.0) {
             // Break up the bright stretched cliff texture. Keep the dry sand,
             // vegetation and snow clear of the wet mineral tint.
@@ -211,7 +224,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
             let dry = vec3f(0.96, 0.84, 0.69) * (0.13 + 0.53 * value + 0.12 * band);
             let wet = saturate(in.coastal_exposure.y * (1.12 + 0.42 * mottle));
             let weathered = dry * mix(vec3f(1.0), vec3f(0.38, 0.56, 0.66), wet);
-            stone = mix(a, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
+            stone = mix(stone, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
         }
         final_color = vec4f(stone * (1.0 + relief + crystals), final_color.a);
     }

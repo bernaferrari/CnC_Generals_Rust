@@ -1659,6 +1659,7 @@ impl BigFileSystem {
             None => return Ok(None),
         };
 
+        log::trace!(target: "sprite_lite_assets", "BIG member {filename}");
         let archive = self
             .archives
             .get_mut(locator.archive_index)
@@ -2038,6 +2039,7 @@ impl BigArchiveReadSnapshot {
         let Some((archive_slot, entry)) = self.index.get(canonical.as_str()) else {
             return Ok(None);
         };
+        log::trace!(target: "sprite_lite_assets", "BIG member {filename}");
         let reader = self
             .readers
             .get(*archive_slot)

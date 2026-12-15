@@ -172,21 +172,21 @@ impl SpriteStackRenderer {
         }
 
         if !self.gpu.has_strip(&key) {
-            let model = graphics_system.get_model(&item.model_name);
-            let mesh = model.as_deref().and_then(|m| m.meshes.get(item.mesh_index));
-            // Bypass skinned infantry, additive FX, camera billboards, and hidden proxies.
-            if let Some(m) = mesh {
-                if should_bypass_sprite_stack(m) {
-                    self.failed_keys.insert(key);
-                    self.stats.skipped_empty += 1;
-                    return false;
-                }
-            }
-
             // Fast path: try disk cache before slicing W3D geometry/textures.
             let strip = if let Some(cached) = self.cache.load(&key) {
                 Some(cached)
             } else {
+                let model = graphics_system.get_model(&item.model_name);
+                let mesh = model.as_deref().and_then(|m| m.meshes.get(item.mesh_index));
+                // Bypass skinned infantry, additive FX, camera billboards, and hidden proxies.
+                if let Some(m) = mesh {
+                    if should_bypass_sprite_stack(m) {
+                        self.failed_keys.insert(key);
+                        self.stats.skipped_empty += 1;
+                        return false;
+                    }
+                }
+
                 let Some(mesh) = mesh else {
                     self.stats.skipped_empty += 1;
                     return false;
