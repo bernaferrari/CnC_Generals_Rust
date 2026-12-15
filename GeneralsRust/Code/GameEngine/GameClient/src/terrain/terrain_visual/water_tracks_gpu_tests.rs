@@ -619,6 +619,15 @@ fn water_shroud_preserves_the_trapezoid_background_before_alpha_blend() {
                 i16::from(pixels[1][channel]) - i16::from(pixels[0][channel])
             })
         };
+        // The enhanced optical depth reduces seabed contrast without darkening
+        // the river pass or changing its separately blended banks.
+        visual.clear_shroud_overlay();
+        visual.set_surface_detail(true, true);
+        set_water_test_camera(&mut visual, &device, Vec2::splat(-1.0), Vec2::splat(9.0));
+        let enhanced_delta = background_delta([
+            read(&visual, wgpu::Color::BLACK),
+            read(&visual, background),
+        ]);
         let river_delta = background_delta(river);
         let river_shaded_delta = background_delta(shaded_river);
         let pool_delta = background_delta(pool);
@@ -629,6 +638,7 @@ fn water_shroud_preserves_the_trapezoid_background_before_alpha_blend() {
             pool[0], shaded_pool[0],
         );
         for channel in 0..3 {
+            assert!(enhanced_delta[channel] < pool_delta[channel]);
             let shroud = 128.0 / 255.0;
             let post_blend = (f32::from(river_delta[channel]) * shroud).round() as i16;
             assert!(river_delta[channel] > 16);

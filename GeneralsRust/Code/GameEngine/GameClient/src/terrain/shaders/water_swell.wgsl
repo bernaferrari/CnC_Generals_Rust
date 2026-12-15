@@ -11,13 +11,6 @@ fn water_swell(p: vec2f, time: f32) -> vec3f {
                  0.5 + dot(chop, vec2f(0.15, 0.09)) + long_wave.x * 0.11);
 }
 
-// Rotate the secondary sample so prominent diagonals do not line up
-// with the same features in the original tile.
-fn crossing_uv(uv: vec2f, swell: vec3f) -> vec2f {
-    return vec2f(dot(uv, vec2f(0.62, -0.47)), dot(uv, vec2f(0.47, 0.62)))
-        - swell.yx + vec2f(0.38, 0.71);
-}
-
 // Directional wave packets. Wave number increases across each band while
 // frequency grows more slowly, so short ripples travel over a longer swell.
 // World coordinates keep the surface continuous across the map's mesh seams.
@@ -44,6 +37,36 @@ fn sea_facets(p: vec2f) -> vec2f {
     let l = mix(vec2f(h.x, k.x), vec2f(h.y, k.y), t.x);
     let r = mix(vec2f(h.z, k.z), vec2f(h.w, k.w), t.x);
     return mix(l, r, t.y) * 2.0 - 1.0;
+}
+
+// The original standing texture contains a dark streak every 150 units.
+// Blend independently offset patches at the corners of a skewed grid. The
+// weights have zero derivative at seams. Gradients come from the unwrapped
+// UV, so a cell change never selects a coarser mip for a single pixel.
+fn sea_patch_offset(cell: vec2f) -> vec2f {
+    return fract(vec2f(0.7548777, 0.5698403) * cell.x
+               + vec2f(-0.438289, 0.819173) * cell.y);
+}
+
+fn sea_albedo(tex: texture_2d<f32>, samp: sampler, uv: vec2f, p: vec2f, swell: vec3f) -> vec4f {
+    let grid = p.x * vec2f(0.0101, -0.0042) + p.y * vec2f(0.0042, 0.0101);
+    let cell = floor(grid);
+    let t = smoothstep(vec2f(0.0), vec2f(1.0), fract(grid));
+    let q = uv + 0.44 * swell.xy + 0.035 * sea_facets(grid * 1.8);
+    let dx = dpdx(q);
+    let dy = dpdy(q);
+    let a = textureSampleGrad(tex, samp, q + sea_patch_offset(cell), dx, dy);
+    let b = textureSampleGrad(tex, samp, q + sea_patch_offset(cell + vec2f(1, 0)), dx, dy);
+    let c = textureSampleGrad(tex, samp, q + sea_patch_offset(cell + vec2f(0, 1)), dx, dy);
+    let d = textureSampleGrad(tex, samp, q + sea_patch_offset(cell + vec2f(1, 1)), dx, dy);
+    return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+}
+
+// Vertex opacity already includes the smooth water-depth ramp from the mesh.
+// Reduce seabed contrast offshore while preserving the dry boundary.
+fn sea_opacity(coverage: f32, material: f32) -> f32 {
+    let a = saturate(coverage * material);
+    return a + (1.0 - a) * a * smoothstep(0.05, 0.9, coverage) * 0.87;
 }
 
 fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
@@ -86,7 +109,8 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, night:
     // through the raised face is strongest where the water is wind-roughened.
     let face = smoothstep(-0.6, 0.86, surface.crest);
     let transmission = vec3f(0.006, 0.101, 0.117) * face * (0.35 + surface.wind);
-    let body = base * (0.85 + 0.28 * face + 0.17 * surface.detail)
+    let scattered = mix(base, tint * vec3f(0.042, 0.283, 0.383) * day, 0.38);
+    let body = scattered * (0.85 + 0.28 * face + 0.17 * surface.detail)
              + tint * transmission * day;
     let reflected = mix(body, sky * tint * day, fresnel);
     let cap = smoothstep(0.62, 0.91, surface.crest + surface.detail * 0.37) * surface.wind;

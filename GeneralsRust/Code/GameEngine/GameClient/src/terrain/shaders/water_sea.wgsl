@@ -115,10 +115,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // Stage 0: seamless world-space standing water albedo + gentle ripple relief
     // modulated by baked terrain-light vertex diffuse.
     let albedo_uv = in.world_position.xz * 0.0085 + drift_a * 0.35 + duv * 0.55;
-    var base = textureSample(water_texture, water_sampler, albedo_uv + swell.xy);
+    var base: vec4f;
     if (enhanced) {
-        let cross_wave = textureSample(water_texture, water_sampler, crossing_uv(albedo_uv, swell));
-        base = mix(base, cross_wave, swell.z);
+        base = sea_albedo(water_texture, water_sampler, albedo_uv, in.world_position.xz, swell);
+    } else {
+        base = textureSample(water_texture, water_sampler, albedo_uv);
     }
     let bump_luma = mix(0.92, 1.08, bump_h);
     let stage0 = in.color * base.rgb * bump_luma;
@@ -175,6 +176,6 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (fog_span > 0.0) {
         rgb = mix(rgb, camera.fog_color.rgb, in.fog_factor);
     }
-    let alpha = clamp(base.a * in.alpha, 0.0, 1.0);
+    let alpha = select(saturate(base.a * in.alpha), sea_opacity(in.alpha, base.a), enhanced);
     return vec4<f32>(rgb, alpha);
 }

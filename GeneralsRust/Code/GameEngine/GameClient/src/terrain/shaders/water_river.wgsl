@@ -81,19 +81,22 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     var uv = in.tex_coords;
     var weight = 0.30;
     var swell = vec3f(0.0);
+    var wave_uv_b = in.tex_coords * 0.73 + vec2f(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
     if ((flags & 4) != 0) {
-        swell = water_swell(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0));
+        let time = select(0.0, camera.time, (flags & 8) != 0);
+        swell = water_swell(in.world_position.xz, time);
+        if (river.is_trapezoid > 0.5) {
+            let surface = wind_sea(in.world_position.xz, time, swell);
+            let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
+            let lit = light_wind_sea(in.color * water.rgb, in.color,
+                camera.position.xyz - in.world_position, surface, (flags & 16) != 0);
+            return vec4f(lit, sea_opacity(in.alpha, water.a));
+        }
         uv += swell.xy;
         weight = swell.z;
+        wave_uv_b -= swell.yx;
     }
     let t0_a = textureSample(river_texture, river_sampler, uv);
-    // Gentle counter-scrolling secondary wave sample breaks static texture repetition.
-    var wave_uv_b = in.tex_coords * 0.73 + vec2<f32>(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
-    if ((flags & 4) != 0) {
-        // Keep downstream movement on flowing rivers. Open water can
-        // rotate its second ripple layer freely.
-        wave_uv_b = select(wave_uv_b - swell.yx, crossing_uv(in.tex_coords, swell), river.is_trapezoid > 0.5);
-    }
     let t0_b = textureSample(river_texture, river_sampler, wave_uv_b);
     let t0 = mix(t0_a, t0_b, weight);
 
@@ -126,15 +129,6 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     }
 
     if ((i32(camera.position.w) & 4) != 0) {
-        if (river.is_trapezoid > 0.5) {
-            let time = select(0.0, camera.time, (flags & 8) != 0);
-            let surface = wind_sea(in.world_position.xz, time, swell);
-            // Break up the original square sparkle mask with the same slope
-            // that produces reflections. Leave the authored river banks alone.
-            rgb = light_wind_sea(in.color * t0.rgb + sparkle * (0.24 + 0.34 * surface.wind),
-                in.color, camera.position.xyz - in.world_position, surface, (flags & 16) != 0);
-            return vec4f(rgb, alpha);
-        }
         let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
         let glint = smoothstep(0.37, 0.72, facets);
         rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));

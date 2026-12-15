@@ -56,18 +56,18 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     // C++ trapezoid pixel shader `mul r0, v0, t0`: vertex diffuse modulates
     // the sampled water texture in rgb AND alpha. No shader-side fallback
     // colour — a missing texture is a host binding decision, never a palette.
-    let tex = textureSample(water_texture, water_sampler, in.tex_coords);
-    var rgb = in.color * tex.rgb;
     let flags = i32(camera.position.w);
     if ((flags & 4) != 0) {
         let t = select(0.0, camera.time, (flags & 8) != 0);
         let swell = water_swell(in.world_position.xz, t);
-        let cross_wave = textureSample(water_texture, water_sampler, crossing_uv(in.tex_coords, swell));
-        rgb = mix(rgb, in.color * cross_wave.rgb, swell.z);
+        let tex = sea_albedo(water_texture, water_sampler, in.tex_coords, in.world_position.xz, swell);
         let surface = wind_sea(in.world_position.xz, t, swell);
-        rgb = light_wind_sea(rgb, in.color, camera.position.xyz - in.world_position,
+        let rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, (flags & 16) != 0);
+        return vec4f(rgb, sea_opacity(in.alpha, tex.a));
     }
+    let tex = textureSample(water_texture, water_sampler, in.tex_coords);
+    let rgb = in.color * tex.rgb;
     let alpha = clamp(tex.a * in.alpha, 0.0, 1.0);
     return vec4<f32>(rgb, alpha);
 }
