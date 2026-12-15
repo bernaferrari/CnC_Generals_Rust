@@ -25,6 +25,7 @@ struct WaterVertex {
     @location(2) tex_coords: vec2<f32>,
     @location(3) alpha: f32,
     @location(4) packed_c: u32,
+    @location(5) depth: f32,
 }
 
 struct VertexOutput {
@@ -33,6 +34,7 @@ struct VertexOutput {
     @location(1) color: vec3<f32>,
     @location(2) tex_coords: vec2<f32>,
     @location(3) alpha: f32,
+    @location(4) depth: f32,
 }
 
 @group(0) @binding(0)
@@ -66,6 +68,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     out.color = vertex.color;
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
+    out.depth = vertex.depth;
     return out;
 }
 
@@ -89,7 +92,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let surface = wind_sea(in.world_position.xz, time, swell);
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
-                camera.position.xyz - in.world_position, surface, (flags & 16) != 0);
+                camera.position.xyz - in.world_position, surface, in.depth, (flags & 16) != 0);
             return vec4f(lit, sea_opacity(in.alpha, water.a));
         }
         uv += swell.xy;

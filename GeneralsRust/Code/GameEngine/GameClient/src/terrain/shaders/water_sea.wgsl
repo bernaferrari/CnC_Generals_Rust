@@ -31,6 +31,7 @@ struct WaterVertex {
     @location(2) tex_coords: vec2<f32>,
     @location(3) alpha: f32,
     @location(4) packed_c: u32,
+    @location(5) depth: f32,
 }
 
 struct VertexOutput {
@@ -41,6 +42,7 @@ struct VertexOutput {
     @location(3) alpha: f32,
     @location(4) proj_clip: vec4<f32>,
     @location(5) fog_factor: f32,
+    @location(6) depth: f32,
 }
 
 @group(0) @binding(0)
@@ -71,6 +73,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     out.color = vertex.color;
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
+    out.depth = vertex.depth;
     out.fog_factor = 0.0;
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {
@@ -167,7 +170,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     if (enhanced) {
         let lit = light_wind_sea(stage0, in.color, camera.position.xyz - in.world_position,
-                                 surface, (flags & 16) != 0);
+                                 surface, in.depth, (flags & 16) != 0);
         rgb += (lit - stage0) * (1.0 - refl_blend * 0.72);
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);

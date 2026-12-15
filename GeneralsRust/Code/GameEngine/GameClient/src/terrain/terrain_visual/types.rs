@@ -412,16 +412,14 @@ pub struct OverlayGpuState {
     pub last_sway_version: i32,
     polygon_water_mesh_stamp: Option<PolygonWaterMeshStamp>,
     polygon_water_indices: HashMap<PolygonWaterTopology, wgpu::Buffer>,
-    /// Cached per-vertex shoreline-feathered alpha bytes (`0..=255`) for non-river
-    /// trapezoid polygon water, avoiding per-frame `height_map.get_height_at` scans
-    /// while `river_v_origin` animates.
-    polygon_water_alpha_stamp: Option<(u32, i32, u32)>,
-    polygon_water_cached_alphas: Vec<u8>,
+    /// Static depths in polygon order, independent of animated texture phase.
+    polygon_water_depths: Vec<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct PolygonWaterMeshStamp {
     river_phase: u32,
+    transparent_depth: u32,
     diffuse: u32,
     feather: i32,
 }

@@ -663,6 +663,48 @@ fn water_shroud_preserves_the_trapezoid_background_before_alpha_blend() {
 
 #[test]
 #[ignore = "requires a serialized native GPU"]
+fn coastal_depth_changes_light_independently_of_authored_opacity() {
+    use game_engine::common::common_services::{CommonServices, with_common_services};
+    let common = Arc::new(CommonServices::new());
+    with_common_services(&common, || {
+        let (device, queue) = native_water_test_device();
+        let mut visual = TerrainVisualImpl::new();
+        admit_water_diffuse_test_presentation(&mut visual);
+        let mut rules = visual.water_rules();
+        rules.show_soft_water_edge = false;
+        visual.admit_water_rules(rules);
+        visual.init_gpu_resources(device.clone(), queue.clone()).unwrap();
+        visual.water_texture = Some(TerrainVisualImpl::create_solid_rgba_texture(
+            &device, &queue, [96, 128, 160, 255], "coastal depth control",
+        ));
+        visual.ensure_water_materials(&device);
+        visual.height_map = Some(HeightMap::new(16, 16, 255.0, 10.0));
+        let mut draw = |height: f32, enhanced| {
+            visual.set_surface_detail(enhanced, true);
+            // Keep the same angle, phase, opacity and texture coordinates.
+            set_water_test_eye(&mut visual, &device, Vec2::ZERO, Vec2::splat(80.0),
+                Vec3::new(40.0, height + 100.0, 40.0));
+            visual.set_map_water_areas(vec![TerrainWaterArea {
+                points: vec![[0., height, 0.], [80., height, 0.],
+                             [80., height, 80.], [0., height, 80.]],
+                is_river: false,
+                river_start: 0,
+            }]);
+            assert!(!visual.overlay.polygon_water_depths.is_empty());
+            assert!(visual.overlay.polygon_water_depths.iter().all(|d| (*d - height).abs() < 0.001));
+            read_water_pixels(&visual, &device, &queue, true)
+        };
+        assert_eq!(draw(3., false), draw(35., false));
+        let shallow = draw(3., true);
+        let deep = draw(35., true);
+        let green = |p: &[u8]| p.chunks_exact(4).map(|px| u32::from(px[1])).sum::<u32>();
+        assert!(green(&shallow) > green(&deep), "shallow {} deep {}", green(&shallow), green(&deep));
+        assert!(shallow.chunks_exact(4).zip(deep.chunks_exact(4)).all(|(a, b)| a[3] == b[3]));
+    });
+}
+
+#[test]
+#[ignore = "requires a serialized native GPU"]
 fn river_uses_the_authored_edge_coordinate_and_alpha() {
     use game_engine::common::common_services::{CommonServices, with_common_services};
 
@@ -1000,6 +1042,15 @@ fn adjacent_water_tracks_preserve_ordered_color_and_shroud_pixels() {
     assert_ne!(additive_map, bare, "visible foam must still draw");
     visual.water_additive_blend = false;
     assert_eq!(beach(&visual), additive_map, "tracks must use their own alpha blend");
+
+    // A fully opaque white breaker must remain white in the unshrouded
+    // shell. The open-water pipeline would tint it blue and warp its UVs.
+    visual.set_surface_detail(true, true);
+    set_water_test_camera(&mut visual, &device, Vec2::ZERO, Vec2::new(4.0, 2.0));
+    let enhanced = read_water_pixels(&visual, &device, &queue, false);
+    visual.set_surface_detail(false, false);
+    set_water_test_camera(&mut visual, &device, Vec2::ZERO, Vec2::new(4.0, 2.0));
+    assert_eq!(enhanced, read_water_pixels(&visual, &device, &queue, false));
 
     let mut separate_meshes = Vec::new();
     for range in &flush.ranges {

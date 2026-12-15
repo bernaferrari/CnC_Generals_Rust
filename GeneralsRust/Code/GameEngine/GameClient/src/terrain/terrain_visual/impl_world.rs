@@ -86,6 +86,9 @@ impl TerrainVisualImpl {
             .load_heightmap(&heightmap, &self.config)?;
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
+        self.overlay.polygon_water_depths.clear();
+        self.overlay.polygon_water_mesh_stamp = None;
+        self.water_plane_inputs = None;
         self.rebuild_extra_blend_gpu_state();
         self.scorches.scorches_in_buffer = 0;
         self.overlay_gpu_meshes_dirty = true;
@@ -147,6 +150,9 @@ impl TerrainVisualImpl {
         self.clear_shroud_overlay();
 
         self.height_map = Some(heightmap);
+        self.overlay.polygon_water_depths.clear();
+        self.overlay.polygon_water_mesh_stamp = None;
+        self.water_plane_inputs = None;
         self.rebuild_extra_blend_gpu_state();
         self.scorches.scorches_in_buffer = 0;
         self.overlay_gpu_meshes_dirty = true;

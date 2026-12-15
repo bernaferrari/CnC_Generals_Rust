@@ -19,6 +19,7 @@ struct WindSea {
     crest: f32,
     wind: f32,
     detail: f32,
+    shelf_noise: f32,
 }
 
 // Smooth random facets carried with the wind. Sample two skewed lattices
@@ -39,27 +40,15 @@ fn sea_facets(p: vec2f) -> vec2f {
     return mix(l, r, t.y) * 2.0 - 1.0;
 }
 
-// The original standing texture contains a dark streak every 150 units.
-// Blend independently offset patches at the corners of a skewed grid. The
-// weights have zero derivative at seams. Gradients come from the unwrapped
-// UV, so a cell change never selects a coarser mip for a single pixel.
-fn sea_patch_offset(cell: vec2f) -> vec2f {
-    return fract(vec2f(0.7548777, 0.5698403) * cell.x
-               + vec2f(-0.438289, 0.819173) * cell.y);
-}
-
+// Retain the map palette and coverage. Warp the material in world space
+// independently of the moving normals so its painted marks never drive waves.
 fn sea_albedo(tex: texture_2d<f32>, samp: sampler, uv: vec2f, p: vec2f, swell: vec3f) -> vec4f {
-    let grid = p.x * vec2f(0.0101, -0.0042) + p.y * vec2f(0.0042, 0.0101);
-    let cell = floor(grid);
-    let t = smoothstep(vec2f(0.0), vec2f(1.0), fract(grid));
-    let q = uv + 0.44 * swell.xy + 0.035 * sea_facets(grid * 1.8);
-    let dx = dpdx(q);
-    let dy = dpdy(q);
-    let a = textureSampleGrad(tex, samp, q + sea_patch_offset(cell), dx, dy);
-    let b = textureSampleGrad(tex, samp, q + sea_patch_offset(cell + vec2f(1, 0)), dx, dy);
-    let c = textureSampleGrad(tex, samp, q + sea_patch_offset(cell + vec2f(0, 1)), dx, dy);
-    let d = textureSampleGrad(tex, samp, q + sea_patch_offset(cell + vec2f(1, 1)), dx, dy);
-    return mix(mix(a, b, t.x), mix(c, d, t.x), t.y);
+    let warp = sea_facets(p * 0.0097 + swell.xy * 0.18);
+    let q = uv + 0.31 * warp + 0.13 * swell.xy;
+    let r = q.x * vec2f(-0.39, 0.74) + q.y * vec2f(0.74, 0.39);
+    let a = textureSample(tex, samp, q);
+    let b = textureSample(tex, samp, r + vec2f(0.32, 0.72));
+    return mix(a, b, 0.5 + 0.31 * warp.x);
 }
 
 // Vertex opacity already includes the smooth water-depth ramp from the mesh.
@@ -70,12 +59,18 @@ fn sea_opacity(coverage: f32, material: f32) -> f32 {
 }
 
 fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
-    let weather = p.x * vec2f(0.0063, -0.0157) + p.y * vec2f(0.0091, 0.0043)
-                - time * vec2f(0.13, 0.19);
-    let wind = smoothstep(-1.1, 1.25, dot(sin(weather), vec2f(0.93, 0.58)) + swell.x);
-    let q = p + 13.0 * swell.xy;
-    let phase = q.x * vec4f(0.036, 0.091, -0.071, 0.198)
-              + q.y * vec4f(0.080, 0.139, 0.219, 0.319)
+    // A slow pressure field changes crest spacing and direction. The second
+    // field stays on the seabed, so light patches do not slide with the wind.
+    let pressure = sea_facets(p * 0.0061 - time * vec2f(0.011, 0.021));
+    let shelf = sea_facets(p * 0.0127 + 0.49 * sea_facets(p * 0.023));
+    let wind = smoothstep(-0.75, 0.83, pressure.x + 0.43 * pressure.y + swell.x);
+    // A group travels more slowly than its crests. Offset each crossing
+    // train separately so neighbouring crests cannot repeat a whole row.
+    let group = sea_facets(p * 0.026 - time * vec2f(0.048, 0.103) + pressure * 0.46);
+    let q = p + 12.0 * swell.xy + 22.0 * pressure;
+    let offsets = vec4f(group, group.y - group.x, group.x + group.y);
+    let phase = q.x * vec4f(0.025, 0.124, -0.086, 0.225)
+              + q.y * vec4f(0.084, 0.108, 0.212, 0.291) + offsets * 2.2
               - time * vec4f(0.84, 1.15, 1.36, 1.74);
     let waves = sin(phase);
     let slope = cos(phase) * (vec4f(0.084, 0.077, 0.048, 0.042) + waves * 0.022);
@@ -86,15 +81,16 @@ fn wind_sea(p: vec2f, time: f32, swell: vec3f) -> WindSea {
            - time * vec2f(0.29, 0.85) + 0.52 * chop;
     let band = 1.0 - smoothstep(0.32, 1.18, length(fwidth(uv)));
     let fine = sea_facets(uv) * band;
-    let tilt = vec2f(dot(slope, vec4f(0.41, 0.55, -0.31, 0.53)),
-                     dot(slope, vec4f(0.91, 0.84, 0.95, 0.85)));
+    let tilt = vec2f(dot(slope, vec4f(0.29, 0.75, -0.38, 0.61)),
+                     dot(slope, vec4f(0.96, 0.66, 0.93, 0.79)));
     let rough = (chop + 0.68 * fine) * mix(0.058, 0.204, wind);
-    let height = dot(waves, vec4f(0.44, 0.29, 0.17, 0.10));
+    let height = dot(waves, vec4f(0.31, 0.28, 0.23, 0.18))
+               + 0.19 * group.x + 0.12 * chop.x;
     return WindSea(tilt * (0.63 + 0.59 * wind) + rough, height, wind,
-                   0.54 * chop.y + 0.46 * fine.x);
+                   0.54 * chop.y + 0.46 * fine.x, 0.65 * shelf.x + 0.35 * shelf.y);
 }
 
-fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, night: bool) -> vec3f {
+fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, depth: f32, night: bool) -> vec3f {
     let v = eye * inverseSqrt(max(dot(eye, eye), 0.0001));
     let n = normalize(vec3f(-surface.slope.x, 1.0, -surface.slope.y));
     let facing = saturate(dot(v, n));
@@ -104,16 +100,25 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, night:
     let light = normalize(vec3f(0.45, 0.78, 0.42));
     let halfway = normalize(light + v);
     let align = saturate(dot(n, halfway));
-    let spec = 0.085 * pow(align, 34.0) + 0.52 * pow(align, 195.0);
-    // Let the existing map decide the body colour and transparency. Light
-    // through the raised face is strongest where the water is wind-roughened.
-    let face = smoothstep(-0.6, 0.86, surface.crest);
-    let transmission = vec3f(0.006, 0.101, 0.117) * face * (0.35 + surface.wind);
-    let scattered = mix(base, tint * vec3f(0.042, 0.283, 0.383) * day, 0.38);
-    let body = scattered * (0.85 + 0.28 * face + 0.17 * surface.detail)
-             + tint * transmission * day;
+    let spec = 0.047 * pow(align, 44.0) + (0.17 + 0.34 * surface.wind) * pow(align, 470.0);
+    // Approximate the refracted light path. Water attenuates red first.
+    // A mesh without a terrain sample gets the open-water response.
+    let column = select(32.0, depth, depth >= 0.0);
+    let path = column * inverseSqrt(0.44 + 0.56 * facing * facing);
+    let through = exp(-path * vec3f(0.16, 0.059, 0.039));
+    let shelf = saturate(0.56 + surface.shelf_noise * 0.72);
+    let shoal = mix(vec3f(0.04, 0.52, 0.51), vec3f(0.19, 0.89, 0.79), shelf);
+    let deep = mix(vec3f(0.009, 0.085, 0.135), vec3f(0.023, 0.33, 0.42), shelf * shelf);
+    let scatter = mix(deep, shoal, through);
+    let breaking = 1.0 - smoothstep(2.0, 13.0, column);
+    let face = smoothstep(-0.55, 0.8, surface.crest + 0.26 * surface.detail);
+    let body = mix(base, tint * scatter * day, 0.76)
+             * (0.84 + 0.28 * face + 0.10 * surface.detail)
+             + tint * vec3f(0.0, 0.082, 0.072) * face * surface.wind * day;
     let reflected = mix(body, sky * tint * day, fresnel);
-    let cap = smoothstep(0.62, 0.91, surface.crest + surface.detail * 0.37) * surface.wind;
-    return mix(reflected, tint * vec3f(0.76, 0.92, 0.96), cap * 0.44)
+    let crest = surface.crest + 0.49 * surface.detail + 0.12 * surface.shelf_noise;
+    let cap = smoothstep(0.72 - 0.16 * breaking, 1.12, crest)
+            * (0.09 + 0.44 * surface.wind + 0.31 * breaking);
+    return mix(reflected, tint * vec3f(0.82, 0.96, 1.0) * day, cap)
          + tint * vec3f(1.0, 0.97, 0.85) * spec * day;
 }

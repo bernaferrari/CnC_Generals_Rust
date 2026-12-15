@@ -1059,6 +1059,8 @@ pub struct WaterGpuVertex {
     pub tex_coords: [f32; 2],
     pub alpha: f32,
     pub packed_c: u32,
+    /// World-space column height. Negative means no terrain sample.
+    pub depth: f32,
 }
 
 impl WaterGpuVertex {
@@ -1072,6 +1074,7 @@ impl WaterGpuVertex {
             tex_coords: [vertex.tu, vertex.tv],
             alpha: rgba[3],
             packed_c: vertex.c,
+            depth: -1.0,
         }
     }
 
@@ -1105,6 +1108,11 @@ impl WaterGpuVertex {
                         as wgpu::BufferAddress,
                     shader_location: 4,
                     format: wgpu::VertexFormat::Uint32,
+                },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(WaterGpuVertex, depth) as wgpu::BufferAddress,
+                    shader_location: 5,
+                    format: wgpu::VertexFormat::Float32,
                 },
             ],
         }

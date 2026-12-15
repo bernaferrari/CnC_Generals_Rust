@@ -134,6 +134,7 @@ pub struct TerrainVisualImpl {
     terrain_pipeline: Option<wgpu::RenderPipeline>,
     terrain_depth_pipeline: Option<wgpu::RenderPipeline>,
     water_pipeline: Option<wgpu::RenderPipeline>,
+    wake_pipeline: Option<wgpu::RenderPipeline>,
     water_additive_pipeline: Option<wgpu::RenderPipeline>,
     /// C++ BaseHeightMap.cpp:2456: destination-alpha-only shoreline pass.
     shoreline_alpha_pipeline: Option<wgpu::RenderPipeline>,

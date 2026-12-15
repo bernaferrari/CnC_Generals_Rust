@@ -17,6 +17,7 @@ struct WaterVertex {
     @location(2) tex_coords: vec2<f32>,
     @location(3) alpha: f32,
     @location(4) packed_c: u32,
+    @location(5) depth: f32,
 }
 
 struct VertexOutput {
@@ -25,6 +26,7 @@ struct VertexOutput {
     @location(1) color: vec3<f32>,
     @location(2) tex_coords: vec2<f32>,
     @location(3) alpha: f32,
+    @location(4) depth: f32,
 }
 
 @group(0) @binding(0)
@@ -43,6 +45,7 @@ fn vs_main(vertex: WaterVertex) -> VertexOutput {
     out.color = vertex.color;
     out.tex_coords = vertex.tex_coords;
     out.alpha = vertex.alpha;
+    out.depth = vertex.depth;
     return out;
 }
 
@@ -63,7 +66,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let tex = sea_albedo(water_texture, water_sampler, in.tex_coords, in.world_position.xz, swell);
         let surface = wind_sea(in.world_position.xz, t, swell);
         let rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
-                             surface, (flags & 16) != 0);
+                             surface, in.depth, (flags & 16) != 0);
         return vec4f(rgb, sea_opacity(in.alpha, tex.a));
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);
@@ -78,4 +81,31 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 @fragment
 fn fs_shoreline_alpha(in: VertexOutput) -> @location(0) vec4<f32> {
     return vec4<f32>(0.0, 0.0, 0.0, clamp(in.alpha, 0.0, 1.0));
+}
+
+// The opening scene draws surf without a shroud. Both paths must use the
+// wake mask directly. Sampling it as sea albedo paints the whole rectangle.
+fn wake_color(in: VertexOutput) -> vec4f {
+    let tex = textureSample(water_texture, water_sampler, in.tex_coords);
+    var coverage = tex.a;
+    if ((i32(camera.position.w) & 4) != 0) {
+        let t = select(0.0, camera.time, (i32(camera.position.w) & 8) != 0);
+        let swell = water_swell(in.world_position.xz * 3.1, t);
+        let p = in.world_position.xz;
+        let drift = p + 4.0 * swell.xy - t * vec2f(0.73, 0.39);
+        let gaps = sea_facets(p * 0.043 + swell.yx * 0.42);
+        let cells = sea_facets(drift * 0.31 + gaps * 0.62);
+        let fine = sea_facets(drift * 1.18 + cells * 0.54);
+        let resolve = 1.0 - smoothstep(0.32, 1.16, length(fwidth(drift)));
+        let lace = cells.x + 0.57 * fine.y * resolve;
+        let wash = smoothstep(-0.62, 0.55, gaps.x + 0.4 * cells.y);
+        coverage -= 0.64 * (1.0 - wash) * coverage * (1.0 - coverage);
+        coverage += 1.25 * lace * coverage * (1.0 - coverage);
+    }
+    return vec4<f32>(in.color * tex.rgb, clamp(coverage * in.alpha, 0.0, 1.0));
+}
+
+@fragment
+fn fs_wake(in: VertexOutput) -> @location(0) vec4f {
+    return wake_color(in);
 }

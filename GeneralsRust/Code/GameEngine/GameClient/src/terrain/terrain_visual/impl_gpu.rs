@@ -38,8 +38,7 @@ impl TerrainVisualImpl {
         self.shoreline_meshes.clear();
         self.polygon_water_meshes.clear();
         self.overlay.polygon_water_mesh_stamp = None;
-        self.overlay.polygon_water_alpha_stamp = None;
-        self.overlay.polygon_water_cached_alphas.clear();
+        self.overlay.polygon_water_depths.clear();
         self.overlay.polygon_water_indices.clear();
         self.overlay.overlays_dirty = true;
         self.terrain_material_bind_groups.clear();
@@ -1377,7 +1376,7 @@ impl TerrainVisualImpl {
         {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(2, mask, &[]);
-        } else if let Some(pipeline) = &self.water_pipeline {
+        } else if let Some(pipeline) = &self.wake_pipeline {
             // The plane's additive mode must never override wake opacity.
             pass.set_pipeline(pipeline);
         } else {
@@ -2654,7 +2653,13 @@ impl TerrainVisualImpl {
             self.water_plane = None;
             return Ok(());
         }
-        let vertices = fill_water_gpu_upload_vertices(&patch_vertices);
+        let mut vertices = fill_water_gpu_upload_vertices(&patch_vertices);
+        if let Some(hm) = &self.height_map {
+            for vertex in &mut vertices {
+                let [x, y, z] = vertex.position;
+                vertex.depth = (y - hm.get_height_at(x, z)).max(0.0);
+            }
+        }
 
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Global Water Plane Vertex Buffer"),

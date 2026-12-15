@@ -206,6 +206,7 @@ impl TerrainVisualImpl {
             terrain_pipeline: None,
             terrain_depth_pipeline: None,
             water_pipeline: None,
+            wake_pipeline: None,
             water_additive_pipeline: None,
             shoreline_alpha_pipeline: None,
             water_texture_bind_group_layout: None,
@@ -870,6 +871,7 @@ impl TerrainVisualImpl {
                 tex_coords: [v.u1, v.v1],
                 alpha: rgba[3],
                 packed_c: v.diffuse,
+                depth: -1.0,
             }
         }
 

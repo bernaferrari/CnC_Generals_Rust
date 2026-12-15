@@ -428,6 +428,10 @@ impl TerrainVisualImpl {
             "Water Pipeline",
             wgpu::BlendState::ALPHA_BLENDING,
         ));
+        self.wake_pipeline = Some(Self::build_water_pipeline(
+            device, &pipeline_layout, &shader, "fs_wake", "Water track alpha without shroud",
+            wgpu::BlendState::ALPHA_BLENDING,
+        ));
         self.water_additive_pipeline = Some(make_pipeline(
             "Water Additive Pipeline",
             wgpu::BlendState {
