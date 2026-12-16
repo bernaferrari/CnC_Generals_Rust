@@ -197,7 +197,16 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         * smoothstep(0.13, 0.24, radial) * smoothstep(-0.25, 0.30, spray + fracture);
     // Optical coverage approaches saturation gradually in dense patches.
     var opacity = 1.0 - exp2(-1.5 * max(0.0, amount * edge * seed));
-    var result = color;
+    // Large disturbances in yielding ground expose a shaded inner
+    // wall and a broken, sunlit lip. Small burns retain the soot profile.
+    let yield_factor = select(0., select(0.6, 1., in.material == 2u), in.material <= 3u);
+    let excavation = yield_factor * smoothstep(5., 17., radius) * edge;
+    let inner = smoothstep(0.01, 0.13, bowl) * (1. - smoothstep(0.2, 0.76, bowl));
+    let bank = lip * (0.46 + 0.54 * debris) * (1. - split);
+    let exposed = rim * (0.78 + 0.52 * shade + 0.27 * fracture);
+    var result = mix(color, exposed, excavation * bank * 0.82);
+    result *= 1. - excavation * (0.32 * bowl + 0.41 * inner * max(shade, 0.));
+    opacity += (1. - opacity) * excavation * (0.31 * bank + 0.22 * inner);
     if scatter > 0.001 {
         let grid = in.world.xz * 0.39 + seed * 43.;
         let cell = floor(grid);

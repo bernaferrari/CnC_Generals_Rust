@@ -1076,6 +1076,8 @@ mod owned_info_tests {
         assert!(puff.position[1] > 0. && puff.position[1] < 5.);
         let late = draw(25, Sand, None, false, false, 1)[1].vertices[0];
         assert!(late.color[3] == 0. && late.alpha < puff.alpha);
+        assert!(late.position[2] > puff.position[2]);
+        assert!(late.alpha < puff.alpha * 0.4);
         let salvo = draw(4, Sand, None, false, false, 5)[5].vertices[0];
         assert!(salvo.size[0] > puff.size[0] && salvo.alpha < puff.alpha);
         let settling = draw(34, Sand, None, false, false, 1)[1].vertices[0];
@@ -1133,6 +1135,7 @@ mod owned_info_tests {
             let cold = draw(name, 30, Sand, false, false);
             assert!(hot.color[3] > 0.7 && cold.color[3] == 0.);
             assert!(hot.alpha > cold.alpha);
+            assert!(cold.position[2] > hot.position[2], "cooling fines should rise");
             assert_eq!(hot, draw(name, 0, Sand, false, false));
             assert!(draw(name, 0, Sand, false, true).color[3] == 0.);
             assert!(draw(name, 30, Snow, false, false).color[2] > cold.color[2]);
@@ -1990,6 +1993,12 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         }
         if hillside.get() {
             frame.soften_ground_contacts(|_, _| (0.5, [0., 0.8, 0.6]));
+        }
+        // The identity projection only covers z=0..1. Follow the rising
+        // puff so both ceiling coverage and incident light are measured
+        // at the same camera depth. The motion test checks world height.
+        if name == "MortarDust" {
+            frame.batches[0].vertices[0].position[2] = 0.5;
         }
         if sediment_only.get() {
             // Frame the cloud alone in the identity camera. Leave actual

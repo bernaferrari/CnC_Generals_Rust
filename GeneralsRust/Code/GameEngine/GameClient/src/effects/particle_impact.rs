@@ -200,7 +200,9 @@ impl Soil {
         // disperse it smoothly. Loose surfaces retain more airborne material.
         let remaining = (1. - elapsed).powi(2) * (1. + elapsed * (1. + self.pickup));
         let suspended = remaining * (1. - (-3. * phase).exp());
-        let lift = 1. - (-1.7 * phase).exp();
+        // Separate heavy clods from fine suspension without creating a
+        // second emitter. As the column rises, its optical depth falls.
+        let lift = 1. - (-2.8 * phase).exp();
         let pigment = Vec3::from(self.tint);
         let cooled = pigment.lerp(Vec3::splat(pigment.element_sum() / 3.), lift * 0.60);
         let mut vertices = Vec::with_capacity(grains.len());
@@ -208,9 +210,9 @@ impl Soil {
             let [seed, fine, ..] = g.uv_rect;
             let offset = Vec3::from(g.position) - origin;
             let mut center = origin + offset * (0.28 + 0.68 * seed);
-            let width = (10. + swell * (10. + 19. * fine) + phase * 14.) * self.spread * scale;
+            let width = (9. + swell * (10. + 15. * fine) + phase * 12.) * self.spread * scale;
             let height = (center.z - origin.z).max(0.);
-            center.z = origin.z + height * (1. - lift) + lift * (9. + 23. * fine)
+            center.z = origin.z + height * (1. - lift) + lift * (8. + 38. * fine)
                 + width * (0.13 + 0.12 * seed);
             let tint = cooled * (0.48 + 0.51 * seed);
             vertices.push(ParticleVertex {
@@ -219,7 +221,8 @@ impl Soil {
                 uv_rect: [seed, fine, phase, 1.],
                 color: tint.extend(heat * (0.6 + 0.8 * fine)).to_array(),
                 // Honor the existing expiry ramp of shorter-lived sources.
-                alpha: density * (coarse + suspended * (0.16 + 0.19 * fine)) * g.uv_rect[3],
+                alpha: density * (coarse * (1. - 0.48 * lift)
+                    + suspended * (0.09 + 0.12 * fine)) * g.uv_rect[3],
                 rotation: g.rotation,
                 ..Default::default()
             });
@@ -241,7 +244,8 @@ impl Soil {
         for v in vertices {
             // Finer particles experience more drag and have a smaller silhouette.
             let [seed, fine, ..] = v.uv_rect;
-            let width = self.spread * (3.9 - 1.85 * fine);
+            let clod = if water.is_none() { self.pickup * (1. - fine).powi(2) } else { 0. };
+            let width = self.spread * (3.9 - 1.85 * fine + 1.35 * clod);
             v.size = [width, width * (0.66 + 0.26 * seed)];
             v.color[..3].copy_from_slice(&self.tint);
             if let Some(level) = water {
@@ -348,6 +352,13 @@ impl ImpactDust {
                 v.size = [width * 0.81, width * (1. + splash)];
                 v.color = [0.78, 0.91, 1., heat * heat];
                 v.alpha = (v.alpha + splash / overlap) * (1. - age * 2.8).max(0.);
+            }
+            if water.is_none() && self.explosive {
+                // Dust and grain-derived fines occupy the same air. Keep
+                // the launch flash, then let the lighter fraction rise clear.
+                let rise = 1. - (-t / 13.).exp();
+                v.position[2] += rise * (4. + 11. * variation);
+                v.alpha *= 1. - 0.54 * rise;
             }
             v.alpha *= coverage;
         }
