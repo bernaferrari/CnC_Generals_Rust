@@ -2782,11 +2782,8 @@ impl CnCGameEngine {
                     {
                         let wind = scene.world_env.terrain_motion.wind();
                         let wall = |x, y| grid.is_point_on_wall(glam::Vec3::new(x, 0., y));
-                        let obstruction = |x, y| {
-                            let ground = terrain.get_ground_height(x, y, None);
-                            if wall(x, y) { ground.max(grid.wall_height()) } else { ground }
-                        };
-                        frame.apply_airflow(&map.surface_airflow(wind), obstruction, |pos| {
+                        let clear = |from, to| grid.particle_drift_clear(&terrain, from, to);
+                        frame.apply_airflow(&map.surface_airflow(wind), clear, |pos| {
                             if wall(pos.x, pos.y) { return None; }
                             let height = contact(pos).dust_height()?;
                             Some((height, map.impact_surface_at(pos.x, pos.y)))

@@ -1211,7 +1211,10 @@ mod owned_info_tests {
             v.position = [0., 5., height];
             v.size = [38.; 2];
             v.uv_rect[2] = age;
-            frame.apply_airflow(&air, |x, _| if (12.0..22.0).contains(&x) { 9. } else { 0. });
+            frame.apply_airflow(&air, |from, to| {
+                assert_eq!(from, glam::Vec3::new(0., 5., height));
+                to.z >= 9. || !(12.0..22.0).contains(&to.x)
+            });
             frame.batches[0].vertices[0].position
         };
         let low = sample(7., 0.9);
@@ -1235,7 +1238,7 @@ mod owned_info_tests {
             v.uv_rect[2] = age;
             let mut wakes = [[0.; 4]; 4];
             wakes[0] = [x, altitude, 5., 30.];
-            frame.apply_airflow(&crate::terrain::terrain_visual::SurfaceAirflow::test_sources(wakes), |_, _| 0.);
+            frame.apply_airflow(&crate::terrain::terrain_visual::SurfaceAirflow::test_sources(wakes), |_, _| true);
             frame.batches[0].vertices[0].position
         };
         let origin = [10., 5., 7.];
@@ -1267,7 +1270,7 @@ mod owned_info_tests {
         let mut sources = [[0.; 4]; 4];
         sources[0] = [0., 7., 5., -24.];
         frame.apply_impact_contacts(|_| (crate::terrain::scorch_mesh::ImpactSurface::Sand, Some(6.)));
-        frame.apply_airflow(&SurfaceAirflow::test_sources(sources), |_, _| 0.);
+        frame.apply_airflow(&SurfaceAirflow::test_sources(sources), |_, _| true);
         let sample = |p: Vec3| {
             if p.z >= 6. {
                 assert!(p.x > 3. && p.y == 5., "expected drift before contact: {p:?}");

@@ -438,6 +438,70 @@ fn authored_map_raw_height_uses_cpp_triangles_and_edges_in_each_world() {
     );
 }
 
+#[cfg(feature = "game_client")]
+#[test]
+fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
+    isolated("wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp", || {
+        use generals_sim::{object::BodyDamageType, pathfinding::PathfindLayerEnum, terrain::BridgeInfo};
+        let (world, _) = world(0., 3.);
+        let owner = world.world_services.terrain();
+        let mut terrain = owner.write().unwrap();
+        terrain.height_map_mut().admit(16, 16, 0, vec![0; 256]).unwrap();
+        let mut deck = BridgeInfo::new();
+        deck.from_left = Vec3::new(20., 20., 10.);
+        deck.from_right = Vec3::new(40., 20., 10.);
+        deck.to_left = Vec3::new(20., 60., 30.);
+        deck.to_right = Vec3::new(40., 60., 30.);
+        terrain.prepend_bridge_on_layer(deck, "Span".into(), PathfindLayerEnum::Bridge1);
+        let clear = |map: &gamelogic::terrain::TerrainLogic, x| {
+            world.pathfinding_system.grid.particle_drift_clear(
+                map, Vec3::new(x, 39., 20.), Vec3::new(x, 41., 20.),
+            )
+        };
+        assert!(!clear(&terrain, 30.));
+        assert!(clear(&terrain, 45.));
+        terrain.for_each_bridge_mut(|b| b.bridge_info_mut().cur_damage_state = BodyDamageType::Rubble);
+        assert!(clear(&terrain, 30.));
+    });
+}
+
+#[cfg(feature = "game_client")]
+#[test]
+fn wind_crosses_only_clear_space_around_a_sloping_deck() {
+    isolated("wind_crosses_only_clear_space_around_a_sloping_deck", || {
+        let (mut world, _) = world(0., 3.);
+        let owner = world.world_services.terrain();
+        let terrain = owner.read().unwrap();
+        let grid = &mut world.pathfinding_system.grid;
+        for destroyed in [false, true, false] {
+            let ground = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
+                terrain.geometry(), world.map_loaded, world.terrain.as_ref(), grid,
+            );
+            grid.stamp_bridge_deck(
+                Vec3::new(-20., 10., -20.), Vec3::new(20., 10., -20.),
+                Vec3::new(-20., 30., 20.), Vec3::new(20., 30., 20.),
+                destroyed, &ground,
+            );
+            let clear = |x, z, start, end| grid.particle_drift_clear(
+                &terrain, Vec3::new(x, start, z), Vec3::new(x, end, z),
+            );
+            assert_eq!(clear(5., 20., -25., 25.), destroyed);
+            assert_eq!(clear(5., 20., 2., -2.), destroyed);
+            assert_eq!(clear(5., 20., -2., 0.), destroyed);
+            assert!(clear(5., 20., 0., 2.));
+            assert!(clear(25., 20., -25., 25.));
+            assert!(clear(5., 8., -25., 25.));
+            assert!(clear(5., 32., -25., 25.));
+            assert!(!clear(5., -10., 1., 2.));
+        }
+        let layer = grid.highest_layer_at_or_below(Vec3::new(5., 40., 0.), 0., true);
+        grid.deactivate_bridge_layer(layer);
+        assert!(grid.particle_drift_clear(
+            &terrain, Vec3::new(5., -2., 20.), Vec3::new(5., 2., 20.),
+        ));
+    });
+}
+
 #[test]
 fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
     isolated(

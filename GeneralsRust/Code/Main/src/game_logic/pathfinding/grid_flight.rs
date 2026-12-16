@@ -65,6 +65,14 @@ impl PathfindingGrid {
         (layer, self.receiving_surface_height(terrain, point, layer))
     }
 
+    // Retired spans retain their storage slot but no longer have a surface.
+    fn linked_flight_bridges(&self) -> impl Iterator<Item = &HostBridgeLayer> {
+        self.flight_bridge_order.iter().map(|id| {
+            self.bridge_layers.iter().find(|bridge| bridge.id == *id)
+                .expect("flight visitation references an admitted bridge")
+        })
+    }
+
     pub(super) fn for_each_flight_bridge(
         &self,
         terrain: Option<&TerrainGeometry<AsciiString>>,
@@ -77,9 +85,7 @@ impl PathfindingGrid {
                 visit(layer as u8, height, destroyed);
             });
         } else {
-            for id in &self.flight_bridge_order {
-                let bridge = self.bridge_layers.iter().find(|bridge| bridge.id == *id)
-                    .expect("flight visitation references an admitted bridge");
+            for bridge in self.linked_flight_bridges() {
                 let corners = [bridge.from_left, bridge.from_right, bridge.to_right, bridge.to_left];
                 if flight_point_on_bridge(pos, &corners) {
                     visit(bridge.id, bridge_deck_height(&corners, pos.x, pos.z), bridge.destroyed);
@@ -124,6 +130,50 @@ impl PathfindingGrid {
             }
         });
         best
+    }
+
+    /// Z-up wind displacement. Ground and walls are solid columns, but a
+    /// bridge only obstructs a path where it actually cuts the finite deck.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn particle_drift_clear(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        from: Vec3,
+        to: Vec3,
+    ) -> bool {
+        let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
+        if to.z < terrain.get_ground_height(to.x, to.y, None)
+            || (to.z < self.wall_height && self.is_point_on_wall(swap(to)))
+        {
+            return false;
+        }
+
+        // A segment starting on the plane may leave it or move along it.
+        // Test the crossing point even when both ends miss a narrow span.
+        let crossing = |a: Vec3, b: Vec3, c: Vec3| {
+            let normal = (b - a).cross(c - a);
+            let start = normal.dot(from - a);
+            let end = normal.dot(to - a);
+            if start == 0. || (start > 0. && end > 0.) || (start < 0. && end < 0.) {
+                return None;
+            }
+            Some(from.lerp(to, start / (start - end)))
+        };
+        let geometry = terrain.geometry();
+        if geometry.height_map.has_height_map() {
+            return !geometry.bridges.iter().any(|bridge| {
+                let info = bridge.get_bridge_info();
+                info.cur_damage_state != generals_sim::object::BodyDamageType::Rubble
+                    && crossing(info.from_left, info.from_right, info.to_left)
+                        .is_some_and(|hit| bridge.is_point_on_bridge(&hit))
+            });
+        }
+        !self.linked_flight_bridges().any(|b| {
+            !b.destroyed && crossing(swap(b.from_left), swap(b.from_right), swap(b.to_left))
+                .is_some_and(|hit| flight_point_on_bridge(
+                    swap(hit), &[b.from_left, b.from_right, b.to_right, b.to_left],
+                ))
+        })
     }
 
     /// Particle coordinates are Z-up. Use the same healthy support selection as

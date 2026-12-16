@@ -54,7 +54,7 @@ fn trace_drift(
 impl ParticleRenderFrame {
     /// Offset the disposable render sample, never the emitter or simulation.
     /// Legacy particles are Z-up, while visible disturbance sources are Y-up.
-    pub fn apply_airflow(&mut self, air: &SurfaceAirflow, obstruction: impl Fn(f32, f32) -> f32) {
+    pub fn apply_airflow(&mut self, air: &SurfaceAirflow, clear: impl Fn(glam::Vec3, glam::Vec3) -> bool) {
         use glam::Vec2;
         if self.uniforms.source_z_up == 0 || air.is_still() {
             return;
@@ -76,8 +76,10 @@ impl ParticleRenderFrame {
                 let drift = flow * (response * age * v.size[0].min(38.));
                 // Keep the authored rise. Wind can carry smoke over a bank
                 // once it clears the crest, but never lift it onto the bank.
-                let (end, _, _) = trace_drift(Vec2::new(x, y), height, drift, |p, z, _| {
-                    (obstruction(p.x, p.y) <= z).then_some(z)
+                let origin = Vec2::new(x, y);
+                let (end, _, _) = trace_drift(origin, height, drift, |p, z, _| {
+                    // Test the whole prefix, including during contact refinement.
+                    clear(origin.extend(z), p.extend(z)).then_some(z)
                 });
                 v.position = [end.x, end.y, height];
             }
