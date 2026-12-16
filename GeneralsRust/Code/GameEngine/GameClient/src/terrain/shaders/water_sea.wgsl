@@ -101,9 +101,19 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var duv = (bump_rg * 2.0 - vec2<f32>(1.0, 1.0)) * sea.bump_scale;
 
     var surface: WindSea;
+    // Churned water remembered by the shared ground memory: blasts, rotor
+    // downwash and passing hulls leave a choppy, foaming patch that settles.
+    var churn = 0.0;
     if (enhanced) {
         surface = wind_sea(in.world_position.xz, select(0.0, camera.time, (flags & 8) != 0), swell, flow);
         duv -= surface.slope * 0.041;
+        if (ground_memory_params.size.x > 0.0) {
+            churn = ground_memory_at(in.world_position.xz).b;
+            let p = in.world_position.xz;
+            let chop = vec2f(sin(dot(p, vec2f(0.41, 0.23)) - camera.time * 5.3),
+                             sin(dot(p, vec2f(-0.19, 0.47)) - camera.time * 4.1));
+            duv += chop * (0.09 * churn);
+        }
     }
 
     // Stage 0: seamless world-space standing water albedo + gentle ripple relief
@@ -166,6 +176,8 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let breaking = smoothstep(0.24, 0.58, length(crossing)) * crest * detail;
         rgb = mix(rgb, in.color * vec3f(0.84, 0.96, 1.0), (0.12 + 0.43 * swell.z) * breaking);
         rgb = surface_response(rgb, in.world_position, surface.detail, in.depth);
+        let foam = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * bump_h);
+        rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.5 * foam);
     }
     let fog_span = camera.fog_range.y - camera.fog_range.x;
     if (fog_span > 0.0) {

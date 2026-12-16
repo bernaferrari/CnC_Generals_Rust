@@ -128,6 +128,8 @@ impl TerrainVisualImpl {
     }
 
     fn create_river_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
+        // The sea shares the terrain's ground memory group.
+        let ground_memory_layout = self.ground_memory_layout(device);
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
                 "camera layout required for river pipeline".into(),
@@ -334,7 +336,11 @@ impl TerrainVisualImpl {
         ));
         let sea_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("Sea water pipeline layout"),
-            bind_group_layouts: &[Some(camera_layout.as_ref()), Some(sea_bind_layout.as_ref())],
+            bind_group_layouts: &[
+                Some(camera_layout.as_ref()),
+                Some(sea_bind_layout.as_ref()),
+                Some(ground_memory_layout.as_ref()),
+            ],
             immediate_size: 0,
         });
         let sea_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -344,6 +350,7 @@ impl TerrainVisualImpl {
                 include_str!("../shaders/terrain_camera.wgsl"),
                 include_str!("../shaders/surface_flow.wgsl"),
                 include_str!("../shaders/water_swell.wgsl"),
+                include_str!("../../shaders/ground_memory.wgsl"),
                 include_str!("../shaders/water_sea.wgsl"),
             ).into()),
         });

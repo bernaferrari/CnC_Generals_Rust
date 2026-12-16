@@ -134,6 +134,11 @@ mod ground_memory_gpu_tests {
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let mut visual = TerrainVisualImpl::new();
         visual.create_terrain_pipeline(&device).unwrap();
+        // The sea pass shares group 2 with the terrain and must still compile.
+        visual.create_water_pipeline(&device).unwrap();
+        visual.create_shroud_overlay_pipelines(&device).unwrap();
+        visual.create_river_pipeline(&device).unwrap();
+        assert!(visual.river_gpu.sea_pipeline.is_some());
         visual.device = Some(Arc::clone(&device));
         visual.queue = Some(Arc::clone(&queue));
         let mut field = EnvironmentField::new(Vec2::new(-32., 16.), 320., 160.);
