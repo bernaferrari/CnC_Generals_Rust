@@ -5,6 +5,9 @@ mod road_surface;
 
 impl TerrainVisualImpl {
     pub fn impact_surface_at(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
+        if let Some(surface) = self.road_impact_surfaces.at(x, y) {
+            return surface;
+        }
         let Some(map) = &self.height_map else { return Default::default() };
         surface_at(map, &self.source_surfaces, x, y)
     }
@@ -37,6 +40,7 @@ impl TerrainVisualImpl {
             self.tree_atlas_bind_group = None;
             self.tree_sway_uniform_buffer = None;
             self.tree_sway_bind_group = None;
+            self.ground_memory_gpu = GroundMemoryGpuState::default();
         }
         self.device = Some(Arc::clone(&device));
         self.queue = Some(Arc::clone(&queue));
@@ -1087,10 +1091,13 @@ impl TerrainVisualImpl {
             lighting.ambient,
             lighting.scorch_diffuse,
         );
-        let ground = TerrainReceiverHeight {
-            map: height_map,
-            classes: &self.source_tile_classes,
-            surfaces: &self.source_surfaces,
+        let ground = TerrainScorchHeight {
+            ground: TerrainReceiverHeight {
+                map: height_map,
+                classes: &self.source_tile_classes,
+                surfaces: &self.source_surfaces,
+            },
+            road_surfaces: &self.road_impact_surfaces,
         };
         let baked = self.scorches.update_scorches(&ground, diffuse);
         if baked.vertices.is_empty() || baked.indices.is_empty() {
@@ -3547,6 +3554,39 @@ impl ScorchHeightSource for TerrainReceiverHeight<'_> {
             .flatten();
         let tile = blend.map_or_else(|| self.map.get_tile_index(x, y), |info| info.blend_ndx as i16);
         authored_cell_flip(self.map, self.classes, x, y, tile, blend)
+    }
+}
+
+struct TerrainScorchHeight<'a> {
+    ground: TerrainReceiverHeight<'a>,
+    road_surfaces: &'a RoadImpactSurfaces,
+}
+
+impl ScorchHeightSource for TerrainScorchHeight<'_> {
+    fn impact_surface(&self, x: f32, y: f32) -> crate::terrain::scorch_mesh::ImpactSurface {
+        self.road_surfaces
+            .at(x, y)
+            .unwrap_or_else(|| self.ground.impact_surface(x, y))
+    }
+
+    fn x_extent(&self) -> i32 {
+        self.ground.x_extent()
+    }
+
+    fn y_extent(&self) -> i32 {
+        self.ground.y_extent()
+    }
+
+    fn border_size(&self) -> i32 {
+        self.ground.border_size()
+    }
+
+    fn clip_height_world(&self, x: i32, y: i32) -> f32 {
+        self.ground.clip_height_world(x, y)
+    }
+
+    fn flip_state(&self, x: i32, y: i32) -> bool {
+        self.ground.flip_state(x, y)
     }
 }
 

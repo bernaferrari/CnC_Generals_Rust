@@ -183,6 +183,8 @@ impl TerrainVisualImpl {
             stand_in_source_tiles: vec![false; NUM_SOURCE_TILES],
             source_tile_classes: Vec::new(),
             source_surfaces: Vec::new(),
+            impact_road_segments: Vec::new(),
+            road_impact_surfaces: RoadImpactSurfaces::default(),
             ranked_source_tile_classes: None,
             #[cfg(test)]
             texture_class_rank_builds: 0,

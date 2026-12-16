@@ -778,12 +778,23 @@ impl TerrainVisualImpl {
         self.set_runtime_map_road_segments(&[], bridge_segments)
     }
 
+    fn refresh_road_impact_surfaces(&mut self) {
+        let surfaces = self.height_map.as_ref().map_or_else(RoadImpactSurfaces::default, |map| {
+            RoadImpactSurfaces::rasterize(map, &self.impact_road_segments)
+        });
+        self.road_impact_surfaces = surfaces;
+        self.scorches.scorches_in_buffer = 0;
+        self.scorch_meshes.clear();
+    }
+
     /// Replace runtime road mesh sources with map roads and bridges parsed from map objects.
     pub fn set_runtime_map_road_segments(
         &mut self,
         road_segments: &[RuntimeRoadVisualSegment],
         bridge_segments: &[([f32; 3], [f32; 3], f32, String)],
     ) -> TerrainResult<()> {
+        self.impact_road_segments = road_segments.to_vec();
+        self.refresh_road_impact_surfaces();
         self.road_system.clear();
         self.road_meshes.clear();
         self.bridge_meshes.clear();

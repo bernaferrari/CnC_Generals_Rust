@@ -162,6 +162,49 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let lip = 1.0 - smoothstep(0.006, 0.069, abs(r - reach));
     let debris = smoothstep(0.08, 0.47, fracture + 0.7 * ash + spray);
     let edge = 1.0 - smoothstep(0.32, 0.49, length(p));
+    // Persistent rubble shares the parent mark's terrain mesh, lifetime
+    // and eviction budget. Recover its world radius from the local UV scale.
+    let du = dpdx(in.unrotated);
+    let dv = dpdy(in.unrotated);
+    let dx = dpdx(in.world.xz);
+    let dy = dpdy(in.world.xz);
+    let area = abs(dx.x * dy.y - dx.y * dy.x);
+    let radius = 0.5 * sqrt(area / max(1e-10, abs(du.x * dv.y - du.y * dv.x)));
+    var concrete_crack = 0.0;
+    if in.material == 5u {
+        let angle = atan2(p.y, p.x);
+        let crack_width = 8.0 / max(radius, 8.0);
+        let twist = surface_noise(dir * (1.5 + radial * 4.5) + vec2f(seed * 19.1, seed * 7.3))
+            * (0.12 + radial * 0.25);
+        let primary_phase = abs(fract(angle * 0.9549297 + twist) - 0.5) * 2.0;
+        let primary_line = 1.0 - smoothstep(
+            0.018 * crack_width,
+            (0.09 + radial * 0.035) * crack_width,
+            primary_phase
+        );
+        let branch_twist = surface_noise(dir * (2.5 + radial * 6.0) + vec2f(seed * 31.7, seed * 13.9))
+            * (0.08 + radial * 0.18);
+        let branch_phase = abs(fract(angle * 1.5915494 + branch_twist + 0.27) - 0.5) * 2.0;
+        let branch_width = smoothstep(
+            0.012 * crack_width,
+            (0.06 + radial * 0.025) * crack_width,
+            branch_phase
+        );
+        let branch_line = (1.0 - branch_width) * smoothstep(0.10, 0.20, radial) * 0.62;
+        let ring_wobble = surface_noise(dir * 3.7 + vec2f(seed * 5.1, seed * 11.9)) * 0.04;
+        let ring_center = 0.17 + seed * 0.09;
+        let ring_width = smoothstep(
+            0.006 * crack_width,
+            0.024 * crack_width,
+            abs(radial + ring_wobble - ring_center)
+        );
+        let ring_line = (1.0 - ring_width) * smoothstep(0.07, 0.13, radial)
+            * (1.0 - smoothstep(0.32, 0.43, radial)) * 0.52;
+        let crack_ridge = max(primary_line, max(branch_line, ring_line));
+        let crack_reach = smoothstep(0.035, 0.12, radial) * (1.0 - smoothstep(0.28, 0.45, radial))
+            * smoothstep(3.0, 7.0, radius);
+        concrete_crack = crack_ridge * crack_reach * edge;
+    }
     // Loose sand exposes grains along the same patches across neighbouring
     // marks. Keep the broken center readable without printing the whole
     // atlas silhouette on every small impact.
@@ -182,6 +225,7 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         case 2u: { rim = vec3f(0.71, 0.55, 0.34); scatter_gain = 0.18; }
         case 3u: { rim = vec3f(0.79, 0.83, 0.89); scatter_gain = 0.38; }
         case 4u: { rim = vec3f(0.44, 0.43, 0.41); scatter_gain = 1.2; }
+        case 5u: { rim = vec3f(0.58, 0.56, 0.52); scatter_gain = 0.95; }
         default: {}
     }
     let mineral = rim * (0.87 + 0.41 * shade + 0.28 * fracture);
@@ -193,14 +237,6 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let grains = select(0.22, 0.46 - 0.21 * packing, sand);
     let charred = mix(carbon, mineral, select(0.0, grains * (1.0 - bowl), loose));
     let color = (charred * soot_mask + mineral * soil) / amount;
-    // Persistent rubble shares the parent mark's terrain mesh, lifetime
-    // and eviction budget. Recover its world radius from the local UV scale.
-    let du = dpdx(in.unrotated);
-    let dv = dpdy(in.unrotated);
-    let dx = dpdx(in.world.xz);
-    let dy = dpdy(in.world.xz);
-    let area = abs(dx.x * dy.y - dx.y * dy.x);
-    let radius = 0.5 * sqrt(area / max(1e-10, abs(du.x * dv.y - du.y * dv.x)));
     let scatter = smoothstep(9., 23., radius) * (1. - smoothstep(0.46, 1.4, scale))
         * smoothstep(0.13, 0.24, radial) * smoothstep(-0.25, 0.30, spray + fracture);
     // Optical coverage approaches saturation gradually in dense patches.
@@ -216,6 +252,13 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     var result = mix(color, exposed, excavation * bank * 0.82);
     result *= 1. - excavation * (0.32 * bowl + 0.41 * inner * max(shade, 0.));
     opacity += (1. - opacity) * excavation * (0.31 * bank + 0.22 * inner);
+    if concrete_crack > 0.001 {
+        let crack_core = smoothstep(0.55, 0.95, concrete_crack);
+        let crack_halo = smoothstep(0.16, 0.48, concrete_crack) * (1.0 - crack_core);
+        result = mix(result, rim * 0.76, crack_halo * 0.32);
+        result = mix(result, vec3f(0.045, 0.043, 0.040), crack_core * 0.68);
+        opacity = saturate(opacity + concrete_crack * 0.28);
+    }
     if scatter > 0.001 {
         let grid = in.world.xz * 0.39 + seed * 43.;
         let cell = floor(grid);

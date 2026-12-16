@@ -376,6 +376,18 @@ fn render_live_terrain_visual_with_transform(
     visual: &mut TerrainVisualImpl,
     transform: Mat4,
 ) -> Vec<u8> {
+    render_live_terrain_visual_with_transform_and_size(device, queue, visual, transform, 32, 8)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn render_live_terrain_visual_with_transform_and_size(
+    device: &Arc<wgpu::Device>,
+    queue: &Arc<wgpu::Queue>,
+    visual: &mut TerrainVisualImpl,
+    transform: Mat4,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
     use wgpu::util::DeviceExt;
     // Match the runtime's geometry update followed by its GPU upload.
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
@@ -401,7 +413,8 @@ fn render_live_terrain_visual_with_transform(
         layout: visual.terrain_camera_bind_group_layout.as_ref().unwrap(),
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
     }));
-    let extent = wgpu::Extent3d { width: 32, height: 8, depth_or_array_layers: 1 };
+    let extent = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
+    let bytes_per_row = (width * 4).div_ceil(256) * 256;
     let target = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("live terrain test target"), size: extent, mip_level_count: 1,
         sample_count: 1, dimension: wgpu::TextureDimension::D2,
@@ -416,7 +429,7 @@ fn render_live_terrain_visual_with_transform(
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT, view_formats: &[],
     });
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("live terrain test pixels"), size: 256 * 8,
+        label: Some("live terrain test pixels"), size: u64::from(bytes_per_row * height),
         usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
         mapped_at_creation: false,
     });
@@ -440,7 +453,7 @@ fn render_live_terrain_visual_with_transform(
     }
     encoder.copy_texture_to_buffer(target.as_image_copy(), wgpu::TexelCopyBufferInfo {
         buffer: &readback, layout: wgpu::TexelCopyBufferLayout {
-            offset: 0, bytes_per_row: Some(256), rows_per_image: Some(8),
+            offset: 0, bytes_per_row: Some(bytes_per_row), rows_per_image: Some(height),
         },
     }, extent);
     queue.submit([encoder.finish()]);
@@ -2449,6 +2462,116 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
     visual.set_surface_detail(false, false);
     assert_eq!(tracks(&mut visual, "DeepSnow"), 127);
     assert_eq!(wet_tracks(&mut visual), 127);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn concrete_scorch_fractures_are_actual_pixels_and_classic_is_unchanged() {
+    let (device, queue) = terrain_pixel_device();
+    let transform = Mat4::from_cols_array_2d(&[
+        [0.25, 0.0, 0.0, 0.0],
+        [0.0, 0.0, -0.02, 0.0],
+        [0.0, 0.25, 0.0, 0.0],
+        [-9.0, -9.0, 0.5, 1.0],
+    ]);
+    let mark = |class: &str, road_template: Option<&str>, enhanced: bool, expected, size: u32| {
+        let classes = [(TerrainSourceTileClass {
+            first_tile: 0, num_tiles: 1, width: 1, name: class.into(),
+        }, [128, 128, 128])];
+        let mut visual = live_terrain_visual(
+            &device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0,
+        );
+        if let Some(template) = road_template {
+            visual.set_runtime_map_road_segments(&[RuntimeRoadVisualSegment {
+                start: [0., 0., 40.],
+                end: [80., 0., 40.],
+                width: 12.,
+                template_name: template.into(),
+                width_in_texture: 1.,
+                road_type_id: 0,
+                start_is_angled: false,
+                start_is_join: false,
+                end_is_angled: false,
+                end_is_join: false,
+                curve_radius: 0.,
+            }], &[]).unwrap();
+        }
+        visual.create_road_pipeline(&device).unwrap();
+        visual.set_surface_detail(enhanced, false);
+        assert_eq!(visual.impact_surface_at(40., 40.), expected);
+        assert!(visual.add_scorch([40.0, 40.0, 0.0], 8.0, 0));
+        visual.update_scorch_meshes(&device);
+        render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, transform, size, size)
+    };
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    let concrete = mark("Dirt", Some("PavedRoad"), true, ImpactSurface::Concrete, 64);
+    let stone = mark("RockyCliff", None, true, ImpactSurface::Stone, 64);
+    assert_ne!(concrete, stone);
+    assert_eq!(
+        mark("Dirt", Some("PavedRoad"), false, ImpactSurface::Concrete, 64),
+        mark("RockyCliff", None, false, ImpactSurface::Stone, 64)
+    );
+    let write_png = |path: &std::path::Path, pixels: &[u8], width: u32, height: u32| {
+        let stride = ((width * 4).div_ceil(256) * 256) as usize;
+        let width = width as usize;
+        let height = height as usize;
+        let mut rgba = vec![0; width * height * 4];
+        for row in 0..height {
+            for column in 0..width {
+                let source = row * stride + column * 4;
+                let target = (row * width + column) * 4;
+                rgba[target] = pixels[source + 2];
+                rgba[target + 1] = pixels[source + 1];
+                rgba[target + 2] = pixels[source];
+                rgba[target + 3] = pixels[source + 3];
+            }
+        }
+        image::save_buffer(path, &rgba, width as u32, height as u32, image::ColorType::Rgba8).unwrap();
+    };
+    if let Some(directory) = std::env::var_os("GENERALS_SCORCH_REVIEW_DIR") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let concrete_large = mark("Dirt", Some("PavedRoad"), true, ImpactSurface::Concrete, 256);
+        let stone_large = mark("RockyCliff", None, true, ImpactSurface::Stone, 256);
+        write_png(&directory.join("concrete-scorch.png"), &concrete, 64, 64);
+        write_png(&directory.join("stone-scorch.png"), &stone, 64, 64);
+        write_png(&directory.join("concrete-scorch-large.png"), &concrete_large, 256, 256);
+        write_png(&directory.join("stone-scorch-large.png"), &stone_large, 256, 256);
+    }
+
+    let luma = |pixels: &[u8], column: usize, row: usize| {
+        let i = row * 256 + column * 4;
+        (u32::from(pixels[i]) + u32::from(pixels[i + 1]) + u32::from(pixels[i + 2])) / 3
+    };
+    let horizontal_energy = |pixels: &[u8]| {
+        let mut total = 0;
+        for row in 1..63 {
+            for column in 1..63 {
+                total += luma(pixels, column, row).abs_diff(luma(pixels, column - 1, row));
+            }
+        }
+        total
+    };
+    let concrete_energy = horizontal_energy(&concrete);
+    let stone_energy = horizontal_energy(&stone);
+    assert!(
+        concrete_energy > stone_energy + stone_energy / 4,
+        "concrete {concrete_energy}, stone {stone_energy}",
+    );
+    let dark_count = |pixels: &[u8]| {
+        let mut total = 0;
+        for row in 1..63 {
+            for column in 1..63 {
+                total += usize::from(luma(pixels, column, row) < 80);
+            }
+        }
+        total
+    };
+    let concrete_dark = dark_count(&concrete);
+    let stone_dark = dark_count(&stone);
+    assert!(concrete_dark >= 12, "concrete dark crack pixels {concrete_dark}");
+    assert!(stone_dark <= 4, "stone dark crack pixels {stone_dark}");
 }
 
 #[cfg(not(target_arch = "wasm32"))]

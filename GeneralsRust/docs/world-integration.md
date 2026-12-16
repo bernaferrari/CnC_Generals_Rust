@@ -241,7 +241,7 @@ Use a low helicopter crossing a burning vehicle at the shoreline as the referenc
 - [ ] **Sand** — Displaced sand, irregular depressions, settling grains
 - [ ] **Grass** — Torn vegetation, exposed soil, displaced clumps
 - [ ] **Snow** — Light powder, compressed edges, exposed earth
-- [ ] **Concrete** — Fractures, angular fragments, mineral dust
+- [x] **Concrete** — Fractures, angular fragments, mineral dust. `runtime_roads_supply_spatial_concrete_impact_surface` checks paved overlay coverage through the presentation surface rasterization shared by scorch baking, impact particles and track fading. `concrete_scorch_fractures_are_actual_pixels_and_classic_is_unchanged` renders that response on a native GPU: Enhanced concrete gains high-frequency fracture contrast over rock, while Classic pixels stay identical. `concrete_is_a_distinct_impact_surface_in_the_persistent_mark` checks material packing, and the particle checks cover pale mineral dust, flattened angular grains and no ambient rotor pickup. The cracks are close-range procedural presentation, not collision damage or terrain deformation. Road corners, shoulders and curves remain approximate tile-centre coverage.
 - [ ] **Metal** — Brief highlights, fragments, heat discoloration
 - [ ] **Water** — Displacement, mist, foam, expanding disturbance
 

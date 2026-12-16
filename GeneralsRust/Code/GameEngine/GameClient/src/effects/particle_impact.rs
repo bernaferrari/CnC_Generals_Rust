@@ -151,6 +151,7 @@ pub(super) struct Soil {
     spread: f32,
     // Bound soil is released by disruption but resists ambient rotor wash.
     bound: f32,
+    shard: f32,
 }
 
 impl Soil {
@@ -161,12 +162,14 @@ impl Soil {
             ImpactSurface::Soil => ([0.53, 0.38, 0.25], 0.23, 1.00),
             ImpactSurface::Turf => ([0.46, 0.42, 0.26], 0., 0.84),
             ImpactSurface::Stone => ([0.56, 0.54, 0.52], 0., 0.69),
+            ImpactSurface::Concrete => ([0.66, 0.64, 0.59], 0., 0.78),
         };
         Self {
             tint,
             pickup,
             spread,
-            bound: if surface == ImpactSurface::Turf { 0.12 } else { 0. },
+            bound: if matches!(surface, ImpactSurface::Turf | ImpactSurface::Concrete) { 0.12 } else { 0. },
+            shard: if surface == ImpactSurface::Concrete { 0.55 } else { 0. },
         }
     }
 
@@ -245,8 +248,11 @@ impl Soil {
             // Finer particles experience more drag and have a smaller silhouette.
             let [seed, fine, ..] = v.uv_rect;
             let clod = if water.is_none() { self.pickup * (1. - fine).powi(2) } else { 0. };
-            let width = self.spread * (3.9 - 1.85 * fine + 1.35 * clod);
-            v.size = [width, width * (0.66 + 0.26 * seed)];
+            let width = self.spread * (3.9 - 1.85 * fine + 1.35 * clod) * (1. - 0.18 * self.shard);
+            let clod_aspect = 0.66 + 0.26 * seed;
+            let shard_aspect = 0.38 + 0.42 * seed;
+            let aspect = clod_aspect * (1. - self.shard) + shard_aspect * self.shard;
+            v.size = [width, width * aspect];
             v.color[..3].copy_from_slice(&self.tint);
             if let Some(level) = water {
                 // Spray follows the simulated trajectory. Lose contrast

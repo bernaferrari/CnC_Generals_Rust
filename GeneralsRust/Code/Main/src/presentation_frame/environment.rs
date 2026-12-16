@@ -40,6 +40,7 @@ pub(crate) fn material_of(surface: game_client::terrain::scorch_mesh::ImpactSurf
         S::Sand => Material::Sand,
         S::Snow => Material::Snow,
         S::Stone => Material::Stone,
+        S::Concrete => Material::Concrete,
     }
 }
 
@@ -367,7 +368,11 @@ mod tests {
         assert_eq!(env.impact_surface(p, S::Stone), S::Stone);
         env.field.blast(p, 32., 1.);
         assert_eq!(env.impact_surface(p, S::Turf), S::Soil);
-        for (surface, material) in [(S::Soil, Material::Soil), (S::Snow, Material::Snow)] {
+        for (surface, material) in [
+            (S::Soil, Material::Soil),
+            (S::Snow, Material::Snow),
+            (S::Concrete, Material::Concrete),
+        ] {
             assert_eq!(material_of(surface), material);
         }
     }

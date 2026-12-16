@@ -31,7 +31,7 @@ mod tests {
         assert_eq!(visual.source_surfaces.len(), 8192);
         assert_eq!(visual.impact_surface_at(0., 0.), ImpactSurface::Soil);
         assert_eq!(visual.impact_surface_at(10., 0.), ImpactSurface::Snow);
-        assert_eq!(visual.impact_surface_at(20., 0.), ImpactSurface::Stone);
+        assert_eq!(visual.impact_surface_at(20., 0.), ImpactSurface::Concrete);
 
         let hull = [2., 1., 3., -16.];
         let rotor = [5., 22., 15., 40.];
@@ -40,6 +40,37 @@ mod tests {
         assert_eq!(visual.surface_wakes[..5], [rotor, hull, hull, hull, hull]);
         visual.clear_surface_motion();
         assert_eq!(visual.surface_wakes, flow_grid::Sources::default());
+    }
+
+    #[test]
+    fn runtime_roads_supply_spatial_concrete_impact_surface() {
+        crate::test_support::ensure_ambient_host();
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let mut visual = TerrainVisualImpl::new();
+        visual.height_map = Some(HeightMap::new(8, 8, 0., 10.));
+        let mut road = runtime_road_segment([0., 0., 40.], [80., 0., 40.], 12., 1., 0, false);
+        road.template_name = "PavedRoad".into();
+        visual.set_runtime_map_road_segments(&[road], &[]).unwrap();
+        assert_eq!(visual.impact_surface_at(40., 40.), ImpactSurface::Concrete);
+        assert_eq!(visual.impact_surface_at(40., 55.), ImpactSurface::Soil);
+
+        let ground = TerrainScorchHeight {
+            ground: TerrainReceiverHeight {
+                map: visual.height_map.as_ref().unwrap(),
+                classes: &visual.source_tile_classes,
+                surfaces: &visual.source_surfaces,
+            },
+            road_surfaces: &visual.road_impact_surfaces,
+        };
+        let mut scorches = crate::terrain::scorch_mesh::TerrainScorchBuffer::new();
+        assert!(scorches.add_scorch([40., 40., 0.], 8., 0));
+        let mesh = scorches.update_scorches(&ground, 0xffff_ffff);
+        assert_eq!(mesh.vertices[0].variation >> 29, ImpactSurface::Concrete as u32);
+
+        visual
+            .load_heightmap_from_data(HeightMap::new(8, 8, 0., 10.), None, None)
+            .unwrap();
+        assert_eq!(visual.impact_surface_at(40., 40.), ImpactSurface::Concrete);
     }
 
     #[test]

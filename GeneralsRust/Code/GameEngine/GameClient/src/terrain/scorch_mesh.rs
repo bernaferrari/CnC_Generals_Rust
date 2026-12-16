@@ -90,18 +90,24 @@ pub enum ImpactSurface {
     Sand,
     Snow,
     Stone,
+    Concrete,
 }
 
 impl ImpactSurface {
-    pub fn from_tile(name: &str) -> Self {
+    pub fn from_material(material: generals_sim::material::Material) -> Self {
         use generals_sim::material::Material;
-        match Material::from_tile(name) {
+        match material {
             Material::Snow => Self::Snow,
             Material::Turf => Self::Turf,
             Material::Sand => Self::Sand,
-            Material::Stone | Material::Concrete => Self::Stone,
+            Material::Stone => Self::Stone,
+            Material::Concrete => Self::Concrete,
             _ => Self::Soil,
         }
+    }
+
+    pub fn from_tile(name: &str) -> Self {
+        Self::from_material(generals_sim::material::Material::from_tile(name))
     }
 }
 
@@ -432,6 +438,49 @@ mod tests {
         };
         assert_eq!(bake(10.0), bake(10.0));
         assert_ne!(bake(10.0), bake(20.0));
+    }
+
+    struct PavedHeight;
+
+    impl ScorchHeightSource for PavedHeight {
+        fn impact_surface(&self, _x: f32, _y: f32) -> ImpactSurface {
+            ImpactSurface::Concrete
+        }
+        fn x_extent(&self) -> i32 {
+            4
+        }
+        fn y_extent(&self) -> i32 {
+            4
+        }
+        fn border_size(&self) -> i32 {
+            0
+        }
+        fn clip_height_world(&self, _x: i32, _y: i32) -> f32 {
+            0.0
+        }
+        fn flip_state(&self, _x: i32, _y: i32) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn concrete_is_a_distinct_impact_surface_in_the_persistent_mark() {
+        crate::test_support::ensure_ambient_host();
+        assert_eq!(ImpactSurface::from_tile("AsphaltRoad"), ImpactSurface::Concrete);
+        assert_eq!(ImpactSurface::from_tile("PavedRoad"), ImpactSurface::Concrete);
+        assert_eq!(ImpactSurface::from_material(generals_sim::material::Material::Concrete), ImpactSurface::Concrete);
+        assert_eq!(ImpactSurface::from_tile("RockyCliff"), ImpactSurface::Stone);
+
+        let bake = |height: &dyn ScorchHeightSource| {
+            let mut buffer = TerrainScorchBuffer::new();
+            buffer.add_scorch([10.0, 10.0, 0.0], 15.0, 7);
+            buffer.update_scorches(height, 0xFFFFFFFF).vertices[0].variation
+        };
+        let soil = bake(&MockHeight { flip: false });
+        let concrete = bake(&PavedHeight);
+        assert_eq!(soil >> 29, ImpactSurface::Soil as u32);
+        assert_eq!(concrete >> 29, ImpactSurface::Concrete as u32);
+        assert_eq!(concrete & 0x1fff_ffff, soil & 0x1fff_ffff);
     }
 
     #[test]
