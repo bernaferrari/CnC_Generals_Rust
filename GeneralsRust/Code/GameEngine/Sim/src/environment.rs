@@ -69,8 +69,13 @@ impl SurfaceMoisture {
 
 fn next_wetness(wet: f32, m: Material, heat: f32, rain: f32, dt: f32) -> f32 {
     let dry = dt / DRY_SECONDS * (1.15 - m.props().porosity) * (1. + 4. * heat.min(1.));
-    (wet - dry + rain * dt / 20.).clamp(0., 1.)
+    // Fire and blast heat turn snow to slush long before it can dry it.
+    let melt = if m == Material::Snow { dt / MELT_SECONDS * heat.min(1.5) } else { 0. };
+    (wet - dry + melt + rain * dt / 20.).clamp(0., 1.)
 }
+
+/// Seconds for a fully hot snow cell to turn to slush.
+const MELT_SECONDS: f32 = 3.;
 
 /// One ground cell. All channels are 0..1 except `heat`, which may briefly
 /// exceed 1 at the core of a blast.
@@ -429,7 +434,12 @@ impl EnvironmentField {
                 return;
             }
             cell.heat = (cell.heat + 1.2 * energy * w * w).min(2.);
-            cell.wetness *= 1. - 0.8 * (energy * w).min(1.);
+            if material == Material::Snow {
+                // A blast in snow throws meltwater instead of drying the crater.
+                cell.wetness = (cell.wetness + 0.5 * energy * w).min(1.);
+            } else {
+                cell.wetness *= 1. - 0.8 * (energy * w).min(1.);
+            }
             cell.disturbance = (cell.disturbance + energy * w).min(1.);
             let char_ = 1. - 0.6 * material.props().hardness * 0.5;
             cell.scorch = (cell.scorch + 0.8 * energy * w * w * char_).min(1.);
@@ -745,5 +755,27 @@ mod tests {
             f.advance(1. / 30.);
         }
         eprintln!("{:?} per frame for {:?} cells", start.elapsed() / 300, f.dimensions());
+    }
+
+    #[test]
+    fn fire_and_blasts_melt_snow_but_dry_soil() {
+        let hot = |m: Material| {
+            let mut field = EnvironmentField::new(Vec2::ZERO, 64., 64.);
+            field.set_materials(|_| m);
+            field.heat(Vec2::splat(32.), 20., 1.);
+            for _ in 0..30 {
+                field.advance_on_ground(1. / 30., &SurfaceMoisture::default());
+            }
+            field.sample(Vec2::splat(32.))
+        };
+        let snow = hot(Material::Snow);
+        assert!(snow.wetness > 0.1, "a fire leaves slush: {snow:?}");
+        assert!(snow.dust_yield() < Material::Snow.props().dust_yield, "slush throws no powder");
+        assert_eq!(hot(Material::Soil).wetness, 0., "dry soil stays dry");
+
+        let mut field = EnvironmentField::new(Vec2::ZERO, 64., 64.);
+        field.set_materials(|_| Material::Snow);
+        field.blast(Vec2::splat(32.), 20., 1.);
+        assert!(field.sample(Vec2::splat(32.)).wetness > 0.1, "a shell crater in snow is wet");
     }
 }

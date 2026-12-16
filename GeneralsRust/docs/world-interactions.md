@@ -14,6 +14,7 @@ A new vehicle should need a locomotor, a physical footprint and material data. I
 | How do smoke and wind combine? | [ParticleRenderFrame::apply_environment](../Code/GameEngine/GameClient/src/effects/particle_airflow.rs) samples heat after lateral motion. Temperature and rotor pressure produce one vertical displacement, checked against the world before use. |
 | What can change where a unit goes? | Only the saved [GroundSurface::ground_at](../Code/Main/src/game_logic/ground_surface.rs) (map material plus rain wetness) and the shared `Material` table: wheel grip, infantry footing, landing and debris rebound. The presentation field never steers the simulation. |
 | How does remembered ground change dust and smoke? | Enhanced only. [particle_ground_memory.rs](../Code/GameEngine/GameClient/src/effects/particle_ground_memory.rs) scales impact dust by `EnvSample::dust_release` (wet binds, churn and scorch loosen), lets rain wash dust and smoke out early, and draws the low cloud of each collapse that [CollapseDustTracker](../Code/Main/src/cnc_game_engine/collapse_dust.rs) recorded when the structure began to sink. |
+| What does heat do to snow? | [EnvironmentField](../Code/GameEngine/Sim/src/environment.rs) melts hot snow cells to slush and wets blast craters in snow, so the ground darkens, throws soil-like clumps instead of powder and holds deeper tracks. |
 
 ## Worked example: a vehicle crossing a wet bank
 
