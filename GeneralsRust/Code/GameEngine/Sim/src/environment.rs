@@ -276,12 +276,17 @@ impl EnvironmentField {
                 cell.disturbance *= settle_k;
                 cell.scorch = 0.;
             } else {
-                // Wet ground cools faster; hot ground dries faster.
-                cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
+                // Wet ground cools faster; hot ground dries faster. Most of a
+                // map is cold and settled: skip the per-cell powers there.
+                if cell.heat != 0. {
+                    cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
+                }
                 cell.wetness = next_wetness(cell.wetness, *material, cell.heat, self.rain, dt)
                     .max(background.get(*material));
                 // Damp soil settles quickly; dry sand keeps drifting.
-                cell.disturbance *= settle_k.powf(1. + cell.wetness);
+                if cell.disturbance != 0. {
+                    cell.disturbance *= settle_k.powf(1. + cell.wetness);
+                }
                 cell.scorch *= scorch_k;
                 for v in [&mut cell.heat, &mut cell.disturbance, &mut cell.scorch] {
                     if *v < 1.0e-3 {
@@ -712,5 +717,22 @@ mod tests {
         assert!(blasted.disturbance > 0. && scarred.disturbance == 0.);
         restored.scar(point, 24., 1.);
         assert_eq!(restored.sample(point).scorch, scarred.scorch, "adoption is idempotent");
+    }
+
+    /// Timing witness for a large map with a few live patches. Run with
+    /// `--ignored --nocapture` in release to read the per-frame cost.
+    #[test]
+    #[ignore = "timing witness"]
+    fn large_quiet_map_advances_cheaply() {
+        let mut f = EnvironmentField::new(Vec2::ZERO, 5120., 5120.);
+        f.set_materials(|p| if p.x < 800. { Material::Water } else { Material::Sand });
+        for i in 0..40 {
+            f.blast(Vec2::new(1000. + 90. * i as f32, 2500.), 40., 1.);
+        }
+        let start = std::time::Instant::now();
+        for _ in 0..300 {
+            f.advance(1. / 30.);
+        }
+        eprintln!("{:?} per frame for {:?} cells", start.elapsed() / 300, f.dimensions());
     }
 }
