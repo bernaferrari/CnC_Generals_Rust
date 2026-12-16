@@ -512,6 +512,13 @@ impl PartitionManager {
         result
     }
 
+    /// Legacy box coverage samples at half-cell intervals and can omit
+    /// the cell containing a nose or tail. Include the adjacent cells
+    /// for precise flight queries without changing authored membership.
+    pub(in crate::game_logic) fn sweep_cell_margin(&self) -> f32 {
+        self.grid.map_or(PARTITION_CELL_SIZE_RESIDUAL, |grid| grid.cell_size)
+    }
+
     /// Sweeps reduce to a minimum time of impact, independent of visit order.
     /// Bound sparse diagonal queries by occupied cells, even far off the map.
     pub(in crate::game_logic) fn visit_sweep_candidates(

@@ -33,6 +33,23 @@ Locomotor Hq46k12ChinookLocomotor
   AllowAirborneMotiveForce = Yes
   ZAxisBehavior = SURFACE_RELATIVE_HEIGHT
 End
+Locomotor LightShuttleLocomotor
+  Surfaces = AIR
+  Speed = 42
+  SpeedDamaged = 32
+  TurnRate = 210
+  Acceleration = 110
+  AccelerationDamaged = 90
+  Braking = 110
+  Lift = 300
+  LiftDamaged = 300
+  SpeedLimitZ = 30
+  Appearance = HOVER
+  PreferredHeight = 106
+  PreferredHeightDamping = 1
+  AllowAirborneMotiveForce = Yes
+  ZAxisBehavior = SURFACE_RELATIVE_HEIGHT
+End
 "#,
         )
         .expect("authored locomotor");
@@ -71,6 +88,25 @@ Object Hq46k12CombatChinook
       Model = NONE
     End
   End
+End
+Object LightShuttle
+  KindOf = PRELOAD SELECTABLE VEHICLE AIRCRAFT TRANSPORT
+  Body = ActiveBody ModuleTag_Body
+    MaxHealth = 200
+    InitialHealth = 200
+  End
+  Geometry = BOX
+  GeometryMajorRadius = 12.0
+  GeometryMinorRadius = 5.0
+  GeometryHeight = 8.0
+  GeometryIsSmall = No
+  Behavior = ChinookAIUpdate ModuleTag_AI
+    MaxBoxes = 2
+    NumRopes = 1
+    MinDropHeight = 40
+    RappelSpeed = 30
+  End
+  Locomotor = SET_NORMAL LightShuttleLocomotor
 End
 Object Hq46k12Rappeller
   KindOf = PRELOAD SELECTABLE INFANTRY CAN_RAPPEL

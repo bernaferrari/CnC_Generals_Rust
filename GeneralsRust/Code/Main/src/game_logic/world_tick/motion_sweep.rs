@@ -294,7 +294,12 @@ impl GameLogic {
         // Marching owns horizontal velocity in units/sec. Free physics
         // integrates per tick. Use its own vertical prediction in both.
         let mut motion = peer.motion_destination(self.frame) - peer.get_position();
-        if peer.horizontal_stepped_frame.is_some() && !peer.is_braking {
+        // Braking still advances along the route, even at zero forward
+        // speed. Predict the same minimum step as advance_chassis.
+        if peer.is_braking && let Some(target) = peer.movement.target_position {
+            let from = peer.get_position();
+            motion = (peer.braking_cheat_step(from, target, 1. / 30.) - from).with_y(motion.y);
+        } else if peer.horizontal_stepped_frame.is_some() {
             motion = (peer.movement.velocity / 30.).with_y(motion.y);
         }
         motion
@@ -345,7 +350,6 @@ impl GameLogic {
             || !super::contact_policy::free_flight(o)
             || !self.sweeps_actor(o)
             || self.flight_owner(o).is_some()
-            || o.is_braking
             || o.shock.stun_frames != 0
         {
             return None;
@@ -501,8 +505,14 @@ impl GameLogic {
         // Reserve stationary footprints when a full body could be skipped.
         let fast =
             mobile(o) && travel.length_squared() > (2. * hull.half.x.min(hull.half.z)).powi(2);
-        let lo = from.min(to) - Vec3::splat(size);
-        let hi = from.max(to) + Vec3::splat(size);
+        let margin = if self.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft) {
+            self.partition_manager.sweep_cell_margin()
+        } else {
+            0.
+        };
+        let reach = Vec3::splat(size + margin);
+        let lo = from.min(to) - reach;
+        let hi = from.max(to) + reach;
         let rules = TravelRules::new(o, airborne, owner.is_some(), fast);
         let mut event_time = 1.0_f32;
         let mut earliest = 1.0_f32;
@@ -765,6 +775,18 @@ mod tests {
             super::super::collide_dispatch::host_object_footprint(&obj),
         );
         w.objects.insert(obj.id, obj);
+    }
+
+    #[test]
+    fn airborne_sweep_catches_unsampled_tip_across_cell_boundary() {
+        let mut world = GameLogic::new();
+        let peer = actor(1, KindOf::Aircraft, Vec3::new(39.9, 50., 100.));
+        add_air_traffic(&mut world, peer);
+        let pos = Vec3::new(45., 50., 100.);
+        let flyer = actor(2, KindOf::Aircraft, pos);
+        // The peer extends to 41.9 but legacy COI only stamps x=37.9.
+        let step = world.sweep_travel(&flyer, pos - Vec3::X * 1.2, -Vec3::X * 1.2);
+        assert!(step.blocked && (43.9..43.92).contains(&step.end.x), "{step:?}");
     }
 
     #[test]
