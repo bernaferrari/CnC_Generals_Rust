@@ -140,6 +140,38 @@ struct Segment {
 }
 
 impl TravelPass {
+    /// Free flyers read earlier pilots' committed poses. Restore prepends
+    /// objects in archive order, so that list cannot decide right of way.
+    /// Keep the usual newest-ID-first priority in both movement passes.
+    /// Only exchange aircraft slots, leaving all other callbacks in place.
+    pub(super) fn traffic_order<'a, T, F: Fn(&T) -> ObjectId>(
+        world: &GameLogic,
+        entries: &'a [T],
+        id: F,
+    ) -> impl Iterator<Item = &'a T> + use<'a, T, F> {
+        let mut slots = Vec::new();
+        let mut pilots = Vec::new();
+        // A fresh world's registration order is usually already descending.
+        // In that case avoid all object lookups, allocation and sorting.
+        if world.motion_rules.enhanced()
+            && !entries.windows(2).all(|pair| id(&pair[0]).0 >= id(&pair[1]).0)
+        {
+            for (slot, entry) in entries.iter().enumerate() {
+                let key = id(entry);
+                if world.objects.get(&key).is_some_and(super::contact_policy::free_flight) {
+                    slots.push(slot);
+                    pilots.push((key.0, entry));
+                }
+            }
+            pilots.sort_unstable_by_key(|&(key, _)| std::cmp::Reverse(key));
+        }
+        let mut ordered = slots.into_iter().zip(pilots).peekable();
+        entries.iter().enumerate().map(move |(index, entry)| {
+            ordered.next_if(|(slot, _)| *slot == index)
+                .map_or(entry, |(_, (_, pilot))| pilot)
+        })
+    }
+
     fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
         let mut step = world
             .divert_flight(o, to, velocity)
@@ -733,6 +765,29 @@ mod tests {
             super::super::collide_dispatch::host_object_footprint(&obj),
         );
         w.objects.insert(obj.id, obj);
+    }
+
+    #[test]
+    fn only_free_flyers_exchange_slots_in_enhanced_motion() {
+        use generals_sim::world_rules::MotionRules;
+        let mut world = GameLogic::new();
+        for (id, kind, height) in [
+            (1, KindOf::Aircraft, 60.),
+            (2, KindOf::Vehicle, 0.),
+            (3, KindOf::Aircraft, 0.),
+            (4, KindOf::Aircraft, 90.),
+        ] {
+            let object = actor(id, kind, Vec3::new(100., height, 100.));
+            world.objects.insert(object.id, object);
+        }
+        let ids = [1, 2, 3, 4].map(ObjectId);
+        let order = |world: &GameLogic| {
+            TravelPass::traffic_order(world, &ids, |id| *id).copied().collect::<Vec<_>>()
+        };
+        world.motion_rules = MotionRules::Classic;
+        assert_eq!(order(&world), ids);
+        world.motion_rules = MotionRules::Enhanced;
+        assert_eq!(order(&world), [4, 2, 3, 1].map(ObjectId));
     }
 
     #[test]

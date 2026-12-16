@@ -24,7 +24,7 @@ The aircraft pass (f53a8ad51) ran 313 Main checks, 85 client checks, one shared 
 | Moving plane | A short wake follows the current direction and speed. Smoke and cooling particles move more than flames. | The wake uses the current velocity. A sharp turn does not preserve the old curved trail. |
 | Deck above a fire | An intact deck screens the fire from overhead wash. Removing the deck restores the response. | A deck uses its own surface rather than a solid box. |
 | Building between an aircraft and a fire | A solid wall blocks the aircraft’s influence on ember selection. Air can pass over its roof. Smoke drift and rotor dust use the same collision geometry. | The collision shape represents the whole building. Windows, open doorways and airflow around corners are unresolved. |
-| Crowded crossing | Four approaching helicopters clear the crossing and continue after reload. | Equal-altitude crossing with four identical aircraft. |
+| Crowded crossing | Four approaching helicopters clear the crossing and continue after reload. Six transports also reproduce their positions after saves at tick 60 or 110. | Six-aircraft checks cover continuation. Arrival and minimum separation are asserted together only in the four-aircraft case. |
 | Beach impacts | Sand residue varies with terrain position. Compare the same camera around tick 811. | The spacing of successive marks is still visible. The rim does not alter collision height. |
 
 The simulation owns ignition eligibility and timing. It queries the local partition using current aircraft poses. Presentation reuses the airflow calculation with visible aircraft and can retain residual rotor pressure. Visual history, camera culling, graphics settings and particle counts never select a fire recipient. With Enhanced motion a slightly farther downwind candidate can win within the original eligible cell ring and radius. Classic motion skips the aircraft query and retains the original nearest candidate. Graphics settings remain independent.
@@ -41,6 +41,8 @@ Run `python3 scripts/sample_world_presentation.py --lone-eagle --drive --limit 6
 | Classic surfaces and particles | 59.96 | 29.98 | 4.58 | 900.0 / 1160.5 |
 
 The first route reached the vicinity of (1000, 1000). In the second run the vehicle stopped near the church. The selection stayed active and the tracked camera did not advance from tick 691 through 1889. An earlier run stopped in the same place. This is the pre-fix baseline. The two graphics presets alone do not establish the cause. Sampled process RSS in the first run rose from 947 to 985 MiB, peaking at 992 MiB. A minute is too short to establish memory stability.
+
+After 34e90ff35, a 40-second 4K follow with Classic graphics and Enhanced movement started at camera X/Z (602.7, 1611.7), passed the church and reached (1005.4, 1005.5) by tick 993. It measured 59.97 FPS and 30.02 simulation Hz. The native start varies. Use the fixed retail regression below to repeat the exact failing approach.
 
 The 87 client tests include `native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv`. It checks ground projection, reuse, sun changes and returning to Classic. At tick 285 the snow captures show a soft directional shadow attached to the trunk in Enhanced. The canopy is an approximation from scaled tree bounds. The two cameras were offset, so this is a visual review only. The native save/load gate resumed Lone Eagle in gameplay.
 
@@ -307,7 +309,8 @@ World
 Review each case against every criterion below.
 
 - [x] Save before four helicopters meet at equal altitude. Compare each tick after restore within 0.01 world units, enforce minimum center separation of 13.98, and require all four arrivals. See `live_host_chinooks_cross_after_restore`.
-- [ ] Dense aircraft crossing at several altitudes.
+- [x] Save six converging transports at tick 60 from equal starts and at tick 110 from starts at 82, 100 and 118 units. Compare positions every tick through tick 300 within 0.01 units. See `world_stress_synthetic_ring_continues_after_a_mid_crowd_save`. Before the fix the first pair chose opposite responses at tick 103. Enhanced movement gives free-flying aircraft a stable order in both steering and physics. The save format and registration order stay unchanged.
+- [ ] Verify separation and eventual arrival during a mixed-altitude crossing with different aircraft types.
 - [ ] Helicopters landing in crowded areas.
 - [x] Drive the Lone Eagle dozer past the church from (594, 1601.5) toward (1000, 1000). The retail test `lone_eagle_church_route` checks every step for blocked cells and requires arrival within 12 units in 1,200 ticks. Before the fix it stalled at (899.99, 1162.63). Enhanced steering now checks the actual off-center shortcut against the same grid traversal used by movement. A glancing hit preserves velocity along the wall until a second face intervenes. Classic retains its original line test and response.
 - [ ] Check opposing vehicles, turns and dead ends in other narrow streets.

@@ -110,7 +110,8 @@ impl GameLogic {
         let pose_frame = self.frame;
         self.refresh_movement_routes(object_ids);
 
-        for &id in object_ids {
+        let order = super::motion_sweep::TravelPass::traffic_order(self, object_ids, |id| *id);
+        for &id in order {
             let needs_transport_return = self
                 .objects
                 .get(&id)

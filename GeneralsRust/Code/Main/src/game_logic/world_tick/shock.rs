@@ -223,7 +223,8 @@ impl GameLogic {
         debug_assert!(physics_due.next().is_none());
         let mut result = Ok(());
         let mut travel_pass = super::motion_sweep::TravelPass::default();
-        for (id, birth, ground_y) in ground_heights.drain(..) {
+        let order = super::motion_sweep::TravelPass::traffic_order(self, &ground_heights, |entry| entry.0);
+        for &(id, ref birth, ground_y) in order {
             if !self.objects.get(&id).is_some_and(|object| {
                 std::ptr::eq(
                     birth.as_ptr(),
