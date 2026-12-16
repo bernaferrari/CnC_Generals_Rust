@@ -692,6 +692,121 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     );
 }
 
+/// Retail-backed end-to-end proof: faction buildings do not sink-collapse;
+/// their destruction IS the authored CreateObjectDie debris storm. A licensed
+/// AmericaBarracks death executes `OCL_LargeStructureDebris` through the
+/// production OCL pipeline: the authored nugget counts, model families,
+/// footprint/height emission volume, ballistic flight and the rest-kill /
+/// sink-decay lifecycle of retail `GenericDebris`.
+#[test]
+fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+    world
+        .admit_object_creation_list_sources([crate::fixture_content::retail_ini_text(
+            "ObjectCreationList.ini",
+        )])
+        .expect("licensed retail ObjectCreationList admission");
+
+    let origin = Vec3::new(100.0, 0.0, 100.0);
+    let id = world
+        .create_object("AmericaBarracks", Team::USA, origin)
+        .expect("create admitted retail barracks");
+    assert_eq!(world.apply_host_damage(id, 99999.0).unwrap().0, true);
+    let _ = world.mark_object_for_destruction(id, None);
+    for _ in 0..12 {
+        world.update();
+    }
+
+    let debris: Vec<_> = world
+        .objects
+        .registered_values()
+        .filter(|object| object.template_name == "GenericDebris")
+        .collect();
+    // Retail OCL_LargeStructureDebris authors eight corner nuggets at Count=3,
+    // one mid-tier nugget at Count=10 and one top nugget at Count=5: 39
+    // fragments, each drawing one model from the authored ABPwrPlant families.
+    assert_eq!(debris.len(), 39, "authored nugget counts produce 39 fragments");
+    let models = debris_model_names(&world);
+    assert_eq!(models.len(), 39);
+    assert!(
+        models
+            .iter()
+            .all(|name| name.starts_with("ABPwrPlant_d")),
+        "every fragment draws an authored structure-debris model: {models:?}"
+    );
+    assert!(
+        models.iter().any(|name| name.starts_with("ABPwrPlant_d0"))
+            && models.iter().any(|name| name.starts_with("ABPwrPlant_d2")),
+        "the small-chunk and large-panel families both appear: {models:?}"
+    );
+    assert!(
+        debris
+            .iter()
+            .all(|object| object.producer_id == Some(id)),
+        "every fragment inherits the dying barracks as its producer"
+    );
+
+    // The emission volume is the building itself: fragments erupt across the
+    // footprint corners and at graduated heights, never from a single point.
+    let positions: Vec<Vec3> = debris.iter().map(|object| object.get_position()).collect();
+    let min_x = positions.iter().map(|p| p.x).fold(f32::INFINITY, f32::min);
+    let max_x = positions.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max);
+    let min_z = positions.iter().map(|p| p.z).fold(f32::INFINITY, f32::min);
+    let max_z = positions.iter().map(|p| p.z).fold(f32::NEG_INFINITY, f32::max);
+    let max_y = positions.iter().map(|p| p.y).fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        max_x - min_x > 20.0 && max_z - min_z > 20.0,
+        "fragments span the footprint rather than erupting from one point: x {min_x}..{max_x} z {min_z}..{max_z}"
+    );
+    assert!(
+        max_y > 20.0,
+        "the authored upper tiers erupt high in the building volume: {max_y}"
+    );
+
+    // The lifecycle is the retail GenericDebris contract: ballistic flight,
+    // bouncing, kill-on-rest, then the slow-death sink. Nothing persists
+    // forever; persistence belongs to the rubble rows.
+    let mut last_count = debris.len();
+    let mut saw_resting_sink = false;
+    let mut frames_to_empty = None;
+    for batch in 0..8 {
+        for _ in 0..60 {
+            world.update();
+        }
+        let remaining: Vec<_> = world
+            .objects
+            .registered_values()
+            .filter(|object| object.template_name == "GenericDebris")
+            .collect();
+        if remaining
+            .iter()
+            .any(|object| object.get_position().y < -0.5)
+        {
+            saw_resting_sink = true;
+        }
+        if remaining.len() < last_count {
+            last_count = remaining.len();
+        }
+        if remaining.is_empty() {
+            frames_to_empty = Some(12 + (batch + 1) * 60);
+            break;
+        }
+    }
+    assert!(
+        saw_resting_sink,
+        "rested fragments sink below grade before destruction"
+    );
+    assert!(
+        frames_to_empty.is_some(),
+        "every fragment completes its rest-kill and slow-death lifecycle"
+    );
+}
+
 #[test]
 fn save_restore_mid_collapse_continues_phase_ocl_debris() {
     use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
