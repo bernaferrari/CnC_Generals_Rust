@@ -113,6 +113,10 @@ impl ParticleRenderFrame {
                 FieldShader::Spark { .. } => 0.38,
                 FieldShader::Spray { .. } => 0.42,
                 FieldShader::Plume { .. } => 0.85,
+                // Rolling dust and solid grains keep their inertia under the
+                // breeze, but they still catch the light of a nearby fire.
+                FieldShader::DustFront { .. } | FieldShader::Grit { .. }
+                | FieldShader::Foam { .. } => 0.,
                 _ => continue,
             };
             // Sediment has a second phase after the initial column falls.
@@ -136,17 +140,38 @@ impl ParticleRenderFrame {
                     clear(origin.extend(z), p.extend(z)).then_some(z)
                 });
                 v.position = [end.x, end.y, height];
-                if !matches!(batch.field, FieldShader::Plume { .. }) {
+                let is_plume = matches!(batch.field, FieldShader::Plume { .. });
+                // Fire light reaches every non-emissive airborne particle,
+                // weighted by how pale and large its scattering surface is:
+                // smoke most of all, then dust fronts, mist, spray and small
+                // mineral grains. Emissive material is its own light source,
+                // so adding fire light would only wash out the burn.
+                // Mist is ground-hugging in everything retail authors, so it
+                // never reaches this billboarded airborne path at all.
+                let scatter = match batch.field {
+                    FieldShader::Plume { .. } => 1.,
+                    FieldShader::DustFront { .. } => 0.9,
+                    FieldShader::Spray { .. } => 0.6,
+                    FieldShader::Grit { .. } => 0.55,
+                    FieldShader::Foam { .. } => 0.4,
+                    _ => 0.,
+                };
+                if scatter == 0. && !is_plume {
                     continue;
                 }
                 // One vertical displacement. Rising hot air opposes local
                 // downwash before the deck/solid sweep, never after it.
                 let warm = thermal(end.extend(height));
-                let rise = warm.as_ref().map_or(0., |s| {
-                    let glow = s.glow();
+                if scatter > 0. && let Some(sample) = warm.as_ref() {
+                    let glow = sample.glow();
                     for (channel, light) in v.color[..3].iter_mut().zip(glow) {
-                        *channel += (1. - *channel).max(0.) * 0.22 * light;
+                        *channel += (1. - *channel).max(0.) * 0.22 * light * scatter;
                     }
+                }
+                if !is_plume {
+                    continue;
+                }
+                let rise = warm.as_ref().map_or(0., |s| {
                     (s.buoyancy() * 0.42 * age.min(1.)).min(v.size[1].abs() * 0.55)
                 });
                 let mix = flow.downwash * (age * 3.).min(1.);

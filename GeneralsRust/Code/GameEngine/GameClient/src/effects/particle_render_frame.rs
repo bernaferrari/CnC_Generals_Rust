@@ -1681,6 +1681,57 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn fire_glow_reaches_airborne_particles_by_their_scattering_surface() {
+        use crate::terrain::terrain_visual::SurfaceAirflow;
+        let lit = |field: FieldShader, name: &str| {
+            let system = impact_sprite_with_artwork(
+                name, "EXCloud01.tga", ParticleShaderType::Alpha, false, field,
+            );
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [0., 5., 6.];
+            v.color = [0.2; 4];
+            v.size = [30.; 2];
+            v.uv_rect[2] = 0.8;
+            frame.apply_environment(&SurfaceAirflow::default(), |_, _| true,
+                |_| Some(generals_sim::environment::EnvSample { heat: 1., ..Default::default() }));
+            frame.batches[0].vertices[0].color
+        };
+        // Non-emissive airborne material is lit warm by the fire below, with
+        // smoke remaining the strongest because its pale surface scatters
+        // the most light.
+        let plume = lit(FieldShader::Plume { motion: 1., density: 1. }, "LitSmoke");
+        for (label, field) in [
+            ("dust front", FieldShader::DustFront),
+            ("grit", FieldShader::Grit { motion: 1., density: 1. }),
+            ("spray", FieldShader::Spray { motion: 1., density: 1. }),
+        ] {
+            let c = lit(field, label);
+            assert!(
+                c[0] > 0.2 && c[0] > c[1] && c[1] > c[2],
+                "{label} near fire is lit warm, not left dark: {c:?}"
+            );
+            assert!(
+                c[0] <= plume[0] + 1e-6,
+                "{label} scatters no more than pale smoke: {c:?} vs {plume:?}"
+            );
+        }
+        assert!(plume[0] > 0.2, "smoke itself is lit: {plume:?}");
+        // Emissive material is its own light source; adding fire light to it
+        // would only wash out the burn.
+        for (label, field) in [
+            ("flame", FieldShader::Flame { motion: 1., density: 1. }),
+            ("spark", FieldShader::Spark { motion: 1., density: 1. }),
+            ("fireball", FieldShader::Fireball),
+        ] {
+            assert_eq!(lit(field, label), [0.2; 4], "{label} stays emissive-only");
+        }
+    }
+
+    #[test]
     fn wind_checks_intervening_banks_and_carries_rising_smoke_over_them() {
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
         let mut air = crate::terrain::terrain_visual::SurfaceAirflow::default();
