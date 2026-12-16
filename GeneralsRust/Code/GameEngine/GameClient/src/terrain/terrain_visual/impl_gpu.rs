@@ -2454,6 +2454,7 @@ impl TerrainVisualImpl {
                 .zip(update.dynamic_vertices)
             {
                 cached.position = dynamic.position;
+                cached.fall = dynamic.fall;
                 cached.tree_effects[1] = dynamic.darkening;
             }
         }

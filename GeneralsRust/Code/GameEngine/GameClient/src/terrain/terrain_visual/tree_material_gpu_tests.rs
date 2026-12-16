@@ -131,6 +131,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
         .into_iter()
         .flat_map(|(left, right, coord)| {
             [[left, -1.0], [right, -1.0], [right, 1.0], [left, 1.0]].map(|[x, y]| TreeGpuVertex {
+                fall: [0.; 2],
                 position: [x, y, 0.5],
                 color: [1.0; 3],
                 tex_coords: [coord, 0.5],
@@ -358,6 +359,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     // (alpha 112). Blending it with level 2 gives alpha 70 and discards.
     let minified = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
         .map(|[x, y]| TreeGpuVertex {
+            fall: [0.; 2],
             position: [x, y, 0.5],
             color: [1.0; 3],
             tex_coords: [if x < 0.0 { 0.175 } else { 0.825 }, 0.5],

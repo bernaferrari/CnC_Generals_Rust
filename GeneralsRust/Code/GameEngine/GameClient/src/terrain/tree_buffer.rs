@@ -95,6 +95,8 @@ pub struct TreeVertexXyznduv1 {
     pub diffuse: u32,
     pub u1: f32,
     pub v1: f32,
+    /// Ground contact weight and longitudinal coordinate along the original trunk.
+    pub fall: [f32; 2],
 }
 
 /// wgpu upload vertex: Y-up position + unpacked doLighting RGB + packed BGRA.
@@ -108,6 +110,8 @@ pub struct TreeGpuVertex {
     /// `(sway index, push-aside diffuse multiplier, source-Z base height)`.
     /// The shader maps source X/Y/Z to render X/Z/Y before applying sway.
     pub tree_effects: [f32; 3],
+    /// Ground contact weight and longitudinal coordinate along the original trunk.
+    pub fall: [f32; 2],
 }
 
 #[repr(C)]
@@ -124,6 +128,8 @@ pub(super) struct TreeGpuVertexStatic {
 pub(super) struct TreeGpuVertexDynamic {
     pub position: [f32; 3],
     pub darkening: f32,
+    /// Ground contact weight and longitudinal coordinate along the original trunk.
+    pub fall: [f32; 2],
 }
 
 impl TreeGpuVertex {
@@ -139,6 +145,7 @@ impl TreeGpuVertex {
     pub(super) fn dynamic_attributes(self) -> TreeGpuVertexDynamic {
         TreeGpuVertexDynamic {
             position: self.position,
+            fall: self.fall,
             darkening: self.tree_effects[1],
         }
     }
@@ -1981,7 +1988,9 @@ impl W3DTreeBuffer {
                     }
 
                     let p = mesh.positions[i];
-                    let v_loc = tree_vertex_world_position(&self.trees[cur_tree], tree_type, p);
+                    let (v_loc, fall) = tree_vertex_pose(
+                        &self.trees[cur_tree], tree_type, p, self.last_motion_frame.is_some(),
+                    );
 
                     let diffuse = if do_vertex_lighting {
                         let mut normal = [0.0, 0.0, 1.0];
@@ -2005,6 +2014,7 @@ impl W3DTreeBuffer {
                     };
 
                     self.cpu_vertices.push(TreeVertexXyznduv1 {
+                        fall,
                         x: v_loc.x,
                         y: v_loc.y,
                         z: v_loc.z,
@@ -2111,12 +2121,16 @@ impl W3DTreeBuffer {
                 .iter_mut()
                 .zip(&mesh.positions)
                 .map(|(vertex, &position)| {
-                    let position = tree_vertex_world_position(tree, tree_type, position);
+                    let (position, fall) = tree_vertex_pose(
+                        tree, tree_type, position, self.last_motion_frame.is_some(),
+                    );
+                    vertex.fall = fall;
                     vertex.x = position.x;
                     vertex.y = position.y;
                     vertex.z = position.z;
                     vertex.ny = darkening;
                     TreeGpuVertexDynamic {
+                        fall,
                         position: [position.x, position.z, position.y],
                         darkening,
                     }
@@ -2239,11 +2253,12 @@ impl W3DTreeBuffer {
     }
 }
 
-fn tree_vertex_world_position(
+fn tree_vertex_pose(
     tree: &TreeEntry,
     tree_type: &TreeTypeInfo,
     position: [f32; 3],
-) -> Vec3 {
+    enhanced: bool,
+) -> (Vec3, [f32; 2]) {
     let x = position[0] + tree_type.offset.x;
     let y = position[1] + tree_type.offset.y;
     let mut location = Vec3::new(
@@ -2251,8 +2266,24 @@ fn tree_vertex_world_position(
         y * tree.scale * tree.cos + x * tree.scale * tree.sin,
         position[2] * tree.scale + tree_type.offset.z,
     );
+    let mut fall = [0.; 2];
     if tree.topple_state != W3DToppleState::Upright {
+        let stem = location.z;
         location = tree.matrix.transform_point3(location);
+        if enhanced {
+            // Follow the actual tilt through bounce. Compress the flexible
+            // crown against the root plane without flattening the rigid log.
+            let height = ((tree_type.bounds.center.z + tree_type.bounds.radius)
+                * tree.scale).max(0.01);
+            let along = (stem / height).clamp(0., 1.);
+            let t = (1. - tree.matrix.z_axis.z.max(0.) / 0.48).clamp(0., 1.);
+            let contact = t * t * (3. - 2. * t);
+            let crown = ((along - 0.16) / 0.36).clamp(0., 1.);
+            let dz = location.z - tree.location.z;
+            let settled = if dz < 0. { dz * 0.12 } else { dz * 0.62 };
+            location.z += (settled - dz) * contact * crown;
+            fall = [contact, along];
+        }
     } else {
         if tree.push_aside > 0.0 {
             location.x += position[2]
@@ -2266,7 +2297,7 @@ fn tree_vertex_world_position(
         }
         location += tree.location;
     }
-    location
+    (location, fall)
 }
 
 fn pre_rotate_topple_matrix(tree: &mut TreeEntry, angle: f32) {
@@ -2693,6 +2724,7 @@ pub fn fill_tree_gpu_upload_vertices(cpu: &[TreeVertexXyznduv1]) -> Vec<TreeGpuV
             let g = ((vertex.diffuse >> 8) & 0xFF) as f32 / 255.0;
             let b = (vertex.diffuse & 0xFF) as f32 / 255.0;
             TreeGpuVertex {
+                fall: vertex.fall,
                 position: [vertex.x, vertex.z, vertex.y],
                 color: [r, g, b],
                 tex_coords: [vertex.u1, vertex.v1],
@@ -2756,6 +2788,7 @@ mod tests {
     #[test]
     fn tree_gpu_upload_preserves_native_sway_and_darken_registers() {
         let cpu = [TreeVertexXyznduv1 {
+            fall: [0.; 2],
             x: 2.0,
             y: 4.0,
             z: 3.0,

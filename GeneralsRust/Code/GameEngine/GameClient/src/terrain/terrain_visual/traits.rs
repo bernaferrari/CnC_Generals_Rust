@@ -539,6 +539,11 @@ impl TreeGpuVertexDynamic {
                     shader_location: 5,
                     format: wgpu::VertexFormat::Float32,
                 },
+                wgpu::VertexAttribute {
+                    offset: std::mem::offset_of!(TreeGpuVertexDynamic, fall) as wgpu::BufferAddress,
+                    shader_location: 3,
+                    format: wgpu::VertexFormat::Float32x2,
+                },
             ],
         }
     }

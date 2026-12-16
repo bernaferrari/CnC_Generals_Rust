@@ -3,6 +3,7 @@ struct TreeVertex {
     @location(0) position: vec3<f32>,
     @location(1) color: vec3<f32>,
     @location(2) tex_coords: vec2<f32>,
+    @location(3) fall: vec2f,
     @location(4) sway_index: f32,
     @location(5) darkening: f32,
     @location(6) base_z: f32,
@@ -13,6 +14,7 @@ struct VertexOutput {
     @location(0) color: vec3<f32>,
     @location(1) tex_coords: vec2<f32>,
     @location(2) world_xz: vec2<f32>,
+    @location(3) fall: vec2f,
 }
 
 @group(0) @binding(0)
@@ -60,7 +62,7 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
             let flutter = sin(5.7 * camera.time + phase * 3.0 + height_above_base * 0.72);
             let limb = vec3f(-wave.z, 0.0, wave.x);
             position += crown * height_above_base * (wave * (0.19 * gust) + limb * (0.08 * flutter));
-            leaf_light += 0.05 * crown * flutter * saturate(length(wave) * 12.0);
+            leaf_light += (1. - vertex.fall.x) * 0.05 * crown * flutter * saturate(length(wave) * 12.0);
         }
         if (crown > 0.0) {
             var bend = vec2f(0.0);
@@ -88,6 +90,9 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
         }
         leaf_light *= mix(0.92, 1.04, crown);
     }
+    // Grounded branches stop moving with the breeze but still receive light.
+    out.fall = vertex.fall;
+    position = mix(position, vertex.position, vertex.fall.x);
     out.clip_position = camera.view_proj * vec4<f32>(position, 1.0);
     out.color = vertex.color * (vertex.darkening * leaf_light);
     if ((mode & 16u) != 0u) {
@@ -109,5 +114,21 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     if (tex.a < 96.0 / 255.0) {
         discard;
     }
-    return vec4<f32>(tex.rgb * in.color * fog_light, tex.a);
+    var albedo = tex.rgb;
+    if (in.fall.x > 0.) {
+        // Anchor the fracture and bark to the mesh, so they follow the log
+        // through a bounce. Keep the atlas alpha and snowy branch tips.
+        let along = in.fall.y;
+        let grain = sin(dot(in.tex_coords, vec2f(973., 431.)) + along * 13.);
+        let split = 0.042 + 0.015 * grain + 0.009 * sin(31. * grain);
+        let wood = 1. - smoothstep(split - 0.009, split + 0.009, along);
+        let bark = vec3f(0.39, 0.285, 0.205) * (0.63 + 0.68 * albedo.g + 0.10 * grain);
+        let heartwood = vec3f(0.84, 0.63, 0.39) * (0.92 + 0.08 * grain);
+        let stem = mix(bark, heartwood, wood);
+        let foliage = albedo * mix(vec3f(0.68, 0.60, 0.49), vec3f(0.94, 0.92, 0.89),
+            smoothstep(0.20, 0.83, along));
+        let resting = mix(stem, foliage, smoothstep(0.14, 0.32, along));
+        albedo = mix(albedo, resting, in.fall.x);
+    }
+    return vec4<f32>(albedo * in.color * fog_light, tex.a);
 }
