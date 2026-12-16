@@ -727,6 +727,11 @@ pub struct Object {
     /// as a 30x per-frame teleport on waypoint-leg arrival frames.
     #[serde(skip)]
     pub(crate) horizontal_stepped_frame: Option<u32>,
+    /// Enhanced ground response under this body for the contact about to
+    /// run, as a change to the authored stiffness (0 = authored). Stamped
+    /// from world state before every contact step; never saved.
+    #[serde(skip)]
+    pub(crate) ground_rebound_bias: f32,
     /// C++ `AIUpdateInterface::m_repulsor2` — prior safe-path threat.
     #[serde(default)]
     pub safe_path_repulsor2: Option<ObjectId>,

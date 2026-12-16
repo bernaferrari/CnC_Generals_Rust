@@ -38,6 +38,8 @@ mod motion_sweep;
 mod street_traffic;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod street_tests;
+#[cfg(test)]
+mod ground_rebound_tests;
 mod world_contacts;
 mod physics;
 mod presence;

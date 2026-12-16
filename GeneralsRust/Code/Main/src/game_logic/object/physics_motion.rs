@@ -659,7 +659,7 @@ impl Object {
         let vy = self.movement.velocity.y;
         let mut desired_accel_y = 0.0;
         if old_y > ground_y && vy < 0.0 {
-            let stiffness = self.physics_ground_stiffness();
+            let stiffness = self.physics_ground_rebound();
             desired_accel_y = vy.abs() * stiffness;
         }
         self.apply_ypr_damping(Self::BOUNCE_YPR_DAMPING);

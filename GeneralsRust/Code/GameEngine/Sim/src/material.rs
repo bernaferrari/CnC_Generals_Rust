@@ -179,6 +179,16 @@ impl Material {
         1. - 0.35 * wetness.clamp(0., 1.) * (1. - self.props().porosity)
     }
 
+    /// Rebound of a falling body relative to the authored ground stiffness,
+    /// which assumes ordinary soil. Hard ground returns more, sand, snow and
+    /// mud swallow the impact, and water in the pores deadens any of them.
+    pub fn ground_rebound(self, wetness: f32) -> f32 {
+        let soil = Self::Soil.props().restitution;
+        let props = self.props();
+        (props.restitution / soil).sqrt().clamp(0.5, 1.6)
+            * (1. - 0.3 * wetness.clamp(0., 1.) * props.porosity)
+    }
+
     /// Soft surfaces deform, hold tracks and throw a dense plume.
     pub fn is_loose_ground(self) -> bool {
         matches!(self, Material::Soil | Material::Sand | Material::Snow | Material::Mud)
@@ -398,5 +408,18 @@ mod tests {
             assert!(a.traction_on(ground, 1.) <= t);
         }
         assert!(a.traction_on(Material::Concrete, 0.) > a.traction_on(Material::Sand, 0.));
+    }
+
+    #[test]
+    fn hard_ground_returns_more_of_a_fall_than_loose_or_wet_ground() {
+        let r = |m: Material| m.ground_rebound(0.);
+        assert_eq!(r(Material::Soil), 1.);
+        assert!(r(Material::Concrete) > r(Material::Turf) && r(Material::Turf) > r(Material::Soil));
+        assert!(r(Material::Soil) > r(Material::Sand) && r(Material::Sand) > r(Material::Mud));
+        assert!(Material::Sand.ground_rebound(1.) < r(Material::Sand));
+        assert_eq!(Material::Metal.ground_rebound(1.), r(Material::Metal), "no pores, no water");
+        for m in Material::ALL {
+            assert!((0.3..=1.6).contains(&m.ground_rebound(1.)), "{m:?}");
+        }
     }
 }

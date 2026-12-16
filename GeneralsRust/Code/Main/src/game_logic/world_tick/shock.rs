@@ -237,12 +237,14 @@ impl GameLogic {
                 continue;
             }
             let motion = self.swept_motion_start(id, ground_y, &mut travel_pass);
-            if let Err(err) = self.drive_owned_contact_with_effects(
+            let driven = self.drive_owned_contact_with_effects(
                 id,
                 motion,
                 Object::step_motion_contact_with_effects,
                 effects,
-            ) {
+            );
+            self.clear_ground_rebound(id);
+            if let Err(err) = driven {
                 result = Err(err);
                 break;
             }
@@ -532,12 +534,15 @@ impl GameLogic {
                 .lookup(&id)
                 .is_some_and(|o| o.shock.stun_frames > 0)
             {
-                self.drive_owned_contact_with_effects(
+                self.stamp_ground_rebound(id);
+                let driven = self.drive_owned_contact_with_effects(
                     id,
                     crate::game_logic::object::StunContact::Start,
                     Object::step_stun_contact_with_effects,
                     effects,
-                )?;
+                );
+                self.clear_ground_rebound(id);
+                driven?;
             }
             if let Some(o) = self.objects.get_mut(&id) {
                 while let Some((name, vol)) = o.take_bounce_audio_pending() {

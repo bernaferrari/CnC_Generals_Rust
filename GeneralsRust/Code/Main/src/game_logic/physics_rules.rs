@@ -83,6 +83,15 @@ impl super::Object {
     pub(crate) fn physics_ground_stiffness(&self) -> f32 {
         self.physics_rules.ground_stiffness.clamp(0.01, 0.99)
     }
+    /// Ground rebound for a landing. Classic stamps a zero bias, leaving the
+    /// authored stiffness; Enhanced scales it by the ground material, never
+    /// past the original clamp, so a landing can not gain energy.
+    pub(crate) fn physics_ground_rebound(&self) -> f32 {
+        if self.ground_rebound_bias == 0. {
+            return self.physics_ground_stiffness();
+        }
+        (self.physics_ground_stiffness() * (1. + self.ground_rebound_bias)).clamp(0.01, 0.99)
+    }
     /// CPP PhysicsUpdate1339–1345 uses the same consumption clamp.
     pub(crate) fn physics_structure_stiffness(&self) -> f32 {
         self.physics_rules.structure_stiffness.clamp(0.01, 0.99)

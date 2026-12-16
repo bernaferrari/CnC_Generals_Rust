@@ -899,7 +899,7 @@ impl Object {
         }
         let vy = self.movement.velocity.y;
         let bounce = if old_y > ground_y && vy < 0.0 {
-            vy.abs() * self.physics_ground_stiffness()
+            vy.abs() * self.physics_ground_rebound()
         } else {
             0.0
         };

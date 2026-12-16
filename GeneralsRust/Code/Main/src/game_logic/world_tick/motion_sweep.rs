@@ -631,6 +631,37 @@ impl GameLogic {
         step.end
     }
 
+    /// Stamp the ground response for the contact this body is about to run.
+    /// Enhanced reads the saved map material (and its rain) under a body on
+    /// the ground layer; water under the hull swallows most of a fall.
+    /// Classic, decks and unmapped ground keep the authored stiffness.
+    pub(super) fn stamp_ground_rebound(&mut self, id: ObjectId) {
+        let Some(o) = self.objects.get(&id) else { return };
+        let mut bias = 0.;
+        if self.motion_rules.enhanced()
+            && o.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && let Some(map) = &self.ground_surface
+        {
+            let p = o.get_position();
+            if self.is_underwater_at(p) {
+                bias = 0.25 - 1.;
+            } else if let Some(material) = map.at(p.x, p.z) {
+                bias = material.ground_rebound(map.moisture.get(material)) - 1.;
+            }
+        }
+        if let Some(o) = self.objects.get_mut(&id) {
+            o.ground_rebound_bias = bias;
+        }
+    }
+
+    /// Every other landing path (scripts, payload drops) keeps the authored
+    /// stiffness, and a restored world never inherits a stamped value.
+    pub(super) fn clear_ground_rebound(&mut self, id: ObjectId) {
+        if let Some(o) = self.objects.get_mut(&id) {
+            o.ground_rebound_bias = 0.;
+        }
+    }
+
     pub(super) fn swept_motion_start(
         &mut self,
         id: ObjectId,
@@ -638,6 +669,7 @@ impl GameLogic {
         pass: &mut TravelPass,
     ) -> crate::game_logic::object::MotionContact {
         use crate::game_logic::object::MotionContact;
+        self.stamp_ground_rebound(id);
         let o = &self.objects[&id];
         if !self.sweeps_actor(o) || o.is_kind_of(KindOf::Immobile) {
             return MotionContact::Start(ground);
