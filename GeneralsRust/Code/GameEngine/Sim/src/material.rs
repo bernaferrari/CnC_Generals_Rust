@@ -205,6 +205,28 @@ impl Material {
             * (1. - 0.3 * wetness.clamp(0., 1.) * props.porosity)
     }
 
+    /// Material of a thrown debris chunk from its model name. Retail W3D
+    /// names lead with a side letter, then V for vehicles and B for
+    /// buildings; anything else falls back to the words in the name.
+    /// Unknown chunks keep the authored behaviour.
+    pub fn classify_debris(model: &str) -> Option<Self> {
+        let lower = model.to_ascii_lowercase();
+        match lower.as_bytes() {
+            [b'a' | b'n' | b'u' | b'c', b'v', ..] => return Some(Material::Metal),
+            [b'a' | b'n' | b'u' | b'c', b'b', ..] => return Some(Material::Concrete),
+            _ => {}
+        }
+        let named = Self::classify_body(&lower);
+        (named != Material::Soil).then_some(named)
+    }
+
+    /// Rebound of a thrown chunk relative to the authored stiffness, which
+    /// was tuned on masonry rubble: metal rings back up, wood and flesh
+    /// land dead.
+    pub fn body_rebound(self) -> f32 {
+        (self.props().restitution / Material::Concrete.props().restitution).sqrt().clamp(0.6, 1.3)
+    }
+
     /// Soft surfaces deform, hold tracks and throw a dense plume.
     pub fn is_loose_ground(self) -> bool {
         matches!(self, Material::Soil | Material::Sand | Material::Snow | Material::Mud)
@@ -449,5 +471,17 @@ mod tests {
         for m in Material::ALL {
             assert!((0.5..=1.).contains(&m.footing(1.)), "{m:?}");
         }
+    }
+
+    #[test]
+    fn debris_chunks_take_their_material_from_the_model_name() {
+        assert_eq!(Material::classify_debris("AVTankDebris1"), Some(Material::Metal));
+        assert_eq!(Material::classify_debris("NBBarracks_D"), Some(Material::Concrete));
+        assert_eq!(Material::classify_debris("DebrisBarrel"), Some(Material::Metal));
+        assert_eq!(Material::classify_debris("WoodCrateChunk"), Some(Material::Wood));
+        assert_eq!(Material::classify_debris("GenericChunk"), None);
+        assert_eq!(Material::Concrete.body_rebound(), 1.);
+        assert!(Material::Metal.body_rebound() > 1.);
+        assert!(Material::Wood.body_rebound() < 1.);
     }
 }

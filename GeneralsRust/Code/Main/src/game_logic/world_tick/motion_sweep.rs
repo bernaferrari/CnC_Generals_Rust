@@ -637,18 +637,26 @@ impl GameLogic {
     /// Classic, decks and unmapped ground keep the authored stiffness.
     pub(super) fn stamp_ground_rebound(&mut self, id: ObjectId) {
         let Some(o) = self.objects.get(&id) else { return };
-        let mut bias = 0.;
-        if self.motion_rules.enhanced()
-            && o.pathfind_layer == PathfindLayerEnum::Ground as u8
-            && let Some(map) = &self.ground_surface
-        {
-            let p = o.get_position();
-            if self.is_underwater_at(p) {
-                bias = 0.25 - 1.;
-            } else if let Some(material) = map.at(p.x, p.z) {
-                bias = material.ground_rebound(map.moisture.get(material)) - 1.;
+        let mut rebound = 1.;
+        if self.motion_rules.enhanced() && o.pathfind_layer == PathfindLayerEnum::Ground as u8 {
+            if let Some(map) = &self.ground_surface {
+                let p = o.get_position();
+                if self.is_underwater_at(p) {
+                    rebound = 0.25;
+                } else if let Some(material) = map.at(p.x, p.z) {
+                    rebound = material.ground_rebound(map.moisture.get(material));
+                }
+            }
+            // A thrown chunk answers with its own material: metal clangs back
+            // up, masonry keeps the authored bounce.
+            if let Some(chunk) = o.debris_draw.as_ref()
+                && let Some(material) =
+                    generals_sim::material::Material::classify_debris(&chunk.model_name)
+            {
+                rebound *= material.body_rebound();
             }
         }
+        let bias = rebound - 1.;
         if let Some(o) = self.objects.get_mut(&id) {
             o.ground_rebound_bias = bias;
         }
