@@ -222,7 +222,7 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     var scatter_gain = 1.;
     switch in.material {
         case 1u: { rim = mix(vec3f(0.26, 0.17, 0.09), vec3f(0.31, 0.37, 0.13), debris); }
-        case 2u: { rim = vec3f(0.71, 0.55, 0.34); scatter_gain = 0.18; }
+        case 2u: { rim = vec3f(0.76, 0.62, 0.42); scatter_gain = 1.0; }
         case 3u: { rim = vec3f(0.79, 0.83, 0.89); scatter_gain = 0.38; }
         case 4u: { rim = vec3f(0.44, 0.43, 0.41); scatter_gain = 1.2; }
         case 5u: { rim = vec3f(0.58, 0.56, 0.52); scatter_gain = 0.95; }
@@ -260,19 +260,25 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         opacity = saturate(opacity + concrete_crack * 0.28);
     }
     if scatter > 0.001 {
-        let grid = in.world.xz * 0.39 + seed * 43.;
+        let grid = in.world.xz * select(0.39, 0.68, sand) + seed * 43.;
         let cell = floor(grid);
         let jitter = vec2f(surface_noise(cell), surface_noise(cell.yx + 17.));
         let q = fract(grid) - 0.5 - jitter * 0.44;
         let side = dot(q, vec2f(-0.6, 0.8));
-        let size = 0.13 + 0.12 * jitter.x;
+        let size = select(0.13 + 0.12 * jitter.x, 0.11 + 0.045 * jitter.x, sand);
         let width = 0.026 + 0.12 * scale;
-        let chip = 1. - smoothstep(size - width, size + width, max(abs(q.x), abs(q.y)) + abs(side) * 0.32);
+        let chip_shape = max(abs(q.x), abs(q.y)) + abs(side) * 0.32;
+        let clump_shape = length(q * vec2f(1.08, 0.92)) + 0.08 * surface_noise(cell * 3.1);
+        let chip = 1. - smoothstep(size - width, size + width, select(chip_shape, clump_shape, sand));
         let shadow = 1. - smoothstep(size, size + width, length(q + vec2f(-0.050, 0.064)));
-        let cover = saturate(scatter_gain * edge * scatter * max(chip, shadow * 0.65));
-        let stone = rim * (0.82 + 0.36 * sign(side) + jitter.y * 0.43);
+        let ejecta = select(1., 0.45 + 0.55 * flank, sand);
+        let cover = saturate(scatter_gain * ejecta * edge * scatter
+            * max(chip, shadow * select(0.65, 0.0, sand)));
+        let stone = rim * select(0.82 + 0.36 * sign(side) + jitter.y * 0.43,
+            1.06 + 0.12 * sign(side) + jitter.y * 0.10, sand);
+        let shaded_ground = select(vec3f(0.06), rim * vec3f(0.88, 0.84, 0.78), sand);
         let combined = cover + opacity * (1. - cover);
-        result = mix(result, mix(vec3f(0.06), stone, chip), cover / max(0.001, combined));
+        result = mix(result, mix(shaded_ground, stone, chip), cover / max(0.001, combined));
         opacity = combined;
     }
     return vec4f(overlay_light(in.world, result, result * in.color), opacity);

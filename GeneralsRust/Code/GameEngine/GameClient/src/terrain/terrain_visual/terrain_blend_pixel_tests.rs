@@ -467,6 +467,25 @@ fn render_live_terrain_visual_with_transform_and_size(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn write_bgra_png(path: &std::path::Path, pixels: &[u8], width: u32, height: u32) {
+    let stride = ((width * 4).div_ceil(256) * 256) as usize;
+    let width = width as usize;
+    let height = height as usize;
+    let mut rgba = vec![0; width * height * 4];
+    for row in 0..height {
+        for column in 0..width {
+            let source = row * stride + column * 4;
+            let target = (row * width + column) * 4;
+            rgba[target] = pixels[source + 2];
+            rgba[target + 1] = pixels[source + 1];
+            rgba[target + 2] = pixels[source];
+            rgba[target + 3] = pixels[source + 3];
+        }
+    }
+    image::save_buffer(path, &rgba, width as u32, height as u32, image::ColorType::Rgba8).unwrap();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native wgpu device for offscreen readback"]
 fn live_terrain_quarters_sample_the_authored_pixels_at_a_chunk_seam() {
@@ -2467,6 +2486,118 @@ fn authored_tank_tracks_draw_in_used_order_and_fade_on_the_receiving_clock() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn sand_scorch_displaces_grains_into_an_irregular_depression_and_classic_is_unchanged() {
+    let (device, queue) = terrain_pixel_device();
+    let transform = Mat4::from_cols_array_2d(&[
+        [0.05, 0.0, 0.0, 0.0], [0.0, 0.0, -0.02, 0.0],
+        [0.0, 0.05, 0.0, 0.0], [-2.0, -2.0, 0.5, 1.0],
+    ]);
+    let render = |class: &str, rgb: [u8; 3], enhanced: bool, expected, size: u32| {
+        let classes = [(TerrainSourceTileClass {
+            first_tile: 0, num_tiles: 1, width: 1, name: class.into(),
+        }, rgb)];
+        let mut visual = live_terrain_visual(
+            &device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0,
+        );
+        visual.create_road_pipeline(&device).unwrap();
+        visual.set_surface_detail(enhanced, false);
+        assert_eq!(visual.impact_surface_at(40., 40.), expected);
+        assert!(visual.add_scorch([40.0, 40.0, 0.0], 16.0, 0));
+        visual.update_scorch_meshes(&device);
+        render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, transform, size, size)
+    };
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    let sand = render("BeachSand", [188, 155, 103], true, ImpactSurface::Sand, 256);
+    let soil = render("Dirt", [113, 82, 49], true, ImpactSurface::Soil, 256);
+    assert_ne!(
+        render("BeachSand", [128, 128, 128], true, ImpactSurface::Sand, 64),
+        render("Dirt", [128, 128, 128], true, ImpactSurface::Soil, 64)
+    );
+    assert_eq!(
+        render("BeachSand", [128, 128, 128], false, ImpactSurface::Sand, 64),
+        render("Dirt", [128, 128, 128], false, ImpactSurface::Soil, 64)
+    );
+    if let Some(directory) = std::env::var_os("GENERALS_SCORCH_REVIEW_DIR") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        write_bgra_png(&directory.join("sand-scorch.png"), &sand, 256, 256);
+        write_bgra_png(&directory.join("soil-scorch.png"), &soil, 256, 256);
+    }
+
+    let stride = 256 * 4;
+    let luma = |pixels: &[u8], column: usize, row: usize| {
+        let i = row * stride + column * 4;
+        (f32::from(pixels[i]) + f32::from(pixels[i + 1]) + f32::from(pixels[i + 2])) / 3.
+    };
+    let region = |pixels: &[u8], x0: usize, y0: usize, x1: usize, y1: usize| {
+        let mut values = Vec::new();
+        let mut gradient = 0.;
+        for row in y0 + 1..y1 {
+            for column in x0 + 1..x1 {
+                let value = luma(pixels, column, row);
+                values.push(value);
+                gradient += (value - luma(pixels, column - 1, row)).abs()
+                    + (value - luma(pixels, column, row - 1)).abs();
+            }
+        }
+        let mean = values.iter().sum::<f32>() / values.len() as f32;
+        let variance = values.iter().map(|value| (value - mean).powi(2)).sum::<f32>()
+            / values.len() as f32;
+        let minimum = values.iter().copied().fold(f32::INFINITY, f32::min);
+        let maximum = values.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        (mean, variance.sqrt(), gradient / (2. * values.len() as f32), minimum, maximum)
+    };
+    let (_, apron_sd, apron_gradient, apron_min, apron_max) = region(&sand, 52, 62, 92, 102);
+    let (far_mean, far_sd, far_gradient, _, _) = region(&sand, 200, 10, 240, 50);
+    let (center_mean, _, _, _, _) = region(&sand, 100, 100, 160, 165);
+    assert!(
+        apron_gradient > far_gradient * 1.35,
+        "granular apron {apron_gradient}, undisturbed sand {far_gradient}",
+    );
+    assert!(
+        apron_sd > far_sd + 1.,
+        "settled grains should break up the apron: apron sd {apron_sd}, undisturbed sd {far_sd}",
+    );
+    assert!(
+        apron_min + 25. < far_mean && apron_max > far_mean,
+        "displaced sand should add both shadowed and exposed grains: apron {apron_min}..{apron_max}, undisturbed mean {far_mean}",
+    );
+    let sand_depth = far_mean - center_mean;
+    assert!(sand_depth > 20., "sand depression contrast {sand_depth}");
+
+    let (soil_far_mean, _, _, _, _) = region(&soil, 200, 10, 240, 50);
+    let (soil_center_mean, _, _, _, _) = region(&soil, 100, 100, 160, 165);
+    let soil_depth = soil_far_mean - soil_center_mean;
+    assert!(
+        sand_depth > soil_depth + 5.,
+        "yielding sand should excavate more than soil: sand {sand_depth}, soil {soil_depth}",
+    );
+
+    let threshold = far_mean - 12.;
+    let mut count = 0usize;
+    let mut sum_x = 0.;
+    let mut sum_y = 0.;
+    for row in 70..190 {
+        for column in 65..200 {
+            if luma(&sand, column, row) < threshold {
+                count += 1;
+                sum_x += column as f32;
+                sum_y += row as f32;
+            }
+        }
+    }
+    assert!(count > 1_000, "depression pixel count {count}");
+    let centroid_x = sum_x / count as f32 - 128.;
+    let centroid_y = sum_y / count as f32 - 128.;
+    assert!(
+        centroid_x < -2. && centroid_y > 1.5,
+        "the depression should be irregular rather than centred: ({centroid_x}, {centroid_y})",
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn concrete_scorch_fractures_are_actual_pixels_and_classic_is_unchanged() {
     let (device, queue) = terrain_pixel_device();
     let transform = Mat4::from_cols_array_2d(&[
@@ -2512,32 +2643,15 @@ fn concrete_scorch_fractures_are_actual_pixels_and_classic_is_unchanged() {
         mark("Dirt", Some("PavedRoad"), false, ImpactSurface::Concrete, 64),
         mark("RockyCliff", None, false, ImpactSurface::Stone, 64)
     );
-    let write_png = |path: &std::path::Path, pixels: &[u8], width: u32, height: u32| {
-        let stride = ((width * 4).div_ceil(256) * 256) as usize;
-        let width = width as usize;
-        let height = height as usize;
-        let mut rgba = vec![0; width * height * 4];
-        for row in 0..height {
-            for column in 0..width {
-                let source = row * stride + column * 4;
-                let target = (row * width + column) * 4;
-                rgba[target] = pixels[source + 2];
-                rgba[target + 1] = pixels[source + 1];
-                rgba[target + 2] = pixels[source];
-                rgba[target + 3] = pixels[source + 3];
-            }
-        }
-        image::save_buffer(path, &rgba, width as u32, height as u32, image::ColorType::Rgba8).unwrap();
-    };
     if let Some(directory) = std::env::var_os("GENERALS_SCORCH_REVIEW_DIR") {
         let directory = std::path::PathBuf::from(directory);
         std::fs::create_dir_all(&directory).unwrap();
         let concrete_large = mark("Dirt", Some("PavedRoad"), true, ImpactSurface::Concrete, 256);
         let stone_large = mark("RockyCliff", None, true, ImpactSurface::Stone, 256);
-        write_png(&directory.join("concrete-scorch.png"), &concrete, 64, 64);
-        write_png(&directory.join("stone-scorch.png"), &stone, 64, 64);
-        write_png(&directory.join("concrete-scorch-large.png"), &concrete_large, 256, 256);
-        write_png(&directory.join("stone-scorch-large.png"), &stone_large, 256, 256);
+        write_bgra_png(&directory.join("concrete-scorch.png"), &concrete, 64, 64);
+        write_bgra_png(&directory.join("stone-scorch.png"), &stone, 64, 64);
+        write_bgra_png(&directory.join("concrete-scorch-large.png"), &concrete_large, 256, 256);
+        write_bgra_png(&directory.join("stone-scorch-large.png"), &stone_large, 256, 256);
     }
 
     let luma = |pixels: &[u8], column: usize, row: usize| {
