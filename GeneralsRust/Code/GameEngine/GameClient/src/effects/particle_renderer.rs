@@ -130,18 +130,15 @@ pub struct ParticleUniforms {
 }
 
 // Only particle draws use the light tail. Decals and heat retain the camera ABI.
-#[repr(C)]
-#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable, Default)]
-struct ScatterLight {
-    center_inv_range: [f32; 4],
-    rgb: [f32; 4],
-}
+use crate::terrain::terrain_visual::SurfacePulses;
+#[cfg(test)]
+use crate::terrain::terrain_visual::ScatterLight;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct ParticleViewUpload {
     camera: ParticleUniforms,
-    lights: [ScatterLight; 4],
+    lights: SurfacePulses,
 }
 
 impl Default for ParticleUniforms {
@@ -972,6 +969,7 @@ impl ParticleRenderer {
         let vertex_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Vertex Shader"),
             source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../shaders/surface_lights.wgsl"),
                 include_str!("shaders/particle_view.wgsl"), "\n",
                 include_str!("shaders/particle_vertex.wgsl"),
             ).into()),
@@ -985,6 +983,7 @@ impl ParticleRenderer {
         let alpha_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Alpha Fragment Shader"),
             source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../shaders/surface_lights.wgsl"),
                 include_str!("shaders/particle_view.wgsl"), "\n",
                 include_str!("shaders/particle_contact.wgsl"), "\n",
                 include_str!("shaders/particle_alpha.wgsl"), "\n",
@@ -1003,6 +1002,7 @@ impl ParticleRenderer {
         let multiply_fragment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Particle Multiply Fragment Shader"),
             source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../shaders/surface_lights.wgsl"),
                 include_str!("shaders/particle_view.wgsl"), "\n",
                 include_str!("shaders/particle_multiply.wgsl"),
             ).into()),

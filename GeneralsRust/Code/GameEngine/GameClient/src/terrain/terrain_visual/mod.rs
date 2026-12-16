@@ -73,6 +73,7 @@ include!("impl_core.rs");
 include!("impl_roads.rs");
 include!("impl_lighting.rs");
 mod flow_grid;
+pub(crate) use flow_grid::{ScatterLight, SurfacePulses};
 pub use flow_grid::SurfaceView;
 mod airflow;
 pub use airflow::SurfaceAirflow;

@@ -350,7 +350,7 @@ impl TerrainVisualImpl {
                 fog_range,
                 grid_tiles: self.grid_tiles,
                 grid_row: self.grid_row,
-                pulses: self.surface_pulses(),
+                pulses: self.surface_pulses(camera_position),
                 wakes: self.surface_wakes,
                 coastal_rocks: self.coastal_rocks,
                 wash: self.surface_history.samples,
@@ -424,13 +424,6 @@ impl TerrainVisual for TerrainVisualImpl {
     fn set_terrain_tracks_detail(&mut self) {
         TerrainVisualImpl::set_terrain_tracks_detail(self);
     }
-}
-
-#[repr(C)]
-#[derive(Debug, Default, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
-struct SurfacePulses {
-    lights: [[[f32; 4]; 2]; 4],
-    inner_radii: [f32; 4],
 }
 
 /// Terrain uniform data for shaders

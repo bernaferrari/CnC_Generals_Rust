@@ -251,7 +251,7 @@ pub struct ParticleRenderFrame {
     /// C++ W3DParticleSys.cpp:328 — capped source point-group count (not layer instances).
     pub(super) source_particle_count: usize,
     pub(super) preparation_time: std::time::Duration,
-    pub(super) scatter: [ScatterLight; 4],
+    pub(super) scatter: SurfacePulses,
     heat_smudges: Vec<crate::effects::heat_haze::HeatHazeSmudge>,
 }
 
@@ -293,14 +293,21 @@ impl ParticleRenderer {
     pub fn scene_accents(
         &mut self,
         frame: &mut ParticleRenderFrame,
+        mirror: Option<&mut ParticleRenderFrame>,
         authored: &[crate::fx_list::DisplayDynamicLight],
         tick: u32,
         heat: bool,
     ) -> Vec<crate::fx_list::DisplayDynamicLight> {
-        frame.scene_accents(authored, tick, heat, |name| {
+        let lights = frame.scene_accents(authored, tick, heat, |name| {
             self.ensure_authored_texture_loaded(name);
             self.retail_field_textures.contains(name)
-        })
+        });
+        // A reflected particle receives the same world light. Do not emit
+        // another flash, reselect sources or duplicate heat distortion.
+        if let Some(mirror) = mirror {
+            mirror.scatter = frame.scatter;
+        }
+        lights
     }
 }
 
@@ -316,6 +323,8 @@ impl ParticleRenderFrame {
         use crate::effects::heat_haze::HeatHazeSmudge;
         let mut lights: Vec<DisplayDynamicLight> = Vec::new();
         let heat_limit = self.heat_smudges.len() + 12;
+        // Bound synthetic emitters separately from the authored scene.
+        const MAX_ACCENTS: usize = 12;
         for batch in &self.batches {
             let fireball = batch.field == FieldShader::Fireball;
             let burst = fireball || matches!(batch.field, FieldShader::Burst { .. });
@@ -325,7 +334,7 @@ impl ParticleRenderFrame {
             let luminous = batch.verify_artwork
                 && (burst || combustion || matches!(batch.field, FieldShader::Flame { .. }));
             let shimmer = heat && (batch.heat.is_some() || (burst && batch.verify_artwork)) && self.heat_smudges.len() < heat_limit;
-            if !(shimmer || (luminous && lights.len() < 4)) || !retail(&batch.texture_name) {
+            if !(shimmer || (luminous && lights.len() < MAX_ACCENTS)) || !retail(&batch.texture_name) {
                 continue;
             }
             // One representative per emitter. Old, transparent debris cannot
@@ -359,7 +368,7 @@ impl ParticleRenderFrame {
                     opacity: strength * if jet { 0.32 } else { 0.22 },
                 });
             }
-            if !luminous || lights.len() >= 4 { continue; }
+            if !luminous || lights.len() >= MAX_ACCENTS { continue; }
             let range = if fireball { (v.size[0] * 3.2).clamp(88., 280.) }
                         else if burst || combustion { (v.size[0] * 2.4).clamp(28., 96.) }
                         else { (v.size[0] * 1.7).clamp(22., 52.) };
@@ -383,16 +392,7 @@ impl ParticleRenderFrame {
         }
         // Use the same short-lived lights as the terrain. Rebuild on every
         // submission so paused frames and camera changes never accumulate tint.
-        self.scatter = Default::default();
-        let visible = authored.iter().chain(&lights).filter(|light| {
-            light.enabled && light.far_atten_end.is_finite() && light.far_atten_end > 0.01
-                && Vec3::from(light.pos).is_finite() && Vec3::from(light.color).is_finite()
-                && Vec3::from(light.color).max_element() > 0.
-        });
-        for (slot, light) in self.scatter.iter_mut().zip(visible) {
-            slot.center_inv_range = Vec3::from(light.pos).extend(light.far_atten_end.recip()).to_array();
-            slot.rgb = Vec3::from(light.color).clamp(Vec3::ZERO, Vec3::ONE).extend(0.).to_array();
-        }
+        self.scatter = SurfacePulses::collect(authored.iter().chain(&lights), self.uniforms.camera_position);
         lights
     }
 
@@ -806,12 +806,12 @@ mod owned_info_tests {
         let lights = frame.scene_accents(&[], 1, false, |_| true);
         assert_eq!(lights.len(), 1);
         let flash = frame.scatter;
-        assert_eq!(flash[0].rgb[..3], lights[0].color);
-        assert_eq!(flash[1], ScatterLight::default());
+        assert_eq!(flash.lights[0].rgb[..3], lights[0].color);
+        assert_eq!(flash.lights[1], ScatterLight::default());
         let mut invalid = lights[0].clone();
         invalid.far_atten_end = f32::NAN;
         frame.scene_accents(&[invalid], 1, false, |_| false);
-        assert_eq!(frame.scatter, [ScatterLight::default(); 4]);
+        assert_eq!(frame.scatter, SurfacePulses::default());
         assert!(frame.heat_smudges.is_empty());
         assert!(frame.scene_accents(&lights, 1, true, |_| true).is_empty());
         assert_eq!(frame.scatter, flash);
@@ -829,7 +829,7 @@ mod owned_info_tests {
             }
         }
         frame.heat_smudges.clear();
-        assert_eq!(frame.scene_accents(&[], 1, true, |_| true).len(), 4);
+        assert_eq!(frame.scene_accents(&[], 1, true, |_| true).len(), 12);
         assert_eq!(frame.heat_smudges.len(), 12);
     }
 
@@ -1700,6 +1700,30 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     let chain_bytes = (0..8).map(|i| 4usize << (2 * i)).sum::<usize>();
     assert_eq!(renderer.stats.gpu_memory_used - before, chain_bytes);
     renderer.load_texture_image("EXPuddle.tga", &image, false).unwrap();
+    // A reflected view shares the main world's field and clears with it.
+    let mut scene = crate::fx_list::DisplayLightScene::default();
+    for i in 0..5 {
+        assert!(scene.create_pulse(crate::fx_list::DisplayLightPulse {
+            pos: [64. * i as f32, 0., 5.],
+            color: [0.3, 0.2, 0.1],
+            inner_radius: 10.,
+            outer_radius: 20.,
+            increase_frames: 0,
+            decay_frames: 5,
+        }));
+    }
+    let mut main = ParticleRenderFrame::prepare_owned(
+        &[], &ParticleUniforms::default(), false, &mut |_, _| unreachable!(),
+    );
+    let mut mirror = main.clone();
+    assert!(renderer.scene_accents(&mut main, Some(&mut mirror), scene.lights(), 2, true).is_empty());
+    assert_eq!(main.scatter, mirror.scatter);
+    assert_eq!(mirror.scatter.lights[4].center_inv_range[0], 256.);
+    assert!(renderer.scene_accents(&mut main, Some(&mut mirror), &[], 3, true).is_empty());
+    assert_eq!(mirror.scatter, SurfacePulses::default());
+
+    let preceding = std::cell::Cell::new(0usize);
+    let coincident = std::cell::Cell::new(1usize);
     let light = std::cell::Cell::new(ScatterLight::default());
     let hillside = std::cell::Cell::new(false);
     let copies = std::cell::Cell::new(1);
@@ -1773,7 +1797,12 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         }
         let first = frame.batches[0].vertices[0];
         frame.batches[0].vertices.resize(copies.get(), first);
-        frame.scatter[0] = light.get();
+        frame.scatter.lights[..preceding.get()].fill(ScatterLight {
+            center_inv_range: [512., 0., 0., 0.25],
+            rgb: [0., 1., 0., 0.],
+        });
+        frame.scatter.lights[preceding.get()..preceding.get() + coincident.get()].fill(light.get());
+        frame.scatter.index();
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
@@ -1896,11 +1925,40 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             }
         }
     }
+    // Hold the soot geometry fixed. A fifth local light still contributes,
+    // with diminishing returns, and never thickens the smoke.
+    let mut last_energy = 0;
+    let mut previous_gain = u64::MAX;
+    let mut coverage = None;
+    light.set(ScatterLight { center_inv_range: [0., 0., 0., 0.25], rgb: [0.28, 0.09, 0.02, 0.] });
+    for count in 0..=5 {
+        coincident.set(count);
+        let pixels = draw(80, FieldShader::Plume { motion: 1., density: 1. }, "SmokeSmall");
+        let energy = pixels.chunks_exact(4).map(|p| p[0] as u64).sum::<u64>();
+        let alpha: Vec<_> = pixels.chunks_exact(4).map(|p| p[3]).collect();
+        assert_eq!(&alpha, coverage.get_or_insert_with(|| alpha.clone()));
+        if count > 0 {
+            assert!(energy > last_energy, "missing light {count}");
+            assert!(energy - last_energy < previous_gain);
+            previous_gain = energy - last_energy;
+        }
+        last_energy = energy;
+        if [0, 1, 5].contains(&count) && let Some(dir) = std::env::var_os("GENERALS_IMPACT_CAPTURE_DIR") {
+            let mut image = image::RgbaImage::from_raw(256, 256, pixels).unwrap();
+            for pixel in image.pixels_mut() { pixel[3] = 255; }
+            image.save(std::path::Path::new(&dir).join(format!("smoke-{count}.png"))).unwrap();
+        }
+    }
+    coincident.set(1);
+    light.set(ScatterLight::default());
     for style in [FieldShader::Plume { motion: 1., density: 1. }, FieldShader::Grit { motion: 1., density: 1. }] {
         let unlit = draw(80, style, "AnthraxFieldLarge");
         let mut flash = ScatterLight { center_inv_range: [0., 0., 0., 0.25], rgb: [1., 0., 0., 0.] };
         light.set(flash);
         let lit = draw(80, style, "AnthraxFieldLarge");
+        preceding.set(31);
+        assert_eq!(lit, draw(80, style, "AnthraxFieldLarge"));
+        preceding.set(0);
         assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).any(|(a,b)| a[0] > b[0]));
         assert!(lit.chunks_exact(4).zip(unlit.chunks_exact(4)).all(|(a,b)| a[1..] == b[1..]));
         flash.center_inv_range[0] = 20.;

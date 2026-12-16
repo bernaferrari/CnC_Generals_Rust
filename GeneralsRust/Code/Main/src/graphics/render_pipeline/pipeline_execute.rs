@@ -156,7 +156,11 @@ impl RenderPipeline {
             self.forward_pass.particle_renderer.as_mut(),
         ) {
             (Some(frame), Some(particles), Some(renderer)) => renderer.scene_accents(
-                &mut particles.scene, &frame.dynamic_lights, frame.frame.0, particles.use_heat,
+                &mut particles.scene,
+                particles.mirror.as_mut(),
+                &frame.dynamic_lights,
+                frame.frame.0,
+                particles.use_heat,
             ),
             _ => Vec::new(),
         };

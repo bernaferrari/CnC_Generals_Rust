@@ -79,17 +79,19 @@ fn vs_extra_blend(vertex: TerrainVertex) -> VertexOutput {
     var out = terrain_vertex(vertex);
     if ((u32(camera.position.w) & 4u) == 0u) { return out; }
     var lit = max(vertex.color.rgb, vec3f(terrain_color_floor));
-    for (var i = 0u; i < 4u; i++) {
-        let source = camera.pulses[i][0];
-        if (source.w == 0.) { break; }
-        let inner = camera.pulse_inner_radii[i];
+    var mask = surface_mask(vertex.position);
+    while (mask != 0u) {
+        let i = countTrailingZeros(mask);
+        mask &= mask - 1u;
+        let source = camera.pulses.lights[i].center_inv_range.xzyw;
+        let inner = camera.pulses.inner_radii[i / 4u][i % 4u];
         let delta = source.xyz - vertex.position;
         let dist = length(delta);
         let outer = 1. / source.w;
         if (inner < 0.1 || dist <= 0. || dist >= outer) { continue; }
         let fade = saturate((outer - dist) / max(outer - inner, 0.00001));
         let diffuse = saturate(dot(delta / dist, vertex.normal) * fade);
-        lit += (fade + diffuse) * camera.pulses[i][1].rgb;
+        lit += (fade + diffuse) * camera.pulses.lights[i].rgb.rgb;
     }
     out.color = vec4f(saturate(lit), vertex.color.a);
     return out;

@@ -1,8 +1,3 @@
-struct ScatterLight {
-    center_inv_range: vec4f,
-    rgb: vec4f,
-};
-
 struct ParticleUniforms {
     view_matrix: mat4x4<f32>,
     projection_matrix: mat4x4<f32>,
@@ -11,7 +6,7 @@ struct ParticleUniforms {
     screen_size: vec2<f32>,
     particle_count: u32,
     source_z_up: u32,
-    lights: array<ScatterLight, 4>,
+    pulses: SurfacePulses,
 };
 
 @group(0) @binding(0)
@@ -21,9 +16,12 @@ var<uniform> uniforms: ParticleUniforms;
 // attenuation after interpolation so a small source can light a large puff.
 fn incident(pos: vec3f) -> vec3f {
     var energy = vec3f(0.);
-    for (var i = 0u; i < 4u; i++) {
-        let light = uniforms.lights[i];
-        if light.center_inv_range.w == 0. { break; }
+    let cell = pulse_cell(pos.xy);
+    var mask = uniforms.pulses.cells[cell / 4u][cell % 4u];
+    while (mask != 0u) {
+        let i = countTrailingZeros(mask);
+        mask &= mask - 1u;
+        let light = uniforms.pulses.lights[i];
         let delta = (pos - light.center_inv_range.xyz) * light.center_inv_range.w;
         let falloff = saturate(1. - dot(delta, delta));
         energy += light.rgb.xyz * falloff * falloff * (0.85 + 0.95 * falloff * falloff);

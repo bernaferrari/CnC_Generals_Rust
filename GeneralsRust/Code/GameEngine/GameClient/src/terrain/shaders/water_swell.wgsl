@@ -153,10 +153,12 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
     let motion = (flags & 8u) != 0u;
     var color = base;
     var foam = 0.0;
-    for (var i = 0u; i < 4u; i++) {
-        let light = camera.pulses[i][0];
-        if (light.w == 0.0) { break; }
-        let pulse = camera.pulses[i][1];
+    var mask = surface_mask(p);
+    while (mask != 0u) {
+        let i = countTrailingZeros(mask);
+        mask &= mask - 1u;
+        let light = camera.pulses.lights[i].center_inv_range.xzyw;
+        let pulse = camera.pulses.lights[i].rgb;
         let delta = (p - light.xyz) * light.w;
         let d2 = dot(delta, delta);
         if (d2 < 1.0) {

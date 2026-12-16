@@ -20,23 +20,109 @@ impl FlowGrid {
                 break;
             }
             let reach = radius.abs() * spread;
-            let range = |v: f32| {
-                let lo = ((v - reach) / CELL).floor() as i32;
-                let hi = ((v + reach) / CELL).floor() as i32;
-                lo..=hi.min(lo.saturating_add(SIDE as i32 - 1))
-            };
-            for row in range(z) {
-                for col in range(x) {
-                    self.cells[row as usize & (SIDE - 1)][col as usize & (SIDE - 1)][layer] |=
-                        1 << i;
-                }
-            }
+            visit_cells(x, z, reach, |row, col| {
+                self.cells[row][col][layer] |= 1 << i
+            });
         }
     }
 
     pub(super) fn candidates(&self, point: Vec2) -> [u32; 4] {
         let cell = (point / CELL).floor().as_ivec2();
         self.cells[cell.y as usize & (SIDE - 1)][cell.x as usize & (SIDE - 1)]
+    }
+}
+
+fn visit_cells(x: f32, y: f32, reach: f32, mut visit: impl FnMut(usize, usize)) {
+    let range = |v: f32| {
+        let lo = ((v - reach) / CELL).floor() as i32;
+        let hi = ((v + reach) / CELL).floor() as i32;
+        lo..=hi.min(lo.saturating_add(SIDE as i32 - 1))
+    };
+    for row in range(y) {
+        for col in range(x) {
+            visit(row as usize & (SIDE - 1), col as usize & (SIDE - 1));
+        }
+    }
+}
+
+// Both particle and terrain shaders read this layout in source (Z-up) space.
+#[repr(C)]
+#[derive(Debug, Default, PartialEq, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct ScatterLight {
+    pub center_inv_range: [f32; 4],
+    pub rgb: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Debug, Default, PartialEq, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct SurfacePulses {
+    pub lights: [ScatterLight; CAPACITY],
+    inner_radii: [f32; CAPACITY],
+    cells: [[u32; SIDE]; SIDE],
+}
+
+impl SurfacePulses {
+    pub(crate) fn collect<'a>(
+        lights: impl IntoIterator<Item = &'a crate::fx_list::DisplayDynamicLight>,
+        eye: [f32; 3],
+    ) -> Self {
+        let mut field = Self::default();
+        let mut scores = [0.; CAPACITY];
+        let mut used = 0;
+        for light in lights {
+            let r = light.far_atten_end;
+            let color = Vec3::from(light.color);
+            let pos = Vec3::from(light.pos);
+            if !light.enabled
+                || !light.far_attenuation
+                || !r.is_finite()
+                || r <= 0.1
+                || !light.far_atten_start.is_finite()
+                || !pos.is_finite()
+                || !color.is_finite()
+                || color.max_element() <= 0.
+            {
+                continue;
+            }
+            // Approximate screen contribution only for overflow. Keep the
+            // normal scene order and never change the simulation's light list.
+            let score = color.max_element() / (1. + pos.distance_squared(eye.into()) / (r * r));
+            let slot = if used < CAPACITY {
+                used += 1;
+                used - 1
+            } else {
+                let mut weakest = 0;
+                for i in 1..CAPACITY {
+                    if scores[i] < scores[weakest] {
+                        weakest = i;
+                    }
+                }
+                if score <= scores[weakest] {
+                    continue;
+                }
+                weakest
+            };
+            scores[slot] = score;
+            let age = light.decay_frames.saturating_sub(light.cur_decay_frames);
+            field.inner_radii[slot] = light.far_atten_start;
+            field.lights[slot] = ScatterLight {
+                center_inv_range: pos.extend(r.recip()).to_array(),
+                rgb: color.extend(age as f32).to_array(),
+            };
+        }
+        field.index();
+        field
+    }
+
+    pub(crate) fn index(&mut self) {
+        self.cells = Default::default();
+        for (i, light) in self.lights.iter().enumerate() {
+            let [x, y, _, inv] = light.center_inv_range;
+            if inv <= 0. {
+                break;
+            }
+            visit_cells(x, y, inv.recip(), |row, col| self.cells[row][col] |= 1 << i);
+        }
     }
 }
 
@@ -103,6 +189,32 @@ impl SurfaceView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pulses_cover_negative_boundaries_and_both_ends_of_the_mask() {
+        use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+        let mut scene = DisplayLightScene::default();
+        for i in 0..CAPACITY {
+            assert!(scene.create_pulse(DisplayLightPulse {
+                pos: [i as f32 * 64. - 1024., -64., 8.],
+                color: [0.2, 0.5, 1.],
+                inner_radius: 10.,
+                outer_radius: 20.,
+                increase_frames: 0,
+                decay_frames: 10,
+            }));
+        }
+        let field = SurfacePulses::collect(scene.lights(), [0.; 3]);
+        for (i, light) in scene.lights().iter().enumerate() {
+            let x = (light.pos[0] / CELL) as i32;
+            for row in [6, 7] {
+                for col in [x - 1, x] {
+                    assert_ne!(field.cells[row][col as usize & 7] & (1 << i), 0);
+                }
+            }
+        }
+        assert_eq!(field.cells[0], [0; SIDE]);
+    }
 
     #[test]
     fn a_pan_changes_priority_without_reordering_visible_dust() {

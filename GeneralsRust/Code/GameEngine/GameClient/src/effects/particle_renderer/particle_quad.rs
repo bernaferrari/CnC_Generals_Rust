@@ -102,6 +102,7 @@ mod tests {
     fn live_particle_shader_accepts_both_coordinate_domains() {
         crate::test_support::ensure_ambient_host();
         let source = concat!(
+            include_str!("../../shaders/surface_lights.wgsl"),
             include_str!("../shaders/particle_view.wgsl"), "\n",
             include_str!("../shaders/particle_vertex.wgsl"),
         );

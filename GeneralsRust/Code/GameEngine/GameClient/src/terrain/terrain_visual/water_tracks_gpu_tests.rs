@@ -696,6 +696,16 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         let flash = draw(&mut visual, true);
         assert_ne!(flash, still);
         assert_eq!(flash[..4], still[..4]);
+        // A distant group hashes to the same cell. The local flash must
+        // survive both the last mask bit and overflow selection.
+        let mut remote = scene.lights()[0].clone();
+        remote.pos[0] += 1024.;
+        for count in [4, 31, 48] {
+            let mut crowded = vec![remote.clone(); count];
+            crowded.extend_from_slice(scene.lights());
+            visual.admit_dynamic_lights(&crowded);
+            assert_eq!(draw(&mut visual, true), flash, "remote count {count}");
+        }
         let mut pulses = scene.lights().to_vec();
         pulses[0].decay_frames = 40;
         pulses[0].cur_decay_frames = 34;
@@ -1721,7 +1731,7 @@ fn set_water_test_eye(
         [-1.0 - min.x * scale.x, -1.0 - min.y * scale.y, 0.5, 1.0],
     ]);
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(), wakes: visual.surface_wakes, coastal_rocks: visual.coastal_rocks, wash: visual.surface_history.samples,
+        pulses: visual.surface_pulses(eye), wakes: visual.surface_wakes, coastal_rocks: visual.coastal_rocks, wash: visual.surface_history.samples,
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),

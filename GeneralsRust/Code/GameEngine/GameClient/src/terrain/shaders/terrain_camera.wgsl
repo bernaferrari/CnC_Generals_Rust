@@ -13,11 +13,15 @@ struct Camera {
     grid_footprint: vec4<f32>,
     grid_tiles: array<vec4<u32>, 4>,
     grid_row: vec4<f32>,
-    pulses: array<array<vec4f, 2>, 4>,
-    pulse_inner_radii: vec4f,
+    pulses: SurfacePulses,
     wakes: array<vec4f, 32>,
     coastal_rocks: array<vec4f, 8>,
     wash: array<array<vec4f, 32>, 3>,
     wash_weights: vec4f,
     flow_cells: array<vec4u, 64>,
+}
+
+fn surface_mask(p: vec3f) -> u32 {
+    let cell = pulse_cell(p.xz);
+    return camera.pulses.cells[cell / 4u][cell % 4u];
 }

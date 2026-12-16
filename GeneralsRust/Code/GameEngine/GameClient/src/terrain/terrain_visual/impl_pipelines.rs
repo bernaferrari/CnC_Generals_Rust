@@ -1,4 +1,5 @@
 const ROAD_SHADER: &str = concat!(
+    include_str!("../../shaders/surface_lights.wgsl"),
     include_str!("../shaders/terrain_camera.wgsl"),
     include_str!("../../shaders/ground_placement.wgsl"),
     include_str!("../../shaders/ground_lighting.wgsl"),
@@ -6,6 +7,7 @@ const ROAD_SHADER: &str = concat!(
 );
 
 const TERRAIN_SHADER: &str = concat!(
+    include_str!("../../shaders/surface_lights.wgsl"),
     include_str!("../shaders/terrain_camera.wgsl"),
     include_str!("../../shaders/ground_placement.wgsl"),
     include_str!("../../shaders/ground_lighting.wgsl"),
@@ -383,6 +385,7 @@ impl TerrainVisualImpl {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Water Shader"),
             source: wgpu::ShaderSource::Wgsl(concat!(
+                include_str!("../../shaders/surface_lights.wgsl"),
                 include_str!("../shaders/terrain_camera.wgsl"),
                 include_str!("../shaders/surface_flow.wgsl"),
                 include_str!("../shaders/water_swell.wgsl"),
@@ -693,6 +696,7 @@ impl TerrainVisualImpl {
             source: wgpu::ShaderSource::Wgsl(
                 concat!(
                     include_str!("../shaders/projected_shroud_sample.wgsl"),
+                    include_str!("../../shaders/surface_lights.wgsl"),
                     include_str!("../shaders/terrain_camera.wgsl"),
                     include_str!("../shaders/surface_flow.wgsl"),
                     include_str!("../../shaders/tree.wgsl"),

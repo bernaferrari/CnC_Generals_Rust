@@ -64,11 +64,13 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
         }
         if (crown > 0.0) {
             var bend = vec2f(0.0);
-            for (var i = 0u; i < 4u; i++) {
-                let pulse = camera.pulses[i][0];
-                if (pulse.w == 0.0) { break; }
+            var mask = surface_mask(vertex.position);
+            while (mask != 0u) {
+                let i = countTrailingZeros(mask);
+                mask &= mask - 1u;
+                let pulse = camera.pulses.lights[i].center_inv_range.xzyw;
                 let delta = (vertex.position - pulse.xyz) * pulse.w;
-                let rgb = camera.pulses[i][1].rgb;
+                let rgb = camera.pulses.lights[i].rgb.rgb;
                 let falloff = saturate(1. - dot(delta, delta));
                 flash += max(rgb, vec3f(0.)) * (falloff * falloff * crown);
                 bend += delta.xz * saturate(1.0 - length(delta)) * saturate(max(rgb.r, rgb.g)) * 0.24;

@@ -301,6 +301,13 @@ fn check_enhanced_blend_light(
     }));
     bank.admit_dynamic_lights(fx.scene.lights());
     let blended = sample(&mut bank);
+    let mut remote = fx.scene.lights()[0].clone();
+    remote.pos[1] -= 512.;
+    let mut crowded = vec![remote; 31];
+    crowded.extend_from_slice(fx.scene.lights());
+    bank.admit_dynamic_lights(&crowded);
+    assert_eq!(sample(&mut bank), blended);
+
     bank.set_use_3way_terrain_blends(0);
     let base = sample(&mut bank);
     assert!(base > dark + 50, "light never reached the bank");
@@ -373,7 +380,7 @@ fn render_live_terrain_visual_with_transform(
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
+        pulses: visual.surface_pulses(Vec3::ZERO), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: visual.time,
