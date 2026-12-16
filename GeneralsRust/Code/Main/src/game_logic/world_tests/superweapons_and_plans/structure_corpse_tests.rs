@@ -980,6 +980,147 @@ fn enhanced_fine_collapse_material_still_disperses() {
     );
 }
 
+/// Retail-licensed evidence: the surviving mound of a real collapsed
+/// highrise is shaped by the authored geometry — height 81 pancakes to a
+/// low mound that still turns drift at storey height but lets smoke that
+/// has risen past the rubble clear the footprint.
+#[test]
+fn retail_collapsed_highrise_shapes_drift_by_surviving_geometry() {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+    world
+        .admit_object_creation_list_sources([crate::fixture_content::retail_ini_text(
+            "ObjectCreationList.ini",
+        )])
+        .expect("licensed retail ObjectCreationList admission");
+    let center = Vec3::new(100.0, 0.0, 100.0);
+    let id = world
+        .create_object("CivilianHighrise01", Team::Neutral, center)
+        .expect("create admitted retail civilian highrise");
+    assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+    for _ in 0..400 {
+        world.update();
+    }
+    let post_bit = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+    assert!(
+        world.host_object(id).unwrap().model_condition_bits & (1u128 << post_bit) != 0,
+        "the retail collapse must complete into POST_COLLAPSE"
+    );
+
+    let west = center - Vec3::X * 80.0;
+    let east = center + Vec3::X * 80.0;
+    // Authored height 81 pancakes to a mound near 12 units: drift at storey
+    // height still meets surviving geometry in the middle of the footprint.
+    assert!(
+        !world.airflow_clear(west.with_y(5.0), east.with_y(5.0), |_| true),
+        "storey-height drift is turned aside by the surviving mound"
+    );
+    // Smoke that has risen past the mound no longer meets the phantom tower.
+    assert!(
+        world.airflow_clear(west.with_y(20.0), east.with_y(20.0), |_| true),
+        "risen smoke clears the mound well below the vanished roofline"
+    );
+    // The mound is the surviving geometry, not the whole footprint at any
+    // height: before the collapse the same 20-unit path was solid tower.
+    // (Proven by the intact-phase assertions in the synthetic fixture test.)
+}
+
+/// Enhanced-mode evidence for smoke responding to surviving geometry: the
+/// collapsed mound is still a low obstacle that turns ground-hugging drift
+/// aside, while smoke that has risen past it clears freely.
+#[test]
+fn surviving_rubble_still_shapes_low_smoke_drift() {
+    let (mut world, id) = collapse_debris_owner_world();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    let center = Vec3::new(20.0, 0.0, 30.0);
+    let west = center - Vec3::X * 30.0;
+    let east = center + Vec3::X * 30.0;
+
+    // While the tower stands, its hull blocks drift at every low height.
+    for _ in 0..3 {
+        world.update();
+    }
+    assert!(!world.airflow_clear(west.with_y(2.0), east.with_y(2.0), |_| true));
+    assert!(!world.airflow_clear(west.with_y(8.0), east.with_y(8.0), |_| true));
+
+    assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+    // While the storeys crush, the obstacle descends with them: the path at
+    // y=8 stops meeting the tower partway through the sink — before the
+    // completion — because the floors that blocked it no longer survive.
+    let mut cleared_at_eight = None;
+    let mut completed_frame = None;
+    for frame in 1..=400 {
+        world.update();
+        if cleared_at_eight.is_none()
+            && world.airflow_clear(west.with_y(8.0), east.with_y(8.0), |_| true)
+        {
+            cleared_at_eight = Some(frame);
+        }
+        let post_bit = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+        if completed_frame.is_none()
+            && world.host_object(id).is_some_and(|object| {
+                object.model_condition_bits & (1u128 << post_bit) != 0
+            })
+        {
+            completed_frame = Some(frame);
+        }
+        // Ground-hugging drift never passes through the footprint: first the
+        // standing tower, then the descending remainder, finally the mound.
+        assert!(
+            !world.airflow_clear(west.with_y(0.5), east.with_y(0.5), |_| true),
+            "frame {frame}: the footprint is never open at ground level"
+        );
+    }
+    let cleared = cleared_at_eight.expect("the y=8 path opens as the tower crushes");
+    let completed = completed_frame.expect("the collapse completes");
+    assert!(
+        cleared < completed,
+        "the path opens as the surviving floors crush, before completion: cleared {cleared}, completed {completed}"
+    );
+    let object = world.host_object(id).expect("rubble object remains in the roster");
+    let post_bit = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+    assert!(
+        object.model_condition_bits & (1u128 << post_bit) != 0,
+        "the collapse must complete into POST_COLLAPSE for this evidence"
+    );
+
+    // The footprint is still occupied at ground level: smoke hugging the
+    // ground cannot pass straight through the mound in either direction.
+    assert!(
+        !world.airflow_clear(west.with_y(0.5), east.with_y(0.5), |_| true),
+        "ground-hugging drift is still turned aside by the surviving rubble"
+    );
+    // But the obstacle is low: smoke that has risen past the mound clears
+    // the footprint freely instead of meeting a phantom full-height wall.
+    assert!(
+        world.airflow_clear(west.with_y(8.0), east.with_y(8.0), |_| true),
+        "risen smoke clears the low surviving geometry"
+    );
+
+    // Classic is exactly invariant: the collapsed object remains alive and
+    // solid, so its full-height authored hull keeps blocking drift at every
+    // height — the phantom-tower behavior Enhanced replaces is the baseline.
+    let (mut classic, cid) = collapse_debris_owner_world();
+    classic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    assert!(classic.try_begin_structure_topple_instead_of_destroy(cid));
+    for _ in 0..400 {
+        classic.update();
+    }
+    assert!(
+        !classic.airflow_clear(west.with_y(0.5), east.with_y(0.5), |_| true),
+        "Classic keeps the full authored hull at ground level"
+    );
+    assert!(
+        !classic.airflow_clear(west.with_y(8.0), east.with_y(8.0), |_| true),
+        "Classic keeps the full authored hull well above the mound"
+    );
+}
+
 #[test]
 fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
     bind_test_world();

@@ -2,6 +2,12 @@
 //! Uses the host footprint admitted by PartitionData::collidesWith.
 use super::super::{Object, Vec3};
 
+/// Fraction of a collapsed structure's authored height that survives as
+/// rubble bulk for airflow. Real demolition pancakes a highrise to a low
+/// mound; the mound still turns ground-hugging drift aside while smoke
+/// that has risen past it clears freely.
+const RUBBLE_AIR_HEIGHT_FRACTION: f32 = 0.15;
+
 /// Positions observed before locomotion, valid only until the same tick's
 /// contact pass. Never infer motion from velocity, a prior save or the camera.
 #[derive(Default)]
@@ -298,8 +304,52 @@ impl crate::game_logic::GameLogic {
 
     fn air_hull(&self, id: super::super::ObjectId) -> Option<Hull> {
         let o = self.objects.lookup(&id)?;
-        (o.is_kind_of(super::super::KindOf::Structure)
-            && super::contact_policy::solid_obstacle(o, self.frame)).then(|| Hull::of(o))
+        if !o.is_kind_of(super::super::KindOf::Structure) {
+            return None;
+        }
+        // A collapsed structure leaves most of its bulk in place as a low
+        // mound. The collapsed object stays alive and solid, so without a
+        // dedicated shape the wind would keep meeting the phantom tower
+        // forever. Enhanced replaces the full-height hull with the surviving
+        // geometry: ground-hugging drift still has to go around or over the
+        // mound, while smoke that has risen past it clears freely. Classic
+        // keeps the full authored hull exactly as retail does.
+        if self.motion_rules.enhanced() {
+            let post = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+            let collapsed = o.model_condition_bits & (1u128 << post) != 0;
+            let collapse = o.structure_collapse_data.as_ref();
+            if collapsed || collapse.is_some() {
+                let g = o.geometry_info();
+                let is_box = g.geom_type == crate::game_logic::HostGeometryType::Box;
+                // Demolition rubble pancakes a structure to a small fraction
+                // of its height; the exact mound is an authored mesh the
+                // simulation never inspects, so the obstacle uses a bounded
+                // fraction of the authored height as the surviving bulk.
+                // While the sink proceeds the tower's surviving floors are
+                // the descending remainder, and the obstacle is whichever
+                // is larger — the not-yet-crushed tower or the mound already
+                // forming beneath it — so smoke responds continuously as the
+                // storeys crush instead of snapping at completion.
+                let mound = g.height * RUBBLE_AIR_HEIGHT_FRACTION;
+                let surviving = collapse
+                    .map(|data| (data.building_height + data.current_height).max(0.0))
+                    .unwrap_or(0.0);
+                let total = surviving.max(mound).max(2.0);
+                let half_height = total * 0.5;
+                let dir = o.unit_direction_vector_2d();
+                return Some(Hull {
+                    center: o.get_position() + Vec3::Y * half_height,
+                    axes: [Vec3::new(dir.x, 0., dir.y), Vec3::new(-dir.y, 0., dir.x)],
+                    half: Vec3::new(
+                        g.major_radius,
+                        half_height,
+                        if is_box { g.minor_radius } else { g.major_radius },
+                    ),
+                    round: !is_box,
+                });
+            }
+        }
+        (super::contact_policy::solid_obstacle(o, self.frame)).then(|| Hull::of(o))
     }
 
     pub(crate) fn air_obstacle(
