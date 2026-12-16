@@ -355,6 +355,10 @@ pub struct RenderableObject {
     pub move_max_speed: f32,
     /// Host velocity residual.
     pub velocity: Vec3,
+    /// Enhanced presentation paces walk clips authored without
+    /// DistanceCovered by ground speed; Classic keeps the fixed HAnim rate.
+    #[serde(default)]
+    pub stride_from_speed: bool,
     /// Host AI state ordinal residual.
     pub ai_state_ordinal: u8,
     /// Attack target object id when set.

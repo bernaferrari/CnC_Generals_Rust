@@ -1043,7 +1043,7 @@ impl RenderPipeline {
             .animation
             .as_mut()
             .expect("initialized animation state");
-        if let Some(multiplier) = movement_synced_animation_multiplier(
+        if let Some(multiplier) = super::stride_fallback::walk_cadence_multiplier(
             draw_model,
             &animation.animation_identity,
             animation.num_frames,

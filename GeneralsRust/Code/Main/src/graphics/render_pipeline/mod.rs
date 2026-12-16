@@ -995,6 +995,7 @@ pub use particle_camera::NativeParticleFrame;
 mod pipeline_collect;
 mod pipeline_debug;
 mod pipeline_drawable_state;
+mod stride_fallback;
 mod pipeline_execute;
 mod pipeline_lifecycle;
 mod pipeline_minimap;

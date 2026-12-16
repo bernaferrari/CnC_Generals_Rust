@@ -795,6 +795,7 @@ impl PresentationFrame {
                 cell_is_underwater: obj.cell_is_underwater,
                 move_max_speed: obj.movement.max_speed,
                 velocity: obj.movement.velocity,
+                stride_from_speed: logic.motion_rules.enhanced(),
                 ai_state_ordinal: obj.ai_state().to_ordinal(),
                 attack_target: auth_target,
                 path_waypoints: obj.movement.path.iter().copied().take(16).collect(),

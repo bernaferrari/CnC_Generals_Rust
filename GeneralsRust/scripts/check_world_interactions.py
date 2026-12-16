@@ -70,7 +70,7 @@ def main():
         "native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation",
         "save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load",
         "particle_camera::tests::", "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
-        "street_tests::", "ground_rebound_tests::", "owned_shock_damage_tests::", "footing_tests::", "ground_contacts_", "render_interpolation::tests::", "receiving_terrain_motion",
+        "street_tests::", "ground_rebound_tests::", "owned_shock_damage_tests::", "footing_tests::", "stride_fallback::tests::", "ground_contacts_", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
     if args.retail_shell:
         run("generals_main", "gpui-menu,network", [
