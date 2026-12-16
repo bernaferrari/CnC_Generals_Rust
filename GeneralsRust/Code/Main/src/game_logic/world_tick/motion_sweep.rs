@@ -643,8 +643,8 @@ impl GameLogic {
                 let p = o.get_position();
                 if self.is_underwater_at(p) {
                     rebound = 0.25;
-                } else if let Some(material) = map.at(p.x, p.z) {
-                    rebound = material.ground_rebound(map.moisture.get(material));
+                } else if let Some((material, wetness)) = map.ground_at(p.x, p.z) {
+                    rebound = material.ground_rebound(wetness);
                 }
             }
             // A thrown chunk answers with its own material: metal clangs back

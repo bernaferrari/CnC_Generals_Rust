@@ -1,6 +1,32 @@
 //! Map materials and their weather response under ground traffic. WorldHeightMap base tiles use
 //! authored XY (host XZ). The two low bits select a quarter of a texture.
 //! Decode once on admission, including painted roads, never from the camera.
+//!
+//! # How Enhanced systems read the coherent world
+//!
+//! There are exactly two readable stores, split by determinism:
+//!
+//! * **Simulation** (saved, in the logic CRC): this [`GroundSurface`]. Ask
+//!   [`GroundSurface::ground_at`] for the material and its rain wetness at a
+//!   ground point, then read behaviour from the shared table in
+//!   `generals_sim::material::Material` (`drive_grip`, `footing`,
+//!   `ground_rebound`, `props()`). Bodies classify once through
+//!   `ThingTemplate::physical_class`, thrown chunks through
+//!   `Material::classify_debris`. Current readers: `Object::ground_grip`
+//!   (wheels and treads), `Object::ground_footing` (infantry pace) and
+//!   `stamp_ground_rebound` (landings and debris bounce). Every reader is
+//!   gated on `MotionRules::enhanced()`, so Classic keeps authored values.
+//! * **Presentation** (derived each frame, never saved, never read by the
+//!   simulation): `presentation_frame::environment::WorldEnvironment`, which
+//!   owns the `generals_sim::environment::EnvironmentField` (heat, wetness,
+//!   disturbance, scorch). CPU consumers call its `sample`/`impact_surface`;
+//!   GPU consumers read the same cells through
+//!   `game_client` `shaders/ground_memory.wgsl` (`ground_memory_at`), bound
+//!   as group 2 on terrain, sea and standing water.
+//!
+//! Churned ground, scorch and splash wetness therefore change what players
+//! see, never where units go; anything that must move a unit reads this
+//! file's store.
 use super::script_loader::BlendTileData;
 use crate::presentation_frame::PresentationRoadSegment;
 use game_engine::common::crc::Crc;
@@ -107,6 +133,12 @@ impl GroundSurface {
         if wz == 0. { here } else { here + (row(sample(x, nz), nz) - here) * wz }
     }
 
+    /// The simulation's single ground read: material under a point and how
+    /// wet the current weather has made it.
+    pub(crate) fn ground_at(&self, x: f32, z: f32) -> Option<(Material, f32)> {
+        self.at(x, z).map(|m| (m, self.moisture.get(m)))
+    }
+
     pub(crate) fn at(&self, x: f32, z: f32) -> Option<Material> {
         let tile = |v: f32| (v / MAP_XY_FACTOR).floor() + self.border as f32;
         let (col, row) = (tile(x), tile(z));
@@ -164,9 +196,9 @@ impl super::Object {
         {
             let p = self.get_position();
             if (p.y - ground_y).abs() < 0.05
-                && let Some(m) = map.at(p.x, p.z)
+                && let Some((m, wetness)) = map.ground_at(p.x, p.z)
             {
-                return m.footing(map.moisture.get(m));
+                return m.footing(wetness);
             }
         }
         1.

@@ -5,7 +5,9 @@
 //! into one `EnvironmentField`. Consumers then ask the same field instead of
 //! keeping private state: a wet beach throws clumped soil rather than fine
 //! sand, a scorched patch keeps a dark mark, a rotor over the surf wets the
-//! shore it later dries. The simulation never reads this owner.
+//! shore it later dries. The simulation never reads this owner; see the
+//! interface notes in `game_logic::ground_surface` for which store an
+//! Enhanced system should read.
 use super::{PresentationFrame, RenderableObject};
 #[cfg(test)]
 use crate::game_logic::KindOf;
