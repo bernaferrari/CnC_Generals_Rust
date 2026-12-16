@@ -9,6 +9,9 @@ impl GameLogic {
         use generals_sim::airflow::{self, WingWake};
         use glam::{Vec2, Vec3Swizzles};
 
+        if !self.motion_rules.enhanced() {
+            return Vec2::ZERO;
+        }
         let mut flow = Vec2::ZERO;
         self.partition_manager.visit_radius_coi_order(point.x, point.z, airflow::MAX_REACH, |raw| {
             let Some(o) = self.objects.lookup(&ObjectId(raw)) else { return };
@@ -499,8 +502,10 @@ End
     fn aircraft_bias_only_local_eligible_ember_transfers() {
         use crate::game_logic::{LocomotorAppearance, Team};
         use glam::Vec3;
-        let run = |height, held, appearance, speed, downwind| {
+        use generals_sim::world_rules::MotionRules;
+        let transfer = |rules: MotionRules, height, held, appearance, speed, downwind| {
             let mut world = airflow_world();
+            world.motion_rules = rules;
             let center = Vec3::new(105., 0., 105.);
             let mut spawn = |name, x, y| world.create_object(name, Team::Neutral, center + Vec3::new(x, y, 0.)).unwrap();
             let source = spawn("Tree", 0., 0.);
@@ -515,7 +520,7 @@ End
             let mut effects = crate::game_logic::ScriptPresentationEffects::default();
             assert!(world.ignite_object_fire_spread(source, &mut effects));
             world.update_owned_partition_with_effects(&mut effects).unwrap();
-            if height == 14. && !held && appearance == LocomotorAppearance::Hover {
+            if rules.enhanced() && height == 14. && !held && appearance == LocomotorAppearance::Hover {
                 let building = world.create_object("Shelter", Team::Neutral, center - Vec3::X * 7.).unwrap();
                 world.update_owned_partition_with_effects(&mut effects).unwrap();
                 let origin = world.host_object(id).unwrap().get_position();
@@ -540,6 +545,11 @@ End
             [near, far].map(|id| world.host_object(id).unwrap().fire_spread.as_ref().unwrap().is_aflame())
         };
         use LocomotorAppearance::{Hover, Wings};
+        let run = |y, held, kind, speed, distance| {
+            transfer(MotionRules::Enhanced, y, held, kind, speed, distance)
+        };
+        assert_eq!(transfer(MotionRules::Classic, 14., false, Hover, 0., 2.1), [true, false]);
+        assert_eq!(transfer(MotionRules::Classic, 10., false, Wings, 80., 2.1), [true, false]);
         assert_eq!(run(14., false, Hover, 0., 2.1), [false, true]);
         assert_eq!(run(10., false, Wings, 80., 2.1), [false, true]);
         for (y, held, kind, speed) in [(200., false, Hover, 0.), (14., true, Hover, 0.),

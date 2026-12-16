@@ -23,7 +23,9 @@ The aircraft pass (f53a8ad51) ran 313 Main checks, 85 client checks, one shared 
 | Crowded crossing | Four approaching helicopters clear the crossing and continue after reload. | Equal-altitude crossing with four identical aircraft. |
 | Beach impacts | Sand residue varies with terrain position. Compare the same camera around tick 811. | The spacing of successive marks is still visible. The rim does not alter collision height. |
 
-The simulation owns ignition eligibility and timing. It queries the local partition using current aircraft poses. Presentation reuses the airflow calculation with visible aircraft and can retain residual rotor pressure. Visual history, camera culling, graphics settings and particle counts never select a fire recipient. The intentional change from C++ is that, in moving air, a slightly farther downwind candidate can win within the original eligible cell ring and radius.
+The simulation owns ignition eligibility and timing. It queries the local partition using current aircraft poses. Presentation reuses the airflow calculation with visible aircraft and can retain residual rotor pressure. Visual history, camera culling, graphics settings and particle counts never select a fire recipient. With Enhanced motion a slightly farther downwind candidate can win within the original eligible cell ring and radius. Classic motion skips the aircraft query and retains the original nearest candidate. Graphics settings remain independent.
+
+The building shelter run passed 316 Main tests, 85 client tests, one shared airflow test and six retail scenarios. Lone Eagle resumed after save/load. A separate 30-second 4K menu sample at the 60 cap measured 59.56 FPS, 30.00 simulation Hz and 14.25 ms sampled p95. The beach captures show the landing sequence and impact aftermath. They do not show the angled wall test.
 
 ## Native menu timing
 
