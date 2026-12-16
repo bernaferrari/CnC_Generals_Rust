@@ -141,7 +141,9 @@ struct Segment {
 
 impl TravelPass {
     fn advance(&mut self, world: &GameLogic, o: &Object, to: Vec3, velocity: Vec3) -> TravelStep {
-        let mut step = world.sweep_travel(o, to, velocity);
+        let mut step = world
+            .divert_flight(o, to, velocity)
+            .unwrap_or_else(|| world.sweep_travel(o, to, velocity));
         let end = step.end;
         let start = o.get_position();
         if end == start
@@ -246,6 +248,94 @@ impl GameLogic {
             && !o.is_physics_held()
             && (!o.allow_invalid_position || self.flight_owner(o).is_some())
             && !self.authored_paradrop_owns_motion(o.id, o)
+    }
+
+    // Predict one encounter at a time. A formation flying together has
+    // no closing velocity. On a head-on course each pilot keeps right.
+    fn divert_flight(&self, o: &Object, to: Vec3, velocity: Vec3) -> Option<TravelStep> {
+        if !super::contact_policy::free_flight(o)
+            || !self.sweeps_actor(o)
+            || self.flight_owner(o).is_some()
+            || o.is_braking
+            || o.shock.stun_frames != 0
+        {
+            return None;
+        }
+        let from = o.get_position();
+        let delta = to - from;
+        let speed = delta.with_y(0.).length();
+        if !delta.is_finite() || speed < 0.001 {
+            return None;
+        }
+        let forward = delta.with_y(0.) / speed;
+        let right = forward.cross(Vec3::Y);
+        let hull = Hull::of(o);
+        // Bound the partition query even for large scripted strides.
+        let horizon = (100. / speed).clamp(1., 15.);
+        let reach = Vec3::splat(speed * horizon * 2. + hull.span(right));
+        let mut first = None;
+        self.partition_manager
+            .visit_sweep_candidates(from - reach, from + reach, |id| {
+                let Some(peer) = self.objects.get(&ObjectId(id)) else {
+                    return;
+                };
+                if !peer.is_kind_of(KindOf::Aircraft)
+                    || !peer.is_above_terrain()
+                    || !solid_pair(o, peer, self.frame)
+                {
+                    return;
+                }
+                let other = Hull::of(peer);
+                let offset = other.center - hull.center;
+                if offset.dot(forward) <= 0. {
+                    return;
+                }
+                // Marching owns horizontal velocity in units/sec. Free physics
+                // integrates per tick. Use its own vertical prediction in both.
+                let mut motion = peer.motion_destination(self.frame) - peer.get_position();
+                if peer.horizontal_stepped_frame.is_some() && !peer.is_braking {
+                    motion = (peer.movement.velocity / 30.).with_y(motion.y);
+                }
+                let relative = (delta - motion) * horizon;
+                if !relative.is_finite() || offset.dot(relative) <= 0. {
+                    return;
+                }
+                let Some((time, _)) = hull.hit(other, relative) else {
+                    return;
+                };
+                if first.is_none_or(|(t, key, _, _)| (time, id) < (t, key)) {
+                    let miss = offset - relative * time;
+                    let side = if miss.dot(right) > 0.01 {
+                        -right
+                    } else {
+                        right
+                    };
+                    first = Some((time, id, side, other));
+                }
+            });
+        let (time, id, side, other) = first?;
+        let width = hull.span(side) + other.span(side);
+        let turn = (width / (speed * (time * horizon).max(1.))).min(0.95);
+        let heading = forward * (1. - turn * turn).sqrt();
+        for lateral in [side, -side] {
+            let direction = heading + lateral * turn;
+            let end = from + (direction * speed).with_y(delta.y);
+            let v = (direction * velocity.with_y(0.).length()).with_y(velocity.y);
+            let step = self.sweep_travel(o, end, v);
+            if !step.blocked {
+                return Some(step);
+            }
+        }
+        // Only one pilot climbs in a pinch. Never descend toward terrain
+        // or feed a persistent upward impulse into the altitude controller.
+        if o.id.0 > id && delta.y >= 0. {
+            let lift = (speed * 0.35).min(hull.half.y * 0.25);
+            let step = self.sweep_travel(o, from + Vec3::Y * lift, velocity);
+            if !step.blocked {
+                return Some(step);
+            }
+        }
+        None
     }
 
     // The same short downward probe supplies support to physics and the
@@ -404,11 +494,13 @@ impl GameLogic {
             velocity = along.with_y(velocity.y);
         }
         let step = pass.advance(self, o, to, velocity);
-        if step.blocked || to != requested {
+        if step.blocked || to != requested || step.velocity != o.movement.velocity {
             let o = self.objects.get_mut(&id).unwrap();
             o.movement.velocity = step.velocity;
             o.invalidate_velocity_magnitude();
-            o.is_blocked = true;
+            if step.blocked || to != requested {
+                o.is_blocked = true;
+            }
         }
         step.end
     }
@@ -552,6 +644,77 @@ mod tests {
         assert!((world.contact_floor(&jet, p, 0.) - 10.).abs() < 0.001);
         assert_eq!(world.contact_floor(&jet, p + Vec3::X * 20., 0.), 0.);
         assert!((world.fall_support(&jet, p, p.y).1 - 10.).abs() < 0.001);
+    }
+
+    fn add_air_traffic(w: &mut GameLogic, obj: Object) {
+        let p = obj.get_position();
+        w.partition_manager.register_object_geometry(
+            obj.id.0,
+            p.x,
+            p.z,
+            super::super::collide_dispatch::host_object_footprint(&obj),
+        );
+        w.objects.insert(obj.id, obj);
+    }
+
+    #[test]
+    fn opposing_flights_diverge_before_contact_without_losing_speed() {
+        let mut w = GameLogic::new();
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        for (id, x, vx) in [(1, 100., 2.), (2, 140., -2.)] {
+            let mut jet = actor(id, KindOf::Aircraft, Vec3::new(x, 50., 100.));
+            jet.movement.velocity = Vec3::X * vx;
+            add_air_traffic(&mut w, jet);
+        }
+        for id in [1, 2] {
+            let jet = &w.objects[&ObjectId(id)];
+            let v = jet.movement.velocity;
+            let p = jet.get_position();
+            let step = TravelPass::default().advance(&w, jet, p + v, v);
+            assert!(!step.blocked && step.velocity.z * v.x > 0.);
+            assert_eq!(step.end.y, p.y);
+            assert!(((step.end - p).length() - 2.).abs() < 0.0001);
+            assert!((step.end - p - step.velocity).length() < 0.0001);
+        }
+    }
+
+    #[test]
+    fn separated_or_controlled_flights_keep_course() {
+        let mut w = GameLogic::new();
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let p = Vec3::new(100., 50., 100.);
+        let v = Vec3::X * 2.;
+        let mut lead = actor(1, KindOf::Aircraft, p + v * 8.);
+        lead.movement.velocity = v;
+        add_air_traffic(&mut w, lead);
+        let mut jet = actor(2, KindOf::Aircraft, p);
+        assert!(w.divert_flight(&jet, p + v, v).is_none());
+        w.objects.get_mut(&ObjectId(1)).unwrap().movement.velocity = -v;
+        assert!(w.divert_flight(&jet, p + v, v).is_some());
+        jet.jet_ai.landing_in_progress = true;
+        assert!(w.divert_flight(&jet, p + v, v).is_none());
+        jet.jet_ai.landing_in_progress = false;
+        jet.ignored_obstacle_id = Some(ObjectId(1));
+        assert!(w.divert_flight(&jet, p + v, v).is_none());
+        jet.ignored_obstacle_id = None;
+        jet.set_position(p + Vec3::Y * 12.);
+        assert!(w.divert_flight(&jet, jet.get_position() + v, v).is_none());
+    }
+
+    #[test]
+    fn narrow_pass_uses_free_side_before_climbing() {
+        let mut w = GameLogic::new();
+        w.pathfinding_system.grid = PathfindingGrid::new(400., 400., 10.);
+        let p = Vec3::new(100., 50., 100.);
+        let v = Vec3::X * 2.;
+        let jet = actor(2, KindOf::Aircraft, p);
+        add_air_traffic(&mut w, actor(1, KindOf::Aircraft, p + v * 5.));
+        add_air_traffic(&mut w, actor(3, KindOf::Structure, p + Vec3::Z * 6.2));
+        let step = w.divert_flight(&jet, p + v, v).unwrap();
+        assert!(step.end.z < p.z && step.end.y == p.y);
+        add_air_traffic(&mut w, actor(4, KindOf::Structure, p - Vec3::Z * 6.2));
+        let step = w.divert_flight(&jet, p + v, v).unwrap();
+        assert!(step.end.y > p.y && step.end.z == p.z && step.end.x == p.x);
     }
 
     #[test]

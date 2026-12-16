@@ -33,6 +33,21 @@ pub(super) fn mobile(o: &Object) -> bool {
             || o.is_kind_of(KindOf::Vehicle))
 }
 
+// Shared by anticipatory steering and passive separation. Only free
+// aircraft can yield. Scripted approaches still reserve their own space.
+pub(super) fn free_flight(o: &Object) -> bool {
+    o.is_kind_of(KindOf::Aircraft)
+        && o.is_alive()
+        && !o.is_disabled()
+        && !o.is_parachuting()
+        && !o.is_kind_of(KindOf::Immobile)
+        && !o.jet_ai.takeoff_in_progress
+        && !o.jet_ai.landing_in_progress
+        && !o.precise_z_pos
+        && o.allow_collide_force
+        && o.get_position().y > o.ground_height + 0.05
+}
+
 fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
     use game_engine::common::game_common::Relationship;
     a.can_crush_or_squish(b, false) && world.object_relationship(a, b) != Relationship::Allies

@@ -38,16 +38,7 @@ impl Body {
         }
         if o.is_kind_of(KindOf::Aircraft) {
             // Landing gear, parked aircraft and carried loads stay with their owners.
-            return (o.is_alive()
-                && !o.is_disabled()
-                && !o.is_parachuting()
-                && !o.is_kind_of(KindOf::Immobile)
-                && !o.jet_ai.takeoff_in_progress
-                && !o.jet_ai.landing_in_progress
-                && !o.precise_z_pos
-                && o.allow_collide_force
-                && o.get_position().y > o.ground_height + 0.05)
-                .then_some(Self::Flying);
+            return super::contact_policy::free_flight(o).then_some(Self::Flying);
         }
         if o.pathfind_layer != PathfindLayerEnum::Ground as u8
             || (o.get_position().y - o.ground_height).abs() > 0.05
