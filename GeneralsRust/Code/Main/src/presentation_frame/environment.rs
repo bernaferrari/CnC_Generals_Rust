@@ -155,7 +155,12 @@ impl WorldEnvironment {
         for mark in fresh {
             let [x, y, _] = mark.location;
             if x.is_finite() && y.is_finite() && mark.radius > 0. {
-                self.field.blast(Vec2::new(x, y), mark.radius * 1.25, blast_energy(mark.radius));
+                let at = Vec2::new(x, y);
+                self.field.blast(at, mark.radius * 1.25, blast_energy(mark.radius));
+                if self.field.sample(at).material == Material::Water {
+                    // A blast in the shallows throws its water onto the banks.
+                    self.field.wet(at, mark.radius * 3., 2.5 * blast_energy(mark.radius));
+                }
             }
         }
         self.seen_scorch = Some(marks.last().copied());
@@ -351,5 +356,25 @@ mod tests {
         env.observe_scorches(&[mark(200.)]);
         assert_eq!(env.field.sample(new), blasted);
         assert_eq!(env.impact_surface(new, S::Turf), S::Soil);
+    }
+
+    #[test]
+    fn a_blast_in_the_shallows_soaks_the_bank_instead_of_charring_it() {
+        use game_client::terrain::ScorchMark;
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        env.field.set_materials(|p| if p.x < 128. { Material::Water } else { Material::Sand });
+        env.observe_scorches(&[]);
+        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 16., scorch_type: 0 };
+        let bank = Vec2::new(144., 64.);
+        env.observe_scorches(&[mark(120.)]);
+        assert!(env.field.sample(bank).wetness > 0.45, "spray reaches the beach");
+        assert_eq!(env.impact_surface(bank, S::Sand), S::Soil, "wet sand clumps");
+        let mut dry = WorldEnvironment::default();
+        dry.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        dry.field.set_materials(|_| Material::Sand);
+        dry.observe_scorches(&[]);
+        dry.observe_scorches(&[mark(120.)]);
+        assert_eq!(dry.field.sample(bank).wetness, 0., "a dry-land blast never wets");
     }
 }
