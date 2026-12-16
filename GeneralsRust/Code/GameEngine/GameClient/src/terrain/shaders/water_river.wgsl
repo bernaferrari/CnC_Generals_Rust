@@ -52,17 +52,22 @@ var bed_height: texture_2d<f32>;
 
 // Match HeightMap::get_height_at, including its playable border and p0-p2
 // diagonal. Interpolate signed height before applying the shoreline ramp.
-fn water_column(p: vec3f) -> f32 {
+fn water_column(p: vec3f) -> vec3f {
     let limit = vec2i(textureDimensions(bed_height)) - 1;
     let grid = clamp(p.xz * river.bed.x + river.bed.y, vec2f(0.), vec2f(limit));
     let lo = vec2i(grid);
     let hi = min(lo + 1, limit);
     let f = fract(grid);
-    let corner = select(vec2i(hi.x, lo.y), vec2i(lo.x, hi.y), f.y > f.x);
-    let h = textureLoad(bed_height, lo, 0).x * (1. - max(f.x, f.y))
-          + textureLoad(bed_height, hi, 0).x * min(f.x, f.y)
-          + textureLoad(bed_height, corner, 0).x * abs(f.x - f.y);
-    return max(0., p.y - (river.bed.z + h * river.bed.w));
+    let a = textureLoad(bed_height, lo, 0).x;
+    let b = textureLoad(bed_height, vec2i(hi.x, lo.y), 0).x;
+    let c = textureLoad(bed_height, hi, 0).x;
+    let d = textureLoad(bed_height, vec2i(lo.x, hi.y), 0).x;
+    let h = a * (1. - max(f.x, f.y)) + c * min(f.x, f.y)
+          + select(b, d, f.y > f.x) * abs(f.x - f.y);
+    // Keep exact triangular depth for coverage. Blend the two edge slopes
+    // for wave response so the grid diagonal does not become a foam line.
+    let slope = vec2f(mix(b - a, c - d, f.y), mix(d - a, c - b, f.x));
+    return vec3f(slope * (river.bed.x * river.bed.w), max(0., p.y - (river.bed.z + h * river.bed.w)));
 }
 
 @group(2) @binding(0)
@@ -102,8 +107,11 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         swell = water_swell(in.world_position.xz, time);
         var depth = in.depth;
         var coverage = in.alpha;
+        var bank = vec2f(0.);
         if (river.is_trapezoid > 0.5 && river.bed.x > 0. && river.shore.x > 0.) {
-            depth = water_column(in.world_position);
+            let column = water_column(in.world_position);
+            depth = column.z;
+            bank = column.xy;
             coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
         }
         let flow = water_flow(in.world_position, depth, swell);
@@ -113,7 +121,22 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, depth, (flags & 16) != 0);
-            return vec4f(surface_response(lit, in.world_position, surface.detail), sea_opacity(coverage, water.a, depth));
+            var rgb = surface_response(lit, in.world_position, surface.detail);
+            var opacity = sea_opacity(coverage, water.a, depth);
+            // A steep bank turns the incoming crest into short, broken wash.
+            // Depth / rise approximates horizontal distance to the waterline.
+            let rise = length(bank);
+            let steep = smoothstep(0.24, 0.85, rise);
+            let distance = depth / max(rise, 0.24);
+            let run = 3.5 + 1.6 * surface.crest + 1.3 * surface.detail;
+            let shoal = steep * (1. - smoothstep(0., max(1., run + 3.), distance));
+            let facing = dot(bank, surface.slope) / max(rise, 0.24);
+            let froth = smoothstep(-0.28, 0.75, surface.crest + surface.detail + facing);
+            let wash = shoal * (0.13 + 0.68 * froth) * smoothstep(0., 0.9, depth);
+            let foam = in.color * vec3f(0.78, 0.92, 0.93) * select(1., 0.28, (flags & 16) != 0);
+            rgb = mix(rgb, foam, wash);
+            opacity += (1. - opacity) * wash * saturate(water.a);
+            return vec4f(rgb, opacity);
         }
         uv += swell.xy;
         weight = swell.z;

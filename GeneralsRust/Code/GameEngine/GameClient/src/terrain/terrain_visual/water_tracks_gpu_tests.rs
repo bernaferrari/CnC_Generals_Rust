@@ -851,6 +851,22 @@ fn fine_shoreline_tracks_a_subcell_bank_and_height_changes_while_paused() {
         assert_ne!(&submerged[center..center + 3], &[255; 3]);
         assert_eq!(&island[..4], &submerged[..4]);
         assert_eq!(classic, draw(&mut visual, false));
+
+        // Pixel (16,8) is at (20.625,18.75). Raising the opposite
+        // corner steepens its bank without changing its triangle depth.
+        for (x, y) in [(3, 2), (4, 2), (3, 3), (4, 3)] {
+            visual.apply_accepted_height(x, y, 8);
+        }
+        let flat = draw(&mut visual, true);
+        let height = |v: &TerrainVisualImpl| v.height_map.as_ref().unwrap().get_height_at(20.625, 18.75);
+        let before = height(&visual);
+        visual.apply_accepted_height(4, 2, 168);
+        assert_eq!(height(&visual), before);
+        let bank = draw(&mut visual, true);
+        assert_ne!(flat[center..center + 3], bank[center..center + 3]);
+        assert_eq!(flat[..4], bank[..4]);
+        visual.apply_accepted_height(4, 2, 8);
+        assert_eq!(flat, draw(&mut visual, true));
     });
 }
 
@@ -1983,7 +1999,9 @@ fn reef_waterlines_follow_local_sea_level_and_clear_on_detail_change() {
         river_start: 0,
     };
     visual.set_map_water_areas(vec![area(5.5, false), area(9., true), area(2., false)]);
-    visual.admit_coastal_rocks([[40., 1., 40., 30.], [200., 1., 40., 30.]]);
+    let dry = [[40., 80., 40., 30.], [200., 1., 40., 30.], [40., -80., 40., 30.]];
+    visual.admit_coastal_rocks(dry.into_iter().cycle().take(12).chain([[40., 1., 40., 30.]]));
+    assert_eq!(visual.coastal_rocks[0], [40., 1., 40., 30.]);
     assert_eq!(visual.reef_waterlines()[0], [40., 5.5, 40., 30.]);
     assert_eq!(visual.reef_waterlines()[1], [0.; 4]);
     visual.set_surface_detail(false, false);

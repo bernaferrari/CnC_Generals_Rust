@@ -157,6 +157,26 @@ mod tests {
 
     #[test]
     #[cfg(feature = "game_client")]
+    fn receiving_terrain_motion_shares_visible_reefs_across_modes() {
+        use crate::game_logic::{GameMode, Object, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.add_object(Object::new(ThingTemplate::new("RocksG02"), ObjectId(77), Team::USA));
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        let rock = &mut frame.objects[0];
+        rock.position = Vec3::ZERO;
+        rock.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        rock.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        let first = |f: &PresentationFrame| f.visible_coastal_rocks(glam::Mat4::IDENTITY).next();
+        for mode in [GameMode::Shell, GameMode::Skirmish, GameMode::SinglePlayer] {
+            frame.game_mode = mode;
+            assert_eq!(first(&frame), Some([0., 0., 0., 43.]));
+        }
+        frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+        assert_eq!(first(&frame), None);
+    }
+
+    #[test]
+    #[cfg(feature = "game_client")]
     fn receiving_terrain_motion_tracks_visible_horizontal_hull_travel() {
         use crate::game_logic::{Object, ThingTemplate};
         let mut world = GameLogic::new();
@@ -209,6 +229,15 @@ impl PresentationTerrainMotion {
 }
 
 #[cfg(feature = "game_client")]
+fn surface_visible(o: &RenderableObject) -> bool {
+    !o.drawable_hidden
+        && o.contained_by.is_none()
+        && !o.effectively_stealthed
+        && !o.fow_visibility.fully_obscures_drawable()
+        && (o.drawable_shroud.raw_status as u8) < PresentationObjectShroudStatus::Fogged as u8
+}
+
+#[cfg(feature = "game_client")]
 fn in_surface_view(matrix: glam::Mat4, point: glam::Vec3, margin: f32) -> bool {
     let clip = matrix * point.extend(1.);
     clip.w > 0. && clip.x.abs().max(clip.y.abs()) <= margin * clip.w
@@ -224,14 +253,7 @@ impl PresentationFrame {
 
     fn moving_sources(&self) -> impl Iterator<Item = (&RenderableObject, [f32; 4])> {
         self.objects.iter().filter_map(|o| {
-            if o.destroyed
-                || o.drawable_hidden
-                || o.contained_by.is_some()
-                || o.effectively_stealthed
-                || o.fow_visibility.fully_obscures_drawable()
-                || o.drawable_shroud.raw_status as u8
-                    >= PresentationObjectShroudStatus::Fogged as u8
-            {
+            if o.destroyed || !surface_visible(o) {
                 return None;
             }
             let p = o.position;
@@ -292,13 +314,10 @@ impl PresentationFrame {
         &self,
         view_projection: glam::Mat4,
     ) -> impl Iterator<Item = [f32; 4]> + '_ {
-        (self.game_mode == crate::game_logic::GameMode::Shell)
-            .then_some(&self.objects)
-            .into_iter()
-            .flat_map(|objects| objects.iter())
+        self.objects.iter()
             .filter_map(move |o| {
                 // Decorative props can have zero hit points while visible.
-                if o.drawable_hidden || !o.template_name.starts_with("RocksG") {
+                if !o.template_name.starts_with("RocksG") || !surface_visible(o) {
                     return None;
                 }
                 let p = o.position;

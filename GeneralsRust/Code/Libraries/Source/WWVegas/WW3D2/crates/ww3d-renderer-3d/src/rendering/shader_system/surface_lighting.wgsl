@@ -64,11 +64,11 @@ fn stone_finish(p: vec3f, n: vec3f, source: vec3f) -> vec3f {
     let wash = stone_grain(p.xz * 0.24) + 0.45 * chips;
     let edge = h + 0.23 * wash;
     if edge < -0.08 { discard; }
-    let wet = 1. - smoothstep(0.12, 2.2, edge);
-    let tint = vec3f(0.105, 0.265, 0.255) * (1. + 0.31 * wash);
-    let damp = mix(stone, tint, wet * (0.42 + 0.53 * (1. - smoothstep(0., 0.90, edge))));
-    let froth = (1. - smoothstep(0., 0.51, abs(edge - 0.14))) * smoothstep(-0.24, 0.50, wash);
-    return mix(damp, vec3f(0.66, 0.83, 0.78), 0.30 * froth);
+    // Wet stone retains its mineral grain. The water surface owns the
+    // moving froth, so there is no painted stripe tracing every mesh edge.
+    let wet = 1. - smoothstep(0., 1.8 + 0.75 * wash, edge);
+    let stain = vec3f(0.61, 0.68, 0.70) + 0.09 * strata;
+    return stone * mix(vec3f(1.), stain, wet);
 }
 
 fn shade_surface(position: vec3f, normal: vec3f, view_dir: vec3f,

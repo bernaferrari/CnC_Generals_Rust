@@ -108,6 +108,7 @@ pub struct TerrainVisualImpl {
     surface_wakes: flow_grid::Sources,
     surface_history: SurfaceHistory,
     coastal_rocks: [[f32; 4]; 8],
+    reef_levels: [[f32; 4]; 8],
     dynamic_lights: Arc<[DisplayDynamicLight]>,
     dynamic_light_revision: u64,
     /// Fog color

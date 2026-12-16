@@ -327,6 +327,7 @@ impl TerrainVisualImpl {
                 PolygonTrigger::new(0, AsciiString::new(), points)
             }).collect();
             self.overlay.water_areas = areas;
+            self.admit_coastal_rocks([]);
             if self.height_map.is_some() {
                 self.rebuild_shoreline();
             }

@@ -32,28 +32,37 @@ impl TerrainVisualImpl {
         f32::from(self.surface_detail_flags) + if self.night_surface_detail() { 16.0 } else { 0.0 }
     }
 
-    /// Visible reef clusters use their own budget so they cannot displace wakes.
+    /// Resolve once for both the rock material and the water shader. Dry
+    /// props must not evict a submerged cluster from the eight visible slots.
     pub fn admit_coastal_rocks(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
-        self.coastal_rocks = [[0.; 4]; 8];
-        for (slot, source) in self.coastal_rocks.iter_mut().zip(sources) {
-            *slot = source;
+        self.coastal_rocks.fill([0.; 4]);
+        self.reef_levels.fill([0.; 4]);
+        if !self.surface_detail_enabled() || self.overlay.water_areas.is_empty() {
+            return;
+        }
+        let areas = &self.overlay.water_areas;
+        let polygons = &self.overlay.shoreline_water_areas;
+        let wet = sources.into_iter().filter_map(|rock @ [x, y, z, radius]| {
+            if radius <= 0. || !rock.iter().all(|v| v.is_finite()) {
+                return None;
+            }
+            let point = glam::IVec3::new(x.round() as i32, z.round() as i32, 0);
+            let level = areas.iter().zip(polygons)
+                .filter(|(area, polygon)| !area.is_river && polygon.point_in_trigger_int(&point))
+                .filter_map(|(area, _)| area.points.first().map(|p| p[1]))
+                .reduce(f32::max)?;
+            // Match the vertical reach of the reef in water_swell.wgsl.
+            let depth = level - y;
+            (depth > -4. && depth < 23.).then_some((rock, [x, level, z, radius]))
+        });
+        for (i, (rock, waterline)) in wet.take(self.coastal_rocks.len()).enumerate() {
+            self.coastal_rocks[i] = rock;
+            self.reef_levels[i] = waterline;
         }
     }
 
-    /// Resolve each visible reef against the same polygons as the shoreline.
-    /// A zero radius marks dry ground, independently of the sea elevation.
     pub fn reef_waterlines(&self) -> [[f32; 4]; 8] {
-        self.coastal_rocks.map(|[x, _, z, radius]| {
-            if radius <= 0. || !self.surface_detail_enabled() {
-                return [0.; 4];
-            }
-            let point = glam::IVec3::new(x.round() as i32, z.round() as i32, 0);
-            self.overlay.water_areas.iter().zip(&self.overlay.shoreline_water_areas)
-                .filter(|(area, polygon)| !area.is_river && polygon.point_in_trigger_int(&point))
-                .filter_map(|(area, _)| area.points.first().map(|p| p[1]))
-                .reduce(f32::max)
-                .map_or([0.; 4], |level| [x, level, z, radius])
-        })
+        if self.surface_detail_enabled() { self.reef_levels } else { [[0.; 4]; 8] }
     }
 
     fn surface_pulses(&self, eye: Vec3) -> SurfacePulses {

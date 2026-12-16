@@ -589,6 +589,10 @@ mod tests {
         let rotor = [5., 22., 15., 40.];
         visual.set_surface_detail(true, false);
         visual.admit_surface_wakes([[rotor, rotor]], 6);
+        visual.set_map_water_areas(vec![TerrainWaterArea {
+            points: vec![[0., 2., 0.], [40., 2., 0.], [40., 2., 40.], [0., 2., 40.]],
+            is_river: false, river_start: 0,
+        }]);
         visual.admit_coastal_rocks([[1., 0., 1., 12.]]);
         let mut invalid = HeightMap::new(2, 2, 0., 1.);
         invalid.heights.clear();
