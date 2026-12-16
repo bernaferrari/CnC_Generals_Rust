@@ -780,6 +780,8 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         let shoal = draw(&mut visual, true);
         assert_ne!(shoal, still);
         assert_eq!(shoal[..4], still[..4]);
+        visual.admit_coastal_rocks([[40., -10., 40., 30.]]);
+        assert_eq!(draw(&mut visual, true), shoal, "prop origin moved the sea surface");
         visual.admit_coastal_rocks([[40., 90., 40., 30.]]);
         assert_eq!(draw(&mut visual, true), still);
         visual.admit_coastal_rocks([]);
@@ -1769,7 +1771,7 @@ fn set_water_test_eye(
         [-1.0 - min.x * scale.x, -1.0 - min.y * scale.y, 0.5, 1.0],
     ]);
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(eye), wakes: visual.surface_wakes, coastal_rocks: visual.coastal_rocks, wash: visual.surface_history.samples,
+        pulses: visual.surface_pulses(eye), wakes: visual.surface_wakes, coastal_rocks: visual.reef_waterlines(), wash: visual.surface_history.samples,
         view_proj: projection.to_cols_array_2d(),
         view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: projection.to_cols_array_2d(),
@@ -2001,7 +2003,7 @@ fn reef_waterlines_follow_local_sea_level_and_clear_on_detail_change() {
     visual.set_map_water_areas(vec![area(5.5, false), area(9., true), area(2., false)]);
     let dry = [[40., 80., 40., 30.], [200., 1., 40., 30.], [40., -80., 40., 30.]];
     visual.admit_coastal_rocks(dry.into_iter().cycle().take(12).chain([[40., 1., 40., 30.]]));
-    assert_eq!(visual.coastal_rocks[0], [40., 1., 40., 30.]);
+    assert_eq!(visual.coastal_rocks, visual.reef_waterlines());
     assert_eq!(visual.reef_waterlines()[0], [40., 5.5, 40., 30.]);
     assert_eq!(visual.reef_waterlines()[1], [0.; 4]);
     visual.set_surface_detail(false, false);

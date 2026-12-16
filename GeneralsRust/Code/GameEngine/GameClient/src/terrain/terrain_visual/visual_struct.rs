@@ -107,8 +107,8 @@ pub struct TerrainVisualImpl {
     /// Camera-local pressure samples for the current draw.
     surface_wakes: flow_grid::Sources,
     surface_history: SurfaceHistory,
+    /// Shared X, local water elevation, Z and radius for terrain, water and models.
     coastal_rocks: [[f32; 4]; 8],
-    reef_levels: [[f32; 4]; 8],
     dynamic_lights: Arc<[DisplayDynamicLight]>,
     dynamic_light_revision: u64,
     /// Fog color

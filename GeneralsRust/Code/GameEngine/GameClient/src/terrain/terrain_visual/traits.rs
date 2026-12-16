@@ -352,7 +352,7 @@ impl TerrainVisualImpl {
                 grid_row: self.grid_row,
                 pulses: self.surface_pulses(camera_position),
                 wakes: self.surface_wakes,
-                coastal_rocks: self.coastal_rocks,
+                coastal_rocks: self.reef_waterlines(),
                 wash: self.surface_history.samples,
                 grid_footprint: [self.build_grid[4], self.build_grid[5], self.build_grid[6], self.build_grid[7]],
             };

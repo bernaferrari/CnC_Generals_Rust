@@ -36,7 +36,6 @@ impl TerrainVisualImpl {
     /// props must not evict a submerged cluster from the eight visible slots.
     pub fn admit_coastal_rocks(&mut self, sources: impl IntoIterator<Item = [f32; 4]>) {
         self.coastal_rocks.fill([0.; 4]);
-        self.reef_levels.fill([0.; 4]);
         if !self.surface_detail_enabled() || self.overlay.water_areas.is_empty() {
             return;
         }
@@ -51,18 +50,17 @@ impl TerrainVisualImpl {
                 .filter(|(area, polygon)| !area.is_river && polygon.point_in_trigger_int(&point))
                 .filter_map(|(area, _)| area.points.first().map(|p| p[1]))
                 .reduce(f32::max)?;
-            // Match the vertical reach of the reef in water_swell.wgsl.
+            // Reject buried and high dry props before assigning a slot.
             let depth = level - y;
-            (depth > -4. && depth < 23.).then_some((rock, [x, level, z, radius]))
+            (depth > -4. && depth < 23.).then_some([x, level, z, radius])
         });
-        for (i, (rock, waterline)) in wet.take(self.coastal_rocks.len()).enumerate() {
-            self.coastal_rocks[i] = rock;
-            self.reef_levels[i] = waterline;
+        for (slot, waterline) in self.coastal_rocks.iter_mut().zip(wet) {
+            *slot = waterline;
         }
     }
 
     pub fn reef_waterlines(&self) -> [[f32; 4]; 8] {
-        if self.surface_detail_enabled() { self.reef_levels } else { [[0.; 4]; 8] }
+        if self.surface_detail_enabled() { self.coastal_rocks } else { [[0.; 4]; 8] }
     }
 
     fn surface_pulses(&self, eye: Vec3) -> SurfacePulses {

@@ -148,7 +148,7 @@ fn light_wind_sea(base: vec3f, tint: vec3f, eye: vec3f, surface: WindSea, depth:
 
 // Keep temporary illumination and disturbed water on the same terrain clock.
 // Input light pulses and wakes are packed from the current view only.
-fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
+fn surface_response(base: vec3f, p: vec3f, detail: f32, depth: f32) -> vec3f {
     let flags = u32(camera.position.w);
     let motion = (flags & 8u) != 0u;
     var color = base;
@@ -192,9 +192,13 @@ fn surface_response(base: vec3f, p: vec3f, detail: f32) -> vec3f {
         if (rock.w <= 0.0) { break; }
         let delta = p - rock.xyz;
         let d2 = dot(delta.xz, delta.xz) / (rock.w * rock.w);
-        let exposed = smoothstep(-4.0, 1.0, delta.y) * (1.0 - smoothstep(12.0, 23.0, delta.y));
-        reef = max(reef, exposed * (1.0 - smoothstep(0.05, 1.0, d2)));
+        // A separate pool at another elevation cannot receive this wash.
+        if (abs(delta.y) <= 0.5) {
+            reef = max(reef, 1.0 - smoothstep(0.05, 1.0, d2));
+        }
     }
+    // Negative depth denotes an unsampled surface.
+    reef *= 1.0 - smoothstep(12.0, 23.0, depth);
     if (reef > 0.0) {
         let t = select(0.0, camera.time, motion);
         let breakup = sea_facets(p.xz * 0.071);

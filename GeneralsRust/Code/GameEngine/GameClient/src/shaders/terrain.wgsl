@@ -109,8 +109,8 @@ fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
         let reef = camera.coastal_rocks[i];
         if (reef.w <= 0.0) { break; }
         let delta = world_position - reef.xyz;
-        let range = 1.0 - smoothstep(55.0, 205.0, length(delta.xz));
-        let spray = 1.0 - smoothstep(5.0, 24.0, delta.y);
+        let range = 1.0 - smoothstep(0.8, 3.1, length(delta.xz) / reef.w);
+        let spray = 1.0 - smoothstep(0.0, 10.0, delta.y);
         out.coastal_exposure = max(out.coastal_exposure, range * vec2f(1.0, spray));
     }
     out.clip_position = camera.view_proj * vec4<f32>(world_position, 1.0);
@@ -246,16 +246,32 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
         let damp = smoothstep(-0.06, 0.36, pocket) * (1.0 - slope)
             * (1.0 - snow) * (0.45 + 0.55 * variation);
         var stone = a * (vec3f(1.) - damp * vec3f(0.14, 0.105, 0.069));
+        // Intersect two irregular joint sets in world space. Wider ledges
+        // survive a zoom out, while narrow fissures fade before they alias.
+        let face = smoothstep(0.035, 0.25, 1.0 - abs(in.normal.y));
+        let outcrop = face * rock * near;
+        if (outcrop > 0.001) {
+            let p = in.world_position;
+            let bedding = dot(p, vec3f(0.013, 0.081, -0.022));
+            let along = dot(p, vec3f(0.042, -0.007, 0.029));
+            let seams = surface_noise(vec2f(along, bedding) + 0.16 * pocket);
+            let fracture = surface_noise(vec2f(p.x * 0.079 - p.z * 0.054,
+                bedding * 0.51 + along * 0.46) + 0.21 * seams);
+            let joint = min(abs(seams + 0.065 * mottle), abs(fracture) + 0.021);
+            let split = 1. - smoothstep(0.0, 0.063, joint);
+            let ledge = smoothstep(-0.055, 0.075, seams) - 0.5;
+            let block = 0.29 * ledge + 0.27 * fracture - 0.36 * split * fine;
+            stone *= 1. + outcrop * block;
+        }
         if (in.coastal_exposure.x > 0.0) {
             // Break up the bright stretched cliff texture. Keep the dry sand,
             // vegetation and snow clear of the wet mineral tint.
-            let face = smoothstep(0.035, 0.25, 1.0 - abs(in.normal.y));
             let mineral = (1.0 - green) * (1.0 - sand) * (1.0 - 0.75 * snow);
             let band = surface_noise(ground * 0.068 + in.world_position.y * vec2f(0.025, 0.093));
-            let value = dot(a, vec3f(0.21, 0.72, 0.07));
-            let dry = vec3f(0.96, 0.84, 0.69) * (0.13 + 0.53 * value + 0.12 * band);
+            let value = dot(stone, vec3f(0.21, 0.72, 0.07));
+            let dry = vec3f(0.99, 0.94, 0.86) * (0.05 + 0.79 * value + 0.17 * band);
             let wet = saturate(in.coastal_exposure.y * (1.12 + 0.42 * mottle));
-            let weathered = dry * mix(vec3f(1.0), vec3f(0.38, 0.56, 0.66), wet);
+            let weathered = dry * mix(vec3f(1.0), vec3f(0.56, 0.65, 0.69), wet);
             stone = mix(stone, weathered, mineral * (0.42 + 0.45 * face) * in.coastal_exposure.x);
         }
         final_color = vec4f(stone * (1.0 + relief + crystals), final_color.a);

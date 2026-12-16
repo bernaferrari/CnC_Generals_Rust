@@ -380,7 +380,7 @@ fn render_live_terrain_visual_with_transform(
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
-        pulses: visual.surface_pulses(Vec3::ZERO), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
+        pulses: visual.surface_pulses(Vec3::ZERO), wakes: Default::default(), coastal_rocks: visual.reef_waterlines(), wash: Default::default(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: visual.time,
@@ -1539,22 +1539,62 @@ fn consecutive_road_textures_batch_with_identical_lit_and_shrouded_pixels() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
-#[ignore = "requires a native GPU adapter"]
-fn receiving_terrain_owners_render_their_own_live_lights_and_restore_static_color() {
-    use crate::fx_list::{DisplayLightPulse, FxClientState};
+fn terrain_pixel_device() -> (Arc<wgpu::Device>, Arc<wgpu::Queue>) {
     crate::test_support::ensure_ambient_host();
     let instance = wgpu::Instance::default();
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::LowPower, compatible_surface: None,
         force_fallback_adapter: false, apply_limit_buckets: false,
-    })).expect("terrain light pixel test requires a GPU adapter");
+    })).expect("terrain pixel test requires a GPU adapter");
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("terrain light pixel test"), required_features: wgpu::Features::empty(),
+        label: Some("terrain pixel test"), required_features: wgpu::Features::empty(),
         required_limits: wgpu::Limits::default(), ..Default::default()
-    })).expect("terrain light pixel test requires a GPU device");
-    let device = Arc::new(device);
-    let queue = Arc::new(queue);
+    })).expect("terrain pixel test requires a GPU device");
+    (Arc::new(device), Arc::new(queue))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn coastal_terrain_tracks_the_waterline_independently_of_rock_origins() {
+    let (device, queue) = terrain_pixel_device();
+    let classes = [(TerrainSourceTileClass {
+        first_tile: 0, num_tiles: 1, width: 1, name: "Bank".to_string(),
+    }, [122, 121, 119])];
+    let mut map = HeightMap::new(35, 4, 255., 1.);
+    for y in 0..4 {
+        for x in 0..35 {
+            map.set_raw_height(x, y, x as u8);
+        }
+    }
+    let mut bank = live_terrain_visual(&device, &queue, &classes, map, 1.);
+    let draw = |v: &mut TerrainVisualImpl| render_live_terrain_visual(&device, &queue, v);
+    let classic = draw(&mut bank);
+    bank.set_surface_detail(true, true);
+    let exposed = draw(&mut bank);
+    let sea = |level| vec![TerrainWaterArea {
+        points: vec![[0., level, 0.], [35., level, 0.], [35., level, 4.], [0., level, 4.]],
+        is_river: false, river_start: 0,
+    }];
+    bank.set_map_water_areas(sea(31.));
+    bank.admit_coastal_rocks([[32., 29., 2., 43.]]);
+    let wet = draw(&mut bank);
+    assert_ne!(wet, exposed);
+    bank.admit_coastal_rocks([[32., 12., 2., 43.]]);
+    assert_eq!(wet, draw(&mut bank), "model origin must not move the waterline");
+    bank.set_map_water_areas(sea(15.));
+    bank.admit_coastal_rocks([[32., 12., 2., 43.]]);
+    assert_ne!(wet, draw(&mut bank), "lower sea must expose dry rock");
+    bank.set_surface_detail(false, false);
+    assert_eq!(classic, draw(&mut bank));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn receiving_terrain_owners_render_their_own_live_lights_and_restore_static_color() {
+    use crate::fx_list::{DisplayLightPulse, FxClientState};
+    let (device, queue) = terrain_pixel_device();
     let classes = [(TerrainSourceTileClass {
         first_tile: 0, num_tiles: 1, width: 1, name: "LightWhite".to_string(),
     }, [255, 255, 255])];

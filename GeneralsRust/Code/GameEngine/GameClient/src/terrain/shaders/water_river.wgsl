@@ -121,7 +121,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, depth, (flags & 16) != 0);
-            var rgb = surface_response(lit, in.world_position, surface.detail);
+            var rgb = surface_response(lit, in.world_position, surface.detail, depth);
             var opacity = sea_opacity(coverage, water.a, depth);
             // A steep bank turns the incoming crest into short, broken wash.
             // Depth / rise approximates horizontal distance to the waterline.
@@ -175,7 +175,7 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     }
 
     if ((i32(camera.position.w) & 4) != 0) {
-        rgb = surface_response(rgb, in.world_position, t2.r - 0.5);
+        rgb = surface_response(rgb, in.world_position, t2.r - 0.5, in.depth);
         let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
         let glint = smoothstep(0.37, 0.72, facets);
         rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
