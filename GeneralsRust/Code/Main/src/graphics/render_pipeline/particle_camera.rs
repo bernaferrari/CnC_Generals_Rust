@@ -57,13 +57,19 @@ impl NativeParticleFrame {
     }
 
     /// Enhanced only: scale impact dust by the remembered ground, let rain
-    /// settle dust and shorten smoke, and add collapse dust clouds.
+    /// settle dust and shorten smoke, and add collapse dust clouds. Original
+    /// and gentle presentation leave the authored batches as they are and
+    /// grow no cloud: the batch is added after the preference pass, so
+    /// without this gate Classic would still show an Enhanced dust effect.
     pub(crate) fn apply_ground_memory(
         &mut self,
         sample: impl Fn(glam::Vec3) -> generals_sim::environment::EnvSample,
         rain: f32,
         collapses: &[game_client::effects::particle_renderer::CollapseDust],
     ) {
+        if !self.enhance_scene {
+            return;
+        }
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
             frame.apply_ground_memory(&sample, rain);
         }
@@ -196,6 +202,41 @@ mod tests {
         let mut expected = projection * view * Vec3::new(170., 15., 130.).extend(1.);
         expected.y *= -1.;
         assert!(actual.abs_diff_eq(expected, 0.001));
+    }
+
+    #[test]
+    fn collapse_dust_is_bounded_by_sprite_preferences() {
+        use game_client::effects::particle_renderer::CollapseDust;
+        let frame = |original: bool, gentle: bool| {
+            let mut camera = NativeParticleFrame::for_downwash(
+                Mat4::look_at_rh(Vec3::new(0., -90., 60.), Vec3::ZERO, Vec3::Z),
+                Mat4::perspective_rh(0.8, 1.6, 10., 12_000.),
+                Vec3::ZERO,
+                1.,
+                0.,
+            )
+            .expect("a camera over open ground");
+            camera.apply_sprite_preferences(original, gentle);
+            camera.apply_ground_memory(
+                |_| generals_sim::environment::EnvSample::default(),
+                0.,
+                &[CollapseDust {
+                    center: glam::Vec2::ZERO,
+                    ground: 0.,
+                    radius: 20.,
+                    age: 1.,
+                    seed: 3,
+                    height: 30.,
+                    depth: 8.,
+                }],
+            );
+            // The empty downwash frame has no soft-depth particles; a grown
+            // alpha-plume collapse cloud reports them for the render pass.
+            camera.scene.needs_soft_depth()
+        };
+        assert!(frame(false, false), "full Enhanced grows the collapse cloud");
+        assert!(!frame(true, false), "original presentation grows no Enhanced cloud");
+        assert!(!frame(false, true), "gentle presentation grows no cloud either");
     }
 
     fn observation(eye: Vec3, target: Vec3, ground: f32) -> ParticleCamera {

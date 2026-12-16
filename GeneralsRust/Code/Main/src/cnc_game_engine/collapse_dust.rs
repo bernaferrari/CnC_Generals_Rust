@@ -19,6 +19,14 @@ struct Cloud {
     ground: f32,
     radius: f32,
     start: u32,
+    /// StructureCollapseUpdate building height: the depth at which every
+    /// floor has been crushed into the ground plane.
+    height: f32,
+    /// Monotonic sink depth latch. Completion resets the presentation
+    /// translation to zero, so the deepest observed sink is kept: floor
+    /// bands vent and crush by depth, never by cloud age, and a mid-collapse
+    /// save/load resumes the same progression.
+    depth: f32,
 }
 
 #[derive(Default)]
@@ -42,18 +50,28 @@ impl CollapseDustTracker {
         self.clouds.retain(|c| now.wrapping_sub(c.start) < COLLAPSE_FRAMES);
         for o in &frame.objects {
             let Some(obj) = world.objects.get(&o.id) else { continue };
-            if !(obj.presentation_collapse_height_offset() < 0.)
-                || self.clouds.iter().any(|c| c.id == o.id)
-            {
+            let sink = -obj.presentation_collapse_height_offset();
+            if let Some(cloud) = self.clouds.iter_mut().find(|c| c.id == o.id) {
+                cloud.depth = cloud.depth.max(sink);
+                continue;
+            }
+            if !(sink > 0.) {
                 continue;
             }
             let p = obj.get_position();
+            let height = obj
+                .structure_collapse_data
+                .as_ref()
+                .map(|d| d.building_height)
+                .unwrap_or(0.);
             self.clouds.push(Cloud {
                 id: o.id,
                 center: Vec2::new(p.x, p.z),
                 ground: p.y,
                 radius: obj.geometry_info().bounding_circle_radius().max(8.),
                 start: now,
+                height,
+                depth: sink,
             });
         }
     }
@@ -69,6 +87,8 @@ impl CollapseDustTracker {
                 radius: c.radius,
                 age: now.wrapping_sub(c.start) as f32 * generals_sim::time::LOGIC_FRAME_TIMESTEP,
                 seed: c.id.0,
+                height: c.height,
+                depth: c.depth,
             })
             .collect()
     }
@@ -114,6 +134,7 @@ mod tests {
         let cloud = dust.sources(31);
         assert_eq!(cloud.len(), 1);
         assert!((cloud[0].age - 1.).abs() < 1e-4 && cloud[0].center == Vec2::splat(64.));
+        assert!(cloud[0].height > 0. && cloud[0].depth > 0., "venting tracks the sink");
         assert!(dust.sources(1 + COLLAPSE_FRAMES).is_empty(), "the dust settles");
 
         let (world, frame) = sinking_world(MotionRules::Classic);

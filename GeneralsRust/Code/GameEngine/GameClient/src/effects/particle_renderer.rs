@@ -20,7 +20,7 @@ use glam::{Mat4, Vec2, Vec3};
 #[path = "particle_render_frame.rs"]
 mod prepared_frame;
 pub use prepared_frame::ParticleRenderFrame;
-pub use prepared_frame::{CollapseDust, COLLAPSE_DUST_SECONDS};
+pub use prepared_frame::{CollapseDust, COLLAPSE_DUST_SECONDS, collapse_jets};
 
 /// Material at the pickup point, retained for the lifetime of a drifting puff.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

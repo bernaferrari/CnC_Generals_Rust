@@ -26,6 +26,13 @@ pub struct CollapseDust {
     pub age: f32,
     /// Stable per-structure phase so neighbouring clouds do not march in step.
     pub seed: u32,
+    /// StructureCollapseUpdate building height: the sink depth at which the
+    /// last floor is crushed. Zero for sources that never vented (older saves).
+    pub height: f32,
+    /// Monotonic sink depth so far. Floor bands ride the sinking structure
+    /// down and are crushed as the depth reaches their storey, so venting is
+    /// a depth progression and survives a mid-collapse save/load unchanged.
+    pub depth: f32,
 }
 
 /// How much more or less dust this ground gives than the dry, settled
@@ -47,6 +54,74 @@ fn washout(rain: f32, age: f32) -> f32 {
     let age = age.clamp(0., 1.);
     let end = 1. / (1. + 1.5 * rain.min(1.));
     ((1. - age / end).max(0.) / (1. - age).max(1.0e-3)).min(1.)
+}
+
+/// Dust escaping through openings. While the structure sinks, its interior
+/// air is expelled through the storeys still above ground: each band rides
+/// its floor down, strengthens as the sink deepens, and is crushed out as
+/// the depth reaches its storey. Low bands die first, so the venting front
+/// climbs the structure exactly as fast as the collapse consumes it.
+pub fn collapse_jets(
+    source: &CollapseDust,
+    ground: &EnvSample,
+    t: f32,
+    rain: f32,
+) -> Vec<ParticleVertex> {
+    if !(source.height > 0.) || !(source.depth > 0.) || source.depth >= source.height {
+        return Vec::new();
+    }
+    let mut vertices = Vec::new();
+    let bands = ((source.height / 4.5).round() as u32).clamp(3, 10);
+    let points = ((source.radius / 3.5).round() as u32).clamp(6, 12);
+    let phase = (source.seed % 1024) as f32 * 0.381966;
+    // Interior pressure builds as the fall accelerates; the first
+    // third of the sink reaches full venting.
+    let pressure = (source.depth / (0.35 * source.height)).min(1.);
+    let jet_load = 0.55 * dust_scale(ground) * (1. - 0.6 * rain) * washout(rain, t);
+    // Powdered interior material reads pale against the falling structure,
+    // unlike the soil-tinted ground skirt.
+    let jet_tint = Vec3::new(0.74, 0.72, 0.68).lerp(Vec3::from(ground.material.props().albedo), 0.2);
+    for band in 1..bands {
+        let storey = source.height * band as f32 / bands as f32;
+        let clearance = storey - source.depth;
+        if clearance <= 0. {
+            continue;
+        }
+        // The floor reads as crushed across the last stretch
+        // before the ground plane swallows it.
+        let crush = (clearance / 1.8).min(1.);
+        let floor_z = source.ground + clearance;
+        for point in 0..points {
+            let seed = ((point * bands + band) as f32 * 0.618034 + phase).rem_euclid(1.);
+            let ray = Vec2::from_angle(
+                (point as f32 + seed * 0.4) * std::f32::consts::TAU / points as f32,
+            );
+            // Expelled dust keeps the height it was vented at and
+            // billows outward a bounded distance as it disperses.
+            let outward = source.radius
+                * (0.12 + 0.5 * (1. - (-2.2 * source.age).exp()) * (0.7 + 0.6 * seed));
+            let drift = ground.wind * (source.age * 0.3);
+            let at = source.center + ray * (source.radius * 0.92 + outward) + drift;
+            let lift = source.radius * 0.06 * (1. - (-1.5 * source.age).exp());
+            let flutter =
+                0.75 + 0.25 * (source.age * (5. + 3. * seed) + seed * 19.).sin();
+            let width = source.radius
+                * (0.32 + 0.42 * (1. - (-2. * source.age).exp()))
+                * (0.75 + 0.5 * seed);
+            let shade = jet_tint * (0.95 + 0.25 * seed);
+            vertices.push(ParticleVertex {
+                position: [at.x, at.y, floor_z + lift],
+                size: [width, width * (0.42 + 0.18 * seed)],
+                color: shade.extend(1.).to_array(),
+                uv_rect: [seed, band as f32 / bands as f32, t, 1.],
+                rotation: seed * std::f32::consts::TAU,
+                alpha: jet_load * pressure * crush * flutter,
+                billboard: 1.,
+                ..Default::default()
+            });
+        }
+    }
+    vertices
 }
 
 impl ParticleRenderFrame {
@@ -123,6 +198,9 @@ impl ParticleRenderFrame {
                     ..Default::default()
                 });
             }
+            // Dust escaping through openings. While the structure sinks, its
+            // interior air is expelled through the storeys still above ground.
+            vertices.extend(collapse_jets(source, &ground, t, rain));
         }
         if vertices.is_empty() {
             return;
@@ -247,7 +325,19 @@ mod tests {
     }
 
     fn collapse(age: f32) -> CollapseDust {
-        CollapseDust { center: Vec2::new(100., 50.), ground: 4., radius: 30., age, seed: 7 }
+        CollapseDust {
+            center: Vec2::new(100., 50.),
+            ground: 4.,
+            radius: 30.,
+            age,
+            seed: 7,
+            height: 0.,
+            depth: 0.,
+        }
+    }
+
+    fn venting(age: f32, depth: f32) -> CollapseDust {
+        CollapseDust { height: 27., depth, ..collapse(age) }
     }
 
     fn cloud(age: f32, rain: f32) -> (f32, f32, f32) {
@@ -274,5 +364,86 @@ mod tests {
         assert!(early_height > 4.);
         assert_eq!(cloud(COLLAPSE_DUST_SECONDS, 0.).2, 0., "gone after its lifetime");
         assert!(cloud(2., 1.).2 < cloud(2., 0.).2, "rain knocks it down");
+    }
+
+    fn jet_vertices(age: f32, depth: f32) -> Vec<ParticleVertex> {
+        collapse_jets(&venting(age, depth), &ground(Material::Soil, 0., 0.), 0.3, 0.)
+    }
+
+    #[test]
+    fn the_batch_gains_jets_only_while_the_structure_sinks() {
+        let count = |source: CollapseDust| {
+            let mut f = frame(Vec::new());
+            f.add_collapse_dust(None, &[source], |_| ground(Material::Soil, 0., 0.), 0.);
+            f.batches.iter().map(|b| b.vertices.len()).sum::<usize>()
+        };
+        let sinking = count(venting(0.9, 6.));
+        let settled = count(collapse(0.9));
+        assert_eq!(settled, 16, "the skirt alone is the authored ring");
+        assert!(sinking > settled, "venting storeys add their jets: {sinking}");
+        assert_eq!(count(venting(3., 27.)), 16, "a fully sunk structure vents nothing");
+    }
+
+    #[test]
+    fn dust_vents_through_openings_across_the_remaining_storeys() {
+        // Mid-collapse of a 27-unit structure: half of it still stands.
+        let jets = jet_vertices(0.9, 6.);
+        assert!(!jets.is_empty(), "storeys above the sink must vent");
+        let highest = jets.iter().map(|v| v.position[2]).fold(0.0f32, f32::max);
+        assert!(highest > 4. + 15., "venting reaches the surviving floors: {highest}");
+        let spread = jets
+            .iter()
+            .map(|v| Vec2::new(v.position[0], v.position[1]).distance(Vec2::new(100., 50.)))
+            .fold(0.0f32, f32::max);
+        assert!(spread >= 30. * 0.9, "jets escape at the perimeter: {spread}");
+        let wide = jets.iter().all(|v| v.size[0] > v.size[1]);
+        assert!(wide, "expelled air jets read horizontally");
+        // Every jet rides a surviving floor: always above the ground plane.
+        assert!(jets.iter().all(|v| v.position[2] > 4.));
+    }
+
+    #[test]
+    fn crushed_storeys_stop_venting_from_low_floors_up() {
+        // Storeys are spaced 4.5 apart in this 27-unit structure. Once the
+        // sink passes a storey its band is crushed out: deeper sinks vent
+        // fewer bands, and every surviving band rides its floor downward.
+        let lanes = |depth: f32| jet_vertices(1.2, depth).len();
+        assert!(lanes(2.) > lanes(7.) && lanes(7.) > lanes(12.), "bands crush in order");
+        let jets = jet_vertices(1.2, 12.);
+        assert!(!jets.is_empty());
+        let highest = jets.iter().map(|v| v.position[2]).fold(0.0f32, f32::max);
+        assert!(highest < 4. + 22.5 - 12. + 2., "surviving bands sank with the structure: {highest}");
+        assert!(
+            jets.iter().all(|v| v.position[2] > 4.),
+            "openings vent above the ground plane that is crushing them"
+        );
+        let complete = jet_vertices(3., 27.);
+        assert!(complete.is_empty(), "a fully sunk structure has no openings left");
+        // The settling skirt carries on after the jets are gone.
+        assert!(cloud(3., 0.).2 > 0.);
+    }
+
+    #[test]
+    fn venting_strengthens_with_the_sink_not_the_clock() {
+        // Same age, deeper sink: interior pressure builds as the fall
+        // accelerates, so the deeper collapse vents harder per opening.
+        let total = |depth: f32| -> f32 { jet_vertices(0.5, depth).iter().map(|v| v.alpha).sum() };
+        assert!(total(8.) > total(2.), "pressure builds with the fall");
+        // The progression is depth-driven: a save restored mid-collapse at a
+        // restarted cloud age still crushes the same storeys.
+        let young_deep = jet_vertices(0.1, 12.);
+        assert_eq!(
+            young_deep.len(),
+            jet_vertices(1.2, 12.).len(),
+            "the same storeys survive regardless of cloud age"
+        );
+    }
+
+    #[test]
+    fn collapse_dust_evaluation_is_deterministic() {
+        let a = jet_vertices(1.1, 7.);
+        let b = jet_vertices(1.1, 7.);
+        assert_eq!(a.len(), b.len());
+        assert!(a.iter().zip(&b).all(|(x, y)| x.position == y.position && x.alpha == y.alpha));
     }
 }

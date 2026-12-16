@@ -692,6 +692,111 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     );
 }
 
+/// Retail-backed end-to-end proof for dust escaping through openings: a
+/// licensed CivilianHighrise01 collapse drives the presentation tracker, the
+/// sink-depth latch progresses monotonically against the authored 81-unit
+/// geometry height, and the evaluated jets vent at the perimeter across the
+/// surviving storeys until the depth crushes them all.
+#[test]
+fn retail_collapse_vents_dust_through_openings_as_storeys_crush() {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+    world
+        .admit_object_creation_list_sources([crate::fixture_content::retail_ini_text(
+            "ObjectCreationList.ini",
+        )])
+        .expect("licensed retail ObjectCreationList admission");
+
+    let id = world
+        .create_object("CivilianHighrise01", Team::Neutral, Vec3::new(100.0, 0.0, 100.0))
+        .expect("create admitted retail civilian highrise");
+    assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+
+    let mut tracker = crate::cnc_game_engine::collapse_dust::CollapseDustTracker::default();
+    let mut depths = Vec::new();
+    let mut venting = None;
+    let mut completed = false;
+    for frame_no in 0..240u32 {
+        world.update();
+        let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
+            .expect("collapse presentation frame");
+        tracker.observe(&frame, &world);
+        let sources = tracker.sources(frame_no);
+        if let Some(source) = sources.first() {
+            depths.push(source.depth);
+            assert_eq!(source.height, 81.0, "the authored geometry height owns venting");
+            if venting.is_none() && source.depth > 4.0 && source.depth < 70.0 {
+                venting = Some(*source);
+            }
+        }
+        completed = world
+            .host_object(id)
+            .and_then(|object| object.structure_collapse_data.as_ref())
+            .is_some_and(|data| {
+                data.state
+                    == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+            });
+        if completed {
+            // One more observation after the completion reset: the latch must
+            // not fall back, so the crushed storeys stay crushed.
+            let frame =
+                crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
+                    .expect("completion presentation frame");
+            tracker.observe(&frame, &world);
+            depths.push(tracker.sources(frame_no).first().map(|s| s.depth).unwrap_or(0.));
+            break;
+        }
+    }
+    assert!(completed, "retail highrise collapse reaches DONE");
+    assert!(depths.len() > 4, "the sinking is observed across frames");
+    assert!(
+        depths.windows(2).all(|w| w[1] >= w[0]),
+        "the depth latch is monotonic even across the completion reset: {depths:?}"
+    );
+    let final_depth = *depths.last().unwrap();
+    assert!(
+        final_depth > 70.0,
+        "the latch reaches the crushed structure depth: {final_depth}"
+    );
+
+    // The mid-sink witness vents jets at the perimeter across the surviving
+    // storeys; the fully crushed latch vents nothing.
+    let witness = venting.expect("a mid-collapse venting frame is observed");
+    let env = generals_sim::environment::EnvSample::default();
+    let t = witness.age / game_client::effects::particle_renderer::COLLAPSE_DUST_SECONDS;
+    let jets = game_client::effects::particle_renderer::collapse_jets(
+        &witness,
+        &env,
+        t,
+        0.,
+    );
+    assert!(!jets.is_empty(), "surviving storeys vent through their openings");
+    let center = witness.center;
+    assert!(
+        jets.iter().all(|v| {
+            glam::Vec2::new(v.position[0], v.position[1]).distance(center) > 4.0
+        }),
+        "jets escape at the perimeter, not the core"
+    );
+    let highest = jets.iter().map(|v| v.position[2]).fold(0.0f32, f32::max);
+    assert!(
+        highest > 10.0,
+        "venting reaches well up the surviving structure: {highest}"
+    );
+    let crushed = game_client::effects::particle_renderer::collapse_jets(
+        &game_client::effects::particle_renderer::CollapseDust { depth: 81.0, ..witness },
+        &env,
+        t,
+        0.,
+    );
+    assert!(crushed.is_empty(), "a fully crushed structure has no openings left");
+}
+
 /// Retail-backed end-to-end proof: faction buildings do not sink-collapse;
 /// their destruction IS the authored CreateObjectDie debris storm. A licensed
 /// AmericaBarracks death executes `OCL_LargeStructureDebris` through the

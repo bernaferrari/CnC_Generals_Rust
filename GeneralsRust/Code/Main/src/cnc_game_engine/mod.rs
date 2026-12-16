@@ -108,7 +108,7 @@ pub(crate) mod runtime_world_stage;
 mod hotkeys;
 pub(crate) mod ini_crc_boot;
 mod input;
-mod collapse_dust;
+pub(crate) mod collapse_dust;
 mod receiving_menu_bridge;
 #[cfg(feature = "game_client")]
 mod map_cache_io;

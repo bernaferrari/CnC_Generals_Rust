@@ -9,7 +9,7 @@ mod airflow;
 mod impact;
 #[path = "particle_ground_memory.rs"]
 mod ground_memory;
-pub use ground_memory::{CollapseDust, COLLAPSE_DUST_SECONDS};
+pub use ground_memory::{CollapseDust, COLLAPSE_DUST_SECONDS, collapse_jets};
 use impact::Impact;
 
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {
@@ -2991,4 +2991,193 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             assert_eq!([blue(i, 0), blue(i, 255), blue(0, i), blue(255, i)], [0; 4]);
         }
     }
+}
+
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn collapse_dust_vents_above_the_settling_skirt_on_native_gpu() {
+    use wgpu::*;
+    crate::test_support::ensure_ambient_host();
+    if let Some(base) = std::env::var_os("GENERALS_BASE_DIR") {
+        use game_engine::common::system::big_file_system::BigArchiveBackend;
+        use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+        let fs = get_file_system();
+        let mut files = fs.lock().unwrap();
+        let big = files.ensure_backend(BigArchiveBackend::new);
+        if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            big.add_search_path(zh);
+        }
+        big.add_search_path(base);
+        big.init();
+    }
+    let instance = Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let format = TextureFormat::Rgba8Unorm;
+    let mut renderer = ParticleRenderer::new(device.clone(), queue.clone(), format).unwrap();
+    renderer.ensure_authored_texture_loaded("EXSmokePuff.tga");
+    assert!(renderer.retail_field_textures.contains("EXSmokePuff.tga"));
+    let size = Extent3d { width: 256, height: 256, depth_or_array_layers: 1 };
+    let color = device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let depth = device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    // Side elevation: a horizontal camera looking along the world Y axis with
+    // world Z as screen-up, so storey height reads as vertical image position.
+    let view = Mat4::look_at_rh(
+        Vec3::new(0., -90., 12.),
+        Vec3::new(0., 0., 10.),
+        Vec3::new(0., 0., 1.),
+    )
+    .to_cols_array_2d();
+    let projection = Mat4::orthographic_rh(-60., 60., -60., 60., -200., 200.).to_cols_array_2d();
+    let source = |height: f32, depth_sink: f32| CollapseDust {
+        center: glam::Vec2::ZERO,
+        ground: 0.,
+        radius: 20.,
+        age: 1.0,
+        seed: 7,
+        height,
+        depth: depth_sink,
+    };
+    let mut render_in_view = |height: f32, depth_sink: f32, clear: Color, view: [[f32; 4]; 4]| {
+        let uniforms = ParticleUniforms {
+            source_z_up: 1,
+            view_matrix: view,
+            projection_matrix: projection,
+            ..Default::default()
+        };
+        let mut frame =
+            ParticleRenderFrame::prepare_owned(&[], &uniforms, false, &mut |lo, _| lo);
+        frame.add_collapse_dust(
+            None,
+            &[source(height, depth_sink)],
+            |_| generals_sim::environment::EnvSample::default(),
+            0.,
+        );
+        assert!(!frame.batches.is_empty(), "the cloud batch is prepared");
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &color.create_view(&Default::default()),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations { load: LoadOp::Clear(clear), store: StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth.create_view(&Default::default()),
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.),
+                        store: StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            renderer.render_prepared_particles(&mut pass, &frame);
+        }
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: 256 * 1024,
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            color.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(1024), rows_per_image: None },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        buffer.slice(..).get_mapped_range().unwrap().to_vec()
+    };
+    // Same cloud, same age: one mid-sink with surviving storeys, one settled.
+    let black = Color::BLACK;
+    let venting = render_in_view(40., 8., black, view);
+    let settled = render_in_view(0., 0., black, view);
+    assert_eq!(venting, render_in_view(40., 8., black, view), "the evaluation is deterministic");
+    if let Some(dir) = std::env::var_os("COLLAPSE_DUST_REVIEW_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::path::Path::new(&dir);
+        let backdrop = Color { r: 0.42, g: 0.36, b: 0.28, a: 1.0 };
+        image::save_buffer(dir.join("collapse-venting.png"), &render_in_view(40., 8., backdrop, view), 256, 256, image::ColorType::Rgba8).unwrap();
+        image::save_buffer(dir.join("collapse-settled.png"), &render_in_view(0., 0., backdrop, view), 256, 256, image::ColorType::Rgba8).unwrap();
+        image::save_buffer(dir.join("collapse-crushed.png"), &render_in_view(40., 40., backdrop, view), 256, 256, image::ColorType::Rgba8).unwrap();
+        // The view the player actually gets: the oblique RTS pitch.
+        let rts = Mat4::look_at_rh(
+            Vec3::new(0., -70., 55.),
+            Vec3::new(0., 0., 5.),
+            Vec3::new(0., 0., 1.),
+        )
+        .to_cols_array_2d();
+        for (name, h, d) in [("rts-venting", 40., 8.), ("rts-crushed", 40., 40.)] {
+            image::save_buffer(
+                dir.join(format!("collapse-{name}.png")),
+                &render_in_view(h, d, backdrop, rts),
+                256,
+                256,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+        }
+    }
+    // Screen rows map to world height through the elevation camera: row 0 is
+    // the top of the image, so a smaller minimum row means dust higher up.
+    let footprint = |pixels: &[u8]| {
+        let lit: Vec<usize> = pixels
+            .chunks_exact(4)
+            .enumerate()
+            .filter_map(|(i, px)| {
+                (u16::from(px[0]) + u16::from(px[1]) + u16::from(px[2]) > 8).then_some(i)
+            })
+            .collect();
+        let rows = lit.iter().map(|i| i / 256);
+        (lit.len(), rows.clone().min().unwrap_or(256))
+    };
+    let (venting_count, venting_top) = footprint(&venting);
+    let (settled_count, settled_top) = footprint(&settled);
+    assert!(settled_count > 50, "the settling skirt renders at all: {settled_count}");
+    assert!(
+        venting_count > settled_count + 200,
+        "venting storeys add their own dust: {settled_count} -> {venting_count}"
+    );
+    assert!(
+        venting_top + 12 < settled_top,
+        "the jets vent above the skirt in the elevation view: top rows {venting_top} vs {settled_top}"
+    );
+    let crushed = render_in_view(40., 40., black, view);
+    let (crushed_count, _) = footprint(&crushed);
+    assert!(
+        crushed_count < venting_count - 200,
+        "a fully crushed structure keeps only the skirt: {venting_count} -> {crushed_count}"
+    );
 }
