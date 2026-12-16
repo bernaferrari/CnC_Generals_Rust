@@ -56,7 +56,7 @@ def main():
         "live_flight_tests::", "aircraft_goal_ownership::", "physics_visual_host_tests::",
         "live_host_chinooks_cross_after_restore", "authored_aircraft_save_load_continues_owned_goal_changes",
         "flight_terrain::tests::", "grid_flight::tests::", "group_destination_owner::",
-        "world_stress_synthetic_", "logic_crc_tests::", "presentation_frame::environment::",
+        "ground_surface_", "world_stress_synthetic_", "logic_crc_tests::", "presentation_frame::environment::",
         "ground_shortcuts_use_the_march_segment", "partition_find_position::tests::", "live_host_chinooks_unstack_landing_dest", "live_host_chinooks_pass_and_resume_opposing_routes",
         "world_save::bridge_owner_tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
         "authored_helicopter_keeps_blade_and_contact_callbacks_on_the_same_tick_after_restore",
@@ -74,6 +74,7 @@ def main():
     ])
     if args.retail_shell:
         run("generals_main", "gpui-menu,network", [
+            "retail_ground_surface_keeps_beach_and_paving_in_the_saved_world",
             "retail_shell_battleship_keeps_hull_orientation_while_bombarding",
             "retail_artillery_releases_authored_shells_and_damages_the_target",
             "lone_eagle_church_route", "retail_shell_transport_wake",

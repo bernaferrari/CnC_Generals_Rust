@@ -84,6 +84,9 @@ impl GameLogic {
         // about Enhanced motion desynchronize on the first frame.
         if self.motion_rules.enhanced() {
             crc.write_ascii("MARKER:EnhancedMotion");
+            if let Some(surface) = &self.ground_surface {
+                crc.write_u32(surface.checksum);
+            }
         }
 
         crc.digest()

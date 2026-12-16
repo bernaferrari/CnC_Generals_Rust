@@ -83,6 +83,30 @@ pub struct TerrainData {
     pub water_plane_y: Option<f32>,
 }
 
+impl super::script_loader::BlendTileData {
+    /// WorldHeightMap::getTerrainNameAt uses the first class covering a
+    /// base tile. Blend and cliff overlays do not override the base.
+    pub(super) fn base_tile_values<'a, T: Copy + Default + 'a>(
+        &'a self,
+        classify: impl Fn(&str) -> T,
+    ) -> impl Iterator<Item = T> + 'a {
+        const COUNT: usize = (i16::MAX as usize >> 2) + 1;
+        let mut by_tile = vec![None; COUNT];
+        for class in &self.texture_classes {
+            let value = classify(&class.name);
+            let start = class.first_tile.clamp(0, COUNT as i32) as usize;
+            let end = class.first_tile.saturating_add(class.num_tiles.max(0))
+                .clamp(0, COUNT as i32) as usize;
+            for slot in &mut by_tile[start..end] {
+                slot.get_or_insert(value);
+            }
+        }
+        self.tile_ndxes.iter().map(move |&packed| {
+            by_tile.get((packed >> 2) as usize).copied().flatten().unwrap_or_default()
+        })
+    }
+}
+
 impl TerrainData {
     #[cfg(feature = "game_client")]
     pub fn from_heightmap(
@@ -194,47 +218,12 @@ impl TerrainData {
     ) {
         use game_engine::common::ascii_string::AsciiString;
 
-        // WorldHeightMap::getTerrainNameAt uses the first class covering the
-        // base tile index. Blend and cliff overlays do not affect this lookup.
-        const BASE_TILE_COUNT: usize = (i16::MAX as usize >> 2) + 1;
-        let classes: Vec<_> = tiles
-            .texture_classes
-            .iter()
-            .map(|class| {
-                let restricted = definitions
-                    .find_terrain(&AsciiString::from(class.name.as_str()))
-                    .is_some_and(|terrain| terrain.restrict_construction);
-                (class, restricted)
-            })
-            .collect();
-        if !classes.iter().any(|(_, restricted)| *restricted) {
-            self.construction_restrictions = None;
-            return;
-        }
-        let mut by_tile = [None; BASE_TILE_COUNT];
-        for (class, restricted) in classes {
-            let start = class.first_tile.clamp(0, BASE_TILE_COUNT as i32) as usize;
-            let end = class
-                .first_tile
-                .saturating_add(class.num_tiles.max(0))
-                .clamp(0, BASE_TILE_COUNT as i32) as usize;
-            for flag in &mut by_tile[start..end] {
-                flag.get_or_insert(restricted);
-            }
-        }
-        self.construction_restrictions = Some(
-            tiles
-                .tile_ndxes
-                .iter()
-                .map(|&packed| {
-                    by_tile
-                        .get((packed >> 2) as usize)
-                        .copied()
-                        .flatten()
-                        .unwrap_or(false)
-                })
-                .collect(),
-        );
+        let values = tiles.base_tile_values(|name| {
+            definitions.find_terrain(&AsciiString::from(name))
+                .is_some_and(|terrain| terrain.restrict_construction)
+        });
+        let mask: Arc<[bool]> = values.collect();
+        self.construction_restrictions = mask.iter().any(|&flag| flag).then_some(mask);
     }
 
     /// C++ BuildAssistant samples the original map tile ahead of the path cell.

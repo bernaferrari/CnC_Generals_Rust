@@ -447,6 +447,7 @@ impl GameLogic {
         self.map_definition_source = Some(definition_source.unwrap_or(map_name).to_string());
         // A new map must not inherit the preceding map's raw flight surface.
         self.terrain = None;
+        self.ground_surface = None;
         self.runtime_terrain_texture_classes.clear();
         self.configure_victory_rules_for_map(map_name, &campaign_context);
         self.scripts_loaded = false;
@@ -862,6 +863,11 @@ impl GameLogic {
                 self.refresh_pathfinding_ai_definitions();
 
                 if let Some(dimensions) = heightmap_dimensions {
+                    if self.motion_rules.enhanced() && let Some(tiles) = blend_tile_data.as_ref() {
+                        self.ground_surface = super::ground_surface::GroundSurface::from_map(
+                            dimensions, tiles, &self.runtime_road_segments,
+                        );
+                    }
                     self.terrain = Some(super::terrain::TerrainData::from_authored_map(
                         dimensions,
                         self.world_min,

@@ -872,3 +872,48 @@ fn path_extra_distance_unlatches_braking_before_the_raise() {
     );
     assert!((obj.braking_factor - 1.0).abs() < 1e-4);
 }
+
+#[test]
+fn ground_surface_limits_drive_force_only_in_enhanced_motion() {
+    use crate::game_logic::ground_surface::GroundSurface;
+    use generals_sim::{material::Material, world_rules::MotionRules};
+
+    for appearance in [
+        LocomotorAppearance::WheelsFour,
+        LocomotorAppearance::Motorcycle,
+        LocomotorAppearance::Treads,
+    ] {
+        let start = |material: Material, rules| {
+            let mut logic = GameLogic::new();
+            logic.motion_rules = rules;
+            logic.ground_surface = Some(GroundSurface::new(32, 0, vec![material as u8; 1024].into()));
+            let id = ObjectId(9401);
+            let mut template = ThingTemplate::new("Driver");
+            template.add_kind_of(KindOf::Vehicle);
+            let mut driver = Object::new(template, id, Team::USA);
+            hand_locomotor(&mut driver, appearance);
+            driver.set_status_moving(true);
+            driver.ground_height = 0.;
+            driver.braking = 30.;
+            driver.set_position(Vec3::new(80., 0., 80.));
+            driver.set_orientation(0.);
+            driver.movement.max_speed = 40.;
+            driver.movement.acceleration = 30.;
+            driver.movement.target_position = Some(Vec3::new(240., 0., 80.));
+            logic.objects.insert(id, driver);
+            logic.update_movement_for_test(&[id], 1. / 30.);
+            logic.objects[&id].movement.velocity.x
+        };
+        let snow = start(Material::Snow, MotionRules::Enhanced);
+        let sand = start(Material::Sand, MotionRules::Enhanced);
+        let grass = start(Material::Turf, MotionRules::Enhanced);
+        let road = start(Material::Concrete, MotionRules::Enhanced);
+        assert!(
+            0. < snow && snow < sand && sand < grass && grass < road,
+            "{appearance:?} {snow} {sand} {grass} {road}"
+        );
+        for material in [Material::Snow, Material::Sand, Material::Turf, Material::Concrete] {
+            assert_eq!(start(material, MotionRules::Classic), road);
+        }
+    }
+}

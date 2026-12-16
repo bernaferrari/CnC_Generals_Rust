@@ -1334,12 +1334,18 @@ impl SnapshotBuilder {
     ) -> SaveLoadResult<()> {
         terrain_snapshot.validate()?;
         let raw = match &terrain_snapshot.heights {
-            TerrainHeightSnapshot::Raw(raw) => Some(raw),
+            TerrainHeightSnapshot::Raw(raw) | TerrainHeightSnapshot::RawWithSurface(raw, _) => Some(raw),
             _ => None,
         };
         game_logic
             .admit_saved_terrain_height_map(raw)
             .map_err(SaveLoadError::Corrupted)?;
+        game_logic.ground_surface = match &terrain_snapshot.heights {
+            TerrainHeightSnapshot::RawWithSurface(raw, cells) => Some(
+                crate::game_logic::ground_surface::GroundSurface::new(raw.width, raw.border, cells.as_slice().into()),
+            ),
+            _ => None,
+        };
         game_logic.rebuild_receiving_partition_terrain();
 
         if let TerrainHeightSnapshot::Coarse(samples) = &terrain_snapshot.heights

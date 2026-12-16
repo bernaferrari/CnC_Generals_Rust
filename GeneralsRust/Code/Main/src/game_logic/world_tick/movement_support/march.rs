@@ -652,7 +652,19 @@ impl GameLogic {
             // the hull and its turret frame facing forwards.
             let heading = if back_into_post { -heading } else { heading };
             let force_direction = other_force_direction.unwrap_or(heading);
-            let accel = obj.effective_acceleration();
+            let mut accel = obj.effective_acceleration();
+            // Limit drive force at contact. Keep the authored stopping
+            // envelope used by path planning and the final arrival step.
+            if self.motion_rules.enhanced()
+                && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
+                && matches!(obj.loco_appearance, LocomotorAppearance::Motorcycle
+                    | LocomotorAppearance::WheelsFour | LocomotorAppearance::Treads)
+                && (march_from.y - goal.ground_y).abs() < 0.05
+                && let Some(surface) = self.ground_surface.as_ref()
+                    .and_then(|map| map.at(march_from.x, march_from.z))
+            {
+                accel *= surface.drive_grip();
+            }
             // Host speed is dist/sec. C++ speedDelta is dist/frame
             // and m_vel += m_accel has no extra dt, so one host
             // frame adds min(A*dt, gap) along the force direction.

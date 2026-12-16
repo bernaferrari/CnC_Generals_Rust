@@ -180,6 +180,7 @@ pub mod script_events;
 pub mod script_loader;
 pub mod special_power_strikes;
 pub mod terrain;
+pub(crate) mod ground_surface;
 pub mod thing;
 pub mod units;
 pub mod victory;

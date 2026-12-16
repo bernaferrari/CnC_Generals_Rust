@@ -973,7 +973,12 @@ impl SnapshotBuilder {
             .capture_snapshot()
             .map_err(SaveLoadError::Serialization)?;
         let heights = match raw {
-            Some(raw) => TerrainHeightSnapshot::Raw(raw),
+            Some(raw) => match &game_logic.ground_surface {
+                Some(surface) if game_logic.motion_rules.enhanced() => {
+                    TerrainHeightSnapshot::RawWithSurface(raw, surface.cells().to_vec())
+                }
+                _ => TerrainHeightSnapshot::Raw(raw),
+            },
             None => game_logic
                 .snapshot_terrain_heights_for_path_grid()
                 .map_or(TerrainHeightSnapshot::Empty, TerrainHeightSnapshot::Coarse),

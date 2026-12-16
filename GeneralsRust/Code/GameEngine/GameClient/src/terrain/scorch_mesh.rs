@@ -94,18 +94,13 @@ pub enum ImpactSurface {
 
 impl ImpactSurface {
     pub fn from_tile(name: &str) -> Self {
-        let name = name.to_ascii_lowercase();
-        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
-        if has(&["snow", "ice", "frost"]) {
-            Self::Snow
-        } else if has(&["grass", "meadow", "field", "lawn"]) {
-            Self::Turf
-        } else if has(&["sand", "dune", "beach"]) {
-            Self::Sand
-        } else if has(&["rock", "stone", "pavement", "concrete", "asphalt", "cliff"]) {
-            Self::Stone
-        } else {
-            Self::Soil
+        use generals_sim::material::Material;
+        match Material::from_tile(name) {
+            Material::Snow => Self::Snow,
+            Material::Turf => Self::Turf,
+            Material::Sand => Self::Sand,
+            Material::Stone | Material::Concrete => Self::Stone,
+            _ => Self::Soil,
         }
     }
 }

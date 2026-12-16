@@ -14,6 +14,12 @@ For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-e
 
 ## Verified integration
 
+Enhanced ground traffic reads a map grid shared with the presentation field. The grid decodes the first matching base texture class using `WorldHeightMap.cpp` lines 2359–2382 and covers road segments at tile centres. Road corners and shoulders are approximate. Wheels, treads and motorcycles use dry surface friction for drive acceleration at ground contact. Braking distances, top speed and navigation costs still use authored values. Classic skips this response. Camera-dependent moisture remains visual.
+
+`retail_ground_surface_keeps_beach_and_paving_in_the_saved_world` checks sand and paving on ShellMapMD and compares every saved material with the source grid. `ground_surface_survives_fresh_restore_and_rejects_malformed_cells` checks a fresh receiving world, invalid material codes, the Enhanced checksum and Classic clearing. Older raw saves have no material grid and retain their original drive response. New Enhanced saves with a material grid require a reader that understands the appended terrain variant.
+
+After enabling ground traction, 12-second Lone Eagle drives at 3840 × 2160 averaged 60.04 and 119.80 FPS (29.98 and 29.99 logic Hz). Sampled present time p95 was 4.54 and 3.72 ms. Camera travel was 359.99 units in both runs over ticks 60–420 from different starts. These runs check cruising speed. The movement fixture compares acceleration from rest.
+
 With moisture-aware tracks, two 12-second Lone Eagle drives at 3840 × 2160 (surfaces and particles at 2) averaged 60.00 and 119.92 FPS. Sampled present time p95 was 4.33 and 3.65 ms. Between ticks 60 and 420 the camera followed the dozer for 359.93 and 359.99 units from different starts. The snow captures check tread continuity. The wet comparison uses controlled WGPU readback. Neither run measures a crowded battle.
 
 A moving unit and a passing rotor share the same ground field. Enhanced treads read its current moisture at the centre of each track edge. Moisture affects contrast during the existing fade. It does not change traction or extend track lifetime. The field is presentation history and clears on a backward tick.
@@ -146,7 +152,7 @@ Animation, rendering and sound
 - [ ] Suspension responding to individual terrain contacts.
 - [x] Check acceleration pitch and suspension continuity. See `accelerating_unit_pitches_on_host_present` and `suspension_recovers_consumed_acceleration_only_across_contiguous_draws`.
 - [ ] Weight transfer during braking.
-- [ ] Different traction on sand, snow, grass and roads.
+- [x] Compare drive traction on sand, snow, grass and paving. In `ground_surface_limits_drive_force_only_in_enhanced_motion`, motorcycles, wheels and treads gain speed from rest in ascending order on snow, sand, grass and concrete. Classic gives all four surfaces the same initial speed. This covers longitudinal acceleration only.
 - [ ] Momentum through turns.
 - [x] Preserve horizontal momentum in flight and suppress midair steering. Tested by `wheeled_jump_keeps_inertia_without_airborne_steering`.
 - [ ] Natural motorcycle jumps over crests.

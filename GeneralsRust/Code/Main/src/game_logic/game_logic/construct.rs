@@ -104,6 +104,7 @@ impl GameLogic {
             damage_fx_definitions: Default::default(),
             lighting_definitions: Default::default(),
             physics_definitions: Default::default(),
+            ground_surface: None,
             motion_rules: Default::default(),
             object_lifecycle_callback_depth: 0,
             terrain_definitions: Default::default(),
@@ -1450,6 +1451,7 @@ impl GameLogic {
         self.replay_beacons.clear();
         self.recent_beacons.clear();
         self.terrain = None;
+        self.ground_surface = None;
         self.runtime_road_segments = Default::default();
         self.weather_state = RuntimeWeatherState::default();
         // Host AI is match-scoped. Wipe so rematch / start_new_game cannot leave

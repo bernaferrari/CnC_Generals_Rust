@@ -155,6 +155,25 @@ impl Material {
         }
     }
 
+    /// Ground names can combine several materials. Prefer the travelled
+    /// surface of a road over the landscape in its name.
+    pub fn from_tile(name: &str) -> Self {
+        let lower = name.to_ascii_lowercase();
+        if lower.contains("dirt") || lower.contains("gravel") {
+            Self::Soil
+        } else if lower.contains("asphalt") || lower.contains("pavement") || lower.contains("road") {
+            Self::Concrete
+        } else {
+            Self::classify_lower(&lower)
+        }
+    }
+
+    /// Authored drive acceleration assumes firm paving. Normalize the
+    /// geometric mean contact friction against the same tyre on paving.
+    pub fn drive_grip(self) -> f32 {
+        (self.props().friction / Self::Concrete.props().friction).sqrt().min(1.)
+    }
+
     /// Soft surfaces deform, hold tracks and throw a dense plume.
     pub fn is_loose_ground(self) -> bool {
         matches!(self, Material::Soil | Material::Sand | Material::Snow | Material::Mud)

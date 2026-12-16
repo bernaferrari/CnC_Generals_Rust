@@ -20,6 +20,8 @@ pub enum TerrainHeightSnapshot {
     Raw(TerrainHeightMapSnapshot),
     /// Playable path-grid samples for worlds without a raw height map.
     Coarse(Vec<f32>),
+    /// Appended so existing raw and coarse saves keep their original tags.
+    RawWithSurface(TerrainHeightMapSnapshot, Vec<u8>),
 }
 
 impl TerrainSnapshot {
@@ -37,6 +39,15 @@ impl TerrainSnapshot {
         }
         match &self.heights {
             TerrainHeightSnapshot::Empty => Ok(()),
+            TerrainHeightSnapshot::RawWithSurface(raw, cells) => {
+                raw.validate().map_err(SaveLoadError::Corrupted)?;
+                if cells.len() != raw.samples.len()
+                    || cells.iter().any(|&c| c as usize >= generals_sim::material::Material::ALL.len())
+                {
+                    return Err(SaveLoadError::Corrupted("invalid terrain material grid".into()));
+                }
+                Ok(())
+            }
             TerrainHeightSnapshot::Raw(raw) => raw.validate().map_err(SaveLoadError::Corrupted),
             TerrainHeightSnapshot::Coarse(samples) if grid_len == Some(samples.len()) => Ok(()),
             TerrainHeightSnapshot::Coarse(_) => Err(SaveLoadError::Corrupted(
