@@ -86,8 +86,36 @@ pub(crate) enum LocalArchiveReadProbe {
     Missing,
 }
 
+// A miss on a case-folding volume is definitive. Test the directory
+// containing the missing component, since a search root may cross mounts.
+#[cfg(target_os = "macos")]
+fn folds_case(dir: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(path) = CString::new(dir.as_os_str().as_bytes()) else { return false };
+    // SAFETY: path owns a NUL-terminated string for this synchronous call.
+    // Unknown capabilities (-1) retain the component scan.
+    unsafe { libc::pathconf(path.as_ptr(), libc::_PC_CASE_SENSITIVE) == 0 }
+}
+
 impl LocalFileSystem {
-    fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
+    /// Resolve loose assets without relying on application services or caching
+    /// misses. A loose override installed after an archive read must still win.
+    pub fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
+        Self::resolve_with_fallback(path, |dir, part| {
+            fs::read_dir(dir).ok()?.filter_map(Result::ok).find_map(|entry| {
+                entry.file_name().to_string_lossy().eq_ignore_ascii_case(part)
+                    .then(|| entry.path())
+            })
+        })
+    }
+
+    /// Indexed asset readers can supply their own lookup for a missed component.
+    pub fn resolve_with_fallback(
+        path: &Path,
+        mut lookup: impl FnMut(&Path, &str) -> Option<PathBuf>,
+    ) -> Option<PathBuf> {
         if path.exists() {
             return Some(path.to_path_buf());
         }
@@ -116,17 +144,11 @@ impl LocalFileSystem {
                     } else {
                         resolved.as_path()
                     };
-                    let part = part.to_string_lossy();
-                    let entries = fs::read_dir(search_dir).ok()?;
-                    let matched = entries.filter_map(Result::ok).find_map(|entry| {
-                        let name = entry.file_name();
-                        if name.to_string_lossy().eq_ignore_ascii_case(&part) {
-                            Some(entry.path())
-                        } else {
-                            None
-                        }
-                    })?;
-                    resolved = matched;
+                    #[cfg(target_os = "macos")]
+                    if folds_case(search_dir) {
+                        return None;
+                    }
+                    resolved = lookup(search_dir, &part.to_string_lossy())?;
                 }
             }
         }
@@ -838,6 +860,32 @@ mod tests {
 
         FileSystemBackend::init(&mut fs);
         assert!(fs.initialized);
+    }
+
+    #[test]
+    fn loose_miss_only_scans_when_case_folding_is_needed() -> std::io::Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("Art");
+        fs::create_dir(&dir)?;
+        let request = dir.join("Foam.tga");
+        let mut scans = 0;
+        let missing = LocalFileSystem::resolve_with_fallback(&request, |parent, name| {
+            assert_eq!(parent, dir);
+            assert_eq!(name, "Foam.tga");
+            scans += 1;
+            None
+        });
+        assert!(missing.is_none());
+        fs::write(&request, b"new override")?;
+        #[cfg(target_os = "macos")]
+        assert_eq!(scans, usize::from(!dir.join("foam.TGA").exists()));
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(scans, 1);
+        let found = LocalFileSystem::resolve_with_fallback(&request, |_, _| {
+            panic!("exact hits should not scan")
+        });
+        assert_eq!(found, Some(request));
+        Ok(())
     }
 
     #[test]

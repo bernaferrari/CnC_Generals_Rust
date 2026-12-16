@@ -14,7 +14,7 @@ use game_engine::common::system::big_file_system::BigArchiveReadSnapshot;
 use log::{info, warn};
 use std::collections::HashMap;
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use ww3d_renderer_3d::rendering::texture_system::ArchiveFileReader;
 
@@ -864,87 +864,19 @@ impl ArchiveFileSystem {
     }
 }
 
-/// Cached case-folded directory listings for the case-insensitive path walk.
-/// Keyed by canonical search-dir string; entries map lower(name) -> full path.
-/// This is filesystem metadata only (not game assets), shared to cut repeated
-/// `read_dir` during Lone Eagle spawn/hydrate under noisy disk load.
-#[cfg(not(target_os = "macos"))]
-fn case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<String, PathBuf>> {
-    let key = search_dir.to_string_lossy().to_ascii_lowercase();
-    let services = crate::main_services::main_services();
-    {
-        let guard = services
-            .archive_dir_index
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(hit) = guard.get(&key) {
-            return Some(hit.clone());
-        }
-    }
-    let mut index = HashMap::new();
-    for entry in std::fs::read_dir(search_dir).ok()? {
-        let entry = entry.ok()?;
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        index.entry(name).or_insert_with(|| entry.path());
-    }
-    let mut guard = services
-        .archive_dir_index
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    // Cap growth on long-running hosts: drop if huge.
-    if guard.len() > 4096 {
-        guard.clear();
-    }
-    guard.insert(key, index.clone());
-    Some(index)
-}
-
 fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
-    if path.exists() {
-        return Some(path.to_path_buf());
-    }
-    // Case-insensitive volumes (macOS APFS default): exists() already folds
-    // case. Skip the per-component read_dir walk on negative lookups — that
-    // walk dominated Lone Eagle/ShellMap spawn under load (opendir/stat).
+    use game_engine::common::system::local_file_system::LocalFileSystem;
     #[cfg(target_os = "macos")]
     {
-        return None;
+        LocalFileSystem::resolve_existing_path_case_insensitive(path)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let mut resolved = PathBuf::new();
-        for component in path.components() {
-            match component {
-                Component::Prefix(prefix) => resolved.push(prefix.as_os_str()),
-                Component::RootDir => resolved.push(component.as_os_str()),
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    if !resolved.pop() {
-                        return None;
-                    }
-                }
-                Component::Normal(part) => {
-                    let search_dir = if resolved.as_os_str().is_empty() {
-                        Path::new(".")
-                    } else {
-                        resolved.as_path()
-                    };
-                    let direct = search_dir.join(part);
-                    if direct.exists() {
-                        resolved = direct;
-                        continue;
-                    }
-                    let part_key = part.to_string_lossy().to_ascii_lowercase();
-                    let index = case_insensitive_dir_index(search_dir)?;
-                    let matched = index.get(&part_key)?.clone();
-                    resolved = matched;
-                }
-            }
-        }
-        resolved.exists().then_some(resolved)
+        LocalFileSystem::resolve_with_fallback(path, |dir, part| {
+            super::resolver::indexed_component(&crate::main_services::main_services().archive_dir_index, dir, part)
+        })
     }
 }
-
 
 /// Base (non-ZH) W3D archives C++ mounts from the original Generals install.
 /// `Win32BIGFileSystem.cpp:37-49` loads ZH `*.big` then registry `InstallPath`.

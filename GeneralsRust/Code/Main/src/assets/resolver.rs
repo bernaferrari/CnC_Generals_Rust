@@ -5,8 +5,8 @@
 //! asset set instead of being process-global mutable state.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Mutex, OnceLock};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
+use game_engine::common::system::local_file_system::LocalFileSystem;
 
 #[derive(Debug, Clone, Default)]
 pub struct LiveAssetResolver {
@@ -119,110 +119,56 @@ impl LiveAssetResolver {
     }
 }
 
-fn read_case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<String, PathBuf>> {
-    let mut index = HashMap::new();
-    for entry in std::fs::read_dir(search_dir).ok()? {
-        let entry = entry.ok()?;
-        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
-        index.entry(name).or_insert_with(|| entry.path());
-    }
-    Some(index)
-}
+#[cfg(any(test, not(target_os = "macos")))]
+type DirectoryIndex = std::sync::Mutex<HashMap<String, HashMap<String, PathBuf>>>;
 
-#[cfg(not(target_os = "macos"))]
-fn resolver_case_insensitive_dir_index(search_dir: &Path) -> Option<HashMap<String, PathBuf>> {
-    let key = search_dir.to_string_lossy().to_ascii_lowercase();
-    let services = crate::main_services::main_services();
+/// Preserve each reader's cache lifetime. Clone only the requested entry,
+/// since a texture directory can contain thousands of unrelated names.
+#[cfg(any(test, not(target_os = "macos")))]
+pub(super) fn indexed_component(
+    cache: &DirectoryIndex,
+    dir: &Path,
+    part: &str,
+) -> Option<PathBuf> {
+    let key = dir.to_string_lossy().into_owned();
+    let name = part.to_ascii_lowercase();
     {
-        let guard = services
-            .resolver_dir_index
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if let Some(hit) = guard.get(&key) {
-            return Some(hit.clone());
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(index) = guard.get(&key) {
+            return index.get(&name).cloned();
         }
     }
-    let index = read_case_insensitive_dir_index(search_dir)?;
-    let mut guard = services
-        .resolver_dir_index
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut index = HashMap::new();
+    for entry in std::fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        let folded = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        index.entry(folded).or_insert_with(|| entry.path());
+    }
+    let found = index.get(&name).cloned();
+    let mut guard = cache.lock().unwrap_or_else(|e| e.into_inner());
     if guard.len() > 4096 {
         guard.clear();
     }
-    guard.insert(key, index.clone());
-    Some(index)
-}
-
-fn resolve_existing_path_case_insensitive_with_index(
-    path: &Path,
-    mut dir_index: impl FnMut(&Path) -> Option<HashMap<String, PathBuf>>,
-) -> Option<PathBuf> {
-    if path.exists() {
-        return Some(path.to_path_buf());
-    }
-    // Case-insensitive volumes (macOS APFS default): exists() already folds
-    // case. Skip the per-component read_dir walk on negative lookups — that
-    // walk dominated Lone Eagle/ShellMap spawn under load (opendir/stat).
-    #[cfg(target_os = "macos")]
-    {
-        let _ = &mut dir_index;
-        return None;
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let mut resolved = PathBuf::new();
-        for component in path.components() {
-            match component {
-                Component::Prefix(prefix) => resolved.push(prefix.as_os_str()),
-                Component::RootDir => resolved.push(component.as_os_str()),
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    if !resolved.pop() {
-                        return None;
-                    }
-                }
-                Component::Normal(part) => {
-                    let search_dir = if resolved.as_os_str().is_empty() {
-                        Path::new(".")
-                    } else {
-                        resolved.as_path()
-                    };
-                    let direct = search_dir.join(part);
-                    if direct.exists() {
-                        resolved = direct;
-                        continue;
-                    }
-                    let part_key = part.to_string_lossy().to_ascii_lowercase();
-                    let index = dir_index(search_dir)?;
-                    resolved = index.get(&part_key)?.clone();
-                }
-            }
-        }
-        resolved.exists().then_some(resolved)
-    }
+    guard.insert(key, index);
+    found
 }
 
 fn resolve_existing_path_case_insensitive(path: &Path) -> Option<PathBuf> {
     #[cfg(target_os = "macos")]
     {
-        resolve_existing_path_case_insensitive_with_index(path, |_| None)
+        LocalFileSystem::resolve_existing_path_case_insensitive(path)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        resolve_existing_path_case_insensitive_with_index(
-            path,
-            resolver_case_insensitive_dir_index,
-        )
+        LocalFileSystem::resolve_with_fallback(path, |dir, part| {
+            indexed_component(&crate::main_services::main_services().resolver_dir_index, dir, part)
+        })
     }
 }
 
-/// Case-insensitive existing-file resolution without the process-service
-/// directory cache. Concurrent owner snapshots use this on worker threads,
-/// where `main_services()` is not bound; the walk itself stays identical.
+/// Worker snapshots cannot borrow the main thread's directory cache.
 pub(crate) fn resolve_existing_file_case_insensitive_uncached(path: &Path) -> Option<PathBuf> {
-    resolve_existing_path_case_insensitive_with_index(path, read_case_insensitive_dir_index)
-        .filter(|resolved| resolved.is_file())
+    LocalFileSystem::resolve_existing_path_case_insensitive(path).filter(|p| p.is_file())
 }
 
 pub(crate) fn default_asset_roots() -> Vec<PathBuf> {
@@ -265,6 +211,26 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn indexed_component_preserves_directory_identity_and_reader_scope() {
+        let root = tempdir().unwrap();
+        let dir = root.path().join("Art");
+        fs::create_dir(&dir).unwrap();
+        let file = dir.join("Smoke.TGA");
+        fs::write(&file, b"smoke").unwrap();
+        let first = DirectoryIndex::default();
+        assert_eq!(indexed_component(&first, &dir, "smoke.tga"), Some(file.clone()));
+        assert_eq!(indexed_component(&first, &dir, "SMOKE.TGA"), Some(file));
+        let other = root.path().join("art");
+        if !other.exists() {
+            fs::create_dir(&other).unwrap();
+            assert_eq!(indexed_component(&first, &other, "Smoke.TGA"), None);
+        }
+        let added = dir.join("Cloud.TGA");
+        fs::write(&added, b"cloud").unwrap();
+        assert_eq!(indexed_component(&DirectoryIndex::default(), &dir, "cloud.tga"), Some(added));
+    }
 
     #[test]
     fn interleaved_owned_resolvers_keep_root_and_negative_cache_state_separate() {
