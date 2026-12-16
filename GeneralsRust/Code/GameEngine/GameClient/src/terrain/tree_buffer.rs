@@ -198,6 +198,8 @@ pub struct TreeDecalCaster {
     pub position: Vec3,
     /// `Shadow::setSize` arguments. The negative Y defines the V orientation.
     pub signed_size: Vec2,
+    /// Scaled crown extent above the root in world units.
+    pub height: f32,
 }
 
 /// C++ `TTree`.
@@ -548,6 +550,7 @@ impl W3DTreeBuffer {
             tree_type.do_shadow.then_some(TreeDecalCaster {
                 drawable_id: tree.drawable_id,
                 position: tree.location,
+                height: (tree.bounds.center.z - tree.location.z + tree.bounds.radius).max(0.),
                 signed_size: Vec2::new(tree_type.shadow_size, -tree_type.shadow_size),
             })
         })

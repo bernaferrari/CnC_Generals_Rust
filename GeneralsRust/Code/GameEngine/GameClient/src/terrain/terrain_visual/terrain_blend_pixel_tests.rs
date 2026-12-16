@@ -2576,6 +2576,25 @@ fn native_tree_decal_first_dirty_build_defers_draw_and_uses_world_aligned_uv() {
     assert_ne!(decals.indices.len(), 0);
     assert_eq!(visual.update_projected_tree_decal_mesh(), 0, "same batch reuses buffers");
 
+    visual.surface_detail_flags |= 4;
+    visual.sun_direction = Vec3::new(1., -1., 0.);
+    assert!(visual.update_projected_tree_decal_mesh() > 0);
+    let root_u = |v: &TerrainVisualImpl| {
+        let mesh = &v.projected_shadow_gpu.as_ref().unwrap().tree_decals;
+        let root = mesh.vertices.iter().find(|v| v.position[0] == 140. && v.position[2] == 160.).unwrap();
+        assert_eq!(root.contacts[0][3], -2.);
+        root.uv[0]
+    };
+    assert!(root_u(&visual) < 0.5);
+    assert_eq!(visual.update_projected_tree_decal_mesh(), 0);
+    visual.sun_direction = Vec3::NEG_Y;
+    assert!(visual.update_projected_tree_decal_mesh() > 0);
+    assert_eq!(root_u(&visual), 0.5);
+    visual.surface_detail_flags &= !4;
+    assert!(visual.update_projected_tree_decal_mesh() > 0);
+    let mesh = &visual.projected_shadow_gpu.as_ref().unwrap().tree_decals;
+    assert!(mesh.vertices.iter().all(|v| v.contacts[0] == [0.; 4]));
+
     visual.observe_projected_tree_decals(true);
     visual.update_projected_tree_decal_mesh();
     assert!(visual.projected_shadow_gpu.as_ref().unwrap().tree_decals.indices.is_empty());

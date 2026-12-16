@@ -201,6 +201,7 @@ impl DecalMeshCache {
 struct TreeProjectedDecals {
     ready: bool,
     casters: Vec<TreeDecalCaster>,
+    sun_slope: Option<Vec2>,
     geometry_draw_window: Option<([i32; 2], [i32; 2])>,
     mesh_cache: DecalMeshCache,
     vertices: Vec<ProjectedShadowVertex>,
@@ -825,9 +826,16 @@ impl TerrainVisualImpl {
         };
         let tree = &mut gpu.tree_decals;
         let window = shadow_receiver_bounds(map);
-        if tree.geometry_draw_window == Some(window) {
+        // Terrain lighting is Y-up. Bound grazing light so low sun cannot
+        // turn a forest into a map-sized receiver mesh.
+        let sun = self.sun_direction;
+        let slope = (self.surface_detail_flags & 4 != 0).then(|| {
+            (Vec2::new(sun.x, sun.z) / sun.y.abs().max(0.01)).clamp_length_max(1.6)
+        });
+        if tree.geometry_draw_window == Some(window) && tree.sun_slope == slope {
             return 0;
         }
+        tree.sun_slope = slope;
         tree.geometry_draw_window = Some(window);
         tree.mesh_cache.begin(&mut tree.vertices, &mut tree.indices);
         if tree.casters.is_empty() {
@@ -836,14 +844,31 @@ impl TerrainVisualImpl {
         }
         let ground = TerrainReceiverHeight { map, classes: &self.source_tile_classes, surfaces: &self.source_surfaces };
         for caster in &tree.casters {
+            let mut projection = caster.projection();
+            let mut profile = [0.; 4];
+            if let Some(slope) = slope {
+                let axis = slope.try_normalize().unwrap_or(Vec2::X);
+                let height = caster.height.max(1.);
+                let reach = height * slope.length();
+                let width = (projection.size.x * 0.72).clamp(height * 0.45, height);
+                projection.transform.x_axis = Vec3::new(axis.x, 0., axis.y).extend(0.);
+                projection.size = Vec2::new(reach + width, width);
+                projection.offset.x = reach * 0.5;
+                // Reuse the flat contact attribute. -1 denotes a footprint.
+                profile = [reach, width, caster.drawable_id as f32 % 97., -2.];
+            }
+            let start = tree.vertices.len();
             tree.mesh_cache.append(
                 &ground,
                 window,
                 (caster.drawable_id, None),
-                caster.projection(),
+                projection,
                 &mut tree.vertices,
                 &mut tree.indices,
             );
+            for vertex in &mut tree.vertices[start..] {
+                vertex.contacts[0] = profile;
+            }
         }
         tree.mesh_cache.finish();
         if tree.indices.is_empty() {

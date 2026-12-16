@@ -61,6 +61,23 @@ fn fs_main(in: ProjectedVertex) -> @location(0) vec4<f32> {
     let dy = dpdy(in.uv) * size;
     let enhanced = (u32(camera.position.w) & 4u) != 0u;
     let pixel = length(fwidth(in.receiver.xz));
+    if in.left.w < -1.5 {
+        // Work in the light-aligned receiver plane, with the trunk at zero.
+        // The crown spreads around its projected center even at noon.
+        let reach = in.left.x;
+        let width = in.left.y;
+        let p = (in.uv - 0.5) * vec2f(reach + width, width) + vec2f(0.5 * reach, 0.);
+        let q = (p - vec2f(0.56 * reach, 0.)) / vec2f(0.39 * reach + 0.31 * width, 0.32 * width);
+        let phase = in.left.z + 12.0 * q.x + 3.0 * q.y;
+        let edge = length(q) + 0.09 * sin(phase) + 0.055 * cos(phase * 1.7 - 7.0 * q.y);
+        let blur = clamp(pixel / width, 0.02, 0.18);
+        let crown = 1.0 - smoothstep(0.63 - blur, 1.16 + blur, edge);
+        let trunk = length(p - vec2f(clamp(p.x, 0., 0.55 * reach), 0.)) / width;
+        let contact_shade = 1.0 - smoothstep(0.015, 0.065 + blur, trunk);
+        let root = 1.0 - smoothstep(0.0, 0.21, length(p) / width);
+        let shade = max(0.29 * crown, 0.31 * contact_shade) + 0.12 * root;
+        return vec4f(vec3f(1.) - shade * vec3f(1., 0.96, 0.83), 1.);
+    }
     if in.left.w < 0. {
         // Same receiver triangles and depth bias as the shadow. Split the
         // sole into a broad toe and heel, fading out below pixel resolution.

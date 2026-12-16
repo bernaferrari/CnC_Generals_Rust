@@ -84,12 +84,20 @@ def capture(process, directory, destination):
         stream.write(frame.read_bytes())
 
 
-def sample(process, directory, seconds, warmup, states=MENU):
+def resident_mib(pid):
+    # macOS/Linux ps reports resident memory in KiB. This is not total GPU memory.
+    value = subprocess.check_output(["ps", "-o", "rss=", "-p", str(pid)], text=True)
+    return round(int(value) / 1024, 2)
+
+
+def sample(process, directory, seconds, warmup, states=MENU, memory=False):
     deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
     elapsed = 0.
     timings = []
+    samples = []
+    next_sample = 0.
     while process.poll() is None:
         status = read_status(directory / "status.txt")
         now = time.monotonic()
@@ -109,6 +117,14 @@ def sample(process, directory, seconds, warmup, states=MENU):
                 timings.append(float(status["present_ms"]))
                 last = status
                 elapsed = now - start
+                if elapsed >= next_sample or elapsed >= seconds:
+                    point = {"seconds": round(elapsed, 2), "tick": tick,
+                             "camera": status.get("camera_target"),
+                             "selected_count": status.get("selected_count")}
+                    if memory:
+                        point["resident_mib"] = resident_mib(process.pid)
+                    samples.append(point)
+                    next_sample = elapsed + 5.
                 if elapsed >= seconds:
                     break
         time.sleep(0.008)
@@ -128,6 +144,7 @@ def sample(process, directory, seconds, warmup, states=MENU):
         "camera_targets": [s.get("camera_target") for s in (first, last)],
         "logic_hz": rate("logic_frame"),
         "status_samples": len(timings),
+        "samples": samples,
         "sampled_present_ms_median": statistics.median(timings),
         "sampled_present_ms_p95": statistics.quantiles(timings, n=20, method="inclusive")[-1],
     }
@@ -144,6 +161,8 @@ def main():
     parser.add_argument("--lone-eagle", action="store_true", help="start a USA skirmish before timing")
     parser.add_argument("--drive", action="store_true",
                         help="in Lone Eagle, follow the starting mobile unit toward the map center")
+    parser.add_argument("--memory", action="store_true",
+                        help="sample game process RSS via ps every five seconds (macOS/Linux)")
     parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
     if args.drive and not args.lone_eagle:
@@ -176,7 +195,7 @@ def main():
                 if args.drive:
                     follow_unit(process, directory)
                 states = ("InGame",) if args.lone_eagle else MENU
-                report = sample(process, directory, args.seconds, args.warmup, states)
+                report = sample(process, directory, args.seconds, args.warmup, states, args.memory)
                 report["scene"] = "Lone Eagle" if args.lone_eagle else "Menu"
                 if args.drive:
                     report["order"] = "move_selected|x=1000|y=0|z=1000"
