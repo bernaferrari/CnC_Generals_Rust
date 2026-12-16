@@ -1,0 +1,484 @@
+//! Shared, persistent environment memory for the coherent world.
+//!
+//! Instantaneous sources (rotor wash, wing wakes, fire light) already live
+//! in `airflow` and the renderer. This field remembers what those events did
+//! to the ground: heat that cools, water that dries, soil that settles and
+//! scorch that fades. Every consumer (dust, smoke, vegetation, water, tracks,
+//! fire light, debris) reads the same cells through the same response
+//! formulas, so combinations nobody authored still agree with each other:
+//! a wet beach throws less sand under a rotor, a burning hull dries the
+//! sand around it and lifts its own smoke, a crater stays dark and warm.
+//!
+//! Ownership: one field per presentation instance. It is derived from the
+//! authoritative world and never read by the simulation, so it is not saved
+//! and never enters the logic CRC. All updates are plain arithmetic with no
+//! clock or RNG of their own; two clients fed the same events agree exactly.
+//!
+//! Coordinates are Y-up world units (x, z on the ground plane).
+
+use crate::material::Material;
+use glam::{Vec2, Vec3};
+
+/// Ground resolution of the field in world units.
+pub const CELL: f32 = 16.;
+
+/// Seconds for heat to halve on a dry surface.
+const HEAT_HALF_LIFE: f32 = 6.;
+/// Seconds for lifted soil and flattened grass to halve.
+const DISTURBANCE_HALF_LIFE: f32 = 3.;
+/// Seconds for a scorch mark to halve. Burns outlive the fight.
+const SCORCH_HALF_LIFE: f32 = 240.;
+/// Seconds for a fully porous, unheated surface to dry from saturated.
+const DRY_SECONDS: f32 = 90.;
+
+/// One ground cell. All channels are 0..1 except `heat`, which may briefly
+/// exceed 1 at the core of a blast.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EnvCell {
+    pub heat: f32,
+    pub wetness: f32,
+    pub disturbance: f32,
+    pub scorch: f32,
+}
+
+/// What any consumer sees at a point.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct EnvSample {
+    pub heat: f32,
+    pub wetness: f32,
+    pub disturbance: f32,
+    pub scorch: f32,
+    pub material: Material,
+    /// Ambient wind on the ground plane, world units per second.
+    pub wind: Vec2,
+}
+
+impl EnvSample {
+    /// Fraction of the surface's fines an energetic event can lift now.
+    /// Water binds grains, scorched crust and fresh disturbance both
+    /// break the surface open.
+    pub fn dust_yield(&self) -> f32 {
+        let props = self.material.props();
+        let wet = 1. - (1. - self.material.wet_dust_factor()) * self.wetness;
+        let loosened = 1. + 0.5 * self.disturbance + 0.25 * self.scorch;
+        (props.dust_yield * wet * loosened).clamp(0., 1.)
+    }
+
+    /// Upward smoke velocity contributed by the warm ground (units/second).
+    pub fn buoyancy(&self) -> f32 {
+        18. * self.heat.min(1.5)
+    }
+
+    /// Ground-level air motion a light particle or leaf feels, including
+    /// the inflow a hot spot draws toward itself (`toward_heat` is the unit
+    /// direction from the sample to the nearest heat peak, if known).
+    pub fn drift(&self, toward_heat: Vec2) -> Vec2 {
+        self.wind + toward_heat * (4. * self.heat.min(1.))
+    }
+
+    /// Bend of standing vegetation under an air velocity (radians, capped).
+    pub fn vegetation_bend(&self, air: Vec2, response: f32) -> Vec2 {
+        let wet = 1. - 0.3 * self.wetness;
+        (air * (0.012 * response * wet)).clamp_length_max(0.6)
+    }
+
+    /// Emitted light from smouldering ground, linear RGB, 0 when cold.
+    pub fn glow(&self) -> [f32; 3] {
+        let t = ((self.heat - 0.35) / 0.65).clamp(0., 1.);
+        let i = t * t;
+        [1.0 * i, 0.42 * i * t, 0.12 * i * t * t]
+    }
+
+    /// Darkening factor applied to the surface albedo (1 = unchanged).
+    pub fn albedo_scale(&self) -> f32 {
+        let porous = self.material.props().porosity;
+        let wet = 1. - 0.45 * self.wetness * porous;
+        let burnt = 1. - 0.6 * self.scorch;
+        (wet * burnt).clamp(0.2, 1.)
+    }
+
+    /// How deep a wheel or foot sinks and how strongly it marks the ground.
+    pub fn track_depth(&self) -> f32 {
+        let props = self.material.props();
+        let soft = (1. - props.hardness).max(0.);
+        (soft * (0.6 + 0.6 * self.wetness * props.porosity)).clamp(0., 1.)
+    }
+}
+
+/// Persistent cell grid with per-cell surface material.
+#[derive(Clone, Debug, Default)]
+pub struct EnvironmentField {
+    origin: Vec2,
+    cols: usize,
+    rows: usize,
+    cells: Vec<EnvCell>,
+    materials: Vec<Material>,
+    wind: Vec2,
+    /// Ambient precipitation, 0 = dry weather, 1 = heavy rain.
+    rain: f32,
+    /// Inclusive dirty rectangle [col0, row0, col1, row1] since the last take.
+    dirty: Option<[usize; 4]>,
+}
+
+impl EnvironmentField {
+    /// Cover a `width` x `depth` world rectangle starting at `origin`.
+    pub fn new(origin: Vec2, width: f32, depth: f32) -> Self {
+        let cols = ((width / CELL).ceil() as usize).max(1);
+        let rows = ((depth / CELL).ceil() as usize).max(1);
+        Self {
+            origin,
+            cols,
+            rows,
+            cells: vec![EnvCell::default(); cols * rows],
+            materials: vec![Material::Soil; cols * rows],
+            wind: Vec2::ZERO,
+            rain: 0.,
+            dirty: None,
+        }
+    }
+
+    pub fn dimensions(&self) -> (usize, usize) {
+        (self.cols, self.rows)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.cells.is_empty()
+    }
+
+    pub fn covers(&self, origin: Vec2, width: f32, depth: f32) -> bool {
+        self.origin == origin
+            && self.cols == ((width / CELL).ceil() as usize).max(1)
+            && self.rows == ((depth / CELL).ceil() as usize).max(1)
+    }
+
+    pub fn set_weather(&mut self, wind: Vec2, rain: f32) {
+        self.wind = if wind.is_finite() { wind } else { Vec2::ZERO };
+        self.rain = rain.clamp(0., 1.);
+    }
+
+    /// Install the surface material of every cell, e.g. from terrain tile
+    /// classes. Water cells start and stay saturated.
+    pub fn set_materials(&mut self, mut material_at: impl FnMut(Vec2) -> Material) {
+        for row in 0..self.rows {
+            for col in 0..self.cols {
+                let center = self.cell_center(col, row);
+                let m = material_at(center);
+                let i = row * self.cols + col;
+                self.materials[i] = m;
+                if m == Material::Water {
+                    self.cells[i].wetness = 1.;
+                }
+            }
+        }
+        self.mark_all();
+    }
+
+    fn cell_center(&self, col: usize, row: usize) -> Vec2 {
+        self.origin + Vec2::new(col as f32 + 0.5, row as f32 + 0.5) * CELL
+    }
+
+    fn mark_all(&mut self) {
+        self.dirty = Some([0, 0, self.cols - 1, self.rows - 1]);
+    }
+
+    fn mark(&mut self, c0: usize, r0: usize, c1: usize, r1: usize) {
+        self.dirty = Some(match self.dirty {
+            None => [c0, r0, c1, r1],
+            Some([a, b, c, d]) => [a.min(c0), b.min(r0), c.max(c1), d.max(r1)],
+        });
+    }
+
+    /// Consume the changed rectangle for a partial GPU upload.
+    pub fn take_dirty(&mut self) -> Option<[usize; 4]> {
+        self.dirty.take()
+    }
+
+    /// Advance cooling, drying, settling and fading by `dt` seconds.
+    pub fn advance(&mut self, dt: f32) {
+        if !(dt > 0.) || self.cells.is_empty() {
+            return;
+        }
+        let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
+        let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
+        let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
+        let rain = self.rain * dt / 20.;
+        let mut changed = false;
+        for (cell, material) in self.cells.iter_mut().zip(&self.materials) {
+            let before = *cell;
+            if *material == Material::Water {
+                // Open water never dries and quenches heat at once.
+                cell.wetness = 1.;
+                cell.heat = 0.;
+                cell.disturbance *= settle_k;
+                cell.scorch = 0.;
+            } else {
+                let props = material.props();
+                // Wet ground cools faster; hot ground dries faster.
+                cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
+                let dry = dt / DRY_SECONDS * (1.15 - props.porosity) * (1. + 4. * cell.heat.min(1.));
+                cell.wetness = (cell.wetness - dry + rain).clamp(0., 1.);
+                // Damp soil settles quickly; dry sand keeps drifting.
+                cell.disturbance *= settle_k.powf(1. + cell.wetness);
+                cell.scorch *= scorch_k;
+                for v in [&mut cell.heat, &mut cell.disturbance, &mut cell.scorch] {
+                    if *v < 1.0e-3 {
+                        *v = 0.;
+                    }
+                }
+            }
+            changed |= *cell != before;
+        }
+        if changed {
+            self.mark_all();
+        }
+    }
+
+    /// Visit every cell whose center lies within `radius` of `center` with a
+    /// smooth falloff weight (1 at the center, 0 at the rim).
+    fn splat(&mut self, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32)) {
+        if self.cells.is_empty() || !center.is_finite() || !(radius > 0.) {
+            return;
+        }
+        let reach = radius.max(CELL * 0.5);
+        let lo = ((center - reach - self.origin) / CELL).floor();
+        let hi = ((center + reach - self.origin) / CELL).floor();
+        if hi.x < 0. || hi.y < 0. || lo.x >= self.cols as f32 || lo.y >= self.rows as f32 {
+            return;
+        }
+        let c0 = lo.x.max(0.) as usize;
+        let r0 = lo.y.max(0.) as usize;
+        let c1 = (hi.x as usize).min(self.cols - 1);
+        let r1 = (hi.y as usize).min(self.rows - 1);
+        let mut any = false;
+        for row in r0..=r1 {
+            for col in c0..=c1 {
+                let d = self.cell_center(col, row).distance(center) / reach;
+                if d >= 1. {
+                    continue;
+                }
+                let w = (1. - d * d) * (1. - d * d);
+                let i = row * self.cols + col;
+                f(&mut self.cells[i], self.materials[i], w);
+                any = true;
+            }
+        }
+        if any {
+            self.mark(c0, r0, c1, r1);
+        }
+    }
+
+    /// A fire, burning hull or hot exhaust warms the ground and dries it.
+    pub fn heat(&mut self, center: Vec2, radius: f32, amount: f32) {
+        self.splat(center, radius, |cell, material, w| {
+            if material == Material::Water {
+                return;
+            }
+            cell.heat = (cell.heat + amount * w).min(2.);
+            cell.wetness = (cell.wetness - 0.25 * amount * w).max(0.);
+        });
+    }
+
+    /// Spray, wading, wakes and rotor mist wet porous ground.
+    pub fn wet(&mut self, center: Vec2, radius: f32, amount: f32) {
+        self.splat(center, radius, |cell, material, w| {
+            let take = 0.3 + 0.7 * material.props().porosity;
+            cell.wetness = (cell.wetness + amount * w * take).min(1.);
+            cell.heat *= 1. - 0.5 * (amount * w).min(1.);
+        });
+    }
+
+    /// Wheels, feet, rotor wash and shock fronts loosen the surface.
+    pub fn disturb(&mut self, center: Vec2, radius: f32, amount: f32) {
+        self.splat(center, radius, |cell, material, w| {
+            let soft = 1. - 0.7 * material.props().hardness;
+            cell.disturbance = (cell.disturbance + amount * w * soft).min(1.);
+        });
+    }
+
+    /// An explosion: a hot core, a disturbed ring and a lasting scorch.
+    /// `energy` is 0..1 relative to a large artillery shell.
+    pub fn blast(&mut self, center: Vec2, radius: f32, energy: f32) {
+        let energy = energy.clamp(0., 2.);
+        self.splat(center, radius, |cell, material, w| {
+            if material == Material::Water {
+                cell.disturbance = (cell.disturbance + energy * w).min(1.);
+                return;
+            }
+            cell.heat = (cell.heat + 1.2 * energy * w * w).min(2.);
+            cell.wetness *= 1. - 0.8 * (energy * w).min(1.);
+            cell.disturbance = (cell.disturbance + energy * w).min(1.);
+            let char_ = 1. - 0.6 * material.props().hardness * 0.5;
+            cell.scorch = (cell.scorch + 0.8 * energy * w * w * char_).min(1.);
+        });
+    }
+
+    pub fn cell_at(&self, point: Vec2) -> Option<(&EnvCell, Material)> {
+        let p = ((point - self.origin) / CELL).floor();
+        if p.x < 0. || p.y < 0. || p.x >= self.cols as f32 || p.y >= self.rows as f32 {
+            return None;
+        }
+        let i = p.y as usize * self.cols + p.x as usize;
+        Some((&self.cells[i], self.materials[i]))
+    }
+
+    /// Bilinear sample of every channel. Material comes from the nearest cell.
+    pub fn sample(&self, point: Vec2) -> EnvSample {
+        let Some((_, material)) = self.cell_at(point) else {
+            return EnvSample {
+                wind: self.wind,
+                ..Default::default()
+            };
+        };
+        let g = (point - self.origin) / CELL - 0.5;
+        let base = g.floor();
+        let f = g - base;
+        let at = |dc: f32, dr: f32| {
+            let c = (base.x + dc).clamp(0., (self.cols - 1) as f32) as usize;
+            let r = (base.y + dr).clamp(0., (self.rows - 1) as f32) as usize;
+            self.cells[r * self.cols + c]
+        };
+        let (a, b, c, d) = (at(0., 0.), at(1., 0.), at(0., 1.), at(1., 1.));
+        let mix = |pick: fn(&EnvCell) -> f32| {
+            let top = pick(&a) + (pick(&b) - pick(&a)) * f.x;
+            let bottom = pick(&c) + (pick(&d) - pick(&c)) * f.x;
+            top + (bottom - top) * f.y
+        };
+        EnvSample {
+            heat: mix(|c| c.heat),
+            wetness: mix(|c| c.wetness),
+            disturbance: mix(|c| c.disturbance),
+            scorch: mix(|c| c.scorch),
+            material,
+            wind: self.wind,
+        }
+    }
+
+    /// Sample at a 3-D point; height above the ground attenuates ground heat.
+    pub fn sample_air(&self, point: Vec3, ground: f32) -> EnvSample {
+        let mut s = self.sample(Vec2::new(point.x, point.z));
+        let above = (point.y - ground).max(0.);
+        let fade = 1. / (1. + above / 40.);
+        s.heat *= fade;
+        s.disturbance *= fade;
+        s
+    }
+
+    /// RGBA8 texels for the given rectangle, row-major:
+    /// r = heat, g = wetness, b = disturbance, a = scorch.
+    pub fn texels(&self, [c0, r0, c1, r1]: [usize; 4]) -> Vec<[u8; 4]> {
+        let q = |v: f32| (v.clamp(0., 1.) * 255. + 0.5) as u8;
+        let mut out = Vec::with_capacity((c1 + 1 - c0) * (r1 + 1 - r0));
+        for row in r0..=r1.min(self.rows.saturating_sub(1)) {
+            for col in c0..=c1.min(self.cols.saturating_sub(1)) {
+                let cell = self.cells[row * self.cols + col];
+                out.push([q(cell.heat), q(cell.wetness), q(cell.disturbance), q(cell.scorch)]);
+            }
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn beach() -> EnvironmentField {
+        let mut f = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        f.set_materials(|p| if p.x < 64. { Material::Water } else { Material::Sand });
+        f
+    }
+
+    #[test]
+    fn wet_sand_throws_less_dust_and_dries_over_time() {
+        let mut f = beach();
+        let p = Vec2::new(128., 128.);
+        let dry = f.sample(p).dust_yield();
+        f.wet(p, 40., 1.);
+        let wet = f.sample(p).dust_yield();
+        assert!(wet < dry * 0.95, "{wet} vs {dry}");
+        for _ in 0..300 {
+            f.advance(1.);
+        }
+        let later = f.sample(p);
+        assert!(later.wetness < 0.05, "{later:?}");
+        assert!((later.dust_yield() - dry).abs() < 0.05);
+    }
+
+    #[test]
+    fn fire_dries_cools_and_glows_only_while_hot() {
+        let mut f = beach();
+        let p = Vec2::new(160., 160.);
+        f.wet(p, 40., 1.);
+        f.heat(p, 30., 1.5);
+        let hot = f.sample(p);
+        assert!(hot.glow()[0] > 0.3 && hot.buoyancy() > 10.);
+        assert!(hot.wetness < 1.);
+        for _ in 0..60 {
+            f.advance(1.);
+        }
+        let cold = f.sample(p);
+        assert_eq!(cold.glow(), [0., 0., 0.]);
+        assert!(cold.heat < 0.01);
+    }
+
+    #[test]
+    fn water_quenches_heat_and_never_dries() {
+        let mut f = beach();
+        let p = Vec2::new(24., 24.);
+        f.heat(p, 30., 2.);
+        f.blast(p, 30., 1.);
+        f.advance(0.5);
+        let s = f.sample(p);
+        assert_eq!(s.material, Material::Water);
+        assert_eq!(s.heat, 0.);
+        assert_eq!(s.wetness, 1.);
+    }
+
+    #[test]
+    fn blast_leaves_a_dark_lasting_scar_and_dirty_rectangle() {
+        let mut f = beach();
+        f.take_dirty();
+        let p = Vec2::new(200., 200.);
+        f.blast(p, 24., 1.);
+        let [c0, r0, c1, r1] = f.take_dirty().unwrap();
+        assert!(c0 <= 12 && c1 >= 12 && r0 <= 12 && r1 >= 12);
+        assert!(f.take_dirty().is_none());
+        let fresh = f.sample(p);
+        assert!(fresh.albedo_scale() < 0.8 && fresh.disturbance > 0.5);
+        for _ in 0..30 {
+            f.advance(1.);
+        }
+        let later = f.sample(p);
+        assert!(later.scorch > 0.5 * fresh.scorch && later.disturbance < 0.01);
+        let texels = f.texels([12, 12, 12, 12]);
+        assert_eq!(texels.len(), 1);
+        assert!(texels[0][3] > 0);
+    }
+
+    #[test]
+    fn identical_event_streams_agree_bit_for_bit() {
+        let run = || {
+            let mut f = beach();
+            for i in 0..50 {
+                let p = Vec2::new(70. + i as f32 * 3., 100. + (i % 7) as f32 * 9.);
+                f.disturb(p, 20., 0.3);
+                f.heat(p, 12., 0.2);
+                f.advance(1. / 30.);
+            }
+            f.texels([0, 0, 15, 15])
+        };
+        assert_eq!(run(), run());
+    }
+
+    #[test]
+    fn hard_ground_resists_disturbance_and_marks_less() {
+        let mut f = EnvironmentField::new(Vec2::ZERO, 64., 32.);
+        f.set_materials(|p| if p.x < 32. { Material::Concrete } else { Material::Mud });
+        f.disturb(Vec2::new(8., 8.), 8., 1.);
+        f.disturb(Vec2::new(40., 8.), 8., 1.);
+        let road = f.sample(Vec2::new(8., 8.));
+        let mud = f.sample(Vec2::new(40., 8.));
+        assert!(road.disturbance < mud.disturbance);
+        assert!(road.track_depth() < mud.track_depth());
+    }
+}

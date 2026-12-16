@@ -104,6 +104,7 @@ impl GameLogic {
             damage_fx_definitions: Default::default(),
             lighting_definitions: Default::default(),
             physics_definitions: Default::default(),
+            motion_rules: Default::default(),
             object_lifecycle_callback_depth: 0,
             terrain_definitions: Default::default(),
             terrain_road_definitions: Default::default(),

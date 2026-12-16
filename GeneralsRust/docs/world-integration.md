@@ -18,7 +18,8 @@ The aircraft pass (f53a8ad51) ran 313 Main checks, 85 client checks, one shared 
 |---|---|---|
 | Low helicopter near fire | The rotor pushes fine material out and biases an eligible nearby ember transfer in the same direction. | Transfer decisions happen on the authored spread clock. The effect can miss a brief flyby. |
 | Moving plane | A short wake follows the current direction and speed. Smoke and cooling particles move more than flames. | The wake uses the current velocity. A sharp turn does not preserve the old curved trail. |
-| Deck above a fire | An intact deck screens the fire from overhead wash. Removing the deck restores the response. | Arbitrary buildings and enclosed interiors need separate review. |
+| Deck above a fire | An intact deck screens the fire from overhead wash. Removing the deck restores the response. | A deck uses its own surface rather than a solid box. |
+| Building between an aircraft and a fire | A solid wall blocks the aircraft’s influence on ember selection. Air can pass over its roof. Smoke drift and rotor dust use the same collision geometry. | The collision shape represents the whole building. Windows, open doorways and airflow around corners are unresolved. |
 | Crowded crossing | Four approaching helicopters clear the crossing and continue after reload. | Equal-altitude crossing with four identical aircraft. |
 | Beach impacts | Sand residue varies with terrain position. Compare the same camera around tick 811. | The spacing of successive marks is still visible. The rim does not alter collision height. |
 
@@ -152,7 +153,10 @@ Use a low helicopter crossing a burning vehicle at the shoreline as the referenc
 - [ ] Nearby vegetation bends.
 - [x] Smoke moves away from the helicopter. Tested by `airflow_uses_height_and_radius_and_keeps_fresh_smoke_anchored`.
 - [x] Keep an indexed wake after 129 other sources and check shelter on either side of a deck. See `wing_grid_keeps_late_sources_and_respects_intact_decks`.
-- [ ] Airflow is interrupted by buildings.
+- [x] Test a thin wall between a helicopter and a fire, then disable collisions. See `aircraft_bias_only_local_eligible_ember_transfers`.
+- [x] Check both sides of a rotated wall and the roof before and after an encoded save, then destroy the building. See `rotated_shelter_rebuilds_from_saved_geometry_and_reopens_on_removal`.
+- [x] Exclude hidden structures from particle shelter. See `receiving_terrain_motion_only_shelters_with_visible_structures`.
+- [ ] Inspect smoke drifting past a building corner in a rendered match. The probe tracks particle centers, so a wide puff can still overlap the wall.
 - [ ] Dust and smoke mix naturally.
 - [ ] Water reacts near the shoreline.
 - [ ] Fire illuminates airborne particles.

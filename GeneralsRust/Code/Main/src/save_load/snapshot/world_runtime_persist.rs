@@ -186,12 +186,15 @@ pub struct WorldRuntimeSnapshot {
     /// Script state once stored in a nested Xfer block. Serde owns it since schema 117.
     pub script_engine_tail: Option<ScriptContinuation>,
     pub side_scripts: Option<generals_sim::scripting::side_scripts::SideScriptContinuation>,
+    /// Rust-only movement rules fixed when the match started.
+    pub motion_rules: generals_sim::world_rules::MotionRules,
 }
 
 impl Default for WorldRuntimeSnapshot {
     fn default() -> Self {
         Self {
             rank_level_limit: 1000,
+            motion_rules: Default::default(),
             buildable_overrides: Vec::new(),
             show_behind_building_markers: true,
             draw_icon_ui: true,
@@ -358,6 +361,7 @@ fn capture_world_runtime_impl(
     let mut persist = WorldRuntimeSnapshot::default();
 
     persist.rank_level_limit = game_logic.rank_level_limit();
+    persist.motion_rules = game_logic.motion_rules;
     persist.show_behind_building_markers = game_logic.show_behind_building_markers();
     persist.draw_icon_ui = game_logic.get_draw_icon_ui();
     persist.show_dynamic_lod = game_logic.show_dynamic_lod();
@@ -665,6 +669,7 @@ pub(super) fn apply_world_runtime(
         }
     }
     game_logic.set_rank_level_limit(persist.rank_level_limit);
+    game_logic.motion_rules = persist.motion_rules;
     game_logic.set_draw_icon_ui(persist.draw_icon_ui);
     game_logic.set_show_behind_building_markers(persist.show_behind_building_markers);
     game_logic.set_show_dynamic_lod(persist.show_dynamic_lod);

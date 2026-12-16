@@ -279,3 +279,14 @@ fn logic_crc_detects_building_production_queue_mutations() {
         "production construction_frames advance must affect CRC"
     );
 }
+
+#[test]
+fn enhanced_motion_is_folded_but_classic_matches_the_original_sections() {
+    let (mut a, _) = make_crc_world();
+    let (mut b, _) = make_crc_world();
+    a.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    b.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    assert_ne!(a.logic_crc(), b.logic_crc());
+    b.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+    assert_eq!(a.logic_crc(), b.logic_crc());
+}

@@ -1195,7 +1195,7 @@ mod owned_info_tests {
     #[test]
     fn rotor_dust_tracks_clearance_material_shoreline_and_paused_time() {
         use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Stone, Snow};
-        let render = |tick, altitude, material, shore: f32| {
+        let exposed = |tick, altitude, material, shore: f32, roof: f32| {
             let mut frame = ParticleRenderFrame::prepare_owned(
                 &[], &ParticleUniforms { source_z_up: 1, ..Default::default() },
                 false, &mut |_, _| panic!("unexpected RNG"),
@@ -1209,12 +1209,15 @@ mod owned_info_tests {
                 map.admit_surface_wakes(wakes.map(|w| [w, w]), frame);
             }
             frame.lift_surface_dust(None, &map.surface_airflow(glam::Vec2::ZERO),
+                |from, to| !(from.z > roof && to.z < roof),
                 |p| {
                     assert_eq!(p.z, altitude);
                     (p.x < shore).then_some((10., material))
                 });
             frame.batches
         };
+        assert!(exposed(60, 25., Sand, 100., 18.).is_empty());
+        let render = |tick, altitude, material, shore| exposed(tick, altitude, material, shore, f32::INFINITY);
         let low = render(60, 25., Sand, 100.);
         assert_eq!(low, render(60, 25., Sand, 100.));
         assert_ne!(low, render(61, 25., Sand, 100.));
@@ -1238,13 +1241,14 @@ mod owned_info_tests {
         let rotor = [0., 25., 0., 40.];
         map.admit_surface_wakes([[rotor, rotor]], 60);
         map.admit_surface_wakes([[rotor, rotor]], 72);
-        let render = |bank: Option<f32>| {
+        let render = |bank: Option<f32>, wall: f32| {
             let mut frame = ParticleRenderFrame::prepare_owned(
                 &[], &ParticleUniforms { source_z_up: 1, ..Default::default() },
                 false, &mut |_, _| panic!("unexpected RNG"),
             );
             let mut mirror = frame.clone();
-            frame.lift_surface_dust(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO), |p| {
+            frame.lift_surface_dust(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO),
+                |_, to| to.x.hypot(to.y) < wall, |p| {
                 assert_eq!(p.z, rotor[1]);
                 let distance = p.x.hypot(p.y);
                 let height = if (20.0..30.0).contains(&distance) { bank? } else { 0. };
@@ -1254,10 +1258,12 @@ mod owned_info_tests {
             assert_eq!(frame.particles_rendered, mirror.particles_rendered);
             frame.batches.remove(0).vertices
         };
-        let flat = render(Some(0.));
+        let flat = render(Some(0.), f32::INFINITY);
+        let blocked = render(Some(0.), 17.);
+        assert!(blocked.iter().all(|v| v.position[0].hypot(v.position[1]) < 17.));
         assert!(flat.iter().any(|v| v.position[0].hypot(v.position[1]) > 30.));
         for bank in [None, Some(45.), Some(-45.)] {
-            let stopped = render(bank);
+            let stopped = render(bank, f32::INFINITY);
             assert_eq!(flat.len(), stopped.len());
             for (before, after) in flat.iter().zip(stopped) {
                 assert!(after.position[0].hypot(after.position[1]) < 20.);
@@ -1332,7 +1338,7 @@ mod owned_info_tests {
         let wake = WingWake::new(Vec3::new(35., 15., 5.), Vec3::X * 100., 14.).unwrap();
         let air = SurfaceAirflow::default().with_wings(std::iter::once(wake));
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
-        let sample = |field, age| {
+        let exposed = |field, age, sheltered: bool| {
             let mut frame = ParticleRenderFrame::prepare_owned(
                 &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
                 false, &mut |_, _| panic!("unexpected RNG"),
@@ -1341,10 +1347,18 @@ mod owned_info_tests {
             let v = &mut frame.batches[0].vertices[0];
             v.position = [10., 5., 7.];
             v.uv_rect[2] = age;
-            frame.apply_airflow(&air, |_, _| true);
+            frame.apply_airflow(&air, |from, to| {
+                if from.z > to.z {
+                    assert_eq!(from, Vec3::new(35., 5., 15.));
+                    return !sheltered;
+                }
+                true
+            });
             frame.batches[0].vertices[0].position
         };
         let cooling = FieldShader::Combustion { motion: 1., density: 1. };
+        assert_eq!(exposed(cooling, 0.7, true), [10., 5., 7.]);
+        let sample = |field, age| exposed(field, age, false);
         assert_eq!(sample(cooling, 0.), [10., 5., 7.]);
         assert!(sample(cooling, 0.7)[0] > 10.);
         for fixed in [FieldShader::Burst { motion: 1., density: 1. },

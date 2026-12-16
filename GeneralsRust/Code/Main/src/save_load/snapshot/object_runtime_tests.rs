@@ -722,3 +722,22 @@ fn direct_object_runtime_preserves_exact_float_bits() {
     );
     assert_eq!(decoded.health_box_offset[0].to_bits(), 1.0e-42f32.to_bits());
 }
+
+#[test]
+fn locomotor_step_marker_survives_the_loco_flag_word() {
+    use crate::game_logic::{Object, ThingTemplate, Team};
+    let mut object = Object::new(ThingTemplate::new("StepProbe"), ObjectId(41), Team::USA);
+    object.is_braking = true;
+    object.wander_offset_increasing = true;
+    for (stepped, frame) in [(None, 90), (Some(90), 90), (Some(87), 90), (Some(0), 0x9000)] {
+        object.horizontal_stepped_frame = stepped;
+        let flags = pack_loco_flags(&object, frame);
+        // The original LocoFlag bits stay where C++ Locomotor::xfer put them.
+        assert_eq!(flags & 0xfff, 1 | 1 << 11);
+        let mut restored = Object::new(ThingTemplate::new("StepProbe"), ObjectId(41), Team::USA);
+        apply_loco_flags(&mut restored, flags, frame);
+        let expected = stepped.map(|s| s.max(frame.saturating_sub(STEPPED_AGE_MAX)));
+        assert_eq!(restored.horizontal_stepped_frame, expected);
+        assert!(restored.is_braking && restored.wander_offset_increasing);
+    }
+}

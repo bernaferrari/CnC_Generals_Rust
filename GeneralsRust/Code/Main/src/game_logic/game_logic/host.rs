@@ -84,6 +84,8 @@ pub struct GameLogic {
     pub(crate) damage_fx_definitions: game_engine::common::ini::ini_damage_fx::DamageFXStore,
     pub(crate) lighting_definitions: crate::game_logic::lighting_rules::LightingDefinitions,
     pub(crate) physics_definitions: crate::game_logic::physics_rules::PhysicsDefinitions,
+    /// Rust-only movement and contact rules for this match; Classic is exact C++.
+    pub(crate) motion_rules: generals_sim::world_rules::MotionRules,
     pub(super) object_creation_lists: generals_sim::object_creation_list::ObjectCreationLists,
     pub(crate) production_energy: crate::game_logic::production_energy::ProductionEnergyDefinitions,
     pub(crate) power_bar_definitions: crate::game_logic::production_energy::PowerBarDefinitions,

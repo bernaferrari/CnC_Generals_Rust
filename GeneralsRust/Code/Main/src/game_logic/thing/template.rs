@@ -1038,6 +1038,10 @@ pub struct ThingTemplate {
     pub name: String,
     #[serde(skip)]
     legacy_traits: std::sync::OnceLock<LegacyTemplateTraits>,
+    /// Material and size classified once from the template name. Contacts,
+    /// debris and surface responses read properties, never names.
+    #[serde(skip)]
+    physical_class: std::sync::OnceLock<(generals_sim::material::Material, generals_sim::material::SizeClass)>,
     pub display_name: String,
     pub kind_of: crate::game_logic::KindOfSet,
     /// C++ PartitionData::attachToObject excludes authored W3DDefaultDraw.
@@ -1962,10 +1966,21 @@ impl ThingTemplate {
         }
     }
 
+    /// Shared physical classification of this template's body.
+    pub(crate) fn physical_class(
+        &self,
+    ) -> (generals_sim::material::Material, generals_sim::material::SizeClass) {
+        *self.physical_class.get_or_init(|| {
+            use generals_sim::material::{Material, SizeClass};
+            (Material::classify_body(&self.name), SizeClass::classify(&self.name))
+        })
+    }
+
     pub fn new(name: &str) -> Self {
         Self {
             name: name.to_string(),
             legacy_traits: std::sync::OnceLock::new(),
+            physical_class: std::sync::OnceLock::new(),
             display_name: name.to_string(),
             kind_of: crate::game_logic::KindOfSet::new(),
             default_draw_without_fog_memory: false,

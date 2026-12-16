@@ -9,6 +9,8 @@ use generals_sim::pathfinding::PathfindLayerEnum;
 #[derive(Default)]
 pub(super) struct WorldContacts {
     changes: std::collections::BTreeMap<u32, Correction>,
+    /// The most recent `receive` queued a positional correction.
+    separated: bool,
 }
 
 struct Correction {
@@ -50,18 +52,14 @@ impl Body {
             if o.geometry_info().authored {
                 return None;
             }
-            return match o.get_template().name.as_str() {
-                "RockClusterSmall01" | "RockClusterSmallSnow01" => Some(Self::LooseStone),
-                "RockClusterMedium01"
-                | "RockClusterMediumSnow01"
-                | "RockClusterLarge01"
-                | "RockClusterLargeSnow01"
-                | "Rocks1Brown"
-                | "Rocks2Brown"
-                | "Rocks3Brown" => {
-                    Some(Self::FixedStone(o.physics_collide_circle_radius().min(6.)))
-                }
-                _ => None,
+            // Unauthored scenery responds by what it is made of and its
+            // size: small stones roll aside, larger ones stand firm.
+            use generals_sim::material::{Mobility, scenery_mobility};
+            let (material, size) = o.get_template().physical_class();
+            return match scenery_mobility(material, size) {
+                Some(Mobility::Loose) => Some(Self::LooseStone),
+                Some(_) => Some(Self::FixedStone(o.physics_collide_circle_radius().min(6.))),
+                None => None,
             };
         }
         if !o.is_alive() || o.is_disabled() || o.is_parachuting() {
@@ -121,6 +119,7 @@ impl WorldContacts {
         if !push.is_finite() || push == Vec3::ZERO {
             return;
         }
+        self.separated = true;
         self.changes
             .entry(o.id.0)
             .or_insert_with(|| Correction {
@@ -135,7 +134,9 @@ impl WorldContacts {
     // Returns true only when this replaces an immobile bounce. Pedestrians
     // still dispatch their normal AI collision callbacks.
     pub(super) fn receive(&mut self, world: &GameLogic, a: &Object, b: &Object) -> bool {
-        if !pair_allowed(a, b) {
+        self.separated = false;
+        // Classic keeps only the original PhysicsBehavior collide response.
+        if !world.motion_rules.enhanced() || !pair_allowed(a, b) {
             return false;
         }
         let Some(left) = Body::of(a, world.frame) else {
@@ -209,6 +210,10 @@ impl WorldContacts {
             _ => {}
         }
         false
+    }
+
+    pub(super) fn separated_last_pair(&self) -> bool {
+        self.separated
     }
 
     pub(super) fn commit(
@@ -364,6 +369,21 @@ mod tests {
         );
         assert!(((start[0].x - da.x) - 3. * (db.x - start[1].x)).abs() < 0.001);
         assert_eq!([da.y, db.y], [start[0].y, start[1].y]);
+    }
+
+    #[test]
+    fn classic_rules_leave_overlaps_to_the_original_collide_response() {
+        let (mut w, a, b) = pair();
+        let mut contacts = WorldContacts::default();
+        contacts.receive(&w, &w.objects[&a], &w.objects[&b]);
+        assert!(contacts.separated_last_pair() && !contacts.changes.is_empty());
+        w.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+        let mut classic = WorldContacts::default();
+        assert!(!classic.receive(&w, &w.objects[&a], &w.objects[&b]));
+        assert!(!classic.separated_last_pair() && classic.changes.is_empty());
+        let start = [a, b].map(|id| w.objects[&id].get_position());
+        w.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+        assert_eq!([a, b].map(|id| w.objects[&id].get_position()), start);
     }
 
     #[test]

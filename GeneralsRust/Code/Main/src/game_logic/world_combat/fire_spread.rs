@@ -31,7 +31,7 @@ impl GameLogic {
             // Ask the same support query as falling bodies. A collapsed span
             // immediately stops sheltering the layer below it.
             let (_, ceiling) = self.layer_below(point.with_y(pos.y), point.y, true);
-            if ceiling <= point.y + 0.1 {
+            if ceiling <= point.y + 0.1 && self.airflow_clear(pos, point, |_| true) {
                 flow += delta;
             }
         });
@@ -434,15 +434,73 @@ impl GameLogic {
 mod tests {
     use super::*;
 
+    fn airflow_world() -> GameLogic {
+        let mut world = GameLogic::new();
+        let trees = crate::game_logic::host_fire_spread::fire_fixture_ini(&["Tree"], &[]);
+        let sources = r#"
+Object Shelter
+  KindOf = STRUCTURE IMMOBILE
+  Geometry = BOX
+  GeometryMajorRadius = 0.6
+  GeometryMinorRadius = 6
+  GeometryHeight = 12
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+Object WakeSource
+  KindOf = AIRCRAFT VEHICLE
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+End
+"#;
+        world.admit_object_ini_sources([
+            ("trees.ini".into(), trees), ("wake.ini".into(), sources.into()),
+        ]).unwrap();
+        world
+    }
+
+    #[test]
+    fn rotated_shelter_rebuilds_from_saved_geometry_and_reopens_on_removal() {
+        use crate::game_logic::Team;
+        use glam::Vec3;
+        let mut world = airflow_world();
+        let center = Vec3::new(105., 0., 105.);
+        let id = world.create_object("Shelter", Team::Neutral, center).unwrap();
+        let (wall, partition) = world.host_object_and_partition_mut(id).unwrap();
+        wall.set_orientation_with_partition_owner(std::f32::consts::FRAC_PI_4, partition);
+        world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+
+        let builder = crate::save_load::SnapshotBuilder::new();
+        let snapshot = builder.create_world_snapshot(&world).unwrap();
+        let bytes = generals_save::codec::encode(&snapshot).unwrap();
+        let decoded = crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+        let mut loaded = airflow_world();
+        builder.restore_from_snapshot(&decoded, &mut loaded).unwrap();
+
+        for game in [&mut world, &mut loaded] {
+            // Positive yaw faces toward -Z. At 45° the long side runs along +X,+Z.
+            let edge = center + Vec3::new(3., 1., 3.);
+            let across = Vec3::new(1., 0., -1.);
+            let outside = center + Vec3::new(3., 1., -3.);
+            assert!(game.airflow_clear(outside - across, outside + across, |_| true));
+            assert!(!game.airflow_clear(edge - across, edge + across, |_| true));
+            assert!(game.airflow_clear(edge + across, edge + 2. * across, |_| true));
+            assert!(!game.airflow_clear(center.with_y(40.), center, |_| true));
+            game.host_object_mut(id).unwrap().status.destroyed = true;
+            assert!(game.airflow_clear(center.with_y(40.), center, |_| true));
+        }
+    }
+
     #[test]
     fn aircraft_bias_only_local_eligible_ember_transfers() {
         use crate::game_logic::{LocomotorAppearance, Team};
         use glam::Vec3;
         let run = |height, held, appearance, speed, downwind| {
-            let mut world = GameLogic::new();
-            let trees = crate::game_logic::host_fire_spread::fire_fixture_ini(&["Tree"], &[]);
-            world.admit_object_ini_sources([("trees.ini".into(), trees), ("wake.ini".into(),
-                "Object WakeSource\nKindOf = AIRCRAFT VEHICLE\nBody = ActiveBody BodyTag\nMaxHealth = 100\nInitialHealth = 100\nEnd\nEnd\n".into())]).unwrap();
+            let mut world = airflow_world();
             let center = Vec3::new(105., 0., 105.);
             let mut spawn = |name, x, y| world.create_object(name, Team::Neutral, center + Vec3::new(x, y, 0.)).unwrap();
             let source = spawn("Tree", 0., 0.);
@@ -458,6 +516,15 @@ mod tests {
             assert!(world.ignite_object_fire_spread(source, &mut effects));
             world.update_owned_partition_with_effects(&mut effects).unwrap();
             if height == 14. && !held && appearance == LocomotorAppearance::Hover {
+                let building = world.create_object("Shelter", Team::Neutral, center - Vec3::X * 7.).unwrap();
+                world.update_owned_partition_with_effects(&mut effects).unwrap();
+                let origin = world.host_object(id).unwrap().get_position();
+                assert_eq!(world.fire_airflow(center), glam::Vec2::ZERO);
+                assert!(world.airflow_clear(origin, center, |other| other != building));
+                assert!(world.airflow_clear(origin, center.with_y(14.), |_| true));
+                assert!(!world.airflow_clear(origin.with_y(1.), center.with_y(1.), |_| true));
+                world.host_object_mut(building).unwrap().status.no_collisions = true;
+                assert!(world.fire_airflow(center).x > 0.);
                 for destroyed in [false, true] {
                     world.pathfinding_system.grid.stamp_bridge_deck(
                         Vec3::new(80., 8., 80.), Vec3::new(130., 8., 80.),

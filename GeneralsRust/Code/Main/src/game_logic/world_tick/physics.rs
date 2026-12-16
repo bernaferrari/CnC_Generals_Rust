@@ -177,6 +177,29 @@ impl GameLogic {
         contact_point: Option<glam::Vec3>,
         presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<bool> {
+        self.try_physics_contact_after_separation(
+            a_id,
+            b_id,
+            us_radius,
+            contact_point,
+            presentation_effects,
+            false,
+        )
+    }
+
+    /// `separated` is true when Enhanced passive separation already queued a
+    /// positional correction for this pair. Module callbacks and AI
+    /// processCollision still run; only the second, velocity-based overlap
+    /// response is skipped so one contact never moves a body twice.
+    pub(crate) fn try_physics_contact_after_separation(
+        &mut self,
+        a_id: ObjectId,
+        b_id: ObjectId,
+        us_radius: f32,
+        contact_point: Option<glam::Vec3>,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        separated: bool,
+    ) -> generals_sim::GameLogicResult<bool> {
         // Snapshot flags without holding borrows across mutates.
         let (
             a_ignore_b,
@@ -343,7 +366,7 @@ impl GameLogic {
                     return Ok(true); // processCollision refused bounce
                 }
             }
-            if !allow {
+            if !allow || separated {
                 return Ok(true); // handled as no-force
             }
             let handled = self.apply_immobile_collide_bounce_with_effects(
@@ -561,6 +584,7 @@ impl GameLogic {
             }
         }
         if let Some(obstacle) = obstacle_geometry
+            && !separated
             && let Some(actor) = self.objects.get_mut(&a_id)
             && actor.allow_collide_force
             && let Some(overlap) = obstacle.overlap(actor)

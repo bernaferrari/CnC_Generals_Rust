@@ -106,12 +106,15 @@ impl ParticleRenderFrame {
             // Keep advecting the cooled fines through that entire interval.
             let end_age = if batch.soil_cloud() { 2. } else { 1. };
             for v in &mut batch.vertices {
-                if v.billboard <= 0.5 {
+                let age = v.uv_rect[2].clamp(0., end_age);
+                if age == 0. || v.billboard <= 0.5 {
                     continue;
                 }
                 let [x, y, height] = v.position;
-                let flow = air.sample(Vec2::new(x, y), height);
-                let age = v.uv_rect[2].clamp(0., end_age);
+                let flow = air.sample_exposed(Vec2::new(x, y), height, |source| {
+                    use glam::Vec3Swizzles;
+                    clear(source.xzy(), Vec3::new(x, y, height))
+                });
                 let drift = flow.lateral * (response * age * v.size[0].min(38.));
                 // Advect across open space before testing the downward path.
                 let origin = Vec2::new(x, y);
@@ -146,6 +149,7 @@ impl ParticleRenderFrame {
         &mut self,
         mirror: Option<&mut Self>,
         air: &SurfaceAirflow,
+        clear: impl Fn(Vec3, Vec3) -> bool,
         sample: impl Fn(Vec3) -> Option<(f32, crate::terrain::scorch_mesh::ImpactSurface)>,
     ) {
         use glam::Vec2;
@@ -175,7 +179,8 @@ impl ParticleRenderFrame {
                 // Same vertical reach as the positive wakes in water_swell.
                 let gap = altitude - ground;
                 let pressure = SurfaceAirflow::clearance(gap, radius);
-                if pressure <= 0. {
+                let pickup = origin.extend(ground + 0.05);
+                if pressure <= 0. || !clear(center.extend(altitude), pickup) {
                     continue;
                 }
                 let travel = age * (2. - age);
@@ -185,7 +190,8 @@ impl ParticleRenderFrame {
                     trace_drift(origin, ground, drift, |p, floor, step| {
                         let (h, _) = below(p)?;
                         // Flat probes can still straddle a cliff.
-                        ((h - floor).abs() <= step + 0.01).then_some(h)
+                        ((h - floor).abs() <= step + 0.01
+                            && clear(pickup, p.extend(h + 0.05))).then_some(h)
                     });
                 let width = radius * (0.29 + 0.57 * travel);
                 let lift = radius * pressure * (0.035 + 0.32 * age * (1. - age));

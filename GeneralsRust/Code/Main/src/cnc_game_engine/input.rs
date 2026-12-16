@@ -2793,7 +2793,15 @@ impl CnCGameEngine {
                     {
                         let wind = scene.world_env.terrain_motion.wind();
                         let wall = |x, y| grid.is_point_on_wall(glam::Vec3::new(x, 0., y));
-                        let clear = |from, to| grid.particle_drift_clear(&terrain, from, to);
+                        // Resolve visibility once, only if a plume actually hits a building.
+                        let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
+                        let clear = |from: glam::Vec3, to: glam::Vec3| {
+                            use glam::Vec3Swizzles;
+                            grid.particle_drift_clear(&terrain, from, to)
+                                && self.game_logic.airflow_clear(from.xzy(), to.xzy(), |id| {
+                                    shelters.get_or_init(|| scene.visible_shelters().collect()).contains(&id)
+                                })
+                        };
                         let air = map.surface_airflow(wind).with_wings(scene.wing_wakes());
                         frame.apply_airflow(&air, clear, |pos| {
                             if wall(pos.x, pos.y) { return None; }

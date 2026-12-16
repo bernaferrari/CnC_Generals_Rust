@@ -394,12 +394,14 @@ impl GameLogic {
             }
             // Main actors dispatch receiving modules in try_physics_collide.
             // Core OBJECT_REGISTRY is a different world and must not be probed.
-            match self.try_physics_contact_with_effects(
+            let separated = contacts_solver.separated_last_pair();
+            match self.try_physics_contact_after_separation(
                 a_id,
                 b_id,
                 a_radius,
                 Some(contact_point),
                 effects,
+                separated,
             ) {
                 Ok(true) => handled = handled.saturating_add(1),
                 Ok(false) => {}

@@ -257,11 +257,28 @@ pub fn is_topple_capable_template(name: &str) -> bool {
         b"sign",
         b"fence",
     ];
+    // A needle must be a whole word of the name: it begins at the start,
+    // after a non-letter or at a CamelCase capital, and ends (allowing a
+    // plural) before a lowercase letter. "Cloak", "Design", "Spine" and
+    // "Signal" are not props.
+    // Names without capitals carry no word boundaries; keep substring rules.
+    let cased = bytes.iter().any(u8::is_ascii_uppercase);
+    let lower = |i: usize| cased && bytes.get(i).is_some_and(u8::is_ascii_lowercase);
+    let word_start = |i: usize| {
+        !cased || i == 0 || bytes[i].is_ascii_uppercase() || !bytes[i - 1].is_ascii_alphabetic()
+    };
+    let word_end = |i: usize| {
+        !lower(i)
+            || (bytes[i] == b's' && !lower(i + 1))
+            || (bytes[i] == b'e' && bytes.get(i + 1) == Some(&b's') && !lower(i + 2))
+    };
     NEEDLES.iter().any(|needle| {
         bytes.len() >= needle.len()
-            && bytes
-                .windows(needle.len())
-                .any(|w| w.iter().zip(*needle).all(|(a, b)| a.to_ascii_lowercase() == *b))
+            && bytes.windows(needle.len()).enumerate().any(|(i, w)| {
+                word_start(i)
+                    && word_end(i + needle.len())
+                    && w.iter().zip(*needle).all(|(a, b)| a.to_ascii_lowercase() == *b)
+            })
     })
 }
 
@@ -317,6 +334,12 @@ mod tests {
         assert!(inferred.stump_name.is_empty());
         assert!(inferred.bounce_fx.is_empty());
         assert!(is_topple_capable_template("OakTree"));
+        for prop in ["TreePine02", "PalmTree", "SignPost", "Fence_Wood", "StreetLight01", "shrub3", "Bushes", "TreesBare", "oaktree"] {
+            assert!(is_topple_capable_template(prop), "{prop}");
+        }
+        for not_prop in ["GLAInfantryCloak", "AmericaDesignCenter", "SpineRidge", "SignalTower"] {
+            assert!(!is_topple_capable_template(not_prop), "{not_prop}");
+        }
     }
 
     #[test]

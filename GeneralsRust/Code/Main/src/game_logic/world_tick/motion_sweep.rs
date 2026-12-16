@@ -146,7 +146,10 @@ impl TravelPass {
             .unwrap_or_else(|| world.sweep_travel(o, to, velocity));
         let end = step.end;
         let start = o.get_position();
-        if end == start
+        // Classic movers never see each other's segments (C++ resolves
+        // overlaps after the fact in PhysicsBehavior::onCollide).
+        if !world.motion_rules.enhanced()
+            || end == start
             || !end.is_finite()
             || !start.is_finite()
             || !world.sweeps_actor(o)
@@ -306,7 +309,8 @@ impl GameLogic {
     // Predict one encounter at a time. A formation flying together has
     // no closing velocity. On a head-on course each pilot keeps right.
     fn divert_flight(&self, o: &Object, to: Vec3, velocity: Vec3) -> Option<TravelStep> {
-        if !super::contact_policy::free_flight(o)
+        if !self.motion_rules.enhanced()
+            || !super::contact_policy::free_flight(o)
             || !self.sweeps_actor(o)
             || self.flight_owner(o).is_some()
             || o.is_braking
@@ -325,7 +329,7 @@ impl GameLogic {
         let hull = Hull::of(o);
         // Bound the partition query even for large scripted strides.
         let horizon = (100. / speed).clamp(1., 15.);
-        let reach = Vec3::splat(speed * horizon * 2. + hull.half.x.hypot(hull.half.z));
+        let reach = Vec3::splat(speed * horizon * 2. + (hull.half.x * hull.half.x + hull.half.z * hull.half.z).sqrt());
         let mut first = None;
         self.partition_manager
             .visit_sweep_candidates(from - reach, from + reach, |id| {
@@ -414,7 +418,7 @@ impl GameLogic {
         }
         let mut body = Hull::of(o);
         body.center += pos - o.get_position() + Vec3::Y * 0.06;
-        let r = Vec3::splat(body.half.x.hypot(body.half.z));
+        let r = Vec3::splat((body.half.x * body.half.x + body.half.z * body.half.z).sqrt());
         let owner = self.flight_owner(o);
         let mut support = terrain;
         self.partition_manager
@@ -460,7 +464,7 @@ impl GameLogic {
             return TravelStep::free(to, velocity);
         }
         let hull = Hull::of(o);
-        let size = hull.half.x.hypot(hull.half.z);
+        let size = (hull.half.x * hull.half.x + hull.half.z * hull.half.z).sqrt();
         // Slow traffic still uses the ordinary overlap/avoidance response.
         // Reserve stationary footprints when a full body could be skipped.
         let fast =

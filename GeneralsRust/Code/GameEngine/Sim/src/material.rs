@@ -1,0 +1,359 @@
+//! Shared physical description of every world participant and surface.
+//!
+//! Systems never ask "is this a rock" or "is this a beach" by name. They ask
+//! for a [`Material`] once at the data boundary and then read properties.
+//! Every table here is immutable content: no clock, RNG or ambient state, so
+//! a restored world derives the same answers from the same templates.
+//!
+//! Classic gameplay never reads these values unless a caller already had a
+//! matching behaviour; enhanced presentation reads them freely.
+
+/// What a body or surface is made of. The numeric codes are stable and may
+/// be packed into GPU lanes; append new variants only at the end.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[repr(u8)]
+pub enum Material {
+    #[default]
+    Soil,
+    Turf,
+    Sand,
+    Snow,
+    Stone,
+    Concrete,
+    Metal,
+    Wood,
+    Foliage,
+    Flesh,
+    Water,
+    Mud,
+}
+
+/// Immutable per-material constants. Units are dimensionless 0..1 unless noted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MaterialProps {
+    /// Relative bulk density (water = 1).
+    pub density: f32,
+    /// Tangential traction a wheel or foot gets from this surface.
+    pub friction: f32,
+    /// Normal energy kept after an impact.
+    pub restitution: f32,
+    /// Resistance to cratering, fracture and wear.
+    pub hardness: f32,
+    /// How readily the material ignites and sustains a flame.
+    pub flammability: f32,
+    /// Fraction of a surface that can be lifted as fine airborne particles.
+    pub dust_yield: f32,
+    /// How long water stays in the surface (0 = sheds instantly).
+    pub porosity: f32,
+    /// How much a passing air current moves a standing element (foliage high).
+    pub airflow_response: f32,
+    /// Surface albedo used to tint light bounce and debris.
+    pub albedo: [f32; 3],
+}
+
+impl Material {
+    pub const ALL: [Material; 12] = [
+        Material::Soil,
+        Material::Turf,
+        Material::Sand,
+        Material::Snow,
+        Material::Stone,
+        Material::Concrete,
+        Material::Metal,
+        Material::Wood,
+        Material::Foliage,
+        Material::Flesh,
+        Material::Water,
+        Material::Mud,
+    ];
+
+    pub const fn props(self) -> MaterialProps {
+        const fn p(
+            density: f32,
+            friction: f32,
+            restitution: f32,
+            hardness: f32,
+            flammability: f32,
+            dust_yield: f32,
+            porosity: f32,
+            airflow_response: f32,
+            albedo: [f32; 3],
+        ) -> MaterialProps {
+            MaterialProps {
+                density,
+                friction,
+                restitution,
+                hardness,
+                flammability,
+                dust_yield,
+                porosity,
+                airflow_response,
+                albedo,
+            }
+        }
+        match self {
+            Material::Soil => p(1.5, 0.70, 0.10, 0.30, 0.0, 0.55, 0.55, 0.0, [0.42, 0.33, 0.24]),
+            Material::Turf => p(1.3, 0.75, 0.12, 0.25, 0.25, 0.20, 0.65, 0.35, [0.33, 0.40, 0.21]),
+            Material::Sand => p(1.6, 0.55, 0.05, 0.10, 0.0, 1.00, 0.25, 0.0, [0.76, 0.67, 0.50]),
+            Material::Snow => p(0.4, 0.30, 0.02, 0.05, 0.0, 0.80, 0.90, 0.0, [0.92, 0.94, 0.97]),
+            Material::Stone => p(2.6, 0.80, 0.45, 0.90, 0.0, 0.10, 0.05, 0.0, [0.50, 0.48, 0.45]),
+            Material::Concrete => p(2.4, 0.85, 0.35, 0.80, 0.0, 0.25, 0.15, 0.0, [0.60, 0.59, 0.56]),
+            Material::Metal => p(7.8, 0.60, 0.55, 1.00, 0.0, 0.0, 0.0, 0.0, [0.45, 0.46, 0.48]),
+            Material::Wood => p(0.7, 0.65, 0.30, 0.40, 0.70, 0.15, 0.35, 0.10, [0.45, 0.32, 0.20]),
+            Material::Foliage => p(0.5, 0.50, 0.10, 0.05, 0.90, 0.05, 0.50, 1.00, [0.25, 0.36, 0.16]),
+            Material::Flesh => p(1.0, 0.70, 0.15, 0.15, 0.10, 0.0, 0.40, 0.05, [0.55, 0.42, 0.36]),
+            Material::Water => p(1.0, 0.10, 0.0, 0.0, 0.0, 0.0, 1.00, 0.60, [0.18, 0.27, 0.30]),
+            Material::Mud => p(1.7, 0.35, 0.02, 0.15, 0.0, 0.05, 0.95, 0.0, [0.30, 0.24, 0.17]),
+        }
+    }
+
+    /// Classify a terrain tile class or template name by its words. This is
+    /// the single place names become properties; callers cache the result.
+    pub fn classify(name: &str) -> Self {
+        let name = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
+        if has(&["water", "ocean", "river", "lake"]) {
+            Material::Water
+        } else if has(&["mud", "swamp", "marsh"]) {
+            Material::Mud
+        } else if has(&["snow", "ice", "frost"]) {
+            Material::Snow
+        } else if has(&["sand", "dune", "beach", "desert"]) {
+            Material::Sand
+        } else if has(&["grass", "meadow", "field", "lawn"]) {
+            Material::Turf
+        } else if has(&["tree", "shrub", "bush", "palm", "hedge", "foliage", "plant", "cactus"]) {
+            Material::Foliage
+        } else if has(&["rock", "stone", "boulder", "cliff", "granite"]) {
+            Material::Stone
+        } else if has(&["pavement", "concrete", "asphalt", "road", "brick", "cement"]) {
+            Material::Concrete
+        } else if has(&["metal", "steel", "iron", "barrel", "container", "fence"]) {
+            Material::Metal
+        } else if has(&["wood", "plank", "crate", "log", "hut"]) {
+            Material::Wood
+        } else {
+            Material::Soil
+        }
+    }
+
+    /// Classify a body (scenery, prop) by name. Solid bodies win over the
+    /// coating words of their variants: a snowy rock is still a rock.
+    pub fn classify_body(name: &str) -> Self {
+        let lower = name.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
+        if has(&["rock", "stone", "boulder"]) {
+            Material::Stone
+        } else if has(&["tree", "shrub", "bush", "palm", "hedge", "cactus"]) {
+            Material::Foliage
+        } else {
+            Self::classify(name)
+        }
+    }
+
+    /// Soft surfaces deform, hold tracks and throw a dense plume.
+    pub fn is_loose_ground(self) -> bool {
+        matches!(self, Material::Soil | Material::Sand | Material::Snow | Material::Mud)
+    }
+
+    /// Fraction of the dry value retained once the surface is fully wet.
+    pub fn wet_dust_factor(self) -> f32 {
+        1. - 0.85 * self.props().porosity.min(1.)
+    }
+}
+
+/// Coarse size class read from authored names or extents. Mass, looseness
+/// and the debris a body sheds all follow from this one value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SizeClass {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl SizeClass {
+    pub fn classify(name: &str) -> Self {
+        let name = name.to_ascii_lowercase();
+        if name.contains("small") || name.contains("tiny") {
+            SizeClass::Small
+        } else if name.contains("large") || name.contains("huge") || name.contains("big") {
+            SizeClass::Large
+        } else {
+            SizeClass::Medium
+        }
+    }
+
+    pub fn from_radius(radius: f32) -> Self {
+        if radius < 4. {
+            SizeClass::Small
+        } else if radius < 12. {
+            SizeClass::Medium
+        } else {
+            SizeClass::Large
+        }
+    }
+}
+
+/// How a participant may move when another body touches it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mobility {
+    /// Anchored scenery or structures. Never displaced by contact.
+    Fixed,
+    /// Unanchored scenery a chassis can shove along the ground.
+    Loose,
+    /// Legged bodies that step aside.
+    Walker,
+    /// Wheeled or tracked hulls.
+    Chassis,
+    /// Free aircraft that yield in three dimensions.
+    Flying,
+    /// Thrown or falling bodies owned by ballistic integration.
+    Ballistic,
+}
+
+/// What currently carries a body's weight.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Support {
+    #[default]
+    Terrain,
+    Deck,
+    Roof,
+    Water,
+    Air,
+}
+
+/// The complete physical description one system hands another. Derived per
+/// query from immutable content plus the body's current state; never stored
+/// in save games, so it cannot drift from the fields it summarizes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhysicalProfile {
+    pub material: Material,
+    pub size: SizeClass,
+    pub mobility: Mobility,
+    pub support: Support,
+    pub mass: f32,
+    pub radius: f32,
+    pub height: f32,
+    /// Heat above ambient, 0 = cold, 1 = burning.
+    pub heat: f32,
+}
+
+impl PhysicalProfile {
+    pub fn props(&self) -> MaterialProps {
+        self.material.props()
+    }
+
+    /// Effective traction between this body and a ground material.
+    pub fn traction_on(&self, ground: Material, wetness: f32) -> f32 {
+        let g = ground.props().friction;
+        let wet = 1. - 0.35 * wetness.clamp(0., 1.) * (1. - ground.props().porosity);
+        (g * self.props().friction).sqrt() * wet
+    }
+
+    /// Combined restitution of a contact (geometric mean, symmetric).
+    pub fn restitution_with(&self, other: &PhysicalProfile) -> f32 {
+        (self.props().restitution * other.props().restitution).sqrt()
+    }
+
+    /// Mass share this body yields in a two-body positional correction.
+    pub fn yield_share(&self, other: &PhysicalProfile) -> f32 {
+        match (self.mobility, other.mobility) {
+            (Mobility::Fixed, _) => 0.,
+            (_, Mobility::Fixed) => 1.,
+            _ => other.mass / (self.mass + other.mass).max(1.0e-4),
+        }
+    }
+
+    /// Displaced by a chassis without an authored collision response.
+    pub fn shoveable(&self) -> bool {
+        self.mobility == Mobility::Loose
+    }
+
+    /// Radius used to resolve a contact against this body's footprint.
+    pub fn contact_radius(&self) -> f32 {
+        match (self.mobility, self.size) {
+            (Mobility::Fixed, _) => self.radius.min(6.),
+            _ => self.radius,
+        }
+    }
+}
+
+/// Scenery that is neither authored nor alive: decide looseness from what it
+/// is and how big it is, instead of a list of template names.
+pub fn scenery_mobility(material: Material, size: SizeClass) -> Option<Mobility> {
+    match material {
+        Material::Stone => Some(if size == SizeClass::Small {
+            Mobility::Loose
+        } else {
+            Mobility::Fixed
+        }),
+        _ => None,
+    }
+}
+
+/// Representative mass for scenery without a PhysicsBehavior.
+pub fn scenery_mass(material: Material, size: SizeClass) -> f32 {
+    let volume = match size {
+        SizeClass::Small => 1.,
+        SizeClass::Medium => 8.,
+        SizeClass::Large => 40.,
+    };
+    volume * material.props().density
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_become_materials_once() {
+        assert_eq!(Material::classify("RockClusterSmall01"), Material::Stone);
+        assert_eq!(Material::classify("RockClusterLargeSnow01"), Material::Snow);
+        assert_eq!(Material::classify("TBeachSand02"), Material::Sand);
+        assert_eq!(Material::classify("GrassMeadow"), Material::Turf);
+        assert_eq!(Material::classify("TreePalm03"), Material::Foliage);
+        assert_eq!(Material::classify("AsphaltRoad"), Material::Concrete);
+        assert_eq!(Material::classify("Unknown"), Material::Soil);
+        assert_eq!(Material::classify_body("RockClusterLargeSnow01"), Material::Stone);
+        assert_eq!(Material::classify_body("Rocks2Brown"), Material::Stone);
+        assert_eq!(Material::classify_body("TreeSnowPine"), Material::Foliage);
+        assert_eq!(SizeClass::classify("RockClusterSmallSnow01"), SizeClass::Small);
+        assert_eq!(SizeClass::classify("Rocks1Brown"), SizeClass::Medium);
+    }
+
+    #[test]
+    fn scenery_looseness_follows_material_and_size() {
+        assert_eq!(scenery_mobility(Material::Stone, SizeClass::Small), Some(Mobility::Loose));
+        assert_eq!(scenery_mobility(Material::Stone, SizeClass::Large), Some(Mobility::Fixed));
+        assert_eq!(scenery_mobility(Material::Foliage, SizeClass::Small), None);
+        assert!(scenery_mass(Material::Stone, SizeClass::Large) > scenery_mass(Material::Stone, SizeClass::Small));
+    }
+
+    #[test]
+    fn contact_rules_are_symmetric_and_bounded() {
+        let body = |material, mobility, mass| PhysicalProfile {
+            material,
+            size: SizeClass::Medium,
+            mobility,
+            support: Support::Terrain,
+            mass,
+            radius: 3.,
+            height: 2.,
+            heat: 0.,
+        };
+        let a = body(Material::Metal, Mobility::Chassis, 3.);
+        let b = body(Material::Metal, Mobility::Chassis, 1.);
+        assert!((a.yield_share(&b) + b.yield_share(&a) - 1.).abs() < 1e-6);
+        assert_eq!(a.restitution_with(&b), b.restitution_with(&a));
+        let wall = body(Material::Concrete, Mobility::Fixed, 1.);
+        assert_eq!(wall.yield_share(&a), 0.);
+        assert_eq!(a.yield_share(&wall), 1.);
+        for ground in Material::ALL {
+            let t = a.traction_on(ground, 0.);
+            assert!((0. ..=1.).contains(&t));
+            assert!(a.traction_on(ground, 1.) <= t);
+        }
+        assert!(a.traction_on(Material::Concrete, 0.) > a.traction_on(Material::Sand, 0.));
+    }
+}

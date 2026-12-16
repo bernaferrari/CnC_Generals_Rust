@@ -10,12 +10,15 @@ pub(super) fn collidable(o: &Object, frame: u32) -> bool {
         && frame >= o.ignore_collisions_until_frame
 }
 
-pub(super) fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
+pub(super) fn solid_obstacle(other: &Object, frame: u32) -> bool {
     !other.status.destroyed
         && collidable(other, frame)
         && !other.is_kind_of(KindOf::Bridge)
         && other.is_alive()
-        && pair_allowed(o, other)
+}
+
+pub(super) fn solid_pair(o: &Object, other: &Object, frame: u32) -> bool {
+    solid_obstacle(other, frame) && pair_allowed(o, other)
 }
 
 pub(super) fn pair_allowed(o: &Object, other: &Object) -> bool {

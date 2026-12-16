@@ -427,6 +427,7 @@ impl GameLogic {
                     obj.is_blocked = true;
                     obj.invalidate_velocity_magnitude();
                 } else if rolling
+                    && self.motion_rules.enhanced()
                     && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
                     && (posed.y - ground_y).abs() < 0.05
                     && v.y <= 0.0
@@ -997,7 +998,7 @@ impl GameLogic {
         }
         // Keep the precise vertical goal and let the ordinary
         // hover motor translate independently of fuselage yaw.
-        let departure = if angle_position_goal.is_none() {
+        let departure = if angle_position_goal.is_none() && self.motion_rules.enhanced() {
             hover_departure(obj, current_pos, target_pos.y, self.frame)
         } else {
             None

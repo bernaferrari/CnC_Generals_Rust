@@ -1038,6 +1038,12 @@ impl CnCGameEngine {
         game_logic.admit_historic_damage_limit(historic_damage_limit.frames);
         game_logic.admit_sell_percentage(sell_percentage.percentage);
         game_logic.admit_armor_definitions(armor_definition_seed);
+        if command_line.has_option("classicmotion") {
+            // Exact original movement and contact rules for parity runs and
+            // retail replays; Enhanced is the native default.
+            game_logic.motion_rules = generals_sim::world_rules::MotionRules::Classic;
+            info!("Classic motion rules (-classicmotion): Rust-only contact responses disabled");
+        }
         game_logic
             .admit_terrain_definitions(terrain_definition_seed)
             .map_err(anyhow::Error::msg)?;

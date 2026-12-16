@@ -246,6 +246,39 @@ impl Hull {
     }
 }
 
+impl crate::game_logic::GameLogic {
+    /// Reuse locomotion's swept hulls for air crossing a solid building.
+    /// Bridges have finite decks handled by the support query. Visibility
+    /// belongs to the caller and never enters the simulation's fire rules.
+    pub(crate) fn airflow_clear(
+        &self, from: Vec3, to: Vec3, visible: impl Fn(super::super::ObjectId) -> bool,
+    ) -> bool {
+        use super::super::{KindOf, ObjectId};
+        if !from.is_finite() || !to.is_finite() {
+            return false;
+        }
+        if from == to {
+            return true;
+        }
+        let pad = Vec3::splat(0.005);
+        let probe = Hull { center: from, axes: [Vec3::X, Vec3::Z], half: pad, round: true };
+        let mut clear = true;
+        self.partition_manager.visit_sweep_candidates(from.min(to) - pad, from.max(to) + pad, |raw| {
+            if !clear {
+                return;
+            }
+            let Some(o) = self.objects.lookup(&ObjectId(raw)) else { return };
+            if o.is_kind_of(KindOf::Structure)
+                && super::contact_policy::solid_obstacle(o, self.frame)
+                && probe.hit(Hull::of(o), to - from).is_some() && visible(o.id)
+            {
+                clear = false;
+            }
+        });
+        clear
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

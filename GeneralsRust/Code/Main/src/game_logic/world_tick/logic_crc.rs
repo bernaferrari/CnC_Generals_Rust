@@ -80,6 +80,12 @@ impl GameLogic {
             crc.write_u32(group_id);
         }
 
+        // Rust-only rules never alter a Classic checksum. Peers that disagree
+        // about Enhanced motion desynchronize on the first frame.
+        if self.motion_rules.enhanced() {
+            crc.write_ascii("MARKER:EnhancedMotion");
+        }
+
         crc.digest()
     }
 }

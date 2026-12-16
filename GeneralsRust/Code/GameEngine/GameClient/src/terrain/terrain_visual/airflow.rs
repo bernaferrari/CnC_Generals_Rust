@@ -223,7 +223,14 @@ impl SurfaceAirflow {
         self.sample(point, height).lateral
     }
 
-    pub(crate) fn sample(&self, point: Vec2, height: f32) -> AirSample {
+    #[cfg(test)]
+    fn sample(&self, point: Vec2, height: f32) -> AirSample {
+        self.sample_exposed(point, height, |_| true)
+    }
+
+    pub(crate) fn sample_exposed(
+        &self, point: Vec2, height: f32, exposed: impl Fn(glam::Vec3) -> bool,
+    ) -> AirSample {
         let mut downwash = 0.;
         let mut flow = self.wind;
         let masks = self.history.grid.candidates(point);
@@ -237,7 +244,10 @@ impl SurfaceAirflow {
                     let wing = group[offset * 32 + mask.trailing_zeros() as usize];
                     mask &= mask - 1;
                     if wing.origin.y < ceiling {
-                        flow += wing.sample(glam::Vec3::new(point.x, height, point.y));
+                        let delta = wing.sample(glam::Vec3::new(point.x, height, point.y));
+                        if delta != Vec2::ZERO && exposed(wing.origin) {
+                            flow += delta;
+                        }
                     }
                 }
             }
@@ -253,10 +263,16 @@ impl SurfaceAirflow {
                 }
                 if radius > 0. {
                     let (outward, pressure) = airflow::rotor(offset, altitude - height, radius);
+                    if pressure <= 0. || !exposed(glam::Vec3::new(x, altitude, z)) {
+                        continue;
+                    }
                     downwash += weight * pressure;
                     flow += weight * outward;
                 } else {
-                    flow += offset * (0.7 * weight * envelope * envelope * Self::clearance(altitude - height, radius));
+                    let strength = Self::clearance(altitude - height, radius);
+                    if strength > 0. && exposed(glam::Vec3::new(x, altitude, z)) {
+                        flow += offset * (0.7 * weight * envelope * envelope * strength);
+                    }
                 }
             }
         };
@@ -302,6 +318,9 @@ mod tests {
             [0., 30., 0., 40.], [0., 12., 0., 40.], [0.; 4], [0.; 4],
         ]);
         air.wind = Vec2::Y * 0.25;
+        let blocked = air.sample_exposed(Vec2::ZERO, 4., |_| false);
+        assert_eq!(blocked.downwash, 0.);
+        assert_eq!(blocked.lateral, air.wind);
         let deck = [
             Vec3::new(-20., -20., 10.), Vec3::new(20., -20., 10.),
             Vec3::new(20., 20., 30.), Vec3::new(-20., 20., 30.),

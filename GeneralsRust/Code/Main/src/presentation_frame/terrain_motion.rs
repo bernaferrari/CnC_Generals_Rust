@@ -177,6 +177,25 @@ mod tests {
 
     #[test]
     #[cfg(feature = "game_client")]
+    fn receiving_terrain_motion_only_shelters_with_visible_structures() {
+        use crate::game_logic::{Object, ThingTemplate};
+        let mut world = GameLogic::new();
+        world.add_object(Object::new(ThingTemplate::new("Warehouse"), ObjectId(77), Team::USA));
+        let mut frame = PresentationFrame::try_build_from_logic(&mut world, 1).unwrap();
+        let wall = &mut frame.objects[0];
+        wall.kind_of = vec![KindOf::Structure];
+        wall.fow_visibility = ObjectVisibility::FULLY_VISIBLE;
+        wall.drawable_shroud.raw_status = PresentationObjectShroudStatus::PartialClear;
+        assert_eq!(frame.visible_shelters().next(), Some(ObjectId(77)));
+        frame.objects[0].effectively_stealthed = true;
+        assert_eq!(frame.visible_shelters().next(), None);
+        frame.objects[0].effectively_stealthed = false;
+        frame.objects[0].drawable_shroud.raw_status = PresentationObjectShroudStatus::Fogged;
+        assert_eq!(frame.visible_shelters().next(), None);
+    }
+
+    #[test]
+    #[cfg(feature = "game_client")]
     fn receiving_terrain_motion_tracks_visible_horizontal_hull_travel() {
         use crate::game_logic::{Object, ThingTemplate};
         let mut world = GameLogic::new();
@@ -249,6 +268,12 @@ impl PresentationFrame {
     /// applies only when projecting the local field for a draw.
     pub(crate) fn surface_sources(&self) -> impl Iterator<Item = (ObjectId, [f32; 4])> + '_ {
         self.moving_sources().map(|(o, source)| (o.id, source))
+    }
+
+    pub(crate) fn visible_shelters(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.objects.iter()
+            .filter(|o| !o.destroyed && o.kind_of.contains(&KindOf::Structure) && surface_visible(o))
+            .map(|o| o.id)
     }
 
     pub(crate) fn wing_wakes(&self) -> impl Iterator<Item = generals_sim::airflow::WingWake> + '_ {

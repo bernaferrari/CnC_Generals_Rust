@@ -245,7 +245,7 @@ impl ObjectRuntimeSnapshot {
             donut_timer: object.donut_timer,
             preferred_height: object.loco_preferred_height,
             preferred_height_damping: object.loco_preferred_height_damping,
-            loco_flags: pack_loco_flags(object),
+            loco_flags: pack_loco_flags(object, game_logic.frame),
             maintain_pos: object.maintain_pos.map(|p| [p.x, p.y, p.z]),
             wander_angle_offset: object.wander_angle_offset,
             wander_offset_increment: object.wander_offset_increment,
@@ -496,6 +496,7 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
             .pilot_find_vehicle_mut(id)
             .expect("validated receiving pilot module") = saved;
     }
+    let frame = game_logic.frame;
     if let Some(object) = game_logic.objects.get_mut(&id) {
         object.core.script_targetable = entry.script_targetable;
         object.status.masked = entry.masked;
@@ -581,7 +582,7 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
         object.donut_timer = entry.donut_timer;
         object.loco_preferred_height = entry.preferred_height;
         object.loco_preferred_height_damping = entry.preferred_height_damping;
-        apply_loco_flags(object, entry.loco_flags);
+        apply_loco_flags(object, entry.loco_flags, frame);
         object.maintain_pos = entry.maintain_pos.map(glam::Vec3::from_array);
         object.wander_angle_offset = entry.wander_angle_offset;
         object.wander_offset_increment = entry.wander_offset_increment;
@@ -590,7 +591,15 @@ fn apply_clocks(game_logic: &mut GameLogic, id: ObjectId, entry: &ObjectRuntimeS
     }
 }
 
-fn pack_loco_flags(object: &crate::game_logic::Object) -> u32 {
+// Bits 0-11 mirror C++ LocoFlag. The Rust locomotor also records the last
+// frame it integrated horizontal travel in units/second. Peers predict
+// flight from that marker, so it travels in the spare high bits as an age:
+// bit 31 = present, bits 16-30 = frames since the step (saturating).
+const STEPPED_PRESENT: u32 = 1 << 31;
+const STEPPED_AGE_SHIFT: u32 = 16;
+const STEPPED_AGE_MAX: u32 = 0x7fff;
+
+fn pack_loco_flags(object: &crate::game_logic::Object, frame: u32) -> u32 {
     let mut flags = 0u32;
     let mut set = |bit: u32, on: bool| {
         if on {
@@ -610,10 +619,14 @@ fn pack_loco_flags(object: &crate::game_logic::Object) -> u32 {
     set(9, object.is_climbing);
     set(10, object.close_enough_dist_3d);
     set(11, object.wander_offset_increasing);
+    if let Some(stepped) = object.horizontal_stepped_frame {
+        let age = frame.saturating_sub(stepped).min(STEPPED_AGE_MAX);
+        flags |= STEPPED_PRESENT | (age << STEPPED_AGE_SHIFT);
+    }
     flags
 }
 
-fn apply_loco_flags(object: &mut crate::game_logic::Object, flags: u32) {
+fn apply_loco_flags(object: &mut crate::game_logic::Object, flags: u32, frame: u32) {
     let on = |bit: u32| flags & (1 << bit) != 0;
     object.is_braking = on(0);
     object.allow_invalid_position = on(1);
@@ -627,6 +640,8 @@ fn apply_loco_flags(object: &mut crate::game_logic::Object, flags: u32) {
     object.is_climbing = on(9);
     object.close_enough_dist_3d = on(10);
     object.wander_offset_increasing = on(11);
+    object.horizontal_stepped_frame = (flags & STEPPED_PRESENT != 0)
+        .then(|| frame.saturating_sub((flags >> STEPPED_AGE_SHIFT) & STEPPED_AGE_MAX));
 }
 
 fn special_cheering_mask() -> u128 {

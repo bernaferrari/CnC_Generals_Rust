@@ -166,7 +166,11 @@ impl GameLogic {
             let _ = object;
             // Circling is still a flight leg. Share the same swept segments
             // as ordered movement before publishing the new pose.
-            let position = self.sweep_locomotor_step(id, position, false, travel_pass);
+            let position = if self.motion_rules.enhanced() {
+                self.sweep_locomotor_step(id, position, false, travel_pass)
+            } else {
+                position
+            };
             if !self.set_owned_object_position_with_effects(id, position, frame, effects) {
                 return false;
             }
