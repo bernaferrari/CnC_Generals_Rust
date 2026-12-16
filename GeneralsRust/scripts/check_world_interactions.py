@@ -70,14 +70,14 @@ def main():
         "native_saved_map_reconstructs_layers_and_keeps_scaffold_continuation",
         "save_after_bridge_actor_retirement_drops_the_orphaned_span_on_load",
         "particle_camera::tests::", "receiving_session_hag_fx_and_encoded_restore_feed_the_same_draw_observation",
-        "render_limit::tests::", "render_interpolation::tests::", "receiving_terrain_motion",
+        "street_tests::", "ground_contacts_", "render_interpolation::tests::", "receiving_terrain_motion",
     ])
     if args.retail_shell:
         run("generals_main", "gpui-menu,network", [
             "retail_shell_battleship_keeps_hull_orientation_while_bombarding",
             "retail_artillery_releases_authored_shells_and_damages_the_target",
             "lone_eagle_church_route", "retail_shell_transport_wake",
-            "retail_shell_beach_motion",
+            "retail_shell_beach_motion", "retail_shell_uses_size_for_decorative_stone_contacts",
             "retail_shell_flung_infantry_keep_shadow_until_sinking",
             "retail_shell_patrol_helicopters_keep_their_hulls_upright",
         ], include_ignored=True)

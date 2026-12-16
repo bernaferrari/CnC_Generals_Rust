@@ -606,12 +606,13 @@ impl GameLogic {
                         current_pos.z + (-desired_angle.sin()) * 1000.0,
                     )
                 };
-                // When a path solver alternates leads inside the hull,
-                // limit the speed of the nose to the distance available.
-                // This damps close corrections without delaying route travel.
+                // A small lead inside the hull can change bearing sharply,
+                // especially as neighbours separate. Carry the same angular
+                // limit through the last node, but honor explicit facing.
                 let turn_dt = if self.game_mode == GameMode::Shell
                     && obj.loco_appearance == LocomotorAppearance::Treads
-                    && obj.movement.has_next_path_node()
+                    && (obj.movement.has_next_path_node()
+                        || (self.motion_rules.enhanced() && goal.angle_position_goal.is_none()))
                     && obj.turn_pivot_offset == 0.
                 {
                     let reach = obj.geometry_info().major_radius.max(1.);
@@ -799,18 +800,20 @@ impl MarchAim {
         // the local drive direction changes, never the route.
         // Playable orders retain Locomotor.cpp's forward-only treads.
         let back_into_post = mode == GameMode::Shell
-                && obj.loco_appearance == LocomotorAppearance::Treads
-                && obj.turn_pivot_offset == 0.0
-                && !obj.ultra_accurate
-                && dist <= 2.0 * obj.geometry_info().major_radius
-                // Start in reverse only from rest. A vehicle driving forward
-                // must not switch gears just because it crosses the threshold.
-                && if obj.movement.velocity.x.hypot(obj.movement.velocity.z) < 0.01 {
+            && obj.loco_appearance == LocomotorAppearance::Treads
+            && obj.turn_pivot_offset == 0.0
+            && !obj.ultra_accurate
+            && dist <= 2.0 * obj.geometry_info().major_radius
+            && {
+                // A residual drift that can stop in one tick should not
+                // force a U-turn when the next parking goal is behind us.
+                let stop_speed = if rules.enhanced() { (obj.braking * dt).max(0.01) } else { 0.01 };
+                if obj.movement.velocity.x.hypot(obj.movement.velocity.z) < stop_speed {
                     delta.abs() > 2.0 * std::f32::consts::FRAC_PI_3
                 } else {
-                    obj.forward_speed_2d() < 0.0
-                        && delta.abs() > std::f32::consts::FRAC_PI_2
-                };
+                    obj.forward_speed_2d() < 0.0 && delta.abs() > std::f32::consts::FRAC_PI_2
+                }
+            };
         if back_into_post {
             delta -= std::f32::consts::PI.copysign(delta);
             desired_angle = current_angle + delta;

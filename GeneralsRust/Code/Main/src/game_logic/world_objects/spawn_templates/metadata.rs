@@ -29,6 +29,14 @@ impl GameLogic {
                 template.add_kind_of(kind);
             }
         }
+        // KindOf.h gives these independent bits. Placement checks IMMOBILE,
+        // while building interactions require STRUCTURE, even for static props.
+        if has_kind("immobile") {
+            template.add_kind_of(KindOf::Immobile);
+        }
+        if has_kind("structure") {
+            template.add_kind_of(KindOf::Structure).add_kind_of(KindOf::Attackable);
+        }
         // AIPathfind.cpp:9368-9380 reads the authored bit. The host's
         // from_ini_token subset does not include this KindOf.h entry.
         if has_kind("attack_needs_line_of_sight") {
@@ -3172,6 +3180,22 @@ impl GameLogic {
 #[cfg(test)]
 mod linebuild_kindof_tests {
     use super::*;
+
+    #[test]
+    fn immobile_scenery_is_not_a_selectable_building() {
+        let mut parser = crate::assets::IniParser::new();
+        parser.parse_ini_content(
+            "Object SceneryProbe\n KindOf = IMMOBILE\nEnd\n",
+            "scenery_probe.ini",
+        ).unwrap();
+        let prop = GameLogic::build_template_from_object_definition(
+            "SceneryProbe", parser.get_definition("SceneryProbe").unwrap(), None,
+        );
+        assert!(prop.is_kind_of(KindOf::Immobile));
+        for kind in [KindOf::Structure, KindOf::Attackable, KindOf::Selectable] {
+            assert!(!prop.is_kind_of(kind), "{kind:?}");
+        }
+    }
 
     #[test]
     fn parsed_linebuild_definition_preserves_wall_type_without_name_inference() {

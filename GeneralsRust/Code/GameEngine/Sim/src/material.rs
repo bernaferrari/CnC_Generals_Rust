@@ -111,6 +111,10 @@ impl Material {
     /// the single place names become properties; callers cache the result.
     pub fn classify(name: &str) -> Self {
         let name = name.to_ascii_lowercase();
+        Self::classify_lower(&name)
+    }
+
+    fn classify_lower(name: &str) -> Self {
         let has = |words: &[&str]| words.iter().any(|word| name.contains(word));
         if has(&["water", "ocean", "river", "lake"]) {
             Material::Water
@@ -124,7 +128,7 @@ impl Material {
             Material::Turf
         } else if has(&["tree", "shrub", "bush", "palm", "hedge", "foliage", "plant", "cactus"]) {
             Material::Foliage
-        } else if has(&["rock", "stone", "boulder", "cliff", "granite"]) {
+        } else if is_stone(name) || has(&["cliff", "granite"]) {
             Material::Stone
         } else if has(&["pavement", "concrete", "asphalt", "road", "brick", "cement"]) {
             Material::Concrete
@@ -142,12 +146,12 @@ impl Material {
     pub fn classify_body(name: &str) -> Self {
         let lower = name.to_ascii_lowercase();
         let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
-        if has(&["rock", "stone", "boulder"]) {
+        if is_stone(&lower) {
             Material::Stone
         } else if has(&["tree", "shrub", "bush", "palm", "hedge", "cactus"]) {
             Material::Foliage
         } else {
-            Self::classify(name)
+            Self::classify_lower(&lower)
         }
     }
 
@@ -160,6 +164,12 @@ impl Material {
     pub fn wet_dust_factor(self) -> f32 {
         1. - 0.85 * self.props().porosity.min(1.)
     }
+}
+
+// Template names concatenate words. A rocket is not rock scenery.
+fn is_stone(name: &str) -> bool {
+    name.contains("stone") || name.contains("boulder")
+        || name.split("rocket").any(|part| part.contains("rock"))
 }
 
 /// Coarse size class read from authored names or extents. Mass, looseness
@@ -320,6 +330,15 @@ mod tests {
         assert_eq!(Material::classify_body("TreeSnowPine"), Material::Foliage);
         assert_eq!(SizeClass::classify("RockClusterSmallSnow01"), SizeClass::Small);
         assert_eq!(SizeClass::classify("Rocks1Brown"), SizeClass::Medium);
+    }
+
+    #[test]
+    fn equipment_does_not_acquire_scenery_contacts() {
+        for name in ["GLAVehicleRocketBuggy", "RocketPodSmall", "RocketFence"] {
+            assert_ne!(Material::classify(name), Material::Stone);
+            assert_ne!(Material::classify_body(name), Material::Stone);
+        }
+        assert_eq!(Material::classify_body("RockClusterSmall01"), Material::Stone);
     }
 
     #[test]

@@ -169,20 +169,28 @@ impl Hull {
         x * excess(delta.dot(x), self.half.x) + z * excess(delta.dot(z), self.half.z)
     }
 
-    pub(super) fn push_disc(self, delta: Vec3, radius: f32) -> Vec3 {
+    /// Outward normal and signed distance from the hull to a disc's center.
+    /// Both depenetration and momentum transfer need the same closest face.
+    pub(super) fn disc_contact(self, delta: Vec3) -> (Vec3, f32) {
         let offset = self.offset(delta);
         if !self.round && offset == Vec3::ZERO {
             let [x, z] = self.axes;
             let dx = self.half.x - delta.dot(x).abs();
             let dz = self.half.z - delta.dot(z).abs();
             return if dx < dz {
-                x * (dx + radius).copysign(delta.dot(x))
+                (x * delta.dot(x).signum(), -dx)
             } else {
-                z * (dz + radius).copysign(delta.dot(z))
+                (z * delta.dot(z).signum(), -dz)
             };
         }
-        let clearance = radius + if self.round { self.half.x } else { 0. };
-        offset.try_normalize().unwrap_or(Vec3::X) * (clearance - offset.length()).max(0.)
+        let distance = offset.length();
+        let radius = if self.round { self.half.x } else { 0. };
+        (offset.try_normalize().unwrap_or(Vec3::X), distance - radius)
+    }
+
+    pub(super) fn push_disc(self, delta: Vec3, radius: f32) -> Vec3 {
+        let (normal, distance) = self.disc_contact(delta);
+        normal * (radius - distance).max(0.)
     }
 
     pub(super) fn separation(self, other: Self, delta: Vec3) -> Vec3 {

@@ -950,6 +950,10 @@ impl GameLogic {
         {
             return Ok(true);
         }
+        // Re-read both bodies after crash callbacks before applying any rebound.
+        if self.resolve_falling_scenery_contact(mover_id, immobile_id) {
+            return Ok(true);
+        }
         if let Some(m) = self.objects.get_mut(&mover_id) {
             // Live destroyed ≈ C++ effectivelyDead hulks still in the world;
             // they still stiffness-bounce. C++ isDestroyed() is remove-from-world.

@@ -650,7 +650,8 @@ impl GameLogic {
             // objects; applying its broad name filter here turned movable retail
             // objects such as ChinaVehicleSupplyTruck into static structures just
             // because their names contain "supply".
-            let is_structure = has_kind("structure") || has_kind("immobile");
+            Self::apply_authored_semantic_kind_bits(&mut template, &kind_of);
+            let is_structure = template.is_kind_of(KindOf::Structure);
 
             // Capture is not a generic structure/infantry feature.  Preserve the
             // exact KindOf and Behavior-module inputs that C++ ActionManager uses
@@ -662,30 +663,6 @@ impl GameLogic {
                 template
                     .add_kind_of(KindOf::Resource)
                     .add_kind_of(KindOf::Harvestable);
-            }
-            Self::apply_authored_semantic_kind_bits(&mut template, &kind_of);
-            if kind_of
-                .split_whitespace()
-                .any(|token| token.eq_ignore_ascii_case("HULK"))
-            {
-                template.add_kind_of(KindOf::Hulk);
-            }
-            // C++ ThingTemplate::parseKindOf carries EVERY authored token into the
-            // kindof mask, including IMMOBILE (BuildAssistant.cpp:705
-            // isLocationClearOfObjects rejects KINDOF_IMMOBILE objects regardless
-            // of relationship — they cannot move out of the way).  The semantic
-            // subset above never mapped IMMOBILE, so every synthesized real-map
-            // structure (CommandCenter / SupplyDock / TechOilDerrick /
-            // CivilianBunker — retail CivilianBuilding.ini authors
-            // `KindOf = STRUCTURE SELECTABLE IMMOBILE ...`) lost the bit and the
-            // placement scan lost its C++ blocker class.
-            if has_kind("immobile") {
-                template.add_kind_of(KindOf::Immobile);
-            }
-            if is_structure {
-                template
-                    .add_kind_of(KindOf::Structure)
-                    .add_kind_of(KindOf::Attackable);
             }
             // The dock module, not a spelling convention, identifies a drop-off
             // building.  This also lets preferred-dock selection recognize retail

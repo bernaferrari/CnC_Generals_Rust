@@ -48,12 +48,14 @@ impl Body {
             return None;
         }
         if o.is_kind_of(KindOf::Immobile) {
-            // Authored obstacles already have their own collision response.
-            if o.geometry_info().authored {
+            // Retail decorative clusters have a unit sphere even when the
+            // template has no obstacle volume. Preserve real authored hulls.
+            let shape = o.geometry_info();
+            let marker = matches!(shape.geom_type, crate::game_logic::HostGeometryType::Sphere)
+                && shape.major_radius == 1.;
+            if o.is_kind_of(KindOf::Structure) || (shape.authored && !marker) {
                 return None;
             }
-            // Unauthored scenery responds by what it is made of and its
-            // size: small stones roll aside, larger ones stand firm.
             use generals_sim::material::{Mobility, scenery_mobility};
             let (material, size) = o.get_template().physical_class();
             return match scenery_mobility(material, size) {
@@ -197,9 +199,12 @@ impl WorldContacts {
                 self.add(a, -Hull::of(a).push_disc(delta, r), 0.8);
             }
             (Chassis(v), LooseStone) => {
-                let normal = delta
-                    .try_normalize()
-                    .unwrap_or_else(|| v.normalize_or_zero());
+                let hull = Hull::of(a);
+                let normal = if delta == Vec3::ZERO {
+                    v.normalize_or_zero()
+                } else {
+                    hull.disc_contact(delta).0
+                };
                 // Transfer only the closing component of this tick's travel.
                 let distance = (v.dot(normal) / 30.).max(0.);
                 if distance > 0. {
@@ -228,6 +233,33 @@ impl WorldContacts {
 }
 
 impl GameLogic {
+    // Scenery has no roof support. A falling body brushing its side
+    // must retain tangential velocity even on repeated partition contacts.
+    pub(super) fn resolve_falling_scenery_contact(&mut self, id: ObjectId, obstacle: ObjectId) -> bool {
+        if !self.motion_rules.enhanced() {
+            return false;
+        }
+        let (Some(body), Some(prop)) = (self.objects.get(&id), self.objects.get(&obstacle)) else {
+            return false;
+        };
+        if body.is_alive() || !body.is_above_terrain() || prop.is_kind_of(KindOf::Structure) {
+            return false;
+        }
+        let delta = (body.get_position() - prop.get_position()).with_y(0.);
+        let push = Hull::of(prop).separation(Hull::of(body), delta);
+        if let Some(normal) = push.try_normalize() {
+            let inward = -body.movement.velocity.dot(normal);
+            if inward > 0. {
+                let body = self.objects.get_mut(&id).unwrap();
+                body.movement.velocity += normal * inward;
+                body.invalidate_velocity_magnitude();
+                let force = inward * body.physics_structure_stiffness() * body.physics_get_mass();
+                body.apply_physics_force(normal * force, self.frame);
+            }
+        }
+        true
+    }
+
     // Use the same wall sweep and receiving terrain for all passive corrections.
     // Publish the real pose so the partition, model, and shadow move together.
     fn apply_contact_correction(
@@ -316,6 +348,108 @@ impl GameLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+    fn retail_shell_uses_size_for_decorative_stone_contacts() {
+        use crate::parallel_harness::RetailWorldDefinitions;
+        let definitions = RetailWorldDefinitions::load_for_verification().expect("retail definitions");
+        let mut world = definitions.boot_skirmish_world().expect("retail world");
+        world.with_own_services_mut(|world| {
+            world.start_new_game(GameMode::Shell).expect("start shell");
+            assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+        });
+        for _ in 0..90 {
+            world.with_own_services_mut(GameLogic::update);
+        }
+        let mut seen = [false; 2];
+        for (_, o) in world.host_objects().registered() {
+            let small = match o.get_template().name.as_str() {
+                "RockClusterSmall01" => true,
+                "RockClusterMedium01" => false,
+                _ => continue,
+            };
+            let response = Body::of(o, world.frame);
+            if (o.get_position().y - o.ground_height).abs() > 0.05 {
+                assert!(response.is_none(), "unsupported scenery must stay out of ground contacts");
+                continue;
+            }
+            assert!(
+                matches!((small, response), (true, Some(Body::LooseStone)) | (false, Some(Body::FixedStone(_)))),
+                "stone {:?} {:?} immobile={} structure={} active={} layer={} invalid={} held={} destroyed={}",
+                o.id, o.geometry_info(), o.is_kind_of(KindOf::Immobile), o.is_kind_of(KindOf::Structure),
+                collidable(o, world.frame), o.pathfind_layer, o.allow_invalid_position, o.is_physics_held(), o.status.destroyed,
+            );
+            seen[usize::from(small)] = true;
+        }
+        assert_eq!(seen, [true; 2]);
+    }
+
+    #[test]
+    fn loose_stones_follow_the_contact_face_in_either_order() {
+        let mut world = GameLogic::new();
+        world.pathfinding_system.grid = PathfindingGrid::new(200., 200., 10.);
+        let p = Vec3::new(50., 0., 50.);
+        let mut car = Object::new(ThingTemplate::new("Car"), ObjectId(1), Team::USA);
+        car.set_position(p);
+        car.set_orientation(0.);
+        car.loco_appearance = LocomotorAppearance::WheelsFour;
+        let mut shape = *car.geometry_info();
+        shape.authored = true;
+        shape.geom_type = crate::game_logic::HostGeometryType::Box;
+        shape.major_radius = 8.;
+        shape.minor_radius = 3.;
+        car.set_geometry_shape(shape);
+        let start = p + Vec3::new(5., 0., 3.5);
+        let id = ObjectId(2);
+        let mut template = ThingTemplate::new("RockClusterSmall01");
+        template.add_kind_of(KindOf::Immobile);
+        template.geometry_info.authored = true;
+        template.geometry_info.geom_type = crate::game_logic::HostGeometryType::Sphere;
+        template.geometry_info.major_radius = 1.;
+        for reverse in [false, true] {
+            let mut stone = Object::new(template.clone(), id, Team::USA);
+            stone.set_position(start);
+            world.objects.insert(id, stone);
+            for (side, expected) in [(0., 0.), (-30., 0.), (15., 0.5)] {
+                car.movement.velocity = Vec3::new(30., 0., side);
+                let stone = &world.objects[&id];
+                let (a, b) = if reverse { (stone, &car) } else { (&car, stone) };
+                assert!(super::super::collide_dispatch::host_geom_collides(a, b).is_some());
+                let mut contacts = WorldContacts::default();
+                assert!(contacts.receive(&world, a, b));
+                contacts.commit(&mut world, &mut Default::default());
+                assert_eq!(world.objects[&id].get_position(), start + Vec3::Z * expected);
+            }
+        }
+    }
+
+    #[test]
+    fn falling_body_keeps_vertical_and_tangential_speed_along_scenery() {
+        let mut world = GameLogic::new();
+        let mut prop = ThingTemplate::new("Scenery");
+        prop.add_kind_of(KindOf::Immobile);
+        prop.geometry_info.authored = true;
+        prop.geometry_info.geom_type = crate::game_logic::HostGeometryType::Box;
+        prop.geometry_info.major_radius = 4.;
+        prop.geometry_info.minor_radius = 4.;
+        prop.geometry_info.height = 20.;
+        let mut wall = Object::new(prop, ObjectId(1), Team::USA);
+        wall.set_position(Vec3::new(50., 0., 50.));
+        let mut wreck = Object::new(ThingTemplate::new("Wreck"), ObjectId(2), Team::USA);
+        wreck.set_position(Vec3::new(54., 5., 51.));
+        wreck.health.current = 0.;
+        wreck.movement.velocity = Vec3::new(-1., -2., 0.5);
+        world.objects.insert(wall.id, wall);
+        world.objects.insert(wreck.id, wreck);
+        for _ in 0..2 {
+            assert!(world.apply_immobile_collide_bounce(ObjectId(2), ObjectId(1), 5.).unwrap());
+            let body = &world.objects[&ObjectId(2)];
+            assert_eq!(body.movement.velocity, Vec3::new(0., -2., 0.5));
+            assert_eq!(body.physics_accel.y, 0.);
+        }
+    }
 
     fn place(w: &mut GameLogic, id: ObjectId, pos: Vec3) {
         let (o, partition) = w.host_object_and_partition_mut(id).unwrap();

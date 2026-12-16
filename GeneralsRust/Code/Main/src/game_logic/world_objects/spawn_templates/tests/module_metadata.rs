@@ -178,30 +178,30 @@ fn retail_hack_internet_metadata_drives_field_and_contained_income() {
     assert!(logic.hacker_income().is_hacking(contained_hacker));
     assert_eq!(logic.get_player(1).unwrap().resources.supplies, 0);
 
-    // UNPACKING (219) then CashUpdateDelay, then decrement-fire.
-    // Contained uses fast delay 54 → 219+54+1=274; field 219+60+1=280.
-    logic.frame = 273;
-    logic
-        .update_hacker_income()
-        .expect("receiving AI operation succeeds");
-    assert_eq!(logic.get_player(1).unwrap().resources.supplies, 0);
-    logic.frame = 274;
-    logic
-        .update_hacker_income()
-        .expect("receiving AI operation succeeds");
-    assert_eq!(logic.get_player(1).unwrap().resources.supplies, 5);
-    assert_eq!(logic.get_player(1).unwrap().statistics.money_earned(), 5);
-    logic.frame = 279;
-    logic
-        .update_hacker_income()
-        .expect("receiving AI operation succeeds");
-    assert_eq!(logic.get_player(1).unwrap().resources.supplies, 5);
-    logic.frame = 280;
-    logic
-        .update_hacker_income()
-        .expect("receiving AI operation succeeds");
-    assert_eq!(logic.get_player(1).unwrap().resources.supplies, 10);
-    assert_eq!(logic.get_player(1).unwrap().statistics.money_earned(), 10);
+    // HackInternetAIUpdate.cpp varies each unpack independently. Measure
+    // from those two transitions, then check both cash clocks every tick.
+    let first = |id, delay: u32| {
+        let unpack = logic.hacker_income().peek_pack_until(id).expect("unpacking");
+        let variation = hacker_data.pack_unpack_variation_factor;
+        assert!(((219. * (1. - variation)) as u32..=(219. * (1. + variation)) as u32)
+            .contains(&unpack));
+        unpack + delay + 1
+    };
+    let contained = first(contained_hacker, 54);
+    let field = first(field_hacker, 60);
+    for frame in 1..=contained.max(field) + 61 {
+        logic.frame = frame;
+        logic.update_hacker_income().expect("income update");
+        let payments = |start: u32, interval: u32| {
+            if frame < start { 0 } else { 1 + (frame - start) / interval }
+        };
+        let inside = payments(contained, 55);
+        let cash = (inside + payments(field, 61)) * 5;
+        let player = logic.get_player(1).unwrap();
+        assert_eq!(logic.hacker_income().internet_center_deposits(), inside, "tick {frame}");
+        assert_eq!(player.resources.supplies, cash, "tick {frame}");
+        assert_eq!(player.statistics.money_earned(), cash, "tick {frame}");
+    }
 }
 
 #[test]
