@@ -270,6 +270,7 @@ impl crate::game_logic::GameLogic {
                 pads.push((hull.center, hull.half.y, clearance));
                 if let Some(ai) = &peer.chinook_ai
                     && ai.flight_status == ChinookFlightStatus::Landing
+                    && ai.pad_search_applied
                 {
                     hull.center += Vec3::new(ai.dest[0], ai.dest[2], ai.dest[1]) - peer.get_position();
                     pads.push((hull.center, hull.half.y, clearance));

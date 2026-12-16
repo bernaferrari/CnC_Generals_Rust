@@ -82,6 +82,17 @@ impl GameLogic {
             );
         }
         object.set_precise_z_and_ultra_accurate(true);
+        self.choose_landing_site(id, None)
+    }
+
+    // Retrying a full pad must not replay entry callbacks or consume another
+    // random ring angle. The grid spiral is deterministic around the hover.
+    fn choose_landing_site(
+        &mut self,
+        id: ObjectId,
+        recheck: Option<Vec3>,
+    ) -> generals_sim::GameLogicResult<()> {
+        let object = &self.objects[&id];
         let from = object.get_position();
         let fallback_ground = object.ground_height;
         let radius = object.geometry_info().bounding_circle_radius();
@@ -97,8 +108,12 @@ impl GameLogic {
         };
         let (_, seed_height) = landing_surface(from);
         let seed = Vec3::new(from.x, seed_height, from.z);
-        let found = self.find_owned_chinook_landing_position(seed, radius)?;
-        let mut dest = if let Some(found) = found {
+        let enhanced = self.motion_rules.enhanced();
+        let found = match recheck {
+            Some(site) => Some(site),
+            None => self.find_owned_chinook_landing_position(seed, radius)?,
+        };
+        let selected = if let Some(found) = found.or(enhanced.then_some(seed)) {
             let ground_owner = self.world_services.terrain();
             let ground = ground_owner.read().unwrap_or_else(|error| error.into_inner());
             let source = crate::game_logic::pathfinding::PathfindingGround::for_terrain(
@@ -107,19 +122,30 @@ impl GameLogic {
                 self.terrain.as_ref(),
                 &self.pathfinding_system.grid,
             );
-            self.pathfinding_system.adjust_landing_where(
-                from, found, radius, &source, self.landing_clearance(&self.objects[&id]),
-            )
+            if enhanced {
+                self.pathfinding_system.adjust_landing_where(
+                    from, found, radius, &source, self.landing_clearance(object),
+                )
+            } else {
+                Some(self.pathfinding_system.adjust_to_landing_destination_radius(
+                    from, found, radius, &source,
+                ))
+            }
         } else {
-            seed
+            Some(seed)
         };
-        // The partition search returns a ground point. Recheck healthy bridge
-        // layers at the adjusted XZ using the aircraft's original altitude.
-        let (layer, height) = landing_surface(Vec3::new(dest.x, from.y, dest.z));
-        dest.y = height;
-        self.set_owned_pathfinder_layer(id, layer);
+        // Preserve the current flight layer and altitude until a site opens.
+        let dest = if let Some(mut dest) = selected {
+            let (layer, height) = landing_surface(Vec3::new(dest.x, from.y, dest.z));
+            dest.y = height;
+            self.set_owned_pathfinder_layer(id, layer);
+            dest
+        } else {
+            from
+        };
         if let Some(object) = self.objects.get_mut(&id) {
             if let Some(ai) = object.chinook_ai.as_mut() {
+                ai.pad_search_applied = selected.is_some();
                 ai.dest = [dest.x, dest.z, dest.y];
             }
             object.set_locomotor_goal_position_explicit(dest);
@@ -214,6 +240,23 @@ impl GameLogic {
             };
             self.apply_chinook_flight_entry(id, entry, presentation_effects)?;
             let was_landing = was_landing || entry == ChinookFlightEntry::Landing;
+            // Recheck the reserved point, not a new point under the moving
+            // cabin. Stagger searches across half a second and always check
+            // before touchdown, including after reloading mid-approach.
+            let enhanced = self.motion_rules.enhanced();
+            if enhanced && was_landing && entry == ChinookFlightEntry::None
+                && let Some(ai) = self.objects.get(&id).and_then(|o| o.chinook_ai.as_ref())
+                && ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landing
+            {
+                let period = generals_sim::time::LOGIC_HZ / 2;
+                let close = ai.pad_search_applied
+                    && Vec3::from_array(ai.pos).distance_squared(Vec3::from_array(ai.dest))
+                        <= generals_sim::chinook::ARRIVAL_DISTANCE_SQUARED;
+                if close || self.frame % period == id.0 % period {
+                    let [x, z, y] = ai.dest;
+                    self.choose_landing_site(id, Some(Vec3::new(x, y, z)))?;
+                }
+            }
             let Some(ai) = self.objects.get_mut(&id).and_then(|obj| obj.chinook_ai.as_mut()) else {
                 continue;
             };
@@ -224,7 +267,15 @@ impl GameLogic {
                 ai.dest[0] = ai.pos[0];
                 ai.dest[1] = ai.pos[1];
             }
-            let (entry, effect) = ai.advance_observed_state();
+            // A hover order keeps the controller active but cannot complete
+            // landing or unload passengers while all sites are occupied.
+            let holding = enhanced && !ai.pad_search_applied
+                && ai.flight_status == generals_sim::chinook::ChinookFlightStatus::Landing;
+            let (entry, effect) = if holding {
+                (ChinookFlightEntry::None, None)
+            } else {
+                ai.advance_observed_state()
+            };
             self.apply_chinook_flight_entry(id, entry, presentation_effects)?;
             // OnRemoving may access the owner and passengers. Never hold an
             // Object borrow while invoking the immediate contain-domain action.

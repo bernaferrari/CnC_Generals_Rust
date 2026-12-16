@@ -328,3 +328,182 @@ fn world_stress_synthetic_crowded_landing() {
         },
     );
 }
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn world_stress_synthetic_full_pad_holds_and_resumes() {
+    isolated_in(
+        module_path!(),
+        "world_stress_synthetic_full_pad_holds_and_resumes",
+        || {
+            use generals_sim::chinook::ChinookFlightStatus;
+            use generals_sim::pathfinding::PathfindCellType;
+            let mut world = flight_world();
+            world.motion_rules = MotionRules::Enhanced;
+            let start = Vec3::new(200., 100., 200.);
+            let id = world
+                .create_object("Hq46k12CombatChinook", Team::USA, start)
+                .unwrap();
+            world
+                .host_object_mut(id)
+                .unwrap()
+                .unit_ai_runtime
+                .update_transport_movement(|m| m.pending_evacuate = true);
+            let fill = |w: &mut GameLogic, kind| {
+                let grid = &mut w.pathfinding_system.grid;
+                for x in 4..37 {
+                    for z in 4..37 {
+                        let cell =
+                            grid.world_to_grid(Vec3::new(x as f32 * 10., 0., z as f32 * 10.));
+                        grid.set_cell_type(cell, kind);
+                    }
+                }
+            };
+            fill(&mut world, PathfindCellType::Obstacle);
+            world
+                .update_owned_partition_with_effects(&mut Default::default())
+                .unwrap();
+            world.tick_chinook_ai(1. / 30.).unwrap();
+            let mut loaded = restored(&world);
+            fill(&mut loaded, PathfindCellType::Obstacle);
+            let mut touched = false;
+            for tick in 0..300 {
+                for w in [&mut world, &mut loaded] {
+                    if tick == 60 {
+                        fill(w, PathfindCellType::Clear);
+                    }
+                    w.update_with_dt(1. / 30.);
+                    let actor = w.host_object(id).unwrap();
+                    let ai = actor.chinook_ai.as_ref().unwrap();
+                    if tick < 60 {
+                        assert_eq!(ai.flight_status, ChinookFlightStatus::Landing);
+                        assert!(!ai.pad_search_applied);
+                        assert!(
+                            (actor.get_position().y - start.y).abs() < 2.,
+                            "hold {tick}: {:?}",
+                            actor.get_position()
+                        );
+                    } else if tick >= 75 {
+                        assert!(ai.pad_search_applied);
+                        touched |= actor.get_position().y <= 3.;
+                    }
+                }
+                assert!(
+                    world
+                        .host_object(id)
+                        .unwrap()
+                        .get_position()
+                        .distance(loaded.host_object(id).unwrap().get_position())
+                        < 0.01,
+                    "reload diverged at {tick}"
+                );
+            }
+            assert!(touched);
+        },
+    );
+}
+
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn world_stress_synthetic_deck_landing_respects_height() {
+    isolated_in(
+        module_path!(),
+        "world_stress_synthetic_deck_landing_respects_height",
+        || {
+            use crate::game_logic::pathfinding::PathfindingGround;
+            for (blocker_y, destroyed, expected_y) in
+                [(0., false, 30.), (30., false, 30.), (30., true, 0.)]
+            {
+                let mut world = flight_world();
+                world.motion_rules = MotionRules::Enhanced;
+                world.pathfinding_system.grid.stamp_bridge_deck(
+                    Vec3::new(80., 30., 80.),
+                    Vec3::new(320., 30., 80.),
+                    Vec3::new(80., 30., 320.),
+                    Vec3::new(320., 30., 320.),
+                    destroyed,
+                    &PathfindingGround::Flat(0.),
+                );
+                let start = Vec3::new(200., 100., 200.);
+                let id = world
+                    .create_object("Hq46k12CombatChinook", Team::USA, start)
+                    .unwrap();
+                let block = start.with_y(blocker_y);
+                world
+                    .create_object("Hq46k12CombatChinook", Team::USA, block)
+                    .unwrap();
+                world
+                    .host_object_mut(id)
+                    .unwrap()
+                    .unit_ai_runtime
+                    .update_transport_movement(|m| m.pending_evacuate = true);
+                world
+                    .update_owned_partition_with_effects(&mut Default::default())
+                    .unwrap();
+                world.tick_chinook_ai(1. / 30.).unwrap();
+                let actor = world.host_object(id).unwrap();
+                let target = actor.movement.target_position.unwrap();
+                assert!(
+                    (target.y - expected_y).abs() < 0.01,
+                    "block {block:?}, destroyed {destroyed}, target {target:?}"
+                );
+                let distance = (target - block).with_y(0.).length();
+                if blocker_y == expected_y {
+                    assert!(
+                        distance >= 52.,
+                        "deck already occupied at {block:?}, goal {target:?}"
+                    );
+                } else {
+                    assert!(
+                        distance < 20.,
+                        "other elevation should not reserve this site {target:?}"
+                    );
+                }
+                if blocker_y == 0. {
+                    // Move the blocker from under the deck onto the accepted
+                    // site, then remove the span during the same approach.
+                    let other = world
+                        .objects
+                        .registered_values()
+                        .find(|o| o.id != id)
+                        .unwrap()
+                        .id;
+                    let (peer, partition) = world.host_object_and_partition_mut(other).unwrap();
+                    peer.set_position_with_partition_owner(
+                        target,
+                        0,
+                        &mut Default::default(),
+                        partition,
+                    );
+                    world.frame = id.0;
+                    world.tick_chinook_ai(1. / 30.).unwrap();
+                    let next = world
+                        .host_object(id)
+                        .unwrap()
+                        .movement
+                        .target_position
+                        .unwrap();
+                    assert!(
+                        next.distance(target) >= 52. && next.y == 30.,
+                        "late obstruction {next:?}"
+                    );
+                    let grid = &mut world.pathfinding_system.grid;
+                    grid.stamp_reserved_bridge_layer(
+                        grid.first_bridge_layer_id().unwrap(),
+                        true,
+                        &PathfindingGround::Flat(0.),
+                    );
+                    world.frame += generals_sim::time::LOGIC_HZ / 2;
+                    world.tick_chinook_ai(1. / 30.).unwrap();
+                    let last = world
+                        .host_object(id)
+                        .unwrap()
+                        .movement
+                        .target_position
+                        .unwrap();
+                    assert_eq!(last.y, 0., "destroyed deck still reserved at {last:?}");
+                }
+            }
+        },
+    );
+}
