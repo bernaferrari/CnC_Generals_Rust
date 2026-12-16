@@ -1,4 +1,4 @@
-//! Local steering for opposing road traffic. Keep the route and its arrival
+//! Local steering and braking for road traffic. Keep the route and its arrival
 //! distance intact, and let the locomotor own acceleration and turning.
 use super::super::*;
 use super::contact_geometry::Hull;
@@ -42,22 +42,26 @@ struct Oncoming {
     clearance: f32,
 }
 
-pub(super) struct Passing {
+pub(super) struct TrafficPlan {
     pub(super) heading: Vec3,
     pub(super) speed_limit: f32,
 }
 
+fn stopping_speed(o: &Object, distance: f32) -> f32 {
+    // Include a short headway so the final approach does not alternate
+    // between full throttle and braking near a stationary bumper.
+    if distance.is_infinite() {
+        return f32::INFINITY;
+    }
+    (2. * o.braking * distance).sqrt().min(distance / 0.25)
+}
+
 impl GameLogic {
-    pub(super) fn passing_plan(&self, o: &Object, goal: Vec3) -> Option<Passing> {
-        if !self.motion_rules.enhanced() || !driver(o) || !collidable(o, self.frame) {
-            return None;
-        }
-        let forward = course(o)?;
-        if goal.dot(forward) < 0.85 {
-            return None;
-        }
+    // One partition query for both following distance and opposing traffic.
+    // The minimum gap and the (distance, ID) tie-break do not depend on the
+    // order in which the spatial index was rebuilt after a save.
+    fn road_clearance(&self, o: &Object, body: Hull, forward: Vec3) -> (Option<Oncoming>, f32) {
         let right = forward.cross(Vec3::Y);
-        let body = Hull::of(o);
         let pos = o.get_position();
         let length = body.span(forward);
         let reach = (o.movement.max_speed * 4.5).max(length * 9.).min(160.);
@@ -65,6 +69,7 @@ impl GameLogic {
         let margin =
             Vec3::splat(length + body.span(right) + self.partition_manager.sweep_cell_margin());
         let mut nearest = None;
+        let mut room = f32::INFINITY;
         self.partition_manager.visit_sweep_candidates(
             pos.min(end) - margin,
             pos.max(end) + margin,
@@ -78,10 +83,11 @@ impl GameLogic {
                 if !driver(peer)
                     || !solid_pair(o, peer, self.frame)
                     || !separate_traffic(self, o, peer)
-                    || !course(peer).is_some_and(|heading| forward.dot(heading) < -0.85)
                 {
                     return;
                 }
+                let Some(heading) = course(peer) else { return };
+                let alignment = forward.dot(heading);
                 let other = Hull::of(peer);
                 let offset = other.center - body.center;
                 let along = offset.dot(forward);
@@ -93,6 +99,19 @@ impl GameLogic {
                     || along > reach
                     || side.abs() > width * 1.6
                 {
+                    return;
+                }
+                if alignment > 0.85
+                    && along > 0.
+                    && side.abs() < body.span(right) + other.span(right)
+                {
+                    // A queue can stop while traffic is still passing. Reserve
+                    // space for the leading hull and brake before contact.
+                    let gap = (along - clearance - width * 0.35).max(0.);
+                    room = room.min(gap);
+                    return;
+                }
+                if alignment >= -0.85 {
                     return;
                 }
                 if nearest
@@ -109,6 +128,23 @@ impl GameLogic {
                 }
             },
         );
+        (nearest, room)
+    }
+
+    pub(super) fn traffic_plan(&self, o: &Object, goal: Vec3) -> Option<TrafficPlan> {
+        if !self.motion_rules.enhanced() || !driver(o) || !collidable(o, self.frame) {
+            return None;
+        }
+        let forward = course(o)?;
+        if goal.dot(forward) < 0.85 {
+            return None;
+        }
+        let right = forward.cross(Vec3::Y);
+        let body = Hull::of(o);
+        let pos = o.get_position();
+        let length = body.span(forward);
+        let (nearest, mut room) = self.road_clearance(o, body, forward);
+        let mut speed_limit = stopping_speed(o, room);
         let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);
         let lane_end = |start, heading: Vec3, distance| {
@@ -140,28 +176,37 @@ impl GameLogic {
             clearance,
         }) = nearest
         else {
-            if offset.abs() < body.half.z * 0.4 {
-                return None;
-            }
-            let stop = lane_end(pos, forward, length * 5.)?;
-            let run = (stop - pos).dot(forward).max(length);
-            let slope = (offset / (run * 0.6)).clamp(-0.55, 0.55);
-            return Some(Passing {
-                heading: (forward + right * slope).normalize(),
-                speed_limit: f32::INFINITY,
-            });
+            let rejoin = if offset.abs() >= body.half.z * 0.4 {
+                lane_end(pos, forward, length * 5.).map(|stop| {
+                    let run = (stop - pos).dot(forward).max(length);
+                    let slope = (offset / (run * 0.6)).clamp(-0.55, 0.55);
+                    (forward + right * slope).normalize()
+                })
+            } else {
+                None
+            };
+            return (rejoin.is_some() || speed_limit < o.effective_max_speed()).then_some(
+                TrafficPlan {
+                    heading: rejoin.unwrap_or(goal),
+                    speed_limit,
+                },
+            );
         };
         let shoulder = center + right * width * 0.675;
         let pinch = lane_end(shoulder, forward, along.max(length * 4.));
-        let mut speed_limit = f32::INFINITY;
         let (sign, slope) = if let Some(stop) = pinch {
             // Use the same priority as TravelPass. Leave a length of road
             // free for the other driver's exit, then resume the original route.
             if o.id.0 > key {
-                return None;
+                return Some(TrafficPlan {
+                    heading: goal,
+                    speed_limit,
+                });
             }
-            let room = ((stop - pos).dot(forward) - 3. * body.half.x).max(0.);
-            speed_limit = (2. * o.braking * room).sqrt();
+            // Aim for the back of the queue when it is closer than the
+            // entrance. Otherwise the last driver runs out of room to turn.
+            room = room.min(((stop - pos).dot(forward) - 3. * body.half.x).max(0.));
+            speed_limit = stopping_speed(o, room);
             let gap = (width * 1.22 + offset).max(0.);
             (1., (gap / (room * 0.7).max(width)).min(0.48))
         } else {
@@ -180,7 +225,7 @@ impl GameLogic {
         {
             heading = goal;
         }
-        Some(Passing {
+        Some(TrafficPlan {
             heading,
             speed_limit,
         })

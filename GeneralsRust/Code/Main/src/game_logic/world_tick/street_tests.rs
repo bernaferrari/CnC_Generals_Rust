@@ -102,12 +102,49 @@ fn world_stress_synthetic_opposing_street_wheels() {
     );
 }
 
+#[test]
+fn world_stress_synthetic_opposing_street_queue() {
+    super::heli_motion_tests::isolated_at(
+        module_path!(),
+        "world_stress_synthetic_opposing_street_queue",
+        || {
+            for appearance in ["TREADS", "FOUR_WHEELS"] {
+                for mirrored in [false, true] {
+                    drive(
+                        true,
+                        appearance,
+                        mirrored,
+                        [90., 60., 30., 310.],
+                        [345., 315., 285., 55.],
+                    );
+                    drive(
+                        true,
+                        appearance,
+                        mirrored,
+                        [90., 60., 30., 310., 340.],
+                        [345., 315., 285., 55., 85.],
+                    );
+                }
+            }
+        },
+    );
+}
+
 fn crossing(gate: bool, appearance: &str, mirrored: bool) {
+    drive(gate, appearance, mirrored, [60., 340.], [340., 60.]);
+}
+
+fn drive<const N: usize>(
+    gate: bool,
+    appearance: &str,
+    mirrored: bool,
+    from: [f32; N],
+    to: [f32; N],
+) {
     let mut world = street(gate, appearance);
-    let mut start = [Vec3::new(60., 0., 200.), Vec3::new(340., 0., 200.)];
-    if mirrored {
-        start.reverse();
-    }
+    let point = |x| Vec3::new(if mirrored { 400. - x } else { x }, 0., 200.);
+    let start = from.map(point);
+    let targets = to.map(point);
     let ids = start.map(|p| world.create_object("StreetVehicle", Team::USA, p).unwrap());
     if appearance == "FOUR_WHEELS" {
         let (driver, _) = world.host_object_and_partition_mut(ids[0]).unwrap();
@@ -126,21 +163,24 @@ fn crossing(gate: bool, appearance: &str, mirrored: bool) {
         }
         driver.min_turn_speed = default;
     }
-    let (b, partition) = world
-        .host_object_and_partition_mut(ids[usize::from(!mirrored)])
-        .unwrap();
-    b.set_orientation_with_partition_owner(std::f32::consts::PI, partition);
+    for i in 0..N {
+        if targets[i].x < start[i].x {
+            let (driver, partition) = world.host_object_and_partition_mut(ids[i]).unwrap();
+            driver.set_orientation_with_partition_owner(std::f32::consts::PI, partition);
+        }
+    }
     world
         .update_owned_partition_with_effects(&mut Default::default())
         .unwrap();
-    for i in 0..2 {
-        world.move_object_with_pathfinding_for_test(ids[i], start[1 - i], None);
+    for i in 0..N {
+        world.move_object_with_pathfinding_for_test(ids[i], targets[i], None);
     }
-    let mut worst = (0., 0);
-    let mut reached = [false; 2];
+    let mut worst = (0., 0, 0, 0);
+    let mut reached = [false; N];
     let mut margin = f32::MAX;
     let mut replay = None;
     let mut waited = false;
+    let mut entered_before_clear = false;
     let mut drift = 0f32;
     let save_tick = if mirrored { 148 } else { 122 };
     for tick in 0..600 {
@@ -160,37 +200,51 @@ fn crossing(gate: bool, appearance: &str, mirrored: bool) {
             loaded.update_with_dt(1. / 30.);
         }
         world.update_with_dt(1. / 30.);
-        let pair = ids.map(|id| Hull::of(world.host_object(id).unwrap()));
-        for i in 0..2 {
-            let p = pair[i].center.with_y(0.);
+        let hulls = ids.map(|id| Hull::of(world.host_object(id).unwrap()));
+        for i in 0..N {
+            let p = hulls[i].center.with_y(0.);
             if let Some(loaded) = replay.as_ref() {
                 let q = Hull::of(loaded.host_object(ids[i]).unwrap());
-                drift = drift.max(q.center.distance(pair[i].center));
+                drift = drift.max(q.center.distance(hulls[i].center));
             }
-            reached[i] |= p.distance(start[1 - i]) < 12.;
-            if gate && (p.x - 200.).abs() < 10. + pair[i].span(Vec3::X) {
-                margin = margin.min(10. - (p.z - 200.).abs() - pair[i].span(Vec3::Z));
+            reached[i] |= p.distance(targets[i]) < 12.;
+            if gate && (p.x - 200.).abs() < 10. + hulls[i].span(Vec3::X) {
+                margin = margin.min(10. - (p.z - 200.).abs() - hulls[i].span(Vec3::Z));
             }
-            margin = margin.min(20. - (p.z - 200.).abs() - pair[i].span(Vec3::Z));
+            margin = margin.min(20. - (p.z - 200.).abs() - hulls[i].span(Vec3::Z));
         }
-        if gate && (pair[1].center.x - 200.).abs() < 10. {
+        if gate && (hulls[0].center.x - 200.).abs() < 10. + hulls[0].span(Vec3::X) {
+            let last = hulls[N - 1];
+            let exit = (last.center.x - 200.) * if mirrored { 1. } else { -1. };
+            entered_before_clear |= exit < 10. + last.span(Vec3::X);
+        }
+        if gate && (hulls[N - 1].center.x - 200.).abs() < 10. {
             let waiting = world.host_object(ids[0]).unwrap();
             waited |=
-                (pair[0].center.x - 200.).abs() > 18. && waiting.movement.velocity.length() < 1.;
+                (hulls[0].center.x - 200.).abs() > 18. && waiting.movement.velocity.length() < 1.;
         }
-        let penetration = pair[0]
-            .separation(pair[1], pair[1].center - pair[0].center)
-            .length();
-        if penetration > worst.0 {
-            worst = (penetration, tick);
+        for (i, body) in hulls.iter().enumerate() {
+            for (j, other) in hulls.iter().enumerate().skip(i + 1) {
+                if (to[i] - from[i]).signum() == (to[j] - from[j]).signum() {
+                    assert!(
+                        (start[i].x - start[j].x) * (body.center.x - other.center.x) > 0.,
+                        "drivers {i} and {j} exchanged places at tick {tick}"
+                    );
+                }
+                let penetration = body.separation(*other, other.center - body.center).length();
+                if penetration > worst.0 {
+                    worst = (penetration, tick, i, j);
+                }
+            }
         }
     }
     assert!(
-        (!gate || waited)
-            && reached == [true, true]
+        !entered_before_clear
+            && (!gate || waited)
+            && reached == [true; N]
             && drift < 0.01
             && margin >= -0.01
             && worst.0 < 0.02,
-        "street arrivals {reached:?} {appearance} mirrored {mirrored} waited {waited} drift {drift} margin {margin} overlap {worst:?}"
+        "street arrivals {reached:?} {appearance} mirrored {mirrored} waited {waited} early {entered_before_clear} drift {drift} margin {margin} overlap {worst:?}"
     );
 }

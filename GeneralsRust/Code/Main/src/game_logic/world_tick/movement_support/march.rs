@@ -748,7 +748,7 @@ impl MarchAim {
             mut speed,
             mut desired_angle,
             on_path_dist,
-            was_braking: _,
+            was_braking,
         } = approach;
         // C++ Legs keeps its signed component-product speed
         // from before wander/rotation for the later force
@@ -773,6 +773,19 @@ impl MarchAim {
             desired_angle += obj.tick_wander_angle_offset(actual);
         }
         let current_angle = obj.get_orientation();
+        // The final braking step already moves toward the exact goal.
+        // Turning the hull around that point also changes its contact
+        // normal and can chase a neighbour's correction in a tight circle.
+        if rules.enhanced()
+            && was_braking
+            && obj.loco_appearance == LocomotorAppearance::Treads
+            && goal.angle_position_goal.is_none()
+            && !obj.movement.has_next_path_node()
+            && obj.movement.velocity.length_squared() <= 1.
+            && dist < obj.geometry_info().minor_radius
+        {
+            desired_angle = current_angle;
+        }
         let mut delta = desired_angle - current_angle;
         while delta > std::f32::consts::PI {
             delta -= std::f32::consts::TAU;
@@ -1014,12 +1027,12 @@ impl GameLogic {
         if !(direction.length() > 0.) {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
-        let passing = if angle_position_goal.is_none() {
-            self.passing_plan(obj, direction)
+        let traffic = if angle_position_goal.is_none() {
+            self.traffic_plan(obj, direction)
         } else {
             None
         };
-        let direction = passing.as_ref().map_or(direction, |plan| plan.heading);
+        let direction = traffic.as_ref().map_or(direction, |plan| plan.heading);
         let mut obj = self.objects.get_mut(&id).expect("checked above");
         // C++ locoUpdate_moveTowardsPosition clears this first
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
@@ -1030,7 +1043,7 @@ impl GameLogic {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }
         let dist = horiz(current_pos, flat_target);
-        let speed = passing.as_ref().map_or(speed, |plan| speed.min(plan.speed_limit));
+        let speed = traffic.as_ref().map_or(speed, |plan| speed.min(plan.speed_limit));
         let approach = goal.approach(obj, speed, direction, dist, departure);
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.
@@ -1097,7 +1110,7 @@ impl GameLogic {
         let aim = MarchAim {
             current_pos,
             // Wheels pivot toward a point. Treads use the heading directly.
-            flat_target: passing.map_or(flat_target, |_| current_pos + direction * dist),
+            flat_target: traffic.map_or(flat_target, |_| current_pos + direction * dist),
             direction,
             dist,
             departure,
