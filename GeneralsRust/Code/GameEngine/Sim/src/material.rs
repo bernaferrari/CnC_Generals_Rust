@@ -179,6 +179,22 @@ impl Material {
         1. - 0.35 * wetness.clamp(0., 1.) * (1. - self.props().porosity)
     }
 
+    /// Walking pace on this ground relative to the authored infantry speed,
+    /// which assumes firm footing. Feet sink in sand, snow and mud and wade
+    /// through shallows; rain turns porous loose ground heavier still.
+    pub fn footing(self, wetness: f32) -> f32 {
+        let base = match self {
+            Material::Sand => 0.85,
+            Material::Snow => 0.75,
+            Material::Mud => 0.65,
+            Material::Water => 0.7,
+            Material::Foliage => 0.9,
+            _ => 1.,
+        };
+        let soak = if self.is_loose_ground() { 0.15 * self.props().porosity } else { 0. };
+        base * (1. - soak * wetness.clamp(0., 1.))
+    }
+
     /// Rebound of a falling body relative to the authored ground stiffness,
     /// which assumes ordinary soil. Hard ground returns more, sand, snow and
     /// mud swallow the impact, and water in the pores deadens any of them.
@@ -420,6 +436,18 @@ mod tests {
         assert_eq!(Material::Metal.ground_rebound(1.), r(Material::Metal), "no pores, no water");
         for m in Material::ALL {
             assert!((0.3..=1.6).contains(&m.ground_rebound(1.)), "{m:?}");
+        }
+    }
+
+    #[test]
+    fn feet_sink_in_soft_ground_and_rain_makes_it_heavier() {
+        assert_eq!(Material::Concrete.footing(1.), 1.);
+        assert_eq!(Material::Soil.footing(0.), 1.);
+        assert!(Material::Sand.footing(0.) > Material::Snow.footing(0.));
+        assert!(Material::Snow.footing(0.) > Material::Mud.footing(0.));
+        assert!(Material::Soil.footing(1.) < Material::Soil.footing(0.));
+        for m in Material::ALL {
+            assert!((0.5..=1.).contains(&m.footing(1.)), "{m:?}");
         }
     }
 }

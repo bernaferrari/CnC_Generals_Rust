@@ -146,6 +146,31 @@ impl super::Object {
         }
         1.
     }
+
+    /// Enhanced walkers lose pace where feet sink: sand, snow, mud and
+    /// shallows, heavier still when rain soaks loose ground. Read the saved
+    /// sim surface only; the presentation churn field never steers the sim.
+    pub(super) fn ground_footing(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        surface: Option<&GroundSurface>,
+        ground_y: f32,
+    ) -> f32 {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        if rules.enhanced()
+            && let Some(map) = surface
+            && self.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && matches!(self.loco_appearance, super::LocomotorAppearance::LegsTwo)
+        {
+            let p = self.get_position();
+            if (p.y - ground_y).abs() < 0.05
+                && let Some(m) = map.at(p.x, p.z)
+            {
+                return m.footing(map.moisture.get(m));
+            }
+        }
+        1.
+    }
 }
 
 #[cfg(test)]

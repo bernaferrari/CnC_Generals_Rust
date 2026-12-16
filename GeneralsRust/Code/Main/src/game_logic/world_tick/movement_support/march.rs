@@ -1044,6 +1044,8 @@ impl GameLogic {
         }
         let grip = obj.ground_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let rates = DriveRates { grip, braking: obj.braking * grip };
+        let footing =
+            obj.ground_footing(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
         let traffic = if angle_position_goal.is_none() {
             self.traffic_plan(obj, direction, rates.braking)
         } else {
@@ -1055,7 +1057,7 @@ impl GameLogic {
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
         obj.maintain_pos_valid = false;
 
-        let speed = goal.requested_speed(obj, outcome);
+        let speed = goal.requested_speed(obj, outcome) * footing;
         if outcome.blocked {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }

@@ -40,6 +40,8 @@ mod street_traffic;
 mod street_tests;
 #[cfg(test)]
 mod ground_rebound_tests;
+#[cfg(test)]
+mod footing_tests;
 mod world_contacts;
 mod physics;
 mod presence;
