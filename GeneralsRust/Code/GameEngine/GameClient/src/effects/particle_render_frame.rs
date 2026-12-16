@@ -191,6 +191,8 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Point { motion: 1., density: 1. }
     } else if texture("EXRedSmokePuff.tga") && matches(&["LandingZoneSmoke"]) {
         FieldShader::Puff { motion: 1., density: 1. }
+    } else if system.fragment_material() == Some(generals_sim::material::Material::Metal) {
+        FieldShader::Grit { motion: 1., density: 1. }
     } else if info.particle_type_name.eq_ignore_ascii_case(&template.info().particle_type_name) {
         // Named presets above take precedence over the shared material. Some
         // retail images are also used with the opposite blend mode.
@@ -219,8 +221,12 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
         FieldShader::Frost { .. } |
         FieldShader::Oil { .. } |
         FieldShader::Fragment { .. } |
-        FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } =>
+        FieldShader::Plume { .. } | FieldShader::Foam { .. } =>
             info.shader_type == ParticleShaderType::Alpha,
+        FieldShader::Grit { .. } =>
+            info.shader_type == ParticleShaderType::Alpha
+                || (info.shader_type == ParticleShaderType::AlphaTest
+                    && system.fragment_material() == Some(generals_sim::material::Material::Metal)),
         FieldShader::Beacon { .. } | FieldShader::Point { .. } |
         FieldShader::Glow { .. } |
         FieldShader::Spark { .. } |
@@ -558,8 +564,12 @@ impl ParticleRenderFrame {
             && ["NukeFlare", "NukeGLAFlare", "NukeBaikonurFlare", "NukeCannonFlare"]
                 .iter().any(|name| system.template().name().eq_ignore_ascii_case(name));
         let grit = matches!(field, FieldShader::Grit { .. }) && system.is_impact_grit();
-        let heated = grit && system.template().field_shader == FieldShader::Auto
-            && !system.template().name().eq_ignore_ascii_case("InfantryMortarDebris");
+        let metal = matches!(field, FieldShader::Grit { .. })
+            && system.fragment_material() == Some(generals_sim::material::Material::Metal)
+            && system.template().field_shader == FieldShader::Auto;
+        let heated = system.template().field_shader == FieldShader::Auto
+            && ((metal && system.emits_hot_fragments())
+                || (grit && !system.template().name().eq_ignore_ascii_case("InfantryMortarDebris")));
         let (motion, density) = match field {
             FieldShader::Mist { motion, density }
             | FieldShader::Plume { motion, density }
@@ -659,23 +669,29 @@ impl ParticleRenderFrame {
                             let trail = (local / particle.size.max(0.01)).clamp_length_max(1.);
                             vertex.uv_rect[..2].copy_from_slice(&trail.to_array());
                         }
-                        if grit {
+                        if grit || metal {
                             vertex.uv_rect[1] = particle.fineness();
                             if heated {
-                                impact::heat_grain(&mut vertex, particle, &self.uniforms, age);
-                            }
-                            // The retail MortarDebris alpha ramp ends at 150,
-                            // fifty ticks after its entire burst expires. Stagger
-                            // the visible tail without changing lifetime or RNG.
-                            if particle.lifetime > 1 {
-                                let remaining = particle.lifetime_left.saturating_sub(1) as f32;
-                                let tail = particle.lifetime as f32 * if particle.resting_normal.is_some() {
-                                    0.22 + 0.20 * vertex.uv_rect[0]
+                                if metal {
+                                    impact::heat_fragment(&mut vertex, particle, &self.uniforms, age);
                                 } else {
-                                    0.06 + 0.08 * vertex.uv_rect[0]
-                                };
-                                let t = (remaining / tail).min(1.);
-                                vertex.uv_rect[3] *= t * t * (3. - 2. * t);
+                                    impact::heat_grain(&mut vertex, particle, &self.uniforms, age);
+                                }
+                            }
+                            if grit {
+                                // The retail MortarDebris alpha ramp ends at 150,
+                                // fifty ticks after its entire burst expires. Stagger
+                                // the visible tail without changing lifetime or RNG.
+                                if particle.lifetime > 1 {
+                                    let remaining = particle.lifetime_left.saturating_sub(1) as f32;
+                                    let tail = particle.lifetime as f32 * if particle.resting_normal.is_some() {
+                                        0.22 + 0.20 * vertex.uv_rect[0]
+                                    } else {
+                                        0.06 + 0.08 * vertex.uv_rect[0]
+                                    };
+                                    let t = (remaining / tail).min(1.);
+                                    vertex.uv_rect[3] *= t * t * (3. - 2. * t);
+                                }
                             }
                             if let Some(n) = particle.resting_normal {
                                 // Carry the solver's contact through preparation. A
@@ -706,6 +722,10 @@ impl ParticleRenderFrame {
                 impact: if matches!(field, FieldShader::Burst { .. }) && system.template().field_shader == FieldShader::Auto {
                     let structure = system.template().name().get(..9).is_some_and(|s| s.eq_ignore_ascii_case("Structure"));
                     Some(Impact::Burst { structure })
+                } else if metal {
+                    let size = system.info().start_size;
+                    let max_size = size.max.max(size.min);
+                    Some(Impact::Metal { max_size })
                 } else if grit && system.template().field_shader == FieldShader::Auto {
                     let origin = system.position();
                     let burst_age = system.particles().front().filter(|_| heated)
@@ -760,12 +780,25 @@ mod owned_info_tests {
         blend: ParticleShaderType,
         ground: bool,
     ) -> ParticleSystem {
+        impact_sprite_with_artwork(name, texture, blend, ground, FieldShader::Classic)
+    }
+
+    fn impact_sprite_with_artwork(
+        name: &str,
+        texture: &str,
+        blend: ParticleShaderType,
+        ground: bool,
+        artwork: FieldShader,
+    ) -> ParticleSystem {
         let mut template = ParticleSystemTemplate::new(name.into());
+        template.artwork_shader = artwork;
         let info = template.info_mut();
         info.particle_type_name = texture.into();
         info.particle_type = ParticleType::Particle;
         info.shader_type = blend;
         info.is_ground_aligned = ground;
+        info.start_size.min = 10.;
+        info.start_size.max = 10.;
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
         let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
         particle.lifetime = 100;
@@ -774,6 +807,124 @@ mod owned_info_tests {
         particle.position = Vec3::new(3., 5., 7.);
         system.push_particle(particle);
         system
+    }
+
+    #[test]
+    fn metal_fragment_material_covers_vehicle_debris_without_claiming_soil_or_masonry() {
+        use generals_sim::material::Material;
+        use ParticleShaderType::{Alpha, AlphaTest};
+        for (name, texture, blend, expected) in [
+            ("TankStruckDebris", "EXDrtExp01.tga", Alpha, Some(Material::Metal)),
+            ("JetDebris", "EXDrtExp01.tga", AlphaTest, Some(Material::Metal)),
+            ("OverlordTankExplosionDebris", "EXDirtDebris.tga", AlphaTest, Some(Material::Metal)),
+            ("MortarDebris", "EXDrtExp01.tga", Alpha, None),
+            ("StructureExplosionDebris", "EXDirtDebris.tga", AlphaTest, None),
+            ("AvalncheExplosionDebris", "EXDrtExp01.tga", Alpha, None),
+            ("TankStruckDebris", "Replacement.tga", Alpha, None),
+        ] {
+            let system = impact_sprite(name, texture, blend, false);
+            assert_eq!(system.fragment_material(), expected, "{name}");
+        }
+        let jet = impact_sprite("JetDebris", "EXDrtExp01.tga", AlphaTest, false);
+        assert!(matches!(sprite_shader(&jet), FieldShader::Grit { .. }));
+        assert!(impact_sprite("TankStruckDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
+        assert!(!impact_sprite("CarCrushDebris", "EXDrtExp01.tga", Alpha, false).emits_hot_fragments());
+    }
+
+    #[test]
+    fn tank_struck_sparks_keep_their_brief_directional_highlight_and_classic_is_unchanged() {
+        let mut system = impact_sprite_with_artwork(
+            "TankStruckSparks", "EXSpark02.tga", ParticleShaderType::Additive, false,
+            FieldShader::Spark { motion: 1., density: 1. },
+        );
+        {
+            let particle = &mut system.particles_mut()[0];
+            particle.lifetime = 5;
+            particle.lifetime_left = 3;
+            particle.velocity = Vec3::new(2., 0., 1.);
+        }
+        let uniforms = ParticleUniforms::default();
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&system], &uniforms, false, &mut |_, _| unreachable!(),
+        );
+        assert!(matches!(frame.batches[0].field, FieldShader::Spark { .. }));
+        let uv = frame.batches[0].vertices[0].uv_rect;
+        assert!(uv[0] > 0. && uv[1].abs() < 0.001, "spark travel lane: {uv:?}");
+        assert!((uv[2] - 0.4).abs() < 0.001, "five-tick highlight age: {uv:?}");
+        frame.apply_sprite_preferences(true, false);
+        assert_eq!(frame.batches[0].vertices[0].uv_rect, [0., 0., 1., 1.]);
+    }
+
+    #[test]
+    fn crushed_metal_fragments_stay_cold() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let mut system = impact_sprite("CarCrushDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
+        {
+            let particle = &mut system.particles_mut()[0];
+            particle.personality = 2;
+            particle.create_timestamp = 0;
+            particle.lifetime = 25;
+            particle.lifetime_left = 20;
+            particle.size = 7.5;
+            particle.velocity = Vec3::new(1.5, 0.25, 0.0);
+            particle.last_position = particle.position - particle.velocity;
+        }
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&system], &ParticleUniforms::default(), false, &mut |_, _| unreachable!(),
+        );
+        assert!(matches!(frame.batches[0].impact, Some(Impact::Metal { .. })));
+        frame.apply_impact_surfaces(|_, _| ImpactSurface::Concrete);
+        let vertex = frame.batches[0].vertices[0];
+        assert_eq!(vertex.color[3], 1.);
+        assert!(vertex.color[2] > vertex.color[0]);
+    }
+
+    #[test]
+    fn tank_struck_metal_debris_becomes_heated_steel_fragments_and_classic_is_unchanged() {
+        use crate::terrain::scorch_mesh::ImpactSurface;
+        let mut system = impact_sprite("TankStruckDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
+        {
+            let particle = &mut system.particles_mut()[0];
+            particle.personality = 2;
+            particle.create_timestamp = 0;
+            particle.lifetime = 15;
+            particle.lifetime_left = 10;
+            particle.size = 30.;
+            particle.velocity = Vec3::new(1.5, 0.25, 0.0);
+            particle.last_position = particle.position - particle.velocity;
+        }
+        let uniforms = ParticleUniforms::default();
+        let prepare = |system: &ParticleSystem| ParticleRenderFrame::prepare_owned(
+            &[system], &uniforms, false, &mut |_, _| unreachable!(),
+        );
+        let mut frame = prepare(&system);
+        assert!(matches!(frame.batches[0].field, FieldShader::Grit { .. }));
+        assert!(matches!(frame.batches[0].impact, Some(Impact::Metal { .. })));
+        assert!(frame.batches[0].vertices[0].color[3] > 1.);
+
+        let mut classic = prepare(&system);
+        classic.apply_sprite_preferences(true, false);
+        let before = classic.batches.clone();
+        classic.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        assert_eq!(classic.batches, before);
+
+        let mut gentle = prepare(&system);
+        gentle.apply_sprite_preferences(false, true);
+        assert_eq!(gentle.batches[0].vertices[0].color[3], 1.);
+        gentle.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
+        assert_eq!(gentle.batches[0].vertices[0].color[3], 1.);
+
+        let samples = std::cell::Cell::new(0);
+        frame.apply_impact_surfaces(|_, _| {
+            samples.set(samples.get() + 1);
+            ImpactSurface::Sand
+        });
+        assert_eq!(samples.get(), 0);
+        let v = frame.batches[0].vertices[0];
+        assert!((2.4..4.8).contains(&v.size[0]), "metal shard width: {}", v.size[0]);
+        assert!(v.size[1] < v.size[0] * 0.7, "metal shard size: {:?}", v.size);
+        assert!(v.color[2] > v.color[0], "heat-tempered steel color: {:?}", v.color);
+        assert!(v.color[3] > 1., "impact heat should survive cooling resolution");
     }
 
     #[test]
@@ -1795,7 +1946,7 @@ impl ParticleRenderFrame {
                     *burst_age = None;
                 }
                 for vertex in &mut batch.vertices {
-                    if matches!(batch.impact, Some(Impact::Grains { .. })) {
+                    if matches!(batch.impact, Some(Impact::Grains { .. }) | Some(Impact::Metal { .. })) {
                         vertex.color[3] = 1.;
                     } else if matches!(batch.field, FieldShader::Burst { .. } | FieldShader::Fireball) {
                         // Gentle effects attenuate the flash without prolonging it.
@@ -2070,7 +2221,8 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         let info = template.info_mut();
         info.particle_type = ParticleType::Particle;
         info.shader_type = match style {
-            _ if matches!(name, "MortarDebris" | "MortarDust") => ParticleShaderType::Alpha,
+            _ if matches!(name, "MortarDebris" | "MortarDust" | "TankStruckDebris") => ParticleShaderType::Alpha,
+            _ if name == "JetDebris" => ParticleShaderType::AlphaTest,
             _ if name == "exfthrower05.tga" => ParticleShaderType::Multiply,
             _ if name == "exgenbit02.tga" => ParticleShaderType::AlphaTest,
             _ if matches!(name,"exwater01.tga" | "exavalanche02.tga" | "exoilslick.tga" | "exleaflets1.tga") => ParticleShaderType::Alpha,
@@ -2085,9 +2237,10 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             FieldShader::Plume { .. } | FieldShader::Grit { .. } | FieldShader::Foam { .. } => ParticleShaderType::Alpha,
             _ => ParticleShaderType::Additive,
         };
-        info.is_ground_aligned = !matches!(name, "MortarDebris" | "MortarDust") && !name.starts_with("Nuke") && !hillside.get() && occluder.get() == 1.0;
+        info.is_ground_aligned = !matches!(name, "MortarDebris" | "MortarDust" | "TankStruckDebris" | "JetDebris")
+            && !name.starts_with("Nuke") && !hillside.get() && occluder.get() == 1.0;
         info.particle_type_name = match name {
-            "MortarDebris" => "EXDrtExp01.tga",
+            "MortarDebris" | "TankStruckDebris" | "JetDebris" => "EXDrtExp01.tga",
             "MortarDust" => "EXSmokePuff.tga",
             "FireLarge01" => "EXFire01.tga",
             "AirCarrierBowWake" => "EXWave01.tga",
@@ -2099,6 +2252,17 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             _ if name.ends_with(".tga") => name,
             _ => "EXPuddle.tga",
         }.into();
+        match name {
+            "TankStruckDebris" => {
+                template.info_mut().start_size.min = 10.;
+                template.info_mut().start_size.max = 10.;
+            }
+            "JetDebris" => {
+                template.info_mut().start_size.min = 0.25;
+                template.info_mut().start_size.max = 1.;
+            }
+            _ => {}
+        }
         let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
         let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
         if name == "MortarDust" { particle.create_timestamp = 0; }
@@ -2106,6 +2270,13 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         particle.lifetime_left = remaining;
         particle.position = Vec3::new(0., 0., 0.5);
         particle.size = 2.;
+        if matches!(name, "TankStruckDebris" | "JetDebris") {
+            particle.personality = 2;
+            particle.create_timestamp = 0;
+            particle.size = if name == "TankStruckDebris" { 10. } else { 0.75 };
+            particle.velocity = Vec3::new(1.5, 0.25, if name == "JetDebris" { 2. } else { 0. });
+            particle.last_position = particle.position - particle.velocity;
+        }
         particle.color = match name {
             "FireLarge01" => [1., 0.83, 0.57],
             "AirCarrierBowWake" => [0.86, 0.95, 1.],
@@ -2113,6 +2284,8 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
             "StructureCollapseFinalExplosion" | "StructureCollapseBurstExplosion" => [1.; 3],
             "StructureCollapseFinalShockwave" => [233./255., 227./255., 224./255.],
             "SmokeSmall" => [0.9, 0.86, 0.8],
+            "TankStruckDebris" => [173./255.; 3],
+            "JetDebris" => [83./255.; 3],
             "exfireball04.tga" => [1.,0.64,0.27],
             "exspark01.tga" => [1.,0.8,0.34],
             _ if name.ends_with(".tga") => [0.72,0.87,1.],
@@ -2122,7 +2295,7 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         system.push_particle(particle);
         let uniforms = ParticleUniforms { source_z_up: 1, ..Default::default() };
         let mut frame = ParticleRenderFrame::prepare_owned(&vec![&system; sources.get()], &uniforms, false, &mut |lo, _| lo);
-        if sources.get() > 1 || matches!(name, "MortarDebris" | "MortarDust") {
+        if sources.get() > 1 || matches!(name, "MortarDebris" | "MortarDust" | "TankStruckDebris" | "JetDebris") {
             frame.apply_impact_surfaces(|_, _| crate::terrain::scorch_mesh::ImpactSurface::Sand);
         }
         if hillside.get() {
@@ -2222,6 +2395,19 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert!((30..16000).contains(&area), "unexpected grain footprint: {area}");
         assert_eq!(chip, draw(35, FieldShader::Auto, "MortarDebris"));
         assert_ne!(chip, draw(70, FieldShader::Classic, "MortarDebris"));
+        let hot_shard = draw(85, FieldShader::Auto, "TankStruckDebris");
+        let cool_shard = draw(60, FieldShader::Auto, "TankStruckDebris");
+        let stock_shard = draw(85, FieldShader::Classic, "TankStruckDebris");
+        assert_ne!(hot_shard, stock_shard);
+        assert_eq!(hot_shard, draw(85, FieldShader::Auto, "TankStruckDebris"));
+        assert!(peak(&hot_shard) > peak(&cool_shard) && peak(&cool_shard) > 0);
+        let channel = |pixels: &[u8], channel: usize| pixels.chunks_exact(4)
+            .map(|px| u32::from(px[channel])).sum::<u32>();
+        assert!(channel(&cool_shard, 2) > channel(&cool_shard, 0));
+        let jet_shard = draw(85, FieldShader::Auto, "JetDebris");
+        assert!(jet_shard.chunks_exact(4).any(|px| px[..3].iter().any(|c| *c > 0)));
+        assert_ne!(jet_shard, draw(85, FieldShader::Classic, "JetDebris"));
+        assert_eq!(jet_shard, draw(85, FieldShader::Auto, "JetDebris"));
         for (name,style) in [
             ("exlnzflar2.tga", FieldShader::Glow { motion: 1., density: 1. }),
             ("exspark01.tga", FieldShader::Spark { motion: 1., density: 1. }),

@@ -1,4 +1,6 @@
 //! One-particle integration and owned removal continuation.
+use generals_sim::material::Material;
+
 use super::{ParticleTerrain, ParticleSurface, ParticleSurfaceQuery, Particle, ParticleShaderType, ParticleSystem, Vec3, WindMotion};
 
 /// Operation-local particle integration; cached values match the original loop.
@@ -11,6 +13,7 @@ pub(crate) struct ParticleIntegrationCursor {
     wind_motion: WindMotion,
     shader_type: ParticleShaderType,
     system_pos: Vec3,
+    contact_material: Option<Material>,
 }
 
 pub(crate) enum ParticleIntegrationStep {
@@ -18,6 +21,32 @@ pub(crate) enum ParticleIntegrationStep {
     Removed(Particle),
     Complete,
 }
+
+const METAL_FRAGMENT_SYSTEMS: &[&str] = &[
+    "TankStruckDebris",
+    "JetDebris",
+    "JetExplosionGroundDebris",
+    "airCarrierJetDebris1",
+    "airCarrierJetDebris2",
+    "airCarrierJetDebris3",
+    "HumveeExplosionDebris",
+    "CarCrushDebris",
+    "BarrelExplosionDebris",
+    "BattleMasterTransitionDebris",
+    "BattleMasterTankExplosionDebris",
+    "DragonTransitionDebris",
+    "DragonTankExplosionDebris",
+    "MammothTankExplosionDebris",
+    "NukeCannonTransitionDebris",
+    "OverlordExplosionDebris",
+    "OverlordTankExplosionDebris",
+    "OverlordTransitionDebris",
+    "ScudLauncherTransitionDebris",
+    "BuggyExplosionDebris",
+    "BuggyMissileDebris",
+    "BuggyNewExplosionDebris",
+    "BuggyNewExplosionDebris2",
+];
 
 impl ParticleSystem {
     // The dirt atlas is also used by gas, waves and leaflets. Only these
@@ -39,6 +68,40 @@ impl ParticleSystem {
             .any(|name| self.template().name().eq_ignore_ascii_case(name))
     }
 
+    /// Authored vehicle and hard-metal debris using the shared dirt atlas.
+    /// `FX_DamageTankStruck` pairs `TankStruckDebris` with its spark and lens
+    /// flare; vehicle death FX reuse the same debris vocabulary. The atlas is
+    /// shared with soil, so the system name is the only authored material
+    /// evidence available at this boundary.
+    fn is_metal_fragment(&self) -> bool {
+        let info = self.info();
+        info.particle_type == super::ParticleType::Particle
+            && matches!(info.shader_type, ParticleShaderType::Alpha | ParticleShaderType::AlphaTest)
+            && !info.is_ground_aligned
+            && info.particle_type_name.eq_ignore_ascii_case(&self.template().info().particle_type_name)
+            && ["EXDrtExp01.tga", "EXDirtDebris.tga"]
+                .iter()
+                .any(|image| info.particle_type_name.eq_ignore_ascii_case(image))
+            && METAL_FRAGMENT_SYSTEMS
+                .iter()
+                .any(|name| self.template().name().eq_ignore_ascii_case(name))
+    }
+
+    /// Material of a hard debris fragment emitter, classified once at the
+    /// artwork boundary. Soil impact grit remains separate because it takes
+    /// its material from the terrain it strikes.
+    pub(in crate::effects) fn fragment_material(&self) -> Option<Material> {
+        self.is_metal_fragment().then_some(Material::Metal)
+    }
+
+    /// Most of these emitters come from impacts or explosions. A crush is
+    /// mechanical damage, so its fragments keep cold metal rather than
+    /// glowing as if the pressure itself had ignited them.
+    pub(in crate::effects) fn emits_hot_fragments(&self) -> bool {
+        self.fragment_material() == Some(Material::Metal)
+            && !self.template().name().eq_ignore_ascii_case("CarCrushDebris")
+    }
+
     // Keep ambient sprites and mod replacements on their authored paths.
     pub(in crate::effects) fn uses_debris_contact(&self) -> bool {
         let info = self.info();
@@ -49,12 +112,13 @@ impl ParticleSystem {
         }
         // Material determines collision across emitters (including excavation,
         // collapse and winter variants). EXDrtExp01 also depicts gases and spray.
-        self.is_impact_grit() || (matches!(info.shader_type,
-            ParticleShaderType::Alpha | ParticleShaderType::AlphaTest)
-            && [
-                "EXDirtDebris.tga", "EXDirtDebrisBig.tga", "EXSmallDirtDebris.tga",
-                "EXDirtDebrisSnow.tga", "EXDirtDebrisBigSnow.tga", "EXSnowChunks.tga",
-            ].iter().any(|image| info.particle_type_name.eq_ignore_ascii_case(image)))
+        self.is_impact_grit()
+            || self.fragment_material() == Some(Material::Metal)
+            || (matches!(info.shader_type, ParticleShaderType::Alpha | ParticleShaderType::AlphaTest)
+                && [
+                    "EXDirtDebris.tga", "EXDirtDebrisBig.tga", "EXSmallDirtDebris.tga",
+                    "EXDirtDebrisSnow.tga", "EXDirtDebrisBigSnow.tga", "EXSnowChunks.tga",
+                ].iter().any(|image| info.particle_type_name.eq_ignore_ascii_case(image)))
     }
 
     /// C++ particle loop + lifetime tick after createParticle.
@@ -101,6 +165,7 @@ impl ParticleSystem {
             wind_motion: self.info().wind_motion,
             shader_type: self.info().shader_type,
             system_pos: Vec3::from(self.position + self.local_translation),
+            contact_material: self.fragment_material(),
         }
     }
 
@@ -132,7 +197,7 @@ impl ParticleSystem {
             );
         }
         if let Some(terrain) = ground {
-            particle.resolve_terrain_contact(cursor.drift_velocity, terrain);
+            particle.resolve_terrain_contact(cursor.drift_velocity, terrain, cursor.contact_material);
         }
         cursor.index += 1;
         ParticleIntegrationStep::Alive
@@ -145,7 +210,7 @@ impl Particle {
         (self.personality.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65536.
     }
 
-    fn resolve_terrain_contact(&mut self, drift: Vec3, terrain: ParticleTerrain<'_>) {
+    fn resolve_terrain_contact(&mut self, drift: Vec3, terrain: ParticleTerrain<'_>, material: Option<Material>) {
         let start = self.last_position;
         let travel = self.position - start;
         if let Some(hit) = (terrain.crossing)(start, self.position) {
@@ -163,17 +228,17 @@ impl Particle {
                 self.position = hit.point;
             }
         }
-        self.sweep_grit(drift, terrain.surface, travel);
+        self.sweep_grit(drift, terrain.surface, travel, material);
     }
 
     #[cfg(test)]
     fn resolve_grit_contact(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>) {
-        self.sweep_grit(drift, sample, self.position - self.last_position);
+        self.sweep_grit(drift, sample, self.position - self.last_position, None);
     }
 
     // Source particle coordinates are Z-up. Resolve after gravity, drift and
     // wind, before the manager publishes the new position to child emitters.
-    fn sweep_grit(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>, incoming: Vec3) {
+    fn sweep_grit(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>, incoming: Vec3, material: Option<Material>) {
         let start = self.last_position;
         let travel = self.position - start;
         // Subdivide long horizontal moves so a fast clump cannot skip a crest.
@@ -200,7 +265,9 @@ impl Particle {
                 self.position.z = floor.height;
                 self.velocity = -drift;
                 self.angular_rate_z = 0.;
-                self.size *= 0.86;
+                if material != Some(Material::Metal) {
+                    self.size *= 0.86;
+                }
                 return;
             }
             if hit.z > floor.height {
@@ -219,7 +286,7 @@ impl Particle {
                 || (steps == 1 && floor.height - hit.z < 0.32
                     && surface(start).is_some_and(|s| (start.z - s.height).abs() < 0.01))
             {
-                self.land_grit(hit, floor, incoming, drift);
+                self.land_grit(hit, floor, incoming, drift, material);
                 return;
             }
             for _ in 0..5 {
@@ -232,7 +299,7 @@ impl Particle {
                     floor = s;
                 }
             }
-            self.land_grit(hit, floor, incoming, drift);
+            self.land_grit(hit, floor, incoming, drift, material);
             return;
         }
 
@@ -248,7 +315,7 @@ impl Particle {
         }
     }
 
-    fn land_grit(&mut self, hit: Vec3, floor: ParticleSurface, travel: Vec3, drift: Vec3) {
+    fn land_grit(&mut self, hit: Vec3, floor: ParticleSurface, travel: Vec3, drift: Vec3, material: Option<Material>) {
         self.position = hit.with_z(floor.height);
         self.size_rate = 0.;
         let normal = floor.normal.try_normalize().filter(|n| n.z > 0.).unwrap_or(Vec3::Z);
@@ -256,23 +323,30 @@ impl Particle {
         // leaves the downhill acceleration, including for a clump at rest.
         let inward = (-travel.dot(normal)).max(0.);
         let along = travel + normal * inward;
-        let rebound = inward * 0.22;
+        let body_rebound = material.map_or(1., |m| m.body_rebound());
+        let rigid = material == Some(Material::Metal);
+        let rebound = inward * 0.22 * body_rebound;
         if rebound > 0.25 {
             self.velocity = along * 0.32 + normal * rebound - drift;
             self.angular_rate_z *= 0.35;
-            self.size *= 0.85;
+            if !rigid {
+                self.size *= 0.85;
+            }
             return;
         }
         // Static friction holds shallow slopes. Coarse clumps roll farther
         // than fines, without consuming a draw from the simulation RNG.
         let fine = self.fineness();
-        let friction = (0.28 + 0.36 * fine) * inward;
+        let friction_scale = material.map_or(1., |m| {
+            m.props().friction / Material::Soil.props().friction
+        });
+        let friction = (0.28 + 0.36 * fine) * inward * friction_scale;
         let speed = along.length();
         if speed > friction + 0.012 {
             let rolling = along * ((speed - friction) * 0.88 / speed);
             self.velocity = rolling - drift;
             let radius = 1. + (1. - fine) * 1.4;
-            if self.size > 2. * radius {
+            if !rigid && self.size > 2. * radius {
                 self.size += (2. * radius - self.size) * 0.16;
             }
             self.angular_rate_z = rolling.length() / radius;
@@ -281,9 +355,12 @@ impl Particle {
         self.velocity = -drift;
         self.angular_rate_z = 0.;
         self.resting_normal = Some(normal);
-        // Preserve the original sprite contraction for Classic. The enhanced
-        // renderer keeps a ground imprint under this same particle's clock.
-        self.size *= 0.86;
+        // Preserve the original soft-clump contraction. Rigid fragments keep
+        // their size; the enhanced renderer keeps a ground imprint under this
+        // same particle's clock.
+        if !rigid {
+            self.size *= 0.86;
+        }
     }
 }
 

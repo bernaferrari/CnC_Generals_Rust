@@ -1874,6 +1874,7 @@ impl ParticleRenderer {
                     }
                     ParticleShaderType::AlphaTest => {
                         render_pass.set_pipeline(match (depth.is_some(), field) {
+                            (_, FieldShader::Grit { .. }) if batch.solid_grains() => &self.grain_pipeline,
                             (true, FieldShader::Cutout { .. }) => &self.read_only_cutout_pipeline,
                             (true, _) => &self.read_only_alpha_test_pipeline,
                             (false, FieldShader::Cutout { .. }) => &self.cutout_pipeline,

@@ -8,6 +8,7 @@ pub(super) enum Impact {
     Composed { scale: f32, lift: f32 },
     Grains { origin: Vec3, burst_age: Option<u32> },
     Dust(ImpactDust),
+    Metal { max_size: f32 },
     Solid,
     Suspended,
 }
@@ -71,6 +72,10 @@ impl PreparedParticleBatch {
             Some(Impact::Dust(dust)) => {
                 dust.apply(&mut self.vertices, scale, coverage, sample);
                 Some(Impact::Suspended)
+            }
+            Some(Impact::Metal { max_size }) => {
+                metal_fragments(&mut self.vertices, max_size);
+                Some(Impact::Solid)
             }
             ready => ready,
         };
@@ -142,6 +147,27 @@ impl Overlap {
         } else {
             (total - own) * own
         }
+    }
+}
+
+// The authored debris bitmap represents a cluster of dirt. For a metal
+// source, each simulated particle instead becomes one bounded shard. Its
+// cool temper color keeps a blue edge; selected fast particles carry the
+// transient ember encoding already understood by the grain shader.
+fn metal_fragments(vertices: &mut [ParticleVertex], max_size: f32) {
+    for v in vertices {
+        let [seed, fine, ..] = v.uv_rect;
+        let cap = if max_size > 0. { max_size } else { v.size[0] };
+        let source_width = v.size[0].clamp(0.1, cap);
+        let width = source_width.sqrt() * (0.95 + 0.35 * seed) * (1.12 - 0.28 * fine);
+        let aspect = 0.30 + 0.32 * fine;
+        v.size = [width, width * aspect];
+        let authored = (v.color[0] + v.color[1] + v.color[2]) / 3.;
+        let exposure = 0.58 + 0.42 * authored.clamp(0., 1.);
+        let albedo = generals_sim::material::Material::Metal.props().albedo;
+        v.color[0] = (albedo[0] + 0.025 * fine) * exposure;
+        v.color[1] = (albedo[1] + 0.012 * fine) * exposure;
+        v.color[2] = (albedo[2] + 0.004 * fine) * exposure;
     }
 }
 
@@ -388,15 +414,39 @@ pub(super) fn heat_grain(
     uniforms: &ParticleUniforms,
     age: u32,
 ) {
-    // Only a few fast rising flecks catch the flash. Seed and velocity select
-    // them without adding another emitter or consuming simulation randomness.
+    heat_solid(v, p, uniforms, age, true);
+}
+
+pub(super) fn heat_fragment(
+    v: &mut ParticleVertex,
+    p: &Particle,
+    uniforms: &ParticleUniforms,
+    age: u32,
+) {
+    heat_solid(v, p, uniforms, age, false);
+}
+
+fn heat_solid(
+    v: &mut ParticleVertex,
+    p: &Particle,
+    uniforms: &ParticleUniforms,
+    age: u32,
+    rising_only: bool,
+) {
+    // Only a few fast flecks catch the flash. Seed and velocity select them
+    // without adding another emitter or consuming simulation randomness. Soil
+    // is heated by its upward launch; metal is already hot from the impact and
+    // commonly ricochets sideways, so its speed in any direction counts.
     let seed = v.uv_rect[0];
-    if seed < 0.68 || p.resting_normal.is_some() || age >= 15 || p.velocity.z <= 0. {
+    if seed < 0.68 || p.resting_normal.is_some() || age >= 15
+        || (rising_only && p.velocity.z <= 0.)
+    {
         return;
     }
     let travel = sprite_travel(uniforms, v.rotation, p.position - p.last_position);
     let cooling = (1. - age as f32 / (8. + 7. * seed)).max(0.);
-    let heat = cooling * (p.velocity.z * 0.8).min(1.) * travel.length().min(1.);
+    let speed = if rising_only { p.velocity.z } else { p.velocity.length() };
+    let heat = cooling * (speed * 0.8).min(1.) * travel.length().min(1.);
     if heat > 0. {
         v.uv_rect[2] = travel.y.atan2(travel.x);
         // Alpha above one encodes transient emission. Cold grains still
@@ -435,5 +485,22 @@ mod tests {
         p.resting_normal = None;
         p.velocity.z = -1.;
         assert_eq!(sample(&p, 2, 0.).0, 1.);
+    }
+
+    #[test]
+    fn incandescent_metal_counts_horizontal_ricochets() {
+        let mut p = Particle::new(&ParticleInfo::default(), 1, 0);
+        p.last_position = Vec3::new(0., 0., 3.);
+        p.position = Vec3::new(2., 0., 3.);
+        p.velocity = Vec3::new(2., 0., 0.);
+        let mut v = ParticleVertex {
+            color: [1.; 4],
+            uv_rect: [0.9, 0., 0., 1.],
+            ..Default::default()
+        };
+        heat_grain(&mut v, &p, &ParticleUniforms::default(), 1);
+        assert_eq!(v.color[3], 1.);
+        heat_fragment(&mut v, &p, &ParticleUniforms::default(), 1);
+        assert!(v.color[3] > 1.);
     }
 }

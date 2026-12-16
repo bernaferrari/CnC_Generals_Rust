@@ -142,6 +142,10 @@ fn falling_structure_debris_requires_matching_artwork_and_gravity() {
     info.gravity = -0.5;
     let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
     assert!(system.uses_debris_contact());
+    system.info.particle_type_name = "EXDrtExp01.tga".into();
+    assert!(!system.uses_debris_contact());
+    system.info.particle_type_name = "EXDirtDebris.tga".into();
+    assert!(system.uses_debris_contact());
     for image in ["EXSmallDirtDebris.tga", "EXDirtDebrisBig.tga", "EXDirtDebrisSnow.tga"] {
         system.info.particle_type_name = image.into();
         for blend in [ParticleShaderType::Alpha, ParticleShaderType::AlphaTest] {
@@ -239,6 +243,7 @@ fn short_lived_grit_lands_before_the_authored_alpha_runs_out() {
         ("StrategyCenterBarrageDebris", 4., 1., -0.15, 0.4, 0.85),
         ("StrategyCenterBarrageDebris", 4., 1., -0.15, 0.4, 0.90),
         ("InfantryMortarDebris", 2.5, 0.2, -0.10, 0., 1.),
+        ("TankStruckDebris", 0., 1.5, -0.10, 0., 1.),
         ("ArtilleryBarrageDebris", 2., 1., -0.15, 0., 1.),
         ("SpectreHowitzerDebris", 2., 1., -0.15, 0., 1.),
     ] {
@@ -277,6 +282,39 @@ fn short_lived_grit_lands_before_the_authored_alpha_runs_out() {
 }
 
 #[test]
+fn metal_fragments_rebound_farther_than_masonry_debris() {
+    crate::test_support::ensure_ambient_host();
+    let rebound = |name: &str, texture: &str| {
+        let mut template = ParticleSystemTemplate::new(name.into());
+        let info = template.info_mut();
+        info.particle_type = super::super::ParticleType::Particle;
+        info.shader_type = ParticleShaderType::AlphaTest;
+        info.particle_type_name = texture.into();
+        info.gravity = -0.1;
+        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        assert!(system.uses_debris_contact());
+        let mut seed = ParticleInfo::default();
+        seed.position.z = 1.2;
+        seed.velocity = Vec3::new(0., 0., -2.);
+        seed.lifetime = 50;
+        system.push_particle(Particle::new(&seed, 0, 0));
+        let surface = |_| Some(flat(0.));
+        let mut cursor = system.begin_particle_integration(0, system.uses_debris_contact());
+        assert!(matches!(system.step_particle_integration(&mut cursor, Some(ParticleTerrain {
+            surface: &surface,
+            crossing: &|_, _| None,
+        })), ParticleIntegrationStep::Alive));
+        (system.particles()[0].velocity.z, system.particles()[0].size)
+    };
+    let (masonry, masonry_size) = rebound("StructureExplosionDebris", "EXDirtDebris.tga");
+    let (metal, metal_size) = rebound("TankStruckDebris", "EXDrtExp01.tga");
+    assert!(masonry > 0.25, "masonry rebound: {masonry}");
+    assert!(metal > masonry, "metal {metal} should rebound farther than masonry {masonry}");
+    assert!(masonry_size < 1., "masonry clump size: {masonry_size}");
+    assert_eq!(metal_size, 1., "rigid metal fragment size");
+}
+
+#[test]
 fn descending_grit_hits_a_deck_from_above_and_passes_underneath() {
     let deck = |p: Vec3| Some(flat(if p.z >= 10. { 10. } else { 0. }));
     for (start, expected) in [(25., 10.), (8., 0.)] {
@@ -300,7 +338,7 @@ fn rising_grit_rebounds_under_a_deck_then_lands_on_ground() {
         crossing: &|_, _| Some(crate::effects::particle_manager::DeckHit {
             point: Vec3::Z * 10., normal: -Vec3::Z,
         }),
-    });
+    }, None);
     assert!(p.position.z < 9.95 && p.velocity.z < 0. && p.resting_normal.is_none());
     for _ in 0..60 {
         tick_grit(&mut p, &|_| Some(flat(0.)));
@@ -319,7 +357,7 @@ fn short_distance_to_deck_does_not_erase_incoming_speed() {
         crossing: &|_, _| Some(crate::effects::particle_manager::DeckHit {
             point: Vec3::Z * 10., normal: Vec3::Z,
         }),
-    });
+    }, None);
     assert_eq!(p.position.z, 10.);
     assert!((p.velocity.z - 2.2).abs() < 1e-5);
 }
