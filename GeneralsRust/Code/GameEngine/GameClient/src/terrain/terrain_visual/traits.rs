@@ -426,6 +426,13 @@ impl TerrainVisual for TerrainVisualImpl {
     }
 }
 
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct SurfacePulses {
+    lights: [[[f32; 4]; 2]; 4],
+    inner_radii: [f32; 4],
+}
+
 /// Terrain uniform data for shaders
 #[repr(C)]
 #[derive(Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -441,7 +448,7 @@ struct TerrainUniforms {
     grid_footprint: [f32; 4],
     grid_tiles: [u32; 16],
     grid_row: [f32; 4],
-    pulses: [[[f32; 4]; 2]; 4],
+    pulses: SurfacePulses,
     wakes: flow_grid::Sources,
     coastal_rocks: [[f32; 4]; 8],
     wash: WashSamples,

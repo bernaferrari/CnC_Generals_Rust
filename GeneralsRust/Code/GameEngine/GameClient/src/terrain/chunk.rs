@@ -142,11 +142,12 @@ impl Default for TerrainStaticLighting {
     }
 }
 
+pub(super) const COLOR_FLOOR: f32 = 0.35;
+
 /// C++ `BaseHeightMapRenderObjClass::getStaticDiffuse` analog.
 /// Sums clamped N·L diffuse over all global lights like `doTheLight`
 /// (`BaseHeightMap.cpp:491-566`), plus a Rust-only 0.35 floor.
 fn static_diffuse_from_normal(normal: Vec3, lighting: &TerrainStaticLighting) -> [f32; 4] {
-    const COLOR_FLOOR: f32 = 0.35;
     let mut color = super::terrain_visual::TerrainVisualImpl::terrain_static_diffuse_from_normal(
         normal,
         &lighting.lights,

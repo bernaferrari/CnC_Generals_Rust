@@ -186,9 +186,12 @@ impl TerrainVisualImpl {
                 layout: Some(pipeline_layout),
                 vertex: wgpu::VertexState {
                     module: shader,
-                    entry_point: Some("vs_main"),
+                    entry_point: Some("vs_extra_blend"),
                     buffers: &[Some(TerrainVertex::desc())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    compilation_options: wgpu::PipelineCompilationOptions {
+                        constants: &[("terrain_color_floor", f64::from(super::chunk::COLOR_FLOOR))],
+                        ..Default::default()
+                    },
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: shader,

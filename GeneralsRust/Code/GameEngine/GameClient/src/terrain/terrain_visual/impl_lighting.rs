@@ -56,20 +56,21 @@ impl TerrainVisualImpl {
         })
     }
 
-    fn surface_pulses(&self) -> [[[f32; 4]; 2]; 4] {
-        let mut pulses = [[[0.; 4]; 2]; 4];
+    fn surface_pulses(&self) -> SurfacePulses {
+        let mut pulses = SurfacePulses::default();
         if self.surface_detail_enabled() {
             let lights = self.dynamic_lights.iter().filter(|light| {
                 light.enabled && light.far_attenuation && light.far_atten_end > 0.1
                     && light.far_atten_end.is_finite()
                     && light.pos.iter().chain(&light.color).all(|c| c.is_finite())
             });
-            for (slot, light) in pulses.iter_mut().zip(lights) {
+            for (i, light) in lights.take(pulses.lights.len()).enumerate() {
                 // W3D source light positions are Z-up, terrain vertices Y-up.
                 let [x, z, y] = light.pos;
                 let [r, g, b] = light.color;
                 let age = light.decay_frames.saturating_sub(light.cur_decay_frames);
-                *slot = [[x, y, z, light.far_atten_end.recip()], [r, g, b, age as f32]];
+                pulses.inner_radii[i] = light.far_atten_start;
+                pulses.lights[i] = [[x, y, z, light.far_atten_end.recip()], [r, g, b, age as f32]];
             }
         }
         pulses

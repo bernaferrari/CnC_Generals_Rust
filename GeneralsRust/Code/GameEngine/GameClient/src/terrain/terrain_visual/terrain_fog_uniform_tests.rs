@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn terrain_fog_uniform_layout_and_receiving_inputs_match_wgsl() {
     crate::test_support::ensure_ambient_host();
-    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 3696);
+    assert_eq!(std::mem::size_of::<TerrainUniforms>(), 3712);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, pulses), 352);
-    assert_eq!(std::mem::offset_of!(TerrainUniforms, wakes), 480);
+    assert_eq!(std::mem::offset_of!(TerrainUniforms, wakes), 496);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, time), 208);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_color), 224);
     assert_eq!(std::mem::offset_of!(TerrainUniforms, fog_range), 240);

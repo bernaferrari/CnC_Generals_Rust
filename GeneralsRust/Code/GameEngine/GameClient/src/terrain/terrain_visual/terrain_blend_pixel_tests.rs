@@ -222,6 +222,7 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
         [0.0, 2.0, 0.0, 0.0], [-3.0, -3.0, 0.5, 1.0],
     ]);
 
+    check_enhanced_blend_light(&device, &queue, &classes, map.clone(), transform);
     let mut opaque = live_terrain_visual(&device, &queue, &classes, map.clone(), 1.0);
     let mut transparent = live_terrain_visual(&device, &queue, &classes, map, 1.0);
     let metadata: Vec<_> = classes.iter().map(|(class, _)| class.clone()).collect();
@@ -266,6 +267,47 @@ fn extra_terrain_blend_uses_corner_alpha_even_when_class_art_is_fully_transparen
             "stored alpha changed authored coverage at column {column}",
         );
     }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn check_enhanced_blend_light(
+    device: &Arc<wgpu::Device>,
+    queue: &Arc<wgpu::Queue>,
+    classes: &[(TerrainSourceTileClass, [u8; 3])],
+    map: HeightMap,
+    transform: Mat4,
+) {
+    // Equal albedos isolate illumination across the same authored ramp.
+    // The base receives chunk lighting and the third material keeps a static VB.
+    let white: Vec<_> = classes.iter().map(|(c, _)| (c.clone(), [255; 3])).collect();
+    let mut bank = live_terrain_visual(device, queue, &white, map, 0.12);
+    bank.set_surface_detail(true, true);
+    let sample = |v: &mut TerrainVisualImpl| {
+        let image = render_live_terrain_visual_with_transform(device, queue, v, transform);
+        image[4 * 256 + 28 * 4 + 2]
+    };
+    let dark = sample(&mut bank);
+    bank.set_use_3way_terrain_blends(0);
+    assert!(dark.abs_diff(sample(&mut bank)) <= 3, "ambient seam");
+    bank.set_use_3way_terrain_blends(1);
+    let mut fx = crate::fx_list::FxClientState::default();
+    assert!(fx.create_display_light_pulse(crate::fx_list::DisplayLightPulse {
+        pos: [1.5, 1.5, 10.],
+        color: [0.21, 0., 0.],
+        inner_radius: 15.,
+        outer_radius: 30.,
+        increase_frames: 0,
+        decay_frames: 4,
+    }));
+    bank.admit_dynamic_lights(fx.scene.lights());
+    let blended = sample(&mut bank);
+    bank.set_use_3way_terrain_blends(0);
+    let base = sample(&mut bank);
+    assert!(base > dark + 50, "light never reached the bank");
+    assert!(blended.abs_diff(base) <= 3, "third layer {blended}, base {base}, dark {dark}");
+    bank.set_use_3way_terrain_blends(1);
+    bank.admit_dynamic_lights(&[]);
+    assert_eq!(sample(&mut bank), dark);
 }
 
 /// Read pixels from the same admitted heightmap, class art, chunk upload and

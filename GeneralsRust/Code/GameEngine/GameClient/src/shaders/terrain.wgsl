@@ -66,6 +66,36 @@ var terrain_sampler: sampler;
 
 @vertex
 fn vs_main(vertex: TerrainVertex) -> VertexOutput {
+    return terrain_vertex(vertex);
+}
+
+override terrain_color_floor: f32 = 0.;
+
+// Extra tiles store static diffuse, even when the base chunk has been relit.
+// Match do_the_dynamic_light at the same corners for the shared scene pulses.
+// Keep coverage independent of brightness and reuse the static mesh.
+@vertex
+fn vs_extra_blend(vertex: TerrainVertex) -> VertexOutput {
+    var out = terrain_vertex(vertex);
+    if ((u32(camera.position.w) & 4u) == 0u) { return out; }
+    var lit = max(vertex.color.rgb, vec3f(terrain_color_floor));
+    for (var i = 0u; i < 4u; i++) {
+        let source = camera.pulses[i][0];
+        if (source.w == 0.) { break; }
+        let inner = camera.pulse_inner_radii[i];
+        let delta = source.xyz - vertex.position;
+        let dist = length(delta);
+        let outer = 1. / source.w;
+        if (inner < 0.1 || dist <= 0. || dist >= outer) { continue; }
+        let fade = saturate((outer - dist) / max(outer - inner, 0.00001));
+        let diffuse = saturate(dot(delta / dist, vertex.normal) * fade);
+        lit += (fade + diffuse) * camera.pulses[i][1].rgb;
+    }
+    out.color = vec4f(saturate(lit), vertex.color.a);
+    return out;
+}
+
+fn terrain_vertex(vertex: TerrainVertex) -> VertexOutput {
     var out: VertexOutput;
     
     let world_position = vertex.position;

@@ -263,7 +263,7 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     uniforms.wash.reindex(&uniforms.wakes);
     queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
     assert_eq!(render(&visual), still);
-    uniforms.pulses[0] = [[0., 1., 0., 0.1], [10., 0., 0., 0.]];
+    uniforms.pulses.lights[0] = [[0., 1., 0., 0.1], [10., 0., 0., 0.]];
     queue.write_buffer(&camera, 0, bytemuck::bytes_of(&uniforms));
     let flash = render(&visual);
     assert!(flash[14] > still[14]);
