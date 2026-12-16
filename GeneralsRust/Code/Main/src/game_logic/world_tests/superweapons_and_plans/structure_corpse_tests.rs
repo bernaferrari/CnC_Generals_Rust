@@ -390,6 +390,82 @@ fn collapse_phase_ocls_emit_staged_building_debris() {
 }
 
 
+/// Retail-backed gradual-transition proof: incremental damage moves the
+/// licensed `CivilianHighrise01` presentation through its authored DAMAGED
+/// and REALLYDAMAGED condition meshes instead of jumping straight to
+/// destruction art.
+#[test]
+fn retail_structure_damage_states_transition_models_gradually() {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+
+    let id = world
+        .create_object("CivilianHighrise01", Team::Neutral, Vec3::new(100.0, 0.0, 100.0))
+        .expect("create admitted retail civilian highrise");
+
+    fn presented_model(world: &mut GameLogic, id: ObjectId) -> String {
+        let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(world, 0)
+            .expect("presentation frame");
+        frame
+            .unit_render_inputs()
+            .into_iter()
+            .find(|input| input.id == id)
+            .expect("highrise render input")
+            .model_key
+            .clone()
+    }
+
+    world.update();
+    assert_eq!(
+        presented_model(&mut world, id),
+        "CBHigh01",
+        "full health selects the pristine mesh"
+    );
+
+    let maximum = world.host_object(id).unwrap().health.maximum;
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .internal_change_health(maximum * 0.4 - maximum);
+    world.update();
+    assert_eq!(
+        presented_model(&mut world, id),
+        "CBHigh01_D",
+        "crossing the damaged threshold selects the authored DAMAGED mesh"
+    );
+
+    let current = world.host_object(id).unwrap().health.current;
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .internal_change_health(maximum * 0.05 - current);
+    world.update();
+    assert_eq!(
+        presented_model(&mut world, id),
+        "CBHigh01_E",
+        "crossing the really-damaged threshold selects the authored REALLYDAMAGED mesh"
+    );
+
+    // The transition is gradual in both directions: repair returns the
+    // building to its less-damaged authored meshes instead of sticking at
+    // the worst state ever reached.
+    let current = world.host_object(id).unwrap().health.current;
+    world
+        .host_object_mut(id)
+        .unwrap()
+        .internal_change_health(maximum * 0.6 - current);
+    world.update();
+    assert_eq!(
+        presented_model(&mut world, id),
+        "CBHigh01_D",
+        "healing back above the really-damaged threshold restores the DAMAGED mesh"
+    );
+}
+
 /// Retail-backed end-to-end proof: the actual licensed `CivilianHighrise01`
 /// definition, the actual retail `ObjectCreationList.ini` collapse chains,
 /// and the production collapse/debris owners. No synthetic module values,
@@ -517,8 +593,28 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
     let mut emission_waves = 0usize;
     let mut last_debris_count = 7usize;
     let mut completed = false;
+    let mut mid_collapse_model = None;
     for _ in 0..240 {
         world.update();
+        if mid_collapse_model.is_none()
+            && world
+                .host_object(id)
+                .and_then(|object| object.structure_collapse_data.as_ref())
+                .is_some_and(|data| {
+                    data.state
+                        == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Collapsing
+                        && data.collapse_height_offset() < -5.0
+                })
+        {
+            let frame =
+                crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
+                    .expect("mid-collapse presentation frame");
+            mid_collapse_model = frame
+                .unit_render_inputs()
+                .into_iter()
+                .find(|input| input.id == id)
+                .map(|input| (input.model_key.clone(), input.position.y));
+        }
         let debris_count = world
             .objects
             .registered_values()
@@ -551,6 +647,49 @@ fn retail_collapse_content_emits_authored_debris_end_to_end() {
         .unwrap();
     assert!(data.initial_played && data.start_burst_played && data.final_played);
     assert!(data.pending_phase_ocl.is_empty());
+
+    // StructureCollapseUpdate.cpp:229-247 completion: RUBBLE clears and
+    // POST_COLLAPSE rises on the object bank, so the sunken really-damaged
+    // mesh is replaced by the authored flattened post-collapse model.
+    let post_bit = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+    let rubble_bit = crate::game_logic::host_enum_table_residual::rubble_model_bit();
+    let bank = world.host_object(id).unwrap().model_condition_bits;
+    assert!(
+        bank & (1u128 << post_bit) != 0,
+        "completion raises POST_COLLAPSE on the object bank"
+    );
+    assert!(
+        bank & (1u128 << rubble_bit) == 0,
+        "completion clears RUBBLE on the object bank"
+    );
+    let (mid_model, mid_y) = mid_collapse_model.expect("the sinking phase is observed");
+    assert_ne!(
+        mid_model.as_str(),
+        "CBHigh01_R",
+        "the post-collapse model is completion-bound, never early: {mid_model}"
+    );
+    assert!(
+        mid_y < 0.0,
+        "the sinking translation applies while collapsing, before the completion reset: {mid_y}"
+    );
+    let frame = crate::presentation_frame::PresentationFrame::try_build_from_logic(&mut world, 0)
+        .expect("presentation frame for the collapsed highrise");
+    let input = frame
+        .unit_render_inputs()
+        .into_iter()
+        .find(|input| input.id == id)
+        .expect("collapsed highrise render input");
+    assert_eq!(
+        input.model_key, "CBHigh01_R",
+        "CivilianHighrise01 authors POST_COLLAPSE = CBHigh01_R; the projection selects it"
+    );
+    // StructureCollapseUpdate.cpp:243-246 resets the instance translation at
+    // completion: the flattened rubble mesh sits at ground level instead of
+    // staying sunk 81 units under it with the collapsed tower.
+    assert_eq!(
+        input.position.y, 0.0,
+        "completion resets the presentation sink so the rubble mesh is visible"
+    );
 }
 
 #[test]
@@ -604,6 +743,8 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
             .any(|name| name == "FinalChunk"),
         "the restored collapse must execute its remaining FINAL OCL"
     );
+    let post_bit = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+    let rubble_bit = crate::game_logic::host_enum_table_residual::rubble_model_bit();
     for owner in [&world, &restored] {
         assert!(
             owner
@@ -614,7 +755,30 @@ fn save_restore_mid_collapse_continues_phase_ocl_debris() {
                         == crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
                 })
         );
+        let bank = owner.host_object(id).unwrap().model_condition_bits;
+        assert!(
+            bank & (1u128 << post_bit) != 0,
+            "completion raises POST_COLLAPSE in live and restored worlds alike"
+        );
+        assert!(bank & (1u128 << rubble_bit) == 0);
     }
+
+    // A post-completion save must round-trip the event-driven bank: unlike
+    // DAMAGED/REALLYDAMAGED, POST_COLLAPSE cannot be re-derived from health.
+    let post_snapshot = builder.create_world_snapshot(&world).unwrap();
+    let post_encoded = generals_save::codec::encode(&post_snapshot).unwrap();
+    let post_decoded = decode_bincode_world_snapshot(&post_encoded).unwrap();
+    let (mut completed_world, completed_id) = collapse_debris_owner_world();
+    builder
+        .restore_from_snapshot(&post_decoded, &mut completed_world)
+        .unwrap();
+    assert_eq!(completed_id, id);
+    let bank = completed_world.host_object(id).unwrap().model_condition_bits;
+    assert!(
+        bank & (1u128 << post_bit) != 0,
+        "POST_COLLAPSE survives a post-completion save/load round-trip"
+    );
+    assert!(bank & (1u128 << rubble_bit) == 0);
 }
 
 fn lethal_owner(collapse: bool) -> (GameLogic, ObjectId, Option<ObjectId>) {
@@ -755,7 +919,25 @@ fn exercise_retained_body(publish_frames: bool) {
                 data.pending_phase_fx.is_empty(),
                 "phase output is consumed by the live driver"
             );
-            assert!(object.presentation_collapse_height_offset() < -1.0);
+            // StructureCollapseUpdate.cpp:243-246 resets the instance
+            // translation at completion: the flattened POST_COLLAPSE mesh sits
+            // at ground level while the machine height stays clamped at the
+            // tower depth (fixture GeometryHeight = 50).
+            assert_eq!(
+                object.presentation_collapse_height_offset(),
+                0.0,
+                "completion resets the presentation sink so the rubble mesh is visible"
+            );
+            assert!(
+                (data.collapse_height_offset() - -data.building_height).abs() < 1e-3,
+                "machine height stays clamped at the template-geometry depth: {}",
+                data.collapse_height_offset()
+            );
+            let post = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+            assert!(
+                object.model_condition_bits & (1u128 << post) != 0,
+                "the lethal collapse path raises POST_COLLAPSE at completion"
+            );
         } else {
             let data = object.structure_topple_data.as_ref().unwrap();
             assert!(data.start_fx_played && data.done_fx_played);

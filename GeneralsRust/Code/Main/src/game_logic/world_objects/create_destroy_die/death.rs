@@ -1637,6 +1637,31 @@ impl GameLogic {
         }
     }
 
+    /// C++ StructureCollapseUpdate completion side effects owned by the
+    /// world: stop BoneFX particle production and rewrite the orientation so
+    /// the transform notification reaches every observer. The POST_COLLAPSE
+    /// model-condition transition itself is Object state and already happened
+    /// inside the collapse tick; body particle systems re-evaluate through
+    /// the frame-driven body runtime.
+    pub(in crate::game_logic) fn finish_owned_structure_collapse(
+        &mut self,
+        id: ObjectId,
+        presentation_effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        if let Some(object) = self.objects.get_mut(&id) {
+            let effects = &mut presentation_effects.reborrow_for_world(
+                &mut self.partition_manager,
+                &self.host_trigger_world,
+                &self.team_factory,
+            );
+            if let Some(bfx) = object.bone_fx_damage.as_mut() {
+                bfx.stop_all_bone_fx_with_owner(effects);
+            }
+            let orientation = object.get_orientation();
+            object.set_orientation_with_effects(orientation, effects);
+        }
+    }
+
     fn try_begin_structure_die_with_override(
         &mut self,
         id: ObjectId,

@@ -180,8 +180,16 @@ impl Object {
         if !done {
             return false;
         }
-        // C++ StructureCollapseUpdate.cpp:221-247 enters DONE and sleeps.
-        // Completion changes presentation; another authored Die module owns deletion.
+        // C++ StructureCollapseUpdate.cpp:229-247 completion: the drawable
+        // clears RUBBLE and sets POST_COLLAPSE so the sunken really-damaged
+        // mesh is replaced by the authored flattened post-collapse model.
+        // Bone-FX retirement, the transform-notification orientation rewrite
+        // and body-particle refresh belong to the owning world; deletion
+        // remains with the authored Die modules.
+        self.model_condition_bits &=
+            !(1u128 << crate::game_logic::host_enum_table_residual::rubble_model_bit());
+        self.model_condition_bits |=
+            1u128 << crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
         true
     }
 
@@ -230,7 +238,21 @@ impl Object {
     pub fn presentation_collapse_height_offset(&self) -> f32 {
         self.structure_collapse_data
             .as_ref()
-            .map(|d| d.collapse_height_offset())
+            .map(|d| {
+                // C++ StructureCollapseUpdate.cpp:243-246 resets the instance
+                // translation to zero at completion: the flattened POST_COLLAPSE
+                // rubble mesh sits at ground level instead of staying sunk with
+                // the collapsed tower. The machine's serialized current_height
+                // remains clamped; only the presentation translation resets.
+                if matches!(
+                    d.state,
+                    crate::game_logic::host_structure_collapse::HostStructureCollapseState::Done
+                ) {
+                    0.0
+                } else {
+                    d.collapse_height_offset()
+                }
+            })
             .unwrap_or(0.0)
     }
 

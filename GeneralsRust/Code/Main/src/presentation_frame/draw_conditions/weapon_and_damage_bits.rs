@@ -118,14 +118,14 @@ impl DrawConditionFacts {
             if self.second_life {
                 bits |= 1u128 << life_b;
             }
-            // A real StructureTopple update sets POST_COLLAPSE only in its
-            // completion phase and clears RUBBLE while Body remains dead.
-            if self.structure_topple_matrix.is_some() {
-                if self.model_condition_bits & (1u128 << post_b) != 0 {
-                    bits |= 1u128 << post_b;
-                    bits &=
-                        !(1u128 << crate::game_logic::host_enum_table_residual::rubble_model_bit());
-                }
+            // StructureTopple and StructureCollapse completion are the only
+            // object-bank POST_COLLAPSE producers; both clear RUBBLE while
+            // Body remains dead. The body-state derivation above re-stamps
+            // RUBBLE from hit points, so completion must override it here.
+            if self.model_condition_bits & (1u128 << post_b) != 0 {
+                bits |= 1u128 << post_b;
+                bits &=
+                    !(1u128 << crate::game_logic::host_enum_table_residual::rubble_model_bit());
             } else if self.is_structure
                 && self.destroyed
                 && self.body_damage_state >= BodyDamageType::Rubble.ordinal()

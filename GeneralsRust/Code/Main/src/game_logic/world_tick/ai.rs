@@ -730,7 +730,7 @@ impl GameLogic {
                     let collapse_birth = (obj.visual_object_generation, self.visual_world_epoch);
                     let mut collapse_phase_ocls = Vec::new();
                     #[cfg(feature = "game_client")]
-                    let _completed = Self::with_object_fx_services(
+                    let completed = Self::with_object_fx_services(
                         &mut self.session_view,
                         &mut self.queued_audio_events,
                         fx_player,
@@ -765,7 +765,7 @@ impl GameLogic {
                         },
                     );
                     #[cfg(not(feature = "game_client"))]
-                    let _completed = {
+                    let completed = {
                         let completed = obj.tick_structure_collapse(self.frame, &self.logic_random);
                         collapse_phase_ocls = obj
                             .structure_collapse_data
@@ -784,6 +784,14 @@ impl GameLogic {
                         if !self.spawn_identity_matches(object_id, collapse_birth.0, collapse_birth.1) {
                             continue;
                         }
+                        let Some(reborrowed) = self.objects.get_mut(&object_id) else {
+                            continue;
+                        };
+                        obj = reborrowed;
+                    }
+                    if completed {
+                        let _ = obj;
+                        self.finish_owned_structure_collapse(object_id, presentation_effects);
                         let Some(reborrowed) = self.objects.get_mut(&object_id) else {
                             continue;
                         };

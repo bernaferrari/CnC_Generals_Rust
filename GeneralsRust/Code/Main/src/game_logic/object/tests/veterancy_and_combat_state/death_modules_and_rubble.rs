@@ -857,7 +857,27 @@ fn structure_collapse_on_lethal() {
         !b.status.destroyed,
         "animation DONE must not manufacture destruction"
     );
-    assert!(b.presentation_collapse_height_offset() < -1.0);
+    // StructureCollapseUpdate.cpp:229-247 completion: the instance translation
+    // resets to zero so the flattened POST_COLLAPSE mesh sits at ground level,
+    // while the serialized machine height remains clamped at the tower depth.
+    assert_eq!(b.presentation_collapse_height_offset(), 0.0);
+    assert!(
+        b.structure_collapse_data
+            .as_ref()
+            .unwrap()
+            .collapse_height_offset()
+            <= -20.0 + 1e-3
+    );
+    let post = crate::game_logic::host_enum_table_residual::post_collapse_model_bit();
+    let rubble = crate::game_logic::host_enum_table_residual::rubble_model_bit();
+    assert!(
+        b.model_condition_bits & (1u128 << post) != 0,
+        "completion raises POST_COLLAPSE on the object bank"
+    );
+    assert!(
+        b.model_condition_bits & (1u128 << rubble) == 0,
+        "completion clears RUBBLE on the object bank"
+    );
 }
 
 #[test]
