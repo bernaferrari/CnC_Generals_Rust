@@ -234,6 +234,7 @@ fn sprite_shader(system: &ParticleSystem) -> FieldShader {
 pub(super) struct PreparedParticleBatch {
     heat: Option<HeatSource>,
     impact: Option<Impact>,
+    plume_base: Option<f32>,
     emits_heat: bool,
     pub(super) shader_type: ParticleShaderType,
     pub(super) field: FieldShader,
@@ -697,6 +698,7 @@ impl ParticleRenderFrame {
         if !batch.vertices.is_empty() {
             self.batches.push(PreparedParticleBatch {
                 heat: HeatSource::from_system(system),
+                plume_base: matches!(field, FieldShader::Plume { .. }).then(|| system.position().z),
                 emits_heat: matches!(system.template().artwork_shader, FieldShader::Combustion { .. }),
                 impact: if matches!(field, FieldShader::Burst { .. }) && system.template().field_shader == FieldShader::Auto {
                     let structure = system.template().name().get(..9).is_some_and(|s| s.eq_ignore_ascii_case("Structure"));
@@ -1080,6 +1082,22 @@ mod owned_info_tests {
         assert!(settling.alpha > 0. && settling.alpha < late.alpha);
         let fine = draw(55, Sand, None, false, false, 1)[1].vertices[0];
         assert!(fine.alpha > 0. && fine.alpha < settling.alpha && fine.color[3] == 0.);
+        let mut air = crate::terrain::terrain_visual::SurfaceAirflow::default();
+        air.wind = glam::Vec2::X;
+        let drift = |age| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            frame.batches = draw(age, Sand, None, false, false, 1);
+            let x = frame.batches[1].vertices[0].position[0];
+            frame.apply_airflow(&air, |_, _| true);
+            frame.batches[1].vertices[0].position[0] - x
+        };
+        assert!(drift(65) > drift(55) && drift(55) > 0.);
+        assert_eq!(draw(64, Turf, None, false, false, 1).len(), 1);
+        assert_eq!(draw(64, Sand, None, false, false, 1).len(), 2);
+        assert_eq!(draw(75, Sand, None, false, false, 1).len(), 1);
         assert_eq!(draw(90, Sand, None, false, false, 1).len(), 1);
         let soil = draw(4, Soil, None, false, false, 1)[1].vertices[0];
         let turf = draw(4, Turf, None, false, false, 1)[1].vertices[0];
@@ -1249,6 +1267,33 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn smoke_can_escape_beyond_a_deck_edge_without_moving_the_emitter() {
+        let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        let sample = |x| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [x, 5., 21.];
+            v.size = [12.; 2];
+            frame.shelter_plumes(|from, to| {
+                assert!(from.z < 10. && to.z > 21.);
+                (from.x < 5.).then_some(crate::effects::particle_manager::DeckHit {
+                    point: from.with_z(10.), normal: -Vec3::Z,
+                })
+            });
+            frame.batches[0].vertices[0]
+        };
+        let under = sample(0.);
+        assert!(under.position[2] < 10. && under.ceiling_plane[2] < 0.);
+        let clear = sample(6.);
+        assert_eq!(clear.position[2], 21.);
+        assert_eq!(clear.ceiling_plane, [0., 0., 0., 1.]);
+        assert_eq!(smoke.particles()[0].position.z, 7.);
+    }
+
+    #[test]
     fn wind_checks_intervening_banks_and_carries_rising_smoke_over_them() {
         let smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
         let mut air = crate::terrain::terrain_visual::SurfaceAirflow::default();
@@ -1298,8 +1343,32 @@ mod owned_info_tests {
         assert_eq!(sample(0.7, 37., 80.), origin);
         let moved = sample(0.7, 37., 0.);
         assert!(moved[0] > origin[0]);
-        assert_eq!(moved[1..], origin[1..]);
+        assert_eq!(moved[1], origin[1]);
+        assert!(moved[2] < origin[2]);
         assert_eq!(sample(0.7, 37., 0.), moved);
+    }
+
+    #[test]
+    fn rotor_center_disperses_smoke_even_without_lateral_flow() {
+        let mut smoke = impact_sprite("SmokeSmall", "EXCloud01.tga", ParticleShaderType::Alpha, false);
+        smoke.particles_mut()[0].alpha = 1.;
+        let sample = |radius, floor| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&smoke], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("RNG"),
+            );
+            let mut sources = [[0.; 4]; 4];
+            sources[0] = [3., 28., 5., radius];
+            let air = crate::terrain::terrain_visual::SurfaceAirflow::test_sources(sources);
+            frame.apply_airflow(&air, |_, to| to.z >= floor);
+            frame.batches[0].vertices[0]
+        };
+        let quiet = sample(0., 0.);
+        assert_eq!(quiet, sample(-50., 0.));
+        let mixed = sample(50., 0.);
+        assert!(mixed.position[2] < 7. && mixed.alpha < quiet.alpha);
+        assert!(mixed.size[0] > quiet.size[0] && mixed.size[1] < quiet.size[1]);
+        assert_eq!(sample(50., 7.).position, quiet.position);
     }
 
     #[test]
@@ -1856,6 +1925,8 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     let backdrop = std::cell::Cell::new(Color::BLACK);
     let soft = std::cell::Cell::new(false);
     let occluder = std::cell::Cell::new(1.0_f32);
+    let sediment_only = std::cell::Cell::new(false);
+    let ceiling = std::cell::Cell::new(false);
     let mut draw = |remaining, style, name: &str| {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.field_shader = style;
@@ -1920,6 +1991,17 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         if hillside.get() {
             frame.soften_ground_contacts(|_, _| (0.5, [0., 0.8, 0.6]));
         }
+        if sediment_only.get() {
+            // Frame the cloud alone in the identity camera. Leave actual
+            // shader time, pigment and optical density untouched.
+            frame.batches.retain(|batch| batch.soil_cloud());
+            let v = &mut frame.batches[0].vertices[0];
+            v.position = [0., 0., 0.5];
+            v.size = [1.5; 2];
+        }
+        if ceiling.get() {
+            frame.batches[0].vertices[0].ceiling_plane = [0., -4., 0., 0.];
+        }
         let first = frame.batches[0].vertices[0];
         frame.batches[0].vertices.resize(copies.get(), first);
         frame.scatter.lights[..preceding.get()].fill(ScatterLight {
@@ -1966,6 +2048,11 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
     };
     if std::env::var_os("GENERALS_BASE_DIR").is_some() {
         let ignition = draw(89, FieldShader::Auto, "MortarDust");
+        ceiling.set(true);
+        let sheltered = draw(89, FieldShader::Auto, "MortarDust");
+        ceiling.set(false);
+        let coverage = |data: &[u8]| data.chunks_exact(4).filter(|px| px[0] > 0).count();
+        assert!((1..coverage(&ignition)).contains(&coverage(&sheltered)));
         let cooling = draw(55, FieldShader::Auto, "MortarDust");
         assert_eq!(ignition, draw(89, FieldShader::Auto, "MortarDust"));
         let peak = |image: &[u8]| image.chunks_exact(4).map(|p| p[0]).max().unwrap();
@@ -1982,6 +2069,11 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert!(gain > 0);
         light.set(ScatterLight::default());
         assert_eq!(cooling, draw(55, FieldShader::Auto, "MortarDust"));
+        sediment_only.set(true);
+        let suspended = draw(35, FieldShader::Auto, "MortarDebris");
+        let thinning = draw(25, FieldShader::Auto, "MortarDebris");
+        assert!(peak(&suspended) > peak(&thinning) && peak(&thinning) > 0);
+        sediment_only.set(false);
         let chip = draw(70, FieldShader::Auto, "MortarDebris");
         let area = chip.chunks_exact(4).filter(|px| px[0] > 0).count();
         assert!((30..16000).contains(&area), "unexpected grain footprint: {area}");

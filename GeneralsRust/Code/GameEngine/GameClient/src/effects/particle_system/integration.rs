@@ -1,5 +1,5 @@
 //! One-particle integration and owned removal continuation.
-use super::{ParticleSurface, ParticleSurfaceQuery, Particle, ParticleShaderType, ParticleSystem, Vec3, WindMotion};
+use super::{ParticleTerrain, ParticleSurface, ParticleSurfaceQuery, Particle, ParticleShaderType, ParticleSystem, Vec3, WindMotion};
 
 /// Operation-local particle integration; cached values match the original loop.
 pub(crate) struct ParticleIntegrationCursor {
@@ -107,7 +107,7 @@ impl ParticleSystem {
     pub(in crate::effects) fn step_particle_integration(
         &mut self,
         cursor: &mut ParticleIntegrationCursor,
-        ground: Option<&ParticleSurfaceQuery<'_>>,
+        ground: Option<ParticleTerrain<'_>>,
     ) -> ParticleIntegrationStep {
         let Some(particle) = self.particles.get_mut(cursor.index) else {
             return ParticleIntegrationStep::Complete;
@@ -131,8 +131,8 @@ impl ParticleSystem {
                     .expect("updated particle exists"),
             );
         }
-        if let Some(sample) = ground {
-            particle.resolve_grit_contact(cursor.drift_velocity, sample);
+        if let Some(terrain) = ground {
+            particle.resolve_terrain_contact(cursor.drift_velocity, terrain);
         }
         cursor.index += 1;
         ParticleIntegrationStep::Alive
@@ -145,9 +145,35 @@ impl Particle {
         (self.personality.wrapping_mul(0x9e37_79b9) >> 16) as f32 / 65536.
     }
 
+    fn resolve_terrain_contact(&mut self, drift: Vec3, terrain: ParticleTerrain<'_>) {
+        let start = self.last_position;
+        let travel = self.position - start;
+        if let Some(hit) = (terrain.crossing)(start, self.position) {
+            if hit.normal.z < 0. {
+                // Keep the grain outside the support probe's 0.05 tolerance.
+                // Shed speed into the underside without declaring a landing.
+                self.position = hit.point + hit.normal * 0.08;
+                let inward = travel.dot(hit.normal).min(0.);
+                let along = travel - hit.normal * inward;
+                self.velocity = along * 0.46 - hit.normal * (0.16 * inward) - drift;
+                self.resting_normal = None;
+            } else {
+                // Stop the floor sweep at the deck, including a narrow span
+                // crossed between two regular ground samples.
+                self.position = hit.point;
+            }
+        }
+        self.sweep_grit(drift, terrain.surface, travel);
+    }
+
+    #[cfg(test)]
+    fn resolve_grit_contact(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>) {
+        self.sweep_grit(drift, sample, self.position - self.last_position);
+    }
+
     // Source particle coordinates are Z-up. Resolve after gravity, drift and
     // wind, before the manager publishes the new position to child emitters.
-    fn resolve_grit_contact(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>) {
+    fn sweep_grit(&mut self, drift: Vec3, sample: &ParticleSurfaceQuery<'_>, incoming: Vec3) {
         let start = self.last_position;
         let travel = self.position - start;
         // Subdivide long horizontal moves so a fast clump cannot skip a crest.
@@ -193,7 +219,7 @@ impl Particle {
                 || (steps == 1 && floor.height - hit.z < 0.32
                     && surface(start).is_some_and(|s| (start.z - s.height).abs() < 0.01))
             {
-                self.land_grit(hit, floor, travel, drift);
+                self.land_grit(hit, floor, incoming, drift);
                 return;
             }
             for _ in 0..5 {
@@ -206,7 +232,7 @@ impl Particle {
                     floor = s;
                 }
             }
-            self.land_grit(hit, floor, travel, drift);
+            self.land_grit(hit, floor, incoming, drift);
             return;
         }
 

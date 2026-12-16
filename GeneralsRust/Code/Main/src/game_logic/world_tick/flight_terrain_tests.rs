@@ -462,6 +462,13 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
         assert!(clear(&terrain, 45.));
         let grid = &world.pathfinding_system.grid;
         let above = Vec3::new(30., 40., 21.);
+        let below = above.with_z(3.);
+        let high = above.with_z(60.);
+        let up = grid.particle_deck_crossing(&terrain, below, high).unwrap();
+        let down = grid.particle_deck_crossing(&terrain, high, below).unwrap();
+        assert!(up.point.abs_diff_eq(above.with_z(20.), 1e-4));
+        assert!(up.normal.z < 0. && down.normal.abs_diff_eq(-up.normal, 1e-5));
+        assert!(grid.particle_deck_crossing(&terrain, below.with_x(45.), high.with_x(45.)).is_none());
         let plane = grid.particle_surface(&terrain, above);
         assert!((plane.height - 20.).abs() < 1e-4, "live deck height {}", plane.height);
         assert!(plane.normal.abs_diff_eq(Vec3::new(0., -0.5, 1.).normalize(), 1e-5));
@@ -473,6 +480,7 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
         let mut terrain = owner.write().unwrap();
         terrain.for_each_bridge_mut(|b| b.bridge_info_mut().cur_damage_state = BodyDamageType::Rubble);
         assert!(clear(&terrain, 30.));
+        assert!(grid.particle_deck_crossing(&terrain, below, high).is_none());
         assert_eq!(grid.particle_surface(&terrain, above).height, 0.);
     });
 }

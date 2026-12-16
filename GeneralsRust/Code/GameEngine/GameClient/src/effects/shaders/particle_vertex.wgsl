@@ -10,6 +10,7 @@ struct ParticleInstance {
     @location(5) alpha: f32,
     @location(8) billboard: f32,
     @location(9) contact_plane: vec4<f32>,
+    @location(10) ceiling_plane: vec4f,
 };
 
 struct BillboardVertex {
@@ -27,6 +28,7 @@ struct VertexOutput {
     @location(6) soft_depth: vec3f,
     @location(5) cap_zw: vec2f,
     @location(7) scatter_pos: vec3f,
+    @location(8) overhead: f32,
 };
 
 fn expand_particle(
@@ -87,6 +89,7 @@ fn expand_particle(
     output.world_position = world_pos;
     let band = select(0.0, clamp(0.22 * particle.size.y, 0.1, 42.0), particle.billboard > 0.5);
     output.soft_depth = vec3f(uniforms.projection_matrix[2].zw, band);
+    output.overhead = dot(particle.ceiling_plane, vec4f(offset, 1.0));
     output.clearance = dot(particle.contact_plane, vec4f(offset, 1.0));
 
     return output;
@@ -113,6 +116,7 @@ fn trail_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOu
     out.color = particle.color;
     out.alpha = particle.alpha;
     out.world_position = world;
+    out.overhead = 1.;
     out.clearance = dot(particle.contact_plane, vec4f(offset, 1.0));
     return out;
 }
@@ -126,6 +130,7 @@ fn vs_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
 fn vs_hot_trail(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput {
     var out = trail_sprite(vertex, particle);
     out.color = vec4f(mix(particle.contact_plane.xyz, particle.color.rgb, vertex.tex_coord.x), particle.color.a);
+    out.overhead = 1.;
     out.clearance = 1.;
     return out;
 }
@@ -209,6 +214,7 @@ fn scatter_sprite(vertex: BillboardVertex, particle: ParticleInstance) -> Vertex
         * (1.0 - saturate(particle.contact_plane.w));
     puff.position.z += lift;
     puff.contact_plane.w += lift * particle.contact_plane.z;
+    puff.ceiling_plane.w += lift * particle.ceiling_plane.z;
     let base = expand_particle(vertex, puff);
     var output = expand_soft(base, vertex, puff);
     // Store the skylight direction in sprite coordinates. A rolling
@@ -233,6 +239,8 @@ fn vs_plume(vertex: BillboardVertex, particle: ParticleInstance) -> VertexOutput
     let age = saturate(particle.uv_rect.z);
     let spread = 1. + (0.16 + 0.38 * soot + 0.19 * age) * saturate(particle.billboard);
     puff.size *= spread;
-    puff.alpha *= (1. - smoothstep(0.68, 1., age)) / (spread * spread);
+    // Authored alpha and spreading already thin the cloud. Only feather
+    // the final frames here to avoid fading the same smoke three times.
+    puff.alpha *= (1. - smoothstep(0.70, 0.98, age)) / (spread * spread);
     return scatter_sprite(vertex, puff);
 }

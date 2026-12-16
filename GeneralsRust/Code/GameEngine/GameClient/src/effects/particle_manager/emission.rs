@@ -17,7 +17,7 @@ impl ParticleSystemManager {
         &mut self,
         id: ParticleSystemId,
         frame: u32,
-        ground: Option<&ParticleSurfaceQuery<'_>>,
+        ground: Option<ParticleTerrain<'_>>,
     ) -> Result<(), ParticleSystemError> {
         use crate::effects::particle_system::ParticleIntegrationStep;
         let system = self

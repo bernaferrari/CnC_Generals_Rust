@@ -7,6 +7,7 @@ struct VertexOutput {
     @location(1) color: vec4<f32>,
     @location(2) alpha: f32,
     @location(3) world_position: vec3<f32>,
+    @location(8) overhead: f32,
     @location(4) clearance: f32,
     @location(5) sky_dir: vec2f,
     @location(6) soft_depth: vec3f,

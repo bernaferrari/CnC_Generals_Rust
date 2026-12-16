@@ -5,7 +5,7 @@ use game_engine::common::ascii_string::AsciiString;
 use generals_sim::terrain::TerrainGeometry;
 
 #[cfg(feature = "game_client")]
-use game_client::effects::particle_manager::ParticleSurface;
+use game_client::effects::particle_manager::{DeckHit, ParticleSurface};
 #[cfg(feature = "game_client")]
 use game_client::terrain::scorch_mesh::ImpactSurface;
 
@@ -172,32 +172,54 @@ impl PathfindingGrid {
             return false;
         }
 
-        // A segment starting on the plane may leave it or move along it.
-        // Test the crossing point even when both ends miss a narrow span.
-        let crossing = |a: Vec3, b: Vec3, c: Vec3| {
+        self.particle_deck_crossing(terrain, from, to).is_none()
+    }
+
+    /// Sweep the finite spans in the same world used for floor selection.
+    /// A segment starting on a deck may leave it. List order breaks ties.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn particle_deck_crossing(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        from: Vec3,
+        to: Vec3,
+    ) -> Option<DeckHit> {
+        let mut first = None;
+        let mut limit = f32::INFINITY;
+        let mut visit = |a: Vec3, b: Vec3, c: Vec3, contains: &dyn Fn(Vec3) -> bool| {
             let normal = (b - a).cross(c - a);
             let start = normal.dot(from - a);
             let end = normal.dot(to - a);
             if start == 0. || (start > 0. && end > 0.) || (start < 0. && end < 0.) {
-                return None;
+                return;
             }
-            Some(from.lerp(to, start / (start - end)))
+            let t = start / (start - end);
+            if !(0. ..=1.).contains(&t) || t >= limit {
+                return;
+            }
+            let point = from.lerp(to, t);
+            if contains(point) {
+                limit = t;
+                first = Some(DeckHit { point, normal: normal.normalize() * start.signum() });
+            }
         };
         let geometry = terrain.geometry();
         if geometry.height_map.has_height_map() {
-            return !geometry.bridges.iter().any(|bridge| {
+            for bridge in geometry.bridges.iter() {
                 let info = bridge.get_bridge_info();
-                info.cur_damage_state != generals_sim::object::BodyDamageType::Rubble
-                    && crossing(info.from_left, info.from_right, info.to_left)
-                        .is_some_and(|hit| bridge.is_point_on_bridge(&hit))
-            });
+                if info.cur_damage_state != generals_sim::object::BodyDamageType::Rubble {
+                    visit(info.from_left, info.from_right, info.to_left, &|p| bridge.is_point_on_bridge(&p));
+                }
+            }
+        } else {
+            let swap = |v: Vec3| Vec3::new(v.x, v.z, v.y);
+            for b in self.linked_flight_bridges().filter(|b| !b.destroyed) {
+                visit(swap(b.from_left), swap(b.from_right), swap(b.to_left), &|p| {
+                    flight_point_on_bridge(swap(p), &[b.from_left, b.from_right, b.to_right, b.to_left])
+                });
+            }
         }
-        !self.linked_flight_bridges().any(|b| {
-            !b.destroyed && crossing(swap(b.from_left), swap(b.from_right), swap(b.to_left))
-                .is_some_and(|hit| flight_point_on_bridge(
-                    swap(hit), &[b.from_left, b.from_right, b.to_right, b.to_left],
-                ))
-        })
+        first
     }
 
     /// Particle coordinates are Z-up. Use the same healthy support selection as

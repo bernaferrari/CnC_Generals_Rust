@@ -47,10 +47,11 @@ impl NativeParticleFrame {
     pub(crate) fn soften_surface_contacts(
         &mut self,
         sample: impl Fn(Vec3) -> game_client::effects::particle_manager::ParticleSurface,
+        crossing: impl Fn(Vec3, Vec3) -> Option<game_client::effects::particle_manager::DeckHit>,
     ) {
-        self.scene.soften_surface_contacts(&sample);
-        if let Some(mirror) = &mut self.mirror {
-            mirror.soften_surface_contacts(sample);
+        for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
+            frame.shelter_plumes(&crossing);
+            frame.soften_surface_contacts(&sample);
         }
     }
 

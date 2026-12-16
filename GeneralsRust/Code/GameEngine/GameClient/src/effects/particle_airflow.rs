@@ -52,6 +52,39 @@ fn trace_drift(
 }
 
 impl ParticleRenderFrame {
+    /// Test the vertical column at the puff's current footprint. A puff
+    /// drifting out from under a finite deck can rise again at the edge.
+    pub fn shelter_plumes(
+        &mut self,
+        crossing: impl Fn(Vec3, Vec3) -> Option<crate::effects::particle_manager::DeckHit>,
+    ) {
+        if self.uniforms.source_z_up == 0 {
+            return;
+        }
+        for batch in &mut self.batches {
+            let Some(base) = batch.plume_base else { continue };
+            if !matches!(batch.field, FieldShader::Plume { .. }) {
+                continue;
+            }
+            for v in &mut batch.vertices {
+                if v.billboard < 0.5 { continue; }
+                let center = Vec3::from(v.position);
+                // Include the spread and lift that the vertex shader adds.
+                let reach = v.size[0].max(v.size[1]) * 1.5;
+                if center.z + reach <= base { continue; }
+                let Some(hit) = crossing(center.with_z(base), center + Vec3::Z * reach) else {
+                    continue;
+                };
+                if hit.normal.z >= -0.1 { continue; }
+                let gap = (hit.point.z - base).max(0.);
+                let band = (v.size[1] * 0.18).clamp(0.4, 12.).min(gap * 0.35).max(0.01);
+                v.position[2] = center.z.min(hit.point.z - band);
+                let gradient = hit.normal / band;
+                v.ceiling_plane = gradient.extend(gradient.dot(Vec3::from(v.position) - hit.point)).to_array();
+            }
+        }
+    }
+
     /// Offset the disposable render sample, never the emitter or simulation.
     /// Legacy particles are Z-up, while visible disturbance sources are Y-up.
     pub fn apply_airflow(&mut self, air: &SurfaceAirflow, clear: impl Fn(glam::Vec3, glam::Vec3) -> bool) {
@@ -66,22 +99,39 @@ impl ParticleRenderFrame {
                 FieldShader::Plume { .. } => 0.85,
                 _ => continue,
             };
+            // Sediment has a second phase after the initial column falls.
+            // Keep advecting the cooled fines through that entire interval.
+            let end_age = if batch.soil_cloud() { 2. } else { 1. };
             for v in &mut batch.vertices {
                 if v.billboard <= 0.5 {
                     continue;
                 }
                 let [x, y, height] = v.position;
-                let flow = air.velocity(Vec2::new(x, y), height);
-                let age = v.uv_rect[2].clamp(0., 1.);
-                let drift = flow * (response * age * v.size[0].min(38.));
-                // Keep the authored rise. Wind can carry smoke over a bank
-                // once it clears the crest, but never lift it onto the bank.
+                let flow = air.sample(Vec2::new(x, y), height);
+                let age = v.uv_rect[2].clamp(0., end_age);
+                let drift = flow.lateral * (response * age * v.size[0].min(38.));
+                // Advect across open space before testing the downward path.
                 let origin = Vec2::new(x, y);
                 let (end, _, _) = trace_drift(origin, height, drift, |p, z, _| {
                     // Test the whole prefix, including during contact refinement.
                     clear(origin.extend(z), p.extend(z)).then_some(z)
                 });
                 v.position = [end.x, end.y, height];
+                if flow.downwash > 0. && matches!(batch.field, FieldShader::Plume { .. }) {
+                    let mix = flow.downwash * (age * 3.).min(1.);
+                    // Spread along the receiving surface even when a bank
+                    // arrests the descent. Thin the puff as its area grows.
+                    let scale = [1. + 0.64 * mix, 1. - 0.20 * mix];
+                    let drop = v.size[1].min(38.) * 0.30 * mix;
+                    let start = end.extend(height);
+                    let target = start - Vec3::Z * drop;
+                    if clear(start, target) {
+                        v.position[2] = target.z;
+                    }
+                    v.size[0] *= scale[0];
+                    v.size[1] *= scale[1];
+                    v.alpha /= scale[0] * scale[1] * (1. + 0.45 * mix);
+                }
             }
         }
     }
@@ -153,6 +203,7 @@ impl ParticleRenderFrame {
         let dust = PreparedParticleBatch {
             heat: None,
             impact: None,
+            plume_base: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,
             field: FieldShader::Plume {

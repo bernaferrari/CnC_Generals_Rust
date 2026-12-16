@@ -2801,7 +2801,10 @@ impl CnCGameEngine {
                         });
                     }
                 }
-                frame.soften_surface_contacts(|pos| contact(pos).plane);
+                frame.soften_surface_contacts(
+                    |pos| contact(pos).plane,
+                    |from, to| grid.particle_deck_crossing(&terrain, from, to),
+                );
             }
         }
         #[cfg(feature = "game_client")]

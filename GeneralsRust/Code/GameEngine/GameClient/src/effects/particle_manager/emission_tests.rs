@@ -604,11 +604,14 @@ fn beach_grit_returns_to_terrain_and_loses_energy_without_shortening_its_lifetim
     let mut lifecycle = NativeParticleObjectLifecycle {
         object_is_live: &|_| true,
         object_pose: &|_| None,
-        surface: &|p| Some(ParticleSurface {
-            height: ground(p),
-            normal: Vec3::new(-0.1, 0., 1.).normalize(),
-            water: None,
-        }),
+        terrain: ParticleTerrain {
+            surface: &|p| Some(ParticleSurface {
+                height: ground(p),
+                normal: Vec3::new(-0.1, 0., 1.).normalize(),
+                water: None,
+            }),
+            crossing: &|_, _| None,
+        },
         attached_object_lost: &mut |_, _, _| {},
     };
     let mut rebound = false;

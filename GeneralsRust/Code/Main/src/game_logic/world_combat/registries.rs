@@ -477,7 +477,13 @@ impl crate::game_logic::GameLogic {
         let mut lifecycle = game_client::effects::particle_manager::NativeParticleObjectLifecycle {
             object_is_live: &exists,
             object_pose: &pose,
-            surface: &ground,
+            terrain: game_client::effects::particle_manager::ParticleTerrain {
+                surface: &ground,
+                crossing: &|from, to| {
+                    let terrain = terrain.read().unwrap_or_else(|error| error.into_inner());
+                    grid.particle_deck_crossing(&terrain, from, to)
+                },
+            },
             attached_object_lost: &mut lost,
         };
         let physics = &mut self.host_physics_visuals;

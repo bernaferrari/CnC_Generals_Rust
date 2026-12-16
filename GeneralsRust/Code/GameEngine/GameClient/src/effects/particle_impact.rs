@@ -13,7 +13,7 @@ pub(super) enum Impact {
 }
 
 // Cooling and overlap share the expansion clock. Suspended fines last
-// twice as long as the initial column, independently of grain contact.
+// beyond the initial column, independently of grain contact.
 fn plume_phase(age: u32) -> f32 {
     age as f32 / 45.
 }
@@ -183,7 +183,10 @@ impl Soil {
     ) -> Option<PreparedParticleBatch> {
         let phase = plume_phase(age);
         let load = self.pickup + self.bound;
-        if phase >= 2. || load == 0. {
+        // Loose fines outlast bound soil. A concentrated group can sustain
+        // a longer tail, but a lone puff should clear shortly after landing.
+        let elapsed = phase / (1.32 + 0.66 * self.pickup + 0.33 * (scale - 1.).clamp(0., 1.));
+        if elapsed >= 1. || load == 0. {
             return None;
         }
         let swell = 1. - (-9.6 * phase).exp();
@@ -193,7 +196,10 @@ impl Soil {
         // Transfer density continuously into a broader, cooler suspension.
         // A landing changes no opacity on its own.
         let coarse = (1. - phase).max(0.).powi(2);
-        let suspended = (1. - 0.5 * phase).powi(2) * (1. - (-3. * phase).exp());
+        // Keep the fine fraction legible through the first landing, then
+        // disperse it smoothly. Loose surfaces retain more airborne material.
+        let remaining = (1. - elapsed).powi(2) * (1. + elapsed * (1. + self.pickup));
+        let suspended = remaining * (1. - (-3. * phase).exp());
         let lift = 1. - (-1.7 * phase).exp();
         let pigment = Vec3::from(self.tint);
         let cooled = pigment.lerp(Vec3::splat(pigment.element_sum() / 3.), lift * 0.60);
@@ -213,13 +219,14 @@ impl Soil {
                 uv_rect: [seed, fine, phase, 1.],
                 color: tint.extend(heat * (0.6 + 0.8 * fine)).to_array(),
                 // Honor the existing expiry ramp of shorter-lived sources.
-                alpha: density * (coarse + suspended * (0.20 + 0.24 * fine)) * g.uv_rect[3],
+                alpha: density * (coarse + suspended * (0.16 + 0.19 * fine)) * g.uv_rect[3],
                 rotation: g.rotation,
                 ..Default::default()
             });
         }
         (!vertices.is_empty()).then(|| PreparedParticleBatch {
             impact: Some(Impact::Suspended),
+            plume_base: Some(origin.z),
             heat: None,
             emits_heat: false,
             shader_type: ParticleShaderType::Alpha,

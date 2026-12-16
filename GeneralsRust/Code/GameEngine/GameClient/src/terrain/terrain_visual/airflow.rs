@@ -151,6 +151,13 @@ impl TerrainVisualImpl {
     }
 }
 
+/// Lateral transport and downward mixing are independent. Opposing winds
+/// can cancel out while the air under the rotors is still moving down.
+pub(crate) struct AirSample {
+    pub(crate) lateral: Vec2,
+    pub(crate) downwash: f32,
+}
+
 impl SurfaceAirflow {
     #[cfg(test)]
     pub(crate) fn test_sources(live: [[f32; 4]; 4]) -> Self {
@@ -192,11 +199,17 @@ impl SurfaceAirflow {
         }
     }
 
-    pub(crate) fn velocity(&self, point: Vec2, height: f32) -> Vec2 {
+    #[cfg(test)]
+    fn velocity(&self, point: Vec2, height: f32) -> Vec2 {
+        self.sample(point, height).lateral
+    }
+
+    pub(crate) fn sample(&self, point: Vec2, height: f32) -> AirSample {
+        let mut downwash = 0.;
         let mut flow = self.wind;
         let masks = self.history.grid.candidates(point);
         if masks == [0; 4] {
-            return flow.clamp_length_max(1.);
+            return AirSample { lateral: flow.clamp_length_max(1.), downwash };
         }
         let ceiling = self.history.shelter.ceiling(point, height);
         let mut sample = |sources: &Sources, mut mask: u32, spread: f32, weight: f32| {
@@ -208,13 +221,11 @@ impl SurfaceAirflow {
                 if envelope <= 0. || (radius > 0. && altitude >= ceiling) {
                     continue;
                 }
-                let response = if radius > 0. { 2.4 } else { 0.7 };
-                flow += offset
-                    * (response
-                        * weight
-                        * envelope
-                        * envelope
-                        * Self::clearance(altitude - height, radius));
+                let strength = weight * envelope * envelope * Self::clearance(altitude - height, radius);
+                if radius > 0. {
+                    downwash += strength;
+                }
+                flow += offset * (if radius > 0. { 2.4 } else { 0.7 } * strength);
             }
         };
         sample(&self.live, masks[0], 1., 1.);
@@ -225,7 +236,7 @@ impl SurfaceAirflow {
                 sample(sources, masks[i + 1], 1. + 0.62 * age, weight * 0.38);
             }
         }
-        flow.clamp_length_max(1.)
+        AirSample { lateral: flow.clamp_length_max(1.), downwash: downwash.min(1.) }
     }
 }
 
@@ -247,6 +258,8 @@ mod tests {
         let p = Vec2::new(5., 0.);
         let open = air.velocity(p, 0.);
         air.history.shelter = WindShelter::collect([deck]);
+        assert_eq!(air.sample(Vec2::ZERO, 14.).downwash, 0.);
+        assert!(air.sample(Vec2::ZERO, 21.).downwash > 0.);
         let screened = air.velocity(p, 0.);
         assert!(screened.x > 0. && screened.x < open.x);
         assert_eq!(screened.y, air.wind.y);
@@ -348,6 +361,9 @@ mod tests {
         let initial = live.velocity(point, 4.);
         assert!(initial.x > 0.);
         map.admit_surface_wakes([], 12);
+        let center = Vec2::new(10., 20.);
+        let residual = map.surface_airflow(wind).sample(center, 4.).downwash;
+        assert!(residual > 0. && residual < live.sample(center, 4.).downwash);
         let echo = map.surface_airflow(wind).velocity(point, 4.);
         assert!(echo.x > 0. && echo.x < initial.x);
         map.admit_surface_wakes([], 12);
@@ -355,6 +371,7 @@ mod tests {
         map.admit_surface_wakes([], 24);
         assert_eq!(map.surface_airflow(wind).velocity(point, 4.), wind);
         assert_eq!(live.velocity(point, 4.), initial);
+        assert_eq!(map.surface_airflow(wind).sample(center, 4.).downwash, 0.);
     }
 
     #[test]

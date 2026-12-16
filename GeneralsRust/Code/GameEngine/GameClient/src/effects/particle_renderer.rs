@@ -92,6 +92,8 @@ pub struct ParticleVertex {
     /// Normalized terrain distance at the center (w) and its gradient
     /// in particle space (xyz). A constant one keeps full coverage.
     pub contact_plane: [f32; 4],
+    /// Signed clearance below an overhead span, independent of the floor.
+    pub ceiling_plane: [f32; 4],
 }
 
 impl Default for ParticleVertex {
@@ -105,6 +107,7 @@ impl Default for ParticleVertex {
             alpha: 1.0,
             billboard: 1.0,
             contact_plane: [0., 0., 0., 1.],
+            ceiling_plane: [0., 0., 0., 1.],
         }
     }
 }
@@ -562,6 +565,7 @@ fn particle_billboard_vertex(particle: &Particle, system: &ParticleSystem) -> Pa
         alpha: particle.alpha,
         billboard: if system.should_billboard() { 1.0 } else { 0.0 },
         contact_plane: [0., 0., 0., 1.],
+        ceiling_plane: [0., 0., 0., 1.],
     }
 }
 
@@ -1057,6 +1061,11 @@ impl ParticleRenderer {
                     format: wgpu::VertexFormat::Float32x4,
                     offset: std::mem::offset_of!(ParticleVertex, contact_plane) as u64,
                     shader_location: 9,
+                },
+                wgpu::VertexAttribute {
+                    format: wgpu::VertexFormat::Float32x4,
+                    offset: std::mem::offset_of!(ParticleVertex, ceiling_plane) as u64,
+                    shader_location: 10,
                 },
             ],
         };
@@ -1932,6 +1941,7 @@ impl ParticleRenderer {
                 alpha,
                 billboard: 1.0,
                 contact_plane: [0., 0., 0., 1.],
+                ceiling_plane: [0., 0., 0., 1.],
             };
             vertices.push(vertex);
         }
@@ -2025,6 +2035,7 @@ impl ParticleRenderer {
                 alpha: color[3],
                 billboard: 1.0,
                 contact_plane: [0., 0., 0., 1.],
+                ceiling_plane: [0., 0., 0., 1.],
             });
         }
         for ray in input.rays {
@@ -2048,6 +2059,7 @@ impl ParticleRenderer {
                 alpha,
                 billboard: 1.0,
                 contact_plane: [0., 0., 0., 1.],
+                ceiling_plane: [0., 0., 0., 1.],
             });
         }
         if vertices.is_empty() {
@@ -2683,7 +2695,7 @@ mod tests {
     fn test_particle_vertex_layout() {
         crate::test_support::ensure_ambient_host();
         // Test that ParticleVertex is correctly sized and aligned
-        assert_eq!(std::mem::size_of::<ParticleVertex>(), 80);
+        assert_eq!(std::mem::size_of::<ParticleVertex>(), 96);
         assert_eq!(std::mem::align_of::<ParticleVertex>(), 4);
         assert_eq!(std::mem::offset_of!(ParticleVertex, position), 0);
         assert_eq!(std::mem::offset_of!(ParticleVertex, size), 12);

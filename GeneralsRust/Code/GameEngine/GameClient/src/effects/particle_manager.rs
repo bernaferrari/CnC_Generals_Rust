@@ -36,13 +36,27 @@ impl ParticleSurface {
 
 pub type ParticleSurfaceQuery<'a> = dyn Fn(Vec3) -> Option<ParticleSurface> + 'a;
 
+/// First finite deck crossed along a particle step. The unit normal
+/// points toward the starting side, independent of bridge winding.
+#[derive(Clone, Copy, Debug)]
+pub struct DeckHit {
+    pub point: Vec3,
+    pub normal: Vec3,
+}
+
+#[derive(Clone, Copy)]
+pub struct ParticleTerrain<'a> {
+    pub surface: &'a ParticleSurfaceQuery<'a>,
+    pub crossing: &'a dyn Fn(Vec3, Vec3) -> Option<DeckHit>,
+}
+
 /// Borrowed capabilities for one receiving ParticleSystem update; never stored.
 /// Object existence belongs to the driving world, retirement receipts to its
 /// existing host registry. The actual manager retains destruction/drain clocks.
 pub struct NativeParticleObjectLifecycle<'a> {
     pub object_is_live: &'a dyn Fn(u32) -> bool,
     pub object_pose: &'a dyn Fn(u32) -> Option<generals_presentation::fx::HostFxObjectPose>,
-    pub surface: &'a ParticleSurfaceQuery<'a>,
+    pub terrain: ParticleTerrain<'a>,
     pub attached_object_lost: &'a mut dyn FnMut(&ParticleSystemOwner, u32, u32),
 }
 
@@ -1164,7 +1178,7 @@ impl ParticleSystemManager {
                     };
                     if emit_above_ground {
                         let ground = if let Some(owner) = lifecycle.as_deref() {
-                            (owner.surface)(info.position).map_or(0., |s| s.height)
+                            (owner.terrain.surface)(info.position).map_or(0., |s| s.height)
                         } else {
                             gamelogic::helpers::TheTerrainLogic::get()
                                 .map(|terrain| {
@@ -1256,7 +1270,7 @@ impl ParticleSystemManager {
                     .finish_emission_burst(cursor, &mut frame_random);
             }
 
-            let ground = lifecycle.as_deref().map(|owner| owner.surface);
+            let ground = lifecycle.as_deref().map(|owner| owner.terrain);
             self.integrate_on_terrain(id, client_frame, ground)
                 .expect("current system remains admitted through integration");
             self.refresh_controlled_particle_origins(id);
