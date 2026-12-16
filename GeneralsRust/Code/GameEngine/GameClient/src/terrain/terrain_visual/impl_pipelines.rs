@@ -392,9 +392,12 @@ impl TerrainVisualImpl {
                 include_str!("../shaders/terrain_camera.wgsl"),
                 include_str!("../shaders/surface_flow.wgsl"),
                 include_str!("../shaders/water_swell.wgsl"),
+                include_str!("../../shaders/ground_memory.wgsl"),
+                include_str!("../shaders/water_churn.wgsl"),
                 include_str!("../shaders/water.wgsl"),
             ).into()),
         });
+        let ground_memory_layout = self.ground_memory_layout(device);
 
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
@@ -436,8 +439,18 @@ impl TerrainVisualImpl {
         });
         self.water_texture_bind_group_layout = Some(texture_layout);
 
+        // Only the open-water surface reads the shared ground memory.
+        let surface_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("Water Surface Pipeline Layout"),
+            bind_group_layouts: &[
+                Some(camera_layout.as_ref()),
+                self.water_texture_bind_group_layout.as_deref(),
+                Some(ground_memory_layout.as_ref()),
+            ],
+            immediate_size: 0,
+        });
         let make_pipeline = |label: &str, blend: wgpu::BlendState| {
-            Self::build_water_pipeline(device, &pipeline_layout, &shader, "fs_main", label, blend)
+            Self::build_water_pipeline(device, &surface_layout, &shader, "fs_main", label, blend)
         };
         self.water_pipeline = Some(make_pipeline(
             "Water Pipeline",

@@ -57,11 +57,19 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         let t = select(0.0, camera.time, (flags & 8) != 0);
         let sea = water_swell(in.world_position.xz, t);
         let flow = water_flow(in.world_position, in.depth, sea);
-        let swell = vec3f(sea.xy - 0.047 * flow.xy, sea.z);
+        // Ripples run out from water churned by blasts, rotors and hulls.
+        let p = in.world_position.xz;
+        let churn = water_churn(p);
+        let rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - camera.time * 4.7),
+                          sin(dot(p, vec2f(-0.23, 0.44)) - camera.time * 3.9));
+        let swell = vec3f(sea.xy - 0.047 * flow.xy + 0.03 * churn * rings, sea.z);
         let tex = sea_albedo(water_texture, water_sampler, in.tex_coords, in.world_position.xz, swell);
-        let surface = wind_sea(in.world_position.xz, t, swell, flow);
-        let rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
+        var surface = wind_sea(in.world_position.xz, t, swell, flow);
+        surface.slope += 0.6 * churn * rings;
+        var rgb = light_wind_sea(in.color * tex.rgb, in.color, camera.position.xyz - in.world_position,
                              surface, in.depth, (flags & 16) != 0);
+        let foam = smoothstep(0.2, 0.85, churn) * (0.6 + 0.4 * rings.x);
+        rgb = mix(rgb, in.color * vec3f(0.86, 0.93, 0.96), 0.4 * foam);
         return vec4f(surface_response(rgb, in.world_position, surface.detail, in.depth), sea_opacity(in.alpha, tex.a, in.depth));
     }
     let tex = textureSample(water_texture, water_sampler, in.tex_coords);

@@ -150,6 +150,7 @@ impl TerrainVisualImpl {
                     include_str!("../shaders/terrain_camera.wgsl"),
                     include_str!("../shaders/surface_flow.wgsl"),
                     include_str!("../shaders/water_swell.wgsl"),
+                    include_str!("../shaders/water_churn_none.wgsl"),
                     include_str!("../shaders/water.wgsl"),
                     include_str!("../shaders/water_tracks.wgsl"),
                 ).into()),

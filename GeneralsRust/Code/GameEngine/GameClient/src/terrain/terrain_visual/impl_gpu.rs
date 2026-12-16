@@ -1368,6 +1368,9 @@ impl TerrainVisualImpl {
                 pass.set_pipeline(water_pipeline);
                 pass.set_bind_group(0, camera_bg, &[]);
                 pass.set_bind_group(1, water_bg, &[]);
+                if let Some(memory) = self.ground_memory_binding() {
+                    pass.set_bind_group(2, memory, &[]);
+                }
                 pass.set_vertex_buffer(0, water_plane.vertex_slice());
                 pass.set_index_buffer(
                     water_plane.index_buffer.slice(..),
