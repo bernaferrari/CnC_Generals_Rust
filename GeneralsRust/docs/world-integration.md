@@ -316,7 +316,8 @@ Review each case against every criterion below.
 - [x] Check the selected landing height and clearance with aircraft above and below a bridge. Move another aircraft onto the reserved point, then remove the deck. The approaching transport chooses a clear point on the deck and subsequently targets ground. See `world_stress_synthetic_deck_landing_respects_height`. This checks destination changes, not motion through the entire descent.
 - [ ] Review crowded approaches visually on a retail map, including fully occupied sites and bridge decks.
 - [x] Drive the Lone Eagle dozer past the church from (594, 1601.5) toward (1000, 1000). The retail test `lone_eagle_church_route` checks every step for blocked cells and requires arrival within 12 units in 1,200 ticks. Before the fix it stalled at (899.99, 1162.63). Enhanced steering now checks the actual off-center shortcut against the same grid traversal used by movement. A glancing hit preserves velocity along the wall until a second face intervenes. Classic retains its original line test and response.
-- [ ] Check opposing vehicles, turns and dead ends in other narrow streets.
+- [x] Send two tracked vehicles to swap ends of a 40-unit-wide street in Enhanced mode. In `world_stress_synthetic_opposing_street_traffic`, check oriented bodies against each other and both walls for 600 ticks. Require both to arrive within 12 units and a save at tick 122 to replay within 0.01 units at every step. The test caught a difference between impassable terrain and restored obstacle cells.
+- [ ] Check turns, dead ends and streets too narrow for two vehicles to pass on retail maps.
 - [ ] Infantry moving around damaged buildings.
 - [ ] Motorcycles crossing hills.
 - [ ] Large battles on snowy and sandy maps.

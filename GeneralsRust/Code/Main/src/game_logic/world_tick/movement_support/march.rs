@@ -979,7 +979,7 @@ impl GameLogic {
             pose_frame,
             ..
         } = goal;
-        let Some(mut obj) = self.objects.get_mut(&id) else {
+        let Some(obj) = self.objects.get(&id) else {
             return Ok(false);
         };
         let current_pos = obj.get_position();
@@ -1012,6 +1012,12 @@ impl GameLogic {
         if !(direction.length() > 0.) {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
+        let direction = if angle_position_goal.is_none() {
+            self.passing_heading(obj, direction).unwrap_or(direction)
+        } else {
+            direction
+        };
+        let mut obj = self.objects.get_mut(&id).expect("checked above");
         // C++ locoUpdate_moveTowardsPosition clears this first
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
         obj.maintain_pos_valid = false;

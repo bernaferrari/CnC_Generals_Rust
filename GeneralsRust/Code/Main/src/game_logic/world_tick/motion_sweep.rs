@@ -140,17 +140,17 @@ struct Segment {
 }
 
 impl TravelPass {
-    /// Aircraft read earlier pilots' committed poses. Restore prepends
+    /// Moving vehicles read earlier drivers' committed poses. Restore prepends
     /// objects in archive order, so that list cannot decide right of way.
     /// Keep the usual newest-ID-first priority in both movement passes.
-    /// Only exchange aircraft slots, leaving all other callbacks in place.
+    /// Only exchange traffic slots, leaving all other callbacks in place.
     pub(super) fn traffic_order<'a, T, F: Fn(&T) -> ObjectId>(
         world: &GameLogic,
         entries: &'a [T],
         id: F,
     ) -> impl Iterator<Item = &'a T> + use<'a, T, F> {
         let mut slots = Vec::new();
-        let mut pilots = Vec::new();
+        let mut traffic = Vec::new();
         // A fresh world's registration order is usually already descending.
         // In that case avoid all object lookups, allocation and sorting.
         if world.motion_rules.enhanced()
@@ -160,17 +160,18 @@ impl TravelPass {
                 let key = id(entry);
                 if world.objects.get(&key).is_some_and(|actor| {
                     actor.chinook_ai.is_some() || super::contact_policy::free_flight(actor)
+                        || super::street_traffic::driver(actor)
                 }) {
                     slots.push(slot);
-                    pilots.push((key.0, entry));
+                    traffic.push((key.0, entry));
                 }
             }
-            pilots.sort_unstable_by_key(|&(key, _)| std::cmp::Reverse(key));
+            traffic.sort_unstable_by_key(|&(key, _)| std::cmp::Reverse(key));
         }
-        let mut ordered = slots.into_iter().zip(pilots).peekable();
+        let mut ordered = slots.into_iter().zip(traffic).peekable();
         entries.iter().enumerate().map(move |(index, entry)| {
             ordered.next_if(|(slot, _)| *slot == index)
-                .map_or(entry, |(_, (_, pilot))| pilot)
+                .map_or(entry, |(_, (_, actor))| actor)
         })
     }
 
@@ -793,7 +794,7 @@ mod tests {
     }
 
     #[test]
-    fn only_free_flyers_exchange_slots_in_enhanced_motion() {
+    fn enhanced_traffic_preserves_nonparticipant_slots() {
         use generals_sim::world_rules::MotionRules;
         let mut world = GameLogic::new();
         for (id, kind, height) in [

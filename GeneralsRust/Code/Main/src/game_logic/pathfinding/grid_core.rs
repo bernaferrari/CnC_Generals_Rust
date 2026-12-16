@@ -1453,6 +1453,26 @@ impl PathfindingGrid {
     pub(crate) fn chassis_contact(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<(Vec3, glam::Vec2)> {
+        self.sweep_chassis(from, to, forward, radii, |cell| {
+            self.cell_type(cell) == PathfindCellType::Obstacle
+                && !(crush && self.is_obstacle_fence(cell))
+        })
+    }
+
+    /// Passing needs clearance from terrain as well as objects. The save
+    /// mask restores impassable terrain as obstacles, so use the same bits.
+    pub(crate) fn passing_lane_clear(
+        &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
+    ) -> bool {
+        self.sweep_chassis(from, to, forward, radii, |cell| {
+            self.is_static_blocked(cell) && !(crush && self.is_obstacle_fence(cell))
+        }).is_none()
+    }
+
+    fn sweep_chassis(
+        &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2,
+        blocks: impl Fn(GridPos) -> bool,
+    ) -> Option<(Vec3, glam::Vec2)> {
         use glam::Vec2;
         let delta = Vec2::new(to.x - from.x, to.z - from.z);
         if delta == Vec2::ZERO || !delta.is_finite() || !radii.is_finite() {
@@ -1470,9 +1490,7 @@ impl PathfindingGrid {
         for y in lo.y.max(0)..=hi.y.min(self.height() - 1) {
             'cell: for x in lo.x.max(0)..=hi.x.min(self.width() - 1) {
                 let cell = GridPos { x, y };
-                if self.cell_type(cell) != PathfindCellType::Obstacle
-                    || (crush && self.is_obstacle_fence(cell))
-                {
+                if !blocks(cell) {
                     continue;
                 }
                 // Object rasterization expands even a point to a full grid cell.
