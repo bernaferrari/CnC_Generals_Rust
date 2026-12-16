@@ -68,3 +68,73 @@ fn enhanced_metal_debris_clangs_higher_than_masonry_and_classic_ignores_the_chun
     let wood = chunk_rebound(MotionRules::Enhanced, soil, Some("WoodCrateChunk"));
     assert!(metal > masonry && masonry > wood, "metal {metal} masonry {masonry} wood {wood}");
 }
+
+/// Distance a thrown chunk skids in half a second after landing flat.
+fn skid(rules: MotionRules, material: Material, model: &str) -> f32 {
+    let mut world = GameLogic::new();
+    world.motion_rules = rules;
+    world.world_services.terrain().write().unwrap().height_map_mut()
+        .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
+    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    let mut body = Object::new(ThingTemplate::new("GenericDebris"), BODY, Team::Neutral);
+    body.set_position(Vec3::new(200., 0., 200.));
+    body.movement.velocity = Vec3::new(12., 0., 0.);
+    body.debris_draw = Some(crate::game_logic::object::visual::DebrisDrawState {
+        model_name: model.into(),
+        anim_initial: String::new(),
+        anim_flying: String::new(),
+        anim_final: String::new(),
+        fx_final: None,
+        allow_model_color_change: false,
+        shadow_type: 0,
+    });
+    world.add_object(body);
+    for _ in 0..15 {
+        world.tick_physics_collisions_all();
+    }
+    world.objects[&BODY].get_position().x - 200.
+}
+
+#[test]
+fn enhanced_chunks_plough_into_sand_and_skate_on_snow_and_classic_keeps_authored_friction() {
+    let rubble = "ABBarracks_D1";
+    let classic = skid(MotionRules::Classic, Material::Concrete, rubble);
+    assert!(classic > 0.5, "the witness must actually slide, {classic}");
+    assert_eq!(skid(MotionRules::Classic, Material::Sand, rubble), classic);
+    assert_eq!(skid(MotionRules::Enhanced, Material::Concrete, rubble), classic);
+    let sand = skid(MotionRules::Enhanced, Material::Sand, rubble);
+    let snow = skid(MotionRules::Enhanced, Material::Snow, rubble);
+    let metal = skid(MotionRules::Enhanced, Material::Concrete, "AVTankDebris1");
+    assert!(sand < classic && classic < snow, "sand {sand} paving {classic} snow {snow}");
+    assert!(metal > classic, "metal slides further than rubble: {metal} {classic}");
+}
+
+/// Whether a chunk landing on this ground queues its authored bounce sound.
+fn clangs(rules: MotionRules, material: Material) -> bool {
+    let mut world = GameLogic::new();
+    world.motion_rules = rules;
+    world.world_services.terrain().write().unwrap().height_map_mut()
+        .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
+    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    let mut body = Object::new(ThingTemplate::new("Crate"), BODY, Team::Neutral);
+    body.set_position(Vec3::new(200., 1., 200.));
+    body.movement.velocity = Vec3::new(0., -4., 0.);
+    body.shock.stun_frames = 20;
+    body.shock.allow_bounce = true;
+    body.shock.grounded_once = false;
+    body.immune_to_falling_damage = true;
+    body.bounce_sound_name = "DebrisBounce".into();
+    world.add_object(body);
+    world.queued_audio_events.clear();
+    world.tick_shock_stun_all();
+    world.queued_audio_events.iter().any(|e| e.event_type == "DebrisBounce")
+}
+
+#[test]
+fn enhanced_soft_ground_swallows_the_bounce_sound() {
+    assert!(clangs(MotionRules::Classic, Material::Concrete), "the witness must clang");
+    assert!(clangs(MotionRules::Classic, Material::Mud), "Classic keeps the authored sound");
+    assert!(clangs(MotionRules::Enhanced, Material::Stone));
+    assert!(!clangs(MotionRules::Enhanced, Material::Mud));
+    assert!(!clangs(MotionRules::Enhanced, Material::Snow));
+}

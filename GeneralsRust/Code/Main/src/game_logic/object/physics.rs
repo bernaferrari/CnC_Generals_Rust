@@ -981,6 +981,17 @@ impl Object {
     }
 
     pub(in crate::game_logic) fn integrate_force_with_grip(&mut self, frame: u32, grip: f32) {
+        self.integrate_force_with_contact(frame, grip, 1.);
+    }
+
+    /// `grip` scales a wheel's lateral hold; `drag` scales every ground
+    /// friction on a body sliding without a motor (Enhanced debris).
+    pub(in crate::game_logic) fn integrate_force_with_contact(
+        &mut self,
+        frame: u32,
+        grip: f32,
+        drag: f32,
+    ) {
         // PhysicsUpdate.cpp622: previous acceleration excludes this phase's
         // gravity/friction. HELD still clears accumulated acceleration.
         self.physics_previous_accel = self.physics_accel;
@@ -998,7 +1009,7 @@ impl Object {
             };
             self.physics_accel.y += gravity;
         }
-        self.apply_contact_friction(frame, grip);
+        self.apply_contact_friction(frame, grip, drag);
         self.integrate_physics_velocity();
     }
 
@@ -1143,10 +1154,10 @@ impl Object {
 
     /// C++ PhysicsBehavior::applyFrictionalForces residual (host XZ ground).
     pub fn apply_frictional_forces(&mut self, frame: u32) {
-        self.apply_contact_friction(frame, 1.);
+        self.apply_contact_friction(frame, 1., 1.);
     }
 
-    fn apply_contact_friction(&mut self, frame: u32, grip: f32) {
+    fn apply_contact_friction(&mut self, frame: u32, grip: f32, drag: f32) {
         // C++: APPLY_FRICTION2D_WHEN_AIRBORNE || !isSignificantlyAboveTerrain || deckTaxiing
         let use_2d = self.physics_motion.apply_friction_2d_when_airborne
             || !self.is_significantly_above_terrain()
@@ -1164,13 +1175,13 @@ impl Object {
                 let lateral_dot = v.x * (-dir.y) + v.z * dir.x;
                 let lat_x = lateral_dot * (-dir.y);
                 let lat_z = lateral_dot * dir.x;
-                let lf = mass * self.get_lateral_friction() * grip;
+                let lf = mass * self.get_lateral_friction() * grip * drag;
                 let mut accel = glam::Vec3::new(-(lf * lat_x), 0.0, -(lf * lat_z));
                 if !self.is_motive(frame) {
                     let forward_dot = v.x * dir.x + v.z * dir.y;
                     let fwd_x = forward_dot * dir.x;
                     let fwd_z = forward_dot * dir.y;
-                    let ff = mass * self.get_forward_friction();
+                    let ff = mass * self.get_forward_friction() * drag;
                     accel.x += -(ff * fwd_x);
                     accel.z += -(ff * fwd_z);
                 }

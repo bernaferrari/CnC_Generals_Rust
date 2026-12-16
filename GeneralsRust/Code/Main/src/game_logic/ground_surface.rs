@@ -13,7 +13,7 @@
 //!   `ground_rebound`, `props()`). Bodies classify once through
 //!   `ThingTemplate::physical_class`, thrown chunks through
 //!   `Material::classify_debris`. Current readers: `Object::ground_grip`
-//!   (wheels and treads), `Object::ground_footing` (infantry pace) and
+//!   (wheels and treads), `Object::ground_footing` (infantry pace), `Object::ground_drag` (debris slide) and
 //!   `stamp_ground_rebound` (landings and debris bounce). Every reader is
 //!   gated on `MotionRules::enhanced()`, so Classic keeps authored values.
 //! * **Presentation** (derived each frame, never saved, never read by the
@@ -174,6 +174,28 @@ impl super::Object {
             let p = self.get_position();
             if (p.y - ground_y).abs() < 0.05 {
                 return map.contact_grip(p.x, p.z, self.geometry_info().bounding_circle_radius());
+            }
+        }
+        1.
+    }
+
+    /// Enhanced thrown chunks slide by the ground they land on and their
+    /// own material. Everything else keeps the authored friction.
+    pub(super) fn ground_drag(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        surface: Option<&GroundSurface>,
+    ) -> f32 {
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        if rules.enhanced()
+            && let Some(map) = surface
+            && self.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && let Some(chunk) = self.debris_draw.as_ref()
+            && let Some(body) = Material::classify_debris(&chunk.model_name)
+        {
+            let p = self.get_position();
+            if let Some((ground, wetness)) = map.ground_at(p.x, p.z) {
+                return ground.slide_drag(wetness, body);
             }
         }
         1.

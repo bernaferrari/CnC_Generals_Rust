@@ -220,7 +220,8 @@ impl GameLogic {
             }
             if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
                 let grip = object.ground_grip(rules, surface, *ground_y);
-                object.integrate_force_with_grip(frame, grip);
+                let drag = object.ground_drag(rules, surface);
+                object.integrate_force_with_contact(frame, grip, drag);
             }
         });
         debug_assert!(physics_due.next().is_none());
@@ -544,9 +545,20 @@ impl GameLogic {
                 self.clear_ground_rebound(id);
                 driven?;
             }
+            let muffled = self.motion_rules.enhanced()
+                && self.objects.lookup(&id).is_some_and(|o| {
+                    let p = o.get_position();
+                    self.is_underwater_at(p)
+                        || self.ground_surface.as_ref()
+                            .and_then(|map| map.at(p.x, p.z))
+                            .is_some_and(|m| m.muffles_impacts())
+                });
             if let Some(o) = self.objects.get_mut(&id) {
                 while let Some((name, vol)) = o.take_bounce_audio_pending() {
-                    bounce_audio.push((id, name, o.get_position(), vol));
+                    // Enhanced: sand, snow, mud and water swallow the knock.
+                    if !muffled {
+                        bounce_audio.push((id, name, o.get_position(), vol));
+                    }
                 }
             }
         }

@@ -227,6 +227,29 @@ impl Material {
         (self.props().restitution / Material::Concrete.props().restitution).sqrt().clamp(0.6, 1.3)
     }
 
+    /// Sliding drag on a thrown chunk relative to the authored friction,
+    /// which was tuned on firm ground. Chunks plough into sand and mud,
+    /// skate on snow and wet paving, and metal slides further than rubble.
+    pub fn slide_drag(self, wetness: f32, chunk: Material) -> f32 {
+        let plough = match self {
+            Material::Mud => 2.2,
+            Material::Water => 2.5,
+            Material::Sand => 1.8,
+            Material::Soil | Material::Foliage => 1.3,
+            Material::Turf => 1.2,
+            Material::Snow => 0.7,
+            _ => 1.,
+        };
+        let body = (chunk.props().friction / Material::Concrete.props().friction).sqrt();
+        let slick = if self.is_loose_ground() { 1. } else { self.wet_grip_factor(wetness) };
+        (plough * body * slick).clamp(0.4, 2.5)
+    }
+
+    /// Soft or flooded ground swallows the knock of a landing body.
+    pub fn muffles_impacts(self) -> bool {
+        matches!(self, Material::Sand | Material::Snow | Material::Mud | Material::Water)
+    }
+
     /// Soft surfaces deform, hold tracks and throw a dense plume.
     pub fn is_loose_ground(self) -> bool {
         matches!(self, Material::Soil | Material::Sand | Material::Snow | Material::Mud)
@@ -483,5 +506,16 @@ mod tests {
         assert_eq!(Material::Concrete.body_rebound(), 1.);
         assert!(Material::Metal.body_rebound() > 1.);
         assert!(Material::Wood.body_rebound() < 1.);
+    }
+
+    #[test]
+    fn chunks_plough_into_soft_ground_and_skate_on_snow() {
+        let rubble = Material::Concrete;
+        assert_eq!(Material::Concrete.slide_drag(0., rubble), 1.);
+        assert!(Material::Sand.slide_drag(0., rubble) > Material::Soil.slide_drag(0., rubble));
+        assert!(Material::Snow.slide_drag(0., rubble) < 1.);
+        assert!(Material::Concrete.slide_drag(1., rubble) < 1., "wet paving is slick");
+        assert!(Material::Concrete.slide_drag(0., Material::Metal) < 1., "metal slides further");
+        assert!(Material::Mud.muffles_impacts() && !Material::Stone.muffles_impacts());
     }
 }
