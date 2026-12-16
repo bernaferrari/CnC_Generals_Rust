@@ -407,6 +407,18 @@ impl EnvironmentField {
         });
     }
 
+    /// The char an old blast left, without its heat or loose soil: a field
+    /// rebuilt after a load adopts scorch marks that are already cold.
+    pub fn scar(&mut self, center: Vec2, radius: f32, energy: f32) {
+        let energy = energy.clamp(0., 2.);
+        self.splat(center, radius, |cell, material, w, _| {
+            if material != Material::Water {
+                let char_ = 1. - 0.6 * material.props().hardness * 0.5;
+                cell.scorch = cell.scorch.max((0.8 * energy * w * w * char_).min(1.));
+            }
+        });
+    }
+
     pub fn cell_at(&self, point: Vec2) -> Option<(&EnvCell, Material)> {
         let p = ((point - self.origin) / CELL).floor();
         if p.x < 0. || p.y < 0. || p.x >= self.cols as f32 || p.y >= self.rows as f32 {
@@ -649,5 +661,20 @@ mod tests {
         let mud = f.sample(Vec2::new(40., 8.));
         assert!(road.disturbance < mud.disturbance);
         assert!(road.track_depth() < mud.track_depth());
+    }
+
+    #[test]
+    fn restored_scars_keep_char_without_heat_or_loose_soil() {
+        let mut fresh = beach();
+        let mut restored = beach();
+        let point = Vec2::new(120., 120.);
+        fresh.blast(point, 24., 1.);
+        restored.scar(point, 24., 1.);
+        let (blasted, scarred) = (fresh.sample(point), restored.sample(point));
+        assert_eq!(scarred.scorch, blasted.scorch);
+        assert!(blasted.heat > 0. && scarred.heat == 0.);
+        assert!(blasted.disturbance > 0. && scarred.disturbance == 0.);
+        restored.scar(point, 24., 1.);
+        assert_eq!(restored.sample(point).scorch, scarred.scorch, "adoption is idempotent");
     }
 }

@@ -21,6 +21,10 @@ const BREEZE_SPEED: f32 = 12.;
 pub(crate) struct WorldEnvironment {
     field: EnvironmentField,
     last_frame: Option<u32>,
+    /// Newest renderer scorch already folded in; `None` until the current
+    /// field has adopted the marks that predate it.
+    #[cfg(feature = "game_client")]
+    seen_scorch: Option<Option<game_client::terrain::ScorchMark>>,
 }
 
 /// Terrain impact classes that the renderer already resolves per position.
@@ -62,6 +66,10 @@ impl WorldEnvironment {
             self.field = EnvironmentField::new(origin, size.x, size.y);
             self.field.set_materials(&mut material_at);
             self.last_frame = None;
+            #[cfg(feature = "game_client")]
+            {
+                self.seen_scorch = None;
+            }
         }
         let now = frame.frame.0;
         if self.last_frame.is_some_and(|last| now < last) {
@@ -69,6 +77,10 @@ impl WorldEnvironment {
             self.field = EnvironmentField::new(origin, size.x, size.y);
             self.field.set_materials(&mut material_at);
             self.last_frame = None;
+            #[cfg(feature = "game_client")]
+            {
+                self.seen_scorch = None;
+            }
         }
         let frames = match self.last_frame {
             // A paused or repeated frame changes nothing.
@@ -117,6 +129,37 @@ impl WorldEnvironment {
         }
     }
 
+    /// Scorch marks are the renderer's record of blasts (C++ `addScorch`).
+    /// Marks added since the last frame heat, char and loosen the ground
+    /// under them, so later dust, tracks and impacts read the crater. Marks
+    /// that predate the current field (a load, a new view) only leave char:
+    /// their heat is long gone.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark]) {
+        if self.field.is_empty() {
+            return;
+        }
+        let Some(seen) = self.seen_scorch else {
+            for mark in marks {
+                let [x, y, _] = mark.location;
+                self.field.scar(Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+            }
+            self.seen_scorch = Some(marks.last().copied());
+            return;
+        };
+        // The buffer only appends, drops its oldest mark when full, or clears.
+        let fresh = seen
+            .and_then(|last| marks.iter().rposition(|m| *m == last))
+            .map_or(marks, |i| &marks[i + 1..]);
+        for mark in fresh {
+            let [x, y, _] = mark.location;
+            if x.is_finite() && y.is_finite() && mark.radius > 0. {
+                self.field.blast(Vec2::new(x, y), mark.radius * 1.25, blast_energy(mark.radius));
+            }
+        }
+        self.seen_scorch = Some(marks.last().copied());
+    }
+
     fn feed_object(
         &mut self,
         frame: &PresentationFrame,
@@ -136,6 +179,12 @@ impl WorldEnvironment {
         }
         let speed = Vec2::new(o.velocity.x, o.velocity.z).length();
         let height = o.position.y - o.ground_height;
+        if height < -0.5 && o.kind_of.contains(&KindOf::Structure) {
+            // A collapsing building sinks into its own rubble: the whole
+            // footprint churns, and the dust it throws dries the ground.
+            self.field.disturb(ground, radius * 1.3, 2.5 * dt);
+            return;
+        }
         if o.kind_of.contains(&KindOf::Aircraft) {
             if height <= 2. || !hovering(frame, o) {
                 return;
@@ -186,6 +235,12 @@ impl WorldEnvironment {
             other => other,
         }
     }
+}
+
+/// Bigger scorches come from bigger warheads; the field saturates at 2.
+#[cfg(feature = "game_client")]
+fn blast_energy(radius: f32) -> f32 {
+    (radius / 20.).clamp(0.3, 1.5)
 }
 
 #[cfg(feature = "game_client")]
@@ -320,5 +375,29 @@ mod tests {
         for (surface, material) in [(S::Soil, Material::Soil), (S::Snow, Material::Snow)] {
             assert_eq!(material_of(surface), material);
         }
+    }
+
+    #[test]
+    fn new_scorch_marks_blast_once_and_old_ones_only_leave_char() {
+        use game_client::terrain::ScorchMark;
+        let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 20., scorch_type: 0 };
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
+        env.field.set_materials(|_| Material::Turf);
+        let old = Vec2::new(40., 64.);
+        let new = Vec2::new(200., 64.);
+        env.observe_scorches(&[mark(40.)]);
+        let adopted = env.field.sample(old);
+        assert!(adopted.scorch > 0. && adopted.heat == 0. && adopted.disturbance == 0.);
+        env.observe_scorches(&[mark(40.), mark(200.)]);
+        let blasted = env.field.sample(new);
+        assert!(blasted.heat > 0. && blasted.disturbance > 0. && blasted.scorch > 0.);
+        assert_eq!(env.field.sample(old), adopted, "an old mark is not blasted again");
+        env.observe_scorches(&[mark(40.), mark(200.)]);
+        assert_eq!(env.field.sample(new), blasted, "a repeated frame adds nothing");
+        // The buffer drops its oldest mark when full.
+        env.observe_scorches(&[mark(200.)]);
+        assert_eq!(env.field.sample(new), blasted);
+        assert_eq!(env.impact_surface(new, S::Turf), S::Soil);
     }
 }

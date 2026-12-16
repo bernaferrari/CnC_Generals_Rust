@@ -180,6 +180,7 @@ impl CnCGameEngine {
                         .and_then(|surface| surface.at(p.x, p.y))
                         .unwrap_or_else(|| crate::presentation_frame::material_of(map.impact_surface_at(p.x, p.y)))
                 });
+                self.world_environment.observe_scorches(map.scorch_marks());
             }
         }
         #[cfg(feature = "game_client")]
