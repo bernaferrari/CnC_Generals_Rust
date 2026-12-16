@@ -4,6 +4,36 @@ use super::*;
 use game_engine::common::ascii_string::AsciiString;
 use generals_sim::terrain::TerrainGeometry;
 
+#[cfg(feature = "game_client")]
+use game_client::effects::particle_manager::ParticleSurface;
+#[cfg(feature = "game_client")]
+use game_client::terrain::scorch_mesh::ImpactSurface;
+
+/// Retain the selected support so a deck never inherits the soil below it.
+#[cfg(feature = "game_client")]
+pub(crate) struct ParticleContact {
+    pub(crate) plane: ParticleSurface,
+    layer: u8,
+}
+
+#[cfg(feature = "game_client")]
+impl ParticleContact {
+    pub(crate) fn material(&self, ground: impl FnOnce() -> ImpactSurface) -> ImpactSurface {
+        if self.layer == PathfindLayerEnum::Ground as u8 {
+            ground()
+        } else {
+            ImpactSurface::Stone
+        }
+    }
+
+    pub(crate) fn dust_height(&self) -> Option<f32> {
+        (self.layer == PathfindLayerEnum::Ground as u8
+            && self.plane.normal.z > 0.72
+            && self.plane.exposed_water().is_none())
+            .then_some(self.plane.height)
+    }
+}
+
 impl PathfindingGrid {
     /// Main owns wall cells and height. TerrainLogic's unqualified Wall
     /// queries refer to Core AI, which is absent from a Main match.
@@ -103,7 +133,16 @@ impl PathfindingGrid {
         &self,
         terrain: &gamelogic::terrain::TerrainLogic,
         source: Vec3,
-    ) -> game_client::effects::particle_manager::ParticleSurface {
+    ) -> ParticleSurface {
+        self.particle_contact(terrain, source).plane
+    }
+
+    #[cfg(feature = "game_client")]
+    pub(crate) fn particle_contact(
+        &self,
+        terrain: &gamelogic::terrain::TerrainLogic,
+        source: Vec3,
+    ) -> ParticleContact {
         let mut n = Default::default();
         let ground = terrain.get_ground_height(source.x, source.y, Some(&mut n));
         let geometry = terrain.geometry();
@@ -119,10 +158,13 @@ impl PathfindingGrid {
         } else {
             Vec3::new(n.x, n.y, n.z)
         };
-        game_client::effects::particle_manager::ParticleSurface {
-            height,
-            normal,
-            water: terrain.regions().water_height_at_location(source.x, source.y),
+        ParticleContact {
+            layer,
+            plane: ParticleSurface {
+                height,
+                normal,
+                water: terrain.regions().water_height_at_location(source.x, source.y),
+            },
         }
     }
 

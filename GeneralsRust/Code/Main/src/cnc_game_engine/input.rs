@@ -2769,15 +2769,14 @@ impl CnCGameEngine {
             let style = 2;
             frame.apply_sprite_preferences(style == 0, style == 1 || reduced_surface_motion);
             if style != 0 && let Ok(terrain) = self.game_logic.world_services.terrain().read() {
-                let sample = |x, y| {
-                    let mut normal = Default::default();
-                    let height = terrain.get_ground_height(x, y, Some(&mut normal));
-                    (height, [normal.x, normal.y, normal.z])
-                };
                 let grid = &self.game_logic.pathfinding_system.grid;
-                let surface = |pos| grid.particle_surface(&terrain, pos);
+                let contact = |pos| grid.particle_contact(&terrain, pos);
                 if let Some(map) = self.render_pipeline.native_terrain() {
-                    frame.apply_impact_surfaces(map, |pos| surface(pos).exposed_water());
+                    frame.apply_impact_surfaces(|pos| {
+                        let hit = contact(pos);
+                        let material = hit.material(|| map.impact_surface_at(pos.x, pos.y));
+                        (material, hit.plane.exposed_water())
+                    });
                     if style == 2 && !reduced_surface_motion
                         && let Some(scene) = self.last_presentation_frame.as_ref()
                     {
@@ -2787,14 +2786,14 @@ impl CnCGameEngine {
                             let ground = terrain.get_ground_height(x, y, None);
                             if wall(x, y) { ground.max(grid.wall_height()) } else { ground }
                         };
-                        frame.apply_airflow(&map.surface_airflow(wind), obstruction, |x, y| {
-                            if wall(x, y) || terrain.is_underwater(x, y, None, None) { return None; }
-                            let (height, normal) = sample(x, y);
-                            (normal[2] > 0.72).then(|| (height, map.impact_surface_at(x, y)))
+                        frame.apply_airflow(&map.surface_airflow(wind), obstruction, |pos| {
+                            if wall(pos.x, pos.y) { return None; }
+                            let height = contact(pos).dust_height()?;
+                            Some((height, map.impact_surface_at(pos.x, pos.y)))
                         });
                     }
                 }
-                frame.soften_surface_contacts(surface);
+                frame.soften_surface_contacts(|pos| contact(pos).plane);
             }
         }
         #[cfg(feature = "game_client")]

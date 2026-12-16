@@ -1137,7 +1137,10 @@ mod owned_info_tests {
                 map.admit_surface_wakes(wakes.map(|w| [w, w]), frame);
             }
             frame.lift_surface_dust(None, &map.surface_airflow(glam::Vec2::ZERO),
-                |x, _| (x < shore).then_some((10., material)));
+                |p| {
+                    assert_eq!(p.z, altitude);
+                    (p.x < shore).then_some((10., material))
+                });
             frame.batches
         };
         let low = render(60, 25., Sand, 100.);
@@ -1169,8 +1172,9 @@ mod owned_info_tests {
                 false, &mut |_, _| panic!("unexpected RNG"),
             );
             let mut mirror = frame.clone();
-            frame.lift_surface_dust(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO), |x, y| {
-                let distance = x.hypot(y);
+            frame.lift_surface_dust(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO), |p| {
+                assert_eq!(p.z, rotor[1]);
+                let distance = p.x.hypot(p.y);
                 let height = if (20.0..30.0).contains(&distance) { bank? } else { 0. };
                 Some((height, Sand))
             });

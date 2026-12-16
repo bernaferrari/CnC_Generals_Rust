@@ -25,11 +25,9 @@ impl NativeParticleFrame {
 
     pub(crate) fn apply_impact_surfaces(
         &mut self,
-        map: &game_client::terrain::terrain_visual::TerrainVisualImpl,
-        water: impl Fn(Vec3) -> Option<f32>,
+        material: impl Fn(Vec3) -> (game_client::terrain::scorch_mesh::ImpactSurface, Option<f32>),
     ) {
-        let material = |p: Vec3| (map.impact_surface_at(p.x, p.y), water(p));
-        self.scene.apply_impact_contacts(material);
+        self.scene.apply_impact_contacts(&material);
         if let Some(mirror) = &mut self.mirror {
             mirror.apply_impact_contacts(material);
         }
@@ -38,7 +36,7 @@ impl NativeParticleFrame {
     pub(crate) fn apply_airflow(
         &mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow,
         obstruction: impl Fn(f32, f32) -> f32,
-        sample: impl Fn(f32, f32) -> Option<(f32, game_client::terrain::scorch_mesh::ImpactSurface)>,
+        sample: impl Fn(Vec3) -> Option<(f32, game_client::terrain::scorch_mesh::ImpactSurface)>,
     ) {
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
             frame.apply_airflow(air, &obstruction);

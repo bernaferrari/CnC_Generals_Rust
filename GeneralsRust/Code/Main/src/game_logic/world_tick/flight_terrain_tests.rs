@@ -490,6 +490,20 @@ fn real_same_id_bridge_lift_is_isolated_from_other_worlds_and_held_core_ai() {
                 assert!(sample(12.).height < 12.);
                 assert_eq!(sample(60.).height, deck);
                 assert_eq!(sample(deck).normal, Vec3::Z);
+
+                use game_client::terrain::scorch_mesh::ImpactSurface::{Sand, Stone};
+                let contact = |z| world.pathfinding_system.grid.particle_contact(
+                    &terrain, Vec3::new(5., 5., z),
+                );
+                let above = contact(deck + 1.);
+                assert_eq!(above.dust_height(), None);
+                assert_eq!(above.material(|| panic!("covered ground")), Stone);
+                let below = contact(12.);
+                assert_eq!(below.dust_height(), Some(sample(12.).height));
+                assert_eq!(below.material(|| Sand), Sand);
+                // At identical coordinates the low span covers the ground
+                // while the high span leaves this rotor underneath it.
+                assert_eq!(contact(35.).dust_height().is_some(), deck > 35.);
             }
             for world in [&first, &second, &reference] {
                 assert_eq!(world.objects[&id].pathfind_layer, 1);

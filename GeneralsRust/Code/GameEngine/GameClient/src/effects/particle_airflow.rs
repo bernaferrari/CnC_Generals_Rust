@@ -91,7 +91,7 @@ impl ParticleRenderFrame {
         &mut self,
         mirror: Option<&mut Self>,
         air: &SurfaceAirflow,
-        sample: impl Fn(f32, f32) -> Option<(f32, crate::terrain::scorch_mesh::ImpactSurface)>,
+        sample: impl Fn(Vec3) -> Option<(f32, crate::terrain::scorch_mesh::ImpactSurface)>,
     ) {
         use glam::Vec2;
         if self.uniforms.source_z_up == 0 {
@@ -108,7 +108,10 @@ impl ParticleRenderFrame {
                 let age = ((cohort_age - seed * 0.12) / (1. - seed * 0.12)).max(0.);
                 let ray = Vec2::from_angle(seed * std::f32::consts::TAU);
                 let origin = center + ray * (radius * (0.21 + 0.06 * (lane % 4) as f32));
-                let Some((ground, surface)) = sample(origin.x, origin.y) else {
+                // Follow the column down from the rotor. Never sample through
+                // a deck, including along the outward path of an older puff.
+                let below = |p: Vec2| sample(p.extend(altitude));
+                let Some((ground, surface)) = below(origin) else {
                     continue;
                 };
                 let soil = impact::Soil::at(surface);
@@ -125,7 +128,7 @@ impl ParticleRenderFrame {
                     radius * (ray * (travel * 0.72 * pressure.sqrt()) + air.wind * age * 0.55);
                 let (pos, floor, remaining) =
                     trace_drift(origin, ground, drift, |p, floor, step| {
-                        let (h, _) = sample(p.x, p.y)?;
+                        let (h, _) = below(p)?;
                         // Flat probes can still straddle a cliff.
                         ((h - floor).abs() <= step + 0.01).then_some(h)
                     });
