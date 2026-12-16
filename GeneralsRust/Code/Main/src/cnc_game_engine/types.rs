@@ -1011,6 +1011,9 @@ pub struct CnCGameEngine {
     /// Immutable presentation feed for client/render after last logic step.
     pub(crate) last_presentation_frame:
         Option<std::rc::Rc<crate::presentation_frame::PresentationFrame>>,
+    /// Persistent heat, wetness, disturbance and scorch fed by presented
+    /// frames and shared by every environmental consumer.
+    pub(crate) world_environment: crate::presentation_frame::WorldEnvironment,
     /// Headless multi-instance runner only: skip the post-logic presentation
     /// build for frames that will not be rendered (see [`PresentationDefer`]).
     pub(crate) presentation_defer: PresentationDefer,

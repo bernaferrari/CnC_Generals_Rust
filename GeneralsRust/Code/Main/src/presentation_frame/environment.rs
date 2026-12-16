@@ -1,0 +1,186 @@
+//! Presentation owner of the shared environment memory.
+//!
+//! Each presented frame feeds the authoritative world facts it already froze
+//! (burning bodies, low rotors, moving hulls, wading, fire and blast light)
+//! into one `EnvironmentField`. Consumers then ask the same field instead of
+//! keeping private state: a wet beach throws clumped soil rather than fine
+//! sand, a scorched patch keeps a dark mark, a rotor over the surf wets the
+//! shore it later dries. The simulation never reads this owner.
+use super::{PresentationFrame, RenderableObject};
+use crate::game_logic::KindOf;
+use generals_sim::environment::EnvironmentField;
+use generals_sim::material::Material;
+use glam::Vec2;
+
+/// Seconds of simulated time observed per logic frame.
+const FRAME_SECONDS: f32 = 1. / 30.;
+/// Ambient breeze scale: the script breeze is a lean in -1..1.
+const BREEZE_SPEED: f32 = 12.;
+
+#[derive(Default)]
+pub(crate) struct WorldEnvironment {
+    field: EnvironmentField,
+    last_frame: Option<u32>,
+}
+
+/// Terrain impact classes that the renderer already resolves per position.
+#[cfg(feature = "game_client")]
+pub(crate) fn material_of(surface: game_client::terrain::scorch_mesh::ImpactSurface) -> Material {
+    use game_client::terrain::scorch_mesh::ImpactSurface as S;
+    match surface {
+        S::Soil => Material::Soil,
+        S::Turf => Material::Turf,
+        S::Sand => Material::Sand,
+        S::Snow => Material::Snow,
+        S::Stone => Material::Stone,
+    }
+}
+
+impl WorldEnvironment {
+    /// Advance by the logic frames elapsed since the last observation and
+    /// feed this frame's sources. `material_at` resolves a ground-plane
+    /// point (x, z) to its surface material and is only called when the
+    /// world extents change.
+    pub(crate) fn observe(
+        &mut self,
+        frame: &PresentationFrame,
+        mut material_at: impl FnMut(Vec2) -> Material,
+    ) {
+        let env = &frame.world_env;
+        let origin = Vec2::new(env.world_min[0], env.world_min[2]);
+        let size = Vec2::new(env.world_max[0], env.world_max[2]) - origin;
+        if !(size.x > 0. && size.y > 0.) || !origin.is_finite() {
+            return;
+        }
+        if self.field.is_empty() || !self.field.covers(origin, size.x, size.y) {
+            self.field = EnvironmentField::new(origin, size.x, size.y);
+            self.field.set_materials(&mut material_at);
+            self.last_frame = None;
+        }
+        let now = frame.frame.0;
+        if self.last_frame.is_some_and(|last| now < last) {
+            // A restart or an older save: its ground has no memory of ours.
+            self.field = EnvironmentField::new(origin, size.x, size.y);
+            self.field.set_materials(&mut material_at);
+            self.last_frame = None;
+        }
+        let frames = match self.last_frame {
+            // A paused or repeated frame changes nothing.
+            Some(last) if now == last => return,
+            Some(last) => (now - last).min(30),
+            None => 1,
+        };
+        self.last_frame = Some(now);
+        let dt = frames as f32 * FRAME_SECONDS;
+        self.field
+            .set_weather(env.terrain_motion.wind() * BREEZE_SPEED, 0.);
+        self.field.advance(dt);
+        for o in frame.objects.iter().filter(|o| !o.destroyed && o.contained_by.is_none()) {
+            self.feed_object(frame, o, dt);
+        }
+        #[cfg(feature = "game_client")]
+        for light in frame.dynamic_lights.iter().filter(|l| l.enabled) {
+            // FX light is Z-up. Bright, short pulses are blasts; the
+            // field only remembers the warmth they leave behind.
+            let [x, y, _] = light.pos;
+            let intensity = light.color.iter().copied().fold(0., f32::max).min(2.);
+            let radius = (light.far_atten_end * 0.35).clamp(8., 80.);
+            if intensity > 0.05 {
+                self.field.heat(Vec2::new(x, y), radius, 0.8 * intensity * dt);
+            }
+        }
+    }
+
+    fn feed_object(&mut self, frame: &PresentationFrame, o: &RenderableObject, dt: f32) {
+        use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
+        let ground = Vec2::new(o.position.x, o.position.z);
+        let radius = o.selection_radius.max(4.);
+        let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
+        if bit(aflame_model_bit()) {
+            self.field.heat(ground, radius * 1.5, 1.2 * dt);
+        } else if bit(smoldering_model_bit()) {
+            self.field.heat(ground, radius, 0.35 * dt);
+        }
+        let speed = Vec2::new(o.velocity.x, o.velocity.z).length();
+        let height = o.position.y - o.ground_height;
+        if o.kind_of.contains(&KindOf::Aircraft) {
+            if height <= 2. || !hovering(frame, o) {
+                return;
+            }
+            let rotor = generals_sim::airflow::rotor_radius(o.selection_radius);
+            let strength = generals_sim::airflow::rotor_clearance(height, rotor);
+            if strength <= 0. {
+                return;
+            }
+            self.field.disturb(ground, rotor, 2.5 * strength * dt);
+            if self.field.sample(ground).material == Material::Water {
+                // Spray thrown off the surface lands on the nearby shore.
+                self.field.wet(ground, rotor * 1.6, 1.5 * strength * dt);
+            }
+            return;
+        }
+        if o.airborne_target || height > 2. || !speed.is_finite() || speed <= 1. {
+            return;
+        }
+        let pace = (speed / 40.).min(1.);
+        let footprint = if o.kind_of.contains(&KindOf::Infantry) { 3. } else { radius };
+        self.field.disturb(ground, footprint, 3. * pace * dt);
+        if o.over_water || o.cell_is_underwater {
+            // Hulls and waders carry water onto the banks they cross.
+            self.field.wet(ground, footprint * 1.5, (0.4 + pace) * dt);
+        }
+    }
+
+    /// The impact class a fresh mark or plume should use here: wet fine
+    /// grains clump like soil, and fresh scorch reads as bare soil.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn impact_surface(
+        &self,
+        ground: Vec2,
+        base: game_client::terrain::scorch_mesh::ImpactSurface,
+    ) -> game_client::terrain::scorch_mesh::ImpactSurface {
+        use game_client::terrain::scorch_mesh::ImpactSurface as S;
+        let s = self.field.sample(ground);
+        match base {
+            S::Sand | S::Snow if s.wetness > 0.45 => S::Soil,
+            S::Turf if s.scorch > 0.5 || s.disturbance > 0.7 => S::Soil,
+            other => other,
+        }
+    }
+}
+
+#[cfg(feature = "game_client")]
+fn hovering(frame: &PresentationFrame, o: &RenderableObject) -> bool {
+    frame.physics_visual_facts(o.id).is_some_and(|f| {
+        f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
+            && !f.object_disabled_held
+    })
+}
+
+#[cfg(not(feature = "game_client"))]
+fn hovering(_: &PresentationFrame, _: &RenderableObject) -> bool {
+    false
+}
+
+#[cfg(all(test, feature = "game_client"))]
+mod tests {
+    use super::*;
+    use game_client::terrain::scorch_mesh::ImpactSurface as S;
+
+    #[test]
+    fn wet_or_scorched_ground_changes_the_shared_impact_class() {
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+        env.field.set_materials(|_| Material::Sand);
+        let p = Vec2::new(64., 64.);
+        assert_eq!(env.impact_surface(p, S::Sand), S::Sand);
+        env.field.wet(p, 32., 1.);
+        assert_eq!(env.impact_surface(p, S::Sand), S::Soil);
+        assert_eq!(env.impact_surface(p, S::Stone), S::Stone);
+        env.field.blast(p, 32., 1.);
+        assert_eq!(env.impact_surface(p, S::Turf), S::Soil);
+        for (surface, material) in [(S::Soil, Material::Soil), (S::Snow, Material::Snow)] {
+            assert_eq!(material_of(surface), material);
+        }
+    }
+}

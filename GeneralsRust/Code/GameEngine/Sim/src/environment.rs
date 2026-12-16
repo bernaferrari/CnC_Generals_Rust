@@ -281,7 +281,7 @@ impl EnvironmentField {
     /// Spray, wading, wakes and rotor mist wet porous ground.
     pub fn wet(&mut self, center: Vec2, radius: f32, amount: f32) {
         self.splat(center, radius, |cell, material, w| {
-            let take = 0.3 + 0.7 * material.props().porosity;
+            let take = 0.5 + 0.5 * material.props().porosity;
             cell.wetness = (cell.wetness + amount * w * take).min(1.);
             cell.heat *= 1. - 0.5 * (amount * w).min(1.);
         });

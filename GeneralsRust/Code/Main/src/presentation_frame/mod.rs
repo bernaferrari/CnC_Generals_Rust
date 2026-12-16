@@ -56,12 +56,16 @@ mod science_purchase;
 mod shortcuts;
 #[cfg(feature = "game_client")]
 mod selected_portrait;
+mod environment;
 mod terrain_motion;
 mod types;
 mod unit_render;
 mod weapon_visual_dispatch;
 mod world_env;
 pub use terrain_motion::PresentationTerrainMotion;
+pub(crate) use environment::WorldEnvironment;
+#[cfg(feature = "game_client")]
+pub(crate) use environment::material_of;
 
 #[cfg(test)]
 mod tests;

@@ -1452,6 +1452,7 @@ impl CnCGameEngine {
             default_starting_cash: crate::game_logic::Player::DEFAULT_STARTING_MONEY,
             presentation_terrain_cache: PresentationTerrainCache::default(),
             last_presentation_frame: None,
+            world_environment: Default::default(),
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
             #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]

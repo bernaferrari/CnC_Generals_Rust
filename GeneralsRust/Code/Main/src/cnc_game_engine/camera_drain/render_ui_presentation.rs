@@ -174,6 +174,11 @@ impl CnCGameEngine {
         #[cfg(feature = "game_client")]
         {
             frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
+            if let Some(map) = self.render_pipeline.native_terrain() {
+                self.world_environment.observe(&frame, |p| {
+                    crate::presentation_frame::material_of(map.impact_surface_at(p.x, p.y))
+                });
+            }
         }
         #[cfg(feature = "game_client")]
         frame.scene_lines.extend(
