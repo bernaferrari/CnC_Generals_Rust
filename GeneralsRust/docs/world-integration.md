@@ -16,7 +16,7 @@ For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-e
 
 ## Surface integration plan
 
-The [contact adapter](world-interactions.md) resolves floor, ceiling and exposed water. Enhanced travel leaves traces on completed ticks. Fires, light pulses, marks, smoke and dust now distinguish vertically stacked supports. Ground updates use a sparse work list in dry weather. Separate the review of surface memory from visual occlusion and gameplay damage.
+The [contact adapter](world-interactions.md) resolves floor, ceiling and exposed water. Enhanced travel leaves traces on completed ticks. Fires, light pulses, marks, smoke and dust now distinguish vertically stacked supports. Ground updates use a sparse work list in dry weather. Elevated memory expires with its support, including removal between draws and reuse of a layer by a different owner. A map with no elevated deposits skips the identity check. Separate the review of surface memory from visual occlusion and gameplay damage.
 
 Beads **cnc-y3f4** contains the numbered continuation plan and acceptance scenarios. Work proceeds from stable surface identity and exposure (1–8), through elapsed time, shared airflow and movement intent (9–11), into wreck and scenery contracts (12–16), then settling, feedback, replay and performance (17–21). The most useful review scene puts two fires on stacked surfaces, runs a boat underneath and moves a rotor across one open edge. Check from two cameras and repeat after a load. The weather and individual cosmetic marks may rebuild, but simulation outcomes must agree.
 

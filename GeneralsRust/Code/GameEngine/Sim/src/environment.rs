@@ -194,6 +194,15 @@ impl Receiver {
     }
 }
 
+/// A handful of occupied floors per world. The stamp identifies the current
+/// occupant of a reusable navigation layer and lives only for this world.
+#[derive(Clone, Debug)]
+struct FloorMemory {
+    layer: u8,
+    stamp: Option<u64>,
+    cells: std::collections::HashMap<usize, EnvCell>,
+}
+
 /// Persistent cell grid with per-cell surface material.
 #[derive(Clone, Debug, Default)]
 pub struct EnvironmentField {
@@ -202,7 +211,7 @@ pub struct EnvironmentField {
     rows: usize,
     cells: Vec<EnvCell>,
     materials: Vec<Material>,
-    upper: std::collections::HashMap<(u8, usize), EnvCell>,
+    upper: Vec<FloorMemory>,
     active: Vec<usize>,
     scheduled: Vec<bool>,
     wind: Vec2,
@@ -288,6 +297,19 @@ impl EnvironmentField {
         });
     }
 
+    pub fn has_floor_memory(&self) -> bool {
+        !self.upper.is_empty()
+    }
+
+    /// Bind new deposits after observation. Recheck on each completed tick,
+    /// even when the renderer skipped the frame in which a floor disappeared.
+    pub fn reconcile_floors(&mut self, mut current: impl FnMut(u8) -> Option<u64>) {
+        self.upper.retain_mut(|floor| {
+            let Some(stamp) = current(floor.layer) else { return false };
+            *floor.stamp.get_or_insert(stamp) == stamp
+        });
+    }
+
     /// Consume the changed rectangle for a partial GPU upload.
     pub fn take_dirty(&mut self) -> Option<[usize; 4]> {
         self.dirty.take()
@@ -336,9 +358,12 @@ impl EnvironmentField {
             }
             *cell != before
         };
-        self.upper.retain(|_, cell| {
-            evolve(cell, Material::Stone);
-            *cell != EnvCell::default()
+        self.upper.retain_mut(|floor| {
+            floor.cells.retain(|_, cell| {
+                evolve(cell, Material::Stone);
+                *cell != EnvCell::default()
+            });
+            !floor.cells.is_empty()
         });
 
         // Only precipitation can activate an untouched outdoor cell. Keep
@@ -403,6 +428,13 @@ impl EnvironmentField {
         let r0 = lo.y.max(0.) as usize;
         let c1 = (hi.x as usize).min(self.cols - 1);
         let r1 = (hi.y as usize).min(self.rows - 1);
+        let floor_index = match receiver {
+            Receiver::Terrain => None,
+            Receiver::Layer(id) => Some(self.upper.iter().position(|f| f.layer == id).unwrap_or_else(|| {
+                self.upper.push(FloorMemory { layer: id, stamp: None, cells: Default::default() });
+                self.upper.len() - 1
+            })),
+        };
         let mut any = false;
         for row in r0..=r1 {
             for col in c0..=c1 {
@@ -422,8 +454,8 @@ impl EnvironmentField {
                     continue;
                 }
                 let i = row * self.cols + col;
-                match receiver {
-                    Receiver::Terrain => {
+                match floor_index {
+                    None => {
                         let before = self.cells[i];
                         f(&mut self.cells[i], self.materials[i], w, point);
                         if self.cells[i] != before {
@@ -431,8 +463,9 @@ impl EnvironmentField {
                             any = true;
                         }
                     }
-                    Receiver::Layer(id) => {
-                        f(self.upper.entry((id, i)).or_default(), Material::Stone, w, point);
+                    Some(index) => {
+                        let floor = &mut self.upper[index];
+                        f(floor.cells.entry(i).or_default(), Material::Stone, w, point);
                     }
                 }
             }
@@ -561,6 +594,17 @@ impl EnvironmentField {
         self.sample_on(Receiver::Terrain, point)
     }
 
+    fn sample_cells(&self, point: Vec2) -> ([usize; 4], Vec2) {
+        let g = (point - self.origin) / CELL - 0.5;
+        let base = g.floor();
+        let index = |dc: f32, dr: f32| {
+            let c = ((base.x + dc) as usize).min(self.cols - 1);
+            let r = ((base.y + dr) as usize).min(self.rows - 1);
+            r * self.cols + c
+        };
+        ([index(0., 0.), index(1., 0.), index(0., 1.), index(1., 1.)], g - base)
+    }
+
     pub fn sample_on(&self, receiver: Receiver, point: Vec2) -> EnvSample {
         let Some((_, material)) = self.cell_at(point) else {
             return EnvSample {
@@ -568,19 +612,15 @@ impl EnvironmentField {
                 ..Default::default()
             };
         };
-        let g = (point - self.origin) / CELL - 0.5;
-        let base = g.floor();
-        let f = g - base;
-        let at = |dc: f32, dr: f32| {
-            let c = (base.x + dc).clamp(0., (self.cols - 1) as f32) as usize;
-            let r = (base.y + dr).clamp(0., (self.rows - 1) as f32) as usize;
-            let i = r * self.cols + c;
-            match receiver {
-                Receiver::Terrain => self.cells[i],
-                Receiver::Layer(id) => self.upper.get(&(id, i)).copied().unwrap_or_default(),
-            }
+        let (indices, f) = self.sample_cells(point);
+        let floor = match receiver {
+            Receiver::Terrain => None,
+            Receiver::Layer(id) => self.upper.iter().find(|floor| floor.layer == id),
         };
-        let (a, b, c, d) = (at(0., 0.), at(1., 0.), at(0., 1.), at(1., 1.));
+        let [a, b, c, d] = indices.map(|i| match receiver {
+            Receiver::Terrain => self.cells[i],
+            Receiver::Layer(_) => floor.and_then(|f| f.cells.get(&i)).copied().unwrap_or_default(),
+        });
         let mix = |pick: fn(&EnvCell) -> f32| {
             let top = pick(&a) + (pick(&b) - pick(&a)) * f.x;
             let bottom = pick(&c) + (pick(&d) - pick(&c)) * f.x;
@@ -604,7 +644,13 @@ impl EnvironmentField {
         support: impl FnOnce() -> Option<(Receiver, f32)>,
         clear: impl FnOnce(f32) -> bool,
     ) -> Option<EnvSample> {
-        if self.upper.is_empty() {
+        let hot_floor = !self.upper.is_empty() && {
+            let (indices, _) = self.sample_cells(Vec2::new(point.x, point.z));
+            self.upper.iter().any(|floor| indices.iter().any(|i| {
+                floor.cells.get(i).is_some_and(|c| c.heat > 0.)
+            }))
+        };
+        if !hot_floor {
             return self.thermal_at(point, || {
                 let (receiver, floor) = support()?;
                 (receiver == Receiver::Terrain && clear(floor)).then_some(floor)
@@ -669,6 +715,31 @@ mod tests {
         assert!(field.thermal_in_column(p, floor, |_| false).is_none());
         let sample = field.thermal_in_column(p, floor, |_| true).unwrap();
         assert!(sample.heat > 0. && sample.heat <= 0.2);
+    }
+
+    #[test]
+    fn recycled_floors_retire_only_the_previous_occupant() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        let p = Vec2::splat(40.);
+        field.reconcile_floors(|_| unreachable!());
+        for id in [2, 3, 4] {
+            field.blast_on(Receiver::Layer(id), p, 12., 1.);
+        }
+        field.reconcile_floors(|id| Some(id.into()));
+        assert!(field.thermal_in_column(Vec3::splat(180.), || unreachable!(), |_| unreachable!()).is_none());
+        let original = field.sample_on(Receiver::Layer(2), p);
+        field.reconcile_floors(|id| match id {
+            2 => Some(2),
+            3 => None,
+            _ => Some(42),
+        });
+        assert_eq!(field.sample_on(Receiver::Layer(2), p), original);
+        for id in [3, 4] {
+            let sample = field.sample_on(Receiver::Layer(id), p);
+            assert_eq!((sample.heat, sample.scorch, sample.disturbance), (0., 0., 0.));
+        }
+        field.reconcile_floors(|_| None);
+        assert!(!field.has_floor_memory());
     }
 
     #[test]

@@ -119,6 +119,47 @@ impl PathfindingGrid {
         })
     }
 
+    /// Presentation-only identity within a world epoch. Follow the same live
+    /// surfaces as support_below. A pathfinding slot can outlive its owner.
+    #[cfg(feature = "game_client")]
+    pub(crate) fn floor_stamp(
+        &self, terrain: Option<&TerrainGeometry<AsciiString>>, layer: u8,
+    ) -> Option<u64> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        if layer == PathfindLayerEnum::Wall as u8 {
+            // Walls share one navigation surface. Invalidate it conservatively
+            // if pieces change, even when their count is unchanged.
+            if self.wall_pieces.is_empty() {
+                return None;
+            }
+            self.wall_height.to_bits().hash(&mut hash);
+            for piece in &self.wall_pieces {
+                piece.id.hash(&mut hash);
+                [piece.pos_x, piece.pos_z, piece.orientation, piece.major, piece.minor]
+                    .map(f32::to_bits).hash(&mut hash);
+            }
+        } else {
+            let (owner, corners) = if let Some(map) = terrain {
+                let span = map.bridges.iter().find(|b| b.get_layer() as u8 == layer)?;
+                let info = span.get_bridge_info();
+                if info.cur_damage_state == generals_sim::object::BodyDamageType::Rubble {
+                    return None;
+                }
+                info.source_map_object_index.hash(&mut hash);
+                (info.bridge_object_id, [info.from_left, info.from_right, info.to_left, info.to_right])
+            } else {
+                let b = self.linked_flight_bridges().find(|b| b.id == layer && !b.destroyed)?;
+                (b.object_id, [b.from_left, b.from_right, b.to_left, b.to_right])
+            };
+            owner.hash(&mut hash);
+            for corner in corners {
+                corner.to_array().map(f32::to_bits).hash(&mut hash);
+            }
+        }
+        Some(hash.finish())
+    }
+
     pub(super) fn for_each_flight_bridge(
         &self,
         terrain: Option<&TerrainGeometry<AsciiString>>,
@@ -469,6 +510,24 @@ use generals_sim::terrain::TerrainGeometry;
             object_id: id as u32,
             ground_connect_cells: Vec::new(),
         }
+    }
+
+    #[cfg(feature = "game_client")]
+    #[test]
+    fn replacement_and_retirement_invalidate_floor_memory() {
+        let mut grid = PathfindingGrid::new(100., 100., 10.);
+        grid.bridge_layers = vec![span(30., 2, false)];
+        grid.flight_bridge_order = vec![2];
+        let initial = grid.floor_stamp(None, 2).unwrap();
+        grid.bridge_layers[0].object_id += 1;
+        assert_ne!(grid.floor_stamp(None, 2).unwrap(), initial);
+        grid.bridge_layers[0] = span(40., 2, false);
+        assert_ne!(grid.floor_stamp(None, 2).unwrap(), initial);
+        grid.bridge_layers[0].destroyed = true;
+        assert_eq!(grid.floor_stamp(None, 2), None);
+        grid.bridge_layers[0].destroyed = false;
+        grid.flight_bridge_order.clear();
+        assert_eq!(grid.floor_stamp(None, 2), None);
     }
 
     #[cfg(feature = "game_client")]

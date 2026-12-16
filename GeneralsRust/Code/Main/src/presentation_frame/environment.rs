@@ -59,12 +59,26 @@ impl WorldEnvironment {
         &self.field
     }
 
+    /// No terrain lock or geometry traversal on maps with only outdoor memory.
+    #[cfg(feature = "game_client")]
+    fn reconcile_floors(&mut self, world: &crate::game_logic::GameLogic) {
+        if !self.field.has_floor_memory() {
+            return;
+        }
+        let owner = world.world_services.terrain();
+        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        let map = terrain.geometry();
+        let live = map.height_map.has_height_map().then_some(map);
+        self.field.reconcile_floors(|id| world.pathfinding_system.grid.floor_stamp(live, id));
+    }
+
     /// Runs after each completed native step, including steps without a draw.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_travel_tick(&mut self, world: &crate::game_logic::GameLogic, player: u32) {
         if self.field.is_empty() || !world.motion_rules.enhanced() || self.last_frame == Some(world.frame) {
             return;
         }
+        self.reconcile_floors(world);
         let rain = world.ground_surface.as_ref().map(|s| s.moisture).unwrap_or_default();
         self.travel.advance(world, player, &mut self.field, &rain);
     }
@@ -110,6 +124,7 @@ impl WorldEnvironment {
             .map(|surface| surface.moisture)
             .unwrap_or_default();
         if self.travel.tick != Some(now) {
+            self.reconcile_floors(world);
             self.field.advance_on_ground(dt, &moisture);
         }
         let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
@@ -149,6 +164,7 @@ impl WorldEnvironment {
                     .heat_on(fx_receiver(world, light.pos), Vec2::new(x, y), radius, 0.8 * intensity * dt);
             }
         }
+        self.reconcile_floors(world);
     }
 
     /// Scorch marks are the renderer's record of blasts (C++ `addScorch`).
@@ -158,7 +174,11 @@ impl WorldEnvironment {
     /// their heat is long gone.
     #[cfg(feature = "game_client")]
     pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark], world: &crate::game_logic::GameLogic) {
+        let previous = self.seen_scorch;
         self.record_marks(marks, |position| fx_receiver(world, position));
+        if previous != self.seen_scorch {
+            self.reconcile_floors(world);
+        }
     }
 
     #[cfg(feature = "game_client")]

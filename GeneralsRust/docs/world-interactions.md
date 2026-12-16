@@ -52,7 +52,9 @@ Only presentation reads this memory. A falling body reaching the floor, a nearby
 
 ## Extension plan
 
-The immediate constraint is stable surface identity. A layer number and horizontal cell distinguish stacked floors but can alias a replacement span or disconnected rooms on the same layer. Retire cells with their geometry, clip footprints at barriers and admit interior surfaces below the outdoor height map. Then model transfer at openings. Compare two routes above and below a roof, first sealed and then joined by an entrance.
+The native world epoch owns floor memory. Only layers with deposits allocate cell maps. A completed Enhanced tick checks each occupied layer against the live support geometry, even between draws. A missing or broken surface loses its cells. A different owner or changed corners invalidate a reused slot. A replacement with identical owner and geometry needs an observed retirement to distinguish it. The shared wall layer retires as a whole when its pieces change. These fingerprints are presentation-local and never serialized.
+
+Disconnected rooms sharing one layer still need footprint clipping at barriers and interior surfaces below the outdoor height map. Then model transfer at openings. Compare two routes above and below a roof, first sealed and then joined by an entrance.
 
 Foot and hull deposits follow logic ticks. Rotor, heat and light observations still use presented snapshots, and visible wake geometry has its own display budget. Extend tick observation to those sources before expecting identical results at every display cadence. Compare both repeated and skipped draws on a mixed route, and measure the cost of the roster traversal in a crowded match.
 
