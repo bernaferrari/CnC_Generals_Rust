@@ -7,6 +7,9 @@ use super::*;
 mod airflow;
 #[path = "particle_impact.rs"]
 mod impact;
+#[path = "particle_ground_memory.rs"]
+mod ground_memory;
+pub use ground_memory::{CollapseDust, COLLAPSE_DUST_SECONDS};
 use impact::Impact;
 
 fn sprite_shader(system: &ParticleSystem) -> FieldShader {

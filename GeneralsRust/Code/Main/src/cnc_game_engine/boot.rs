@@ -1453,6 +1453,8 @@ impl CnCGameEngine {
             presentation_terrain_cache: PresentationTerrainCache::default(),
             last_presentation_frame: None,
             world_environment: Default::default(),
+            #[cfg(feature = "game_client")]
+            collapse_dust: Default::default(),
             presentation_defer: PresentationDefer::default(),
             host_direct_visual_world_epoch: 1,
             #[cfg(all(feature = "game_client", not(target_arch = "wasm32")))]

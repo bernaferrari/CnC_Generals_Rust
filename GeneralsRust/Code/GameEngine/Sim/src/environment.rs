@@ -107,6 +107,15 @@ impl EnvSample {
         (props.dust_yield * loosened).clamp(0., 1.) * wet
     }
 
+    /// Dust released relative to the same surface dry and settled, before
+    /// the material's own yield and its cap: water binds, churn and scorch
+    /// loosen. Particle effects scale their authored load by it.
+    pub fn dust_release(&self) -> f32 {
+        let wet = 1. - (1. - self.material.wet_dust_factor()) * self.wetness;
+        let loosened = 1. + 0.5 * self.disturbance + 0.25 * self.scorch;
+        (wet * loosened).max(0.)
+    }
+
     /// Attenuate a ground sample once, after resolving support and shelter.
     pub fn above_ground(mut self, clearance: f32) -> Self {
         let fade = 1. / (1. + clearance.max(0.) / 40.);

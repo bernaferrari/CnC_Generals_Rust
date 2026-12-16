@@ -2822,6 +2822,14 @@ impl CnCGameEngine {
                             if wall(pos.x, pos.y) { return None; }
                             contact(pos).rotor_pickup(|| surface(pos))
                         });
+                        if self.game_logic.motion_rules.enhanced() {
+                            let ground = self.world_environment.ground();
+                            frame.apply_ground_memory(
+                                |p| ground.sample(p),
+                                self.game_logic.weather_state().rain_intensity(),
+                                &self.collapse_dust.sources(scene.frame.0),
+                            );
+                        }
                     }
                 }
                 frame.soften_surface_contacts(

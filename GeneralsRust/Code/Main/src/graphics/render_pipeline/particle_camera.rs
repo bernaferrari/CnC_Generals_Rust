@@ -56,6 +56,20 @@ impl NativeParticleFrame {
         }
     }
 
+    /// Enhanced only: scale impact dust by the remembered ground, let rain
+    /// settle dust and shorten smoke, and add collapse dust clouds.
+    pub(crate) fn apply_ground_memory(
+        &mut self,
+        sample: impl Fn(glam::Vec2) -> generals_sim::environment::EnvSample,
+        rain: f32,
+        collapses: &[game_client::effects::particle_renderer::CollapseDust],
+    ) {
+        for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
+            frame.apply_ground_memory(&sample, rain);
+        }
+        self.scene.add_collapse_dust(self.mirror.as_mut(), collapses, &sample, rain);
+    }
+
     pub(crate) fn apply_sprite_preferences(&mut self, original: bool, gentle: bool) {
         self.enhance_scene = !original && !gentle;
         self.scene.apply_sprite_preferences(original, gentle);

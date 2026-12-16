@@ -181,6 +181,7 @@ impl CnCGameEngine {
                         .unwrap_or_else(|| crate::presentation_frame::material_of(map.impact_surface_at(p.x, p.y)))
                 });
                 self.world_environment.observe_scorches(map.scorch_marks());
+                self.collapse_dust.observe(&frame, &self.game_logic);
             }
         }
         #[cfg(feature = "game_client")]
