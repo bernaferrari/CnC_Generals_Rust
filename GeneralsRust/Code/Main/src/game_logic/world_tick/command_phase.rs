@@ -233,6 +233,7 @@ impl GameLogic {
                         Err(phase) => SimulationStepOutcome::CommandBoundary(phase),
                         Ok(roster) => frame.run_after_commands(
                             &mut LiveFrame {
+                                travel: Default::default(),
                                 logic: world,
                                 effects: ui.reborrow(),
                             },

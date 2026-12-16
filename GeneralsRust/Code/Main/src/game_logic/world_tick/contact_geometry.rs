@@ -2,6 +2,70 @@
 //! Uses the host footprint admitted by PartitionData::collidesWith.
 use super::super::{Object, Vec3};
 
+/// Positions observed before locomotion, valid only until the same tick's
+/// contact pass. Never infer motion from velocity, a prior save or the camera.
+#[derive(Default)]
+pub(in crate::game_logic) struct FrameTravel {
+    starts: Vec<(u32, u64, Vec3)>,
+    pub(in crate::game_logic) reach: f32,
+}
+
+impl FrameTravel {
+    pub(in crate::game_logic) fn observe(&mut self, o: &Object) {
+        if o.contained_by.is_none() && !o.status.no_collisions && o.is_alive() {
+            self.starts.push((o.id.0, o.visual_object_generation, o.get_position()));
+        }
+    }
+
+    pub(in crate::game_logic) fn finish(&mut self, objects: &crate::game_logic::HostObjectStore) {
+        self.reach = 0.;
+        self.starts.retain(|&(id, birth, start)| {
+            let Some(o) = objects.lookup(&super::super::ObjectId(id)) else { return false };
+            if o.visual_object_generation != birth || o.contained_by.is_some() {
+                return false;
+            }
+            let delta = o.get_position() - start;
+            if !delta.is_finite() || delta == Vec3::ZERO {
+                return false;
+            }
+            self.reach = self.reach.max(delta.x.abs()).max(delta.z.abs());
+            true
+        });
+        self.starts.sort_unstable_by_key(|row| row.0);
+    }
+
+    fn displacement(&self, other: &Object) -> Vec3 {
+        if let Ok(i) = self.starts.binary_search_by_key(&other.id.0, |row| row.0) {
+            let (_, birth, start) = self.starts[i];
+            if other.visual_object_generation == birth {
+                return other.get_position() - start;
+            }
+        }
+        Vec3::ZERO
+    }
+
+    pub(in crate::game_logic) fn position_at(&self, other: &Object, time: f32) -> Vec3 {
+        other.get_position() - self.displacement(other) * (1. - time)
+    }
+
+    /// Both hulls move over [0, 1]. Subtracting the second displacement
+    /// reduces this to the same continuous sweep used by locomotion.
+    pub(in crate::game_logic) fn crossing(
+        &self, actor: &Object, from: Vec3, to: Vec3, other: &Object,
+    ) -> Option<f32> {
+        if !super::contact_policy::pair_allowed(actor, other) {
+            return None;
+        }
+        let mut a = Hull::of(actor);
+        a.center += from - actor.get_position();
+        let mut b = Hull::of(other);
+        let displacement = self.displacement(other);
+        b.center -= displacement;
+        let travel = to - from - displacement;
+        a.hit(b, travel).map(|(time, _)| time)
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Hull {
     pub(super) center: Vec3,

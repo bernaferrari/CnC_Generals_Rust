@@ -2239,6 +2239,15 @@ impl GameLogic {
         dt: f32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
+        self.update_travel_contacts(dt, effects, &Default::default())
+    }
+
+    pub(in crate::game_logic) fn update_travel_contacts(
+        &mut self,
+        dt: f32,
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        travel: &super::super::world_tick::FrameTravel,
+    ) -> generals_sim::GameLogicResult<Vec<ObjectId>> {
         let ids = self.combat_system.projectile_update_ids();
         let limit = self.combat_system.historic_damage_limit();
         let mut retired = Vec::new();
@@ -2247,7 +2256,7 @@ impl GameLogic {
             let birth = self.combat_system.get_projectiles().get(&id)
                 .and_then(|shot| shot.projectile_actor_birth);
             let (retirement, result) = self.resolve_owned_projectile_callback(
-                id, crate::game_logic::combat::ProjectileCallback::Update(dt), limit, effects,
+                id, crate::game_logic::combat::ProjectileCallback::Update(dt), limit, effects, travel,
             );
             if let Some(actor) = retirement {
                 retired.push((id, birth, actor));
@@ -2325,9 +2334,11 @@ impl GameLogic {
             crate::game_logic::combat::ProjectileCallback::ObjectContact {
                 target: other,
                 pose: actor.get_position(),
+                fraction: 1.,
             },
             self.combat_system.historic_damage_limit(),
             effects,
+            &Default::default(),
         );
         if let Some(retirement) = retired {
             if dumb && self.spawn_identity_matches(projectile, birth.0, birth.1) {
@@ -2341,16 +2352,13 @@ impl GameLogic {
         Ok(true)
     }
 
-    /// Zero-allocation partition-broadphase swept tunnel catcher for registered
-    /// slow projectiles (`DumbProjectile` / `MissileAI`). Only triggers when a
-    /// projectile steps past an obstacle (`prev -> curr`) without overlapping
-    /// it at `curr`, so normal end-of-tick `PartitionManager` contacts preserve
-    /// exact C++ callback order while high-speed shells/streams cannot ghost
-    /// through walls, fences, buildings, or `ProjectileCollidesWith` enemies.
+    /// Leave endpoint overlaps to the ordinary partition callback. Sweep
+    /// intervening space using the same hulls and tick as moving units.
     fn find_registered_projectile_swept_tunnel_contact(
         &self,
         id: ObjectId,
-    ) -> Option<(ObjectId, glam::Vec3)> {
+        travel: &super::super::world_tick::FrameTravel,
+    ) -> Option<(f32, ObjectId, glam::Vec3)> {
         let shot = self.combat_system.get_projectiles().get(&id)?;
         let birth = shot.projectile_actor_birth?;
         if !self.spawn_identity_matches(id, birth.0, birth.1)
@@ -2361,11 +2369,6 @@ impl GameLogic {
         }
         let prev = shot.previous_position?;
         let curr = shot.position;
-        let seg = curr - prev;
-        let seg_len_sq = seg.length_squared();
-        if seg_len_sq <= 4.0 {
-            return None;
-        }
         let actor = self.objects.lookup(&id)?;
         if actor.status.no_collisions || actor.is_kind_of(KindOf::NoCollide) {
             return None;
@@ -2380,19 +2383,11 @@ impl GameLogic {
         }
 
         let (geom_a, angle_a) = super::super::world_tick::host_object_collide_geom(actor);
-        let proj_r = geom_a.get_bounding_circle_radius().max(1.0);
-        let min_x = prev.x.min(curr.x) - proj_r - 16.0;
-        let max_x = prev.x.max(curr.x) + proj_r + 16.0;
-        let min_z = prev.z.min(curr.z) - proj_r - 16.0;
-        let max_z = prev.z.max(curr.z) + proj_r + 16.0;
-        let ab_x = curr.x - prev.x;
-        let ab_z = curr.z - prev.z;
-        let ab_len_sq = ab_x * ab_x + ab_z * ab_z;
-        let seg_len = seg_len_sq.sqrt();
-        let steps = (seg_len / 4.0).ceil().clamp(2.0, 8.0) as usize;
-        let seg_min_y = prev.y.min(curr.y) - geom_a.get_max_height_below_position();
-        let seg_max_y = prev.y.max(curr.y) + geom_a.get_max_height_above_position();
-
+        let pad = geom_a.get_bounding_circle_radius().max(1.) + 16. + travel.reach;
+        let min_x = prev.x.min(curr.x) - pad;
+        let max_x = prev.x.max(curr.x) + pad;
+        let min_z = prev.z.min(curr.z) - pad;
+        let max_z = prev.z.max(curr.z) + pad;
         let objects_view = self
             .objects
             .read()
@@ -2415,28 +2410,10 @@ impl GameLogic {
                 {
                     return;
                 }
-                let other_pos = other.get_position();
-                let other_geom = other.geometry_info();
-                let other_r = other_geom.bounding_circle_radius().max(1.0);
-                let hit_r = other_r + proj_r;
-                let t_proj = if ab_len_sq > 1e-6 {
-                    (((other_pos.x - prev.x) * ab_x + (other_pos.z - prev.z) * ab_z) / ab_len_sq)
-                        .clamp(0.0, 1.0)
-                } else {
-                    0.5
-                };
-                let cx = prev.x + ab_x * t_proj;
-                let cz = prev.z + ab_z * t_proj;
-                let dx = cx - other_pos.x;
-                let dz = cz - other_pos.z;
-                if dx * dx + dz * dz > hit_r * hit_r {
+                if other.contained_by.is_some() || self.frame < other.ignore_collisions_until_frame {
                     return;
                 }
-                let other_min_y = other_pos.y - other_geom.max_height_below_position();
-                let other_max_y = other_pos.y + other_geom.max_height_above_position();
-                if seg_max_y < other_min_y || seg_min_y > other_max_y {
-                    return;
-                }
+                let Some(t) = travel.crossing(actor, prev, curr, other) else { return };
                 // Let normal PartitionManager handle contacts that already overlap at `curr`.
                 if super::super::world_tick::host_geom_collides_at_pos(
                     curr, geom_a, angle_a, other,
@@ -2453,46 +2430,14 @@ impl GameLogic {
                 ) {
                     return;
                 }
-                let mut earliest: Option<(f32, glam::Vec3)> = None;
-                for k in 1..steps {
-                    let t = k as f32 / steps as f32;
-                    if best.is_some_and(|(best_t, _, _)| t > best_t) {
-                        break;
-                    }
-                    let sample = prev.lerp(curr, t);
-                    if super::super::world_tick::host_geom_collides_at_pos(
-                        sample, geom_a, angle_a, other,
-                    )
-                    .is_some()
-                    {
-                        earliest = Some((t, sample));
-                        break;
-                    }
-                }
-                if earliest.is_none() && t_proj > 0.0 && t_proj < 1.0 {
-                    let sample = prev.lerp(curr, t_proj);
-                    if super::super::world_tick::host_geom_collides_at_pos(
-                        sample, geom_a, angle_a, other,
-                    )
-                    .is_some()
-                    {
-                        earliest = Some((t_proj, sample));
-                    }
-                }
-                if let Some((t, sample)) = earliest {
-                    let better = match best {
-                        None => true,
-                        Some((best_t, best_id, _)) => {
-                            t < best_t - 1e-5 || ((t - best_t).abs() <= 1e-5 && other_id.0 < best_id.0)
-                        }
-                    };
-                    if better {
-                        best = Some((t, other_id, sample));
-                    }
+                if best.is_none_or(|(time, old, _)| {
+                    t < time - 1e-5 || ((t - time).abs() <= 1e-5 && other_id.0 < old.0)
+                }) {
+                    best = Some((t, other_id, prev.lerp(curr, t)));
                 }
             });
 
-        best.map(|(_, target, hit_pos)| (target, hit_pos))
+        best
     }
 
     /// C++ DumbProjectileBehavior.cpp:463-494 / MissileAIUpdate.cpp:321-350.
@@ -2587,6 +2532,7 @@ impl GameLogic {
         callback: crate::game_logic::combat::ProjectileCallback,
         historic_damage_limit: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        travel: &super::super::world_tick::FrameTravel,
     ) -> (Option<RetiredProjectileActor>, generals_sim::GameLogicResult<()>) {
         let projectile = self.combat_system.get_projectiles().get(&id);
         let birth = projectile.and_then(|projectile| projectile.projectile_actor_birth);
@@ -2733,7 +2679,7 @@ impl GameLogic {
         ) && impact.detonation_pose.is_none()
             && impact.retired.is_empty()
             && impact.garrison_hit_kill.is_none()
-            && let Some((target, hit_pos)) = self.find_registered_projectile_swept_tunnel_contact(id)
+            && let Some((fraction, target, hit_pos)) = self.find_registered_projectile_swept_tunnel_contact(id, travel)
         {
             if let Some((generation, epoch)) = birth
                 && self.spawn_identity_matches(id, generation, epoch)
@@ -2751,9 +2697,11 @@ impl GameLogic {
                 crate::game_logic::combat::ProjectileCallback::ObjectContact {
                     target,
                     pose: hit_pos,
+                    fraction,
                 },
                 historic_damage_limit,
                 effects,
+                travel,
             );
             if projectile_is_dumb
                 && tunnel_retirement.is_some()
@@ -2803,7 +2751,16 @@ impl GameLogic {
                         }
                     }
                 }
-                let applied = self.apply_owned_combat_damage_with_effects(&event, effects)?;
+                // Damage and impulse must see the same instant as the collision.
+                // Never rewind live objects or change callback/registration order.
+                let applied = match (&event, callback) {
+                    (crate::game_logic::combat::DamageEvent::Area { .. },
+                     crate::game_logic::combat::ProjectileCallback::ObjectContact { fraction, .. })
+                        if fraction < 1. => self.apply_owned_area_damage_with_effects(
+                            &event, effects, |o| travel.position_at(o, fraction),
+                        )?,
+                    _ => self.apply_owned_combat_damage_with_effects(&event, effects)?,
+                };
                 if artillery.is_some() {
                     artillery_damage.damage += applied.damage;
                     artillery_damage.hits += applied.hits;
@@ -2965,7 +2922,7 @@ impl GameLogic {
                 Ok(AppliedCombatDamage::default())
             }
         } else {
-            self.apply_owned_area_damage_with_effects(event, effects)
+            self.apply_owned_area_damage_with_effects(event, effects, Object::get_position)
         }
     }
 }
@@ -2990,6 +2947,7 @@ impl GameLogic {
         &mut self,
         event: &crate::game_logic::combat::DamageEvent,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+        position_at_contact: impl Fn(&Object) -> glam::Vec3,
     ) -> generals_sim::GameLogicResult<AppliedCombatDamage> {
         use crate::game_logic::combat::{AreaDamage, DamageEvent};
         let DamageEvent::Area {
@@ -3009,9 +2967,9 @@ impl GameLogic {
             .map(|pid| 1u32 << pid.min(31))
             .unwrap_or(0);
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
-        let candidates = area.candidates(self.objects.read());
+        let candidates = area.candidates(self.objects.read(), position_at_contact);
         let mut applied = AppliedCombatDamage::default();
-        for (victim_id, distance_squared) in candidates {
+        for (victim_id, distance_squared, contact_pos) in candidates {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
             };
@@ -3019,6 +2977,7 @@ impl GameLogic {
                 victim_id,
                 victim,
                 distance_squared,
+                contact_pos,
                 &self.players,
                 &self.team_factory,
                 &self.templates,

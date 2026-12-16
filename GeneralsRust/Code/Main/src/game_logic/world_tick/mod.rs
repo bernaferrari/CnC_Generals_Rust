@@ -32,6 +32,7 @@ mod mood;
 mod movement;
 mod movement_support;
 mod contact_geometry;
+pub(in crate::game_logic) use contact_geometry::FrameTravel;
 mod contact_policy;
 mod motion_sweep;
 mod world_contacts;

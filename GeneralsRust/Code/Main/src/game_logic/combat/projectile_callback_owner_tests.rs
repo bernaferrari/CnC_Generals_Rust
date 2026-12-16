@@ -952,7 +952,7 @@ End
 }
 
 #[test]
-fn registered_dumb_projectile_swept_tunnel_hits_thin_wall_and_clears_when_arcing_over() {
+fn registered_flights_cross_walls_and_aircraft_only_at_matching_times_and_heights() {
     const INI: &str = r#"
 Object SweptShooter
     KindOf = VEHICLE
@@ -972,6 +972,30 @@ Object SweptThinWall
     GeometryMajorRadius = 2
     GeometryMinorRadius = 15
     GeometryHeight = 12
+End
+Object SweptSlowMissile
+    KindOf = PROJECTILE SMALL_MISSILE
+    Body = ActiveBody BodyTag
+        MaxHealth = 100
+        InitialHealth = 100
+    End
+    Behavior = MissileAIUpdate Flight
+        UseWeaponSpeed = Yes
+    End
+    Behavior = PhysicsBehavior PhysTag
+        Mass = 1
+    End
+    Geometry = SPHERE
+    GeometryMajorRadius = 1
+End
+Object CrossingAircraft
+    KindOf = AIRCRAFT VEHICLE
+    Body = ActiveBody BodyTag
+        MaxHealth = 500
+        InitialHealth = 500
+    End
+    Geometry = SPHERE
+    GeometryMajorRadius = 2
 End
 Object SweptFlatShell
     KindOf = PROJECTILE
@@ -1013,7 +1037,21 @@ Object SweptArcShell
 End
 "#;
 
-    for (shell_name, expect_wall_hit) in [("SweptFlatShell", true), ("SweptArcShell", false)] {
+    // Same spatial crossing, different timing or altitude. Endpoint-only
+    // The flat step goes from -10 to +20. Only the first crossing
+    // reaches x=z=0 at t=1/3. The slow flight moves one unit per tick.
+    for (shell_name, path, expect_hit) in [
+        ("SweptFlatShell", None, true),
+        ("SweptArcShell", None, false),
+        ("SweptFlatShell", Some((4., -20., 40.)), true),
+        ("SweptFlatShell", Some((4., -30., 30.)), false),
+        ("SweptFlatShell", Some((4., 0., 0.)), true),
+        ("SweptFlatShell", Some((18., -20., 40.)), false),
+        ("SweptFlatShell", Some((4., -5., 55.)), false),
+        ("SweptFlatShell", Some((4., -30., 0.)), false),
+        ("SweptSlowMissile", Some((4., -30., 30.)), true),
+        ("SweptSlowMissile", Some((14., -30., 30.)), false),
+    ] {
         let mut owner = GameLogic::new();
         owner
             .admit_object_ini_sources([("swept-tunnel.ini".into(), INI.into())])
@@ -1022,16 +1060,27 @@ End
         owner.add_player(Player::new(1, Team::USA, "Attacker", true));
         owner.add_player(Player::new(2, Team::GLA, "Defender", true));
 
+        for (player, other) in [(1, 2), (2, 1)] {
+            owner.get_player_mut(player).unwrap().set_map_relationship(
+                other, game_engine::common::game_common::Relationship::Enemies,
+            );
+        }
         let shooter = owner
             .create_object_for_player("SweptShooter", 1, Vec3::new(-12.0, 0.0, 0.0))
             .unwrap();
-        let wall = owner
-            .create_object_for_player("SweptThinWall", 2, Vec3::new(0.0, 0.0, 0.0))
+        let (kind, start) = path.map_or(("SweptThinWall", Vec3::ZERO), |(y, z, _)| {
+            ("CrossingAircraft", Vec3::new(0., y, z))
+        });
+        let obstacle = owner
+            .create_object_for_player(kind, 2, start)
             .unwrap();
         let _ = owner.update_owned_partition_with_effects(&mut Default::default());
 
+        let slow = shell_name == "SweptSlowMissile";
+        let launch = Vec3::new(if slow { -1.5 } else { -10. }, 4., 0.);
+        let speed = if slow { 30. } else { 600. };
         let proj_id = owner
-            .create_object_for_player(shell_name, 1, Vec3::new(-10.0, 4.0, 0.0))
+            .create_object_for_player(shell_name, 1, launch)
             .unwrap();
         let birth = (
             owner.host_object(proj_id).unwrap().visual_object_generation,
@@ -1040,43 +1089,60 @@ End
         let profile = owner.projectile_definitions.get(shell_name).unwrap().clone();
         let mut proj = Projectile::fired(
             proj_id,
-            Vec3::new(-10.0, 4.0, 0.0),
+            launch,
             Vec3::new(50.0, 4.0, 0.0),
             60.0,
             5.0,
             shooter,
             None,
-            600.0, // 20 u/tick: jumps straight from x=-10 to x=+10 across wall at x=0!
+            speed,
             false,
         );
+        proj.source_owner_player_id = Some(1);
+        proj.source_team = Team::USA;
         proj.projectile_object_name = shell_name.into();
         proj.projectile_actor_birth = Some(birth);
         proj.collision_geometry = Some(owner.host_object(proj_id).unwrap().geometry_info().clone());
         proj.flight = Some(profile.flight.clone());
-        proj.projectile_collides =
-            generals_sim::weapon::WeaponCollideMask::STRUCTURES
-                | generals_sim::weapon::WeaponCollideMask::WALLS;
+        proj.projectile_collides = crate::game_logic::weapon_bootstrap::PROJECTILE_COLLIDE_DEFAULT;
         proj.bind_authored_flight(
-            Vec3::new(-10.0, 4.0, 0.0),
+            launch,
             Vec3::new(50.0, 4.0, 0.0),
-            600.0,
+            speed,
             |_, _| Some(0.0),
         );
         owner.combat_system.projectiles.insert_fixture(proj_id, proj);
 
-        // Step 0 places shell at start (-10); step 1 jumps across x=0 to ~x=+10.
+        // Finish launch before moving the other body across the next tick.
         let retired_0 = owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
-        let retired_1 = owner.update_owned_projectile_impacts(1.0 / 30.0).unwrap();
-        let hit_wall = retired_0.contains(&proj_id) || retired_1.contains(&proj_id);
+        let mut motion = crate::game_logic::game_logic::FrameTravel::default();
+        if let Some((y, _, end)) = path {
+            motion.observe(owner.host_object(obstacle).unwrap());
+            owner.objects.get_mut(&obstacle).unwrap().set_position_with_partition_owner(
+                Vec3::new(0., y, end), owner.frame, &mut Default::default(), &mut owner.partition_manager,
+            );
+            motion.finish(&owner.objects);
+        }
+        if let Some((height, _, _)) = path {
+            let shot = owner.combat_system.get_projectiles().get(&proj_id).unwrap();
+            let objects = owner.objects.read().with_players(owner.get_players()).with_team_factory(&owner.team_factory);
+            assert!(crate::game_logic::combat::accepts_owned_projectile_contact(shot, objects, obstacle, owner.frame),
+                "airborne contact eligibility at {height}, pose {:?}", owner.host_object(obstacle).unwrap().get_position());
+        }
+        let retired_1 = owner.update_travel_contacts(1.0 / 30.0, &mut Default::default(), &motion).unwrap();
+        let remaining = owner.combat_system.get_projectiles().get(&proj_id);
+        let contact = retired_0.contains(&proj_id) || retired_1.contains(&proj_id)
+            || remaining.is_some_and(|p| p.missile_drawable_hidden());
         assert_eq!(
-            hit_wall, expect_wall_hit,
-            "{shell_name}: expected wall hit = {expect_wall_hit}, wall hp = {}",
-            owner.host_object(wall).unwrap().health.current
+            contact, expect_hit,
+            "{shell_name}: {path:?} expected hit = {expect_hit}, segment {:?}, hp = {}",
+            remaining.map(|p| (p.previous_position, p.position)),
+            owner.host_object(obstacle).unwrap().health.current
         );
-        if expect_wall_hit {
+        if expect_hit {
             assert!(
-                owner.host_object(wall).unwrap().health.current < 500.0,
-                "swept wall impact must apply detonation damage to the wall"
+                owner.host_object(obstacle).unwrap().health.current < 500.0,
+                "{shell_name} must affect the body at its crossing position {path:?}"
             );
         }
     }

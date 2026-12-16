@@ -63,7 +63,8 @@ impl<'a> AreaDamage<'a> {
     pub(in crate::game_logic) fn candidates(
         &self,
         objects: HostObjectRead<'_>,
-    ) -> Vec<(ObjectId, f32)> {
+        position_at_contact: impl Fn(&Object) -> Vec3,
+    ) -> Vec<(ObjectId, f32, Vec3)> {
         let DamageEvent::Area {
             radius,
             secondary_radius,
@@ -77,8 +78,11 @@ impl<'a> AreaDamage<'a> {
         objects
             .registered()
             .filter_map(|(id, obj)| {
-                let distance_squared = splash_distance_squared(self.position, obj);
-                (distance_squared < outer_squared).then_some((*id, distance_squared))
+                let pose = position_at_contact(obj);
+                // Translate the query into the current hull's coordinate frame.
+                let origin = self.position + (obj.get_position() - pose);
+                let distance_squared = splash_distance_squared(origin, obj);
+                (distance_squared < outer_squared).then_some((*id, distance_squared, pose))
             })
             .collect()
     }
@@ -90,6 +94,7 @@ impl<'a> AreaDamage<'a> {
         vid: ObjectId,
         obj: &Object,
         distance_squared: f32,
+        op: Vec3,
         players: &game_engine::common::fast_hash::FxHashMap<u32, crate::game_logic::Player>,
         team_factory: &gamelogic::team::TeamFactoryHandle,
         templates: &HashMap<String, crate::game_logic::ThingTemplate>,
@@ -127,7 +132,6 @@ impl<'a> AreaDamage<'a> {
         let shooter_pos = self.shooter_pos;
         let shooter_producer = self.shooter_producer;
         let shooter_dir_xz = self.shooter_dir_xz;
-        let op = obj.get_position();
         let is_primary = self.primary_victim == Some(vid);
         use game_engine::common::game_common::Relationship;
         // Weapon.cpp:1313-1376. Sim owns the exact short-circuit order. The

@@ -449,6 +449,7 @@ impl GameLogic {
         };
         frame.run(
             &mut LiveFrame {
+                travel: Default::default(),
                 logic: self,
                 effects,
             },

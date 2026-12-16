@@ -1,5 +1,6 @@
 //! Operations on the live match used by the simulation's frame schedule.
 use super::*;
+use super::super::FrameTravel;
 use crate::game_logic::ScriptPresentationEffects;
 use generals_sim::GameLogicResult;
 use generals_sim::frame::{CommandPhase, FrameObjectRoster, FrameWorld, LogicFrame};
@@ -7,6 +8,7 @@ use generals_sim::recurring::{RecurringUpdate, RecurringUpdates};
 
 pub(super) struct LiveFrame<'world, 'effects> {
     pub(super) logic: &'world mut GameLogic,
+    pub(super) travel: FrameTravel,
     pub(super) effects: ScriptPresentationEffects<'effects>,
 }
 
@@ -94,12 +96,12 @@ impl FrameWorld for LiveFrame<'_, '_> {
         dt: f32,
     ) -> GameLogicResult<()> {
         self.logic
-            .run_frame_recurring_update(update, object_ids, dt, &mut self.effects)
+            .run_frame_recurring_update(update, object_ids, dt, &mut self.effects, &mut self.travel)
     }
 
     fn update_objects(&mut self, object_ids: &[ObjectId], dt: f32) -> GameLogicResult<()> {
         self.logic
-            .run_frame_object_updates(object_ids, dt, &mut self.effects)
+            .run_frame_object_updates(object_ids, dt, &mut self.effects, &mut self.travel)
     }
 
     fn update_match_ai(&mut self) -> GameLogicResult<()> {
@@ -184,6 +186,7 @@ impl GameLogic {
         object_ids: &[ObjectId],
         dt: f32,
         ui: &mut ScriptPresentationEffects<'_>,
+        travel: &mut FrameTravel,
     ) -> GameLogicResult<()> {
         match update {
             RecurringUpdate::Construction => {
@@ -209,6 +212,7 @@ impl GameLogic {
                 // once instead of 10+ times across every movement sub-phase.
                 let mut mobile_ids = std::mem::take(&mut self.movement_mobile_ids_scratch);
                 mobile_ids.clear();
+                let in_flight = !self.combat_system.get_projectiles().is_empty();
                 let mut waypoint_clear_ids: Vec<ObjectId> = Vec::new();
                 let mut panic_ids: Vec<ObjectId> = Vec::new();
                 let mut guard_ids: Vec<ObjectId> = Vec::new();
@@ -251,6 +255,9 @@ impl GameLogic {
                         || obj.is_kind_of(KindOf::Projectile)
                         || obj.requested_destination.is_some()
                     {
+                        if in_flight {
+                            travel.observe(obj);
+                        }
                         mobile_ids.push(id);
                     }
                 }
@@ -613,6 +620,7 @@ impl GameLogic {
         object_ids: &[ObjectId],
         dt: f32,
         ui: &mut ScriptPresentationEffects<'_>,
+        travel: &mut FrameTravel,
     ) -> GameLogicResult<()> {
         const BIT_NUKE_RAD_FIELD: u64 = 1 << 0;
         const BIT_ANTHRAX_TOXIN_FIELD: u64 = 1 << 1;
@@ -1218,7 +1226,8 @@ impl GameLogic {
         self.execute_pending_weapon_fire_ocls_with_effects(ui)?;
         // Apply countermeasure diversion within the receiving projectile
         // operation, before committing damage; never repair health afterward.
-        let projectile_hits = self.update_owned_projectile_impacts_with_effects(dt, ui)?;
+        travel.finish(&self.objects);
+        let projectile_hits = self.update_travel_contacts(dt, ui, travel)?;
         for victim in self.combat_system.take_pending_under_attack() {
             let _ = self.try_under_attack_from_damage(victim);
         }

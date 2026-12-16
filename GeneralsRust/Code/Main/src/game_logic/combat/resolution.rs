@@ -6,7 +6,7 @@ pub(in crate::game_logic) use projectile_step::accepts_owned_projectile_contact;
 #[derive(Clone, Copy)]
 pub(in crate::game_logic) enum ProjectileCallback {
     Update(f32),
-    ObjectContact { target: ObjectId, pose: Vec3 },
+    ObjectContact { target: ObjectId, pose: Vec3, fraction: f32 },
 }
 
 // C++ ownership: Weapon.cpp projectile resolution, damage ordering, and impact side effects.

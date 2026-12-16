@@ -25,7 +25,19 @@ pub(in crate::game_logic) fn accepts_owned_projectile_contact(
     target: ObjectId,
     frame: u32,
 ) -> bool {
-    projectile.registered_collision().is_some_and(|collision| {
+    projectile.registered_collision().is_some_and(|mut collision| {
+        // World extension shared by swept and endpoint contacts. An airborne
+        // body can intercept a passing flight. Keep distinct custom masks,
+        // launcher exclusions, team relationships and stealth in one policy.
+        if projectile.flight.is_some()
+            && collision.mask.bits() == generals_sim::combat::projectile::DEFAULT_PROJECTILE_COLLISIONS
+            && objects.lookup(&target).is_some_and(|o| {
+                o.is_kind_of(KindOf::Aircraft) && o.is_above_terrain()
+                    && o.contained_by.is_none() && o.is_alive()
+            })
+        {
+            collision.mask.insert(generals_sim::weapon::WeaponCollideMask::ENEMIES);
+        }
         collision.accepts_object(
             target,
             frame,
@@ -247,7 +259,7 @@ impl CombatSystem {
                 return result;
             }
             let impact = match callback {
-                ProjectileCallback::ObjectContact { target, pose } => {
+                ProjectileCallback::ObjectContact { target, pose, .. } => {
                     projectile.position = pose;
                     Some(ProjectileImpact::object_contact(pose, target))
                 }
