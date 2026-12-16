@@ -2969,6 +2969,7 @@ impl GameLogic {
         let area = AreaDamage::new(event, self.objects.read()).expect("Area event");
         let candidates = area.candidates(self.objects.read(), position_at_contact);
         let mut applied = AppliedCombatDamage::default();
+        let reached: Vec<ObjectId> = candidates.iter().map(|c| c.0).collect();
         for (victim_id, distance_squared, contact_pos) in candidates {
             let Some(victim) = self.objects.get(&victim_id) else {
                 continue;
@@ -3031,8 +3032,78 @@ impl GameLogic {
                 );
             }
         }
+        if self.motion_rules.enhanced() {
+            self.apply_near_miss_shock(event, &reached, effects);
+        }
         Ok(applied)
     }
+
+    /// Enhanced: infantry just outside the authored reach of a shock-wave
+    /// weapon still feel it. They take the original shock toss (stun, flail,
+    /// get up) at a strength that fades to nothing at 1.75x the reach. No
+    /// damage, and only for weapons that author a shock wave at all.
+    fn apply_near_miss_shock(
+        &mut self,
+        event: &crate::game_logic::combat::DamageEvent,
+        reached: &[ObjectId],
+        effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
+    ) {
+        use crate::game_logic::combat::DamageEvent;
+        let DamageEvent::Area {
+            position,
+            radius,
+            secondary_radius,
+            shock_wave_amount,
+            shock_wave_radius,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let Some((inner, ring)) = near_miss_ring(*radius, *secondary_radius, *shock_wave_amount, *shock_wave_radius)
+        else {
+            return;
+        };
+        let mut shaken: Vec<(ObjectId, glam::Vec3)> = self
+            .objects
+            .read()
+            .registered()
+            .filter(|(id, o)| {
+                o.is_alive()
+                    && o.is_kind_of(crate::game_logic::KindOf::Infantry)
+                    && o.contained_by.is_none()
+                    && !o.status.airborne_target
+                    && !reached.contains(id)
+            })
+            .filter_map(|(id, o)| {
+                let away = (o.get_position() - *position).with_y(0.);
+                let d = away.length();
+                (d >= inner && d < ring && d > 0.).then(|| {
+                    let strength = *shock_wave_amount * 0.35 * (1. - (d - inner) / (ring - inner));
+                    // Object.cpp:1811-1822 shape: outward push plus equal lift.
+                    let push = away / d * strength;
+                    (*id, push.with_y(push.length()))
+                })
+            })
+            .collect();
+        shaken.sort_by_key(|(id, _)| *id);
+        for (id, force) in shaken {
+            if let Some(victim) = self.objects.get_mut(&id) {
+                let _ = victim.apply_shock_wave_impulse_with_operation(
+                    force,
+                    self.frame,
+                    &mut effects.reborrow_for_world(&mut self.partition_manager, &self.host_trigger_world, &self.team_factory),
+                );
+            }
+        }
+    }
+}
+
+/// Inner and outer distance of the Enhanced near-miss ring, or `None` when
+/// the weapon authors no shock wave.
+fn near_miss_ring(radius: f32, secondary: f32, amount: f32, shock_radius: f32) -> Option<(f32, f32)> {
+    let inner = radius.max(secondary).max(shock_radius);
+    (amount > 0. && shock_radius > 0. && inner > 0.).then_some((inner, inner * 1.75))
 }
 
 #[cfg(test)]

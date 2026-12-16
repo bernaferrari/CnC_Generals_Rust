@@ -256,3 +256,27 @@ fn highlander_pre_damage_clamp_applies_to_special_branches() {
     assert!((world.objects[&VICTIM].subdual_damage - 9.0).abs() < 1e-3);
 }
 
+
+#[test]
+fn enhanced_near_miss_shakes_infantry_without_damage_and_classic_ignores_it() {
+    use generals_sim::world_rules::MotionRules;
+    let shaken = |rules: MotionRules, kind: KindOf| {
+        let mut world = world(Vec3::new(500., 0., 0.));
+        world.motion_rules = rules;
+        let mut template = ThingTemplate::new("NearMissRifleman");
+        template.add_kind_of(kind).set_health(100.0);
+        let mut soldier = Object::new(template, ObjectId(903), Team::USA);
+        soldier.set_position(Vec3::new(3.0, 0.0, 0.0));
+        soldier.physics_mass = 1.0;
+        world.objects.insert(ObjectId(903), soldier);
+        blast(&mut world);
+        let soldier = &world.objects[&ObjectId(903)];
+        assert_eq!(soldier.health.current, 100.0, "a near miss never damages");
+        soldier.physics_accel
+    };
+    let push = shaken(MotionRules::Enhanced, KindOf::Infantry);
+    assert!(push.x > 0. && push.y > 0. && push.z == 0., "outward and up: {push:?}");
+    assert!(push.length() < 40., "weaker than a direct shock");
+    assert_eq!(shaken(MotionRules::Classic, KindOf::Infantry), Vec3::ZERO);
+    assert_eq!(shaken(MotionRules::Enhanced, KindOf::Vehicle), Vec3::ZERO);
+}
