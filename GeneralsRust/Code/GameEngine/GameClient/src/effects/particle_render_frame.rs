@@ -1035,6 +1035,11 @@ mod owned_info_tests {
         );
         landed.apply_impact_surfaces(|_, _| ImpactSurface::Sand);
         landed.soften_ground_contacts(|_, _| (7., [0., 0., 1.]));
+        // A resting clump stops at its contact. The airborne fraction
+        // continues to disperse without inheriting the ground decal plane.
+        assert!(landed.batches[1].soil_cloud());
+        let cloud = landed.batches[1].vertices[0];
+        assert!(cloud.position[2] > 7. && cloud.billboard > 0.5 && cloud.alpha > 0.);
         let patch = landed.batches[0].vertices[0];
         assert_eq!(patch.size, clump.size);
         assert_eq!(patch.billboard, 0.);
@@ -1046,7 +1051,7 @@ mod owned_info_tests {
 
     #[test]
     fn loose_sediment_follows_live_grains_and_respects_surface_and_preferences() {
-        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Stone};
+        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Snow, Soil, Stone, Turf};
         let draw = |age: u32, surface, water, classic, gentle, count| {
             let mut grit = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
             grit.particles_mut()[0].lifetime_left = 100 - age;
@@ -1071,7 +1076,17 @@ mod owned_info_tests {
         assert!(late.color[3] == 0. && late.alpha < puff.alpha);
         let salvo = draw(4, Sand, None, false, false, 5)[5].vertices[0];
         assert!(salvo.size[0] > puff.size[0] && salvo.alpha < puff.alpha);
-        assert_eq!(draw(30, Sand, None, false, false, 1).len(), 1);
+        let settling = draw(34, Sand, None, false, false, 1)[1].vertices[0];
+        assert!(settling.alpha > 0. && settling.alpha < late.alpha);
+        let fine = draw(55, Sand, None, false, false, 1)[1].vertices[0];
+        assert!(fine.alpha > 0. && fine.alpha < settling.alpha && fine.color[3] == 0.);
+        assert_eq!(draw(90, Sand, None, false, false, 1).len(), 1);
+        let soil = draw(4, Soil, None, false, false, 1)[1].vertices[0];
+        let turf = draw(4, Turf, None, false, false, 1)[1].vertices[0];
+        let snow = draw(4, Snow, None, false, false, 1)[1].vertices[0];
+        assert!(puff.alpha > soil.alpha && soil.alpha > turf.alpha);
+        assert!(puff.size[0] > soil.size[0] && soil.size[0] > turf.size[0]);
+        assert!(snow.color[2] > puff.color[2]);
         assert_eq!(draw(4, Sand, Some(5.), false, false, 1).len(), 1);
         assert_eq!(draw(4, Stone, None, false, false, 1).len(), 1);
         assert_eq!(draw(4, Sand, None, true, false, 1).len(), 1);

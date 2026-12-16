@@ -12,6 +12,12 @@ pub(super) enum Impact {
     Suspended,
 }
 
+// Cooling and overlap share the expansion clock. Suspended fines last
+// twice as long as the initial column, independently of grain contact.
+fn plume_phase(age: u32) -> f32 {
+    age as f32 / 45.
+}
+
 impl PreparedParticleBatch {
     pub(in crate::effects::particle_renderer) fn solid_grains(&self) -> bool {
         self.impact == Some(Impact::Solid)
@@ -85,7 +91,7 @@ impl Overlap {
                 let v = batch.vertices.first()?;
                 (Vec3::from(v.position), v.uv_rect[2] * 2.)
             }
-            Impact::Grains { origin, burst_age: Some(age) } => (origin, age as f32 / 24.),
+            Impact::Grains { origin, burst_age: Some(age) } => (origin, plume_phase(age) / 0.8),
             Impact::Dust(dust) if dust.explosive => (dust.origin, dust.ticks as f32 / 16.),
             _ => return None,
         };
@@ -143,6 +149,8 @@ pub(super) struct Soil {
     pub tint: [f32; 3],
     pub pickup: f32,
     spread: f32,
+    // Bound soil is released by disruption but resists ambient rotor wash.
+    bound: f32,
 }
 
 impl Soil {
@@ -158,6 +166,7 @@ impl Soil {
             tint,
             pickup,
             spread,
+            bound: if surface == ImpactSurface::Turf { 0.12 } else { 0. },
         }
     }
 
@@ -172,32 +181,39 @@ impl Soil {
         scale: f32,
         coverage: f32,
     ) -> Option<PreparedParticleBatch> {
-        if age >= 30 || self.pickup == 0. {
+        let phase = plume_phase(age);
+        let load = self.pickup + self.bound;
+        if phase >= 2. || load == 0. {
             return None;
         }
-        let t = age as f32;
-        let swell = 1. - (-0.32 * t).exp();
-        let heat = (1. - t / 13.).max(0.).powi(2);
+        let swell = 1. - (-9.6 * phase).exp();
+        let heat = (1. - phase / 0.43).max(0.).powi(2);
         let grains = &grains[..grains.len().min(12)];
-        let density = self.pickup * coverage * (1. - t / 30.).powi(2)
-            * 16. / (grains.len().max(1) as f32).sqrt();
+        let density = load * coverage * 16. / (grains.len().max(1) as f32).sqrt();
+        // Transfer density continuously into a broader, cooler suspension.
+        // A landing changes no opacity on its own.
+        let coarse = (1. - phase).max(0.).powi(2);
+        let suspended = (1. - 0.5 * phase).powi(2) * (1. - (-3. * phase).exp());
+        let lift = 1. - (-1.7 * phase).exp();
+        let pigment = Vec3::from(self.tint);
+        let cooled = pigment.lerp(Vec3::splat(pigment.element_sum() / 3.), lift * 0.60);
         let mut vertices = Vec::with_capacity(grains.len());
         for g in grains {
-            if g.contact_plane[2] > 0. {
-                continue;
-            }
             let [seed, fine, ..] = g.uv_rect;
             let offset = Vec3::from(g.position) - origin;
             let mut center = origin + offset * (0.28 + 0.68 * seed);
-            let width = (10. + swell * (10. + 19. * fine)) * self.spread * scale;
-            center.z += width * (0.13 + 0.12 * seed);
-            let tint = Vec3::from(self.tint) * (0.48 + 0.51 * seed);
+            let width = (10. + swell * (10. + 19. * fine) + phase * 14.) * self.spread * scale;
+            let height = (center.z - origin.z).max(0.);
+            center.z = origin.z + height * (1. - lift) + lift * (9. + 23. * fine)
+                + width * (0.13 + 0.12 * seed);
+            let tint = cooled * (0.48 + 0.51 * seed);
             vertices.push(ParticleVertex {
                 position: center.to_array(),
                 size: [width, width * (0.78 + 0.68 * seed)],
-                uv_rect: [seed, fine, t / 30., 1.],
+                uv_rect: [seed, fine, phase, 1.],
                 color: tint.extend(heat * (0.6 + 0.8 * fine)).to_array(),
-                alpha: density,
+                // Honor the existing expiry ramp of shorter-lived sources.
+                alpha: density * (coarse + suspended * (0.20 + 0.24 * fine)) * g.uv_rect[3],
                 rotation: g.rotation,
                 ..Default::default()
             });
