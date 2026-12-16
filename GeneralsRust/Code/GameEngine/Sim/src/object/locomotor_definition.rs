@@ -11,6 +11,7 @@ use game_engine::common::ini::ini_locomotor::{
 use serde::{Deserialize, Serialize};
 
 const LOCO_BIGNUM: f32 = 99999.0;
+pub const DEFAULT_MIN_TURN_SPEED: f32 = LOCO_BIGNUM;
 pub const DEFAULT_LOCOMOTOR_LIFT_CAP: f32 = LOCO_BIGNUM;
 pub const DEFAULT_LOCOMOTOR_BRAKING: f32 = LOCO_BIGNUM * LOGIC_FPS * LOGIC_FPS;
 
@@ -302,7 +303,7 @@ pub fn admit_locomotor_definition(t: &LocomotorTemplate) -> Option<LocomotorDefi
         min_speed: t.min_speed,
         // C++ LocomotorTemplate ctor leaves m_minTurnSpeed = BIGNUM (Locomotor.cpp:272).
         min_turn_speed: if t.min_turn_speed == 0.0 {
-            LOCO_BIGNUM
+            DEFAULT_MIN_TURN_SPEED
         } else {
             t.min_turn_speed
         },

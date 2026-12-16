@@ -535,6 +535,7 @@ impl GameLogic {
             approach,
             &self.pathfinding_system.grid,
             self.game_mode,
+            self.motion_rules,
             self.frame,
         )
         else {
@@ -728,6 +729,7 @@ impl MarchAim {
         approach: Approach,
         grid: &crate::game_logic::PathfindingGrid,
         mode: GameMode,
+        rules: generals_sim::world_rules::MotionRules,
         frame: u32,
     ) -> Steering {
         let Self {
@@ -885,7 +887,7 @@ impl MarchAim {
             // desiredSpeed BEFORE approach-brake (:1393-1430).
             // Once IS_BRAKING latches, goalSpeed is actual-braking
             // and must not recap to turnSpeed (hq-7soel).
-            let turn_speed = obj.wheeled_turn_speed_floor();
+            let turn_speed = obj.wheeled_turn_speed_floor_for(rules);
             speed = generals_sim::object::locomotor_motion::evaluate_wheeled_turn_speed_cap(
                 speed, turn_speed, delta,
             );
@@ -1012,11 +1014,12 @@ impl GameLogic {
         if !(direction.length() > 0.) {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
-        let direction = if angle_position_goal.is_none() {
-            self.passing_heading(obj, direction).unwrap_or(direction)
+        let passing = if angle_position_goal.is_none() {
+            self.passing_plan(obj, direction)
         } else {
-            direction
+            None
         };
+        let direction = passing.as_ref().map_or(direction, |plan| plan.heading);
         let mut obj = self.objects.get_mut(&id).expect("checked above");
         // C++ locoUpdate_moveTowardsPosition clears this first
         // (Locomotor.cpp:932). Maintain-hover is the zero-delta arm.
@@ -1027,6 +1030,7 @@ impl GameLogic {
             return self.hold_blocked(id, &goal, flat_target, speed, outcome, effects);
         }
         let dist = horiz(current_pos, flat_target);
+        let speed = passing.as_ref().map_or(speed, |plan| speed.min(plan.speed_limit));
         let approach = goal.approach(obj, speed, direction, dist, departure);
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.
@@ -1092,7 +1096,8 @@ impl GameLogic {
         }
         let aim = MarchAim {
             current_pos,
-            flat_target,
+            // Wheels pivot toward a point. Treads use the heading directly.
+            flat_target: passing.map_or(flat_target, |_| current_pos + direction * dist),
             direction,
             dist,
             departure,

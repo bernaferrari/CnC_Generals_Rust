@@ -34,8 +34,21 @@ fn course(o: &Object) -> Option<Vec3> {
     (end - start).with_y(0.).try_normalize()
 }
 
+struct Oncoming {
+    along: f32,
+    key: u32,
+    width: f32,
+    side: f32,
+    clearance: f32,
+}
+
+pub(super) struct Passing {
+    pub(super) heading: Vec3,
+    pub(super) speed_limit: f32,
+}
+
 impl GameLogic {
-    pub(super) fn passing_heading(&self, o: &Object, goal: Vec3) -> Option<Vec3> {
+    pub(super) fn passing_plan(&self, o: &Object, goal: Vec3) -> Option<Passing> {
         if !self.motion_rules.enhanced() || !driver(o) || !collidable(o, self.frame) {
             return None;
         }
@@ -47,7 +60,7 @@ impl GameLogic {
         let body = Hull::of(o);
         let pos = o.get_position();
         let length = body.span(forward);
-        let reach = (o.movement.max_speed * 2.5).max(length * 5.).min(120.);
+        let reach = (o.movement.max_speed * 4.5).max(length * 9.).min(160.);
         let end = pos + forward * reach;
         let margin =
             Vec3::splat(length + body.span(right) + self.partition_manager.sweep_cell_margin());
@@ -82,23 +95,94 @@ impl GameLogic {
                 {
                     return;
                 }
-                if nearest.is_none_or(|(d, id, _)| (along, key) < (d, id)) {
-                    // Keep right on a centerline. If already passing on opposite
-                    // sides, open that gap instead of steering across the peer.
-                    let sign = if side > width * 0.45 { -1. } else { 1. };
-                    let gap = (width * 1.35 + side * sign).max(0.);
-                    let slope = (gap / ((along - clearance) * 0.4).max(width)).min(0.45);
-                    nearest = Some((along, key, (forward + right * (sign * slope)).normalize()));
+                if nearest
+                    .as_ref()
+                    .is_none_or(|car: &Oncoming| (along, key) < (car.along, car.key))
+                {
+                    nearest = Some(Oncoming {
+                        along,
+                        key,
+                        width,
+                        side,
+                        clearance,
+                    });
                 }
             },
         );
-        let (_, _, heading) = nearest?;
+        let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);
-        let axis = glam::Vec2::new(heading.x, heading.z);
-        let probe = pos + heading * length * 2.;
-        self.pathfinding_system
-            .grid
-            .passing_lane_clear(pos, probe, axis, radii, o.crusher_level > 0)
-            .then_some(heading)
+        let lane_end = |start, heading: Vec3, distance| {
+            let axis = glam::Vec2::new(heading.x, heading.z);
+            grid.passing_lane_end(
+                start,
+                start + heading * distance,
+                axis,
+                radii,
+                o.crusher_level > 0,
+            )
+        };
+        // Check the space both vehicles would need at their meeting point.
+        // Measure from the route, not the current swerve, so the decision
+        // stays stable while a driver pulls over.
+        let route = o
+            .movement
+            .current_path_position()
+            .or(o.movement.target_position)?;
+        let center = pos + right * (route - pos).dot(right);
+        // After yielding, aim back at the route before the next narrow
+        // opening. A distant goal alone would cut across its corner.
+        let offset = (center - pos).dot(right);
+        let Some(Oncoming {
+            along,
+            key,
+            width,
+            side,
+            clearance,
+        }) = nearest
+        else {
+            if offset.abs() < body.half.z * 0.4 {
+                return None;
+            }
+            let stop = lane_end(pos, forward, length * 5.)?;
+            let run = (stop - pos).dot(forward).max(length);
+            let slope = (offset / (run * 0.6)).clamp(-0.55, 0.55);
+            return Some(Passing {
+                heading: (forward + right * slope).normalize(),
+                speed_limit: f32::INFINITY,
+            });
+        };
+        let shoulder = center + right * width * 0.675;
+        let pinch = lane_end(shoulder, forward, along.max(length * 4.));
+        let mut speed_limit = f32::INFINITY;
+        let (sign, slope) = if let Some(stop) = pinch {
+            // Use the same priority as TravelPass. Leave a length of road
+            // free for the other driver's exit, then resume the original route.
+            if o.id.0 > key {
+                return None;
+            }
+            let room = ((stop - pos).dot(forward) - 3. * body.half.x).max(0.);
+            speed_limit = (2. * o.braking * room).sqrt();
+            let gap = (width * 1.22 + offset).max(0.);
+            (1., (gap / (room * 0.7).max(width)).min(0.48))
+        } else {
+            // Widen an existing gap instead of crossing the other driver's path.
+            let sign = if side > width * 0.45 { -1. } else { 1. };
+            let gap = (width * 1.35 + side * sign).max(0.);
+            (
+                sign,
+                (gap / ((along - clearance) * 0.4).max(width)).min(0.45),
+            )
+        };
+        let mut heading = (forward + right * (sign * slope)).normalize();
+        // Check the tail as well as the nose before turning out of the opening.
+        if lane_end(pos - forward * length * 2., heading, length * 2.).is_some()
+            || lane_end(pos, heading, length * 2.).is_some()
+        {
+            heading = goal;
+        }
+        Some(Passing {
+            heading,
+            speed_limit,
+        })
     }
 }

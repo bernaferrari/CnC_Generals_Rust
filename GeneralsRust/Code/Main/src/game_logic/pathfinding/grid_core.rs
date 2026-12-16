@@ -1461,12 +1461,12 @@ impl PathfindingGrid {
 
     /// Passing needs clearance from terrain as well as objects. The save
     /// mask restores impassable terrain as obstacles, so use the same bits.
-    pub(crate) fn passing_lane_clear(
+    pub(crate) fn passing_lane_end(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
-    ) -> bool {
+    ) -> Option<Vec3> {
         self.sweep_chassis(from, to, forward, radii, |cell| {
             self.is_static_blocked(cell) && !(crush && self.is_obstacle_fence(cell))
-        }).is_none()
+        }).map(|(point, _)| point)
     }
 
     fn sweep_chassis(

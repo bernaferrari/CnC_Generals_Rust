@@ -1,4 +1,5 @@
 use super::*;
+use generals_sim::world_rules::MotionRules;
 
 impl Object {
     /// C++ rotateObjAroundLocoPivot / rotateTowardsPosition residual.
@@ -18,19 +19,19 @@ impl Object {
     ) -> (PhysicsTurningType, f32) {
         self.rotate_obj_around_loco_pivot_with_effects(
             goal,
-            self.maximum_towards_turn(dt),
+            self.maximum_towards_turn(dt, MotionRules::Classic),
             frame,
             effects,
         )
     }
 
-    fn maximum_towards_turn(&self, dt: f32) -> f32 {
+    fn maximum_towards_turn(&self, dt: f32, rules: MotionRules) -> f32 {
         let mut max_turn = self.effective_turn_rate() * dt;
         if matches!(
             self.loco_appearance,
             LocomotorAppearance::WheelsFour | LocomotorAppearance::Motorcycle
         ) {
-            max_turn *= self.wheeled_turn_factor();
+            max_turn *= self.wheeled_turn_factor_for(rules);
         }
         max_turn
     }
@@ -69,11 +70,11 @@ impl Object {
 
     /// C++ `moveTowardsPositionWheels` turnFactor = |actualSpeed|/minTurnSpeed.
     pub fn wheeled_turn_factor(&self) -> f32 {
-        let mut turn_speed = self.min_turn_speed;
-        let max_speed = self.effective_max_speed();
-        if turn_speed < max_speed / 4.0 {
-            turn_speed = max_speed / 4.0;
-        }
+        self.wheeled_turn_factor_for(MotionRules::Classic)
+    }
+
+    fn wheeled_turn_factor_for(&self, rules: MotionRules) -> f32 {
+        let turn_speed = self.wheeled_turn_speed_floor_for(rules);
         if turn_speed > 0.0 {
             (self.forward_speed_2d().abs() / turn_speed).min(1.0)
         } else {
@@ -1186,7 +1187,7 @@ impl crate::game_logic::GameLogic {
         frame: u32,
         effects: &mut crate::game_logic::ScriptPresentationEffects<'_>,
     ) -> Option<(PhysicsTurningType, f32)> {
-        let max_turn = self.objects.get(&id)?.maximum_towards_turn(dt);
+        let max_turn = self.objects.get(&id)?.maximum_towards_turn(dt, self.motion_rules);
         self.rotate_owned_pivot_with_effects(id, goal, max_turn, frame, effects)
     }
 }
