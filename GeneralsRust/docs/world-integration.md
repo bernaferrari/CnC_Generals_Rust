@@ -1,0 +1,307 @@
+# World integration acceptance checklist
+
+Use this review sheet with Beads **cnc-y3f4**, which owns scheduling, work status and evidence. A checked box means a concrete scenario passed. Open boxes include partial implementations that still need review. The 9/10 target is a player experience goal, not a percentage derived from test counts.
+
+## How to review
+
+Start with contacts and movement, then environmental response and destruction. Prioritize land over water. Keep Classic rendering, lightweight compatibility and 30 Hz simulation throughout. Compare each new result with the same scene, camera and time in the baseline. Record the map, build, settings, test filter and any limitation in Beads.
+
+Run `python3 scripts/check_world_interactions.py --retail-shell --gpu` from GeneralsRust with the installation paths described in the script. The automated checks cover only part of the review. Inspect motion at normal speed and the same moments paused.
+
+For a one-minute timing sample, build the native app with `cargo build --locked -p generals_main --bin generals --features gpui-menu,network`. Run `python3 scripts/sample_world_presentation.py --limit 60` and repeat at 120 and 144. Use `--surface 0 --particles 0` for the original settings. The tool uses a private profile. Report the returned pixel dimensions and achieved rates. A menu run cannot substitute for a crowded skirmish.
+
+## Verified integration
+
+The aircraft pass (f53a8ad51) ran 313 Main checks, 85 client checks, one shared airflow test and six retail scenarios. Four retail checks skipped by the regular suite ran in that separate retail pass. Lone Eagle resumed in gameplay after loading a save.
+
+| Situation | Expected consequence | Limit of the evidence |
+|---|---|---|
+| Low helicopter near fire | The rotor pushes fine material out and biases an eligible nearby ember transfer in the same direction. | Transfer decisions happen on the authored spread clock. The effect can miss a brief flyby. |
+| Moving plane | A short wake follows the current direction and speed. Smoke and cooling particles move more than flames. | The wake uses the current velocity. A sharp turn does not preserve the old curved trail. |
+| Deck above a fire | An intact deck screens the fire from overhead wash. Removing the deck restores the response. | Arbitrary buildings and enclosed interiors need separate review. |
+| Crowded crossing | Four approaching helicopters clear the crossing and continue after reload. | Equal-altitude crossing with four identical aircraft. |
+| Beach impacts | Sand residue varies with terrain position. Compare the same camera around tick 811. | The spacing of successive marks is still visible. The rim does not alter collision height. |
+
+The simulation owns ignition eligibility and timing. It queries the local partition using current aircraft poses. Presentation reuses the airflow calculation with visible aircraft and can retain residual rotor pressure. Visual history, camera culling, graphics settings and particle counts never select a fire recipient. The intentional change from C++ is that, in moving air, a slightly farther downwind candidate can win within the original eligible cell ring and radius.
+
+## Native menu timing
+
+3840 × 2160, Ultra surfaces, Enhanced particles, starting at tick 180. No automatic frame captures. The longer sample spans more of the scene, so the rows cover different workloads.
+
+| Requested cap | Seconds | Achieved FPS | Simulation Hz | Sampled p95 (ms) |
+|---:|---:|---:|---:|---:|
+| 60 | 60 | 59.69 | 30.00 | 14.09 |
+| 120 | 10 | 59.98 | 29.99 | 14.60 |
+| 144 | 10 | 59.44 | 29.97 | 14.94 |
+
+The host presented around 60 FPS at every cap. Confirm display refresh, frame scheduling and GPU cost on a high-refresh setup before claiming 120 or 144 FPS.
+
+## Baseline evidence
+
+The supplied reference assessment reports 252 world checks, six retail scenarios, 26 flight and restoration checks and 75 particle and terrain checks. Its 8.85-second 4K sample measured 59.42 FPS with 14.38 ms p95 presentation time. These are historical observations. Repeat under sustained load before judging performance.
+
+- [x] Opposing helicopters separate and resume their routes. See `live_host_chinooks_pass_and_resume_opposing_routes` at c6ae50954.
+- [x] Occupied overhead traffic prevents unsafe escape. See `boxed_flight_yields_to_occupied_or_incoming_overhead_traffic` at c6ae50954.
+- [x] Examine the lighter beach dust and shaded crater rim from fd810a3af. The depression is visual only.
+- [ ] Verify helicopter wash, passing wings and sheltered fire spread together in a loaded match.
+
+## Phase 1 — Finish the unified physics foundation
+
+Check these properties against their authoritative owners.
+
+- [ ] **Mass** — Resistance to movement
+- [ ] **Momentum** — How movement continues
+- [ ] **Geometry** — What physically occupies space
+- [ ] **Material** — How surfaces react
+- [ ] **Friction** — Sliding and stopping
+- [ ] **Restitution** — Bouncing
+- [ ] **Strength** — Whether something breaks
+- [ ] **Mobility** — Whether something can move
+- [ ] **Support** — What holds something up
+- [ ] **Temperature** — Heating and cooling
+- [ ] **Airflow response** — How wind influences it
+
+```text
+Player commands / AI
+         ↓
+Movement intentions
+         ↓
+Forces and environmental influences
+         ↓
+Predicted movement
+         ↓
+Collision and contact resolution
+         ↓
+Physical consequences
+         ↓
+Persistent world changes
+         ↓
+Animation, rendering and sound
+```
+
+- [ ] Consolidate movement exceptions and duplicated collision checks.
+- [ ] Resolve simultaneous contacts involving several objects.
+- [x] Check fast crossing paths at equal and different heights in both update orders. See `crossing_segments_respect_time_and_altitude_in_both_orders`.
+- [ ] Improve continuous collision detection across moving objects.
+- [ ] Handle narrow passages, crowded bridges and moving obstacles.
+- [ ] Improve support transitions between terrain, roofs and bridges.
+- [ ] Prevent overlapping, tunnelling, oscillation and artificial acceleration.
+- [ ] Verify save/load during active physical interactions.
+
+**Milestone:** A single predictable physical world, including unusual combinations of objects.
+
+## Phase 2 — Make movement feel exceptional
+
+### Aircraft
+
+- [x] Predict converging paths. Tested by `crossing_segments_respect_time_and_altitude_in_both_orders`.
+- [x] Prefer lateral avoidance. Tested by `narrow_pass_uses_free_side_before_climbing`.
+- [x] Respect occupied altitude bands. Tested by `boxed_flight_yields_to_occupied_or_incoming_overhead_traffic`.
+- [ ] Coordinate formation movement.
+- [ ] Smoothly return to the intended route.
+- [ ] Improve banking, acceleration and braking.
+- [ ] Prevent sudden heading reversals.
+- [ ] Improve helicopter hovering and sideways departure.
+- [ ] Make landing areas respond to nearby moving traffic.
+
+### Ground vehicles
+
+- [ ] Suspension responding to individual terrain contacts.
+- [x] Check acceleration pitch and suspension continuity. See `accelerating_unit_pitches_on_host_present` and `suspension_recovers_consumed_acceleration_only_across_contiguous_draws`.
+- [ ] Weight transfer during braking.
+- [ ] Different traction on sand, snow, grass and roads.
+- [ ] Momentum through turns.
+- [x] Preserve horizontal momentum in flight and suppress midair steering. Tested by `wheeled_jump_keeps_inertia_without_airborne_steering`.
+- [ ] Natural motorcycle jumps over crests.
+- [x] Stop a vehicle before a tree when a structure blocks the approach. See `a_structure_stops_overrun_before_the_tree_behind_it`.
+- [ ] Appropriate reactions to small obstacles.
+- [ ] Better recovery when blocked.
+
+### Infantry
+
+- [ ] Match animation speed to actual distance travelled.
+- [x] Stop the gait cycle when movement is blocked and resume it on displacement. Tested by `infantry_gait_stops_on_block_and_resumes_on_displacement`.
+- [ ] Improve local crowd avoidance.
+- [ ] Respect walls, cliffs and obstacles.
+- [ ] Improve falling, landing and recovery.
+- [ ] Prevent floating bodies and premature disappearance.
+- [ ] Improve transitions between standing, walking and running.
+
+### Frame smoothness
+
+- [x] Verify presentation deadlines are independent of the simulation clock. See `independent_deadlines_and_blends`.
+- [ ] Check interpolation at 60, 120 and 144 Hz with matching 30 Hz game outcomes. Use substeps only for contacts that require them.
+
+**Milestone:** Watching units move should be enjoyable even without combat.
+
+## Phase 3 — Connect the environment
+
+- [x] Test isolated ember choices under stationary, held, high and moving aircraft, including an intact deck and its collapse. See `aircraft_bias_only_local_eligible_ember_transfers`.
+
+Use a low helicopter crossing a burning vehicle at the shoreline as the reference scene. Repeat from outside the camera view and after reload.
+
+- [ ] **Wind** — Smoke, flags, vegetation, dust, water
+- [ ] **Heat** — Fire, smoke, illumination, cooling
+- [ ] **Moisture** — Terrain appearance, dust, footprints
+- [ ] **Surface material** — Traction, debris, impacts
+- [ ] **Physical disturbance** — Vegetation, loose objects, particles
+- [ ] **Occupancy** — Navigation, movement, collision
+
+- [x] The rotors disturb the sand. Tested by `rotor_dust_tracks_clearance_material_shoreline_and_paused_time`.
+- [x] Carry cooling particles behind a passing plane while leaving the initial flash and heavy fragments anchored. Tested by `passing_wing_carries_cooling_material_but_leaves_flash_and_fragments_in_place`.
+- [ ] Nearby vegetation bends.
+- [x] Smoke moves away from the helicopter. Tested by `airflow_uses_height_and_radius_and_keeps_fresh_smoke_anchored`.
+- [x] Keep an indexed wake after 129 other sources and check shelter on either side of a deck. See `wing_grid_keeps_late_sources_and_respects_intact_decks`.
+- [ ] Airflow is interrupted by buildings.
+- [ ] Dust and smoke mix naturally.
+- [ ] Water reacts near the shoreline.
+- [ ] Fire illuminates airborne particles.
+- [x] Check landing and deck contact for loose grit. See `descending_grit_hits_a_deck_from_above_and_passes_underneath`.
+- [ ] Heavy fragments remain on the ground.
+- [x] Fine material disperses. Tested by `rotor_center_disperses_smoke_even_without_lateral_flow`.
+
+**Milestone:** Unexpected combinations produce believable consequences.
+
+## Phase 4 — Redesign destruction and effects
+
+### Explosions
+
+- [ ] Distinct silhouettes and timing.
+- [ ] More convincing internal illumination.
+- [ ] Shorter, controlled flashes.
+- [ ] Less repetitive smoke.
+- [ ] Better integration with surrounding geometry.
+- [ ] Material-dependent debris.
+- [x] Share coverage across overlapping impacts without relighting older bursts. Tested by `overlapping_impacts_share_coverage_without_relighting_old_or_distant_bursts`.
+- [ ] Gradual cooling and dissipation.
+
+### Ground response
+
+- [ ] **Sand** — Displaced sand, irregular depressions, settling grains
+- [ ] **Grass** — Torn vegetation, exposed soil, displaced clumps
+- [ ] **Snow** — Light powder, compressed edges, exposed earth
+- [ ] **Concrete** — Fractures, angular fragments, mineral dust
+- [ ] **Metal** — Brief highlights, fragments, heat discoloration
+- [ ] **Water** — Displacement, mist, foam, expanding disturbance
+
+### Building destruction
+
+- [ ] Staged structural collapse.
+- [ ] Debris originating from the building.
+- [ ] Dust escaping through openings.
+- [ ] Persistent irregular rubble.
+- [ ] Smoke responding to surviving geometry.
+- [ ] Gradual transitions into damaged and destroyed states.
+
+### Nuclear visual effect
+
+- [ ] Review scale, cloud formation, atmospheric illumination, rolling turbulence and lingering dust.
+
+Keep the rasterized rendering path.
+
+**Milestone:** Every effect feels connected to its surroundings, and large battles remain readable.
+
+## Phase 5 — Make the terrain beautiful
+
+Terrain is visible constantly and deserves more attention than water.
+
+- [ ] Finish stochastic texture sampling.
+- [ ] Improve cliff projection.
+- [ ] Remove obvious repeating features.
+- [ ] Improve rock geometry and material integration.
+- [ ] Add contact darkening around embedded objects.
+- [ ] Improve road shoulders and railway ballast.
+- [ ] Make tracks respond to material and moisture.
+- [ ] Blend foundations into surrounding terrain.
+- [ ] Improve persistent disturbed ground.
+- [ ] Investigate bounded terrain deformation with matching collision and navigation support.
+
+- [ ] Check the beach at multiple zoom levels for repeating brown marks.
+
+**Milestone:** Terrain looks convincing in a paused screenshot at any supported zoom.
+
+## Phase 6 — Modernize materials, lighting and atmosphere
+
+Preserve the existing models while improving how they receive light.
+
+- [ ] Painted metal with controlled highlights.
+- [ ] Matte rubber and accumulated dirt.
+- [ ] Glass with subtle directional reflections.
+- [ ] Weathered concrete.
+- [ ] Better fabric and foliage shading.
+- [ ] Softer contact shadows.
+- [ ] Ambient occlusion around foundations and vehicles.
+- [ ] Moving cloud shadows.
+- [ ] Atmospheric perspective.
+- [ ] Improved nighttime illumination.
+- [ ] Fire reflected in nearby surfaces.
+- [ ] Controlled exposure and bloom.
+
+- [ ] Confirm units and orders stay readable under overlapping effects.
+
+## Phase 7 — Water and coastal integration
+
+- [ ] Reduce remaining repetition.
+- [ ] Improve reflections around nearby objects.
+- [ ] Make waves respond to underwater geometry.
+- [ ] Improve shallow-water transitions.
+- [ ] Better foam around individual rocks.
+- [ ] Wet sand that gradually dries.
+- [ ] More convincing displacement and wakes.
+- [ ] Further integrate rotor wash with the actual water surface.
+
+## Phase 8 — Architecture and simplification
+
+Review ownership during every phase.
+
+```text
+World
+├── Motion
+├── Contacts
+├── Materials
+├── Environment
+├── Destruction
+├── Persistent state
+└── Presentation
+    ├── Animation
+    ├── Particles
+    ├── Lighting
+    └── Audio
+```
+
+- [ ] Remove redundant implementations.
+- [ ] Consolidate physical eligibility rules.
+- [ ] Replace scattered object-name checks with meaningful properties where possible.
+- [ ] Keep mutable state owned by each game instance.
+- [ ] Avoid unnecessary allocations and global searches.
+- [ ] Split oversized modules along responsibility boundaries.
+- [ ] Keep renderer-specific behavior out of gameplay decisions.
+- [ ] Preserve Classic rendering and deterministic simulation.
+- [ ] Maintain compatibility with the lightweight edition.
+
+## Phase 9 — Prove everything works together
+
+Review each case against every criterion below.
+
+- [x] Save before four helicopters meet at equal altitude. Compare each tick after restore within 0.01 world units, enforce minimum center separation of 13.98, and require all four arrivals. See `live_host_chinooks_cross_after_restore`.
+- [ ] Dense aircraft crossing at several altitudes.
+- [ ] Helicopters landing in crowded areas.
+- [ ] Vehicles navigating narrow streets.
+- [ ] Infantry moving around damaged buildings.
+- [ ] Motorcycles crossing hills.
+- [ ] Large battles on snowy and sandy maps.
+- [ ] Smoke interacting with helicopters and buildings.
+- [ ] Debris falling onto bridges and slopes.
+- [ ] Multiple simultaneous building collapses.
+- [ ] Long-running skirmishes.
+- [ ] Saving and loading during each interaction.
+
+### Acceptance criteria for every scenario
+
+- [ ] Physical correctness.
+- [ ] Visual consistency.
+- [ ] Animation continuity.
+- [ ] Frame pacing.
+- [ ] Memory growth.
+- [ ] Determinism.
+- [ ] Save/load continuity.

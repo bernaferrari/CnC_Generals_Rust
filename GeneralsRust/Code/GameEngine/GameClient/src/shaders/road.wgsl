@@ -162,8 +162,15 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let lip = 1.0 - smoothstep(0.006, 0.069, abs(r - reach));
     let debris = smoothstep(0.08, 0.47, fracture + 0.7 * ash + spray);
     let edge = 1.0 - smoothstep(0.32, 0.49, length(p));
-    let soot_mask = (0.30 * soot.a + 0.67 * bowl + 0.14 * split)
-        * saturate(0.75 + 0.36 * lobe + 0.21 * ash - 0.23 * flank);
+    // Loose sand exposes grains along the same patches across neighbouring
+    // marks. Keep the broken center readable without printing the whole
+    // atlas silhouette on every small impact.
+    let sand = in.material == 2u;
+    let packing = smoothstep(-0.28, 0.31, surface_noise(in.world.xz * 0.073)
+        + 0.42 * fracture + 0.22 * ash);
+    let residue = select(1., mix(0.24, 0.94, packing), sand);
+    let soot_mask = (select(0.30, 0.07, sand) * soot.a + 0.67 * bowl + 0.14 * split)
+        * saturate(0.75 + 0.36 * lobe + 0.21 * ash - 0.23 * flank) * residue;
     let soil = lip * (0.24 + 0.60 * debris) * (1. - split)
         + 0.43 * debris * smoothstep(reach, 0.43, r) * (0.35 + flank);
     let shade = dot(in.unrotated / max(length(in.unrotated), 0.001), vec2f(-0.6, 0.8));
@@ -183,7 +190,8 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         + wall * vec3f(0.32, 0.24, 0.16);
     let amount = max(0.001, soot_mask + soil);
     let loose = in.material == 2u || in.material == 3u;
-    let charred = mix(carbon, mineral, select(0.0, 0.22 * (1.0 - bowl), loose));
+    let grains = select(0.22, 0.46 - 0.21 * packing, sand);
+    let charred = mix(carbon, mineral, select(0.0, grains * (1.0 - bowl), loose));
     let color = (charred * soot_mask + mineral * soil) / amount;
     // Persistent rubble shares the parent mark's terrain mesh, lifetime
     // and eviction budget. Recover its world radius from the local UV scale.
@@ -202,7 +210,8 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let yield_factor = select(0., select(0.6, 1., in.material == 2u), in.material <= 3u);
     let excavation = yield_factor * smoothstep(5., 17., radius) * edge;
     let inner = smoothstep(0.01, 0.13, bowl) * (1. - smoothstep(0.2, 0.76, bowl));
-    let bank = lip * (0.46 + 0.54 * debris) * (1. - split);
+    let bank = lip * (0.46 + 0.54 * debris) * (1. - split)
+        * select(1., 0.55 + 0.45 * packing, sand);
     let exposed = rim * (0.78 + 0.52 * shade + 0.27 * fracture);
     var result = mix(color, exposed, excavation * bank * 0.82);
     result *= 1. - excavation * (0.32 * bowl + 0.41 * inner * max(shade, 0.));
