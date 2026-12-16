@@ -2713,6 +2713,113 @@ fn grass_scorch_tears_vegetation_into_soil_clumps_and_classic_is_unchanged() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn snow_scorch_compresses_powder_into_exposed_earth_and_classic_is_unchanged() {
+    let (device, queue) = terrain_pixel_device();
+    let transform = Mat4::from_cols_array_2d(&[
+        [0.05, 0.0, 0.0, 0.0], [0.0, 0.0, -0.02, 0.0],
+        [0.0, 0.05, 0.0, 0.0], [-2.0, -2.0, 0.5, 1.0],
+    ]);
+    let render = |class: &str, rgb: [u8; 3], enhanced: bool, expected, size: u32| {
+        let classes = [(TerrainSourceTileClass {
+            first_tile: 0, num_tiles: 1, width: 1, name: class.into(),
+        }, rgb)];
+        let mut visual = live_terrain_visual(
+            &device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0,
+        );
+        visual.create_road_pipeline(&device).unwrap();
+        visual.set_surface_detail(enhanced, false);
+        assert_eq!(visual.impact_surface_at(40., 40.), expected);
+        assert!(visual.add_scorch([40.0, 40.0, 0.0], 16.0, 0));
+        visual.update_scorch_meshes(&device);
+        render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, transform, size, size)
+    };
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    let snow = render("DeepSnow", [210, 220, 230], true, ImpactSurface::Snow, 256);
+    let soil = render("Dirt", [113, 82, 49], true, ImpactSurface::Soil, 256);
+    assert_ne!(
+        render("DeepSnow", [128, 128, 128], true, ImpactSurface::Snow, 64),
+        render("Dirt", [128, 128, 128], true, ImpactSurface::Soil, 64)
+    );
+    assert_eq!(
+        render("DeepSnow", [128, 128, 128], false, ImpactSurface::Snow, 64),
+        render("Dirt", [128, 128, 128], false, ImpactSurface::Soil, 64)
+    );
+    if let Some(directory) = std::env::var_os("GENERALS_SCORCH_REVIEW_DIR") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        write_bgra_png(&directory.join("snow-scorch.png"), &snow, 256, 256);
+        write_bgra_png(&directory.join("snow-soil-scorch.png"), &soil, 256, 256);
+    }
+
+    let radial = |pixels: &[u8]| {
+        let mut wound = [0usize; 2];
+        let mut ring = [0usize; 3];
+        let mut far = [0usize; 3];
+        for (index, pixel) in pixels.chunks_exact(4).enumerate() {
+            let x = index % 256;
+            let y = index / 256;
+            let dx = x as f32 - 128.0;
+            let dy = y as f32 - 128.0;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let blue = u16::from(pixel[0]);
+            let green = u16::from(pixel[1]);
+            let red = u16::from(pixel[2]);
+            let luma = (blue + green + red) as f32 / 3.0;
+            let exposed_earth = red > green + 2 && red > blue + 2;
+            let compressed = blue >= red + 4 && (110.0..190.0).contains(&luma);
+            let powder = blue >= red + 4 && luma >= 190.0;
+            if distance < 32.0 {
+                wound[0] += usize::from(exposed_earth);
+                wound[1] += 1;
+            }
+            if (40.0..58.0).contains(&distance) {
+                ring[0] += usize::from(compressed);
+                ring[1] += usize::from(powder);
+                ring[2] += 1;
+            }
+            if distance > 75.0 {
+                far[0] += usize::from(exposed_earth);
+                far[1] += usize::from(powder);
+                far[2] += 1;
+            }
+        }
+        (
+            wound[0] as f32 / wound[1] as f32,
+            ring[0] as f32 / ring[2] as f32,
+            ring[1] as f32 / ring[2] as f32,
+            far[0] as f32 / far[2] as f32,
+            far[1] as f32 / far[2] as f32,
+        )
+    };
+    let snow_metrics = radial(&snow);
+    let soil_metrics = radial(&soil);
+    assert!(
+        snow_metrics.0 > 0.025 && snow_metrics.0 < 0.35 && soil_metrics.0 > 0.80,
+        "snow wound should expose earth without becoming soil: snow {}, soil {}",
+        snow_metrics.0,
+        soil_metrics.0,
+    );
+    assert!(
+        snow_metrics.1 > 0.25,
+        "snow impact ring should retain blue-gray compressed crust, got {}",
+        snow_metrics.1,
+    );
+    assert!(
+        snow_metrics.2 > 0.15,
+        "snow impact ring should retain light powder around the compression, got {}",
+        snow_metrics.2,
+    );
+    assert!(
+        snow_metrics.3 < 0.005 && snow_metrics.4 > 0.85,
+        "undisturbed snow should remain powder rather than exposed earth: earth {}, powder {}",
+        snow_metrics.3,
+        snow_metrics.4,
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn concrete_scorch_fractures_are_actual_pixels_and_classic_is_unchanged() {
     let (device, queue) = terrain_pixel_device();
     let transform = Mat4::from_cols_array_2d(&[

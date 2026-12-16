@@ -1110,7 +1110,10 @@ mod owned_info_tests {
         let turf = turf_batch[1].vertices[0];
         let soil_clump = soil_batch[0].vertices[0];
         let turf_clump = turf_batch[0].vertices[0];
-        let snow = draw(4, Snow, None, false, false, 1)[1].vertices[0];
+        let snow_batch = draw(4, Snow, None, false, false, 1);
+        let snow = snow_batch[1].vertices[0];
+        let sand_clump = sand[0].vertices[0];
+        let snow_clump = snow_batch[0].vertices[0];
         assert!(puff.alpha > soil.alpha && soil.alpha > turf.alpha);
         assert!(puff.size[0] > soil.size[0] && soil.size[0] > turf.size[0]);
         assert!(
@@ -1118,6 +1121,10 @@ mod owned_info_tests {
             "turf clump {}, soil clump {}", turf_clump.size[0], soil_clump.size[0],
         );
         assert!(snow.color[2] > puff.color[2]);
+        assert!(
+            snow_clump.size[0] < sand_clump.size[0],
+            "snow clump {}, sand clump {}", snow_clump.size[0], sand_clump.size[0],
+        );
         let concrete_batch = draw(4, Concrete, None, false, false, 1);
         assert_eq!(concrete_batch.len(), 2);
         let mineral = concrete_batch[1].vertices[0];

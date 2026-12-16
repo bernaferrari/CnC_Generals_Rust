@@ -210,6 +210,7 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     // atlas silhouette on every small impact.
     let sand = in.material == 2u;
     let turf = in.material == 1u;
+    let snow = in.material == 3u;
     let packing = smoothstep(-0.28, 0.31, surface_noise(in.world.xz * 0.073)
         + 0.42 * fracture + 0.22 * ash);
     let residue = select(1., mix(0.24, 0.94, packing), sand);
@@ -227,24 +228,44 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     switch in.material {
         case 1u: { rim = mix(vec3f(0.27, 0.16, 0.08), vec3f(0.28, 0.38, 0.12), debris); scatter_gain = 1.12; }
         case 2u: { rim = vec3f(0.76, 0.62, 0.42); scatter_gain = 1.0; }
-        case 3u: { rim = vec3f(0.79, 0.83, 0.89); scatter_gain = 0.38; }
+        case 3u: { rim = vec3f(0.79, 0.83, 0.89); scatter_gain = 0.68; }
         case 4u: { rim = vec3f(0.44, 0.43, 0.41); scatter_gain = 1.2; }
         case 5u: { rim = vec3f(0.58, 0.56, 0.52); scatter_gain = 0.95; }
         default: {}
     }
     let mineral_base = rim * (0.87 + 0.41 * shade + 0.28 * fracture);
     let turf_soil = vec3f(0.52, 0.27, 0.11) * (0.82 + 0.38 * shade + 0.22 * fracture);
-    let mineral = select(mineral_base, mix(mineral_base, turf_soil, 0.90), turf);
+    var mineral = mineral_base;
+    if turf {
+        mineral = mix(mineral_base, turf_soil, 0.90);
+    }
+    if snow {
+        let crust_light = 0.82 + 0.32 * shade + 0.20 * fracture;
+        let compression = lip * (0.55 + 0.45 * debris) * (1.0 - split);
+        let powder = vec3f(0.94, 0.96, 1.0) * crust_light;
+        let compressed = vec3f(0.50, 0.62, 0.76) * crust_light;
+        mineral = mix(powder, compressed, compression);
+    }
     let wall = bowl * (1. - bowl) * (1. - shade);
     let carbon = soot.rgb * (0.75 - 0.36 * bowl) + vec3f(0.094, 0.069, 0.049)
         + wall * vec3f(0.32, 0.24, 0.16);
     let amount = max(0.001, soot_mask + soil);
-    let loose = in.material == 2u || in.material == 3u;
-    let grains = select(0.22, 0.46 - 0.21 * packing, sand);
+    let loose = sand || snow;
+    let grains = select(0.28, 0.46 - 0.21 * packing, sand);
     let loose_exposure = select(0.0, grains * (1.0 - bowl), loose);
     let turf_exposure = select(0.0,
         (0.36 + 0.56 * packing) * (0.35 + 0.65 * bowl) * (0.72 + 0.56 * tear), turf);
-    let charred = mix(carbon, mineral, saturate(max(loose_exposure, turf_exposure)));
+    let snow_exposure = select(0.0,
+        (0.42 + 0.42 * packing) * (0.18 + 0.82 * bowl), snow);
+    let snow_earth = vec3f(0.48, 0.27, 0.12) * (0.78 + 0.32 * shade + 0.18 * fracture);
+    var exposure = max(loose_exposure, turf_exposure);
+    var exposure_fill = mineral;
+    if snow {
+        exposure = saturate(loose_exposure + snow_exposure);
+        exposure_fill = (mineral * loose_exposure + snow_earth * snow_exposure)
+            / max(0.001, loose_exposure + snow_exposure);
+    }
+    let charred = mix(carbon, exposure_fill, saturate(exposure));
     let color = (charred * soot_mask + mineral * soil) / amount;
     let scatter = smoothstep(9., 23., radius) * (1. - smoothstep(0.46, 1.4, scale))
         * smoothstep(0.13, 0.24, radial) * smoothstep(-0.25, 0.30, spray + fracture);
@@ -257,11 +278,12 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let inner = smoothstep(0.01, 0.13, bowl) * (1. - smoothstep(0.2, 0.76, bowl));
     let bank = lip * (0.46 + 0.54 * debris) * (1. - split)
         * select(1., 0.55 + 0.45 * packing, sand);
-    let exposed = select(rim * (0.78 + 0.52 * shade + 0.27 * fracture), mineral, turf);
+    let exposed = select(rim * (0.78 + 0.52 * shade + 0.27 * fracture), mineral, turf || snow);
     var result = mix(color, exposed, excavation * bank * 0.82);
     result *= 1. - excavation * (0.32 * bowl + 0.41 * inner * max(shade, 0.));
     opacity += (1. - opacity) * excavation * (0.31 * bank + 0.22 * inner);
     opacity += (1. - opacity) * select(0.0, 0.28 * turf_exposure, turf);
+    opacity += (1. - opacity) * select(0.0, 0.45 * snow_exposure, snow);
     if concrete_crack > 0.001 {
         let crack_core = smoothstep(0.55, 0.95, concrete_crack);
         let crack_halo = smoothstep(0.16, 0.48, concrete_crack) * (1.0 - crack_core);
@@ -270,13 +292,17 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         opacity = saturate(opacity + concrete_crack * 0.28);
     }
     if scatter > 0.001 {
-        let grid = in.world.xz * select(select(0.39, 0.68, sand), 0.44, turf) + seed * 43.;
+        var grid_scale = select(0.39, 0.68, sand);
+        if turf { grid_scale = 0.44; }
+        if snow { grid_scale = 0.50; }
+        let grid = in.world.xz * grid_scale + seed * 43.;
         let cell = floor(grid);
         let jitter = vec2f(surface_noise(cell), surface_noise(cell.yx + 17.));
         let q = fract(grid) - 0.5 - jitter * 0.44;
         let side = dot(q, vec2f(-0.6, 0.8));
-        let size = select(select(0.13 + 0.12 * jitter.x, 0.11 + 0.045 * jitter.x, sand),
-            0.12 + 0.065 * jitter.x, turf);
+        var size = select(0.13 + 0.12 * jitter.x, 0.11 + 0.045 * jitter.x, sand);
+        if turf { size = 0.12 + 0.065 * jitter.x; }
+        if snow { size = 0.11 + 0.065 * jitter.x; }
         let width = 0.026 + 0.12 * scale;
         let chip_shape = max(abs(q.x), abs(q.y)) + abs(side) * 0.32;
         let clump_shape = length(q * vec2f(1.08, 0.92)) + 0.08 * surface_noise(cell * 3.1);
@@ -298,6 +324,15 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
             stone = mix(vec3f(0.44, 0.26, 0.115), vec3f(0.36, 0.49, 0.14), sod_mix)
                 * (0.78 + 0.24 * shade + 0.18 * jitter.x);
             shaded_ground = vec3f(0.11, 0.065, 0.032);
+        }
+        if snow {
+            shape = length(q * vec2f(1.18, 0.88)) + 0.12 * surface_noise(cell * 4.3);
+            ejecta = 0.65 + 0.35 * flank;
+            shadow_gain = 0.30;
+            let powder_mix = saturate(0.48 + 0.34 * jitter.y + 0.18 * sign(side));
+            stone = mix(vec3f(0.55, 0.66, 0.78), vec3f(0.94, 0.96, 1.0), powder_mix)
+                * (0.82 + 0.18 * shade + 0.10 * jitter.x);
+            shaded_ground = vec3f(0.35, 0.44, 0.54);
         }
         let chip = 1. - smoothstep(size - width, size + width, shape);
         let shadow = 1. - smoothstep(size, size + width, length(q + vec2f(-0.050, 0.064)));
