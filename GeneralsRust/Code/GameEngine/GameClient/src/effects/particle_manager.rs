@@ -21,6 +21,19 @@ pub struct ParticleSurface {
     pub water: Option<f32>,
 }
 
+impl ParticleSurface {
+    /// Water beneath a supporting deck or dry bank cannot receive this particle.
+    pub fn exposed_water(self) -> Option<f32> {
+        self.water.filter(|w| w.is_finite() && *w > self.height)
+    }
+
+    /// Airborne effects meet a free water surface. Immersed solids can sink
+    /// through it and still use the supporting plane and its slope.
+    pub(crate) fn air_boundary(self) -> (f32, Vec3) {
+        self.exposed_water().map_or((self.height, self.normal), |z| (z, Vec3::Z))
+    }
+}
+
 pub type ParticleSurfaceQuery<'a> = dyn Fn(Vec3) -> Option<ParticleSurface> + 'a;
 
 /// Borrowed capabilities for one receiving ParticleSystem update; never stored.

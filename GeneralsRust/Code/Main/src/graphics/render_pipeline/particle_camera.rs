@@ -46,10 +46,13 @@ impl NativeParticleFrame {
         self.scene.lift_surface_dust(self.mirror.as_mut(), air, sample);
     }
 
-    pub(crate) fn soften_ground_contacts(&mut self, sample: impl Fn(f32, f32) -> (f32, [f32; 3])) {
-        self.scene.soften_ground_contacts(&sample);
+    pub(crate) fn soften_surface_contacts(
+        &mut self,
+        sample: impl Fn(Vec3) -> game_client::effects::particle_manager::ParticleSurface,
+    ) {
+        self.scene.soften_surface_contacts(&sample);
         if let Some(mirror) = &mut self.mirror {
-            mirror.soften_ground_contacts(sample);
+            mirror.soften_surface_contacts(sample);
         }
     }
 

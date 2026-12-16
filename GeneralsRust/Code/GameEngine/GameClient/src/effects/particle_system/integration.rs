@@ -161,7 +161,7 @@ impl Particle {
         for step in 1..=steps {
             let mut hit = start + travel * (step as f32 / steps as f32);
             let Some(mut floor) = surface(hit) else { return };
-            if let Some(water) = floor.water.filter(|&w| w > floor.height && hit.z < w) {
+            if let Some(water) = floor.exposed_water().filter(|&w| hit.z < w) {
                 // Submerged grains lose lateral energy and sink to the bed.
                 // Limit the first immersed step too, even on a fast descent.
                 let top = start.z.min(water);

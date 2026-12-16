@@ -60,10 +60,12 @@ impl ParticleRenderFrame {
             return;
         }
         for batch in &mut self.batches {
-            let flame = matches!(batch.field, FieldShader::Flame { .. });
-            if !flame && !matches!(batch.field, FieldShader::Plume { .. }) {
-                continue;
-            }
+            let response = match batch.field {
+                FieldShader::Flame { .. } => 0.08,
+                FieldShader::Spray { .. } => 0.42,
+                FieldShader::Plume { .. } => 0.85,
+                _ => continue,
+            };
             for v in &mut batch.vertices {
                 if v.billboard <= 0.5 {
                     continue;
@@ -71,7 +73,6 @@ impl ParticleRenderFrame {
                 let [x, y, height] = v.position;
                 let flow = air.velocity(Vec2::new(x, y), height);
                 let age = v.uv_rect[2].clamp(0., 1.);
-                let response = if flame { 0.08 } else { 0.85 };
                 let drift = flow * (response * age * v.size[0].min(38.));
                 // Keep the authored rise. Wind can carry smoke over a bank
                 // once it clears the crest, but never lift it onto the bank.

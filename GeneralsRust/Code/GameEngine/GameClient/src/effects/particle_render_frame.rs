@@ -1245,6 +1245,47 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn spray_meets_the_exposed_surface_after_airflow_while_grains_sink() {
+        use crate::effects::particle_manager::ParticleSurface;
+        use crate::terrain::terrain_visual::SurfaceAirflow;
+        let spray = impact_sprite("AmphibMistSide", "EXWater05.tga", ParticleShaderType::Alpha, false);
+        let mut grit = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
+        grit.particles_mut()[0].position.z = 4.;
+        let mut frame = ParticleRenderFrame::prepare_owned(
+            &[&spray, &grit], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+            false, &mut |_, _| panic!("unexpected RNG"),
+        );
+        let batch = &mut frame.batches[0];
+        batch.field = FieldShader::Spray { motion: 1., density: 1. };
+        let mut above = batch.vertices[0];
+        above.position[2] = 13.;
+        batch.vertices.push(above);
+        let mut sources = [[0.; 4]; 4];
+        sources[0] = [0., 7., 5., -24.];
+        frame.apply_impact_contacts(|_| (crate::terrain::scorch_mesh::ImpactSurface::Sand, Some(6.)));
+        frame.apply_airflow(&SurfaceAirflow::test_sources(sources), |_, _| 0.);
+        let sample = |p: Vec3| {
+            if p.z >= 6. {
+                assert!(p.x > 3. && p.y == 5., "expected drift before contact: {p:?}");
+            }
+            let deck = p.z >= 12.;
+            ParticleSurface {
+                height: if deck { 12. } else { 1. },
+                normal: if deck { Vec3::Z } else { Vec3::new(-0.6, 0., 0.8) },
+                water: Some(6.),
+            }
+        };
+        frame.soften_surface_contacts(sample);
+        for v in &frame.batches[0].vertices {
+            assert_eq!(v.contact_plane[0], 0.);
+            assert!((v.contact_plane[3] - 1. / 2.4).abs() < 1e-5);
+        }
+        let submerged = frame.batches[1].vertices[0].contact_plane;
+        assert!(submerged[0] < 0. && submerged[3] > 1.);
+        assert_eq!(spray.particles()[0].position, Vec3::new(3., 5., 7.));
+    }
+
+    #[test]
     fn ground_clearance_follows_the_slope_and_skips_decals_and_custom_glows() {
         use ParticleShaderType::{Additive, Alpha};
         let dust = impact_sprite("MortarDust", "EXSmokePuff.tga", Alpha, false);
@@ -1520,9 +1561,22 @@ impl ParticleRenderFrame {
         }
     }
 
-    /// Fade smoke and luminous impacts before the depth test cuts through
-    /// them. One heightmap lookup per sprite avoids copying the depth buffer.
+    /// Heightmap-only callers have no water or elevated support layers.
     pub fn soften_ground_contacts(&mut self, mut sample: impl FnMut(f32, f32) -> (f32, [f32; 3])) {
+        self.soften_surface_contacts(|p| {
+            let (height, normal) = sample(p.x, p.y);
+            crate::effects::particle_manager::ParticleSurface {
+                height, normal: Vec3::from(normal), water: None,
+            }
+        });
+    }
+
+    /// Sample the final Z-up position after wind displacement. Use the same
+    /// deck, wall and submerged floor selection as falling particles.
+    pub fn soften_surface_contacts(
+        &mut self,
+        mut sample: impl FnMut(Vec3) -> crate::effects::particle_manager::ParticleSurface,
+    ) {
         if self.uniforms.source_z_up == 0 {
             return;
         }
@@ -1552,8 +1606,14 @@ impl ParticleRenderFrame {
                     }
                     continue;
                 }
-                let [x, y, z] = vertex.position;
-                let (height, [nx, ny, nz]) = sample(x, y);
+                let z = vertex.position[2];
+                let surface = sample(Vec3::from(vertex.position));
+                let (height, normal) = if solid {
+                    (surface.height, surface.normal)
+                } else {
+                    surface.air_boundary()
+                };
+                let [nx, ny, nz] = normal.to_array();
                 if nz > 0.1 && height.is_finite() && nx.is_finite() && ny.is_finite() {
                     if solid {
                         // Keep the solid center above the surface during a bounce.

@@ -2774,16 +2774,14 @@ impl CnCGameEngine {
                     let height = terrain.get_ground_height(x, y, Some(&mut normal));
                     (height, [normal.x, normal.y, normal.z])
                 };
+                let grid = &self.game_logic.pathfinding_system.grid;
+                let surface = |pos| grid.particle_surface(&terrain, pos);
                 if let Some(map) = self.render_pipeline.native_terrain() {
-                    frame.apply_impact_surfaces(map, |pos| {
-                        let floor = self.game_logic.pathfinding_system.grid.particle_surface(&terrain, pos);
-                        floor.water.filter(|level| *level > floor.height)
-                    });
+                    frame.apply_impact_surfaces(map, |pos| surface(pos).exposed_water());
                     if style == 2 && !reduced_surface_motion
                         && let Some(scene) = self.last_presentation_frame.as_ref()
                     {
                         let wind = scene.world_env.terrain_motion.wind();
-                        let grid = &self.game_logic.pathfinding_system.grid;
                         let wall = |x, y| grid.is_point_on_wall(glam::Vec3::new(x, 0., y));
                         let obstruction = |x, y| {
                             let ground = terrain.get_ground_height(x, y, None);
@@ -2796,7 +2794,7 @@ impl CnCGameEngine {
                         });
                     }
                 }
-                frame.soften_ground_contacts(sample);
+                frame.soften_surface_contacts(surface);
             }
         }
         #[cfg(feature = "game_client")]
