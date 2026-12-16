@@ -2,6 +2,20 @@
 use crate::game_logic::{GameLogic, ObjectId};
 
 impl GameLogic {
+    /// Test the open segment between the two bodies. Both endpoints sit
+    /// just above their support so travel along a floor remains possible.
+    fn ember_path_clear(&self, source: ObjectId, target: ObjectId, from: glam::Vec3, to: glam::Vec3) -> bool {
+        let lift = glam::Vec3::Y * 0.05;
+        let (from, to) = (from + lift, to + lift);
+        let owner = self.world_services.terrain();
+        let terrain = owner.read().unwrap_or_else(|e| e.into_inner());
+        if self.pathfinding_system.grid.crosses_solid_span(terrain.geometry(), from, to) {
+            return false;
+        }
+        drop(terrain);
+        self.airflow_clear(from, to, |other| other != source && other != target)
+    }
+
     /// Sample authoritative poses only when an ember transfer is due. Neither
     /// view visibility nor the renderer's history can select a fire recipient.
     fn fire_airflow(&self, point: glam::Vec3) -> glam::Vec2 {
@@ -388,23 +402,27 @@ impl GameLogic {
                             return None;
                         }
                         let object = self.objects.lookup(&candidate)?;
-                        (!object.status.destroyed
-                            && object
-                                .fire_spread
-                                .as_ref()
-                                .is_some_and(|fire| fire.would_ignite()))
-                        .then(|| {
-                            let offset = object.get_position() - position;
-                            let distance = offset.length_squared();
-                            // Preserve the strict authored radius and first cell ring.
-                            // Air only breaks close contests within that ring. Calm
-                            // air retains C++ ordering, timers and random draw count.
-                            if air == glam::Vec2::ZERO || distance >= range * range {
-                                return distance;
-                            }
-                            let along = glam::Vec2::new(offset.x, offset.z).dot(air);
-                            distance * (1. - 0.45 * along.max(0.) / distance.sqrt().max(0.01))
-                        })
+                        if object.status.destroyed || !object.fire_spread.as_ref().is_some_and(|fire| fire.would_ignite()) {
+                            return None;
+                        }
+                        let destination = object.get_position();
+                        let offset = destination - position;
+                        let distance = offset.length_squared();
+                        // Reject distant candidates before any geometry query.
+                        if distance >= range * range {
+                            return Some(distance);
+                        }
+                        if self.motion_rules.enhanced()
+                            && !self.ember_path_clear(id, candidate, position, destination)
+                        {
+                            return None;
+                        }
+                        // Air only breaks close contests within the first cell ring.
+                        if air == glam::Vec2::ZERO {
+                            return Some(distance);
+                        }
+                        let along = glam::Vec2::new(offset.x, offset.z).dot(air);
+                        Some(distance * (1. - 0.45 * along.max(0.) / distance.sqrt().max(0.01)))
                     },
                 ).map(ObjectId)
             } else {
@@ -517,10 +535,45 @@ End
             let outside = center + Vec3::new(3., 1., -3.);
             assert!(game.airflow_clear(outside - across, outside + across, |_| true));
             assert!(!game.airflow_clear(edge - across, edge + across, |_| true));
+            assert!(!game.ember_path_clear(ObjectId(700), ObjectId(701), edge - across, edge + across));
+            assert!(game.ember_path_clear(id, ObjectId(701), edge, edge + across));
             assert!(game.airflow_clear(edge + across, edge + 2. * across, |_| true));
             assert!(!game.airflow_clear(center.with_y(40.), center, |_| true));
             game.host_object_mut(id).unwrap().status.destroyed = true;
             assert!(game.airflow_clear(center.with_y(40.), center, |_| true));
+        }
+    }
+
+    #[test]
+    fn ember_transfer_obeys_solid_floors_in_both_directions() {
+        use crate::game_logic::{Team, pathfinding::PathfindingGround};
+        use generals_sim::world_rules::MotionRules;
+        use glam::Vec3;
+        for (rules, broken, expected) in [
+            (MotionRules::Enhanced, false, false),
+            (MotionRules::Enhanced, true, true),
+            (MotionRules::Classic, false, true),
+        ] {
+            for (start, end) in [(0., 2.), (2., 0.)] {
+                let mut world = airflow_world();
+                world.motion_rules = rules;
+                world.pathfinding_system.grid.stamp_bridge_deck(
+                    Vec3::new(80., 2., 80.), Vec3::new(130., 2., 80.),
+                    Vec3::new(80., 2., 130.), Vec3::new(130., 2., 130.),
+                    broken, &PathfindingGround::Flat(0.),
+                );
+                let mut tree = |y| world.create_object("Tree", Team::Neutral, Vec3::new(105., y, 105.)).unwrap();
+                let source = tree(start);
+                let target = tree(end);
+                let mut effects = crate::game_logic::ScriptPresentationEffects::default();
+                assert!(world.ignite_object_fire_spread(source, &mut effects));
+                world.update_owned_partition_with_effects(&mut effects).unwrap();
+                world.host_object_mut(source).unwrap().fire_spread.as_mut().unwrap().next_spread_frame = 0;
+                world.set_current_frame(30);
+                world.update_fire_spread().unwrap();
+                assert_eq!(world.host_object(target).unwrap().fire_spread.as_ref().unwrap().is_aflame(),
+                    expected, "{rules:?}, broken={broken}, from={start}");
+            }
         }
     }
 

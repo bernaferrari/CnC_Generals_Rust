@@ -2811,12 +2811,11 @@ impl CnCGameEngine {
                         let air = map.surface_airflow(wind).with_wings(scene.wing_wakes());
                         let thermal = |pos: glam::Vec3| {
                             use glam::Vec3Swizzles;
-                            self.world_environment.ground().thermal_at(pos.xzy(), || {
-                                let floor = terrain.get_ground_height(pos.x, pos.y, None);
-                                let submerged = terrain.regions().water_height_at_location(pos.x, pos.y)
-                                    .is_some_and(|water| water > floor);
-                                (!submerged && clear(pos.with_z(floor), pos)).then_some(floor)
-                            })
+                            self.world_environment.ground().thermal_in_column(pos.xzy(), || {
+                                let hit = contact(pos);
+                                hit.plane.exposed_water().is_none()
+                                    .then_some((hit.receiver(), hit.plane.height))
+                            }, |floor| clear(pos.with_z(floor), pos))
                         };
                         frame.apply_airflow(&air, clear, thermal, |pos| {
                             if wall(pos.x, pos.y) { return None; }
@@ -2825,7 +2824,7 @@ impl CnCGameEngine {
                         if self.game_logic.motion_rules.enhanced() {
                             let ground = self.world_environment.ground();
                             frame.apply_ground_memory(
-                                |p| ground.sample(p),
+                                |p| ground.sample_on(contact(p).receiver(), p.truncate()),
                                 self.game_logic.weather_state().rain_intensity(),
                                 &self.collapse_dust.sources(scene.frame.0),
                             );

@@ -16,7 +16,9 @@ For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-e
 
 ## Surface integration plan
 
-The [contact adapter](world-interactions.md) joins particle support, moving units and rotor spray through the same floor and ceiling query. Native Enhanced travel deposits follow simulation ticks. The next boundary is independent state on vertically overlapping surfaces. Use stacked routes and a common opening to check isolation and exchange before adding interior geometry. Follow with tick-based observation for intermittent sources and compare normal, repeated and skipped draws. Keep gameplay consequences in deterministic world state and cosmetic history local to the observer.
+The [contact adapter](world-interactions.md) resolves floor, ceiling and exposed water. Enhanced travel leaves traces on completed ticks. Fires, light pulses, marks, smoke and dust now distinguish vertically stacked supports. Ground updates use a sparse work list in dry weather. Separate the review of surface memory from visual occlusion and gameplay damage.
+
+Beads **cnc-y3f4** contains the numbered continuation plan and acceptance scenarios. Work proceeds from stable surface identity and exposure (1–8), through elapsed time, shared airflow and movement intent (9–11), into wreck and scenery contracts (12–16), then settling, feedback, replay and performance (17–21). The most useful review scene puts two fires on stacked surfaces, runs a boat underneath and moves a rotor across one open edge. Check from two cameras and repeat after a load. The weather and individual cosmetic marks may rebuild, but simulation outcomes must agree.
 
 ## Verified integration
 

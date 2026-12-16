@@ -12,6 +12,14 @@ use super::{PresentationFrame, RenderableObject};
 #[cfg(feature = "game_client")]
 use crate::game_logic::KindOf;
 use generals_sim::environment::EnvironmentField;
+#[cfg(feature = "game_client")]
+use generals_sim::environment::Receiver;
+
+#[cfg(feature = "game_client")]
+fn fx_receiver(world: &crate::game_logic::GameLogic, [x, z, y]: [f32; 3]) -> Receiver {
+    super::surface_contact::SurfaceContact::at(world, glam::Vec3::new(x, y, z), 0.)
+        .map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer))
+}
 use generals_sim::material::Material;
 use glam::Vec2;
 
@@ -138,7 +146,7 @@ impl WorldEnvironment {
             let radius = (light.far_atten_end * 0.35).clamp(8., 80.);
             if intensity > 0.05 {
                 self.field
-                    .heat(Vec2::new(x, y), radius, 0.8 * intensity * dt);
+                    .heat_on(fx_receiver(world, light.pos), Vec2::new(x, y), radius, 0.8 * intensity * dt);
             }
         }
     }
@@ -149,14 +157,19 @@ impl WorldEnvironment {
     /// that predate the current field (a load, a new view) only leave char:
     /// their heat is long gone.
     #[cfg(feature = "game_client")]
-    pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark]) {
+    pub(crate) fn observe_scorches(&mut self, marks: &[game_client::terrain::ScorchMark], world: &crate::game_logic::GameLogic) {
+        self.record_marks(marks, |position| fx_receiver(world, position));
+    }
+
+    #[cfg(feature = "game_client")]
+    fn record_marks(&mut self, marks: &[game_client::terrain::ScorchMark], receiver: impl Fn([f32; 3]) -> Receiver) {
         if self.field.is_empty() {
             return;
         }
         let Some(seen) = self.seen_scorch else {
             for mark in marks {
                 let [x, y, _] = mark.location;
-                self.field.scar(Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
+                self.field.scar_on(receiver(mark.location), Vec2::new(x, y), mark.radius, blast_energy(mark.radius));
             }
             self.seen_scorch = Some(marks.last().copied());
             return;
@@ -169,8 +182,9 @@ impl WorldEnvironment {
             let [x, y, _] = mark.location;
             if x.is_finite() && y.is_finite() && mark.radius > 0. {
                 let at = Vec2::new(x, y);
-                self.field.blast(at, mark.radius * 1.25, blast_energy(mark.radius));
-                if self.field.sample(at).material == Material::Water {
+                let target = receiver(mark.location);
+                self.field.blast_on(target, at, mark.radius * 1.25, blast_energy(mark.radius));
+                if target == Receiver::Terrain && self.field.sample(at).material == Material::Water {
                     // A blast in the shallows throws its water onto the banks.
                     self.field.wet(at, mark.radius * 3., 2.5 * blast_energy(mark.radius));
                 }
@@ -190,19 +204,17 @@ impl WorldEnvironment {
     ) {
         use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
         let ground = Vec2::new(o.position.x, o.position.z);
-        if o.surface_contact.is_some_and(|c| c.isolated_from_ground()) && !o.kind_of.contains(&KindOf::Aircraft) {
-            return;
-        }
+        let target = o.surface_contact.map_or(Receiver::Terrain, |c| Receiver::from_layer(c.layer));
         let radius = o.selection_radius.max(4.);
         let bit = |b: u32| o.model_condition_bits & (1u128 << b) != 0;
         if bit(aflame_model_bit()) {
-            self.field.heat(ground, radius * 1.5, 1.2 * dt);
+            self.field.heat_on(target, ground, radius * 1.5, 1.2 * dt);
             // Whatever burns chars the ground beneath it; the char holds
             // after the fire is out and fades on the scorch clock.
-            self.field.scar(ground, radius * 1.2, 0.9);
+            self.field.scar_on(target, ground, radius * 1.2, 0.9);
         } else if bit(smoldering_model_bit()) {
-            self.field.heat(ground, radius, 0.35 * dt);
-            self.field.scar(ground, radius, 0.5);
+            self.field.heat_on(target, ground, radius, 0.35 * dt);
+            self.field.scar_on(target, ground, radius, 0.5);
         }
         if let Some(interaction) = frame.interaction(o) {
             if self.travel.tick == self.last_frame
@@ -404,19 +416,38 @@ mod tests {
         env.field.set_materials(|_| Material::Turf);
         let old = Vec2::new(40., 64.);
         let new = Vec2::new(200., 64.);
-        env.observe_scorches(&[mark(40.)]);
+        env.record_marks(&[mark(40.)], |_| Receiver::Terrain);
         let adopted = env.field.sample(old);
         assert!(adopted.scorch > 0. && adopted.heat == 0. && adopted.disturbance == 0.);
-        env.observe_scorches(&[mark(40.), mark(200.)]);
+        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
         let blasted = env.field.sample(new);
         assert!(blasted.heat > 0. && blasted.disturbance > 0. && blasted.scorch > 0.);
         assert_eq!(env.field.sample(old), adopted, "an old mark is not blasted again");
-        env.observe_scorches(&[mark(40.), mark(200.)]);
+        env.record_marks(&[mark(40.), mark(200.)], |_| Receiver::Terrain);
         assert_eq!(env.field.sample(new), blasted, "a repeated frame adds nothing");
         // The buffer drops its oldest mark when full.
-        env.observe_scorches(&[mark(200.)]);
+        env.record_marks(&[mark(200.)], |_| Receiver::Terrain);
         assert_eq!(env.field.sample(new), blasted);
         assert_eq!(env.impact_surface(new, S::Turf), S::Soil);
+    }
+
+    #[test]
+    fn identical_map_coordinates_keep_upper_fire_out_of_water() {
+        use game_client::terrain::ScorchMark;
+        let mut env = WorldEnvironment::default();
+        env.field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+        env.field.set_materials(|_| Material::Water);
+        let p = Vec2::splat(40.);
+        let layer = Receiver::Layer(3);
+        let mark = ScorchMark { location: [40., 40., 24.], radius: 24., scorch_type: 0 };
+        env.record_marks(&[], |_| unreachable!());
+        env.record_marks(&[mark], |pos| {
+            assert_eq!(pos[2], 24.);
+            layer
+        });
+        assert_eq!(env.field.sample(p).disturbance, 0.);
+        assert!(env.field.thermal_on(layer, glam::Vec3::new(40., 28., 40.), || Some(24.)).is_some());
+        assert!(env.field.thermal_at(glam::Vec3::new(40., 8., 40.), || Some(0.)).is_none());
     }
 
     #[test]
@@ -425,17 +456,17 @@ mod tests {
         let mut env = WorldEnvironment::default();
         env.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         env.field.set_materials(|p| if p.x < 128. { Material::Water } else { Material::Sand });
-        env.observe_scorches(&[]);
+        env.record_marks(&[], |_| Receiver::Terrain);
         let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 16., scorch_type: 0 };
         let bank = Vec2::new(144., 64.);
-        env.observe_scorches(&[mark(120.)]);
+        env.record_marks(&[mark(120.)], |_| Receiver::Terrain);
         assert!(env.field.sample(bank).wetness > 0.45, "spray reaches the beach");
         assert_eq!(env.impact_surface(bank, S::Sand), S::Soil, "wet sand clumps");
         let mut dry = WorldEnvironment::default();
         dry.field = EnvironmentField::new(Vec2::ZERO, 256., 128.);
         dry.field.set_materials(|_| Material::Sand);
-        dry.observe_scorches(&[]);
-        dry.observe_scorches(&[mark(120.)]);
+        dry.record_marks(&[], |_| Receiver::Terrain);
+        dry.record_marks(&[mark(120.)], |_| Receiver::Terrain);
         assert_eq!(dry.field.sample(bank).wetness, 0., "a dry-land blast never wets");
     }
 }

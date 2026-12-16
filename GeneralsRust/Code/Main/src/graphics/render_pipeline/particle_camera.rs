@@ -60,7 +60,7 @@ impl NativeParticleFrame {
     /// settle dust and shorten smoke, and add collapse dust clouds.
     pub(crate) fn apply_ground_memory(
         &mut self,
-        sample: impl Fn(glam::Vec2) -> generals_sim::environment::EnvSample,
+        sample: impl Fn(glam::Vec3) -> generals_sim::environment::EnvSample,
         rain: f32,
         collapses: &[game_client::effects::particle_renderer::CollapseDust],
     ) {

@@ -1258,6 +1258,10 @@ impl PresentationFrame {
                 #[cfg(feature = "game_client")]
                 surface_contact: if obj.is_kind_of(KindOf::Aircraft)
                     || obj.is_kind_of(KindOf::Structure)
+                    || {
+                        use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
+                        model_condition_bits & ((1u128 << aflame_model_bit()) | (1u128 << smoldering_model_bit())) != 0
+                    }
                     || obj.movement.velocity.x != 0. || obj.movement.velocity.z != 0.
                 {
                     use super::surface_contact::SurfaceContact;

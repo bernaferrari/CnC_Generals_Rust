@@ -51,8 +51,8 @@ fn washout(rain: f32, age: f32) -> f32 {
 
 impl ParticleRenderFrame {
     /// Scale impact dust by the ground it rose from, then let rain settle
-    /// dust and shorten smoke. `sample` takes a Z-up ground point (x, y).
-    pub fn apply_ground_memory(&mut self, sample: impl Fn(Vec2) -> EnvSample, rain: f32) {
+    /// dust and shorten smoke. `sample` takes a Z-up point so stacked floors stay distinct.
+    pub fn apply_ground_memory(&mut self, sample: impl Fn(Vec3) -> EnvSample, rain: f32) {
         if self.uniforms.source_z_up == 0 {
             return;
         }
@@ -64,7 +64,7 @@ impl ParticleRenderFrame {
             }
             // One sample per cloud keeps a plume coherent across cell edges.
             let load = match (dust, batch.vertices.first()) {
-                (true, Some(v)) => dust_scale(&sample(Vec2::new(v.position[0], v.position[1]))),
+                (true, Some(v)) => dust_scale(&sample(Vec3::from_array(v.position))),
                 _ => 1.,
             };
             for v in &mut batch.vertices {
@@ -79,7 +79,7 @@ impl ParticleRenderFrame {
         &mut self,
         mirror: Option<&mut Self>,
         sources: &[CollapseDust],
-        sample: impl Fn(Vec2) -> EnvSample,
+        sample: impl Fn(Vec3) -> EnvSample,
         rain: f32,
     ) {
         if self.uniforms.source_z_up == 0 || sources.is_empty() {
@@ -92,7 +92,7 @@ impl ParticleRenderFrame {
             if !(0. ..1.).contains(&t) || !(source.radius > 0.) || !source.center.is_finite() {
                 continue;
             }
-            let ground = sample(source.center);
+            let ground = sample(source.center.extend(source.ground));
             // Rubble is mostly masonry; the ground under it tints the skirt.
             let albedo = Vec3::from(ground.material.props().albedo);
             let tint = Vec3::new(0.62, 0.60, 0.56).lerp(albedo, 0.35);
@@ -187,6 +187,23 @@ mod tests {
 
     fn ground(material: Material, wetness: f32, disturbance: f32) -> EnvSample {
         EnvSample { material, wetness, disturbance, ..Default::default() }
+    }
+
+    #[test]
+    fn cloud_queries_preserve_the_vertical_coordinate() {
+        let mut f = frame(vec![batch(Some(impact::Impact::Suspended), 0.5)]);
+        f.batches[0].vertices[0].position[2] = 25.;
+        let seen = std::cell::Cell::new(None);
+        let sample = |p| {
+            seen.set(Some(p));
+            ground(Material::Stone, 0., 0.)
+        };
+        f.apply_ground_memory(sample, 0.);
+        assert_eq!(seen.get(), Some(Vec3::new(10., 20., 25.)));
+        let mut source = collapse(1.);
+        source.ground = 17.;
+        f.add_collapse_dust(None, &[source], sample, 0.);
+        assert_eq!(seen.get(), Some(source.center.extend(17.)));
     }
 
     fn dust_alpha(sample: EnvSample, rain: f32) -> f32 {

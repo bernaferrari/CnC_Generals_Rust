@@ -18,6 +18,10 @@ pub(crate) struct ParticleContact {
 
 #[cfg(feature = "game_client")]
 impl ParticleContact {
+    pub(crate) fn receiver(&self) -> generals_sim::environment::Receiver {
+        generals_sim::environment::Receiver::from_layer(self.layer)
+    }
+
     pub(crate) fn material(&self, ground: impl FnOnce() -> ImpactSurface) -> ImpactSurface {
         if self.layer == PathfindLayerEnum::Ground as u8 {
             ground()
@@ -211,6 +215,22 @@ impl PathfindingGrid {
         from: Vec3,
         to: Vec3,
     ) -> Option<DeckHit> {
+        self.first_span_crossing(terrain.geometry(), from, to)
+            .map(|(point, normal)| DeckHit { point, normal })
+    }
+
+    /// Y-up simulation adapter over the same finite faces as particle flight.
+    pub(crate) fn crosses_solid_span(
+        &self, geometry: &TerrainGeometry<AsciiString>, from: Vec3, to: Vec3,
+    ) -> bool {
+        let z_up = |p: Vec3| Vec3::new(p.x, p.z, p.y);
+        self.first_span_crossing(geometry, z_up(from), z_up(to)).is_some()
+    }
+
+    // Terrain geometry is Z-up. Keep client types out of the segment test.
+    fn first_span_crossing(
+        &self, geometry: &TerrainGeometry<AsciiString>, from: Vec3, to: Vec3,
+    ) -> Option<(Vec3, Vec3)> {
         let mut first = None;
         let mut limit = f32::INFINITY;
         let mut visit = |a: Vec3, b: Vec3, c: Vec3, contains: &dyn Fn(Vec3) -> bool| {
@@ -227,10 +247,9 @@ impl PathfindingGrid {
             let point = from.lerp(to, t);
             if contains(point) {
                 limit = t;
-                first = Some(DeckHit { point, normal: normal.normalize() * start.signum() });
+                first = Some((point, normal.normalize() * start.signum()));
             }
         };
-        let geometry = terrain.geometry();
         if geometry.height_map.has_height_map() {
             for bridge in geometry.bridges.iter() {
                 let info = bridge.get_bridge_info();

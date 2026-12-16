@@ -34,9 +34,25 @@ The [grid](../Code/Main/src/game_logic/pathfinding/grid_flight.rs) finds the sup
 
 After the first presentation initializes materials, the native Enhanced host observes visible foot and hull travel on completed logic ticks. TravelHistory keeps two sets of positions and integrates short segments in object ID order. A missing observation, changed support layer, observer switch or teleport breaks the path. Repeated draws do not repeat a deposit. The presentation path remains available for clients without tick observations. A new world clears history even when the map size and frame number match.
 
+## Overlapping fires and sheltered water
+
+Two fires at the same horizontal coordinates can heat different floors. Resolve the support at the source height, then use its `Receiver` for the entire deposit. A moving unit, a point light and a new scorch all use the same support query. Smoke samples the supporting floor at its current height and checks the path to it. A cold upper floor therefore blocks buoyancy from the lower one. Impact dust and collapse clouds retain height through the renderer adapter. A plume can still travel around the edge through clear air.
+
+The ground raster holds outdoor materials, including water. Other layers allocate sparse cells for heat, disturbance and char. Their current material is stone, matching particle contact on an elevated solid. Those cells expire independently and never dirty the outdoor GPU texture. This does not project a scorch decal onto an elevated mesh or simulate indoor ventilation.
+
+Gameplay ignition uses [fire spread](../Code/Main/src/game_logic/world_combat/fire_spread.rs). Enhanced checks the open segment between eligible bodies against intact finite surfaces and solid buildings before ranking candidates by airflow. The source and recipient cannot shelter themselves. A destroyed span ceases to screen the path. Classic keeps the original nearest-eligible search. The gameplay query shares geometry with particle flight and reads no heat texture or camera state.
+
+A wake belongs to the water. An opaque floor can hide it from a camera above. Crossing into shadow can change its contrast. Neither should erase it. Compare the same instant from above, from the side and after the boat emerges. A dry vehicle passing overhead should contribute no water disturbance.
+
+## Cost and ownership
+
+A dry tick visits outdoor cells changed by a deposit or still cooling, drying, settling or fading. The active index is independent of GPU dirty rectangles. Repeated deposits schedule the cell once. Precipitation and inherited wetness can affect untouched cells and use the full scan. The regression `sparse_decay_matches_full_scan_after_rain_and_repeated_writes` compares every cell on every step. Do not short-circuit weather because the camera sees a quiet patch.
+
+Only presentation reads this memory. A falling body reaching the floor, a nearby unit taking damage and a cloud appearing are separate observations. If gameplay needs a new consequence, start with the simulation contact and preserve actor identity through the existing ordered commit. Verify health, replay and save continuation before adding feedback. A renderer callback must never apply damage, change path occupancy or grant visibility.
+
 ## Extension plan
 
-The terrain field stores one value per horizontal cell. Dry independent floors currently suppress deposits into that field. To support tunnels, first supply actual interior floor and ceiling geometry to the grid, including a floor below the outdoor height map. Give independent surfaces stable identities and separate storage for local marks. Connect them at openings where air or water can travel. Verify one route inside and another directly above it, with a shared entrance and an intact roof. A layer number alone cannot identify disconnected rooms.
+The immediate constraint is stable surface identity. A layer number and horizontal cell distinguish stacked floors but can alias a replacement span or disconnected rooms on the same layer. Retire cells with their geometry, clip footprints at barriers and admit interior surfaces below the outdoor height map. Then model transfer at openings. Compare two routes above and below a roof, first sealed and then joined by an entrance.
 
 Foot and hull deposits follow logic ticks. Rotor, heat and light observations still use presented snapshots, and visible wake geometry has its own display budget. Extend tick observation to those sources before expecting identical results at every display cadence. Compare both repeated and skipped draws on a mixed route, and measure the cost of the roster traversal in a crowded match.
 

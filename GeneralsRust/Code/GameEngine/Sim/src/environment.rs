@@ -176,6 +176,24 @@ impl EnvSample {
     }
 }
 
+/// The outdoor raster has one GPU texture. Other supporting surfaces only
+/// allocate CPU cells where something actually happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Receiver {
+    Terrain,
+    Layer(u8),
+}
+
+impl Receiver {
+    pub fn from_layer(id: u8) -> Self {
+        if id == crate::pathfinding::PathfindLayerEnum::Ground as u8 {
+            Self::Terrain
+        } else {
+            Self::Layer(id)
+        }
+    }
+}
+
 /// Persistent cell grid with per-cell surface material.
 #[derive(Clone, Debug, Default)]
 pub struct EnvironmentField {
@@ -184,6 +202,9 @@ pub struct EnvironmentField {
     rows: usize,
     cells: Vec<EnvCell>,
     materials: Vec<Material>,
+    upper: std::collections::HashMap<(u8, usize), EnvCell>,
+    active: Vec<usize>,
+    scheduled: Vec<bool>,
     wind: Vec2,
     /// Ambient precipitation, 0 = dry weather, 1 = heavy rain.
     rain: f32,
@@ -204,6 +225,9 @@ impl EnvironmentField {
             materials: vec![Material::Soil; cols * rows],
             wind: Vec2::ZERO,
             rain: 0.,
+            upper: Default::default(),
+            active: Vec::new(),
+            scheduled: vec![false; cols * rows],
             dirty: None,
         }
     }
@@ -282,10 +306,10 @@ impl EnvironmentField {
         let heat_k = 0.5f32.powf(dt / HEAT_HALF_LIFE);
         let settle_k = 0.5f32.powf(dt / DISTURBANCE_HALF_LIFE);
         let scorch_k = 0.5f32.powf(dt / SCORCH_HALF_LIFE);
-        let mut changed = false;
-        for (cell, material) in self.cells.iter_mut().zip(&self.materials) {
+        let rain = self.rain;
+        let evolve = |cell: &mut EnvCell, material: Material| {
             let before = *cell;
-            if *material == Material::Water {
+            if material == Material::Water {
                 // Open water never dries and quenches heat at once.
                 cell.wetness = 1.;
                 cell.heat = 0.;
@@ -297,8 +321,8 @@ impl EnvironmentField {
                 if cell.heat != 0. {
                     cell.heat *= heat_k.powf(1. + 2. * cell.wetness);
                 }
-                cell.wetness = next_wetness(cell.wetness, *material, cell.heat, self.rain, dt)
-                    .max(background.get(*material));
+                cell.wetness = next_wetness(cell.wetness, material, cell.heat, rain, dt)
+                    .max(background.get(material));
                 // Damp soil settles quickly; dry sand keeps drifting.
                 if cell.disturbance != 0. {
                     cell.disturbance *= settle_k.powf(1. + cell.wetness);
@@ -310,16 +334,58 @@ impl EnvironmentField {
                     }
                 }
             }
-            changed |= *cell != before;
+            *cell != before
+        };
+        self.upper.retain(|_, cell| {
+            evolve(cell, Material::Stone);
+            *cell != EnvCell::default()
+        });
+
+        // Only precipitation can activate an untouched outdoor cell. Keep
+        // the frontier independent of the renderer consuming dirty regions.
+        if rain > 0. || !background.is_dry() {
+            let mut changed = false;
+            for i in 0..self.cells.len() {
+                if evolve(&mut self.cells[i], self.materials[i]) {
+                    self.schedule(i);
+                    changed = true;
+                }
+            }
+            if changed {
+                self.mark_all();
+            }
+            return;
         }
-        if changed {
-            self.mark_all();
+        let mut n = 0;
+        while n < self.active.len() {
+            let i = self.active[n];
+            let material = self.materials[i];
+            if evolve(&mut self.cells[i], material) {
+                let (x, z) = (i % self.cols, i / self.cols);
+                self.mark(x, z, x, z);
+            }
+            let c = self.cells[i];
+            if c.heat == 0. && c.disturbance == 0. && c.scorch == 0.
+                && (c.wetness == 0. || material == Material::Water)
+            {
+                self.scheduled[i] = false;
+                self.active.swap_remove(n);
+            } else {
+                n += 1;
+            }
+        }
+    }
+
+    fn schedule(&mut self, i: usize) {
+        if !self.scheduled[i] {
+            self.scheduled[i] = true;
+            self.active.push(i);
         }
     }
 
     /// Visit every cell whose center lies within `radius` of `center` with a
     /// smooth falloff weight (1 at the center, 0 at the rim).
-    fn splat(&mut self, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32, Vec2)) {
+    fn splat(&mut self, receiver: Receiver, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32, Vec2)) {
         if self.cells.is_empty() || !center.is_finite() || !radius.is_finite() || radius <= 0. {
             return;
         }
@@ -356,8 +422,19 @@ impl EnvironmentField {
                     continue;
                 }
                 let i = row * self.cols + col;
-                f(&mut self.cells[i], self.materials[i], w, point);
-                any = true;
+                match receiver {
+                    Receiver::Terrain => {
+                        let before = self.cells[i];
+                        f(&mut self.cells[i], self.materials[i], w, point);
+                        if self.cells[i] != before {
+                            self.schedule(i);
+                            any = true;
+                        }
+                    }
+                    Receiver::Layer(id) => {
+                        f(self.upper.entry((id, i)).or_default(), Material::Stone, w, point);
+                    }
+                }
             }
         }
         if any {
@@ -367,7 +444,11 @@ impl EnvironmentField {
 
     /// A fire, burning hull or hot exhaust warms the ground and dries it.
     pub fn heat(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(center, radius, |cell, material, w, _| {
+        self.heat_on(Receiver::Terrain, center, radius, amount);
+    }
+
+    pub fn heat_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, amount: f32) {
+        self.splat(receiver, center, radius, |cell, material, w, _| {
             if material == Material::Water {
                 return;
             }
@@ -389,14 +470,14 @@ impl EnvironmentField {
 
     /// Spray, wading, wakes and rotor mist wet porous ground.
     pub fn wet(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(center, radius, |cell, material, w, _| {
+        self.splat(Receiver::Terrain, center, radius, |cell, material, w, _| {
             Self::moisten(cell, material, amount * w);
         });
     }
 
     /// Wheels, feet, rotor wash and shock fronts loosen the surface.
     pub fn disturb(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(center, radius, |cell, material, w, _| {
+        self.splat(Receiver::Terrain, center, radius, |cell, material, w, _| {
             Self::loosen(cell, material, amount * w);
         });
     }
@@ -408,7 +489,7 @@ impl EnvironmentField {
         exposed: impl Fn(Vec2) -> bool,
     ) {
         let reach = if spray { radius * 1.6 } else { radius };
-        self.splat(center, reach, |cell, material, w, point| {
+        self.splat(Receiver::Terrain, center, reach, |cell, material, w, point| {
             if !exposed(point) {
                 return;
             }
@@ -427,8 +508,12 @@ impl EnvironmentField {
     /// An explosion: a hot core, a disturbed ring and a lasting scorch.
     /// `energy` is 0..1 relative to a large artillery shell.
     pub fn blast(&mut self, center: Vec2, radius: f32, energy: f32) {
+        self.blast_on(Receiver::Terrain, center, radius, energy);
+    }
+
+    pub fn blast_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
         let energy = energy.clamp(0., 2.);
-        self.splat(center, radius, |cell, material, w, _| {
+        self.splat(receiver, center, radius, |cell, material, w, _| {
             if material == Material::Water {
                 cell.disturbance = (cell.disturbance + energy * w).min(1.);
                 return;
@@ -449,8 +534,12 @@ impl EnvironmentField {
     /// The char an old blast left, without its heat or loose soil: a field
     /// rebuilt after a load adopts scorch marks that are already cold.
     pub fn scar(&mut self, center: Vec2, radius: f32, energy: f32) {
+        self.scar_on(Receiver::Terrain, center, radius, energy);
+    }
+
+    pub fn scar_on(&mut self, receiver: Receiver, center: Vec2, radius: f32, energy: f32) {
         let energy = energy.clamp(0., 2.);
-        self.splat(center, radius, |cell, material, w, _| {
+        self.splat(receiver, center, radius, |cell, material, w, _| {
             if material != Material::Water {
                 let char_ = 1. - 0.6 * material.props().hardness * 0.5;
                 cell.scorch = cell.scorch.max((0.8 * energy * w * w * char_).min(1.));
@@ -469,6 +558,10 @@ impl EnvironmentField {
 
     /// Bilinear sample of every channel. Material comes from the nearest cell.
     pub fn sample(&self, point: Vec2) -> EnvSample {
+        self.sample_on(Receiver::Terrain, point)
+    }
+
+    pub fn sample_on(&self, receiver: Receiver, point: Vec2) -> EnvSample {
         let Some((_, material)) = self.cell_at(point) else {
             return EnvSample {
                 wind: self.wind,
@@ -481,7 +574,11 @@ impl EnvironmentField {
         let at = |dc: f32, dr: f32| {
             let c = (base.x + dc).clamp(0., (self.cols - 1) as f32) as usize;
             let r = (base.y + dr).clamp(0., (self.rows - 1) as f32) as usize;
-            self.cells[r * self.cols + c]
+            let i = r * self.cols + c;
+            match receiver {
+                Receiver::Terrain => self.cells[i],
+                Receiver::Layer(id) => self.upper.get(&(id, i)).copied().unwrap_or_default(),
+            }
         };
         let (a, b, c, d) = (at(0., 0.), at(1., 0.), at(0., 1.), at(1., 1.));
         let mix = |pick: fn(&EnvCell) -> f32| {
@@ -494,18 +591,40 @@ impl EnvironmentField {
             wetness: mix(|c| c.wetness),
             disturbance: mix(|c| c.disturbance),
             scorch: mix(|c| c.scorch),
-            material,
+            material: if receiver == Receiver::Terrain { material } else { Material::Stone },
             wind: self.wind,
         }
+    }
+
+    /// Avoid a terrain traversal for every cold particle on single-level
+    /// maps. Even on the fast path a hot cell must prove it owns the floor.
+    pub fn thermal_in_column(
+        &self,
+        point: Vec3,
+        support: impl FnOnce() -> Option<(Receiver, f32)>,
+        clear: impl FnOnce(f32) -> bool,
+    ) -> Option<EnvSample> {
+        if self.upper.is_empty() {
+            return self.thermal_at(point, || {
+                let (receiver, floor) = support()?;
+                (receiver == Receiver::Terrain && clear(floor)).then_some(floor)
+            });
+        }
+        let (receiver, floor) = support()?;
+        self.thermal_on(receiver, point, || clear(floor).then_some(floor))
     }
 
     /// Ground heat cannot reach across decks, through roofs or out of water.
     /// Ask the owning world for an exposed floor only when this cell is hot.
     pub fn thermal_at(&self, point: Vec3, exposed_floor: impl FnOnce() -> Option<f32>) -> Option<EnvSample> {
+        self.thermal_on(Receiver::Terrain, point, exposed_floor)
+    }
+
+    pub fn thermal_on(&self, receiver: Receiver, point: Vec3, exposed_floor: impl FnOnce() -> Option<f32>) -> Option<EnvSample> {
         if !point.is_finite() {
             return None;
         }
-        let ground = self.sample(Vec2::new(point.x, point.z));
+        let ground = self.sample_on(receiver, Vec2::new(point.x, point.z));
         if ground.heat <= 0. || ground.material == Material::Water {
             return None;
         }
@@ -536,6 +655,70 @@ impl EnvironmentField {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lower_fire_never_lifts_smoke_on_an_unheated_floor() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 128., 128.);
+        let p = Vec3::new(40., 16., 40.);
+        let upper = Receiver::Layer(3);
+        let floor = || Some((upper, 12.));
+        assert!(field.thermal_in_column(p, || unreachable!(), |_| unreachable!()).is_none());
+        field.heat(Vec2::splat(40.), 8., 1.);
+        assert!(field.thermal_in_column(p, floor, |_| unreachable!()).is_none());
+        field.heat_on(upper, Vec2::splat(40.), 8., 0.2);
+        assert!(field.thermal_in_column(p, floor, |_| false).is_none());
+        let sample = field.thermal_in_column(p, floor, |_| true).unwrap();
+        assert!(sample.heat > 0. && sample.heat <= 0.2);
+    }
+
+    #[test]
+    fn stacked_fires_cool_independently_without_dirtying_the_water() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 160., 160.);
+        field.set_materials(|_| Material::Water);
+        field.take_dirty();
+        let p = Vec2::splat(72.);
+        let top = Receiver::Layer(3);
+        let middle = Receiver::Layer(2);
+        field.blast_on(top, p, 12., 1.);
+        field.heat_on(middle, p, 12., 0.25);
+        field.advance(1.);
+        let upper = field.sample_on(top, p);
+        let lower = field.sample_on(middle, p);
+        assert!(upper.heat > lower.heat && lower.heat > 0.);
+        assert!(upper.scorch > 0. && lower.scorch == 0.);
+        assert_eq!(field.sample(p).heat, 0.);
+        assert_eq!(field.take_dirty(), None);
+        field.wet(p, 12., 1.);
+        assert_eq!(field.sample_on(top, p), upper);
+        field.advance(5000.);
+        assert!(field.upper.is_empty());
+    }
+
+    #[test]
+    fn sparse_decay_matches_full_scan_after_rain_and_repeated_writes() {
+        let mut field = EnvironmentField::new(Vec2::ZERO, 256., 256.);
+        field.set_materials(|p| if p.x < 50. { Material::Water } else { Material::Sand });
+        field.take_dirty();
+        for _ in 0..5 {
+            field.blast(Vec2::splat(72.), 10., 0.1);
+        }
+        assert_eq!(field.active.len(), 1);
+        field.take_dirty();
+        field.advance(0.1);
+        assert_eq!(field.take_dirty(), Some([4, 4, 4, 4]));
+        let mut dense = field.clone();
+        for tick in 0..180 {
+            let rain = if (20..28).contains(&tick) { 1. } else { 0. };
+            for f in [&mut field, &mut dense] {
+                f.set_weather(Vec2::ZERO, rain);
+                if tick == 60 { f.wet(Vec2::splat(120.), 40., 0.9); }
+            }
+            for i in 0..dense.cells.len() { dense.schedule(i); }
+            field.advance(0.1);
+            dense.advance(0.1);
+            assert_eq!(field.cells, dense.cells);
+        }
+    }
 
     fn beach() -> EnvironmentField {
         let mut f = EnvironmentField::new(Vec2::ZERO, 256., 256.);
