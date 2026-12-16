@@ -2730,11 +2730,7 @@ impl CnCGameEngine {
                     // Seed initial and restored views before the next completed tick.
                     frame.observe_surface_motion(terrain);
                     terrain.present_surface_wakes(view, wakes, interpolation_alpha);
-                    terrain.set_surface_cover(
-                        view, frame.wing_wakes(),
-                        frame.visible_shelters().filter_map(|id| self.game_logic.air_obstacle(id)),
-                    );
-                    if terrain.needs_wind_shelter()
+                    if terrain.has_rotor_wash()
                         && let Ok(world) = self.game_logic.world_services.terrain().read()
                     {
                         terrain.set_wind_shelter(world.geometry().bridges.iter().filter_map(|bridge| {
