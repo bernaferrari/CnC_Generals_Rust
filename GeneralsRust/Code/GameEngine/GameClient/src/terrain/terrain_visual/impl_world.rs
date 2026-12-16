@@ -108,9 +108,7 @@ impl TerrainVisualImpl {
         self.clear_surface_inputs();
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
-        self.overlay.polygon_water_depths.clear();
-        self.overlay.polygon_water_mesh_stamp = None;
-        self.water_plane_inputs = None;
+        self.invalidate_water_bed();
         self.rebuild_extra_blend_gpu_state();
         self.scorches.scorches_in_buffer = 0;
         self.overlay_gpu_meshes_dirty = true;
@@ -187,6 +185,9 @@ impl TerrainVisualImpl {
     pub fn update_seismic_simulations(&mut self) {
         let mut active_simulations = Vec::new();
         let simulations = std::mem::take(&mut self.seismic_simulations);
+        if !simulations.is_empty() {
+            self.invalidate_water_bed();
+        }
         for mut simulation in simulations {
             simulation.life += 1;
 

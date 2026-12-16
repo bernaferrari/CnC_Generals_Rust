@@ -588,6 +588,7 @@ impl TerrainVisualImpl {
         let y = grid_y + height_map.border_size;
         if height_map.get_raw_height(x, y) as i32 > height {
             height_map.set_raw_height(x, y, height.clamp(0, u8::MAX as i32) as u8);
+            self.invalidate_water_bed();
             self.static_lighting_changed();
         }
     }
@@ -599,6 +600,7 @@ impl TerrainVisualImpl {
             return;
         };
         height_map.set_raw_height(sample_x, sample_y, raw_height);
+        self.invalidate_water_bed();
         self.static_lighting_changed();
     }
 
@@ -626,6 +628,7 @@ impl TerrainVisualImpl {
         for (height, &sample) in map.heights.iter_mut().zip(samples) {
             *height = sample as f32 / crate::terrain::height_map::K_MAX_HEIGHT as f32;
         }
+        self.invalidate_water_bed();
         self.static_lighting_changed();
         Ok(())
     }

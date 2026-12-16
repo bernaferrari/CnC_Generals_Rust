@@ -3,10 +3,6 @@
 const RIVER_NOISE_REPEAT: f32 = 1.0 / 16.0;
 const RIVER_REFLECTION: f32 = 0.1;
 
-fn river_params(phase: f32, is_trapezoid: f32) -> [f32; 4] {
-    [phase, RIVER_NOISE_REPEAT, RIVER_REFLECTION, is_trapezoid]
-}
-
 const SEA_BUMP_SCALE: f32 = 0.045;
 const SEA_REFLECTION_STRENGTH: f32 = 0.45;
 
@@ -54,6 +50,83 @@ impl TerrainVisualImpl {
         Some(level)
     }
 
+    // The animated water mesh spans several ground cells. Keep one copy of
+    // the receiving height field across phases, including while paused.
+    fn invalidate_water_bed(&mut self) {
+        self.river_gpu.seabed = None;
+        self.overlay.polygon_water_depths.clear();
+        self.overlay.polygon_water_mesh_stamp = None;
+        self.water_plane_inputs = None;
+        self.overlay.water_grid_dirty = true;
+    }
+
+    fn water_bed(&self, device: &wgpu::Device) -> Option<&HeightMap> {
+        if !self.surface_detail_enabled()
+            || !self.water_rules.show_soft_water_edge
+            || self.water_presentation.transparent_water_depth <= 0.
+            || (self.overlay.water_areas.is_empty() && !self.water_grid_enabled)
+        {
+            return None;
+        }
+        let limit = device.limits().max_texture_dimension_2d;
+        self.height_map.as_ref().filter(|m| {
+            m.width > 1
+                && m.height > 1
+                && m.width <= limit
+                && m.height <= limit
+                && m.scale > f32::EPSILON
+                && m.heights.len() == m.width as usize * m.height as usize
+        })
+    }
+
+    fn river_params(&self, device: &wgpu::Device) -> [f32; 12] {
+        let mut params = [0.; 12];
+        params[..4].copy_from_slice(&[
+            self.overlay.river_v_origin,
+            RIVER_NOISE_REPEAT,
+            RIVER_REFLECTION,
+            0.,
+        ]);
+        if let Some(map) = self.water_bed(device) {
+            params[4..8].copy_from_slice(&[
+                map.scale.recip(),
+                map.border_size as f32,
+                map.min_height,
+                map.height_range,
+            ]);
+            params[8] = self.water_presentation.transparent_water_depth;
+            params[9] = (self.standing_water_diffuse_packed() >> 24) as f32 / 255.;
+        }
+        params
+    }
+
+    fn upload_water_bed(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+        let (width, height, samples) = self.water_bed(device).map_or((1, 1, &[0.0f32][..]), |m| {
+            (m.width, m.height, m.heights.as_slice())
+        });
+        device
+            .create_texture_with_data(
+                queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("Standing water terrain heights"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::R32Float,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                bytemuck::cast_slice(samples),
+            )
+            .create_view(&Default::default())
+    }
+
     fn create_river_pipeline(&mut self, device: &wgpu::Device) -> TerrainResult<()> {
         let Some(camera_layout) = self.terrain_camera_bind_group_layout.as_ref() else {
             return Err(TerrainError::GPUError(
@@ -74,6 +147,14 @@ impl TerrainVisualImpl {
                     tex_entry(2),
                     tex_entry(3),
                     tex_entry(4),
+                    wgpu::BindGroupLayoutEntry {
+                        ty: wgpu::BindingType::Texture {
+                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                            view_dimension: wgpu::TextureViewDimension::D2,
+                            multisampled: false,
+                        },
+                        ..tex_entry(6)
+                    },
                     wgpu::BindGroupLayoutEntry {
                         binding: 5,
                         visibility: wgpu::ShaderStages::FRAGMENT,
@@ -204,17 +285,19 @@ impl TerrainVisualImpl {
             },
         ));
         self.river_gpu.bind_layout = Some(bind_layout);
-        let phase = self.overlay.river_v_origin;
+        let params = self.river_params(device);
         let make_params = |label: &str, is_trapezoid| {
+            let mut data = params;
+            data[3] = is_trapezoid;
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(label),
-                contents: bytemuck::bytes_of(&river_params(phase, is_trapezoid)),
+                contents: bytemuck::bytes_of(&data),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             })
         };
         self.river_gpu.params = Some(make_params("JBA river params", 0.0));
         self.river_gpu.trapezoid_params = Some(make_params("JBA trapezoid params", 1.0));
-        self.river_gpu.uploaded_phase = Some(phase.to_bits());
+        self.river_gpu.uploaded_params = Some(params);
         // C++ W3DWater.cpp:1799-1844: drawSea 32-frame bump + reflection pipeline.
         let sea_bind_layout = Arc::new(device.create_bind_group_layout(
             &wgpu::BindGroupLayoutDescriptor {
@@ -355,7 +438,16 @@ impl TerrainVisualImpl {
             self.river_gpu.sea_bind_group = None;
             self.river_gpu.sea_details = None;
         }
+        // A single texel satisfies the shared layout on dry maps and in Classic.
+        // Rebind when the detail setting changes without a map reload.
+        let needs_bed = self.water_bed(device).is_some();
+        if let Some(view) = &self.river_gpu.seabed
+            && (view.texture().width() > 1) != needs_bed
+        {
+            self.river_gpu.seabed = None;
+        }
         if (!sea || self.river_gpu.sea_bind_group.is_some())
+            && self.river_gpu.seabed.is_some()
             && self.river_gpu.bind_group.is_some()
             && self.river_gpu.trapezoid_bind_group.is_some()
             && self.river_gpu.river_tex.as_ref() == Some(surface)
@@ -386,6 +478,11 @@ impl TerrainVisualImpl {
         let Some(details) = self.river_gpu.detail_views.as_ref() else {
             return;
         };
+        if self.river_gpu.seabed.is_none() {
+            let Some(queue) = self.queue.as_ref() else { return };
+            self.river_gpu.seabed = Some(self.upload_water_bed(device, queue));
+        }
+        let Some(bed) = self.river_gpu.seabed.as_ref() else { return };
         let river_view = surface.create_view(&wgpu::TextureViewDescriptor::default());
         let make_bind = |label: &str, params: &wgpu::Buffer| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -415,6 +512,10 @@ impl TerrainVisualImpl {
                     wgpu::BindGroupEntry {
                         binding: 5,
                         resource: params.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 6,
+                        resource: wgpu::BindingResource::TextureView(bed),
                     },
                 ],
             })
@@ -631,10 +732,11 @@ impl TerrainVisualImpl {
         texture
     }
 
-    /// Upload the new phase to both materials. Returns whether writes were queued.
+    /// Refresh both materials on phase, lighting or shoreline changes.
     fn sync_river_params(&mut self) -> bool {
-        let phase = self.overlay.river_v_origin;
-        if self.river_gpu.uploaded_phase == Some(phase.to_bits()) {
+        let Some(device) = self.device.as_ref() else { return false };
+        let params = self.river_params(device);
+        if self.river_gpu.uploaded_params == Some(params) {
             return false;
         }
         let (Some(queue), Some(river), Some(trapezoid)) = (
@@ -645,9 +747,11 @@ impl TerrainVisualImpl {
             return false;
         };
         for (buffer, is_trapezoid) in [(river, 0.0), (trapezoid, 1.0)] {
-            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&river_params(phase, is_trapezoid)));
+            let mut data = params;
+            data[3] = is_trapezoid;
+            queue.write_buffer(buffer, 0, bytemuck::bytes_of(&data));
         }
-        self.river_gpu.uploaded_phase = Some(phase.to_bits());
+        self.river_gpu.uploaded_params = Some(params);
         true
     }
 

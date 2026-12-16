@@ -10,6 +10,8 @@ struct RiverParams {
     noise_repeat: f32,
     reflection: f32,
     is_trapezoid: f32,
+    bed: vec4f,
+    shore: vec4f,
 }
 
 struct WaterVertex {
@@ -45,6 +47,23 @@ var noise_texture: texture_2d<f32>;
 var alpha_edge_texture: texture_2d<f32>;
 @group(1) @binding(5)
 var<uniform> river: RiverParams;
+@group(1) @binding(6)
+var bed_height: texture_2d<f32>;
+
+// Match HeightMap::get_height_at, including its playable border and p0-p2
+// diagonal. Interpolate signed height before applying the shoreline ramp.
+fn water_column(p: vec3f) -> f32 {
+    let limit = vec2i(textureDimensions(bed_height)) - 1;
+    let grid = clamp(p.xz * river.bed.x + river.bed.y, vec2f(0.), vec2f(limit));
+    let lo = vec2i(grid);
+    let hi = min(lo + 1, limit);
+    let f = fract(grid);
+    let corner = select(vec2i(hi.x, lo.y), vec2i(lo.x, hi.y), f.y > f.x);
+    let h = textureLoad(bed_height, lo, 0).x * (1. - max(f.x, f.y))
+          + textureLoad(bed_height, hi, 0).x * min(f.x, f.y)
+          + textureLoad(bed_height, corner, 0).x * abs(f.x - f.y);
+    return max(0., p.y - (river.bed.z + h * river.bed.w));
+}
 
 @group(2) @binding(0)
 var shroud_texture: texture_2d<f32>;
@@ -81,14 +100,20 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     if ((flags & 4) != 0) {
         let time = select(0.0, camera.time, (flags & 8) != 0);
         swell = water_swell(in.world_position.xz, time);
-        let flow = water_flow(in.world_position, in.depth, swell);
+        var depth = in.depth;
+        var coverage = in.alpha;
+        if (river.is_trapezoid > 0.5 && river.bed.x > 0. && river.shore.x > 0.) {
+            depth = water_column(in.world_position);
+            coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
+        }
+        let flow = water_flow(in.world_position, depth, swell);
         swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
         if (river.is_trapezoid > 0.5) {
             let surface = wind_sea(in.world_position.xz, time, swell, flow);
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
-                camera.position.xyz - in.world_position, surface, in.depth, (flags & 16) != 0);
-            return vec4f(surface_response(lit, in.world_position, surface.detail), sea_opacity(in.alpha, water.a, in.depth));
+                camera.position.xyz - in.world_position, surface, depth, (flags & 16) != 0);
+            return vec4f(surface_response(lit, in.world_position, surface.detail), sea_opacity(coverage, water.a, depth));
         }
         uv += swell.xy;
         weight = swell.z;

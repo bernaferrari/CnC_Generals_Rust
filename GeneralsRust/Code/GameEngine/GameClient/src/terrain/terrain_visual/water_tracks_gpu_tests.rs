@@ -757,6 +757,73 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
 
 #[test]
 #[ignore = "requires a serialized native GPU"]
+fn fine_shoreline_tracks_a_subcell_bank_and_height_changes_while_paused() {
+    use game_engine::common::common_services::{CommonServices, with_common_services};
+    let common = Arc::new(CommonServices::new());
+    with_common_services(&common, || {
+        let (device, queue) = native_water_test_device();
+        let mut visual = TerrainVisualImpl::new();
+        admit_water_diffuse_test_presentation(&mut visual);
+        let mut rules = visual.water_rules();
+        rules.show_soft_water_edge = true;
+        visual.admit_water_rules(rules);
+        let mut settings = visual.water_presentation().clone();
+        settings.transparent_water_depth = 5.;
+        visual.admit_water_presentation(&settings).unwrap();
+
+        // Water samples 0, 40 and 80. An island at (20,20) lies between
+        // them, and the map border offsets its raw sample by one cell.
+        let mut map = HeightMap::new(12, 12, 255., 10.);
+        map.border_size = 1;
+        map.set_raw_height(3, 3, 40);
+        visual.height_map = Some(map);
+        visual
+            .init_gpu_resources(device.clone(), queue.clone())
+            .unwrap();
+        visual.set_map_water_areas(vec![TerrainWaterArea {
+            points: vec![
+                [0., 10., 0.],
+                [80., 10., 0.],
+                [80., 10., 80.],
+                [0., 10., 80.],
+            ],
+            is_river: false,
+            river_start: 0,
+        }]);
+        let draw = |visual: &mut TerrainVisualImpl, enhanced| {
+            visual.set_surface_detail(enhanced, true);
+            visual.ensure_water_materials(&device);
+            visual.sync_river_params();
+            set_water_test_eye(
+                visual,
+                &device,
+                Vec2::ZERO,
+                Vec2::splat(40.),
+                Vec3::new(20., 110., 20.),
+            );
+            read_water_pixels_with_background(visual, &device, &queue, true, wgpu::Color::WHITE)
+        };
+        let center = (8 * 32 + 16) * 4;
+        let classic = draw(&mut visual, false);
+        let bed_width = |v: &TerrainVisualImpl| v.river_gpu.seabed.as_ref().unwrap().texture().width();
+        assert_eq!(bed_width(&visual), 1);
+        let island = draw(&mut visual, true);
+        assert_eq!(&island[center..center + 3], &[255; 3]);
+        assert_ne!(&classic[center..center + 3], &[255; 3]);
+        assert_eq!(bed_width(&visual), 12);
+        let bed = visual.river_gpu.seabed.clone().unwrap();
+        assert_eq!(island, draw(&mut visual, true));
+        assert_eq!(visual.river_gpu.seabed.as_ref(), Some(&bed));
+        visual.apply_accepted_height(3, 3, 0);
+        let submerged = draw(&mut visual, true);
+        assert_ne!(&submerged[center..center + 3], &[255; 3]);
+        assert_eq!(&island[..4], &submerged[..4]);
+        assert_eq!(classic, draw(&mut visual, false));
+    });
+}
+
+#[test]
+#[ignore = "requires a serialized native GPU"]
 fn coastal_depth_attenuates_seabed_contrast_only_in_enhanced_water() {
     use game_engine::common::common_services::{CommonServices, with_common_services};
     let common = Arc::new(CommonServices::new());

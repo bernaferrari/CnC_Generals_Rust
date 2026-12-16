@@ -528,7 +528,8 @@ struct RiverGpuState {
     trapezoid_bind_group: Option<BindGroup>,
     params: Option<Buffer>,
     trapezoid_params: Option<Buffer>,
-    uploaded_phase: Option<u32>,
+    uploaded_params: Option<[f32; 12]>,
+    seabed: Option<wgpu::TextureView>,
     river_tex: Option<Texture>,
     detail_views: Option<RiverDetailViews>,
 }
