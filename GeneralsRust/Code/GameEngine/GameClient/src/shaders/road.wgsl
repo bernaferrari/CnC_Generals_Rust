@@ -22,7 +22,7 @@ struct VertexOutput {
     @location(0) color: vec3<f32>,
     @location(1) tex_coords: vec2<f32>,
     @location(2) road_width: f32,
-    @location(3) world_xz: vec2f,
+    @location(3) world: vec3f,
 }
 
 
@@ -35,7 +35,7 @@ var road_sampler: sampler;
 fn vs_main(vertex: RoadVertex) -> VertexOutput {
     var out: VertexOutput;
     out.clip_position = camera.view_proj * vec4<f32>(vertex.position, 1.0);
-    out.world_xz = vertex.position.xz;
+    out.world = vertex.position;
     out.color = vertex.color;
     out.tex_coords = vertex.tex_coords;
     out.road_width = vertex.road_width;
@@ -50,7 +50,7 @@ fn vs_tank_track(vertex: TankTrackVertex) -> VertexOutput {
         vec3<f32>(f32((diffuse >> 16u) & 255u), f32((diffuse >> 8u) & 255u), f32(diffuse & 255u)) / 255.0,
         vertex.tex_coords,
         f32(diffuse >> 24u) / 255.0,
-        vertex.position.xy,
+        vertex.position.xzy,
     );
 }
 
@@ -77,8 +77,16 @@ fn fs_texture_diffuse_color(in: VertexOutput) -> vec4f {
     return tex * vec4<f32>(in.color, in.road_width);
 }
 
+// Recover the actual draped triangle normal without enlarging the mesh.
+fn overlay_light(world: vec3f, albedo: vec3f, lit: vec3f) -> vec3f {
+    let face = cross(dpdx(world), dpdy(world));
+    let up = select(face, -face, face.y < 0.);
+    return ground_light(world, up * inverseSqrt(max(dot(up, up), 1e-16)), albedo, lit);
+}
+
 // Fixed world coordinates keep the aggregate continuous across road bends.
-fn road_detail(color: vec4f, p: vec2f) -> vec4f {
+fn road_detail(color: vec4f, world: vec3f) -> vec4f {
+    let p = world.xz;
     let scale = length(fwidth(p));
     if ((u32(camera.position.w) & 4u) == 0u) { return color; }
     let grit = surface_noise(p * 2.1) * (1.0 - smoothstep(0.18, 0.52, scale));
@@ -88,7 +96,8 @@ fn road_detail(color: vec4f, p: vec2f) -> vec4f {
         let dim = 1.0 - smoothstep(0.22, 0.72, max(color.r, color.g));
         tint += vec3f(-0.035, 0.045, 0.13) * dim;
     }
-    return vec4f(color.rgb * tint * (1.0 + 0.17 * grit + 0.085 * wear), color.a);
+    let lit = color.rgb * tint * (1.0 + 0.17 * grit + 0.085 * wear);
+    return vec4f(overlay_light(world, color.rgb, lit), color.a);
 }
 
 struct ScorchOutput {
@@ -96,7 +105,7 @@ struct ScorchOutput {
     @location(0) color: vec3f,
     @location(1) tex_coords: vec2f,
     @location(2) local: vec2f,
-    @location(3) world_xz: vec2f,
+    @location(3) world: vec3f,
     @location(4) @interpolate(flat) cell_gain: vec3f,
     @location(5) unrotated: vec2f,
     @location(6) @interpolate(flat) material: u32,
@@ -114,7 +123,7 @@ fn vs_scorch(vertex: RoadVertex) -> ScorchOutput {
     let delta = vertex.tex_coords * 4.0 - center;
     let local = vec2f(dot(delta, spin), dot(delta, vec2f(-spin.y, spin.x)) * stretch);
     return ScorchOutput(camera.view_proj * vec4f(vertex.position, 1.0), vertex.color,
-        vertex.tex_coords, local, vertex.position.xz, vec3f(center, gain), delta, key >> 29u);
+        vertex.tex_coords, local, vertex.position, vec3f(center, gain), delta, key >> 29u);
 }
 
 @fragment
@@ -125,14 +134,14 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     // The mesh extends to whole terrain cells. Never sample another decal
     // from the atlas when a small impact straddles a grid boundary.
     let p = in.local;
-    let scale = length(fwidth(in.world_xz));
-    let ash = surface_noise(in.world_xz * 1.3) * (1.0 - smoothstep(0.24, 0.8, scale));
-    let fracture = surface_noise(in.world_xz * 0.47);
+    let scale = length(fwidth(in.world.xz));
+    let ash = surface_noise(in.world.xz * 1.3) * (1.0 - smoothstep(0.24, 0.8, scale));
+    let fracture = surface_noise(in.world.xz * 0.47);
     // Low-frequency lobes break up the silhouette even at tactical zoom.
     // Keep this variation in impact space, fine erosion in terrain space.
     let lobe = surface_noise(p * 4.3 + in.cell_gain.z * vec2f(89.7, 37.3));
     let flank = smoothstep(-0.22, 0.36, p.x + lobe * 0.31);
-    let warp = vec2f(fracture, surface_noise(in.world_xz * 0.21 + 9.2)) * 0.12;
+    let warp = vec2f(fracture, surface_noise(in.world.xz * 0.21 + 9.2)) * 0.12;
     let radial = length(p + warp);
     let erosion = smoothstep(0.06, 0.29, radial) *
         (0.19 * lobe + 0.07 * fracture + 0.045 * ash + 0.065 * flank);
@@ -180,8 +189,8 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     // and eviction budget. Recover its world radius from the local UV scale.
     let du = dpdx(in.unrotated);
     let dv = dpdy(in.unrotated);
-    let dx = dpdx(in.world_xz);
-    let dy = dpdy(in.world_xz);
+    let dx = dpdx(in.world.xz);
+    let dy = dpdy(in.world.xz);
     let area = abs(dx.x * dy.y - dx.y * dy.x);
     let radius = 0.5 * sqrt(area / max(1e-10, abs(du.x * dv.y - du.y * dv.x)));
     let scatter = smoothstep(9., 23., radius) * (1. - smoothstep(0.46, 1.4, scale))
@@ -190,7 +199,7 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     var opacity = 1.0 - exp2(-1.5 * max(0.0, amount * edge * seed));
     var result = color;
     if scatter > 0.001 {
-        let grid = in.world_xz * 0.39 + seed * 43.;
+        let grid = in.world.xz * 0.39 + seed * 43.;
         let cell = floor(grid);
         let jitter = vec2f(surface_noise(cell), surface_noise(cell.yx + 17.));
         let q = fract(grid) - 0.5 - jitter * 0.44;
@@ -205,7 +214,7 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         result = mix(result, mix(vec3f(0.06), stone, chip), cover / max(0.001, combined));
         opacity = combined;
     }
-    return vec4f(result * in.color, opacity);
+    return vec4f(overlay_light(in.world, result, result * in.color), opacity);
 }
 
 @fragment
@@ -215,7 +224,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_main_placement(in: VertexOutput) -> @location(0) vec4<f32> {
-    return apply_placement(road_detail(fs_main_color(in), in.world_xz), in.world_xz);
+    return apply_placement(road_detail(fs_main_color(in), in.world), in.world.xz);
 }
 
 @fragment
@@ -225,7 +234,7 @@ fn fs_texture_diffuse(in: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fs_texture_diffuse_placement(in: VertexOutput) -> @location(0) vec4<f32> {
-    return apply_placement(road_detail(fs_texture_diffuse_color(in), in.world_xz), in.world_xz);
+    return apply_placement(road_detail(fs_texture_diffuse_color(in), in.world), in.world.xz);
 }
 
 // Preserve the original track sequence, UV direction and clock-driven fade.
@@ -234,12 +243,13 @@ fn fs_texture_diffuse_placement(in: VertexOutput) -> @location(0) vec4<f32> {
 fn fs_track(in: VertexOutput) -> @location(0) vec4f {
     let mark = fs_texture_diffuse_color(in);
     if ((u32(camera.position.w) & 4u) == 0u) { return mark; }
-    let span = length(fwidth(in.world_xz));
-    let soil = surface_noise(in.world_xz*1.7) * (1.0 - smoothstep(0.24,0.82,span));
+    let span = length(fwidth(in.world.xz));
+    let soil = surface_noise(in.world.xz*1.7) * (1.0 - smoothstep(0.24,0.82,span));
     let across = abs(fract(in.tex_coords.x) - 0.5);
     let shoulder = smoothstep(0.27,0.5,across);
     let pressure = (1.0 - 0.16*shoulder) * (1.0 + soil*0.36);
-    return vec4f(mark.rgb*(0.96 + 0.13*soil), saturate(mark.a*pressure));
+    let lit = overlay_light(in.world, mark.rgb, mark.rgb * (0.96 + 0.13 * soil));
+    return vec4f(lit, saturate(mark.a * pressure));
 }
 
 // Resolve individual crystal arms only when the projected flake is large

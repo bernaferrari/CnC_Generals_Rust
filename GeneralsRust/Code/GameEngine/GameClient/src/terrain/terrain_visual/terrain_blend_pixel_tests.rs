@@ -331,7 +331,7 @@ fn render_live_terrain_visual_with_transform(
     visual.chunk_manager.update_with_dynamic_lights(&visual.dynamic_lights).unwrap();
     visual.update_chunk_meshes().unwrap();
     let uniforms = TerrainUniforms {
-        pulses: Default::default(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
+        pulses: visual.surface_pulses(), wakes: Default::default(), coastal_rocks: Default::default(), wash: Default::default(),
         view_proj: transform.to_cols_array_2d(), view_matrix: Mat4::IDENTITY.to_cols_array_2d(),
         projection_matrix: Mat4::IDENTITY.to_cols_array_2d(), camera_position: [0.0, 0.0, 0.0, visual.terrain_detail_mode()],
         time: visual.time,
@@ -1796,6 +1796,31 @@ fn projected_shadow_conforms_to_native_diagonal_blend_receiver() {
     assert_ne!(marked, bare, "scorch must cover the receiver");
     visual.set_surface_detail(true, false);
     let eroded = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
+    assert_eq!(eroded, render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant));
+
+    // Isolate the decal so light on the underlying ground cannot make this
+    // check pass. A red pulse must reach the mark without changing coverage.
+    use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
+    let mut scene = DisplayLightScene::default();
+    assert!(scene.create_pulse(DisplayLightPulse {
+        pos: [15., 15., 5.], color: [1., 0., 0.],
+        inner_radius: 10., outer_radius: 20., increase_frames: 0, decay_frames: 0,
+    }));
+    let mesh = visual.scorch_meshes[0].vertex_buffer.clone();
+    let ground = visual.terrain_pipeline.take();
+    let isolated = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
+    visual.admit_dynamic_lights(scene.lights());
+    let flash = render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant);
+    let mut gain = 0;
+    for (base, lit) in isolated.chunks_exact(4).zip(flash.chunks_exact(4)) {
+        assert_eq!(base[..2], lit[..2]); // BGRA
+        assert_eq!(base[3], lit[3]);
+        gain = gain.max(lit[2].saturating_sub(base[2]));
+    }
+    assert!(gain > 2, "unlit crater during flash, red gain {gain}");
+    assert_eq!(visual.scorch_meshes[0].vertex_buffer, mesh);
+    visual.terrain_pipeline = ground;
+    visual.admit_dynamic_lights(&[]);
     assert_eq!(eroded, render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant));
     visual.set_surface_detail(false, false);
     assert_eq!(marked, render_live_terrain_visual_with_transform(&device, &queue, &mut visual, distant));

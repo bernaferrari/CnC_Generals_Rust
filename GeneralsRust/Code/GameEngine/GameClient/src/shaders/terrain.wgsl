@@ -244,20 +244,7 @@ fn shade_terrain(in: VertexOutput) -> vec4<f32> {
     // Vertex lights already supply broad illumination. Resolve the local
     // bounce inside each pulse here, including flashes smaller than one tile.
     if ((mode & 4) != 0) {
-        var bounce = vec3f(0.);
-        for (var i = 0u; i < 4u; i++) {
-            let source = camera.pulses[i][0];
-            if (source.w == 0.) { break; }
-            let d = (source.xyz - in.world_position) * source.w;
-            let d2 = dot(d,d);
-            let inside = max(0., 1. - d2);
-            let falloff = inside * inside / (1. + 4. * d2);
-            let facing = saturate(dot(in.normal, d) * inverseSqrt(d2 + 0.035));
-            bounce += max(camera.pulses[i][1].rgb, vec3f(0.)) * falloff * (0.22 + 0.49 * facing);
-        }
-        let incident = bounce * (0.27 + 0.73 * final_color.rgb);
-        lit_color = vec4f(lit_color.rgb + (1. - saturate(lit_color.rgb)) *
-            incident / (1. + incident), lit_color.a);
+        lit_color = vec4f(ground_light(in.world_position, in.normal, final_color.rgb, lit_color.rgb), lit_color.a);
     }
     if ((mode & 16) != 0) {
         // Cool the dim slopes without shifting warm pools of local light.

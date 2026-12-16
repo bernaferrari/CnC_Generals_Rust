@@ -19,8 +19,12 @@ fn fs_soil(input: VertexOutput) -> @location(0) vec4f {
     let density = edge * thickness * thickness * max(0., 0.88 + 0.88 * fold + 0.42 * grit);
     let shadow = wisp_noise(flow * 2.18 + 0.57 * input.sky_dir - rise * 0.37);
     let daylight = 0.98 - 0.39 * thickness + 0.40 * (fold - shadow) + 0.16 * grit;
-    let scattered = incident(input.scatter_pos) * (0.84 - 0.45 * thickness);
-    let soil = input.color.rgb * daylight + scattered;
+    // The same cloud that occludes the ground scatters its flash. Keep
+    // dense folds luminous near a source without bleaching unlit sediment.
+    let energy = incident(input.scatter_pos);
+    let pigment = input.color.rgb * daylight;
+    let path = 0.84 + thickness * (0.52 + 0.36 * (fold - shadow));
+    let soil = pigment + (1.0 - saturate(pigment)) * saturate(energy * path);
     // Thin edges cool first. Flame breaks up along the very same folds
     // that remain visible once only suspended sediment is left.
     let core = heat * thickness * max(0., 1.15 + 0.8 * fold + 0.4 * grit);

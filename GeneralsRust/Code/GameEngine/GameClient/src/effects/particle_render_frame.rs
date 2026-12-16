@@ -1816,6 +1816,18 @@ fn field_shader_fades_at_edges_and_moves_inside_a_stationary_footprint() {
         assert_eq!(ignition, draw(89, FieldShader::Auto, "MortarDust"));
         let peak = |image: &[u8]| image.chunks_exact(4).map(|p| p[0]).max().unwrap();
         assert!(peak(&ignition) > peak(&cooling) && peak(&cooling) > 0);
+        // A passing flash lights cooled sediment without restarting its
+        // ignition clock, adding coverage or leaking into the other channels.
+        light.set(ScatterLight { center_inv_range: [0., 0., 0.5, 0.12], rgb: [1., 0., 0., 0.] });
+        let scattered = draw(55, FieldShader::Auto, "MortarDust");
+        let mut gain = 0;
+        for (lit, dark) in scattered.chunks_exact(4).zip(cooling.chunks_exact(4)) {
+            assert_eq!(lit[1..], dark[1..]);
+            gain = gain.max(lit[0].saturating_sub(dark[0]));
+        }
+        assert!(gain > 0);
+        light.set(ScatterLight::default());
+        assert_eq!(cooling, draw(55, FieldShader::Auto, "MortarDust"));
         let chip = draw(70, FieldShader::Auto, "MortarDebris");
         let area = chip.chunks_exact(4).filter(|px| px[0] > 0).count();
         assert!((30..16000).contains(&area), "unexpected grain footprint: {area}");
