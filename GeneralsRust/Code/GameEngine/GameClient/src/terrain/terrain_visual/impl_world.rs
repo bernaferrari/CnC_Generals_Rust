@@ -108,6 +108,7 @@ impl TerrainVisualImpl {
         self.clear_surface_inputs();
         self.clear_shroud_overlay();
         self.height_map = Some(heightmap);
+        self.refresh_road_impact_surfaces();
         self.invalidate_water_bed();
         self.rebuild_extra_blend_gpu_state();
         self.scorches.scorches_in_buffer = 0;

@@ -36,6 +36,8 @@ impl SubsystemInterface for TerrainVisualImpl {
         self.upload_extra_blend_overlay();
         self.source_tile_classes.clear();
         self.source_surfaces.clear();
+        self.impact_road_segments.clear();
+        self.road_impact_surfaces = RoadImpactSurfaces::default();
         self.source_class_texture_revision = None;
         self.ranked_source_tile_classes = None;
 

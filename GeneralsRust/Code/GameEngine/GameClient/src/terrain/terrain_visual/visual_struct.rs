@@ -25,6 +25,78 @@ impl TerrainDefinitionOwner {
     }
 }
 
+#[derive(Debug, Clone, Default)]
+pub(super) struct RoadImpactSurfaces {
+    scale: f32,
+    border: i32,
+    width: usize,
+    height: usize,
+    cells: Vec<Option<crate::terrain::scorch_mesh::ImpactSurface>>,
+}
+
+impl RoadImpactSurfaces {
+    fn rasterize(map: &HeightMap, segments: &[RuntimeRoadVisualSegment]) -> Self {
+        let width = map.width as usize;
+        let height = map.height as usize;
+        if segments.is_empty() || width == 0 || height == 0 {
+            return Self::default();
+        }
+        let scale = if map.scale.is_finite() && map.scale.abs() > f32::EPSILON {
+            map.scale
+        } else {
+            generals_sim::terrain::MAP_XY_FACTOR
+        };
+        let mut surfaces = Self {
+            scale,
+            border: map.border_size,
+            width,
+            height,
+            cells: vec![None; width.saturating_mul(height)],
+        };
+        let border = map.border_size as f32;
+        let limit = Vec2::new(width as f32, height as f32);
+        for segment in segments {
+            let a = Vec2::new(segment.start[0], segment.start[2]);
+            let b = Vec2::new(segment.end[0], segment.end[2]);
+            let radius = segment.width * 0.5;
+            let axis = b - a;
+            let len_sq = axis.length_squared();
+            if !len_sq.is_finite() || len_sq <= 0. || !radius.is_finite() || radius <= 0. {
+                continue;
+            }
+            let material = crate::terrain::scorch_mesh::ImpactSurface::from_tile(&segment.template_name);
+            let tile = |p: Vec2| (p / scale + border).clamp(Vec2::ZERO, limit);
+            let lo = tile(a.min(b) - radius).floor().as_ivec2();
+            let hi = tile(a.max(b) + radius).ceil().as_ivec2();
+            for row in lo.y..hi.y {
+                for col in lo.x..hi.x {
+                    let p = (Vec2::new(col as f32, row as f32) + Vec2::splat(0.5 - border)) * scale;
+                    let t = ((p - a).dot(axis) / len_sq).clamp(0., 1.);
+                    if p.distance_squared(a + axis * t) <= radius * radius {
+                        surfaces.cells[row as usize * width + col as usize] = Some(material);
+                    }
+                }
+            }
+        }
+        surfaces
+    }
+
+    fn at(&self, x: f32, y: f32) -> Option<crate::terrain::scorch_mesh::ImpactSurface> {
+        if self.width == 0 || self.height == 0 || self.scale.abs() <= f32::EPSILON {
+            return None;
+        }
+        let col = (x / self.scale).floor() as i32 + self.border;
+        let row = (y / self.scale).floor() as i32 + self.border;
+        if col < 0 || row < 0 || col >= self.width as i32 || row >= self.height as i32 {
+            return None;
+        }
+        self.cells
+            .get(row as usize * self.width + col as usize)
+            .copied()
+            .flatten()
+    }
+}
+
 pub struct TerrainVisualImpl {
     terrain_definitions: TerrainDefinitionOwner,
     /// Configuration settings
@@ -66,6 +138,8 @@ pub struct TerrainVisualImpl {
     /// C++ `m_textureClasses` — firstTile/numTiles/name for getTextureClassFromNdx.
     source_tile_classes: Vec<TerrainSourceTileClass>,
     source_surfaces: Vec<crate::terrain::scorch_mesh::ImpactSurface>,
+    impact_road_segments: Vec<RuntimeRoadVisualSegment>,
+    road_impact_surfaces: RoadImpactSurfaces,
     /// Tile placement ranking, invalidated when the map or class metadata changes.
     /// Texture IDs stay live so late asset hydration can change slot selection.
     ranked_source_tile_classes: Option<Vec<usize>>,

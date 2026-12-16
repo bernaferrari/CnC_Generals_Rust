@@ -1053,7 +1053,7 @@ mod owned_info_tests {
 
     #[test]
     fn loose_sediment_follows_live_grains_and_respects_surface_and_preferences() {
-        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Snow, Soil, Stone, Turf};
+        use crate::terrain::scorch_mesh::ImpactSurface::{Concrete, Sand, Snow, Soil, Stone, Turf};
         let draw = |age: u32, surface, water, classic, gentle, count| {
             let mut grit = impact_sprite("MortarDebris", "EXDrtExp01.tga", ParticleShaderType::Alpha, false);
             grit.particles_mut()[0].lifetime_left = 100 - age;
@@ -1107,6 +1107,16 @@ mod owned_info_tests {
         assert!(puff.alpha > soil.alpha && soil.alpha > turf.alpha);
         assert!(puff.size[0] > soil.size[0] && soil.size[0] > turf.size[0]);
         assert!(snow.color[2] > puff.color[2]);
+        let concrete_batch = draw(4, Concrete, None, false, false, 1);
+        assert_eq!(concrete_batch.len(), 2);
+        let mineral = concrete_batch[1].vertices[0];
+        assert!(mineral.alpha < soil.alpha);
+        assert!(mineral.size[0] < soil.size[0]);
+        assert!(mineral.color[2] > soil.color[2]);
+        let concrete_fragment = concrete_batch[0].vertices[0];
+        let stone_fragment = draw(4, Stone, None, false, false, 1)[0].vertices[0];
+        let aspect = |v: crate::effects::particle_renderer::ParticleVertex| v.size[1] / v.size[0];
+        assert!(aspect(concrete_fragment) < aspect(stone_fragment));
         assert_eq!(draw(4, Sand, Some(5.), false, false, 1).len(), 1);
         assert_eq!(draw(4, Stone, None, false, false, 1).len(), 1);
         assert_eq!(draw(4, Sand, None, true, false, 1).len(), 1);
@@ -1115,7 +1125,7 @@ mod owned_info_tests {
 
     #[test]
     fn dust_cools_by_event_time_even_when_a_new_puff_replaces_the_first() {
-        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Snow, Stone};
+        use crate::terrain::scorch_mesh::ImpactSurface::{Concrete, Sand, Snow, Stone};
         let draw = |name, birth, surface, original, gentle| {
             let mut system = impact_sprite(name, "EXSmokePuff.tga", ParticleShaderType::Alpha, false);
             let p = &mut system.particles_mut()[0];
@@ -1140,6 +1150,11 @@ mod owned_info_tests {
             assert!(draw(name, 0, Sand, false, true).color[3] == 0.);
             assert!(draw(name, 30, Snow, false, false).color[2] > cold.color[2]);
             assert!(draw(name, 30, Stone, false, false).size[0] < cold.size[0]);
+            let mineral = draw(name, 30, Concrete, false, false);
+            let stone = draw(name, 30, Stone, false, false);
+            assert!(mineral.alpha >= stone.alpha);
+            assert!(mineral.size[0] > stone.size[0]);
+            assert!(mineral.color[2] > stone.color[2]);
             assert_eq!(draw(name, 0, Sand, true, false), draw(name, 30, Stone, true, false));
         }
         assert!(draw("InfantryMortarDust", 0, Sand, false, false).color[3] == 0.);
@@ -1194,7 +1209,7 @@ mod owned_info_tests {
 
     #[test]
     fn rotor_dust_tracks_clearance_material_shoreline_and_paused_time() {
-        use crate::terrain::scorch_mesh::ImpactSurface::{Sand, Stone, Snow};
+        use crate::terrain::scorch_mesh::ImpactSurface::{Concrete, Sand, Stone, Snow};
         let exposed = |tick, altitude, material, shore: f32, roof: f32| {
             let mut frame = ParticleRenderFrame::prepare_owned(
                 &[], &ParticleUniforms { source_z_up: 1, ..Default::default() },
@@ -1223,6 +1238,7 @@ mod owned_info_tests {
         assert_ne!(low, render(61, 25., Sand, 100.));
         assert_eq!(low[0].vertices.len(), 18);
         assert!(render(60, 25., Stone, 100.).is_empty());
+        assert!(render(60, 25., Concrete, 100.).is_empty());
         assert!(render(60, 25., Sand, -100.).is_empty());
         assert!(render(60, 150., Sand, 100.).is_empty());
         let high = render(60, 95., Sand, 100.);

@@ -120,11 +120,12 @@ impl TerrainVisualImpl {
                     if alpha <= 0. { return 0.; }
                     let p = (edge.endpoint_pos[0] + edge.endpoint_pos[1]) * 0.5;
                     let surface = match edge.layer {
-                        TerrainTrackLayer::Ground => surface_at(map, &self.source_surfaces, p.x, p.y),
+                        TerrainTrackLayer::Ground => self.road_impact_surfaces.at(p.x, p.y)
+                            .unwrap_or_else(|| surface_at(map, &self.source_surfaces, p.x, p.y)),
                         TerrainTrackLayer::Other => ImpactSurface::Stone,
                     };
                     let dry = match surface {
-                        ImpactSurface::Stone => return 0.42 * alpha * alpha,
+                        ImpactSurface::Stone | ImpactSurface::Concrete => return 0.42 * alpha * alpha,
                         ImpactSurface::Turf => 0.68 * alpha,
                         ImpactSurface::Soil => alpha,
                         ImpactSurface::Sand => alpha * (1. + 0.38 * (1. - alpha)),
