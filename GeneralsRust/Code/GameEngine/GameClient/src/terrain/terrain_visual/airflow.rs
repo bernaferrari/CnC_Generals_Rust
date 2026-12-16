@@ -16,10 +16,12 @@ pub(super) struct WashSamples {
     pub(super) weights: [f32; 4],
     grid: FlowGrid,
     shelter: WindShelter,
+    pub(super) cover: super::flow_grid::SurfaceCover,
 }
 
 impl WashSamples {
     pub(super) fn reindex(&mut self, live: &Sources) {
+        self.cover = Default::default();
         self.grid = FlowGrid::default();
         self.grid.index(0, live, 1.);
         for (i, sources) in self.sources.iter().enumerate() {
@@ -137,6 +139,21 @@ impl TerrainVisualImpl {
                 .sources
                 .iter()
                 .any(|group| group[0][3] > 0.)
+    }
+
+    pub fn set_surface_cover(
+        &mut self, view: SurfaceView,
+        wings: impl Iterator<Item = WingWake>,
+        buildings: impl Iterator<Item = airflow::AirObstacle>,
+    ) {
+        let samples = &mut self.surface_history.samples;
+        samples.cover = super::flow_grid::SurfaceCover::collect(
+            view, &self.surface_wakes, &samples.sources, wings, buildings,
+        );
+    }
+
+    pub fn needs_wind_shelter(&self) -> bool {
+        self.has_rotor_wash() || self.surface_history.samples.cover.has_wings()
     }
 
     /// Current intact spans screen both live and lingering downwash.

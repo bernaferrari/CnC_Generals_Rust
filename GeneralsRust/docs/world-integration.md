@@ -10,7 +10,11 @@ Run `python3 scripts/check_world_interactions.py --retail-shell --gpu` from Gene
 
 For a one-minute timing sample, build the native app with `cargo build --locked -p generals_main --bin generals --features gpui-menu,network`. Run `python3 scripts/sample_world_presentation.py --limit 60` and repeat at 120 and 144. Use `--surface 0 --particles 0` for the original settings. The tool uses a private profile. Report the returned pixel dimensions and achieved rates. A menu run cannot substitute for a crowded skirmish.
 
+For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-eagle.png` with a fresh output path. The camera follows the starting USA vehicle toward the center. Compare the reported camera targets and ticks before comparing frames. Capture starts after timing ends.
+
 ## Verified integration
+
+The surface airflow pass ran 316 Main checks, one simulation test and 66 client checks. Four opt-in Main scenarios were excluded from this run. Both the tree and water GPU tests exercise shelter. Enhanced surfaces prioritize up to 16 wing wakes and 32 nearby visible building hulls per view. The renderer uses 9,008 bytes for the terrain uniform, within the 9,020-byte reduced buffer test. The renderer budget does not change gameplay.
 
 The aircraft pass (f53a8ad51) ran 313 Main checks, 85 client checks, one shared airflow test and six retail scenarios. Four retail checks skipped by the regular suite ran in that separate retail pass. Lone Eagle resumed in gameplay after loading a save.
 
@@ -152,7 +156,7 @@ Use a low helicopter crossing a burning vehicle at the shoreline as the referenc
 
 - [x] The rotors disturb the sand. Tested by `rotor_dust_tracks_clearance_material_shoreline_and_paused_time`.
 - [x] Carry cooling particles behind a passing plane while leaving the initial flash and heavy fragments anchored. Tested by `passing_wing_carries_cooling_material_but_leaves_flash_and_fragments_in_place`.
-- [ ] Nearby vegetation bends.
+- [x] Nearby vegetation bends. See `tree_shader_applies_cutout_shroud_darken_and_sway` for exposed and sheltered trees. Compare `water_pulses_and_downwash_are_local_and_clear_with_the_source` for water under the same aircraft cues.
 - [x] Smoke moves away from the helicopter. Tested by `airflow_uses_height_and_radius_and_keeps_fresh_smoke_anchored`.
 - [x] Keep an indexed wake after 129 other sources and check shelter on either side of a deck. See `wing_grid_keeps_late_sources_and_respects_intact_decks`.
 - [x] Test a thin wall between a helicopter and a fire, then disable collisions. See `aircraft_bias_only_local_eligible_ember_transfers`.

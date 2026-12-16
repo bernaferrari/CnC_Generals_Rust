@@ -725,6 +725,15 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         let wash = draw(&mut visual, true);
         assert_ne!(wash, still);
         assert_eq!(wash[..4], still[..4]);
+        let view = SurfaceView::new(glam::Mat4::from_scale(Vec3::splat(0.001)));
+        let roof = generals_sim::airflow::AirObstacle {
+            center: Vec3::new(40., 15., 40.), half: Vec3::new(60., 1., 60.),
+            axis: Vec2::X, round: true,
+        };
+        visual.set_surface_cover(view, std::iter::empty(), std::iter::once(roof));
+        assert_eq!(draw(&mut visual, true), still, "a round roof shelters the water");
+        visual.set_surface_cover(view, std::iter::empty(), std::iter::empty());
+        assert_eq!(draw(&mut visual, true), wash);
         let deck = |width, z| [
             Vec3::new(0., 0., z), Vec3::new(width, 0., z),
             Vec3::new(width, 80., z), Vec3::new(0., 80., z),
@@ -745,6 +754,17 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         assert_eq!(draw(&mut visual, true), wash);
         visual.clear_surface_motion();
         assert_eq!(draw(&mut visual, true), still);
+        let pass = generals_sim::airflow::WingWake::new(
+            Vec3::new(66., 24., 40.), Vec3::X * 100., 16.,
+        ).unwrap();
+        visual.set_surface_cover(view, std::iter::once(pass), std::iter::empty());
+        assert!(visual.needs_wind_shelter() && !visual.has_rotor_wash());
+        assert_ne!(draw(&mut visual, true), still, "a low pass shears the surface");
+        assert_eq!(draw(&mut visual, false), reduced);
+        visual.set_wind_shelter([deck(80., 15.)]);
+        assert_eq!(draw(&mut visual, true), still);
+        visual.clear_surface_motion();
+        assert!(!visual.needs_wind_shelter());
         let source = [40., 30., 40., 24.];
         let drawn = [38., 30., 40., 24.];
         let wakes = [[source, drawn]];

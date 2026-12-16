@@ -2,6 +2,16 @@
 //! Derived from the current pose so a restored world needs no extra clock.
 use glam::{Vec2, Vec3, Vec3Swizzles};
 
+/// World-space obstruction projected from the live collision hull.
+/// The horizontal axis is unit length. Round footprints use the X radius.
+#[derive(Clone, Copy, Debug)]
+pub struct AirObstacle {
+    pub center: Vec3,
+    pub half: Vec3,
+    pub axis: Vec2,
+    pub round: bool,
+}
+
 pub const MAX_REACH: f32 = 128.;
 
 pub fn rotor_radius(radius: f32) -> f32 {
@@ -42,6 +52,11 @@ impl WingWake {
             width: (radius * 2.).clamp(14., 36.),
             lift: ((speed - 2.) / 75.).min(1.),
         })
+    }
+
+    /// Direction, reach and intensity shared with surface receivers.
+    pub fn profile(self) -> (Vec2, f32, f32, f32) {
+        (self.direction, self.length, self.width, self.lift)
     }
 
     /// A conservative square for indexing the trailing footprint.

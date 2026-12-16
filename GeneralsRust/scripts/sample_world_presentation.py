@@ -1,4 +1,4 @@
-"""Measure the native shell with an isolated profile and no capture during timing.
+"""Measure the native shell or Lone Eagle skirmish with an isolated profile and no capture during timing.
 
 Run from GeneralsRust after building the gpui-menu generals binary. The
 window is 1920x1080 logical pixels. Check render_size in the report for
@@ -23,8 +23,69 @@ def read_status(path):
     return fields if all(fields.get(k) for k in required) else {}
 
 
-def sample(process, directory, seconds, warmup):
-    deadline = time.monotonic() + 90
+MENU = ("Menu", "Shell", "MainMenu")
+
+
+def send(directory, command):
+    with (directory / "control.txt").open("a") as stream:
+        stream.write(command + "\n")
+
+
+def wait_for(process, condition, timeout, description):
+    deadline = time.monotonic() + timeout
+    while process.poll() is None:
+        if condition():
+            return
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Timed out waiting for {description}")
+        time.sleep(0.05)
+    raise RuntimeError(f"Game exited while waiting for {description} ({process.returncode})")
+
+
+def start_skirmish(process, directory):
+    def status():
+        return read_status(directory / "status.txt")
+
+    wait_for(process, lambda: status().get("state") in MENU, 90, "the main menu")
+    send(directory, "open_skirmish_menu")
+    wait_for(process, lambda: status().get("last_gameplay_cmd", "").startswith("open_skirmish_menu_ok"),
+             30, "skirmish menu admission")
+    # Allow the native object catalogs to settle, as in lone_eagle_bench.
+    time.sleep(3)
+    send(directory, "queue_new_game|mode=skirmish|faction=USA|map=Maps/Lone Eagle/Lone Eagle.map")
+    wait_for(process, lambda: status().get("state") == "InGame", 120, "Lone Eagle")
+
+
+def follow_unit(process, directory):
+    def order(command, expected):
+        send(directory, command)
+        wait_for(process, lambda: read_status(directory / "status.txt")
+                 .get("last_gameplay_cmd", "").startswith(expected), 10, expected)
+
+    order("select_local_unit", "select_ok:")
+    order("camera_track", "camera_track_ok")
+    order("move_selected|x=1000|y=0|z=1000", "move_ok:")
+
+
+def capture(process, directory, destination):
+    frame = directory / "frame.png"
+    frame.unlink(missing_ok=True)
+    send(directory, "request_capture")
+
+    def complete():
+        if not frame.exists() or frame.stat().st_size < 12:
+            return False
+        with frame.open("rb") as stream:
+            stream.seek(-8, 2)
+            return stream.read() == b"IEND\xaeB`\x82"
+
+    wait_for(process, complete, 20, "the final PNG")
+    with destination.open("xb") as stream:
+        stream.write(frame.read_bytes())
+
+
+def sample(process, directory, seconds, warmup, states=MENU):
+    deadline = time.monotonic() + 90 + warmup / 30
     first = None
     last = None
     elapsed = 0.
@@ -33,8 +94,10 @@ def sample(process, directory, seconds, warmup):
         status = read_status(directory / "status.txt")
         now = time.monotonic()
         if now > deadline:
-            raise TimeoutError("No advancing menu presentation. Check the host and content paths.")
-        if status and status.get("state") in ("Menu", "Shell", "MainMenu"):
+            raise TimeoutError("No advancing presentation. Check the host and content paths.")
+        if first and status.get("state") and status["state"] not in states:
+            raise RuntimeError("The game left the measured scene")
+        if status.get("state") in states:
             tick = int(status["logic_frame"])
             if first is None and tick >= warmup:
                 first = status
@@ -62,6 +125,7 @@ def sample(process, directory, seconds, warmup):
         "seconds": elapsed,
         "ticks": [int(s["logic_frame"]) for s in (first, last)],
         "fps": rate("windowed_presented_frames"),
+        "camera_targets": [s.get("camera_target") for s in (first, last)],
         "logic_hz": rate("logic_frame"),
         "status_samples": len(timings),
         "sampled_present_ms_median": statistics.median(timings),
@@ -77,7 +141,15 @@ def main():
     parser.add_argument("--warmup", type=int, default=300, help="first eligible game tick")
     parser.add_argument("--surface", type=int, choices=[0, 1, 2], default=2)
     parser.add_argument("--particles", type=int, choices=[0, 1, 2], default=2)
+    parser.add_argument("--lone-eagle", action="store_true", help="start a USA skirmish before timing")
+    parser.add_argument("--drive", action="store_true",
+                        help="in Lone Eagle, follow the starting mobile unit toward the map center")
+    parser.add_argument("--capture", type=Path, help="save a new PNG after the timed interval")
     args = parser.parse_args()
+    if args.drive and not args.lone_eagle:
+        parser.error("--drive requires --lone-eagle")
+    if args.capture and (args.capture.exists() or not args.capture.parent.is_dir()):
+        parser.error("capture must name a new file in an existing directory")
     if args.seconds < 1 or args.warmup < 0:
         parser.error("duration must be positive and warmup nonnegative")
     with tempfile.TemporaryDirectory(prefix="world-sample-") as temp:
@@ -99,11 +171,21 @@ def main():
         with subprocess.Popen(command, stdout=subprocess.DEVNULL,
                               env=dict(os.environ, GENERALS_RUNTIME_HOST_WND="0", RUST_LOG="error")) as process:
             try:
-                report = sample(process, directory, args.seconds, args.warmup)
+                if args.lone_eagle:
+                    start_skirmish(process, directory)
+                if args.drive:
+                    follow_unit(process, directory)
+                states = ("InGame",) if args.lone_eagle else MENU
+                report = sample(process, directory, args.seconds, args.warmup, states)
+                report["scene"] = "Lone Eagle" if args.lone_eagle else "Menu"
+                if args.drive:
+                    report["order"] = "move_selected|x=1000|y=0|z=1000"
+                if args.capture:
+                    capture(process, directory, args.capture)
+                    report["capture"] = str(args.capture)
                 print(json.dumps(dict(report, requested_limit=args.limit, surface=args.surface, particles=args.particles), indent=2))
             finally:
-                with control.open("a") as stream:
-                    stream.write("exit\n")
+                send(directory, "exit")
                 try:
                     process.wait(timeout=5)
                 except subprocess.TimeoutExpired:

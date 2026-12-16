@@ -247,13 +247,29 @@ impl Hull {
 }
 
 impl crate::game_logic::GameLogic {
+    fn air_hull(&self, id: super::super::ObjectId) -> Option<Hull> {
+        let o = self.objects.lookup(&id)?;
+        (o.is_kind_of(super::super::KindOf::Structure)
+            && super::contact_policy::solid_obstacle(o, self.frame)).then(|| Hull::of(o))
+    }
+
+    pub(crate) fn air_obstacle(
+        &self, id: super::super::ObjectId,
+    ) -> Option<generals_sim::airflow::AirObstacle> {
+        use glam::Vec3Swizzles;
+        let h = self.air_hull(id)?;
+        Some(generals_sim::airflow::AirObstacle {
+            center: h.center, half: h.half, axis: h.axes[0].xz(), round: h.round,
+        })
+    }
+
     /// Reuse locomotion's swept hulls for air crossing a solid building.
     /// Bridges have finite decks handled by the support query. Visibility
     /// belongs to the caller and never enters the simulation's fire rules.
     pub(crate) fn airflow_clear(
         &self, from: Vec3, to: Vec3, visible: impl Fn(super::super::ObjectId) -> bool,
     ) -> bool {
-        use super::super::{KindOf, ObjectId};
+        use super::super::ObjectId;
         if !from.is_finite() || !to.is_finite() {
             return false;
         }
@@ -267,10 +283,9 @@ impl crate::game_logic::GameLogic {
             if !clear {
                 return;
             }
-            let Some(o) = self.objects.lookup(&ObjectId(raw)) else { return };
-            if o.is_kind_of(KindOf::Structure)
-                && super::contact_policy::solid_obstacle(o, self.frame)
-                && probe.hit(Hull::of(o), to - from).is_some() && visible(o.id)
+            let id = ObjectId(raw);
+            let Some(hull) = self.air_hull(id) else { return };
+            if probe.hit(hull, to - from).is_some() && visible(id)
             {
                 clear = false;
             }

@@ -313,6 +313,24 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     uniforms.wakes[..31].fill([300.,15.,300.,24.]);
     uniforms.wash.reindex(&uniforms.wakes);
     assert_ne!(draw(&uniforms), calm);
+    let view = SurfaceView::new(Mat4::from_scale(glam::Vec3::splat(0.001)));
+    let wall = generals_sim::airflow::AirObstacle {
+        center: glam::Vec3::new(6., 6., 0.5),
+        half: glam::Vec3::new(0.2, 6., 5.),
+        axis: glam::Vec2::from_angle(0.45),
+        round: false,
+    };
+    let cover = |u: &mut TerrainUniforms, wing: Option<generals_sim::airflow::WingWake>, blocker: Option<generals_sim::airflow::AirObstacle>| {
+        u.wash.cover = flow_grid::SurfaceCover::collect(
+            view, &u.wakes, &u.wash.sources, wing.into_iter(), blocker.into_iter(),
+        );
+    };
+    cover(&mut uniforms, None, Some(wall));
+    assert_eq!(draw(&uniforms), calm, "a thin diagonal wall screens the crown");
+    cover(&mut uniforms, None, Some(generals_sim::airflow::AirObstacle {
+        center: wall.center.with_y(1.), half: wall.half.with_y(1.), ..wall
+    }));
+    assert_ne!(draw(&uniforms), calm, "the same air clears a short wall");
     uniforms.wakes[31][1] = -2.;
     assert_eq!(draw(&uniforms), calm, "a rotor below the crown cannot push it");
     uniforms.wakes = Default::default();
@@ -320,6 +338,16 @@ fn tree_shader_applies_cutout_shroud_darken_and_sway() {
     uniforms.wash.weights[1] = 1.;
     uniforms.wash.reindex(&uniforms.wakes);
     assert_ne!(draw(&uniforms), calm, "the crown takes time to recover");
+    cover(&mut uniforms, None, Some(wall));
+    assert_eq!(draw(&uniforms), calm, "residual rotor wash also respects shelter");
+    uniforms.wash = Default::default();
+    let wing = generals_sim::airflow::WingWake::new(
+        glam::Vec3::new(24., 6., 0.5), glam::Vec3::X * 90., 14.,
+    ).unwrap();
+    cover(&mut uniforms, Some(wing), None);
+    assert_ne!(draw(&uniforms), calm, "a passing wing draws the crown forward");
+    cover(&mut uniforms, Some(wing), Some(wall));
+    assert_eq!(draw(&uniforms), calm, "the wall also screens a passing wing");
     uniforms.wash = Default::default();
     assert_eq!(draw(&uniforms), calm);
     uniforms.camera_position[3] = 0.;

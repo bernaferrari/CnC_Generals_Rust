@@ -21,6 +21,10 @@ struct Camera {
     flow_cells: array<vec4u, 64>,
     decks: array<array<vec4f, 3>, 32>,
     deck_cells: array<vec4u, 16>,
+    wings: array<array<vec4f, 2>, 16>,
+    wing_cells: array<vec4u, 8>,
+    walls: array<array<vec4f, 2>, 32>,
+    wall_masks: array<vec4u, 36>,
 }
 
 fn surface_mask(p: vec3f) -> u32 {

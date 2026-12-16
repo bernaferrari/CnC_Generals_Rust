@@ -39,6 +39,97 @@ impl FlowGrid {
     }
 }
 
+// Keep the complete terrain uniform below Lone Eagle’s 9020-byte split
+// buffer test. Two wing cells fit in one word. CPU sampling remains uncapped.
+const WINGS: usize = 16;
+
+/// Per-view wing footprints and solid obstructions. A source has a mask of
+/// nearby structures, so a distant city adds no per-fragment intersection work.
+#[repr(C)]
+#[derive(Default, Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct SurfaceCover {
+    wings: [[[f32; 4]; 2]; WINGS],
+    cells: [[u32; SIDE / 2]; SIDE],
+    walls: [[[f32; 4]; 2]; CAPACITY],
+    masks: [[u32; CAPACITY]; 4],
+    wing_masks: [u32; WINGS],
+}
+
+impl SurfaceCover {
+    pub(super) fn has_wings(&self) -> bool {
+        self.wings[0][0][3] > 0.
+    }
+
+    pub(super) fn collect(
+        view: SurfaceView,
+        live: &Sources,
+        deposits: &[Sources; 3],
+        wings: impl Iterator<Item = generals_sim::airflow::WingWake>,
+        buildings: impl Iterator<Item = generals_sim::airflow::AirObstacle>,
+    ) -> Self {
+        use glam::Vec3Swizzles;
+        let mut out = Self::default();
+        let mut candidates = Vec::new();
+        for wake in wings {
+            let (p, reach) = wake.bounds();
+            let (dir, length, width, lift) = wake.profile();
+            let center = Vec3::new(p.x, wake.origin.y, p.y);
+            if let Some(score) = view.priority(center, reach.hypot(width * 1.5)) {
+                candidates.push((score, p, reach, [
+                    wake.origin.extend(length).to_array(), [dir.x, dir.y, width, lift],
+                ]));
+            }
+        }
+        candidates.sort_by(|a,b| a.0.total_cmp(&b.0));
+        let mut regions = Vec::new();
+        for (i, (_, p, reach, data)) in candidates.into_iter().take(WINGS).enumerate() {
+            out.wings[i] = data;
+            visit_cells(p.x, p.y, reach, |r, c| {
+                out.cells[r][c / 2] |= 1 << (i + WINGS * (c % 2));
+            });
+            regions.push((4, i, p, reach));
+        }
+        for (layer, group) in std::iter::once(live).chain(deposits).enumerate() {
+            for (i, &[x, _, z, radius]) in group.iter().enumerate() {
+                if radius == 0. { break; }
+                // Include residual spread and wave distortion at the receiver.
+                regions.push((layer, i, Vec2::new(x, z), radius.abs() * 1.62 + 14.));
+            }
+        }
+        if regions.is_empty() { return out; }
+        let mut nearby = Vec::new();
+        for wall in buildings {
+            let radius = wall.half.xz().length();
+            let Some(score) = view.priority(wall.center, wall.half.length() + 128.) else { continue };
+            let mut masks = [0u32; 5];
+            for &(layer, i, p, reach) in &regions {
+                if wall.center.xz().distance_squared(p) <= (reach + radius).powi(2) {
+                    masks[layer] |= 1 << i;
+                }
+            }
+            if masks != [0; 5] { nearby.push((score, wall, masks)); }
+        }
+        nearby.sort_by(|a,b| a.0.total_cmp(&b.0));
+        for (slot, (_, wall, masks)) in nearby.into_iter().take(CAPACITY).enumerate() {
+            let z = if wall.round { -wall.half.x } else { wall.half.z };
+            out.walls[slot] = [wall.center.extend(wall.half.y).to_array(),
+                [wall.axis.x, wall.axis.y, wall.half.x, z]];
+            for (layer, mut mask) in masks.into_iter().enumerate() {
+                while mask != 0 {
+                    let index = mask.trailing_zeros() as usize;
+                    if layer == 4 {
+                        out.wing_masks[index] |= 1 << slot;
+                    } else {
+                        out.masks[layer][index] |= 1 << slot;
+                    }
+                    mask &= mask - 1;
+                }
+            }
+        }
+        out
+    }
+}
+
 // Source coordinates are Z-up. Store both footprint rows and the slopes
 // relative to the first corner, avoiding large world-space plane constants.
 #[repr(C)]
@@ -208,6 +299,18 @@ impl SurfaceView {
         }
     }
 
+    fn priority(self, center: Vec3, radius: f32) -> Option<f32> {
+        let p = self.projection * center.extend(1.);
+        let reach = self.margin * radius;
+        let d = p.truncate().truncate().abs();
+        if d.cmpgt(reach + Vec2::splat(p.w)).any() {
+            return None;
+        }
+        let relative = d / (p.w.abs() + reach).max(Vec2::splat(0.001));
+        let score = relative.length_squared();
+        score.is_finite().then_some(score)
+    }
+
     /// Favor rotor wash, then the closest screen-space disturbances. Keep
     /// stable order for equal scores and avoid allocating per visible unit.
     pub fn select(self, sources: impl IntoIterator<Item = [f32; 4]>) -> Sources {
@@ -221,15 +324,10 @@ impl SurfaceView {
             // Include the whole column beneath a rotor, even when the rotor
             // itself is outside the view. Residual wash spreads to 1.62r.
             let drop = radius.max(0.) * 1.67;
-            let p = self.projection * Vec3::new(x, y - drop, z).extend(1.);
-            let reach = self.margin * drop.hypot(radius.abs() * 1.62);
-            let d = p.truncate().truncate().abs();
-            if d.cmpgt(reach + Vec2::splat(p.w)).any() {
-                continue;
-            }
-            let relative = d / (p.w.abs() + reach).max(Vec2::splat(0.001));
-            let score = relative.length_squared() + if radius < 0. { 3. } else { 0. };
-            if !score.is_finite() || score >= scores[CAPACITY - 1] {
+            let Some(priority) = self.priority(Vec3::new(x, y - drop, z), drop.hypot(radius.abs() * 1.62))
+                else { continue };
+            let score = priority + if radius < 0. { 3. } else { 0. };
+            if score >= scores[CAPACITY - 1] {
                 continue;
             }
             let i = scores.partition_point(|&old| old <= score);
@@ -254,6 +352,34 @@ impl SurfaceView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_filters_remote_geometry_and_indexes_each_source_independently() {
+        use generals_sim::airflow::{AirObstacle, WingWake};
+        let view = SurfaceView::new(Mat4::from_scale(Vec3::splat(0.001)));
+        let mut live = Sources::default();
+        live[0] = [100., 25., 0., 30.];
+        live[1] = [-100., 25., 0., 30.];
+        let mut history = [Sources::default(); 3];
+        history[2][0] = live[1];
+        let wall = AirObstacle {
+            center: Vec3::new(-105., 10., 0.), half: Vec3::new(1., 10., 8.),
+            axis: Vec2::X, round: false,
+        };
+        let wing = WingWake::new(Vec3::new(-80., 30., 0.), Vec3::X * 100., 16.).unwrap();
+        let distant = AirObstacle { center: Vec3::splat(850.), ..wall };
+        let walls = std::iter::repeat_n(distant, 60).chain([wall]);
+        let cover = SurfaceCover::collect(view, &live, &history, [wing].into_iter(), walls);
+        assert_eq!(cover.masks[0][0], 0);
+        assert_eq!(cover.masks[0][1], 1);
+        assert_eq!(cover.masks[3][0], 1);
+        assert_eq!(cover.wing_masks[0], 1);
+        // Wake bounds span cells -3 and -2. These wrap to slots 5 and 6,
+        // on opposite halves of consecutive words.
+        assert_eq!(cover.cells[0][2], 1 << 16);
+        assert_eq!(cover.cells[0][3], 1);
+        assert_eq!(cover.cells[0][0], 0);
+    }
 
     #[test]
     fn pulses_cover_negative_boundaries_and_both_ends_of_the_mask() {
