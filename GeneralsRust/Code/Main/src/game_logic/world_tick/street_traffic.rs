@@ -2,12 +2,10 @@
 //! distance intact, and let the locomotor own acceleration and turning.
 use super::super::*;
 use super::contact_geometry::Hull;
-use super::contact_policy::{collidable, mobile, separate_traffic, solid_pair};
+use super::contact_policy::{collidable, road_vehicle, separate_traffic, solid_pair};
 
 pub(super) fn driver(o: &Object) -> bool {
-    o.is_kind_of(KindOf::Vehicle)
-        && !o.is_kind_of(KindOf::Aircraft)
-        && mobile(o)
+    road_vehicle(o)
         && o.is_alive()
         && !o.is_disabled()
         && !o.allow_invalid_position
@@ -37,6 +35,8 @@ fn course(o: &Object) -> Option<Vec3> {
 struct Oncoming {
     along: f32,
     key: u32,
+    peer_radii: glam::Vec2,
+    peer_crush: bool,
     width: f32,
     side: f32,
     clearance: f32,
@@ -64,7 +64,7 @@ impl GameLogic {
         let right = forward.cross(Vec3::Y);
         let pos = o.get_position();
         let length = body.span(forward);
-        let reach = (o.movement.max_speed * 4.5).max(length * 9.).min(160.);
+        let reach = (o.movement.max_speed * 6.5).max(length * 9.).min(200.);
         let end = pos + forward * reach;
         let margin =
             Vec3::splat(length + body.span(right) + self.partition_manager.sweep_cell_margin());
@@ -121,6 +121,8 @@ impl GameLogic {
                     nearest = Some(Oncoming {
                         along,
                         key,
+                        peer_radii: glam::Vec2::new(other.half.x, other.half.z),
+                        peer_crush: peer.crusher_level > 0,
                         width,
                         side,
                         clearance,
@@ -147,9 +149,9 @@ impl GameLogic {
         let mut speed_limit = stopping_speed(o, room);
         let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);
-        let lane_end = |start, heading: Vec3, distance| {
+        let turn_contact = |start, heading: Vec3, distance| {
             let axis = glam::Vec2::new(heading.x, heading.z);
-            grid.passing_lane_end(
+            grid.steering_contact(
                 start,
                 start + heading * distance,
                 axis,
@@ -171,13 +173,15 @@ impl GameLogic {
         let Some(Oncoming {
             along,
             key,
+            peer_radii,
+            peer_crush,
             width,
             side,
             clearance,
         }) = nearest
         else {
             let rejoin = if offset.abs() >= body.half.z * 0.4 {
-                lane_end(pos, forward, length * 5.).map(|stop| {
+                turn_contact(pos, forward, length * 5.).map(|stop| {
                     let run = (stop - pos).dot(forward).max(length);
                     let slope = (offset / (run * 0.6)).clamp(-0.55, 0.55);
                     (forward + right * slope).normalize()
@@ -192,12 +196,55 @@ impl GameLogic {
                 },
             );
         };
-        let shoulder = center + right * width * 0.675;
-        let pinch = lane_end(shoulder, forward, along.max(length * 4.));
-        let (sign, slope) = if let Some(stop) = pinch {
-            // Use the same priority as TravelPass. Leave a length of road
-            // free for the other driver's exit, then resume the original route.
-            if o.id.0 > key {
+        let passing_width = width * 1.35;
+        let shoulder = center + right * (passing_width * 0.5);
+        let pinch = grid.passing_lane_end(
+            shoulder,
+            shoulder + forward * along.max(length * 4.),
+            glam::Vec2::new(forward.x, forward.z),
+            radii,
+            o.crusher_level > 0,
+        );
+        // Look far enough to reserve a long passage, but don't start
+        // steering across an open approach until the turn is within reach.
+        let horizon = (o.movement.max_speed * 4.5).max(length * 9.).min(160.);
+        if along > horizon && pinch.is_none_or(|stop| (stop - center).dot(forward) > length * 6.) {
+            return Some(TrafficPlan {
+                heading: goal,
+                speed_limit,
+            });
+        }
+        let inside = pinch == Some(shoulder);
+        let peer_inside = if pinch.is_some() {
+            let far_side = center + forward * along - right * (passing_width * 0.5);
+            grid.passing_lane_end(
+                far_side,
+                far_side - forward * peer_radii.x,
+                glam::Vec2::new(-forward.x, -forward.z),
+                peer_radii,
+                peer_crush,
+            ) == Some(far_side)
+        } else {
+            false
+        };
+        if inside && peer_inside && along > 0. && side.abs() < width {
+            // No passing room for either driver. Split the usable gap
+            // and reserve space to steer when the road opens again.
+            let spare = (along - clearance - 4. * width).max(0.);
+            return Some(TrafficPlan {
+                heading: goal,
+                speed_limit: stopping_speed(o, room.min(spare * 0.5)),
+            });
+        }
+        // A driver already in the passage has priority. Once the last
+        // wall is behind the nose the tail sweep governs the exit turn.
+        let obstruction = if inside {
+            turn_contact(shoulder, forward, along.max(length * 4.))
+        } else {
+            pinch
+        };
+        let (sign, slope) = if let Some(stop) = obstruction {
+            if inside || (!peer_inside && o.id.0 > key) {
                 return Some(TrafficPlan {
                     heading: goal,
                     speed_limit,
@@ -212,7 +259,7 @@ impl GameLogic {
         } else {
             // Widen an existing gap instead of crossing the other driver's path.
             let sign = if side > width * 0.45 { -1. } else { 1. };
-            let gap = (width * 1.35 + side * sign).max(0.);
+            let gap = (passing_width + side * sign).max(0.);
             (
                 sign,
                 (gap / ((along - clearance) * 0.4).max(width)).min(0.45),
@@ -220,8 +267,8 @@ impl GameLogic {
         };
         let mut heading = (forward + right * (sign * slope)).normalize();
         // Check the tail as well as the nose before turning out of the opening.
-        if lane_end(pos - forward * length * 2., heading, length * 2.).is_some()
-            || lane_end(pos, heading, length * 2.).is_some()
+        if turn_contact(pos - forward * length * 2., heading, length * 2.).is_some()
+            || turn_contact(pos, heading, length * 2.).is_some()
         {
             heading = goal;
         }

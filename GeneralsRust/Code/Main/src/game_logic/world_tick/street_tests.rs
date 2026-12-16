@@ -4,7 +4,39 @@ use crate::game_logic::{GameLogic, Player, Team};
 use generals_sim::{pathfinding::PathfindCellType, world_rules::MotionRules};
 use glam::Vec3;
 
-fn street(gate: bool, appearance: &str) -> GameLogic {
+#[derive(Clone, Copy, Debug)]
+enum Street {
+    Open,
+    Gate,
+    Tunnel,
+    Confined,
+}
+
+impl Street {
+    fn half_length(self) -> f32 {
+        match self {
+            Self::Open => 0.,
+            Self::Gate => 10.,
+            Self::Tunnel => 40.,
+            Self::Confined => 200.,
+        }
+    }
+
+    fn shoulders(self, world: &mut GameLogic, kind: PathfindCellType) {
+        let grid = &mut world.pathfinding_system.grid;
+        for x in 0..40 {
+            let x = x as f32 * 10. + 5.;
+            if (x - 200.).abs() < self.half_length() {
+                for z in [185., 215.] {
+                    let cell = grid.world_to_grid(Vec3::new(x, 0., z));
+                    grid.set_cell_type(cell, kind);
+                }
+            }
+        }
+    }
+}
+
+fn street(layout: Street, appearance: &str) -> GameLogic {
     let mut world = GameLogic::new();
     world.override_world_size(800., 800.);
     world.motion_rules = MotionRules::Enhanced;
@@ -58,14 +90,7 @@ End
             grid.set_cell_type(cell, PathfindCellType::Impassable);
         }
     }
-    if gate {
-        for x in [195., 205.] {
-            for z in [185., 215.] {
-                let cell = grid.world_to_grid(Vec3::new(x, 0., z));
-                grid.set_cell_type(cell, PathfindCellType::Impassable);
-            }
-        }
-    }
+    layout.shoulders(&mut world, PathfindCellType::Impassable);
     world
 }
 
@@ -74,7 +99,7 @@ fn world_stress_synthetic_opposing_street_traffic() {
     super::heli_motion_tests::isolated_at(
         module_path!(),
         "world_stress_synthetic_opposing_street_traffic",
-        || crossing(false, "TREADS", false),
+        || crossing(Street::Open, "TREADS", false),
     );
 }
 
@@ -84,8 +109,8 @@ fn world_stress_synthetic_opposing_street_gate() {
         module_path!(),
         "world_stress_synthetic_opposing_street_gate",
         || {
-            crossing(true, "TREADS", false);
-            crossing(true, "TREADS", true);
+            crossing(Street::Gate, "TREADS", false);
+            crossing(Street::Gate, "TREADS", true);
         },
     );
 }
@@ -96,8 +121,8 @@ fn world_stress_synthetic_opposing_street_wheels() {
         module_path!(),
         "world_stress_synthetic_opposing_street_wheels",
         || {
-            crossing(true, "FOUR_WHEELS", false);
-            crossing(true, "FOUR_WHEELS", true);
+            crossing(Street::Gate, "FOUR_WHEELS", false);
+            crossing(Street::Gate, "FOUR_WHEELS", true);
         },
     );
 }
@@ -111,14 +136,14 @@ fn world_stress_synthetic_opposing_street_queue() {
             for appearance in ["TREADS", "FOUR_WHEELS"] {
                 for mirrored in [false, true] {
                     drive(
-                        true,
+                        Street::Gate,
                         appearance,
                         mirrored,
                         [90., 60., 30., 310.],
                         [345., 315., 285., 55.],
                     );
                     drive(
-                        true,
+                        Street::Gate,
                         appearance,
                         mirrored,
                         [90., 60., 30., 310., 340.],
@@ -130,18 +155,38 @@ fn world_stress_synthetic_opposing_street_queue() {
     );
 }
 
-fn crossing(gate: bool, appearance: &str, mirrored: bool) {
-    drive(gate, appearance, mirrored, [60., 340.], [340., 60.]);
+#[test]
+fn world_stress_synthetic_opposing_street_no_shoulder() {
+    super::heli_motion_tests::isolated_at(
+        module_path!(),
+        "world_stress_synthetic_opposing_street_no_shoulder",
+        || {
+            for appearance in ["TREADS", "FOUR_WHEELS"] {
+                for mirrored in [false, true] {
+                    crossing(Street::Confined, appearance, mirrored);
+                    crossing(Street::Tunnel, appearance, mirrored);
+                }
+            }
+        },
+    );
+}
+
+fn crossing(layout: Street, appearance: &str, mirrored: bool) {
+    drive(layout, appearance, mirrored, [60., 340.], [340., 60.]);
 }
 
 fn drive<const N: usize>(
-    gate: bool,
+    layout: Street,
     appearance: &str,
     mirrored: bool,
     from: [f32; N],
     to: [f32; N],
 ) {
-    let mut world = street(gate, appearance);
+    let mut world = street(layout, appearance);
+    let gate = matches!(layout, Street::Gate | Street::Tunnel);
+    let confined = matches!(layout, Street::Confined);
+    let mut stopped = true;
+    let mut min_gap = f32::MAX;
     let point = |x| Vec3::new(if mirrored { 400. - x } else { x }, 0., 200.);
     let start = from.map(point);
     let targets = to.map(point);
@@ -190,11 +235,15 @@ fn drive<const N: usize>(
             saves.init().unwrap();
             saves.quick_save(&world).unwrap();
             let save = saves.load_game_snapshot("quicksave").unwrap();
-            let mut loaded = street(gate, appearance);
+            let mut loaded = street(layout, appearance);
             saves
                 .restore_game_snapshot(&save.snapshot, &mut loaded)
                 .unwrap();
             replay = Some(loaded);
+        }
+        if confined && tick == 240 {
+            layout.shoulders(&mut world, PathfindCellType::Clear);
+            layout.shoulders(replay.as_mut().unwrap(), PathfindCellType::Clear);
         }
         if let Some(loaded) = replay.as_mut() {
             loaded.update_with_dt(1. / 30.);
@@ -208,20 +257,39 @@ fn drive<const N: usize>(
                 drift = drift.max(q.center.distance(hulls[i].center));
             }
             reached[i] |= p.distance(targets[i]) < 12.;
-            if gate && (p.x - 200.).abs() < 10. + hulls[i].span(Vec3::X) {
+            if confined && (180..240).contains(&tick) {
+                stopped &= world
+                    .host_object(ids[i])
+                    .unwrap()
+                    .movement
+                    .velocity
+                    .length()
+                    < 0.1;
+            }
+            if (gate || (confined && tick < 240))
+                && (p.x - 200.).abs() < layout.half_length() + hulls[i].span(Vec3::X)
+            {
                 margin = margin.min(10. - (p.z - 200.).abs() - hulls[i].span(Vec3::Z));
             }
             margin = margin.min(20. - (p.z - 200.).abs() - hulls[i].span(Vec3::Z));
         }
-        if gate && (hulls[0].center.x - 200.).abs() < 10. + hulls[0].span(Vec3::X) {
+        if confined && tick < 240 {
+            min_gap = min_gap.min(
+                (hulls[1].center.x - hulls[0].center.x).abs()
+                    - hulls[0].span(Vec3::X)
+                    - hulls[1].span(Vec3::X),
+            );
+        }
+        if gate && (hulls[0].center.x - 200.).abs() < layout.half_length() + hulls[0].span(Vec3::X)
+        {
             let last = hulls[N - 1];
             let exit = (last.center.x - 200.) * if mirrored { 1. } else { -1. };
-            entered_before_clear |= exit < 10. + last.span(Vec3::X);
+            entered_before_clear |= exit < layout.half_length() + last.span(Vec3::X);
         }
         if gate && (hulls[N - 1].center.x - 200.).abs() < 10. {
             let waiting = world.host_object(ids[0]).unwrap();
-            waited |=
-                (hulls[0].center.x - 200.).abs() > 18. && waiting.movement.velocity.length() < 1.;
+            waited |= (hulls[0].center.x - 200.).abs() > layout.half_length() + 8.
+                && waiting.movement.velocity.length() < 1.;
         }
         for (i, body) in hulls.iter().enumerate() {
             for (j, other) in hulls.iter().enumerate().skip(i + 1) {
@@ -239,12 +307,54 @@ fn drive<const N: usize>(
         }
     }
     assert!(
-        !entered_before_clear
+        stopped
+            && min_gap > 0.5
+            && !entered_before_clear
             && (!gate || waited)
             && reached == [true; N]
             && drift < 0.01
             && margin >= -0.01
             && worst.0 < 0.02,
-        "street arrivals {reached:?} {appearance} mirrored {mirrored} waited {waited} early {entered_before_clear} drift {drift} margin {margin} overlap {worst:?}"
+        "street arrivals {reached:?} {layout:?} stopped {stopped} gap {min_gap} {appearance} mirrored {mirrored} waited {waited} early {entered_before_clear} drift {drift} margin {margin} overlap {worst:?}"
+    );
+}
+
+#[test]
+fn world_stress_synthetic_opposing_street_parked() {
+    super::heli_motion_tests::isolated_at(
+        module_path!(),
+        "world_stress_synthetic_opposing_street_parked",
+        || {
+            let mut world = street(Street::Open, "TREADS");
+            let start = Vec3::new(60., 0., 200.);
+            let id = world
+                .create_object("StreetVehicle", Team::USA, start)
+                .unwrap();
+            world
+                .create_object("StreetVehicle", Team::USA, start + Vec3::X * 16.5)
+                .unwrap();
+            world
+                .update_owned_partition_with_effects(&mut Default::default())
+                .unwrap();
+            let end = start + Vec3::X;
+            let step = |w: &GameLogic| {
+                w.sweep_travel(w.host_object(id).unwrap(), end, Vec3::X * 30.)
+                    .end
+            };
+            assert!((60.4..=60.5).contains(&step(&world).x));
+            world.motion_rules = MotionRules::Classic;
+            assert_eq!(step(&world), end);
+            let grid = &mut world.pathfinding_system.grid;
+            grid.set_cell_type(grid.world_to_grid(start), PathfindCellType::Obstacle);
+            let radii = glam::Vec2::new(8., 5.);
+            assert_eq!(
+                grid.passing_lane_end(start, end, glam::Vec2::X, radii, false),
+                Some(start)
+            );
+            assert!(
+                grid.chassis_contact(start, end, glam::Vec2::X, radii, false)
+                    .is_none()
+            );
+        },
     );
 }

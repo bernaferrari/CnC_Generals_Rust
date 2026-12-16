@@ -1453,7 +1453,7 @@ impl PathfindingGrid {
     pub(crate) fn chassis_contact(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<(Vec3, glam::Vec2)> {
-        self.sweep_chassis(from, to, forward, radii, |cell| {
+        self.sweep_chassis(from, to, forward, radii, true, |cell| {
             self.cell_type(cell) == PathfindCellType::Obstacle
                 && !(crush && self.is_obstacle_fence(cell))
         })
@@ -1464,14 +1464,24 @@ impl PathfindingGrid {
     pub(crate) fn passing_lane_end(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
     ) -> Option<Vec3> {
-        self.sweep_chassis(from, to, forward, radii, |cell| {
+        self.sweep_chassis(from, to, forward, radii, false, |cell| {
+            self.is_static_blocked(cell) && !(crush && self.is_obstacle_fence(cell))
+        }).map(|(point, _)| point)
+    }
+
+    // While steering out, the rear can still overlap the last
+    // blocked shoulder cell. Check for new obstructions ahead.
+    pub(crate) fn steering_contact(
+        &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2, crush: bool,
+    ) -> Option<Vec3> {
+        self.sweep_chassis(from, to, forward, radii, true, |cell| {
             self.is_static_blocked(cell) && !(crush && self.is_obstacle_fence(cell))
         }).map(|(point, _)| point)
     }
 
     fn sweep_chassis(
         &self, from: Vec3, to: Vec3, forward: glam::Vec2, radii: glam::Vec2,
-        blocks: impl Fn(GridPos) -> bool,
+        allow_exit: bool, blocks: impl Fn(GridPos) -> bool,
     ) -> Option<(Vec3, glam::Vec2)> {
         use glam::Vec2;
         let delta = Vec2::new(to.x - from.x, to.z - from.z);
@@ -1520,7 +1530,11 @@ impl PathfindingGrid {
                     exit = exit.min(a.max(b));
                     if entry >= exit { continue 'cell; }
                 }
-                // Allow a vehicle spawned inside a factory to drive out.
+                // A real vehicle may leave its factory. A proposed lane
+                // starting inside a wall has no usable length at all.
+                if !allow_exit && entry < 0. && exit > 0. {
+                    return Some((from, Vec2::ZERO));
+                }
                 if entry >= 0. && entry < earliest {
                     earliest = entry;
                     normal = axis_hit;

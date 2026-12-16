@@ -505,11 +505,13 @@ impl GameLogic {
         }
         let hull = Hull::of(o);
         let size = (hull.half.x * hull.half.x + hull.half.z * hull.half.z).sqrt();
-        // Slow traffic still uses the ordinary overlap/avoidance response.
+        // Slow drivers still need to see parked vehicles. The segment
+        // pass only records bodies that actually moved this tick.
+        let road = self.motion_rules.enhanced() && super::contact_policy::road_vehicle(o);
         // Reserve stationary footprints when a full body could be skipped.
         let fast =
             mobile(o) && travel.length_squared() > (2. * hull.half.x.min(hull.half.z)).powi(2);
-        let margin = if self.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft) {
+        let margin = if road || (self.motion_rules.enhanced() && o.is_kind_of(KindOf::Aircraft)) {
             self.partition_manager.sweep_cell_margin()
         } else {
             0.
@@ -517,7 +519,7 @@ impl GameLogic {
         let reach = Vec3::splat(size + margin);
         let lo = from.min(to) - reach;
         let hi = from.max(to) + reach;
-        let rules = TravelRules::new(o, airborne, owner.is_some(), fast);
+        let rules = TravelRules::new(o, airborne, owner.is_some(), fast, road);
         let mut event_time = 1.0_f32;
         let mut earliest = 1.0_f32;
         let mut normal = Vec3::ZERO;

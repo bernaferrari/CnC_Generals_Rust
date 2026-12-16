@@ -59,6 +59,10 @@ fn can_run_over(world: &GameLogic, a: &Object, b: &Object) -> bool {
     a.can_crush_or_squish(b, false) && world.object_relationship(a, b) != Relationship::Allies
 }
 
+pub(super) fn road_vehicle(o: &Object) -> bool {
+    o.is_kind_of(KindOf::Vehicle) && !o.is_kind_of(KindOf::Aircraft) && mobile(o)
+}
+
 pub(super) fn separate_traffic(world: &GameLogic, a: &Object, b: &Object) -> bool {
     a.pathfind_layer == b.pathfind_layer && !can_run_over(world, a, b) && !can_run_over(world, b, a)
 }
@@ -78,11 +82,12 @@ pub(super) struct TravelRules {
     airborne: bool,
     airfield: bool,
     fast: bool,
+    road: bool,
     overrun: bool,
 }
 
 impl TravelRules {
-    pub(super) fn new(o: &Object, airborne: bool, airfield: bool, fast: bool) -> Self {
+    pub(super) fn new(o: &Object, airborne: bool, airfield: bool, fast: bool, road: bool) -> Self {
         let overrun = fast
             && !airborne
             && o.is_kind_of(KindOf::Vehicle)
@@ -95,15 +100,20 @@ impl TravelRules {
             airborne,
             airfield,
             fast,
+            road,
             overrun,
         }
+    }
+
+    fn traffic(&self, other: &Object) -> bool {
+        (self.fast && mobile(other)) || (self.road && road_vehicle(other))
     }
 
     // Cull ordinary scenery before constructing its oriented hull.
     pub(super) fn candidate(&self, other: &Object) -> bool {
         self.overrun
             || other.is_kind_of(KindOf::Structure)
-            || (self.fast && mobile(other))
+            || self.traffic(other)
             || self.flight(other)
     }
 
@@ -137,7 +147,7 @@ impl TravelRules {
                 });
             }
         }
-        if self.fast && mobile(other) && separate_traffic(world, o, other) {
+        if self.traffic(other) && separate_traffic(world, o, other) {
             Response::Block
         } else {
             Response::Pass
