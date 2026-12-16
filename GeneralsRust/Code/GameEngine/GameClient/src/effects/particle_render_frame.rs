@@ -1208,11 +1208,11 @@ mod owned_info_tests {
             for frame in [tick - 12, tick - 6, tick] {
                 map.admit_surface_wakes(wakes.map(|w| [w, w]), frame);
             }
-            frame.lift_surface_dust(None, &map.surface_airflow(glam::Vec2::ZERO),
+            frame.lift_surface_particles(None, &map.surface_airflow(glam::Vec2::ZERO),
                 |from, to| !(from.z > roof && to.z < roof),
                 |p| {
                     assert_eq!(p.z, altitude);
-                    (p.x < shore).then_some((10., material))
+                    (p.x < shore).then_some((10., RotorSurface::Ground(material)))
                 });
             frame.batches
         };
@@ -1234,6 +1234,38 @@ mod owned_info_tests {
     }
 
     #[test]
+    fn rotor_disc_straddling_water_and_sand_keeps_the_same_budget() {
+        use crate::terrain::{scorch_mesh::ImpactSurface::Sand, terrain_visual::TerrainVisualImpl};
+        let mut map = TerrainVisualImpl::new();
+        map.set_surface_detail(true, false);
+        let rotor = [0., 25., 0., 40.];
+        for tick in [48, 54, 60] {
+            map.admit_surface_wakes([[rotor, rotor]], tick);
+        }
+        let render = |shelter: bool| {
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[], &ParticleUniforms { source_z_up: 1, ..Default::default() },
+                false, &mut |_, _| panic!("unexpected RNG"),
+            );
+            let mut mirror = frame.clone();
+            frame.lift_surface_particles(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO),
+                |_, to| !shelter || to.x < 0., |p| {
+                    Some(if p.x < 0. { (10., RotorSurface::Ground(Sand)) }
+                         else { (11., RotorSurface::Water) })
+                });
+            assert_eq!(frame.batches, mirror.batches);
+            frame.batches.remove(0).vertices
+        };
+        let mixed = render(false);
+        assert_eq!(mixed.len(), 18);
+        let (mist, sand): (Vec<&ParticleVertex>, Vec<&ParticleVertex>) = mixed.iter().partition(|p| p.color[2] > p.color[0]);
+        assert!(!mist.is_empty() && !sand.is_empty());
+        assert!(mist.iter().any(|p| p.alpha > 0.05));
+        assert!(mist.iter().all(|p| p.position[2] >= 11. && p.size[1] < p.size[0] * 0.4));
+        assert_eq!(render(true), sand.into_iter().cloned().collect::<Vec<_>>());
+    }
+
+    #[test]
     fn rotor_dust_loses_momentum_at_a_bank_instead_of_crossing_or_climbing_it() {
         use crate::terrain::{scorch_mesh::ImpactSurface::Sand, terrain_visual::TerrainVisualImpl};
         let mut map = TerrainVisualImpl::new();
@@ -1247,12 +1279,12 @@ mod owned_info_tests {
                 false, &mut |_, _| panic!("unexpected RNG"),
             );
             let mut mirror = frame.clone();
-            frame.lift_surface_dust(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO),
+            frame.lift_surface_particles(Some(&mut mirror), &map.surface_airflow(glam::Vec2::ZERO),
                 |_, to| to.x.hypot(to.y) < wall, |p| {
                 assert_eq!(p.z, rotor[1]);
                 let distance = p.x.hypot(p.y);
                 let height = if (20.0..30.0).contains(&distance) { bank? } else { 0. };
-                Some((height, Sand))
+                Some((height, RotorSurface::Ground(Sand)))
             });
             assert_eq!(frame.batches, mirror.batches);
             assert_eq!(frame.particles_rendered, mirror.particles_rendered);

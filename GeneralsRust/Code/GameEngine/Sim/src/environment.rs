@@ -235,7 +235,7 @@ impl EnvironmentField {
 
     /// Visit every cell whose center lies within `radius` of `center` with a
     /// smooth falloff weight (1 at the center, 0 at the rim).
-    fn splat(&mut self, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32)) {
+    fn splat(&mut self, center: Vec2, radius: f32, mut f: impl FnMut(&mut EnvCell, Material, f32, Vec2)) {
         if self.cells.is_empty() || !center.is_finite() || !(radius > 0.) {
             return;
         }
@@ -252,13 +252,14 @@ impl EnvironmentField {
         let mut any = false;
         for row in r0..=r1 {
             for col in c0..=c1 {
-                let d = self.cell_center(col, row).distance(center) / reach;
+                let point = self.cell_center(col, row);
+                let d = point.distance(center) / reach;
                 if d >= 1. {
                     continue;
                 }
                 let w = (1. - d * d) * (1. - d * d);
                 let i = row * self.cols + col;
-                f(&mut self.cells[i], self.materials[i], w);
+                f(&mut self.cells[i], self.materials[i], w, point);
                 any = true;
             }
         }
@@ -269,7 +270,7 @@ impl EnvironmentField {
 
     /// A fire, burning hull or hot exhaust warms the ground and dries it.
     pub fn heat(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(center, radius, |cell, material, w| {
+        self.splat(center, radius, |cell, material, w, _| {
             if material == Material::Water {
                 return;
             }
@@ -278,20 +279,51 @@ impl EnvironmentField {
         });
     }
 
+    fn moisten(cell: &mut EnvCell, material: Material, amount: f32) {
+        let take = 0.5 + 0.5 * material.props().porosity;
+        cell.wetness = (cell.wetness + amount * take).min(1.);
+        cell.heat *= 1. - 0.5 * amount.min(1.);
+    }
+
+    fn loosen(cell: &mut EnvCell, material: Material, amount: f32) {
+        let soft = 1. - 0.7 * material.props().hardness;
+        cell.disturbance = (cell.disturbance + amount * soft).min(1.);
+    }
+
     /// Spray, wading, wakes and rotor mist wet porous ground.
     pub fn wet(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(center, radius, |cell, material, w| {
-            let take = 0.5 + 0.5 * material.props().porosity;
-            cell.wetness = (cell.wetness + amount * w * take).min(1.);
-            cell.heat *= 1. - 0.5 * (amount * w).min(1.);
+        self.splat(center, radius, |cell, material, w, _| {
+            Self::moisten(cell, material, amount * w);
         });
     }
 
     /// Wheels, feet, rotor wash and shock fronts loosen the surface.
     pub fn disturb(&mut self, center: Vec2, radius: f32, amount: f32) {
-        self.splat(center, radius, |cell, material, w| {
-            let soft = 1. - 0.7 * material.props().hardness;
-            cell.disturbance = (cell.disturbance + amount * w * soft).min(1.);
+        self.splat(center, radius, |cell, material, w, _| {
+            Self::loosen(cell, material, amount * w);
+        });
+    }
+
+    /// Spray travels beyond the pressure disc. Test each receiving cell
+    /// once even when both effects reach it.
+    pub fn rotor_wash(
+        &mut self, center: Vec2, radius: f32, strength_dt: f32, spray: bool,
+        exposed: impl Fn(Vec2) -> bool,
+    ) {
+        let reach = if spray { radius * 1.6 } else { radius };
+        self.splat(center, reach, |cell, material, w, point| {
+            if !exposed(point) {
+                return;
+            }
+            let pressure = if spray {
+                (1. - point.distance_squared(center) / (radius * radius)).max(0.).powi(2)
+            } else {
+                w
+            };
+            Self::loosen(cell, material, 2.5 * strength_dt * pressure);
+            if spray {
+                Self::moisten(cell, material, 1.5 * strength_dt * w);
+            }
         });
     }
 
@@ -299,7 +331,7 @@ impl EnvironmentField {
     /// `energy` is 0..1 relative to a large artillery shell.
     pub fn blast(&mut self, center: Vec2, radius: f32, energy: f32) {
         let energy = energy.clamp(0., 2.);
-        self.splat(center, radius, |cell, material, w| {
+        self.splat(center, radius, |cell, material, w, _| {
             if material == Material::Water {
                 cell.disturbance = (cell.disturbance + energy * w).min(1.);
                 return;
@@ -386,6 +418,25 @@ mod tests {
         let mut f = EnvironmentField::new(Vec2::ZERO, 256., 256.);
         f.set_materials(|p| if p.x < 64. { Material::Water } else { Material::Sand });
         f
+    }
+
+    #[test]
+    fn sheltered_cells_receive_neither_spray_nor_pressure() {
+        let mut field = beach();
+        let center = Vec2::new(136., 120.);
+        let side = Vec2::X * CELL;
+        field.rotor_wash(center, 40., 0.5, true, |point| point.x >= center.x);
+        let behind = field.sample(center - side);
+        assert_eq!((behind.wetness, behind.disturbance), (0., 0.));
+        let open = field.sample(center + side);
+        assert!(open.wetness > 0. && open.disturbance > 0.);
+        let mist = field.sample(center + side * 3.);
+        assert!(mist.wetness > 0.);
+        assert_eq!(mist.disturbance, 0.);
+        field.rotor_wash(center, 40., 0.5, false, |_| true);
+        let dry = field.sample(center - side);
+        assert_eq!(dry.wetness, 0.);
+        assert!(dry.disturbance > 0.);
     }
 
     #[test]

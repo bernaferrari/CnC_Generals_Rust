@@ -14,6 +14,10 @@ For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-e
 
 ## Verified integration
 
+The rotor pass ran 12 simulation checks, 65 client checks including native GPU readbacks, and 26 focused Main checks. A wider 676-check Main run preceded the final particle change. The optimized Lone Eagle save/load gate resumed gameplay. At 3840×2160 with both effects settings at 2, two 16-second menu samples starting at tick 60 averaged 59.98 FPS before adding mist and 59.97 FPS after. Sampled present time p95 was 4.38 and 4.41 ms respectively. These short capped runs do not measure sustained frame cost. The 180–450 beach captures show a subtle effect against bright surf, with small camera differences between runs. A matched moving-camera review is still needed.
+
+The live water column determines spray pickup. Terrain cells remember wetness and disturbance for presentation only. Ground impacts and rotor dust read the same wet ground classification. A deck can shield the ground, and a wall can block the direct path from a rotor. The 16-unit field blends adjacent samples, so very thin walls can still soften the edge of the wet area.
+
 The road clearance pass ran 674 selected Main checks and the native Lone Eagle save/load gate. In two 12-second Lone Eagle drives at 3840×2160 with surface and particle settings at 2, the 60 and 120 caps averaged 60.00 and 119.86 FPS. Sampled present time p95 was 4.36 and 3.68 ms. The camera followed a dozer for 359.95 and 359.93 units respectively between ticks 60 and 420. Starting positions differed, so these runs check travel speed only. The paired simulation tests below compare actual positions across save/load.
 
 The scenery pass ran 672 selected Main checks and four material tests. The optimized Lone Eagle save/load gate resumed gameplay. A separate 10-second 3840×2160 menu sample at a 60 FPS cap averaged 60.00 FPS and 29.90 logic ticks/s, with sampled present time p95 of 4.56 ms. Captures after sampling show the airborne soldier at ticks 570–600 and on the sand at 615–675. At 1650 the cliff model is still partially obscured by rocks. The vehicle contact checks do not establish mesh clearance for fixed scenery.
@@ -69,7 +73,8 @@ The supplied reference assessment reports 252 world checks, six retail scenarios
 - [x] Opposing helicopters separate and resume their routes. See `live_host_chinooks_pass_and_resume_opposing_routes` at c6ae50954.
 - [x] Occupied overhead traffic prevents unsafe escape. See `boxed_flight_yields_to_occupied_or_incoming_overhead_traffic` at c6ae50954.
 - [x] Examine the lighter beach dust and shaded crater rim from fd810a3af. The depression is visual only.
-- [ ] Verify helicopter wash, passing wings and sheltered fire spread together in a loaded match.
+- [x] In `saved_fire_resolves_both_aircraft_and_each_shelter_at_ember_time`, save an authored scene one tick before its first ember transfer. Compare restored rotor and wing contributions with each wall present and removed. Check ignition, the next wake and RNG after restoring with both walls intact and with both removed. The fire clock advances against fixed aircraft poses.
+- [ ] Repeat the combined shelter test with moving aircraft in a live retail match.
 
 ## Phase 1 — Finish the unified physics foundation
 
@@ -277,7 +282,10 @@ Preserve the existing models while improving how they receive light.
 - [ ] Better foam around individual rocks.
 - [ ] Wet sand that gradually dries.
 - [ ] More convincing displacement and wakes.
-- [ ] Further integrate rotor wash with the actual water surface.
+- [x] In `retail_shell_rotors_lift_spray_from_water_above_the_bed`, isolate aircraft over ShellMapMD, supply a sand bed and require a visible rotor above water to wet and disturb the ground field. Re-observing the same tick must leave wetness unchanged.
+- [x] Verify that shelter excludes both spray and pressure, and that exposed spray reaches beyond the pressure disc. See `sheltered_cells_receive_neither_spray_nor_pressure`.
+- [x] In `rotor_disc_straddling_water_and_sand_keeps_the_same_budget`, one mixed shoreline produces both mist and dust within 18 vertices, with matching reflected particles. Check water above the bed and a dry bridge using `rotor_pickup_uses_exposed_water_and_stops_at_a_dry_deck`.
+- [ ] Review visible rotor spray and the animated water surface together near a bank.
 
 ## Phase 8 — Architecture and simplification
 

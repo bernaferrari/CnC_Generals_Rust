@@ -2787,10 +2787,11 @@ impl CnCGameEngine {
                 let grid = &self.game_logic.pathfinding_system.grid;
                 let contact = |pos| grid.particle_contact(&terrain, pos);
                 if let Some(map) = self.render_pipeline.native_terrain() {
+                    let surface = |pos: glam::Vec3| self.world_environment
+                        .impact_surface(glam::Vec2::new(pos.x, pos.y), map.impact_surface_at(pos.x, pos.y));
                     frame.apply_impact_surfaces(|pos| {
                         let hit = contact(pos);
-                        let material = hit.material(|| self.world_environment
-                            .impact_surface(glam::Vec2::new(pos.x, pos.y), map.impact_surface_at(pos.x, pos.y)));
+                        let material = hit.material(|| surface(pos));
                         (material, hit.plane.exposed_water())
                     });
                     if style == 2 && !reduced_surface_motion
@@ -2810,8 +2811,7 @@ impl CnCGameEngine {
                         let air = map.surface_airflow(wind).with_wings(scene.wing_wakes());
                         frame.apply_airflow(&air, clear, |pos| {
                             if wall(pos.x, pos.y) { return None; }
-                            let height = contact(pos).dust_height()?;
-                            Some((height, map.impact_surface_at(pos.x, pos.y)))
+                            contact(pos).rotor_pickup(|| surface(pos))
                         });
                     }
                 }

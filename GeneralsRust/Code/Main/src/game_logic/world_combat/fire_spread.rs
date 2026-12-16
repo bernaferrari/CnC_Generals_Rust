@@ -31,10 +31,7 @@ impl GameLogic {
             if delta == Vec2::ZERO || pos.y <= point.y || pos.y <= o.ground_height + 2. {
                 return;
             }
-            // Ask the same support query as falling bodies. A collapsed span
-            // immediately stops sheltering the layer below it.
-            let (_, ceiling) = self.layer_below(point.with_y(pos.y), point.y, true);
-            if ceiling <= point.y + 0.1 && self.airflow_clear(pos, point, |_| true) {
+            if self.airflow_reaches_surface(pos, point, |_| true) {
                 flow += delta;
             }
         });
@@ -439,6 +436,31 @@ mod tests {
 
     fn airflow_world() -> GameLogic {
         let mut world = GameLogic::new();
+        let mut locomotors = game_engine::common::ini::ini_locomotor::LocomotorStore::new_owned();
+        let mut objects = String::new();
+        for kind in ["HOVER", "WINGS"] {
+            locomotors.apply_source(&format!(
+                    "Locomotor {kind}Drive\n Surfaces = AIR\n Speed = 80\n MinSpeed = 10\n MinTurnSpeed = 10\n Appearance = {kind}\nEnd\n"
+                )).unwrap();
+            objects.push_str(&format!(
+                r#"
+Object {kind}Craft
+  KindOf = AIRCRAFT VEHICLE
+  Geometry = CYLINDER
+  GeometryMajorRadius = 14
+  GeometryHeight = 4
+  Body = ActiveBody BodyTag
+    MaxHealth = 100
+    InitialHealth = 100
+  End
+  Behavior = AIUpdateInterface AI
+  End
+  Locomotor = SET_NORMAL {kind}Drive
+End
+"#
+            ));
+        }
+        world.admit_locomotor_definitions(locomotors).unwrap();
         let trees = crate::game_logic::host_fire_spread::fire_fixture_ini(&["Tree"], &[]);
         let sources = r#"
 Object Shelter
@@ -460,9 +482,13 @@ Object WakeSource
   End
 End
 "#;
-        world.admit_object_ini_sources([
-            ("trees.ini".into(), trees), ("wake.ini".into(), sources.into()),
-        ]).unwrap();
+        world
+            .admit_object_ini_sources([
+                ("trees.ini".into(), trees),
+                ("wake.ini".into(), sources.into()),
+                ("flight.ini".into(), objects),
+            ])
+            .unwrap();
         world
     }
 
@@ -557,6 +583,112 @@ End
             assert_eq!(run(y, held, kind, speed, 2.1), [true, false]);
         }
         assert_eq!(run(14., false, Hover, 0., 51.), [true, false]);
+    }
+
+    #[test]
+    fn saved_fire_resolves_both_aircraft_and_each_shelter_at_ember_time() {
+        use crate::game_logic::Team;
+        use generals_sim::world_rules::MotionRules;
+        use glam::Vec3;
+
+        let point = Vec3::new(105., 0., 105.);
+        for rules in [MotionRules::Classic, MotionRules::Enhanced] {
+            let mut world = airflow_world();
+            world.motion_rules = rules;
+            world.set_logic_random_seed(791);
+            let mut spawn = |name, x, y| {
+                world
+                    .create_object(name, Team::Neutral, point + Vec3::new(x, y, 0.))
+                    .unwrap()
+            };
+            let source = spawn("Tree", 0., 0.);
+            let near = spawn("Tree", -2., 0.);
+            let far = spawn("Tree", 2.1, 0.);
+            let rotor = spawn("HOVERCraft", -14., 14.);
+            let wing = spawn("WINGSCraft", 20., 10.);
+            let walls = [spawn("Shelter", -7., 0.), spawn("Shelter", 7., 0.)];
+            world.host_object_mut(wing).unwrap().movement.velocity = Vec3::X * 80.;
+            let mut effects = Default::default();
+            assert!(world.ignite_object_fire_spread(source, &mut effects));
+            world
+                .update_owned_partition_with_effects(&mut effects)
+                .unwrap();
+            let deadline = world
+                .host_object(source)
+                .unwrap()
+                .fire_spread
+                .as_ref()
+                .unwrap()
+                .next_spread_frame;
+            assert!((30..=60).contains(&deadline));
+            for tick in 1..deadline {
+                world.set_current_frame(tick.into());
+                world.update_fire_spread().unwrap();
+            }
+            let builder = crate::save_load::SnapshotBuilder::new();
+            let snapshot = builder.create_world_snapshot(&world).unwrap();
+            let bytes = generals_save::codec::encode(&snapshot).unwrap();
+            let decoded =
+                crate::save_load::snapshot::decode_bincode_world_snapshot(&bytes).unwrap();
+            let mut loaded = airflow_world();
+            builder
+                .restore_from_snapshot(&decoded, &mut loaded)
+                .unwrap();
+            for id in [rotor, wing] {
+                let a = world.host_object(id).unwrap();
+                let b = loaded.host_object(id).unwrap();
+                assert_eq!(a.loco_appearance, b.loco_appearance);
+                assert_eq!(a.movement.velocity, b.movement.velocity);
+                assert_eq!(a.selection_radius, b.selection_radius);
+            }
+            let sample = |game: &mut GameLogic, mask: usize| {
+                for (i, wall) in walls.iter().enumerate() {
+                    game.host_object_mut(*wall).unwrap().status.destroyed = mask & (1 << i) != 0;
+                }
+                game.fire_airflow(point)
+            };
+            let flows = [0, 1, 2, 3].map(|mask| {
+                let flow = sample(&mut world, mask);
+                assert_eq!(flow, sample(&mut loaded, mask));
+                flow
+            });
+            assert_eq!(flows[0], glam::Vec2::ZERO);
+            if rules.enhanced() {
+                assert!(flows[1].x > 0. && flows[2].x > 0., "{flows:?}");
+                assert_eq!(flows[3], (flows[1] + flows[2]).clamp_length_max(1.));
+            } else {
+                assert_eq!(flows, [glam::Vec2::ZERO; 4]);
+            }
+            let transfer = |game: &mut GameLogic, downwind: bool| {
+                game.set_current_frame(deadline.into());
+                game.update_fire_spread().unwrap();
+                let states = [near, far].map(|id| {
+                    game.host_object(id)
+                        .unwrap()
+                        .fire_spread
+                        .as_ref()
+                        .unwrap()
+                        .is_aflame()
+                });
+                assert_eq!(states, [!downwind, downwind]);
+                let next = game
+                    .host_object(source)
+                    .unwrap()
+                    .fire_spread
+                    .as_ref()
+                    .unwrap()
+                    .next_spread_frame;
+                assert!(next > deadline);
+                (next, game.logic_random.snapshot())
+            };
+            let expected = transfer(&mut world, rules.enhanced());
+            assert_eq!(expected, transfer(&mut loaded, rules.enhanced()));
+            // The same saved fire with both walls still intact must
+            // choose the nearer tree without spending extra random draws.
+            let mut sheltered = airflow_world();
+            builder.restore_from_snapshot(&decoded, &mut sheltered).unwrap();
+            assert_eq!(expected, transfer(&mut sheltered, false));
+        }
     }
 
     /// Objects whose Flammable/FireSpread clocks are all asleep must not take

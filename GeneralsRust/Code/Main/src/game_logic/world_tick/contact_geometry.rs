@@ -312,6 +312,19 @@ impl crate::game_logic::GameLogic {
         })
     }
 
+    /// A surface under an intact deck is sheltered even if the direct
+    /// line to the aircraft misses every building. Use live support so
+    /// collapse immediately opens the same path for spray and embers.
+    pub(crate) fn airflow_reaches_surface(
+        &self, from: Vec3, to: Vec3, visible: impl Fn(super::super::ObjectId) -> bool,
+    ) -> bool {
+        if from.y <= to.y {
+            return false;
+        }
+        let (_, ceiling) = self.layer_below(to.with_y(from.y), to.y, true);
+        ceiling <= to.y + 0.1 && self.airflow_clear(from, to, visible)
+    }
+
     /// Reuse locomotion's swept hulls for air crossing a solid building.
     /// Bridges have finite decks handled by the support query. Visibility
     /// belongs to the caller and never enters the simulation's fire rules.

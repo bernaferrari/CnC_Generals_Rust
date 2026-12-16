@@ -41,9 +41,11 @@ impl WorldEnvironment {
     /// feed this frame's sources. `material_at` resolves a ground-plane
     /// point (x, z) to its surface material and is only called when the
     /// world extents change.
+    #[cfg(feature = "game_client")]
     pub(crate) fn observe(
         &mut self,
         frame: &PresentationFrame,
+        world: &crate::game_logic::GameLogic,
         mut material_at: impl FnMut(Vec2) -> Material,
     ) {
         let env = &frame.world_env;
@@ -75,8 +77,22 @@ impl WorldEnvironment {
         self.field
             .set_weather(env.terrain_motion.wind() * BREEZE_SPEED, 0.);
         self.field.advance(dt);
-        for o in frame.objects.iter().filter(|o| !o.destroyed && o.contained_by.is_none()) {
-            self.feed_object(frame, o, dt);
+        let shelters = std::cell::OnceCell::<std::collections::HashSet<_>>::new();
+        let exposed = |from, p: Vec2| {
+            let mut to = glam::Vec3::new(p.x, 0., p.y);
+            to.y = world.surface_ht_at(to).unwrap_or(0.);
+            world.airflow_reaches_surface(from, to, |id| {
+                shelters
+                    .get_or_init(|| frame.visible_shelters().collect())
+                    .contains(&id)
+            })
+        };
+        for o in frame
+            .objects
+            .iter()
+            .filter(|o| !o.destroyed && o.contained_by.is_none())
+        {
+            self.feed_object(frame, o, dt, &exposed, &|p| world.is_underwater_at(p));
         }
         #[cfg(feature = "game_client")]
         for light in frame.dynamic_lights.iter().filter(|l| l.enabled) {
@@ -86,12 +102,20 @@ impl WorldEnvironment {
             let intensity = light.color.iter().copied().fold(0., f32::max).min(2.);
             let radius = (light.far_atten_end * 0.35).clamp(8., 80.);
             if intensity > 0.05 {
-                self.field.heat(Vec2::new(x, y), radius, 0.8 * intensity * dt);
+                self.field
+                    .heat(Vec2::new(x, y), radius, 0.8 * intensity * dt);
             }
         }
     }
 
-    fn feed_object(&mut self, frame: &PresentationFrame, o: &RenderableObject, dt: f32) {
+    fn feed_object(
+        &mut self,
+        frame: &PresentationFrame,
+        o: &RenderableObject,
+        dt: f32,
+        exposed: &impl Fn(glam::Vec3, Vec2) -> bool,
+        over_water: &impl Fn(glam::Vec3) -> bool,
+    ) {
         use crate::game_logic::host_enum_table_residual::{aflame_model_bit, smoldering_model_bit};
         let ground = Vec2::new(o.position.x, o.position.z);
         let radius = o.selection_radius.max(4.);
@@ -112,18 +136,24 @@ impl WorldEnvironment {
             if strength <= 0. {
                 return;
             }
-            self.field.disturb(ground, rotor, 2.5 * strength * dt);
-            if self.field.sample(ground).material == Material::Water {
-                // Spray thrown off the surface lands on the nearby shore.
-                self.field.wet(ground, rotor * 1.6, 1.5 * strength * dt);
-            }
+            // Impact textures describe the bed even under water. Sample
+            // the live water column before lifting any spray from it.
+            let spray = over_water(o.position) && exposed(o.position, ground);
+            self.field
+                .rotor_wash(ground, rotor, strength * dt, spray, |p| {
+                    exposed(o.position, p)
+                });
             return;
         }
         if o.airborne_target || height > 2. || !speed.is_finite() || speed <= 1. {
             return;
         }
         let pace = (speed / 40.).min(1.);
-        let footprint = if o.kind_of.contains(&KindOf::Infantry) { 3. } else { radius };
+        let footprint = if o.kind_of.contains(&KindOf::Infantry) {
+            3.
+        } else {
+            radius
+        };
         self.field.disturb(ground, footprint, 3. * pace * dt);
         if o.over_water || o.cell_is_underwater {
             // Hulls and waders carry water onto the banks they cross.
@@ -151,10 +181,11 @@ impl WorldEnvironment {
 
 #[cfg(feature = "game_client")]
 fn hovering(frame: &PresentationFrame, o: &RenderableObject) -> bool {
-    frame.physics_visual_facts(o.id).is_some_and(|f| {
-        f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
-            && !f.object_disabled_held
-    })
+    super::terrain_motion::surface_visible(o)
+        && frame.physics_visual_facts(o.id).is_some_and(|f| {
+            f.appearance == game_client::physics_visual::PhysicsVisualAppearance::Hover
+                && !f.object_disabled_held
+        })
 }
 
 #[cfg(not(feature = "game_client"))]
@@ -166,6 +197,48 @@ fn hovering(_: &PresentationFrame, _: &RenderableObject) -> bool {
 mod tests {
     use super::*;
     use game_client::terrain::scorch_mesh::ImpactSurface as S;
+
+    #[test]
+    #[ignore = "requires retail Zero Hour content via GENERALS_RETAIL_CONTENT_ROOT"]
+    fn retail_shell_rotors_lift_spray_from_water_above_the_bed() {
+        use crate::game_logic::{GameLogic, GameMode};
+        use crate::parallel_harness::RetailWorldDefinitions;
+        let definitions = RetailWorldDefinitions::load_for_verification().unwrap();
+        let mut world = definitions.boot_skirmish_world().unwrap();
+        world.with_own_services_mut(|world| {
+            world.start_new_game(GameMode::Shell).unwrap();
+            assert!(world.load_map("Maps/ShellMapMD/ShellMapMD.map"));
+        });
+        for tick in 1..=1500 {
+            world.with_own_services_mut(GameLogic::update);
+            if tick % 30 != 0 {
+                continue;
+            }
+            let mut frame = world.with_own_services_mut(|world| {
+                PresentationFrame::try_build_from_logic(world, 0).unwrap()
+            });
+            // Isolate the visible rotors from ships and wading units.
+            frame
+                .objects
+                .retain(|o| o.kind_of.contains(&KindOf::Aircraft));
+            let mut env = WorldEnvironment::default();
+            env.observe(&frame, &world, |_| Material::Sand);
+            for o in &frame.objects {
+                if !hovering(&frame, o) || !world.is_underwater_at(o.position) {
+                    continue;
+                }
+                let point = Vec2::new(o.position.x, o.position.z);
+                let ground = env.field.sample(point);
+                if ground.wetness > 0. && ground.disturbance > 0. {
+                    assert_eq!(ground.material, Material::Sand);
+                    env.observe(&frame, &world, |_| unreachable!());
+                    assert_eq!(env.field.sample(point).wetness, ground.wetness);
+                    return;
+                }
+            }
+        }
+        panic!("no visible rotor wetted the seabed through the surface query");
+    }
 
     #[test]
     fn wet_or_scorched_ground_changes_the_shared_impact_class() {

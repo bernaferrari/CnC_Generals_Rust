@@ -21,6 +21,13 @@ use glam::{Mat4, Vec2, Vec3};
 mod prepared_frame;
 pub use prepared_frame::ParticleRenderFrame;
 
+/// Material at the pickup point, retained for the lifetime of a drifting puff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RotorSurface {
+    Water,
+    Ground(crate::terrain::scorch_mesh::ImpactSurface),
+}
+
 /// C++ `W3DParticleSystemManager::MAX_POINTS_PER_GROUP`.
 ///
 /// W3D builds and submits one point group per `ParticleSystem` in creation

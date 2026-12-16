@@ -36,12 +36,12 @@ impl NativeParticleFrame {
     pub(crate) fn apply_airflow(
         &mut self, air: &game_client::terrain::terrain_visual::SurfaceAirflow,
         clear: impl Fn(Vec3, Vec3) -> bool,
-        sample: impl Fn(Vec3) -> Option<(f32, game_client::terrain::scorch_mesh::ImpactSurface)>,
+        sample: impl Fn(Vec3) -> Option<(f32, game_client::effects::particle_renderer::RotorSurface)>,
     ) {
         for frame in std::iter::once(&mut self.scene).chain(self.mirror.iter_mut()) {
             frame.apply_airflow(air, &clear);
         }
-        self.scene.lift_surface_dust(self.mirror.as_mut(), air, clear, sample);
+        self.scene.lift_surface_particles(self.mirror.as_mut(), air, clear, sample);
     }
 
     pub(crate) fn soften_surface_contacts(

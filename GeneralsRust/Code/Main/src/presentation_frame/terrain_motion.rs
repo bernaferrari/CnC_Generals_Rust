@@ -248,7 +248,7 @@ impl PresentationTerrainMotion {
 }
 
 #[cfg(feature = "game_client")]
-fn surface_visible(o: &RenderableObject) -> bool {
+pub(super) fn surface_visible(o: &RenderableObject) -> bool {
     !o.drawable_hidden
         && o.contained_by.is_none()
         && !o.effectively_stealthed

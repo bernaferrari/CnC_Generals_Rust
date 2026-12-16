@@ -175,7 +175,7 @@ impl CnCGameEngine {
         {
             frame.dynamic_lights = self.game_client.dynamic_lights().to_vec();
             if let Some(map) = self.render_pipeline.native_terrain() {
-                self.world_environment.observe(&frame, |p| {
+                self.world_environment.observe(&frame, &self.game_logic, |p| {
                     crate::presentation_frame::material_of(map.impact_surface_at(p.x, p.y))
                 });
             }

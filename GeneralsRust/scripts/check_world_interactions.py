@@ -80,6 +80,7 @@ def main():
             "retail_shell_beach_motion", "retail_shell_uses_size_for_decorative_stone_contacts",
             "retail_shell_flung_infantry_keep_shadow_until_sinking",
             "retail_shell_patrol_helicopters_keep_their_hulls_upright",
+            "retail_shell_rotors_lift_spray_from_water_above_the_bed",
         ], include_ignored=True)
     if args.gpu:
         run("ww3d-renderer-3d", "", [

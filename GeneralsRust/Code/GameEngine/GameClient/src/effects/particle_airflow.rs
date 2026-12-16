@@ -145,12 +145,12 @@ impl ParticleRenderFrame {
     /// Evaluate a staggered stream of low puffs from the frozen simulation
     /// clock. Probe each pickup point separately so a coastline can split
     /// one rotor disc between spray and dry dust.
-    pub fn lift_surface_dust(
+    pub fn lift_surface_particles(
         &mut self,
         mirror: Option<&mut Self>,
         air: &SurfaceAirflow,
         clear: impl Fn(Vec3, Vec3) -> bool,
-        sample: impl Fn(Vec3) -> Option<(f32, crate::terrain::scorch_mesh::ImpactSurface)>,
+        sample: impl Fn(Vec3) -> Option<(f32, RotorSurface)>,
     ) {
         use glam::Vec2;
         if self.uniforms.source_z_up == 0 {
@@ -173,9 +173,15 @@ impl ParticleRenderFrame {
                 let Some((ground, surface)) = below(origin) else {
                     continue;
                 };
-                let soil = impact::Soil::at(surface);
-                if soil.pickup == 0. { continue; }
-                let (tint, load) = (soil.tint, soil.pickup);
+                let (tint, load) = match surface {
+                    RotorSurface::Water => ([0.76, 0.90, 0.96], 0.38),
+                    RotorSurface::Ground(kind) => {
+                        let soil = impact::Soil::at(kind);
+                        if soil.pickup == 0. { continue; }
+                        (soil.tint, soil.pickup)
+                    }
+                };
+                let spray = surface == RotorSurface::Water;
                 // Same vertical reach as the positive wakes in water_swell.
                 let gap = altitude - ground;
                 let pressure = SurfaceAirflow::clearance(gap, radius);
@@ -188,19 +194,28 @@ impl ParticleRenderFrame {
                     radius * (ray * (travel * 0.72 * pressure.sqrt()) + air.wind * age * 0.55);
                 let (pos, floor, remaining) =
                     trace_drift(origin, ground, drift, |p, floor, step| {
-                        let (h, _) = below(p)?;
+                        let (h, next) = below(p)?;
+                        // Spray can drift over a low bank. Sediment settles
+                        // at the waterline instead of skimming across it.
+                        if !spray && next == RotorSurface::Water { return None; }
                         // Flat probes can still straddle a cliff.
                         ((h - floor).abs() <= step + 0.01
                             && clear(pickup, p.extend(h + 0.05))).then_some(h)
                     });
                 let width = radius * (0.29 + 0.57 * travel);
                 let lift = radius * pressure * (0.035 + 0.32 * age * (1. - age));
+                // Droplets spread in a low sheet and fall out sooner than dust.
+                let (lift, aspect, opacity) = if spray {
+                    (lift * (1. - 0.8 * age), 0.34, (1. - age * age) * pressure.sqrt())
+                } else {
+                    (lift, 0.51, 1.)
+                };
                 vertices.push(ParticleVertex {
                     position: [pos.x, pos.y, floor + lift],
-                    size: [width, width * 0.51],
+                    size: [width, width * aspect],
                     color: [tint[0], tint[1], tint[2], 1.],
                     uv_rect: [seed, lane as f32 / 6., age, 1.],
-                    alpha: load * pressure * remaining * 4. * age * (1. - age),
+                    alpha: load * opacity * pressure * remaining * 4. * age * (1. - age),
                     billboard: 1.,
                     ..Default::default()
                 });
