@@ -199,11 +199,7 @@ impl GameLogic {
             };
             let raw_ground = terrain.raw_ground(candidate, 0.);
             let probe = Vec3::new(candidate.x, 99_999.0, candidate.z);
-            let layer = terrain.highest_layer(probe, raw_ground, false);
-            let layer_y = self
-                .pathfinding_system
-                .grid
-                .layer_height_clipped(candidate, layer, raw_ground);
+            let (layer, layer_y) = terrain.support_below(probe, raw_ground, false);
             let is_ground = layer == generals_sim::pathfinding::PathfindLayerEnum::Ground as u8;
             if is_ground && self.terrain_is_cliff_at(candidate) {
                 return None;

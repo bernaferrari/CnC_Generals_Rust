@@ -51,7 +51,9 @@ def main():
                     parser.error(f"Set {variable} to the directory containing Data/{archive}")
     run("generals_main", "gpui-menu,network", [
         "contact_geometry::", "motion_sweep::", "world_contacts::", "world_tick::movement::tests::",
-        "flight_terrain::tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
+        "flight_terrain::tests::", "grid_flight::tests::", "group_destination_owner::",
+        "partition_find_position::tests::", "live_host_chinooks_unstack_landing_dest",
+        "world_save::bridge_owner_tests::", "partition_grid_owner_tests::", "physics_death_phase_tests::",
         "authored_helicopter_keeps_blade_and_contact_callbacks_on_the_same_tick_after_restore",
         "authored_slow_death_flight_continues_through_save_and_first_landing",
         "authored_slow_death_sinking_infantry_uses_original_shadow_and_decal_transition",

@@ -93,8 +93,7 @@ impl GameLogic {
                 terrain: self.terrain.as_ref(),
             };
             let ground = view.raw_ground(pos, fallback_ground);
-            let layer = view.highest_layer(pos, ground, true);
-            (layer, view.grid.layer_height_unclipped(pos, layer, ground))
+            view.support_below(pos, ground, true)
         };
         let (_, seed_height) = landing_surface(from);
         let seed = Vec3::new(from.x, seed_height, from.z);

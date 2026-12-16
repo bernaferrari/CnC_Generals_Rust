@@ -69,11 +69,25 @@ impl<Name> TerrainGeometry<Name> {
         point: Vec3,
         mut visit: impl FnMut(PathfindLayerEnum, f32, bool),
     ) {
+        self.for_each_bridge_plane(point, |layer, height, _, destroyed| {
+            visit(layer, height, destroyed);
+        });
+    }
+
+    /// Return both parts of the plane from the same live span, in map axes.
+    pub fn for_each_bridge_plane(
+        &self,
+        point: Vec3,
+        mut visit: impl FnMut(PathfindLayerEnum, f32, Vec3, bool),
+    ) {
         for bridge in self.bridges.iter() {
             if bridge.is_point_on_bridge(&point) {
+                let mut normal = Vec3::Z;
+                let height = bridge.get_bridge_height(&point, Some(&mut normal));
                 visit(
                     bridge.get_layer(),
-                    bridge.get_bridge_height(&point, None),
+                    height,
+                    normal,
                     bridge.get_bridge_info().cur_damage_state == BodyDamageType::Rubble,
                 );
             }

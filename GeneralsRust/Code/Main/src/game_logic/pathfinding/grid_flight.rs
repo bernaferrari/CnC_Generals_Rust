@@ -34,6 +34,14 @@ impl ParticleContact {
     }
 }
 
+/// Y-up support selected in one traversal. A live span need not have a
+/// corresponding pathfinding stamp, particularly during map restoration.
+pub(crate) struct Support {
+    pub(crate) layer: u8,
+    pub(crate) height: f32,
+    normal: Vec3,
+}
+
 impl PathfindingGrid {
     /// Main owns wall cells and height. TerrainLogic's unqualified Wall
     /// queries refer to Core AI, which is absent from a Main match.
@@ -77,18 +85,19 @@ impl PathfindingGrid {
         &self,
         terrain: Option<&TerrainGeometry<AsciiString>>,
         pos: Vec3,
-        mut visit: impl FnMut(u8, f32, bool),
+        mut visit: impl FnMut(u8, f32, Vec3, bool),
     ) {
         if let Some(terrain) = terrain {
             let point = glam::Vec3::new(pos.x, pos.z, pos.y);
-            terrain.for_each_bridge_surface(point, |layer, height, destroyed| {
-                visit(layer as u8, height, destroyed);
+            terrain.for_each_bridge_plane(point, |layer, height, normal, destroyed| {
+                visit(layer as u8, height, Vec3::new(normal.x, normal.z, normal.y), destroyed);
             });
         } else {
             for bridge in self.linked_flight_bridges() {
                 let corners = [bridge.from_left, bridge.from_right, bridge.to_right, bridge.to_left];
                 if flight_point_on_bridge(pos, &corners) {
-                    visit(bridge.id, bridge_deck_height(&corners, pos.x, pos.z), bridge.destroyed);
+                    let (height, normal) = bridge_deck_plane(&corners, pos.x, pos.z);
+                    visit(bridge.id, height, normal, bridge.destroyed);
                 }
             }
         }
@@ -110,22 +119,37 @@ impl PathfindingGrid {
         raw_ground: f32,
         only_healthy: bool,
     ) -> u8 {
-        let mut best = 1; // LAYER_GROUND
+        self.support_below(terrain, pos, raw_ground, only_healthy).layer
+    }
+
+    pub(crate) fn support_below(
+        &self,
+        terrain: Option<&TerrainGeometry<AsciiString>>,
+        pos: Vec3,
+        raw_ground: f32,
+        only_healthy: bool,
+    ) -> Support {
+        let mut best = Support {
+            layer: PathfindLayerEnum::Ground as u8,
+            height: raw_ground,
+            normal: Vec3::Y,
+        };
         let mut distance = pos.y - raw_ground; // Deliberately signed in C++.
         if distance > self.wall_height * 0.5 && self.is_point_on_wall(pos) {
             let delta = pos.y - self.wall_height;
             if delta >= 0.0 && delta.abs() < distance.abs() {
-                best = 15; // LAYER_WALL
+                best.layer = PathfindLayerEnum::Wall as u8;
+                best.height = self.wall_height;
                 distance = delta;
             }
         }
-        self.for_each_flight_bridge(terrain, pos, |layer, height, destroyed| {
+        self.for_each_flight_bridge(terrain, pos, |layer, height, normal, destroyed| {
             if only_healthy && destroyed {
                 return;
             }
             let delta = pos.y - height;
             if delta >= 0.0 && delta.abs() < distance.abs() {
-                best = layer;
+                best = Support { layer, height, normal };
                 distance = delta;
             }
         });
@@ -197,19 +221,20 @@ impl PathfindingGrid {
         let ground = terrain.get_ground_height(source.x, source.y, Some(&mut n));
         let geometry = terrain.geometry();
         let probe = Vec3::new(source.x, source.z + 0.05, source.y);
-        let layer = self.highest_layer_at_or_below_in(
+        let support = self.support_below(
             geometry.height_map.has_height_map().then_some(geometry), probe, ground, true,
         );
-        let height = self.layer_height_unclipped(probe, layer, ground);
+        let height = support.height.max(ground);
         let normal = if height > ground {
-            // Sample the selected plane itself, even at the edge of a span.
-            let at = |offset| self.layer_height_unclipped(probe + offset, layer, f32::MIN);
-            Vec3::new(height - at(Vec3::X), height - at(Vec3::Z), 1.).normalize()
+            // Particle space is Z-up. Corner winding varies across maps.
+            let face = support.normal;
+            let up = Vec3::new(face.x, face.z, face.y).normalize_or(Vec3::Z);
+            if up.z < 0. { -up } else { up }
         } else {
             Vec3::new(n.x, n.y, n.z)
         };
         ParticleContact {
-            layer,
+            layer: support.layer,
             plane: ParticleSurface {
                 height,
                 normal,

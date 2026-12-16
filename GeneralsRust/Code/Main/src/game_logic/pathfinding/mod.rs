@@ -733,6 +733,10 @@ fn cell_is_bridge_entry(
 
 /// Host-Y plane through fromLeft/fromRight/toLeft (C++ `Bridge::getBridgeHeight`).
 fn bridge_deck_height(corners: &[Vec3; 4], x: f32, z: f32) -> f32 {
+    bridge_deck_plane(corners, x, z).0
+}
+
+fn bridge_deck_plane(corners: &[Vec3; 4], x: f32, z: f32) -> (f32, Vec3) {
     let p1 = corners[0];
     let p2 = corners[1];
     let p3 = corners[3];
@@ -740,9 +744,9 @@ fn bridge_deck_height(corners: &[Vec3; 4], x: f32, z: f32) -> f32 {
     let v2 = p3 - p1;
     let n = v1.cross(v2);
     if n.y.abs() <= f32::EPSILON {
-        return p1.y;
+        return (p1.y, Vec3::Y);
     }
-    p1.y - (n.x * (x - p1.x) + n.z * (z - p1.z)) / n.y
+    (p1.y - (n.x * (x - p1.x) + n.z * (z - p1.z)) / n.y, n)
 }
 
 /// C++ `Pathfinder::clearCellForDiameter` (AIPathfind.cpp:6700-6759).

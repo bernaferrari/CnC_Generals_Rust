@@ -1245,7 +1245,7 @@ impl PathfindingGrid {
             PathfindingGround::Receiving(terrain) => Some(*terrain),
             _ => None,
         };
-        self.for_each_flight_bridge(terrain, pos, |layer, deck_y, _| {
+        self.for_each_flight_bridge(terrain, pos, |layer, deck_y, _, _| {
             let delta = (pos.y - deck_y).abs();
             if delta < best_distance {
                 best_layer = PathfindLayerEnum::from_u32(layer as u32);

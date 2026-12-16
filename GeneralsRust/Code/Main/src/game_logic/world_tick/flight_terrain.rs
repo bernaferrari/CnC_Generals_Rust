@@ -10,19 +10,14 @@ pub(crate) struct FlightTerrainView<'a> {
 
 impl FlightTerrainView<'_> {
     pub(crate) fn highest_layer(&self, pos: Vec3, ground: f32, only_healthy: bool) -> u8 {
-        if let Some(owner) = self.logical {
-            let terrain = owner.read().unwrap_or_else(|error| error.into_inner());
-            let geometry = terrain.geometry();
-            if geometry.height_map.has_height_map() {
-                return self.grid.highest_layer_at_or_below_in(
-                    Some(geometry),
-                    pos,
-                    ground,
-                    only_healthy,
-                );
-            }
-        }
-        self.grid.highest_layer_at_or_below(pos, ground, only_healthy)
+        self.support_below(pos, ground, only_healthy).0
+    }
+
+    pub(crate) fn support_below(&self, pos: Vec3, ground: f32, only_healthy: bool) -> (u8, f32) {
+        let terrain = self.logical.map(|owner| owner.read().unwrap_or_else(|e| e.into_inner()));
+        let geometry = terrain.as_ref().map(|t| t.geometry()).filter(|g| g.height_map.has_height_map());
+        let support = self.grid.support_below(geometry, pos, ground, only_healthy);
+        (support.layer, support.height.max(ground))
     }
 
     pub(crate) fn terrain_height_if_present(&self, x: f32, z: f32) -> Option<f32> {
@@ -136,12 +131,10 @@ impl FlightTerrainView<'_> {
     pub(crate) fn highest_surface(&self, obj: &Object) -> f32 {
         let pos = obj.get_position();
         let ground = self.raw_ground(pos, obj.ground_height);
-        let layer = if obj.pathfind_layer == 1 {
-            self.highest_layer(pos, ground, false)
-        } else {
-            obj.pathfind_layer
-        };
-        self.grid.layer_height_unclipped(pos, layer, ground)
+        if obj.pathfind_layer == 1 {
+            return self.support_below(pos, ground, false).1;
+        }
+        self.grid.layer_height_unclipped(pos, obj.pathfind_layer, ground)
     }
 }
 
@@ -168,8 +161,7 @@ impl crate::game_logic::GameLogic {
             terrain: self.terrain.as_ref(),
         };
         let ground = view.raw_ground(pos, fallback);
-        let layer = view.highest_layer(pos, ground, healthy);
-        (layer, view.grid.layer_height_unclipped(pos, layer, ground))
+        view.support_below(pos, ground, healthy)
     }
 }
 

@@ -460,8 +460,20 @@ fn wind_uses_live_map_spans_even_when_the_grid_has_no_bridge_stamp() {
         };
         assert!(!clear(&terrain, 30.));
         assert!(clear(&terrain, 45.));
+        let grid = &world.pathfinding_system.grid;
+        let above = Vec3::new(30., 40., 21.);
+        let plane = grid.particle_surface(&terrain, above);
+        assert!((plane.height - 20.).abs() < 1e-4, "live deck height {}", plane.height);
+        assert!(plane.normal.abs_diff_eq(Vec3::new(0., -0.5, 1.).normalize(), 1e-5));
+        assert_eq!(grid.particle_surface(&terrain, above.with_z(19.)).height, 0.);
+        assert_eq!(grid.particle_surface(&terrain, above.with_x(45.)).height, 0.);
+        drop(terrain);
+        let probe = Vec3::new(30., 21., 40.);
+        assert!((world.evacuation_surface_height(probe, 0.) - 20.).abs() < 1e-4);
+        let mut terrain = owner.write().unwrap();
         terrain.for_each_bridge_mut(|b| b.bridge_info_mut().cur_damage_state = BodyDamageType::Rubble);
         assert!(clear(&terrain, 30.));
+        assert_eq!(grid.particle_surface(&terrain, above).height, 0.);
     });
 }
 

@@ -271,11 +271,8 @@ impl GameLogic {
                 terrain: self.terrain.as_ref(),
             };
             let surface = terrain.surface_at(to, o.ground_height);
-            let layer = terrain.highest_layer(to.with_y(p.y), surface, false);
-            let floor = self.physics_ground_y_with_deck(
-                o,
-                grid.layer_height_unclipped(to, layer, surface).max(surface),
-            );
+            let (_, height) = terrain.support_below(to.with_y(p.y), surface, false);
+            let floor = self.physics_ground_y_with_deck(o, height);
             if to.y <= floor + 0.05 {
                 return;
             }
