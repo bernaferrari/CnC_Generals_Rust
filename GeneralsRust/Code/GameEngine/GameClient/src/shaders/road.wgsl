@@ -209,33 +209,42 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     // marks. Keep the broken center readable without printing the whole
     // atlas silhouette on every small impact.
     let sand = in.material == 2u;
+    let turf = in.material == 1u;
     let packing = smoothstep(-0.28, 0.31, surface_noise(in.world.xz * 0.073)
         + 0.42 * fracture + 0.22 * ash);
     let residue = select(1., mix(0.24, 0.94, packing), sand);
     let soot_mask = (select(0.30, 0.07, sand) * soot.a + 0.67 * bowl + 0.14 * split)
         * saturate(0.75 + 0.36 * lobe + 0.21 * ash - 0.23 * flank) * residue;
-    let soil = lip * (0.24 + 0.60 * debris) * (1. - split)
-        + 0.43 * debris * smoothstep(reach, 0.43, r) * (0.35 + flank);
+    let tear = smoothstep(0.02, 0.38, surface_noise(vec2f(p.x * 17.0 + seed * 29.0, p.y * 5.3))
+        + 0.5 * fracture + 0.15 * ash);
+    let torn = select(1.0, 0.72 + 0.56 * tear, turf);
+    let soil = (lip * (0.24 + 0.60 * debris) * (1. - split)
+        + 0.43 * debris * smoothstep(reach, 0.43, r) * (0.35 + flank)) * torn;
     let shade = dot(in.unrotated / max(length(in.unrotated), 0.001), vec2f(-0.6, 0.8));
     // Torn sod, loose sand, snow crust and chipped rock expose different rims.
     var rim = vec3f(0.43, 0.34, 0.245);
     var scatter_gain = 1.;
     switch in.material {
-        case 1u: { rim = mix(vec3f(0.26, 0.17, 0.09), vec3f(0.31, 0.37, 0.13), debris); }
+        case 1u: { rim = mix(vec3f(0.27, 0.16, 0.08), vec3f(0.28, 0.38, 0.12), debris); scatter_gain = 1.12; }
         case 2u: { rim = vec3f(0.76, 0.62, 0.42); scatter_gain = 1.0; }
         case 3u: { rim = vec3f(0.79, 0.83, 0.89); scatter_gain = 0.38; }
         case 4u: { rim = vec3f(0.44, 0.43, 0.41); scatter_gain = 1.2; }
         case 5u: { rim = vec3f(0.58, 0.56, 0.52); scatter_gain = 0.95; }
         default: {}
     }
-    let mineral = rim * (0.87 + 0.41 * shade + 0.28 * fracture);
+    let mineral_base = rim * (0.87 + 0.41 * shade + 0.28 * fracture);
+    let turf_soil = vec3f(0.52, 0.27, 0.11) * (0.82 + 0.38 * shade + 0.22 * fracture);
+    let mineral = select(mineral_base, mix(mineral_base, turf_soil, 0.90), turf);
     let wall = bowl * (1. - bowl) * (1. - shade);
     let carbon = soot.rgb * (0.75 - 0.36 * bowl) + vec3f(0.094, 0.069, 0.049)
         + wall * vec3f(0.32, 0.24, 0.16);
     let amount = max(0.001, soot_mask + soil);
     let loose = in.material == 2u || in.material == 3u;
     let grains = select(0.22, 0.46 - 0.21 * packing, sand);
-    let charred = mix(carbon, mineral, select(0.0, grains * (1.0 - bowl), loose));
+    let loose_exposure = select(0.0, grains * (1.0 - bowl), loose);
+    let turf_exposure = select(0.0,
+        (0.36 + 0.56 * packing) * (0.35 + 0.65 * bowl) * (0.72 + 0.56 * tear), turf);
+    let charred = mix(carbon, mineral, saturate(max(loose_exposure, turf_exposure)));
     let color = (charred * soot_mask + mineral * soil) / amount;
     let scatter = smoothstep(9., 23., radius) * (1. - smoothstep(0.46, 1.4, scale))
         * smoothstep(0.13, 0.24, radial) * smoothstep(-0.25, 0.30, spray + fracture);
@@ -248,10 +257,11 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
     let inner = smoothstep(0.01, 0.13, bowl) * (1. - smoothstep(0.2, 0.76, bowl));
     let bank = lip * (0.46 + 0.54 * debris) * (1. - split)
         * select(1., 0.55 + 0.45 * packing, sand);
-    let exposed = rim * (0.78 + 0.52 * shade + 0.27 * fracture);
+    let exposed = select(rim * (0.78 + 0.52 * shade + 0.27 * fracture), mineral, turf);
     var result = mix(color, exposed, excavation * bank * 0.82);
     result *= 1. - excavation * (0.32 * bowl + 0.41 * inner * max(shade, 0.));
     opacity += (1. - opacity) * excavation * (0.31 * bank + 0.22 * inner);
+    opacity += (1. - opacity) * select(0.0, 0.28 * turf_exposure, turf);
     if concrete_crack > 0.001 {
         let crack_core = smoothstep(0.55, 0.95, concrete_crack);
         let crack_halo = smoothstep(0.16, 0.48, concrete_crack) * (1.0 - crack_core);
@@ -260,23 +270,39 @@ fn fs_scorch(in: ScorchOutput) -> @location(0) vec4f {
         opacity = saturate(opacity + concrete_crack * 0.28);
     }
     if scatter > 0.001 {
-        let grid = in.world.xz * select(0.39, 0.68, sand) + seed * 43.;
+        let grid = in.world.xz * select(select(0.39, 0.68, sand), 0.44, turf) + seed * 43.;
         let cell = floor(grid);
         let jitter = vec2f(surface_noise(cell), surface_noise(cell.yx + 17.));
         let q = fract(grid) - 0.5 - jitter * 0.44;
         let side = dot(q, vec2f(-0.6, 0.8));
-        let size = select(0.13 + 0.12 * jitter.x, 0.11 + 0.045 * jitter.x, sand);
+        let size = select(select(0.13 + 0.12 * jitter.x, 0.11 + 0.045 * jitter.x, sand),
+            0.12 + 0.065 * jitter.x, turf);
         let width = 0.026 + 0.12 * scale;
         let chip_shape = max(abs(q.x), abs(q.y)) + abs(side) * 0.32;
         let clump_shape = length(q * vec2f(1.08, 0.92)) + 0.08 * surface_noise(cell * 3.1);
-        let chip = 1. - smoothstep(size - width, size + width, select(chip_shape, clump_shape, sand));
-        let shadow = 1. - smoothstep(size, size + width, length(q + vec2f(-0.050, 0.064)));
-        let ejecta = select(1., 0.45 + 0.55 * flank, sand);
-        let cover = saturate(scatter_gain * ejecta * edge * scatter
-            * max(chip, shadow * select(0.65, 0.0, sand)));
-        let stone = rim * select(0.82 + 0.36 * sign(side) + jitter.y * 0.43,
+        var shape = select(chip_shape, clump_shape, sand);
+        var ejecta = select(1., 0.45 + 0.55 * flank, sand);
+        var shadow_gain = select(0.65, 0.0, sand);
+        var stone = rim * select(0.82 + 0.36 * sign(side) + jitter.y * 0.43,
             1.06 + 0.12 * sign(side) + jitter.y * 0.10, sand);
-        let shaded_ground = select(vec3f(0.06), rim * vec3f(0.88, 0.84, 0.78), sand);
+        var shaded_ground = select(vec3f(0.06), rim * vec3f(0.88, 0.84, 0.78), sand);
+        if turf {
+            let axis = vec2f(cos(jitter.x * 6.2831853), sin(jitter.x * 6.2831853));
+            let along = dot(q, axis);
+            let across = dot(q, vec2f(-axis.y, axis.x));
+            shape = abs(along) * 0.58 + abs(across) * 1.72
+                + 0.10 * surface_noise(cell * 5.7);
+            ejecta = 0.60 + 0.40 * flank;
+            shadow_gain = 0.38;
+            let sod_mix = saturate(0.48 + 0.36 * jitter.y + 0.16 * sign(side));
+            stone = mix(vec3f(0.44, 0.26, 0.115), vec3f(0.36, 0.49, 0.14), sod_mix)
+                * (0.78 + 0.24 * shade + 0.18 * jitter.x);
+            shaded_ground = vec3f(0.11, 0.065, 0.032);
+        }
+        let chip = 1. - smoothstep(size - width, size + width, shape);
+        let shadow = 1. - smoothstep(size, size + width, length(q + vec2f(-0.050, 0.064)));
+        let cover = saturate(scatter_gain * ejecta * edge * scatter
+            * max(chip, shadow * shadow_gain));
         let combined = cover + opacity * (1. - cover);
         result = mix(result, mix(shaded_ground, stone, chip), cover / max(0.001, combined));
         opacity = combined;

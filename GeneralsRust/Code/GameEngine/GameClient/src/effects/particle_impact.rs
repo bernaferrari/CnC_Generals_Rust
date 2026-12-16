@@ -151,6 +151,7 @@ pub(super) struct Soil {
     spread: f32,
     // Bound soil is released by disruption but resists ambient rotor wash.
     bound: f32,
+    sod: f32,
     shard: f32,
 }
 
@@ -169,6 +170,7 @@ impl Soil {
             pickup,
             spread,
             bound: if matches!(surface, ImpactSurface::Turf | ImpactSurface::Concrete) { 0.12 } else { 0. },
+            sod: if surface == ImpactSurface::Turf { 1.30 } else { 0. },
             shard: if surface == ImpactSurface::Concrete { 0.55 } else { 0. },
         }
     }
@@ -247,7 +249,7 @@ impl Soil {
         for v in vertices {
             // Finer particles experience more drag and have a smaller silhouette.
             let [seed, fine, ..] = v.uv_rect;
-            let clod = if water.is_none() { self.pickup * (1. - fine).powi(2) } else { 0. };
+            let clod = if water.is_none() { (self.pickup + self.sod) * (1. - fine).powi(2) } else { 0. };
             let width = self.spread * (3.9 - 1.85 * fine + 1.35 * clod) * (1. - 0.18 * self.shard);
             let clod_aspect = 0.66 + 0.26 * seed;
             let shard_aspect = 0.38 + 0.42 * seed;

@@ -2598,6 +2598,121 @@ fn sand_scorch_displaces_grains_into_an_irregular_depression_and_classic_is_unch
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 #[ignore = "requires a native GPU adapter"]
+fn grass_scorch_tears_vegetation_into_soil_clumps_and_classic_is_unchanged() {
+    let (device, queue) = terrain_pixel_device();
+    let transform = Mat4::from_cols_array_2d(&[
+        [0.05, 0.0, 0.0, 0.0], [0.0, 0.0, -0.02, 0.0],
+        [0.0, 0.05, 0.0, 0.0], [-2.0, -2.0, 0.5, 1.0],
+    ]);
+    let render = |class: &str, rgb: [u8; 3], enhanced: bool, expected, size: u32| {
+        let classes = [(TerrainSourceTileClass {
+            first_tile: 0, num_tiles: 1, width: 1, name: class.into(),
+        }, rgb)];
+        let mut visual = live_terrain_visual(
+            &device, &queue, &classes, HeightMap::new(8, 8, 0.0, 10.0), 1.0,
+        );
+        visual.create_road_pipeline(&device).unwrap();
+        visual.set_surface_detail(enhanced, false);
+        assert_eq!(visual.impact_surface_at(40., 40.), expected);
+        assert!(visual.add_scorch([40.0, 40.0, 0.0], 16.0, 0));
+        visual.update_scorch_meshes(&device);
+        render_live_terrain_visual_with_transform_and_size(&device, &queue, &mut visual, transform, size, size)
+    };
+    use crate::terrain::scorch_mesh::ImpactSurface;
+    let turf = render("GrassMediumType37a", [74, 96, 42], true, ImpactSurface::Turf, 256);
+    let soil = render("Dirt", [113, 82, 49], true, ImpactSurface::Soil, 256);
+    assert_ne!(
+        render("GrassMediumType37a", [128, 128, 128], true, ImpactSurface::Turf, 64),
+        render("Dirt", [128, 128, 128], true, ImpactSurface::Soil, 64)
+    );
+    assert_eq!(
+        render("GrassMediumType37a", [128, 128, 128], false, ImpactSurface::Turf, 64),
+        render("Dirt", [128, 128, 128], false, ImpactSurface::Soil, 64)
+    );
+    if let Some(directory) = std::env::var_os("GENERALS_SCORCH_REVIEW_DIR") {
+        let directory = std::path::PathBuf::from(directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        write_bgra_png(&directory.join("grass-scorch.png"), &turf, 256, 256);
+        write_bgra_png(&directory.join("grass-soil-scorch.png"), &soil, 256, 256);
+    }
+
+    let region = |pixels: &[u8], x0: usize, y0: usize, x1: usize, y1: usize| {
+        let mut vegetation = 0usize;
+        let mut mineral = 0usize;
+        let mut transitions = 0usize;
+        let mut gradient = 0.0f32;
+        let mut lumas = Vec::new();
+        let classify = |x: usize, y: usize| {
+            let i = (y * 256 + x) * 4;
+            let blue = u16::from(pixels[i]);
+            let green = u16::from(pixels[i + 1]);
+            let red = u16::from(pixels[i + 2]);
+            let luma = (blue + green + red) as f32 / 3.0;
+            let class = if green > red + 8 && green > blue + 8 {
+                0
+            } else if red >= green && red > blue {
+                1
+            } else {
+                2
+            };
+            (class, luma)
+        };
+        for y in y0 + 1..y1 {
+            for x in x0 + 1..x1 {
+                let (pixel_class, luma) = classify(x, y);
+                vegetation += usize::from(pixel_class == 0);
+                mineral += usize::from(pixel_class == 1);
+                transitions += usize::from(pixel_class != classify(x - 1, y).0);
+                transitions += usize::from(pixel_class != classify(x, y - 1).0);
+                gradient += (luma - classify(x - 1, y).1).abs();
+                gradient += (luma - classify(x, y - 1).1).abs();
+                lumas.push(luma);
+            }
+        }
+        let samples = lumas.len() as f32;
+        let mean = lumas.iter().sum::<f32>() / samples;
+        let variance = lumas.iter().map(|luma| (luma - mean).powi(2)).sum::<f32>() / samples;
+        (
+            vegetation as f32 / samples,
+            mineral as f32 / samples,
+            transitions as f32 / (2.0 * samples),
+            gradient / (2.0 * samples),
+            variance.sqrt(),
+        )
+    };
+    let wound = region(&turf, 100, 100, 160, 165);
+    let apron = region(&turf, 70, 70, 190, 190);
+    let far = region(&turf, 200, 10, 240, 50);
+    let soil_wound = region(&soil, 100, 100, 160, 165);
+    assert!(
+        wound.0 < 0.75 && wound.0 > 0.20,
+        "turf wound vegetation fraction {} should be a torn mixture",
+        wound.0,
+    );
+    assert!(
+        wound.1 > 0.025,
+        "turf wound exposed-soil fraction {} is too low",
+        wound.1,
+    );
+    assert!(
+        soil_wound.1 > 0.80 && wound.1 < soil_wound.1,
+        "turf should expose soil without becoming the soil control: turf {}, soil {}",
+        wound.1,
+        soil_wound.1,
+    );
+    assert!(
+        apron.0 > 0.45 && apron.0 < 0.95 && apron.2 > 0.025,
+        "turf apron vegetation/mineral/transition fractions {apron:?}",
+    );
+    assert!(
+        wound.2 > 0.03 && wound.3 > far.3 * 1.1 && apron.4 > far.4 + 1.0,
+        "turf wound/apron/far detail {wound:?} {apron:?} {far:?}",
+    );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
 fn concrete_scorch_fractures_are_actual_pixels_and_classic_is_unchanged() {
     let (device, queue) = terrain_pixel_device();
     let transform = Mat4::from_cols_array_2d(&[
