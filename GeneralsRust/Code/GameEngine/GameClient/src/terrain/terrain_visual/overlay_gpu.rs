@@ -1422,6 +1422,9 @@ impl TerrainVisualImpl {
                     pass.set_pipeline(river_pipeline);
                     pass.set_bind_group(0, camera_bg, &[]);
                     pass.set_bind_group(1, river_bg, &[]);
+                    if let Some(memory) = self.ground_memory_binding() {
+                        pass.set_bind_group(2, memory, &[]);
+                    }
                     started = true;
                 }
                 pass.set_vertex_buffer(0, mesh.vertex_slice());
@@ -1456,7 +1459,10 @@ impl TerrainVisualImpl {
                     pass.set_pipeline(trapezoid_pipeline);
                     pass.set_bind_group(0, camera_bg, &[]);
                     pass.set_bind_group(1, trapezoid_bg, &[]);
-                    pass.set_bind_group(2, shroud, &[]);
+                    if let Some(memory) = self.ground_memory_binding() {
+                        pass.set_bind_group(2, memory, &[]);
+                    }
+                    pass.set_bind_group(3, shroud, &[]);
                     started = true;
                 }
                 pass.set_vertex_buffer(0, mesh.vertex_slice());

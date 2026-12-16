@@ -790,6 +790,17 @@ mod owned_info_tests {
         ground: bool,
         artwork: FieldShader,
     ) -> ParticleSystem {
+        impact_sprite_with_size(name, texture, blend, ground, artwork, 10.)
+    }
+
+    fn impact_sprite_with_size(
+        name: &str,
+        texture: &str,
+        blend: ParticleShaderType,
+        ground: bool,
+        artwork: FieldShader,
+        size: f32,
+    ) -> ParticleSystem {
         let mut template = ParticleSystemTemplate::new(name.into());
         template.artwork_shader = artwork;
         let info = template.info_mut();
@@ -797,13 +808,14 @@ mod owned_info_tests {
         info.particle_type = ParticleType::Particle;
         info.shader_type = blend;
         info.is_ground_aligned = ground;
-        info.start_size.min = 10.;
-        info.start_size.max = 10.;
-        let mut system = ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        info.start_size.min = size;
+        info.start_size.max = size;
+        let mut system =
+            ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
         let mut particle = Particle::new(&ParticleInfo::default(), 7, 60);
         particle.lifetime = 100;
         particle.lifetime_left = 75;
-        particle.size = 10.;
+        particle.size = size;
         particle.position = Vec3::new(3., 5., 7.);
         system.push_particle(particle);
         system
@@ -1327,6 +1339,130 @@ mod owned_info_tests {
             assert_eq!(draw(name, 0, Sand, true, false), draw(name, 30, Stone, true, false));
         }
         assert!(draw("InfantryMortarDust", 0, Sand, false, false).color[3] == 0.);
+    }
+
+    #[test]
+    fn water_impact_expands_a_ripple_from_the_waterline() {
+        let ring_sized = |size: f32, ticks: u32| {
+            let mut system = impact_sprite_with_size(
+                "MortarDust",
+                "EXSmokePuff.tga",
+                ParticleShaderType::Alpha,
+                false,
+                FieldShader::Classic,
+                size,
+            );
+            {
+                let particle = &mut system.particles_mut()[0];
+                particle.personality = 6;
+                particle.create_timestamp = 0;
+                particle.lifetime = 100;
+                particle.lifetime_left = 100 - ticks;
+            }
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system],
+                &ParticleUniforms::default(),
+                false,
+                &mut |_, _| panic!("unexpected RNG"),
+            );
+            frame.apply_impact_contacts(|_| {
+                (crate::terrain::scorch_mesh::ImpactSurface::Sand, Some(10.))
+            });
+            frame.batches
+        };
+        let ring_at = |ticks| ring_sized(10., ticks);
+        let early_batch = ring_at(4);
+        assert_eq!(early_batch.len(), 3);
+        let mist = &early_batch[1];
+        assert_eq!(mist.shader_type, ParticleShaderType::Alpha);
+        assert!(matches!(mist.field, FieldShader::Spray { .. }));
+        assert_eq!(mist.texture_name, "EXWater05.tga");
+        assert_eq!(mist.vertices.len(), 1);
+        assert!(mist.vertices[0].color[3] > 0.);
+        let ripple = &early_batch[2];
+        let early = ripple.vertices[0];
+        assert_eq!(ripple.shader_type, ParticleShaderType::Additive);
+        assert!(matches!(ripple.field, FieldShader::Ripple { .. }));
+        assert_eq!(ripple.texture_name, "EXShockWav.tga");
+        assert_eq!(early.billboard, 0.);
+        assert!(early.position[2] > 10. && early.position[2] < 10.2);
+        let late = ring_at(20)[2].vertices[0];
+        assert!(late.size[0] > early.size[0]);
+        assert!(late.alpha < early.alpha);
+        assert_eq!(ring_at(16), ring_at(16));
+        // Larger authored shells carry the pressure wave farther. Duration
+        // scales with reach, so the wave speed stays constant.
+        let small_shell = ring_sized(8., 20)[2].vertices[0];
+        let large_shell = ring_sized(16., 20)[2].vertices[0];
+        assert!(large_shell.size[0] > small_shell.size[0] * 1.1);
+        assert!(
+            ring_sized(16., 60)
+                .iter()
+                .any(|batch| matches!(batch.field, FieldShader::Ripple { .. }))
+        );
+        let expired = ring_at(60);
+        assert_eq!(expired.len(), 2);
+        assert!(
+            !expired
+                .iter()
+                .any(|batch| matches!(batch.field, FieldShader::Ripple { .. }))
+        );
+    }
+
+    #[test]
+    fn water_impact_detail_is_bounded_by_sprite_preferences() {
+        let draw = |original: bool, gentle: bool| {
+            let mut system = impact_sprite(
+                "MortarDust",
+                "EXSmokePuff.tga",
+                ParticleShaderType::Alpha,
+                false,
+            );
+            {
+                let particle = &mut system.particles_mut()[0];
+                particle.create_timestamp = 0;
+                particle.lifetime = 100;
+                particle.lifetime_left = 94;
+                particle.alpha = 0.8;
+            }
+            let mut frame = ParticleRenderFrame::prepare_owned(
+                &[&system],
+                &ParticleUniforms::default(),
+                false,
+                &mut |_, _| panic!("unexpected RNG"),
+            );
+            // Production applies display preferences before resolving impacts.
+            frame.apply_sprite_preferences(original, gentle);
+            frame.apply_impact_contacts(|_| {
+                (crate::terrain::scorch_mesh::ImpactSurface::Sand, Some(10.))
+            });
+            frame.batches
+        };
+        let enhanced = draw(false, false);
+        assert_eq!(enhanced.len(), 3);
+        assert!(
+            enhanced
+                .iter()
+                .any(|batch| matches!(batch.field, FieldShader::Ripple { .. }))
+        );
+        let original = draw(true, false);
+        assert_eq!(original.len(), 1);
+        assert!(!original.iter().any(|batch| matches!(
+            batch.field,
+            FieldShader::Spray { .. } | FieldShader::Ripple { .. }
+        )));
+        let gentle = draw(false, true);
+        assert_eq!(gentle.len(), 3);
+        let energetic = enhanced
+            .iter()
+            .find(|batch| matches!(batch.field, FieldShader::Ripple { .. }))
+            .unwrap();
+        let reduced = gentle
+            .iter()
+            .find(|batch| matches!(batch.field, FieldShader::Ripple { .. }))
+            .unwrap();
+        assert!(reduced.vertices[0].alpha < energetic.vertices[0].alpha);
+        assert!(reduced.vertices[0].size[0] < energetic.vertices[0].size[0]);
     }
 
     #[test]
@@ -1976,7 +2112,7 @@ impl ParticleRenderFrame {
         let field = impact::Overlap::collect(&self.batches);
         for i in 0..self.batches.len() {
             let batch = &mut self.batches[i];
-            if let Some(cloud) = batch.resolve_impact(field.neighbors(batch), &sample) {
+            for cloud in batch.resolve_impact(field.neighbors(batch), &sample) {
                 self.particles_rendered += cloud.vertices.len();
                 self.batches.push(cloud);
             }
@@ -2083,6 +2219,227 @@ impl ParticleRenderFrame {
         self.preloaded_texture_assets = names;
         self
     }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+#[ignore = "requires a native GPU adapter"]
+fn water_impact_ripple_expands_on_native_gpu() {
+    use crate::system::particle_sys::ParticleInfo;
+    use wgpu::*;
+    crate::test_support::ensure_ambient_host();
+    if let Some(base) = std::env::var_os("GENERALS_BASE_DIR") {
+        use game_engine::common::system::big_file_system::BigArchiveBackend;
+        use game_engine::common::system::file_system::{FileSystemBackend, get_file_system};
+        let fs = get_file_system();
+        let mut files = fs.lock().unwrap();
+        let big = files.ensure_backend(BigArchiveBackend::new);
+        if let Some(zh) = std::env::var_os("GENERALS_RETAIL_CONTENT_ROOT") {
+            big.add_search_path(zh);
+        }
+        big.add_search_path(base);
+        big.init();
+    }
+    let instance = Instance::default();
+    let adapter = pollster::block_on(instance.request_adapter(&Default::default())).unwrap();
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let (device, queue) = (Arc::new(device), Arc::new(queue));
+    let format = TextureFormat::Rgba8Unorm;
+    let mut renderer = ParticleRenderer::new(device.clone(), queue.clone(), format).unwrap();
+    for texture in [
+        "EXSmokePuff.tga",
+        "EXWater04.tga",
+        "EXWater05.tga",
+        "EXShockWav.tga",
+    ] {
+        renderer.ensure_authored_texture_loaded(texture);
+        assert!(
+            renderer.retail_field_textures.contains(texture),
+            "{texture} missing"
+        );
+    }
+    let size = Extent3d {
+        width: 256,
+        height: 256,
+        depth_or_array_layers: 1,
+    };
+    let color = device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format,
+        usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let depth = device.create_texture(&TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: TextureDimension::D2,
+        format: ww3d_gpu::SCENE_DEPTH_FORMAT,
+        usage: TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let projection = Mat4::orthographic_rh(-80., 80., -80., 80., -30., 30.).to_cols_array_2d();
+    let mut render = |ticks: u32, ripple_only: bool, clear: Color| {
+        let mut template = ParticleSystemTemplate::new("MortarDust".into());
+        let info = template.info_mut();
+        info.particle_type = ParticleType::Particle;
+        info.shader_type = ParticleShaderType::Alpha;
+        info.particle_type_name = "EXSmokePuff.tga".into();
+        info.start_size.min = 8.;
+        info.start_size.max = 8.;
+        let mut system =
+            ParticleSystem::new_with_random(Arc::new(template), 1, false, &mut |lo, _| lo);
+        for (i, personality) in [1, 2, 3, 4, 5, 6, 7, 8].into_iter().enumerate() {
+            let mut particle = Particle::new(&ParticleInfo::default(), personality, 0);
+            particle.lifetime = 100;
+            particle.lifetime_left = 100 - ticks;
+            let angle = personality as f32 * 0.77;
+            let radius = 1.4 + 1.1 * (i % 3) as f32;
+            particle.position = Vec3::new(
+                angle.cos() * radius,
+                angle.sin() * radius * 0.7,
+                -3. + 0.3 * i as f32,
+            );
+            particle.size = 8.;
+            particle.alpha = 0.8;
+            system.push_particle(particle);
+        }
+        let uniforms = ParticleUniforms {
+            source_z_up: 1,
+            projection_matrix: projection,
+            ..Default::default()
+        };
+        let mut frame =
+            ParticleRenderFrame::prepare_owned(&[&system], &uniforms, false, &mut |lo, _| lo);
+        frame.apply_impact_contacts(|_| {
+            (crate::terrain::scorch_mesh::ImpactSurface::Sand, Some(0.))
+        });
+        assert_eq!(frame.batches.len(), 4);
+        if ripple_only {
+            frame
+                .batches
+                .retain(|batch| matches!(batch.field, FieldShader::Ripple { .. }));
+        }
+        let mut encoder = device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&RenderPassDescriptor {
+                label: None,
+                color_attachments: &[Some(RenderPassColorAttachment {
+                    view: &color.create_view(&Default::default()),
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: Operations {
+                        load: LoadOp::Clear(clear),
+                        store: StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: Some(RenderPassDepthStencilAttachment {
+                    view: &depth.create_view(&Default::default()),
+                    depth_ops: Some(Operations {
+                        load: LoadOp::Clear(1.),
+                        store: StoreOp::Store,
+                    }),
+                    stencil_ops: None,
+                }),
+                ..Default::default()
+            });
+            renderer.render_prepared_particles(&mut pass, &frame);
+        }
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: None,
+            size: 256 * 1024,
+            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            color.as_image_copy(),
+            TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(1024),
+                    rows_per_image: None,
+                },
+            },
+            size,
+        );
+        queue.submit([encoder.finish()]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        buffer
+            .slice(..)
+            .map_async(MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        rx.recv().unwrap().unwrap();
+        buffer.slice(..).get_mapped_range().unwrap().to_vec()
+    };
+    let early = render(4, true, Color::BLACK);
+    let late = render(20, true, Color::BLACK);
+    assert_eq!(early, render(4, true, Color::BLACK));
+    if let Some(dir) = std::env::var_os("WATER_IMPACT_REVIEW_DIR") {
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::path::Path::new(&dir);
+        image::save_buffer(
+            dir.join("water-ripple-early.png"),
+            &early,
+            256,
+            256,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+        image::save_buffer(
+            dir.join("water-ripple-late.png"),
+            &late,
+            256,
+            256,
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+        let water = Color {
+            r: 0.025,
+            g: 0.10,
+            b: 0.18,
+            a: 1.0,
+        };
+        for ticks in [6, 20] {
+            let scene = render(ticks, false, water);
+            image::save_buffer(
+                dir.join(format!("water-impact-{ticks}.png")),
+                &scene,
+                256,
+                256,
+                image::ColorType::Rgba8,
+            )
+            .unwrap();
+        }
+    }
+    let footprint = |pixels: &[u8]| {
+        let lit: Vec<usize> = pixels
+            .chunks_exact(4)
+            .enumerate()
+            .filter_map(|(i, px)| {
+                (u16::from(px[0]) + u16::from(px[1]) + u16::from(px[2]) > 8).then_some(i)
+            })
+            .collect();
+        let width = lit
+            .iter()
+            .map(|i| i % 256)
+            .max()
+            .unwrap_or(0)
+            .saturating_sub(lit.iter().map(|i| i % 256).min().unwrap_or(0));
+        (lit.len(), width)
+    };
+    let (early_count, early_width) = footprint(&early);
+    let (late_count, late_width) = footprint(&late);
+    assert!(early_count > 50, "early ripple is invisible: {early_count}");
+    assert!(
+        late_width > early_width + 12,
+        "ripple did not expand: {early_width} -> {late_width}"
+    );
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

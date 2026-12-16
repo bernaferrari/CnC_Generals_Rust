@@ -41,8 +41,8 @@ impl PreparedParticleBatch {
         &mut self,
         neighbors: f32,
         sample: &impl Fn(Vec3) -> (ImpactSurface, Option<f32>),
-    ) -> Option<Self> {
-        let mut spray = None;
+    ) -> Vec<Self> {
+        let mut generated = Vec::new();
         // Share optical coverage across coincident sources. The envelope
         // grows toward a limit even when the entire scene converges here.
         let scale = 1. + 0.48 * neighbors / (2. + neighbors);
@@ -64,13 +64,17 @@ impl PreparedParticleBatch {
                 let (surface, water) = sample(origin);
                 let soil = Soil::at(surface);
                 if let Some(age) = burst_age.filter(|_| water.is_none()) {
-                    spray = soil.entrained_dust(&self.vertices, origin, age, scale, coverage);
+                    if let Some(cloud) =
+                        soil.entrained_dust(&self.vertices, origin, age, scale, coverage)
+                    {
+                        generated.push(cloud);
+                    }
                 }
                 soil.grains(&mut self.vertices, water);
                 Some(Impact::Solid)
             }
             Some(Impact::Dust(dust)) => {
-                dust.apply(&mut self.vertices, scale, coverage, sample);
+                generated.extend(dust.apply(&mut self.vertices, scale, coverage, sample));
                 Some(Impact::Suspended)
             }
             Some(Impact::Metal { max_size }) => {
@@ -79,7 +83,7 @@ impl PreparedParticleBatch {
             }
             ready => ready,
         };
-        spray
+        generated
     }
 }
 
@@ -301,6 +305,7 @@ pub(super) struct ImpactDust {
     origin: Vec3,
     ticks: u32,
     pub(super) explosive: bool,
+    energy: f32,
 }
 
 impl ImpactDust {
@@ -333,6 +338,8 @@ impl ImpactDust {
             .wrapping_sub(system.start_frame())
             .saturating_add(p.lifetime.saturating_sub(p.lifetime_left));
         let pos = system.position();
+        let size = system.info().start_size;
+        let authored_size = size.max.max(size.min).max(0.1);
         Some(Self {
             origin: pos,
             ticks,
@@ -340,6 +347,10 @@ impl ImpactDust {
                 .template()
                 .name()
                 .eq_ignore_ascii_case("InfantryMortarDust"),
+            // Ring energy follows the authored shell scale rather than object
+            // identity. Size is already the shared authoring input for Mortar
+            // and the larger barrage dust systems.
+            energy: (authored_size / 8.).sqrt().clamp(0.55, 1.45),
         })
     }
 
@@ -349,7 +360,7 @@ impl ImpactDust {
         scale: f32,
         coverage: f32,
         sample: &impl Fn(Vec3) -> (ImpactSurface, Option<f32>),
-    ) {
+    ) -> Vec<PreparedParticleBatch> {
         let (surface, water) = sample(self.origin);
         let soil = Soil::at(surface);
         let t = self.ticks as f32;
@@ -368,7 +379,7 @@ impl ImpactDust {
         let impulse = (heat * 2.5 + pressure) / overlap;
         // Dense emitters should add texture without whitening the whole scene.
         let transparency = (3. / overlap).min(1.);
-        for v in vertices {
+        for v in &mut *vertices {
             let [seed, variation, age, ..] = v.uv_rect;
             let cooled = Vec3::from(soil.tint) * (0.77 + 0.34 * seed);
             // The procedural material reads heat from the spare tint alpha.
@@ -380,12 +391,37 @@ impl ImpactDust {
             v.alpha = load * v.alpha * (1. - age.clamp(0., 1.)).sqrt() * transparency + impulse;
             if let Some(level) = water {
                 // Foam rises from the waterline, never from the submerged bed.
+                // Coarse droplets make the brief vertical splash; the fine
+                // fraction spreads as a lower mist sheet and outlives it.
                 let splash = pressure * (0.62 + variation);
                 let clearance = (v.position[2] - self.origin.z).max(0.);
-                v.position[2] = level + clearance + width * splash;
-                v.size = [width * 0.81, width * (1. + splash)];
-                v.color = [0.78, 0.91, 1., heat * heat];
-                v.alpha = (v.alpha + splash / overlap) * (1. - age * 2.8).max(0.);
+                if seed < 0.55 {
+                    v.position[2] = level + clearance + width * splash;
+                    v.size = [width * 0.81, width * (1. + splash)];
+                    v.color = [0.78, 0.91, 1., heat * heat];
+                    v.alpha = (v.alpha + splash / overlap) * (1. - age * 2.8).max(0.);
+                } else {
+                    let drift = glam::Vec2::new(
+                        v.position[0] - self.origin.x,
+                        v.position[1] - self.origin.y,
+                    );
+                    let reach = width * (0.28 + 0.48 * age) * (0.5 + variation);
+                    let direction = if drift.length_squared() > 0.001 {
+                        drift.normalize()
+                    } else {
+                        glam::Vec2::from_angle(seed * std::f32::consts::TAU)
+                    };
+                    v.position[0] += direction.x * reach;
+                    v.position[1] += direction.y * reach;
+                    v.position[2] = level + clearance * 0.25 + width * (0.10 + 0.08 * variation);
+                    v.size = [
+                        width * (1.08 + 0.46 * age),
+                        width * (0.22 + 0.16 * variation),
+                    ];
+                    v.color = [0.82, 0.94, 1., heat * heat * 0.4];
+                    v.alpha = (v.alpha * (0.42 + 0.22 * variation) + splash * 0.22 / overlap)
+                        * (1. - age * 1.25).max(0.);
+                }
             }
             if water.is_none() && self.explosive {
                 // Dust and grain-derived fines occupy the same air. Keep
@@ -396,6 +432,184 @@ impl ImpactDust {
             }
             v.alpha *= coverage;
         }
+        let Some(level) = water else {
+            return Vec::new();
+        };
+        let mut generated = Vec::new();
+        if let Some(foam) = self.water_foam(vertices, heat, scale) {
+            generated.push(foam);
+        }
+        if let Some(mist) = self.water_mist(vertices, heat, scale) {
+            generated.push(mist);
+        }
+        if let Some(ripple) = self.expanding_ripple(level, scale, coverage) {
+            generated.push(ripple);
+        }
+        generated
+    }
+
+    /// Coarse foam keeps the sharp droplet detail that a smoke puff cannot
+    /// provide. The soft blue smoke underneath remains the continuous volume;
+    /// this layer is the bright, broken water material flying through it.
+    fn water_foam(
+        &self,
+        vertices: &[ParticleVertex],
+        heat: f32,
+        scale: f32,
+    ) -> Option<PreparedParticleBatch> {
+        let strength = if self.explosive { 1. } else { 0.55 };
+        let density = (0.42 + 0.30 * heat) * strength;
+        let mut foam = Vec::new();
+        for source in vertices.iter().filter(|v| v.uv_rect[0] < 0.55 && v.alpha > 0.005) {
+            let seed = source.uv_rect[0];
+            let variation = source.uv_rect[1];
+            let mut v = *source;
+            let scatter = seed * std::f32::consts::TAU + variation;
+            v.position[0] += scatter.cos() * source.size[0] * 0.035;
+            v.position[1] += scatter.sin() * source.size[0] * 0.035;
+            v.position[2] += source.size[1] * (0.015 + 0.025 * variation);
+            v.rotation += 0.9 * (variation - 0.5);
+            v.uv_rect[0] = (seed + 0.37).fract();
+            v.size = [
+                source.size[0] * (0.58 + 0.20 * variation) * scale.sqrt(),
+                source.size[1] * (0.66 + 0.18 * seed),
+            ];
+            v.color = [0.86, 1.0, 1.08, density];
+            v.alpha *= 0.26 + 0.15 * variation;
+            foam.push(v);
+        }
+        (!foam.is_empty()).then(|| PreparedParticleBatch {
+            impact: None,
+            plume_base: None,
+            heat: None,
+            emits_heat: false,
+            shader_type: ParticleShaderType::Alpha,
+            field: FieldShader::Spray {
+                motion: 1.,
+                density: 1.,
+            },
+            verify_artwork: true,
+            texture_name: "EXWater04.tga".into(),
+            vertices: foam,
+        })
+    }
+
+    /// Fine droplets use the authored water-mist artwork instead of merely
+    /// tinting the soil smoke blue. They inherit the deterministic emission
+    /// phase and the coverage already applied to the coarse spray vertices.
+    fn water_mist(
+        &self,
+        vertices: &[ParticleVertex],
+        heat: f32,
+        scale: f32,
+    ) -> Option<PreparedParticleBatch> {
+        let strength = if self.explosive { 1. } else { 0.55 };
+        let density = (0.34 + 0.28 * heat) * strength;
+        let mut mist = Vec::new();
+        for source in vertices.iter().filter(|v| v.uv_rect[0] >= 0.55 && v.alpha > 0.005) {
+            let seed = source.uv_rect[0];
+            let variation = source.uv_rect[1];
+            let mut v = *source;
+            let scatter = seed * std::f32::consts::TAU + variation + 1.7;
+            v.position[0] += scatter.cos() * source.size[0] * 0.030;
+            v.position[1] += scatter.sin() * source.size[0] * 0.030;
+            v.position[2] += source.size[0] * (0.025 + 0.035 * variation);
+            v.rotation += 1.2 * (seed - 0.5);
+            v.uv_rect[0] = (seed + 0.61).fract();
+            v.size = [
+                source.size[0] * (0.72 + 0.18 * variation) * scale.sqrt(),
+                source.size[1] * (1.15 + 0.25 * seed),
+            ];
+            v.color = [0.88, 1.0, 1.04, density];
+            v.alpha *= 0.24 + 0.13 * variation;
+            mist.push(v);
+        }
+        (!mist.is_empty()).then(|| PreparedParticleBatch {
+            impact: None,
+            plume_base: None,
+            heat: None,
+            emits_heat: false,
+            shader_type: ParticleShaderType::Alpha,
+            field: FieldShader::Spray {
+                motion: 1.,
+                density: 1.,
+            },
+            verify_artwork: true,
+            texture_name: "EXWater05.tga".into(),
+            vertices: mist,
+        })
+    }
+
+    /// A pressure ring belongs to the exposed water plane even when the
+    /// explosion and its light are centered at the submerged bed. Expansion
+    /// uses the emission clock, not a draw count or additional RNG.
+    fn expanding_ripple(
+        &self,
+        level: f32,
+        scale: f32,
+        coverage: f32,
+    ) -> Option<PreparedParticleBatch> {
+        let wave_scale = if self.explosive { self.energy } else { 0.55 };
+        let duration = 48. * wave_scale;
+        let event_age = self.ticks as f32 / duration;
+        if !(0. ..1.).contains(&event_age) {
+            return None;
+        }
+        let strength = if self.explosive { 1. } else { 0.55 };
+        let reach = (20. + 12. * scale) * wave_scale;
+        let seed = (self.origin.x * 0.037 + self.origin.y * 0.051).rem_euclid(1.);
+        let mut vertices = Vec::new();
+        for lane in 0..2u32 {
+            let lag = lane as f32 * 0.18;
+            let age = ((event_age - lag) / (1. - lag)).clamp(0., 1.);
+            let expansion = 1. - (1. - age).powi(2);
+            let radius = reach * (0.16 + 0.84 * expansion);
+            let fade_in = ((age / 0.08).min(1.)).powi(2) * (3. - 2. * (age / 0.08).min(1.));
+            // The ripple shader and additive blend both apply coverage. Keep
+            // the peak near one and use a slower optical decay so the expanding
+            // crest remains a water highlight rather than disappearing mid-ring.
+            let alpha = coverage
+                * strength
+                * if lane == 0 { 0.95 } else { 0.62 }
+                * fade_in
+                * (1. - age).powf(0.9);
+            if alpha <= 0.005 {
+                continue;
+            }
+            vertices.push(ParticleVertex {
+                position: [
+                    self.origin.x,
+                    self.origin.y,
+                    level + 0.12 + lane as f32 * 0.025,
+                ],
+                size: [radius * 2., radius * 2.],
+                color: [1.60, 1.90, 2.20, 1.],
+                uv_rect: [
+                    (seed + lane as f32 * 0.31).fract(),
+                    0.5 + lane as f32 * 0.11,
+                    age,
+                    coverage,
+                ],
+                rotation: seed * std::f32::consts::TAU + lane as f32 * 0.7,
+                alpha,
+                billboard: 0.,
+                ..Default::default()
+            });
+        }
+        (!vertices.is_empty()).then(|| PreparedParticleBatch {
+            impact: None,
+            plume_base: None,
+            heat: None,
+            emits_heat: false,
+            shader_type: ParticleShaderType::Additive,
+            field: FieldShader::Ripple {
+                motion: 1.,
+                density: 1.,
+            },
+            verify_artwork: true,
+            texture_name: "EXShockWav.tga".into(),
+            vertices,
+        })
     }
 }
 
@@ -485,6 +699,45 @@ mod tests {
         p.resting_normal = None;
         p.velocity.z = -1.;
         assert_eq!(sample(&p, 2, 0.).0, 1.);
+    }
+
+    #[test]
+    fn water_impact_separates_foam_droplets_from_lingering_mist() {
+        let dust = ImpactDust {
+            origin: Vec3::ZERO,
+            ticks: 6,
+            explosive: true,
+            energy: 1.,
+        };
+        let vertex = |seed, particle_age| ParticleVertex {
+            position: [2., 0., 11.],
+            size: [8., 8.],
+            color: [0.5, 0.5, 0.5, 1.],
+            uv_rect: [seed, 0.4, particle_age, 1.],
+            alpha: 0.6,
+            billboard: 1.,
+            ..Default::default()
+        };
+        let mut vertices = vec![vertex(0.2, 0.2), vertex(0.8, 0.2)];
+        let generated = dust.apply(&mut vertices, 1., 1., &|_| (ImpactSurface::Sand, Some(10.)));
+        assert_eq!(generated.len(), 3);
+        assert_eq!(generated[0].texture_name, "EXWater04.tga");
+        assert_eq!(generated[1].texture_name, "EXWater05.tga");
+        assert_eq!(generated[2].texture_name, "EXShockWav.tga");
+        assert_eq!(generated[0].vertices.len(), 1);
+        assert_eq!(generated[1].vertices.len(), 1);
+        let mut vertices = vec![vertex(0.2, 0.45), vertex(0.8, 0.45)];
+        let generated = dust.apply(&mut vertices, 1., 1., &|_| (ImpactSurface::Sand, Some(10.)));
+        assert_eq!(generated.len(), 2, "expired droplets do not retain an empty foam batch");
+        assert_eq!(generated[0].texture_name, "EXWater05.tga");
+        assert_eq!(generated[1].texture_name, "EXShockWav.tga");
+        let droplet = vertices[0];
+        let mist = vertices[1];
+        assert!(droplet.position[2] > mist.position[2]);
+        assert!(mist.size[0] > droplet.size[0]);
+        assert!(mist.size[1] < droplet.size[1] * 0.5);
+        assert_eq!(droplet.alpha, 0.);
+        assert!(mist.alpha > 0., "fine mist should outlive the splash");
     }
 
     #[test]

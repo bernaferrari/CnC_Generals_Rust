@@ -480,6 +480,8 @@ mod tests {
         let mark = |x: f32| ScorchMark { location: [x, 64., 0.], radius: 16., scorch_type: 0 };
         let bank = Vec2::new(144., 64.);
         env.record_marks(&[mark(120.)], |_| Receiver::Terrain);
+        assert!(env.field.sample(Vec2::new(120., 64.)).disturbance > 0.2,
+            "the exposed water remembers the pressure wave");
         assert!(env.field.sample(bank).wetness > 0.45, "spray reaches the beach");
         assert_eq!(env.impact_surface(bank, S::Sand), S::Soil, "wet sand clumps");
         let mut dry = WorldEnvironment::default();

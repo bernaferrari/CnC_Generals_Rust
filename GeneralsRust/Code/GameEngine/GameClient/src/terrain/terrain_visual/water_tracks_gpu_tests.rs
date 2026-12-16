@@ -663,6 +663,71 @@ fn water_shroud_preserves_the_trapezoid_background_before_alpha_blend() {
 
 #[test]
 #[ignore = "requires a serialized native GPU"]
+fn ground_memory_churns_both_water_paths_and_leaves_classic_unchanged() {
+    use game_engine::common::common_services::{CommonServices, with_common_services};
+    let common = Arc::new(CommonServices::new());
+    with_common_services(&common, || {
+        let (device, queue) = native_water_test_device();
+        let mut visual = TerrainVisualImpl::new();
+        admit_water_diffuse_test_presentation(&mut visual);
+        visual
+            .init_gpu_resources(device.clone(), queue.clone())
+            .unwrap();
+        visual.water_texture = Some(TerrainVisualImpl::create_solid_rgba_texture(
+            &device,
+            &queue,
+            [96, 128, 160, 255],
+            "water memory",
+        ));
+        visual.ensure_water_materials(&device);
+        let draw = |visual: &mut TerrainVisualImpl, detail: bool| {
+            visual.set_surface_detail(detail, false);
+            set_water_test_eye(
+                visual,
+                &device,
+                Vec2::ZERO,
+                Vec2::splat(80.),
+                Vec3::new(40., 105., 40.),
+            );
+            read_water_pixels(visual, &device, &queue, true)
+        };
+        let mut ground = generals_sim::environment::EnvironmentField::new(Vec2::ZERO, 80., 80.);
+        ground.set_materials(|_| generals_sim::material::Material::Water);
+        ground.blast(Vec2::new(40., 40.), 18., 1.);
+        for is_river in [false, true] {
+            visual.set_map_water_areas(vec![TerrainWaterArea {
+                points: vec![[0., 5., 0.], [80., 5., 0.], [80., 5., 80.], [0., 5., 80.]],
+                is_river,
+                river_start: 0,
+            }]);
+            let enhanced_still = draw(&mut visual, true);
+            let classic_still = draw(&mut visual, false);
+            visual.set_surface_detail(true, false);
+            visual.sync_ground_memory(Some(&ground));
+            let enhanced_churned = draw(&mut visual, true);
+            assert_ne!(enhanced_churned, enhanced_still, "is_river {is_river}");
+            assert_eq!(
+                enhanced_churned[..4],
+                enhanced_still[..4],
+                "is_river {is_river}"
+            );
+            assert_eq!(
+                draw(&mut visual, false),
+                classic_still,
+                "is_river {is_river}"
+            );
+            visual.sync_ground_memory(None);
+            assert_eq!(
+                draw(&mut visual, true),
+                enhanced_still,
+                "is_river {is_river}"
+            );
+        }
+    });
+}
+
+#[test]
+#[ignore = "requires a serialized native GPU"]
 fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
     use crate::fx_list::{DisplayLightPulse, DisplayLightScene};
     use game_engine::common::common_services::{CommonServices, with_common_services};
@@ -687,6 +752,18 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
             read_water_pixels(visual, &device, &queue, true)
         };
         let still = draw(&mut visual, true);
+        // Explosions remember disturbance in water cells even when their
+        // light has faded. Polygon water reads that shared memory as churn
+        // and foam; removing the field restores the undisturbed surface.
+        let mut ground = generals_sim::environment::EnvironmentField::new(Vec2::ZERO, 80., 80.);
+        ground.set_materials(|_| generals_sim::material::Material::Water);
+        ground.blast(Vec2::new(40., 40.), 18., 1.);
+        visual.sync_ground_memory(Some(&ground));
+        let churned = draw(&mut visual, true);
+        assert_ne!(churned, still);
+        assert_eq!(churned[..4], still[..4]);
+        visual.sync_ground_memory(None);
+        assert_eq!(draw(&mut visual, true), still);
         let mut scene = DisplayLightScene::default();
         assert!(scene.create_pulse(DisplayLightPulse {
             pos: [40., 40., 6.], color: [1., 0., 0.],

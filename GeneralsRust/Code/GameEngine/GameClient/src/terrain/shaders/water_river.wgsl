@@ -70,11 +70,11 @@ fn water_column(p: vec3f) -> vec3f {
     return vec3f(slope * (river.bed.x * river.bed.w), max(0., p.y - (river.bed.z + h * river.bed.w)));
 }
 
-@group(2) @binding(0)
+@group(3) @binding(0)
 var shroud_texture: texture_2d<f32>;
-@group(2) @binding(1)
+@group(3) @binding(1)
 var shroud_sampler: sampler;
-@group(2) @binding(2)
+@group(3) @binding(2)
 var<uniform> shroud: ShroudParams;
 
 @vertex
@@ -101,9 +101,15 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
     var uv = in.tex_coords;
     var weight = 0.30;
     var swell = vec3f(0.0);
+    var churn = 0.0;
+    var rings = vec2f(0.0);
     var wave_uv_b = in.tex_coords * 0.73 + vec2f(river.river_v_origin * -0.18, river.river_v_origin * 0.22);
     if ((flags & 4) != 0) {
         let time = select(0.0, camera.time, (flags & 8) != 0);
+        let p = in.world_position.xz;
+        churn = water_churn(p);
+        rings = vec2f(sin(dot(p, vec2f(0.37, 0.29)) - time * 4.7),
+                      sin(dot(p, vec2f(-0.23, 0.44)) - time * 3.9));
         swell = water_swell(in.world_position.xz, time);
         var depth = in.depth;
         var coverage = in.alpha;
@@ -115,9 +121,10 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             coverage = river.shore.y * smoothstep(0., river.shore.x, depth);
         }
         let flow = water_flow(in.world_position, depth, swell);
-        swell = vec3f(swell.xy - 0.047 * flow.xy, swell.z);
+        swell = vec3f(swell.xy - 0.047 * flow.xy + 0.03 * churn * rings, swell.z);
         if (river.is_trapezoid > 0.5) {
-            let surface = wind_sea(in.world_position.xz, time, swell, flow);
+            var surface = wind_sea(in.world_position.xz, time, swell, flow);
+            surface.slope += 0.6 * churn * rings;
             let water = sea_albedo(river_texture, river_sampler, in.tex_coords, in.world_position.xz, swell);
             let lit = light_wind_sea(in.color * water.rgb, in.color,
                 camera.position.xyz - in.world_position, surface, depth, (flags & 16) != 0);
@@ -136,6 +143,13 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
             let foam = in.color * vec3f(0.78, 0.92, 0.93) * select(1., 0.28, (flags & 16) != 0);
             rgb = mix(rgb, foam, wash);
             opacity += (1. - opacity) * wash * saturate(water.a);
+            // Blasts, downwash and hulls remembered in the shared ground
+            // memory leave a broken foam patch after the initial ring passes.
+            let churned = smoothstep(0.15, 0.8, churn) * (0.55 + 0.45 * surface.detail);
+            let blast_foam = in.color * vec3f(0.86, 0.94, 0.96)
+                * select(1., 0.28, (flags & 16) != 0);
+            rgb = mix(rgb, blast_foam, 0.42 * churned);
+            opacity += (1. - opacity) * 0.22 * churned * saturate(water.a);
             return vec4f(rgb, opacity);
         }
         uv += swell.xy;
@@ -179,6 +193,10 @@ fn shade_water(in: VertexOutput) -> vec4<f32> {
         let facets = dot(t1.rgb * t2.rgb, vec3f(0.3333));
         let glint = smoothstep(0.37, 0.72, facets);
         rgb += in.color * (0.21 * glint + 0.23 * fringe * smoothstep(0.4, 0.72, t2.r));
+        let churned = smoothstep(0.15, 0.8, churn) * (0.45 + 0.55 * facets);
+        let foam = in.color * vec3f(0.84, 0.93, 0.95) * select(1., 0.28, (flags & 16) != 0);
+        rgb = mix(rgb, foam, 0.32 * churned);
+        alpha += (1. - alpha) * 0.16 * churned;
     }
     return vec4<f32>(rgb, alpha);
 }

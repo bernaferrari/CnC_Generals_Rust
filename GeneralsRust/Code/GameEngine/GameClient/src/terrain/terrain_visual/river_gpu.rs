@@ -172,7 +172,11 @@ impl TerrainVisualImpl {
         ));
         let river_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("JBA river pipeline layout"),
-            bind_group_layouts: &[Some(camera_layout.as_ref()), Some(bind_layout.as_ref())],
+            bind_group_layouts: &[
+                Some(camera_layout.as_ref()),
+                Some(bind_layout.as_ref()),
+                Some(ground_memory_layout.as_ref()),
+            ],
             immediate_size: 0,
         });
         let trapezoid_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -180,6 +184,7 @@ impl TerrainVisualImpl {
             bind_group_layouts: &[
                 Some(camera_layout.as_ref()),
                 Some(bind_layout.as_ref()),
+                Some(ground_memory_layout.as_ref()),
                 Some(shroud_layout.as_ref()),
             ],
             immediate_size: 0,
@@ -193,6 +198,8 @@ impl TerrainVisualImpl {
                     include_str!("../shaders/terrain_camera.wgsl"),
                     include_str!("../shaders/surface_flow.wgsl"),
                     include_str!("../shaders/water_swell.wgsl"),
+                    include_str!("../../shaders/ground_memory.wgsl"),
+                    include_str!("../shaders/water_churn.wgsl"),
                     include_str!("../shaders/water_river.wgsl"),
                 )
                 .into(),
