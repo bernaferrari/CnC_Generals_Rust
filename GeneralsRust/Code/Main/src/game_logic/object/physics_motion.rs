@@ -919,6 +919,17 @@ impl Object {
         desired_speed: f32,
         logic_frame: u32,
     ) -> f32 {
+        self.approach_brake_at_rate(on_path_dist, actual_speed, desired_speed, logic_frame, self.braking)
+    }
+
+    pub(in crate::game_logic) fn approach_brake_at_rate(
+        &mut self,
+        on_path_dist: f32,
+        actual_speed: f32,
+        desired_speed: f32,
+        logic_frame: u32,
+        braking: f32,
+    ) -> f32 {
         let decision = generals_sim::object::locomotor_motion::evaluate_approach_brake(
             generals_sim::object::locomotor_motion::ApproachBrakeFacts {
                 appearance: self.loco_appearance,
@@ -931,7 +942,7 @@ impl Object {
                 donut_timer: self.donut_timer,
                 no_slow_down_as_approaching_dest: self.no_slow_down_as_approaching_dest,
                 min_speed: self.min_speed,
-                braking: self.braking,
+                braking,
             },
         );
         self.is_braking = decision.is_braking;

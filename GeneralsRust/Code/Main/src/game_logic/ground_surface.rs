@@ -91,6 +91,31 @@ impl GroundSurface {
     }
 }
 
+impl super::Object {
+    /// Sample at the supported pose for this phase. Keep authored rates
+    /// on decks, in the air, and when no map materials were admitted.
+    pub(super) fn ground_grip(
+        &self,
+        rules: generals_sim::world_rules::MotionRules,
+        surface: Option<&GroundSurface>,
+        ground_y: f32,
+    ) -> f32 {
+        use super::LocomotorAppearance::{Motorcycle, Treads, WheelsFour};
+        use generals_sim::pathfinding::PathfindLayerEnum;
+        if rules.enhanced()
+            && let Some(map) = surface
+            && self.pathfind_layer == PathfindLayerEnum::Ground as u8
+            && matches!(self.loco_appearance, Motorcycle | WheelsFour | Treads)
+        {
+            let p = self.get_position();
+            if (p.y - ground_y).abs() < 0.05 && let Some(material) = map.at(p.x, p.z) {
+                return material.drive_grip();
+            }
+        }
+        1.
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -47,13 +47,13 @@ pub(super) struct TrafficPlan {
     pub(super) speed_limit: f32,
 }
 
-fn stopping_speed(o: &Object, distance: f32) -> f32 {
+fn stopping_speed(braking: f32, distance: f32) -> f32 {
     // Include a short headway so the final approach does not alternate
     // between full throttle and braking near a stationary bumper.
     if distance.is_infinite() {
         return f32::INFINITY;
     }
-    (2. * o.braking * distance).sqrt().min(distance / 0.25)
+    (2. * braking * distance).sqrt().min(distance / 0.25)
 }
 
 impl GameLogic {
@@ -133,7 +133,7 @@ impl GameLogic {
         (nearest, room)
     }
 
-    pub(super) fn traffic_plan(&self, o: &Object, goal: Vec3) -> Option<TrafficPlan> {
+    pub(super) fn traffic_plan(&self, o: &Object, goal: Vec3, braking: f32) -> Option<TrafficPlan> {
         if !self.motion_rules.enhanced() || !driver(o) || !collidable(o, self.frame) {
             return None;
         }
@@ -146,7 +146,7 @@ impl GameLogic {
         let pos = o.get_position();
         let length = body.span(forward);
         let (nearest, mut room) = self.road_clearance(o, body, forward);
-        let mut speed_limit = stopping_speed(o, room);
+        let mut speed_limit = stopping_speed(braking, room);
         let grid = &self.pathfinding_system.grid;
         let radii = glam::Vec2::new(body.half.x, body.half.z);
         let turn_contact = |start, heading: Vec3, distance| {
@@ -233,7 +233,7 @@ impl GameLogic {
             let spare = (along - clearance - 4. * width).max(0.);
             return Some(TrafficPlan {
                 heading: goal,
-                speed_limit: stopping_speed(o, room.min(spare * 0.5)),
+                speed_limit: stopping_speed(braking, room.min(spare * 0.5)),
             });
         }
         // A driver already in the passage has priority. Once the last
@@ -253,7 +253,7 @@ impl GameLogic {
             // Aim for the back of the queue when it is closer than the
             // entrance. Otherwise the last driver runs out of room to turn.
             room = room.min(((stop - pos).dot(forward) - 3. * body.half.x).max(0.));
-            speed_limit = stopping_speed(o, room);
+            speed_limit = stopping_speed(braking, room);
             let gap = (width * 1.22 + offset).max(0.);
             (1., (gap / (room * 0.7).max(width)).min(0.48))
         } else {

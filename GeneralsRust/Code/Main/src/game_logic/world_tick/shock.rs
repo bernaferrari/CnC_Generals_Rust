@@ -196,6 +196,8 @@ impl GameLogic {
         // registrations in order. Per-object work here cannot add or retire
         // Objects, so the sampled actors can be consumed as a subsequence.
         let mut physics_due = ground_heights.iter().peekable();
+        let surface = self.ground_surface.as_ref();
+        let rules = self.motion_rules;
         let frame = self.frame;
         let locomotors = self.locomotor_definitions.receiving();
         let events = &mut self.queued_audio_events;
@@ -216,8 +218,9 @@ impl GameLogic {
             if object.is_kind_of(KindOf::Infantry) {
                 object.observe_gait();
             }
-            if physics_due.next_if(|entry| entry.0 == id).is_some() {
-                object.integrate_physics_force_phase(frame);
+            if let Some((_, _, ground_y)) = physics_due.next_if(|entry| entry.0 == id) {
+                let grip = object.ground_grip(rules, surface, *ground_y);
+                object.integrate_force_with_grip(frame, grip);
             }
         });
         debug_assert!(physics_due.next().is_none());

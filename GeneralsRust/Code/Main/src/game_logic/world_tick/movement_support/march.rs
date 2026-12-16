@@ -22,7 +22,15 @@ impl MarchGoal {
 
 use super::arrival::Arrival;
 
+/// Fixed at the start of the march, including the traffic speed cap.
+#[derive(Clone, Copy)]
+struct DriveRates {
+    grip: f32,
+    braking: f32,
+}
+
 struct Approach {
+    rates: DriveRates,
     speed: f32,
     desired_angle: f32,
     on_path_dist: f32,
@@ -83,6 +91,7 @@ impl MarchGoal {
         direction: Vec3,
         dist: f32,
         departure: Option<HoverDeparture>,
+        rates: DriveRates,
     ) -> Approach {
         let Self {
             target_pos,
@@ -156,7 +165,7 @@ impl MarchGoal {
         if generals_sim::object::locomotor_motion::evaluate_far_braking_clear(
             on_path_dist,
             obj.effective_max_speed(),
-            obj.braking,
+            rates.braking,
         ) {
             obj.is_braking = false;
             obj.braking_factor = 1.0;
@@ -170,6 +179,7 @@ impl MarchGoal {
         }
 
         Approach {
+            rates,
             speed,
             desired_angle,
             on_path_dist,
@@ -519,6 +529,7 @@ impl GameLogic {
             return Ok(Step::Interrupted);
         };
 
+        let DriveRates { grip, braking } = approach.rates;
         let Steering::Drive {
             speed,
             desired_angle,
@@ -652,19 +663,7 @@ impl GameLogic {
             // the hull and its turret frame facing forwards.
             let heading = if back_into_post { -heading } else { heading };
             let force_direction = other_force_direction.unwrap_or(heading);
-            let mut accel = obj.effective_acceleration();
-            // Limit drive force at contact. Keep the authored stopping
-            // envelope used by path planning and the final arrival step.
-            if self.motion_rules.enhanced()
-                && obj.pathfind_layer == PathfindLayerEnum::Ground as u8
-                && matches!(obj.loco_appearance, LocomotorAppearance::Motorcycle
-                    | LocomotorAppearance::WheelsFour | LocomotorAppearance::Treads)
-                && (march_from.y - goal.ground_y).abs() < 0.05
-                && let Some(surface) = self.ground_surface.as_ref()
-                    .and_then(|map| map.at(march_from.x, march_from.z))
-            {
-                accel *= surface.drive_grip();
-            }
+            let accel = obj.effective_acceleration() * grip;
             // Host speed is dist/sec. C++ speedDelta is dist/frame
             // and m_vel += m_accel has no extra dt, so one host
             // frame adds min(A*dt, gap) along the force direction.
@@ -677,7 +676,7 @@ impl GameLogic {
                     signed_goal_speed: signed_speed,
                     forward_speed: forward,
                     acceleration: accel,
-                    braking: obj.braking,
+                    braking,
                     braking_factor: obj.braking_factor,
                     move_backwards,
                     dt,
@@ -758,6 +757,7 @@ impl MarchAim {
             ..
         } = *goal;
         let Approach {
+            rates: DriveRates { braking, .. },
             mut speed,
             mut desired_angle,
             on_path_dist,
@@ -819,7 +819,7 @@ impl MarchAim {
             && {
                 // A residual drift that can stop in one tick should not
                 // force a U-turn when the next parking goal is behind us.
-                let stop_speed = if rules.enhanced() { (obj.braking * dt).max(0.01) } else { 0.01 };
+                let stop_speed = if rules.enhanced() { (braking * dt).max(0.01) } else { 0.01 };
                 if obj.movement.velocity.x.hypot(obj.movement.velocity.z) < stop_speed {
                     delta.abs() > 2.0 * std::f32::consts::FRAC_PI_3
                 } else {
@@ -968,7 +968,7 @@ impl MarchAim {
             if move_backwards || back_into_post {
                 actual_speed = -actual_speed;
             }
-            speed = obj.apply_cpp_approach_brake(on_path_dist, actual_speed, speed, frame);
+            speed = obj.approach_brake_at_rate(on_path_dist, actual_speed, speed, frame, braking);
         }
 
         Steering::Drive {
@@ -1042,8 +1042,10 @@ impl GameLogic {
         if !(direction.length() > 0.) {
             return self.maintain_coincident_goal(id, &goal, outcome, travel_pass, effects);
         }
+        let grip = obj.ground_grip(self.motion_rules, self.ground_surface.as_ref(), goal.ground_y);
+        let rates = DriveRates { grip, braking: obj.braking * grip };
         let traffic = if angle_position_goal.is_none() {
-            self.traffic_plan(obj, direction)
+            self.traffic_plan(obj, direction, rates.braking)
         } else {
             None
         };
@@ -1059,7 +1061,7 @@ impl GameLogic {
         }
         let dist = horiz(current_pos, flat_target);
         let speed = traffic.as_ref().map_or(speed, |plan| speed.min(plan.speed_limit));
-        let approach = goal.approach(obj, speed, direction, dist, departure);
+        let approach = goal.approach(obj, speed, direction, dist, departure, rates);
         // C++ moveTowardsPositionLegs returns without scrubbing
         // velocity. Wheels, treads, and other do not check this.
         let goal_y = raw_goal_y.unwrap_or(target_pos.y);

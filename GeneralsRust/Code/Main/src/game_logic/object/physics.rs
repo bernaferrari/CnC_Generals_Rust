@@ -977,6 +977,10 @@ impl Object {
     /// C++ `getAcceleration()` returns `m_prevAccel` (previous frame). Store
     /// the current accel before zeroing so the visual calc can read it.
     pub(in crate::game_logic) fn integrate_physics_force_phase(&mut self, frame: u32) {
+        self.integrate_force_with_grip(frame, 1.);
+    }
+
+    pub(in crate::game_logic) fn integrate_force_with_grip(&mut self, frame: u32, grip: f32) {
         // PhysicsUpdate.cpp622: previous acceleration excludes this phase's
         // gravity/friction. HELD still clears accumulated acceleration.
         self.physics_previous_accel = self.physics_accel;
@@ -994,7 +998,7 @@ impl Object {
             };
             self.physics_accel.y += gravity;
         }
-        self.apply_frictional_forces(frame);
+        self.apply_contact_friction(frame, grip);
         self.integrate_physics_velocity();
     }
 
@@ -1139,6 +1143,10 @@ impl Object {
 
     /// C++ PhysicsBehavior::applyFrictionalForces residual (host XZ ground).
     pub fn apply_frictional_forces(&mut self, frame: u32) {
+        self.apply_contact_friction(frame, 1.);
+    }
+
+    fn apply_contact_friction(&mut self, frame: u32, grip: f32) {
         // C++: APPLY_FRICTION2D_WHEN_AIRBORNE || !isSignificantlyAboveTerrain || deckTaxiing
         let use_2d = self.physics_motion.apply_friction_2d_when_airborne
             || !self.is_significantly_above_terrain()
@@ -1156,7 +1164,7 @@ impl Object {
                 let lateral_dot = v.x * (-dir.y) + v.z * dir.x;
                 let lat_x = lateral_dot * (-dir.y);
                 let lat_z = lateral_dot * dir.x;
-                let lf = mass * self.get_lateral_friction();
+                let lf = mass * self.get_lateral_friction() * grip;
                 let mut accel = glam::Vec3::new(-(lf * lat_x), 0.0, -(lf * lat_z));
                 if !self.is_motive(frame) {
                     let forward_dot = v.x * dir.x + v.z * dir.y;

@@ -917,3 +917,27 @@ fn ground_surface_limits_drive_force_only_in_enhanced_motion() {
         }
     }
 }
+
+#[test]
+fn ground_surface_controls_side_slip_only_at_contact() {
+    use crate::game_logic::ground_surface::GroundSurface;
+    use generals_sim::{material::Material, world_rules::MotionRules};
+    let drift = |material: Material, rules, height: f32| {
+        let map = GroundSurface::new(4, 0, vec![material as u8; 16].into());
+        let mut unit = Object::new(ThingTemplate::new("Driver"), ObjectId(77), Team::USA);
+        hand_locomotor(&mut unit, LocomotorAppearance::WheelsFour);
+        unit.set_position(Vec3::new(10., height, 10.));
+        unit.set_orientation(0.);
+        unit.lateral_friction = 0.5;
+        unit.physics_mass = 1.;
+        unit.movement.velocity = Vec3::Z * 12.;
+        let grip = unit.ground_grip(rules, Some(&map), 0.);
+        unit.integrate_force_with_grip(1, grip);
+        unit.movement.velocity.z
+    };
+    let road = drift(Material::Concrete, MotionRules::Enhanced, 0.);
+    let snow = drift(Material::Snow, MotionRules::Enhanced, 0.);
+    assert!(road < snow && snow < 12., "{road} {snow}");
+    assert_eq!(drift(Material::Snow, MotionRules::Classic, 0.), road);
+    assert_eq!(drift(Material::Snow, MotionRules::Enhanced, 10.), drift(Material::Concrete, MotionRules::Enhanced, 10.));
+}

@@ -358,3 +358,61 @@ fn world_stress_synthetic_opposing_street_parked() {
         },
     );
 }
+
+#[test]
+fn world_stress_synthetic_surface_braking() {
+    super::heli_motion_tests::isolated_at(module_path!(), "world_stress_synthetic_surface_braking", || {
+        use generals_sim::material::Material;
+        for appearance in ["FOUR_WHEELS", "TREADS", "MOTORCYCLE"] {
+            let dry = brake_run(appearance, Material::Concrete);
+            let snow = brake_run(appearance, Material::Snow);
+            assert!(snow > dry, "{appearance} braking distance snow={snow} paving={dry}");
+        }
+    });
+}
+
+fn brake_run(appearance: &str, material: generals_sim::material::Material) -> f32 {
+    use crate::game_logic::ground_surface::GroundSurface;
+    let mut world = street(Street::Open, appearance);
+    world.world_services.terrain().write().unwrap().height_map_mut()
+        .admit(81, 81, 0, vec![0; 81 * 81]).unwrap();
+    world.ground_surface = Some(GroundSurface::new(81, 0, vec![material as u8; 81 * 81].into()));
+    // Even-width vehicles plan on grid intersections, not cell centres.
+    let start = Vec3::new(60., 0., 210.);
+    let goal = Vec3::new(270., 0., 210.);
+    let id = world.create_object("StreetVehicle", Team::USA, start).unwrap();
+    world.update_owned_partition_with_effects(&mut Default::default()).unwrap();
+    world.move_object_with_pathfinding_for_test(id, goal, None);
+    let driver = world.host_object(id).unwrap();
+    let goal = driver.movement.path.last().copied().unwrap_or(goal);
+    let mut braking_at = None;
+    let mut replay: Option<GameLogic> = None;
+    let mut last = start;
+    for tick in 0..360 {
+        world.update_with_dt(1. / 30.);
+        let driver = world.host_object(id).unwrap();
+        let p = driver.get_position();
+        assert!(p.x >= last.x - 0.01 && p.x <= goal.x + 1., "{appearance} {material:?} tick {tick} {last:?} -> {p:?}");
+        last = p;
+        if let Some(loaded) = &mut replay {
+            loaded.update_with_dt(1. / 30.);
+            let peer = loaded.host_object(id).unwrap();
+            assert!(peer.get_position().distance(p) < 0.01, "{appearance} {material:?} tick {tick} {:?} vs {p:?}", peer.get_position());
+            assert!(peer.movement.velocity.distance(driver.movement.velocity) < 0.01,
+                "{appearance} {material:?} tick {tick} velocity {:?} vs {:?}", peer.movement.velocity, driver.movement.velocity);
+        } else if driver.is_braking && driver.movement.velocity.x > 1. {
+            braking_at = Some(goal.x - p.x);
+            let dir = tempfile::TempDir::new().unwrap();
+            let mut saves = crate::save_load::SaveFileManager::with_save_directory(dir.path());
+            saves.init().unwrap();
+            saves.quick_save(&world).unwrap();
+            let save = saves.load_game_snapshot("quicksave").unwrap();
+            let mut loaded = street(Street::Open, appearance);
+            saves.restore_game_snapshot(&save.snapshot, &mut loaded).unwrap();
+            replay = Some(loaded);
+        }
+    }
+    assert!(last.distance(goal) < 12., "{appearance} {material:?} final {last:?}");
+    assert!(world.host_object(id).unwrap().movement.velocity.length() < 0.01);
+    braking_at.expect("drive must actually brake while moving")
+}

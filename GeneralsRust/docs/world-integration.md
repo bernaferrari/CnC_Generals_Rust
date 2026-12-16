@@ -14,9 +14,11 @@ For a moving skirmish sample, append `--lone-eagle --drive --capture /tmp/lone-e
 
 ## Verified integration
 
-Enhanced ground traffic reads a map grid shared with the presentation field. The grid decodes the first matching base texture class using `WorldHeightMap.cpp` lines 2359–2382 and covers road segments at tile centres. Road corners and shoulders are approximate. Wheels, treads and motorcycles use dry surface friction for drive acceleration at ground contact. Braking distances, top speed and navigation costs still use authored values. Classic skips this response. Camera-dependent moisture remains visual.
+Enhanced ground traffic reads a map grid shared with the presentation field. The grid decodes the first matching base texture class using `WorldHeightMap.cpp` lines 2359–2382 and covers road segments at tile centres. Road corners and shoulders are approximate. At ground contact, wheels, treads and motorcycles use dry surface friction for acceleration, braking and lateral resistance. Traffic spacing and destination approach use the same braking rate as the drive force. Top speed and navigation costs retain their authored values. Classic skips this response. Camera-dependent moisture remains visual.
 
 `retail_ground_surface_keeps_beach_and_paving_in_the_saved_world` checks sand and paving on ShellMapMD and compares every saved material with the source grid. `ground_surface_survives_fresh_restore_and_rejects_malformed_cells` checks a fresh receiving world, invalid material codes, the Enhanced checksum and Classic clearing. Older raw saves have no material grid and retain their original drive response. New Enhanced saves with a material grid require a reader that understands the appended terrain variant.
+
+With surface braking and lateral grip, 40-second Lone Eagle drives at 3840 × 2160 covered ticks 60–1260. The 60 and 120 caps averaged 59.99 and 119.90 FPS with 30.00 Hz logic and 4.55 and 3.71 ms sampled p95 present time. The followed dozer stopped beside the same building. Camera XZ stayed at (1005.5, 1005.5) for the final three samples and (1005.6, 1005.7) for the final two respectively. The routes started in different places. The synthetic braking runs below compare actual vehicle poses each tick.
 
 After enabling ground traction, 12-second Lone Eagle drives at 3840 × 2160 averaged 60.04 and 119.80 FPS (29.98 and 29.99 logic Hz). Sampled present time p95 was 4.54 and 3.72 ms. Camera travel was 359.99 units in both runs over ticks 60–420 from different starts. These runs check cruising speed. The movement fixture compares acceleration from rest.
 
@@ -152,7 +154,9 @@ Animation, rendering and sound
 - [ ] Suspension responding to individual terrain contacts.
 - [x] Check acceleration pitch and suspension continuity. See `accelerating_unit_pitches_on_host_present` and `suspension_recovers_consumed_acceleration_only_across_contiguous_draws`.
 - [ ] Weight transfer during braking.
-- [x] Compare drive traction on sand, snow, grass and paving. In `ground_surface_limits_drive_force_only_in_enhanced_motion`, motorcycles, wheels and treads gain speed from rest in ascending order on snow, sand, grass and concrete. Classic gives all four surfaces the same initial speed. This covers longitudinal acceleration only.
+- [x] Compare drive traction on sand, snow, grass and paving. In `ground_surface_limits_drive_force_only_in_enhanced_motion`, motorcycles, wheels and treads gain speed from rest in ascending order on snow, sand, grass and concrete. Classic gives all four surfaces the same initial speed. This check covers acceleration from rest.
+- [x] Compare stops on snow and paving in `world_stress_synthetic_surface_braking`. Drive a wheeled vehicle, a tracked vehicle and a motorcycle down the same straight street for 360 ticks. Each brakes earlier on snow and finishes at rest within 12 units of the routed destination. Fail if it reverses by more than 0.01 units or overshoots the endpoint by more than one unit. Save while braking and compare restored position and velocity within 0.01 on every subsequent tick.
+- [x] Check sideways slip in `ground_surface_controls_side_slip_only_at_contact`. At equal lateral speed a grounded wheeled vehicle retains more drift on snow than concrete. Check identical results in the air and baseline friction on Classic snow.
 - [ ] Momentum through turns.
 - [x] Preserve horizontal momentum in flight and suppress midair steering. Tested by `wheeled_jump_keeps_inertia_without_airborne_steering`.
 - [ ] Natural motorcycle jumps over crests.
