@@ -14,6 +14,15 @@ mod marauder_scorpion_shells;
 #[cfg(test)]
 mod tests;
 
+/// Mass at which a debris fragment is heavy enough to remain on the ground
+/// instead of being cleaned up when it comes to rest. Retail authors light
+/// fine material at 1.2-10 (collapse chunks, drone fragments, small debris)
+/// and heavy structural wreckage at 15-60 (building panels at 30-40, tank
+/// and vehicle hulls at 20-60), so the line separates the two authored
+/// families exactly. Enhanced motion keeps the heavy pieces as persistent
+/// irregular wreckage; Classic keeps the retail rest-kill cleanup for all.
+pub(crate) const HEAVY_WRECKAGE_MASS: f32 = 15.0;
+
 /// Results already created by an OCL stay committed if a later nugget fails.
 /// Receipts retain the birth identity needed by reentrant callers.
 pub(crate) struct OclExecutionOutcome {
@@ -1501,9 +1510,13 @@ impl GameLogic {
                 if !self.spawn_identity_matches(id, birth.0, birth.1) {
                     continue;
                 }
+                let heavy_wreckage = self.motion_rules.enhanced();
                 if let Some(object) = self.objects.get_mut(&id) {
                     if generic.mass > 0.0 {
                         object.physics_mass = generic.mass;
+                    }
+                    if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
+                        object.kill_when_resting_on_ground = false;
                     }
                     object.set_extra_friction(generic.extra_friction);
                     let horiz = 4.0 * generic.disposition_intensity;
@@ -1529,9 +1542,13 @@ impl GameLogic {
                         continue;
                     }
                 }
+                let heavy_wreckage = self.motion_rules.enhanced();
                 if let Some(object) = self.objects.get_mut(&id) {
                     if generic.mass > 0.0 {
                         object.physics_mass = generic.mass;
+                    }
+                    if heavy_wreckage && generic.mass >= HEAVY_WRECKAGE_MASS {
+                        object.kill_when_resting_on_ground = false;
                     }
                     object.set_extra_bounciness(generic.extra_bounciness);
                     object.set_extra_friction(generic.extra_friction);

@@ -803,10 +803,191 @@ fn retail_collapse_vents_dust_through_openings_as_storeys_crush() {
 /// production OCL pipeline: the authored nugget counts, model families,
 /// footprint/height emission volume, ballistic flight and the rest-kill /
 /// sink-decay lifecycle of retail `GenericDebris`.
+fn retail_barracks_world(
+    rules: generals_sim::world_rules::MotionRules,
+) -> (GameLogic, ObjectId) {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    world.motion_rules = rules;
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+    world
+        .admit_object_creation_list_sources([crate::fixture_content::retail_ini_text(
+            "ObjectCreationList.ini",
+        )])
+        .expect("licensed retail ObjectCreationList admission");
+    let id = world
+        .create_object("AmericaBarracks", Team::USA, Vec3::new(100.0, 0.0, 100.0))
+        .expect("create admitted retail barracks");
+    (world, id)
+}
+
+fn kill_barracks(world: &mut GameLogic, id: ObjectId) {
+    assert_eq!(world.apply_host_damage(id, 99999.0).unwrap().0, true);
+    let _ = world.mark_object_for_destruction(id, None);
+    for _ in 0..12 {
+        world.update();
+    }
+}
+
+/// Debris are unattattackable pseudo-objects that spawn effectively-dead by
+/// retail design, so `is_alive` is the wrong lens; roster membership is what
+/// renders, and destroyed fragments leave the roster when their sink ends.
+fn live_debris(world: &GameLogic) -> Vec<(Vec3, f32)> {
+    world
+        .objects
+        .registered_values()
+        .filter(|object| object.template_name == "GenericDebris")
+        .filter(|object| !object.status.destroyed)
+        .map(|object| (object.get_position(), object.physics_mass))
+        .collect()
+}
+
+/// Enhanced-mode evidence for persistent irregular rubble: the vision rule is
+/// that heavy fragments remain on the ground while fine material disperses.
+/// Retail authors structural fragments at mass 15-60 and fine material at
+/// 1.2-10, so the mass line separates exactly the authored families.
+#[test]
+fn enhanced_heavy_fragments_remain_as_irregular_persistent_wreckage() {
+    let (mut world, id) = retail_barracks_world(generals_sim::world_rules::MotionRules::Enhanced);
+    kill_barracks(&mut world, id);
+    assert_eq!(live_debris(&world).len(), 39, "the authored storm erupts whole");
+
+    // Let every fragment finish flying, bouncing and settling.
+    for _ in 0..240 {
+        world.update();
+    }
+    let settled = live_debris(&world);
+    assert_eq!(
+        settled.len(),
+        39,
+        "every heavy structural fragment remains instead of sinking away"
+    );
+    assert!(
+        settled.iter().all(|(_, mass)| *mass >= 15.0),
+        "every survivor is a heavy authored fragment"
+    );
+    assert!(
+        settled.iter().all(|(p, _)| p.y > -0.5 && p.y < 3.0),
+        "wreckage rests at grade rather than sinking below it"
+    );
+    // The wreckage field is irregular: fragments rest scattered across and
+    // beyond the footprint at distinct sites, never in a uniform pattern.
+    let spread_x = settled.iter().map(|(p, _)| p.x).fold(f32::INFINITY, f32::min)
+        ..settled.iter().map(|(p, _)| p.x).fold(f32::NEG_INFINITY, f32::max);
+    assert!(
+        spread_x.end - spread_x.start > 25.0,
+        "the wreckage field spreads irregularly: {:?}",
+        spread_x
+    );
+    let mut unique_sites = settled
+        .iter()
+        .map(|(p, _)| ((p.x * 2.) as i32, (p.z * 2.) as i32))
+        .collect::<Vec<_>>();
+    unique_sites.sort();
+    unique_sites.dedup();
+    assert!(
+        unique_sites.len() * 2 >= settled.len(),
+        "resting sites are scattered, not stacked: {} sites for {} fragments",
+        unique_sites.len(),
+        settled.len()
+    );
+
+    // Once settled the field is stable: nothing else is lost over minutes of
+    // further play, so the site persists for the battle.
+    let settled_count = settled.len();
+    for _ in 0..600 {
+        world.update();
+    }
+    assert_eq!(
+        live_debris(&world).len(),
+        settled_count,
+        "resting wreckage never resumes the retail cleanup"
+    );
+
+    // The wreckage is ordinary serialized state: a save/load round-trip
+    // keeps every fragment resting instead of reviving the rest-kill.
+    use crate::save_load::{SnapshotBuilder, snapshot::decode_bincode_world_snapshot};
+    let builder = SnapshotBuilder::new();
+    let snapshot = builder.create_world_snapshot(&world).unwrap();
+    let encoded = generals_save::codec::encode(&snapshot).unwrap();
+    let decoded = decode_bincode_world_snapshot(&encoded).unwrap();
+    let (mut restored, _) = retail_barracks_world(generals_sim::world_rules::MotionRules::Enhanced);
+    builder.restore_from_snapshot(&decoded, &mut restored).unwrap();
+    assert_eq!(live_debris(&restored).len(), settled_count);
+    for _ in 0..120 {
+        restored.update();
+    }
+    assert_eq!(
+        live_debris(&restored).len(),
+        settled_count,
+        "restored wreckage persists exactly as the live field"
+    );
+
+    // Classic keeps the exact retail cleanup at the same horizon.
+    let (mut classic, cid) = retail_barracks_world(generals_sim::world_rules::MotionRules::Classic);
+    kill_barracks(&mut classic, cid);
+    for _ in 0..420 {
+        classic.update();
+    }
+    assert_eq!(
+        live_debris(&classic).len(),
+        0,
+        "Classic rest-kills and sinks every fragment as retail does"
+    );
+}
+
+/// The other half of the vision rule in the same Enhanced mode: the light
+/// collapse chunks retail authors at mass 1.2 are fine material, and they
+/// still disperse completely — persistence never swallows the collapse look.
+#[test]
+fn enhanced_fine_collapse_material_still_disperses() {
+    bind_test_world();
+    let mut world = GameLogic::new();
+    world.motion_rules = generals_sim::world_rules::MotionRules::Enhanced;
+    ensure_test_player_for_team(&mut world, Team::USA);
+    world
+        .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
+        .expect("licensed retail Object namespace admission");
+    world
+        .admit_object_creation_list_sources([crate::fixture_content::retail_ini_text(
+            "ObjectCreationList.ini",
+        )])
+        .expect("licensed retail ObjectCreationList admission");
+    let id = world
+        .create_object("CivilianHighrise01", Team::Neutral, Vec3::new(100.0, 0.0, 100.0))
+        .expect("create admitted retail civilian highrise");
+    assert!(world.try_begin_structure_topple_instead_of_destroy(id));
+    let mut most_mass = 0.0f32;
+    for _ in 0..420 {
+        world.update();
+        most_mass = most_mass.max(
+            world
+                .objects
+                .registered_values()
+                .filter(|object| object.template_name == "GenericDebris")
+                .map(|object| object.physics_mass)
+                .fold(0.0, f32::max),
+        );
+    }
+    assert!(most_mass > 0.0 && most_mass < 15.0);
+    assert_eq!(
+        live_debris(&world).len(),
+        0,
+        "mass 1.2 collapse chunks are fine material: they still disperse in Enhanced"
+    );
+}
+
 #[test]
 fn retail_structure_death_flings_authored_debris_across_the_building_volume() {
     bind_test_world();
     let mut world = GameLogic::new();
+    // The lifecycle below is the exact retail contract, so this world plays
+    // by Classic rules. Enhanced deliberately keeps heavy fragments resting
+    // as persistent wreckage; that divergence owns its own evidence below.
+    world.motion_rules = generals_sim::world_rules::MotionRules::Classic;
     ensure_test_player_for_team(&mut world, Team::USA);
     world
         .admit_receiving_module_content(crate::fixture_content::retail_receiving_content())
