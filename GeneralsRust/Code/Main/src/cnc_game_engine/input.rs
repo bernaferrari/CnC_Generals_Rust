@@ -2730,6 +2730,17 @@ impl CnCGameEngine {
                     // Seed initial and restored views before the next completed tick.
                     frame.observe_surface_motion(terrain);
                     terrain.present_surface_wakes(view, wakes, interpolation_alpha);
+                    if terrain.has_rotor_wash()
+                        && let Ok(world) = self.game_logic.world_services.terrain().read()
+                    {
+                        terrain.set_wind_shelter(world.geometry().bridges.iter().filter_map(|bridge| {
+                            let b = bridge.get_bridge_info();
+                            (b.cur_damage_state != generals_sim::object::BodyDamageType::Rubble)
+                                .then_some([b.from_left, b.from_right, b.to_right, b.to_left])
+                        }));
+                    } else {
+                        terrain.set_wind_shelter([]);
+                    }
                 } else {
                     terrain.clear_surface_motion();
                 }

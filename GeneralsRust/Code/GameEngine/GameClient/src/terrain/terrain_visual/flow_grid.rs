@@ -32,6 +32,64 @@ impl FlowGrid {
     }
 }
 
+// Source coordinates are Z-up. Store both footprint rows and the slopes
+// relative to the first corner, avoiding large world-space plane constants.
+#[repr(C)]
+#[derive(Default, Debug, Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub(super) struct WindShelter {
+    decks: [[[f32; 4]; 3]; CAPACITY],
+    cells: [[u32; SIDE]; SIDE],
+}
+
+impl WindShelter {
+    pub(super) fn collect(spans: impl IntoIterator<Item = [Vec3; 4]>) -> Self {
+        let mut out = Self::default();
+        let mut slot = 0;
+        for [a, b, c, d] in spans {
+            let n = (b - a).cross(d - a);
+            if n.z.abs() <= f32::EPSILON || !n.is_finite() || !c.is_finite() {
+                continue;
+            }
+            out.decks[slot] = [
+                [a.x, a.y, b.x, b.y],
+                [c.x, c.y, d.x, d.y],
+                [-n.x / n.z, -n.y / n.z, a.z, 0.],
+            ];
+            let lo = a.min(b).min(c).min(d);
+            let hi = a.max(b).max(c).max(d);
+            let center = (lo + hi) * 0.5;
+            let reach = (hi - lo).truncate().max_element() * 0.5;
+            visit_cells(center.x, center.y, reach, |row, col| out.cells[row][col] |= 1 << slot);
+            slot += 1;
+            if slot == CAPACITY {
+                break;
+            }
+        }
+        out
+    }
+
+    pub(super) fn ceiling(&self, point: Vec2, height: f32) -> f32 {
+        let cell = (point / CELL).floor().as_ivec2();
+        let mut mask = self.cells[cell.y as usize & (SIDE - 1)][cell.x as usize & (SIDE - 1)];
+        let mut ceiling = f32::MAX;
+        while mask != 0 {
+            let [ab, cd, plane] = self.decks[mask.trailing_zeros() as usize];
+            mask &= mask - 1;
+            let [a, b, c, d] = [Vec2::new(ab[0], ab[1]), Vec2::new(ab[2], ab[3]),
+                Vec2::new(cd[0], cd[1]), Vec2::new(cd[2], cd[3])].map(|v| v - point);
+            let z = plane[2] - a.dot(Vec2::new(plane[0], plane[1]));
+            if z <= height || z >= ceiling {
+                continue;
+            }
+            let sides = [a.perp_dot(b), b.perp_dot(c), c.perp_dot(d), d.perp_dot(a)];
+            if sides.iter().all(|&s| s >= 0.) || sides.iter().all(|&s| s <= 0.) {
+                ceiling = z;
+            }
+        }
+        ceiling
+    }
+}
+
 fn visit_cells(x: f32, y: f32, reach: f32, mut visit: impl FnMut(usize, usize)) {
     let range = |v: f32| {
         let lo = ((v - reach) / CELL).floor() as i32;

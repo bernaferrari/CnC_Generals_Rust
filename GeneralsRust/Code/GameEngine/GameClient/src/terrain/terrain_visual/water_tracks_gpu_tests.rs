@@ -725,6 +725,24 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         let wash = draw(&mut visual, true);
         assert_ne!(wash, still);
         assert_eq!(wash[..4], still[..4]);
+        let deck = |width, z| [
+            Vec3::new(0., 0., z), Vec3::new(width, 0., z),
+            Vec3::new(width, 80., z), Vec3::new(0., 80., z),
+        ];
+        visual.set_wind_shelter([deck(80., 15.)]);
+        assert_eq!(draw(&mut visual, true), still);
+        visual.set_wind_shelter([deck(40., 15.)]);
+        let split = draw(&mut visual, true);
+        assert_ne!(split, still);
+        assert_ne!(split, wash);
+        for (row, pixels) in split.chunks_exact(32 * 4).enumerate() {
+            let offset = row * 32 * 4;
+            let mid = offset + 16 * 4;
+            assert_eq!(&pixels[..64], &still[offset..mid]);
+            assert_eq!(&pixels[64..], &wash[mid..mid + 64]);
+        }
+        visual.set_wind_shelter([deck(80., 35.)]);
+        assert_eq!(draw(&mut visual, true), wash);
         visual.clear_surface_motion();
         assert_eq!(draw(&mut visual, true), still);
         let source = [40., 30., 40., 24.];
@@ -736,6 +754,9 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         visual.admit_surface_wakes([], 12);
         let residual = draw(&mut visual, true);
         assert_ne!(residual, still);
+        visual.set_wind_shelter([deck(80., 15.)]);
+        assert_eq!(draw(&mut visual, true), still);
+        visual.set_wind_shelter([]);
         assert_eq!(residual[..4], still[..4]);
         visual.admit_surface_wakes([], 12);
         assert_eq!(draw(&mut visual, true), residual);
@@ -743,6 +764,7 @@ fn water_pulses_and_downwash_are_local_and_clear_with_the_source() {
         assert_eq!(draw(&mut visual, true), still);
         let hull = [40., 5., 40., -17.];
         visual.admit_surface_wakes([[hull; 2]], 30);
+        visual.set_wind_shelter([deck(80., 15.)]);
         assert_ne!(draw(&mut visual, true), still);
         visual.admit_surface_wakes([], 36);
         let wake = draw(&mut visual, true);

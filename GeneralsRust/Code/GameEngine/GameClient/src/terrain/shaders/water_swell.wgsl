@@ -66,7 +66,7 @@ fn sea_opacity(coverage: f32, material: f32, depth: f32) -> f32 {
 fn water_flow(p: vec3f, depth: f32, swell: vec3f) -> vec3f {
     if ((u32(camera.position.w) & 8u) == 0u) { return vec3f(0.); }
     let point = p + vec3f(swell.x, 0., swell.y) * 14.;
-    let flow = surface_flow(point, 0.72);
+    let flow = surface_flow(point, p, 0.72);
     if (flow.z <= 0.) { return vec3f(0.); }
     // Lose energy in the last shallow strip. Unknown depths are open water.
     let wet = select(smoothstep(0.0, 1.8, depth), 1., depth < 0.);

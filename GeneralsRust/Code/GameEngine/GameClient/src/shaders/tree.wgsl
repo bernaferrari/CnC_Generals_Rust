@@ -78,7 +78,7 @@ fn vs_main(vertex: TreeVertex) -> VertexOutput {
             if ((mode & 8u) != 0u) {
                 // Canopies recover faster than water. The pressure peak
                 // pushes leaves down even directly under the rotor axis.
-                let flow = surface_flow(vertex.position, 0.38);
+                let flow = surface_flow(vertex.position, vertex.position, 0.38);
                 let response = flow / (1.0 + 0.55 * flow.z);
                 bend += response.xy * 0.115;
                 let flex = crown * height_above_base;

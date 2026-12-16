@@ -2,7 +2,7 @@
 //! only affect the current view. Renderer coordinates are Y-up.
 use super::{
     SurfaceView, TerrainVisualImpl,
-    flow_grid::{FlowGrid, Sources},
+    flow_grid::{FlowGrid, Sources, WindShelter},
 };
 use glam::Vec2;
 
@@ -14,6 +14,7 @@ pub(super) struct WashSamples {
     pub(super) sources: [Sources; 3],
     pub(super) weights: [f32; 4],
     grid: FlowGrid,
+    shelter: WindShelter,
 }
 
 impl WashSamples {
@@ -135,6 +136,11 @@ impl TerrainVisualImpl {
                 .any(|group| group[0][3] > 0.)
     }
 
+    /// Current intact spans screen both live and lingering downwash.
+    pub fn set_wind_shelter(&mut self, spans: impl IntoIterator<Item = [glam::Vec3; 4]>) {
+        self.surface_history.samples.shelter = WindShelter::collect(spans);
+    }
+
     pub fn surface_airflow(&self, wind: Vec2) -> SurfaceAirflow {
         SurfaceAirflow {
             wind,
@@ -189,13 +195,17 @@ impl SurfaceAirflow {
     pub(crate) fn velocity(&self, point: Vec2, height: f32) -> Vec2 {
         let mut flow = self.wind;
         let masks = self.history.grid.candidates(point);
+        if masks == [0; 4] {
+            return flow.clamp_length_max(1.);
+        }
+        let ceiling = self.history.shelter.ceiling(point, height);
         let mut sample = |sources: &Sources, mut mask: u32, spread: f32, weight: f32| {
             while mask != 0 {
                 let [x, altitude, z, radius] = sources[mask.trailing_zeros() as usize];
                 mask &= mask - 1;
                 let offset = (point - Vec2::new(x, z)) / (radius.abs() * spread);
                 let envelope = 1. - offset.length_squared();
-                if envelope <= 0. {
+                if envelope <= 0. || (radius > 0. && altitude >= ceiling) {
                     continue;
                 }
                 let response = if radius > 0. { 2.4 } else { 0.7 };
@@ -222,6 +232,35 @@ impl SurfaceAirflow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sloped_shelter_separates_rotors_without_erasing_ambient_wind() {
+        use glam::Vec3;
+        let mut air = SurfaceAirflow::test_sources([
+            [0., 30., 0., 40.], [0., 12., 0., 40.], [0.; 4], [0.; 4],
+        ]);
+        air.wind = Vec2::Y * 0.25;
+        let deck = [
+            Vec3::new(-20., -20., 10.), Vec3::new(20., -20., 10.),
+            Vec3::new(20., 20., 30.), Vec3::new(-20., 20., 30.),
+        ];
+        let p = Vec2::new(5., 0.);
+        let open = air.velocity(p, 0.);
+        air.history.shelter = WindShelter::collect([deck]);
+        let screened = air.velocity(p, 0.);
+        assert!(screened.x > 0. && screened.x < open.x);
+        assert_eq!(screened.y, air.wind.y);
+        assert_eq!(air.velocity(Vec2::new(5., -18.), 0.), air.wind);
+        assert!(air.velocity(p, 21.).x > 0.);
+        assert!(air.velocity(Vec2::new(21., 0.), 0.).x > 0.);
+        assert_eq!(air.history.shelter.ceiling(p + Vec2::splat(512.), 0.), f32::MAX);
+        let mut reversed = deck;
+        reversed.reverse();
+        air.history.shelter = WindShelter::collect([reversed; 32]);
+        assert_eq!(air.velocity(p, 0.), screened);
+        air.wind = Vec2::Y * 2.;
+        assert_eq!(air.velocity(Vec2::splat(200.), 0.), Vec2::Y);
+    }
 
     #[test]
     fn a_pan_recovers_offscreen_history_even_after_the_view_budget_is_full() {

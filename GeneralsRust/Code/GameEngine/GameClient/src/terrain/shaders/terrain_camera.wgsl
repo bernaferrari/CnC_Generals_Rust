@@ -19,6 +19,8 @@ struct Camera {
     wash: array<array<vec4f, 32>, 3>,
     wash_weights: vec4f,
     flow_cells: array<vec4u, 64>,
+    decks: array<array<vec4f, 3>, 32>,
+    deck_cells: array<vec4u, 16>,
 }
 
 fn surface_mask(p: vec3f) -> u32 {
